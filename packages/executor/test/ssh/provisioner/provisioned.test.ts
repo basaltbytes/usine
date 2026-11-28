@@ -534,22 +534,27 @@ describe("Provisioned SSH Worker", () => {
     },
   );
 
-  it.live(
-    "creates the OpenCode home of an Attempt on the provisioner's OpenAI key and mounts it in the Attempt's container",
-    () => {
+  // The Gateway holds the OpenCode Go slot, so it holds and mounts the OpenCode home either way.
+  it.live.each([
+    { harness: "OpenCode", checkout: openCodeRequest, variable: "USINE_OPENCODE_HOME" },
+    { harness: "Codex", checkout: codexRequest, variable: "CODEX_HOME" },
+  ])(
+    "creates the $harness home of an Attempt on the provisioner's OpenAI key and mounts each harness home once in the Attempt's container",
+    ({ checkout, variable }) => {
       const machine = fakeMachine();
       machine.state.docker = "running";
       const providers = fakeProviders();
       const gateway = fakeGateway(machine, GO_PROVIDERS);
-      const home = `${ROOT}/workers/eu-one/opencode/remote-run_execute_1`;
+      const openCodeHome = `${ROOT}/workers/eu-one/opencode/remote-run_execute_1`;
+      const home = checkout === codexRequest ? CODEX_HOME : openCodeHome;
       return Effect.gen(function* () {
         const executor = yield* Executor;
         const machines = yield* WorkerMachines;
-        yield* executor.preflight(WORKER, [openCodeAgent.brain], 1);
+        yield* executor.preflight(WORKER, [checkout.agent.brain], 1);
         const grant = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [
-          openCodeAgent.brain,
+          checkout.agent.brain,
         ]);
-        yield* (yield* executor.prepare(openCodeRequest)).launch(sink);
+        yield* (yield* executor.prepare(checkout)).launch(sink);
         const run = machine.state.calls.find(
           ({ line }) =>
             line.startsWith("exec 'docker' 'run' ") &&
@@ -557,16 +562,16 @@ describe("Provisioned SSH Worker", () => {
         );
         assert(run !== undefined, "the Attempt ran in a container");
         assert.include(run.input, `OPENAI_API_KEY=${OPENAI_KEY}`);
-        assert.include(run.input, `USINE_OPENCODE_HOME=${home}\n`);
-        assert.strictEqual(
-          run.line.split(`type=bind,"source=${home}","destination=${home}"`).length - 1,
-          1,
-          "the container mounts the OpenCode home once",
-        );
-        assert.isFalse(
-          [...machine.state.files.keys()].some((path) => path.startsWith(`${home}/`)),
-          "usine writes no file into the OpenCode home",
-        );
+        assert.include(run.input, `${variable}=${home}\n`);
+        const mounts = (path: string) =>
+          run.line.split(`type=bind,"source=${path}","destination=${path}"`).length - 1;
+        assert.strictEqual(mounts(home), 1, "the container mounts the Attempt's harness home once");
+        assert.strictEqual(mounts(openCodeHome), 1, "the container mounts the OpenCode home once");
+        if (checkout === openCodeRequest)
+          assert.isFalse(
+            [...machine.state.files.keys()].some((path) => path.startsWith(`${home}/`)),
+            "usine writes no file into the OpenCode home",
+          );
         yield* machines.release(grant.hold);
       }).pipe(
         Effect.scoped,

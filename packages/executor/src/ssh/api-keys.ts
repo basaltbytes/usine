@@ -116,7 +116,7 @@ export const withApiKeys = Effect.fn("SshExecutor.withApiKeys")(function* (
           // Mounted already if the Gateway holds a slot of the harness; a repeated mount
           // destination stops the container from starting.
           if (access.writableMounts.some(({ source }) => source === home)) {
-            yield* Effect.logDebug("Reused the harness home that the Attempt already mounts", {
+            yield* Effect.logInfo("Reused the harness home that the Attempt already mounts", {
               attemptId,
               worker: machine.address.name,
               harness: descriptor.id,
