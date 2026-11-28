@@ -8,14 +8,7 @@ import {
   SessionInterruptedError,
   SessionOperationError,
 } from "@usine/agents/runtime";
-import {
-  HarnessSession,
-  HarnessSessionId,
-  SessionStarted,
-  SessionTokensUpdated,
-  TokenCount,
-  UsdAmount,
-} from "@usine/core/agent/session";
+import { SessionTokensUpdated, TokenCount, UsdAmount } from "@usine/core/agent/session";
 import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { GatewayCredentialKind, WorkerName } from "@usine/core/worker";
@@ -24,10 +17,22 @@ import { AttemptRequest } from "../src/attempt-runtime.ts";
 import { REPLACEMENT_ASSIGNMENT } from "../src/attempt/coordinator/rules.ts";
 import { SavedChild } from "../src/attempt/delegation/journal.ts";
 import { AttemptJournal, SessionSaved } from "../src/coordinator/journal.ts";
-import { CoordinatorRuntime } from "../src/coordinator/runtime.ts";
-import { WakeUp } from "../src/coordinator/wake-up.ts";
 import { type StubChild, stubChildBackendLayer, type StubChildren } from "../src/testing.ts";
-import { coordinated, coordinator, orchestrator, stored, until } from "./coordinator-support.ts";
+import {
+  coordinated,
+  coordinator,
+  coordinatorOver,
+  nativeSession,
+  orchestrator,
+  receipts,
+  saveSession,
+  sessionsStarted,
+  stored,
+  summary,
+  toChild,
+  toParent,
+  until,
+} from "./coordinator-support.ts";
 import {
   assertAdmitted,
   recordingSink,
@@ -35,62 +40,6 @@ import {
   temporaryDatabase,
   trace,
 } from "./support.ts";
-
-const toParent = (action: AttemptChannel.OperatorAction) =>
-  AttemptChannel.Intervention.make({
-    operator: "octocat",
-    target: AttemptChannel.ParentTarget.make(),
-    action,
-  });
-
-const toChild = (child: StubChild, action: AttemptChannel.OperatorAction) =>
-  AttemptChannel.Intervention.make({
-    operator: "octocat",
-    target: AttemptChannel.ChildTarget.make({ sessionId: child.request.session.id }),
-    action,
-  });
-
-type Receipt =
-  | { readonly input: number; readonly queued: boolean }
-  | { readonly input: number; readonly rejected: string };
-
-/** The operator-input receipts among `envelopes`, as input sequence and outcome. */
-const receipts = (envelopes: ReadonlyArray<AttemptChannel.OutboundEnvelope>) =>
-  envelopes.flatMap(({ payload }): ReadonlyArray<Receipt> =>
-    payload._tag === "InterventionApplied"
-      ? [{ input: Number(payload.inputSequence), queued: payload.state.queued }]
-      : payload._tag === "InterventionRejected"
-        ? [{ input: Number(payload.inputSequence), rejected: payload.message }]
-        : [],
-  );
-
-const native = (request: AttemptRequest) =>
-  HarnessSession.make({ id: HarnessSessionId.make("native-1"), cwd: request.cwd });
-
-/** Saves the child's harness session, as Claude and Codex children do, so a restart resumes it. */
-const saveSession = (child: StubChild, request: AttemptRequest) =>
-  child.emit(
-    SessionStarted.make({
-      session: child.request.session,
-      harnessSession: Option.some(native(request)),
-    }),
-  );
-
-/** Waits until `recording` holds `count` started child sessions. */
-const sessionsStarted = (recording: ReturnType<typeof recordingSink>, count: number) =>
-  until(
-    () =>
-      trace(recording.outbound()).filter((entry) => entry === "child.SessionStarted").length ===
-      count,
-  );
-
-/** A coordinator over `journal` whose children `backend` launches. */
-const coordinatorOver =
-  (backend: Layer.Layer<ChildBackend | StubChildren>) => (journal: Layer.Layer<AttemptJournal>) =>
-    CoordinatorRuntime.layer.pipe(
-      Layer.provide(Layer.mergeAll(journal, WakeUp.rules)),
-      Layer.provideMerge(backend),
-    );
 
 /** Stub children whose launch runs `before` first, with the delegation's session journal. */
 const launchingAfter = (
@@ -235,7 +184,7 @@ describe("event-driven coordinator child recovery on SQLite", () => {
         assert.deepStrictEqual(resumedAgain.request.usage, committed(1500, 0.375));
         for (const child of [resumed, resumedAgain]) {
           assert.strictEqual(child.request.session.id, working.request.session.id);
-          assert.deepStrictEqual(child.request.resume, Option.some(native(request)));
+          assert.deepStrictEqual(child.request.resume, Option.some(nativeSession(request)));
           assert.deepStrictEqual(
             child.request.session.gatewayCredential,
             Option.some(GatewayCredentialKind.make("api-key")),
@@ -281,7 +230,7 @@ describe("event-driven coordinator child recovery on SQLite", () => {
       yield* second.stop;
 
       assert.strictEqual(resumed.request.session.id, working.request.session.id);
-      assert.deepStrictEqual(resumed.request.resume, Option.some(native(request)));
+      assert.deepStrictEqual(resumed.request.resume, Option.some(nativeSession(request)));
       assert.strictEqual(report.message, "Done after the upgrade.");
       assertAdmitted(request.spec.attemptId, recording.outbound());
     }).pipe(Effect.scoped),
@@ -302,7 +251,7 @@ describe("event-driven coordinator child recovery on SQLite", () => {
                 restored.push(child.prompted);
                 return yield* journal.started(child.resume.value);
               }
-              yield* journal.started(native(request));
+              yield* journal.started(nativeSession(request));
               if (acknowledged) yield* journal.prompted;
             }),
           );
@@ -416,13 +365,13 @@ describe("event-driven coordinator child recovery on SQLite", () => {
         yield* first.attempts.intervene(
           attemptId,
           toChild(
-            working,
+            working.request.session.id,
             AttemptChannel.OperatorMessage.make({ message: "Review this with me." }),
           ),
         );
         yield* first.attempts.intervene(
           attemptId,
-          toChild(working, AttemptChannel.Interrupt.make()),
+          toChild(working.request.session.id, AttemptChannel.Interrupt.make()),
         );
         const supervised = yield* stored(database, attemptId);
         yield* first.stop;
@@ -451,7 +400,7 @@ describe("event-driven coordinator child recovery on SQLite", () => {
         assert.deepStrictEqual(
           stops.map(({ session, resume }) => ({ harness: session.brain.harness, resume })),
           change === "harness" || change === "harness-stop-fails"
-            ? [{ harness: "codex", resume: Option.some(native(request)) }]
+            ? [{ harness: "codex", resume: Option.some(nativeSession(request)) }]
             : [],
         );
         assert.deepStrictEqual(
@@ -466,10 +415,11 @@ describe("event-driven coordinator child recovery on SQLite", () => {
           Option.some({ supervision: [], inputs: [] }),
         );
         const outbound = recording.outbound().slice(beforeRestart);
-        assert.deepStrictEqual(receipts(outbound), [
+        assert.deepStrictEqual(receipts(outbound).map(summary), [
           {
             input: 1,
-            rejected:
+            applied: false,
+            message:
               "The child stopped before it read this message. Send it again if it still applies.",
           },
         ]);
@@ -532,10 +482,11 @@ describe("event-driven coordinator child recovery on SQLite", () => {
         assert.deepStrictEqual(replacement.request.unread, []);
         assert.deepStrictEqual(delivered, []);
         assert.strictEqual(report.message, "Finished from the checkout.");
-        assert.deepStrictEqual(receipts(recording.outbound().slice(beforeRestart)), [
+        assert.deepStrictEqual(receipts(recording.outbound().slice(beforeRestart)).map(summary), [
           {
             input: 1,
-            rejected:
+            applied: false,
+            message:
               "The child stopped before it read this message. Send it again if it still applies.",
           },
         ]);
@@ -584,6 +535,7 @@ describe("event-driven coordinator child recovery on SQLite", () => {
       const delivered = yield* resumed.interventions;
       yield* second.stop;
 
+      const child = resumed.request.session.id;
       assert.isTrue(resumed.request.held);
       assert.deepStrictEqual(resumed.request.idle, Option.some("The tests need a database."));
       assert.isTrue(Option.isNone(early));
@@ -591,9 +543,9 @@ describe("event-driven coordinator child recovery on SQLite", () => {
         delivered.map(({ _tag }) => _tag),
         ["Steer", "Release"],
       );
-      assert.deepStrictEqual(receipts(recording.outbound().slice(beforeRestart)), [
-        { input: 2, queued: false },
-        { input: 3, queued: false },
+      assert.deepStrictEqual(receipts(recording.outbound().slice(beforeRestart)).map(summary), [
+        { input: 2, applied: true, held: true, paused: false, queued: false, forwardedTo: child },
+        { input: 3, applied: true, held: false, paused: false, queued: false, forwardedTo: child },
       ]);
       assert.strictEqual(report.message, "Added the database to CI.");
       assertAdmitted(attemptId, recording.outbound());

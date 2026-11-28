@@ -5,16 +5,10 @@ import {
   ChildSessionJournal,
   SessionOperationError,
 } from "@usine/agents/runtime";
-import {
-  AgentSessionId,
-  HarnessSession,
-  HarnessSessionId,
-  SessionStarted,
-  ToolStarted,
-} from "@usine/core/agent/session";
+import { AgentSessionId, ToolStarted } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Result } from "effect";
-import { type AttemptRequest, harvestedResult } from "../src/attempt-runtime.ts";
+import { harvestedResult } from "../src/attempt-runtime.ts";
 import {
   AttemptJournal,
   encodeIntervention,
@@ -22,9 +16,7 @@ import {
   QueuedInput,
   Supervision,
 } from "../src/coordinator/journal.ts";
-import { CoordinatorRuntime } from "../src/coordinator/runtime.ts";
-import { WakeUp } from "../src/coordinator/wake-up.ts";
-import { type StubChild, stubChildBackendLayer, type StubChildren } from "../src/testing.ts";
+import { stubChildBackendLayer, type StubChildren } from "../src/testing.ts";
 import { StoredRequest } from "../src/attempt-runtime.ts";
 import { interventionsFor } from "../src/coordinator/interventions.ts";
 import { memoryAttemptJournalLayer } from "../src/coordinator/memory.ts";
@@ -33,13 +25,20 @@ import { supervisorFor } from "../src/coordinator/supervision.ts";
 import {
   coordinated,
   coordinator,
+  coordinatorOver,
   coordinatorWith,
   holdingFinish,
   holdingTerminalLoad,
   holdingWakeUp,
   interruptingTransition,
   orchestrator,
+  receipts,
+  saveSession,
+  sessionsStarted,
   stored,
+  summary,
+  toChild,
+  toParent,
   until,
 } from "./coordinator-support.ts";
 import {
@@ -49,66 +48,6 @@ import {
   temporaryDatabase,
   trace,
 } from "./support.ts";
-
-const input = (
-  target: AttemptChannel.SessionTarget,
-  action: AttemptChannel.OperatorAction,
-  operator = "octocat",
-) => AttemptChannel.Intervention.make({ operator, target, action });
-
-const toParent = (action: AttemptChannel.OperatorAction) =>
-  input(AttemptChannel.ParentTarget.make(), action);
-
-const toChild = (sessionId: AgentSessionId, action: AttemptChannel.OperatorAction) =>
-  input(AttemptChannel.ChildTarget.make({ sessionId }), action);
-
-/** The operator-input receipts among `envelopes`, in order. */
-const receipts = (envelopes: ReadonlyArray<AttemptChannel.OutboundEnvelope>) =>
-  envelopes.flatMap(({ payload }) =>
-    payload._tag === "InterventionApplied" || payload._tag === "InterventionRejected"
-      ? [payload]
-      : [],
-  );
-
-/** A receipt's input sequence, outcome, and state, for comparison. */
-const summary = (receipt: ReturnType<typeof receipts>[number]) =>
-  receipt._tag === "InterventionApplied"
-    ? {
-        input: Number(receipt.inputSequence),
-        applied: true,
-        held: receipt.state.held,
-        paused: receipt.state.paused,
-        queued: receipt.state.queued,
-        forwardedTo: Option.getOrUndefined(receipt.state.forwardedTo),
-      }
-    : { input: Number(receipt.inputSequence), applied: false, message: receipt.message };
-
-/** Saves the child's harness session, as Claude and Codex children do, so a restart resumes it. */
-const saveSession = (child: StubChild, request: AttemptRequest) =>
-  child.emit(
-    SessionStarted.make({
-      session: child.request.session,
-      harnessSession: Option.some(
-        HarnessSession.make({ id: HarnessSessionId.make("native-1"), cwd: request.cwd }),
-      ),
-    }),
-  );
-
-/** Waits until `recording` holds `count` started child sessions. */
-const sessionsStarted = (recording: ReturnType<typeof recordingSink>, count: number) =>
-  until(
-    () =>
-      trace(recording.outbound()).filter((entry) => entry === "child.SessionStarted").length ===
-      count,
-  );
-
-/** A coordinator over `journal` whose children `backend` launches. */
-const coordinatorOver =
-  (backend: Layer.Layer<ChildBackend | StubChildren>) => (journal: Layer.Layer<AttemptJournal>) =>
-    CoordinatorRuntime.layer.pipe(
-      Layer.provide(Layer.mergeAll(journal, WakeUp.rules)),
-      Layer.provideMerge(backend),
-    );
 
 /** Holds each child's start, after completing `reached`, until `release` completes. */
 const holdingStart =
@@ -174,10 +113,7 @@ describe("event-driven coordinator operator input", () => {
       const warning = AttemptChannel.Steer.make({
         message: "85 of 100 tokens used by this Attempt; commit and push your work now.",
       });
-      yield* process.attempts.intervene(
-        attemptId,
-        input(AttemptChannel.ParentTarget.make(), warning, "engine"),
-      );
+      yield* process.attempts.intervene(attemptId, toParent(warning, "engine"));
       const queued = yield* stored(database, attemptId);
       yield* child.readQueued;
       yield* child.emit(
@@ -969,10 +905,7 @@ describe("event-driven coordinator operator input across restarts", () => {
         message: "85 of 100 tokens used by this Attempt; commit and push your work now.",
       });
       const warned = yield* Effect.forkChild(
-        second.attempts.intervene(
-          attemptId,
-          input(AttemptChannel.ParentTarget.make(), warning, "engine"),
-        ),
+        second.attempts.intervene(attemptId, toParent(warning, "engine")),
       );
       yield* Effect.sleep("50 millis");
       yield* Deferred.succeed(start, undefined);

@@ -384,8 +384,14 @@ describe("local worker restart", () => {
         assert(stale !== undefined);
         assert.deepStrictEqual(stale.parentModel, Option.some(PI_PARENT_MODEL));
         assert(Option.isSome(stale.outcome) && stale.outcome.value._tag === "Failed");
+        // The Run found the parent task gone instead of reattaching the Attempt.
         assert.strictEqual(stale.outcome.value.failure._tag, "InfraFailure");
-        // Startup salvaged the checkout instead of reattaching the Attempt.
+        assert.strictEqual(
+          stale.outcome.value.failure.message,
+          "The orchestrator stopped during the attempt",
+        );
+        // The checkout is salvaged, not kept. The engine's restart tests pin that startup recovery
+        // salvages it.
         assert(Option.isSome(stale.salvage) && stale.salvage.value._tag === "Pushed");
         const salvaged = yield* output("git", [
           "--git-dir",
