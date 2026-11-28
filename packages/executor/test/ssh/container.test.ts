@@ -1,4 +1,4 @@
-import { anthropic, openai } from "@usine/core/agent/provider";
+import { anthropic, openai, opencodeGo } from "@usine/core/agent/provider";
 import { assert, describe, it } from "@effect/vitest";
 import { CHILD_KILL_SCRIPT, HostUnreachable, RemoteShell } from "@usine/agents/child-host";
 import { Agent } from "@usine/core/agent";
@@ -22,7 +22,13 @@ import { readFileSync } from "node:fs";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
 import { SHARED_CACHES } from "../../src/remote/container.ts";
 import { ATTEMPT_IMAGE, type SshWorkerAddress, SshWorkers } from "../../src/ssh/ssh.ts";
-import { fakeGateway, gatewayAddress, gatewayRuntime } from "./gateway/support.ts";
+import {
+  fakeGateway,
+  gatewayAddress,
+  gatewayRuntime,
+  openCodeGoProviders,
+} from "./gateway/support.ts";
+import { openCodeHarnesses } from "./harnesses.ts";
 import {
   ADDRESS,
   aloneOnItem,
@@ -49,6 +55,21 @@ import {
 } from "./support.ts";
 
 const CONTAINER = "usine-remote-run_execute_1";
+
+/** A Gateway that holds an OpenCode Go key. */
+const GO_PROVIDERS = openCodeGoProviders("sk-go-for-container-tests");
+
+const openCodeRequest = CheckoutRequest.make({
+  ...request,
+  agent: Agent.make({
+    ...TEST_AGENT,
+    brain: BrainSpec.make({
+      harness: Harness.make("opencode"),
+      model: ModelId.make("opencode-go/glm-5.3"),
+      effort: "low",
+    }),
+  }),
+});
 const CACHE = `${WORKER_ROOT}/repos/acme_demo.git`;
 const MARKER = `${WORKER_ROOT}/container-checkouts/remote-run_execute_1`;
 
@@ -698,6 +719,108 @@ describe("SSH Worker with Docker", () => {
             address: gatewayAddress({ llmProviders: ["openai-responses"] }),
           }),
         ),
+      );
+    },
+  );
+
+  it.effect(
+    "creates the Attempt's OpenCode home, which gets no file, and mounts it read-write before the container starts",
+    () => {
+      const machine = dockerMachine();
+      const gateway = fakeGateway(machine, GO_PROVIDERS);
+      const home = `${WORKER_ROOT}/opencode/remote-run_execute_1`;
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        yield* (yield* executor.prepare(openCodeRequest)).launch(sink);
+
+        const { words, input } = runOf(machine, CONTAINER);
+        assert.include(input, `USINE_OPENCODE_HOME=${home}\n`);
+        assert.include(mountsOf(words), `type=bind,"source=${home}","destination=${home}"`);
+        assert.isFalse(
+          [...machine.state.files.keys()].some((path) => path.startsWith(`${home}/`)),
+          "usine writes no file into the OpenCode home",
+        );
+        const lines = linesOf(machine);
+        const created = lines.findIndex(
+          (line) => line.includes('umask 077; mkdir -p "$1"') && line.includes(home),
+        );
+        const started = lines.findIndex((line) => line.startsWith("exec 'docker' 'run' "));
+        assert(created >= 0 && created < started, "the home exists before the container starts");
+        const containerGone = lines.findIndex((line) =>
+          line.startsWith(`exec 'docker' 'rm' '--force' '--volumes' '${CONTAINER}'`),
+        );
+        const homeGone = lines.findIndex(
+          (line) => line.includes('rm -rf "$1"') && line.includes(home),
+        );
+        assert(homeGone > containerGone && containerGone >= 0, "the home outlives the container");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          gatewayRuntime(machine, mintingProvider(), gateway, {
+            address: gatewayAddress({ llmProviders: [opencodeGo.slot] }),
+            harnesses: openCodeHarnesses,
+          }),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "fails the Attempt, naming the directory, when a home that the container writes is missing on the machine",
+    () => {
+      const machine = dockerMachine();
+      machine.state.createsAttemptHomes = false;
+      const gateway = fakeGateway(machine, GO_PROVIDERS);
+      const home = `${WORKER_ROOT}/opencode/remote-run_execute_1`;
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        const failure = yield* executor.prepare(openCodeRequest).pipe(Effect.flip);
+        assert.strictEqual(failure._tag, "ExecutorOperationError");
+        assert.include(failure.message, home);
+        assert.isFalse(
+          linesOf(machine).some((line) => line.startsWith("exec 'docker' 'run' ")),
+          "the container doesn't start without the home",
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          gatewayRuntime(machine, mintingProvider(), gateway, {
+            address: gatewayAddress({ llmProviders: [opencodeGo.slot] }),
+            harnesses: openCodeHarnesses,
+          }),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "starts the container without a read-only path or login file that is missing on the machine, and logs both",
+    () => {
+      const machine = dockerMachine();
+      machine.state.missingPaths.add(CREDENTIALS);
+      machine.state.homeFiles.delete(".claude/.credentials.json");
+      const logs = capturedLogs();
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        yield* (yield* executor.prepare(request)).launch(sink);
+
+        const { words } = runOf(machine, CONTAINER);
+        const mounts = mountsOf(words);
+        assert.isFalse(mounts.some((mount) => mount.includes(`"source=${CREDENTIALS}"`)));
+        assert.isFalse(mounts.some((mount) => mount.includes(".claude/.credentials.json")));
+        assert.include(
+          mounts,
+          `type=bind,"source=/home/usine/.claude.json","destination=/usr/local/share/usine/seed/.claude.json",readonly`,
+        );
+        const warning = logs.warnings.find((line) =>
+          line.includes("The container doesn't mount these missing machine paths"),
+        );
+        assert(warning !== undefined, "the skip is logged");
+        assert.include(warning, CREDENTIALS);
+        assert.include(warning, "/home/usine/.claude/.credentials.json");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(runtime(machine, mintingProvider()).pipe(Layer.provideMerge(logs.layer))),
       );
     },
   );

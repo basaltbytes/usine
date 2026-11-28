@@ -1109,6 +1109,8 @@ describe("SSH Worker behind a Gateway", () => {
       machine.state.docker = "running";
       const gateway = fakeGateway(machine, CHATGPT_PROVIDERS);
       const running = `${WORKER_ROOT}/codex/remote-run_execute_1`;
+      // The Gateway holds OpenAI, so the Attempt's container also mounts an OpenCode home.
+      const runningOpenCode = `${WORKER_ROOT}/opencode/remote-run_execute_1`;
       const crashed = `${WORKER_ROOT}/codex/crashed-run_execute_1`;
       const kept = `${WORKER_ROOT}/codex/kept-run_execute_1`;
       // An earlier process crashed: recovery removed one Attempt's checkout and kept another's.
@@ -1118,7 +1120,10 @@ describe("SSH Worker behind a Gateway", () => {
         const executor = yield* Executor;
         const prepared = yield* executor.prepare(codexRequest);
         yield* executor.sweep;
-        assert.sameMembers([...machine.state.attemptHomes.keys()], [running, kept]);
+        assert.sameMembers(
+          [...machine.state.attemptHomes.keys()],
+          [running, runningOpenCode, kept],
+        );
         machine.state.reachable = false;
         yield* executor.sweep;
         machine.state.reachable = true;

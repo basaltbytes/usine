@@ -1,6 +1,4 @@
 import { anthropic, openai, opencodeGo } from "@usine/core/agent/provider";
-import { catalog } from "@usine/agents/harness";
-import { harnessesLiveFrom } from "@usine/agents/harness/node";
 import { assert, describe, it } from "@effect/vitest";
 import { RemoteShell } from "@usine/agents/child-host";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
@@ -20,7 +18,6 @@ import {
 import type { AttemptRequest } from "@usine/durable/attempt-runtime";
 import { completes, type StubParent, StubStorage } from "@usine/durable/testing";
 import {
-  ApiKey,
   LlmProvider,
   AnthropicSubscriptionToken,
   ChatGptLogin,
@@ -55,7 +52,8 @@ import {
   stdinValue,
 } from "../support.ts";
 import { boxdSettings, hetznerSettings } from "./support.ts";
-import { fakeGateway, gatewayAddress } from "../gateway/support.ts";
+import { fakeGateway, gatewayAddress, openCodeGoProviders } from "../gateway/support.ts";
+import { openCodeHarnesses } from "../harnesses.ts";
 import { fakeProviders } from "./fake-providers.ts";
 
 import {
@@ -96,19 +94,7 @@ const openCodeAgent = Agent.make({
 const openCodeRequest = CheckoutRequest.make({ ...request, agent: openCodeAgent });
 
 /** A Gateway that holds only the OpenCode Go plan's key. */
-const GO_PROVIDERS = {
-  [opencodeGo.slot]: LlmProvider.make({
-    upstream: Option.none(),
-    credential: ApiKey.make({ key: Redacted.make("sk-go-for-provisioned-tests") }),
-  }),
-};
-
-/** The harnesses, with OpenCode's probe answered by Claude Code's runtime on the fake machine. */
-const openCodeHarnesses = harnessesLiveFrom(catalog, (runtimes) => {
-  const runtime = runtimes.find(({ id }) => id === "claude");
-  assert(runtime !== undefined);
-  return runtimes.map((each) => (each.id === "opencode" ? { ...runtime, id: each.id } : each));
-}).pipe(Layer.orDie);
+const GO_PROVIDERS = openCodeGoProviders("sk-go-for-provisioned-tests");
 
 const OPENAI_KEY = "sk-proj-openai-for-provisioned-tests";
 
@@ -542,6 +528,61 @@ describe("Provisioned SSH Worker", () => {
         Effect.provide(
           runtimeOf(machine, providers, hetznerAddress, { parent }).pipe(
             Layer.provideMerge(logs.layer),
+          ),
+        ),
+      );
+    },
+  );
+
+  // The Gateway holds the OpenCode Go slot, so it holds and mounts the OpenCode home either way.
+  it.live.each([
+    { harness: "OpenCode", checkout: openCodeRequest, variable: "USINE_OPENCODE_HOME" },
+    { harness: "Codex", checkout: codexRequest, variable: "CODEX_HOME" },
+  ])(
+    "creates the $harness home of an Attempt on the provisioner's OpenAI key and mounts each harness home once in the Attempt's container",
+    ({ checkout, variable }) => {
+      const machine = fakeMachine();
+      machine.state.docker = "running";
+      const providers = fakeProviders();
+      const gateway = fakeGateway(machine, GO_PROVIDERS);
+      const openCodeHome = `${ROOT}/workers/eu-one/opencode/remote-run_execute_1`;
+      const home = checkout === codexRequest ? CODEX_HOME : openCodeHome;
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        const machines = yield* WorkerMachines;
+        yield* executor.preflight(WORKER, [checkout.agent.brain], 1);
+        const grant = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [
+          checkout.agent.brain,
+        ]);
+        yield* (yield* executor.prepare(checkout)).launch(sink);
+        const run = machine.state.calls.find(
+          ({ line }) =>
+            line.startsWith("exec 'docker' 'run' ") &&
+            line.includes("'usine-remote-run_execute_1'"),
+        );
+        assert(run !== undefined, "the Attempt ran in a container");
+        assert.include(run.input, `OPENAI_API_KEY=${OPENAI_KEY}`);
+        assert.include(run.input, `${variable}=${home}\n`);
+        const mounts = (path: string) =>
+          run.line.split(`type=bind,"source=${path}","destination=${path}"`).length - 1;
+        assert.strictEqual(mounts(home), 1, "the container mounts the Attempt's harness home once");
+        assert.strictEqual(mounts(openCodeHome), 1, "the container mounts the OpenCode home once");
+        if (checkout === openCodeRequest)
+          assert.isFalse(
+            [...machine.state.files.keys()].some((path) => path.startsWith(`${home}/`)),
+            "usine writes no file into the OpenCode home",
+          );
+        yield* machines.release(grant.hold);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          gatewayRuntimeOf(
+            machine,
+            providers,
+            gateway,
+            gatewayHetznerAddress([opencodeGo.slot], { openai: OPENAI_KEY }),
+            completes,
+            openCodeHarnesses,
           ),
         ),
       );

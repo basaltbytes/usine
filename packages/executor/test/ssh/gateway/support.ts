@@ -3,6 +3,7 @@ import { NodeCrypto } from "@effect/platform-node";
 import {
   anthropic,
   GatewaySlot,
+  opencodeGo,
   type ModelProviderCatalog,
   modelProviders,
 } from "@usine/core/agent/provider";
@@ -121,6 +122,14 @@ const GATEWAY_PROVIDERS: LlmProviders = {
     credential: ApiKey.make({ key: Redacted.make("sk-ant-api03-for-executor-tests") }),
   }),
 };
+
+/** Returns the LLM providers of a Gateway that holds only the OpenCode Go slot, with `key`. */
+export const openCodeGoProviders = (key: string): LlmProviders => ({
+  [opencodeGo.slot]: LlmProvider.make({
+    upstream: Option.none(),
+    credential: ApiKey.make({ key: Redacted.make(key) }),
+  }),
+});
 
 /**
  * Returns a Gateway's real admin API and attachment store, served in memory. Handlers run in

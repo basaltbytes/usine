@@ -23,6 +23,9 @@ for home in "$1"/* "$1"/.[!.]* "$1"/..?*; do
 done
 `.trim();
 
+/** Creates the home `$1` and each missing parent with mode `0700`. */
+const CREATE_HOME_SCRIPT = 'umask 077; mkdir -p "$1"';
+
 /** Removes the home `$1` only after its attempt's checkout `$2` is gone. */
 const RELEASE_HOME_SCRIPT = String.raw`
 set -e
@@ -42,10 +45,10 @@ export const attemptHomeIn = (
 ): string => `${workerDirectory}/${safeSegment(harness)}/${safeSegment(attemptId)}`;
 
 /**
- * Tracks the harness homes that Attempts in this process use. `hold` gives an Attempt its harness
- * home and removes the directory on scope closure only if its checkout is gone. `sweep` removes
- * harness homes on a long-lived machine that no Attempt holds and whose Attempt has no checkout
- * there, which a crash or a failed removal left.
+ * Tracks the harness homes that Attempts in this process use. `hold` creates an Attempt's harness
+ * home on the machine and removes the directory on scope closure only if its checkout is gone.
+ * `sweep` removes harness homes on a long-lived machine that no Attempt holds and whose Attempt
+ * has no checkout there, which a crash or a failed removal left.
  */
 export const attemptHomesFor = Effect.fn("SshExecutor.attemptHomesFor")(function* (
   commands: RemoteCommands,
@@ -66,12 +69,13 @@ export const attemptHomesFor = Effect.fn("SshExecutor.attemptHomesFor")(function
     machine: SshMachine,
     attemptId: AttemptId,
     descriptor: HarnessDescriptor,
+    operation: ExecutorOperation,
   ) {
     const home = attemptHomeIn(machine.workerDirectory, attemptId, descriptor.id);
     const checkout = `${machine.workerDirectory}/attempts/${safeSegment(attemptId)}`;
     const fields = { attemptId, worker: machine.address.name, home };
     yield* Effect.annotateCurrentSpan(fields);
-    // Held before the caller writes the directory, so a sweep that lists it finds the hold.
+    // Held before the directory exists, so a sweep that lists it finds the hold.
     yield* Effect.acquireRelease(count(home, 1), () =>
       commands
         .run("cleanup", machine.shell, "sh", ["-c", RELEASE_HOME_SCRIPT, "sh", home, checkout])
@@ -94,6 +98,11 @@ export const attemptHomesFor = Effect.fn("SshExecutor.attemptHomesFor")(function
           Effect.ensuring(count(home, -1)),
         ),
     );
+    yield* commands.run(operation, machine.shell, "sh", ["-c", CREATE_HOME_SCRIPT, "sh", home]);
+    yield* Effect.logDebug("Created the Attempt's harness home", {
+      ...fields,
+      harness: descriptor.id,
+    });
     return home;
   });
 
@@ -116,13 +125,7 @@ export const attemptHomesFor = Effect.fn("SshExecutor.attemptHomesFor")(function
       );
     return yield* Effect.forEach(directories, ({ descriptor, directory }) =>
       Effect.gen(function* () {
-        const home = yield* hold(machine, attemptId, descriptor);
-        yield* commands.run(operation, machine.shell, "sh", [
-          "-c",
-          'umask 077; mkdir -p "$1"',
-          "sh",
-          home,
-        ]);
+        const home = yield* hold(machine, attemptId, descriptor, operation);
         yield* Effect.logInfo("Prepared the attempt's persistent session directory", {
           attemptId,
           worker: machine.address.name,

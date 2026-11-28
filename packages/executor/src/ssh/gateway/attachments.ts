@@ -74,8 +74,9 @@ const configDirectories = (catalog: HarnessCatalog, machine: SshMachine, attempt
 /**
  * Grants each Attempt repository access through the Gateway without a token on the machine
  * (ADR 0027). Attaches the token, renews it before expiry, re-stores it every two minutes, and
- * detaches it when the scope closes. Allocates the homes required by registered gateway wiring through `holdAttemptHome`. On first use of a Worker, detaches attachments
- * left by an earlier process.
+ * detaches it when the scope closes. Creates the home of each harness whose Gateway wiring needs
+ * one through `holdAttemptHome`. On first use of a Worker, detaches attachments left by an
+ * earlier process.
  */
 export const gatewayAttachmentsFor = Effect.fn("SshExecutor.gatewayAttachmentsFor")(function* (
   commands: RemoteCommands,
@@ -208,7 +209,7 @@ export const gatewayAttachmentsFor = Effect.fn("SshExecutor.gatewayAttachmentsFo
           Option.exists(worker.credential, ({ home }) => Option.isSome(home)) &&
           catalog.gatewayHolds(id, settings.llmProviders),
       ),
-      (descriptor) => holdAttemptHome(machine, attemptId, descriptor),
+      (descriptor) => holdAttemptHome(machine, attemptId, descriptor, operation),
     );
     yield* writeMachineFiles(
       commands,
