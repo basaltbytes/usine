@@ -68,6 +68,11 @@ export const providerCommand = Effect.fn("Cli.providerLogin")(function* (
       ? status.targets
       : status.targets.filter(({ target }) => target === targetName);
   const target = targets[0];
+  if (target === undefined && targetName !== null)
+    return yield* authFailure(
+      `This instance has no destination ${targetName}. Choose ${status.targets.map(({ target }) => target).join(", ")}.`,
+      400,
+    );
   if (targets.length !== 1 || target === undefined)
     return yield* authFailure(
       "Choose one destination with --target <gateway SSH destination>. Run this command once for each gateway.",
