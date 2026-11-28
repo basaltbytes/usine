@@ -166,8 +166,10 @@ import {
   OperatorObservation,
   type WriteInputs,
   type WriteOperation,
+  type WriteResolution,
 } from "../src/operator/operator.ts";
 import { writeDeclarations } from "../src/operator/operations/declarations.ts";
+import { decodeWriteRequest, type RawWriteRequest } from "../src/operator/operations/requests.ts";
 import { jsonBytes, PAGE_BYTES } from "../src/operator/page.ts";
 import type { RunTextPageView, RunTranscriptPageView } from "../src/operator/run-pages/view.ts";
 import { type FactoryOverview, ReadyOverview } from "../src/operator/overview/view.ts";
@@ -3911,11 +3913,12 @@ describe("Operator write access", () => {
   const local = WorkerName.make("local");
 
   /**
-   * A write operation's sample input with a target in project alpha, or on the instance, the
-   * target, scope, and permission that a request of it states, and the Operator member that its
-   * handler calls, if the Operator answers it.
+   * A write operation's sample input with a target in project alpha, or on the instance, the tool
+   * arguments that decode to it, the target, scope, and permission that a request of it states,
+   * and the Operator member that its handler calls, if the Operator answers it.
    */
   interface Sample<Input> {
+    readonly raw: RawWriteRequest;
     readonly input: Input;
     readonly target: string;
     readonly scope: AccessScope;
@@ -3932,33 +3935,43 @@ describe("Operator write access", () => {
       operator: Operator["Service"],
       runId: RunId,
     ) => Effect.Effect<unknown, { readonly _tag: string }>,
+    body?: Schema.Json,
   ): Sample<RunId> => ({
+    raw: { params: { runId }, body },
     input: runId,
     target: `run ${runId}`,
     scope: alpha,
     permission: "operate",
     call: Option.some(call),
   });
-  const onInstance: Sample<void> = {
+  const onInstance = (body?: Schema.Json): Sample<void> => ({
+    raw: { params: {}, body },
     input: undefined,
     target: "the instance",
     scope: instanceScope,
     permission: "admin",
     call: Option.none(),
-  };
+  });
+  const editBody = { task: snapshot.task, agent: agentFile.name };
+  const needBody = { id: "need-1", revision: "1" };
   type Samples = { readonly [K in WriteOperation]: Sample<WriteInputs[K]> };
   const samples: Samples = {
     approve: inRun((operator, id) => operator.approve(id)),
     retry: inRun((operator, id) => operator.retry(id)),
     cancel: inRun((operator, id) => operator.cancel(id)),
-    resolveFailure: inRun((operator, id) => operator.resolveFailure(id, attemptId)),
-    applyCiLabels: inRun((operator, id) => operator.applyCiLabels(id, attemptId)),
-    editAndRetry: inRun((operator, id) => operator.editAndRetry(id, edit)),
-    runAgain: inRun((operator, id) => operator.runAgain(id, edit)),
-    intervene: inRun((operator, id) =>
-      Effect.flatMap(intervention, (input) => operator.intervene(id, input)),
+    resolveFailure: inRun((operator, id) => operator.resolveFailure(id, attemptId), { attemptId }),
+    applyCiLabels: inRun((operator, id) => operator.applyCiLabels(id, attemptId), { attemptId }),
+    editAndRetry: inRun((operator, id) => operator.editAndRetry(id, edit), editBody),
+    runAgain: inRun((operator, id) => operator.runAgain(id, edit), editBody),
+    intervene: inRun(
+      (operator, id) => Effect.flatMap(intervention, (input) => operator.intervene(id, input)),
+      { attemptId, action: { _tag: "Steer", message: "Continue" } },
     ),
     moveProjectItem: {
+      raw: {
+        params: { project: "alpha", item: "31" },
+        body: { repository, toLane: "authored:In review" },
+      },
       input: move,
       target: `${repository}#31`,
       scope: alpha,
@@ -3966,6 +3979,10 @@ describe("Operator write access", () => {
       call: Option.some((operator, input) => operator.moveBoardItem(input)),
     },
     moveBoardItem: {
+      raw: {
+        params: { owner: "basaltbytes", repository: "usine", item: "31" },
+        body: { toLane: "authored:In review" },
+      },
       input: move,
       target: `${repository}#31`,
       scope: alpha,
@@ -3973,6 +3990,7 @@ describe("Operator write access", () => {
       call: Option.some((operator, input) => operator.moveBoardItem(input)),
     },
     pause: {
+      raw: { params: { loop: "deploy" }, body: undefined },
       input: LoopName.make("deploy"),
       target: "loop alpha/deploy",
       scope: alpha,
@@ -3980,6 +3998,7 @@ describe("Operator write access", () => {
       call: Option.some((operator, input) => operator.pause(input)),
     },
     unpause: {
+      raw: { params: { loop: "deploy" }, body: undefined },
       input: LoopName.make("deploy"),
       target: "loop alpha/deploy",
       scope: alpha,
@@ -3987,6 +4006,7 @@ describe("Operator write access", () => {
       call: Option.some((operator, input) => operator.unpause(input)),
     },
     pauseProjectLoop: {
+      raw: { params: { project: "alpha", loop: "review" }, body: undefined },
       input: LoopName.make("alpha/review"),
       target: "loop alpha/review",
       scope: alpha,
@@ -3994,6 +4014,7 @@ describe("Operator write access", () => {
       call: Option.some((operator, input) => operator.pause(input)),
     },
     unpauseProjectLoop: {
+      raw: { params: { project: "alpha", loop: "review" }, body: undefined },
       input: LoopName.make("alpha/review"),
       target: "loop alpha/review",
       scope: alpha,
@@ -4001,6 +4022,7 @@ describe("Operator write access", () => {
       call: Option.some((operator, input) => operator.unpause(input)),
     },
     resetCycleBudget: {
+      raw: { params: {}, body: { askId } },
       input: askId,
       target: `cycle budget ask ${askId}`,
       scope: alpha,
@@ -4008,6 +4030,7 @@ describe("Operator write access", () => {
       call: Option.some((operator, input) => operator.resetCycleBudget(input)),
     },
     dismissNeed: {
+      raw: { params: {}, body: needBody },
       input: need,
       target: "attention item need-1",
       scope: instanceScope,
@@ -4015,6 +4038,7 @@ describe("Operator write access", () => {
       call: Option.some((operator, input) => operator.dismissNeed(input)),
     },
     undoDismissNeed: {
+      raw: { params: {}, body: needBody },
       input: need,
       target: "attention item need-1",
       scope: instanceScope,
@@ -4022,6 +4046,7 @@ describe("Operator write access", () => {
       call: Option.some((operator, input) => operator.undoDismissNeed(input)),
     },
     runWorkerPreflight: {
+      raw: { params: { worker: "local" }, body: undefined },
       input: local,
       target: "worker local",
       scope: instanceScope,
@@ -4029,32 +4054,53 @@ describe("Operator write access", () => {
       call: Option.some((operator, input) => operator.runWorkerPreflight(input)),
     },
     discardLeftovers: {
+      raw: { params: { worker: "local" }, body: undefined },
       input: local,
       target: "worker local",
       scope: instanceScope,
       permission: "admin",
       call: Option.some((operator, input) => operator.discardLeftovers(input)),
     },
-    upgradeStatus: onInstance,
-    cancelUpgrade: onInstance,
-    requestUpgrade: onInstance,
-    workers: onInstance,
-    configurationRepositories: onInstance,
+    upgradeStatus: onInstance(),
+    cancelUpgrade: onInstance(),
+    requestUpgrade: onInstance({ timing: "idle" }),
+    workers: onInstance(),
+    configurationRepositories: onInstance(),
   };
 
   /**
-   * Checks that a request of `operation` states the sample's target, scope, and permission; that
-   * this access passes the operation's check and the same access elsewhere doesn't; and that a
-   * caller who can't read the scope can't resolve the target.
+   * Checks that the sample's tool arguments decode to its input; that a request of `operation`
+   * states the sample's target, scope, and permission, also for a caller who can only read that
+   * scope; that this access passes the operation's check and the same access elsewhere doesn't;
+   * and that a caller who can't read the scope can't resolve the target.
    */
   const verify = <K extends WriteOperation>(operator: Operator["Service"], operation: K) =>
     Effect.gen(function* () {
       const sample = samples[operation];
-      const resolution = yield* operator.resolveWrite({ operation, input: sample.input });
+      const request = yield* decodeWriteRequest(operation, sample.raw);
+      assert.deepStrictEqual(request.input, sample.input, `${operation} decodes its arguments`);
+      const stated = (resolution: WriteResolution) => [
+        resolution.target,
+        resolution.scope,
+        resolution.permission,
+      ];
+      const resolution = yield* operator.resolveWrite(request);
       assert.deepStrictEqual(
-        [resolution.target, resolution.scope, resolution.permission],
+        stated(resolution),
         [sample.target, sample.scope, sample.permission],
         operation,
+      );
+      const reader = yield* operator
+        .resolveWrite(request)
+        .pipe(
+          Effect.provideService(RequestPermissions, [
+            PermissionGrant.make({ permission: "read", scope: sample.scope }),
+          ]),
+        );
+      assert.deepStrictEqual(
+        stated(reader),
+        [sample.target, sample.scope, sample.permission],
+        `${operation} for a caller who can read only its scope`,
       );
       const name = OperationName.make(operation);
       const elsewhere =
@@ -4063,7 +4109,7 @@ describe("Operator write access", () => {
           : callCeiling({ operation: name, permission: "operate", scope: alpha });
       if (Option.isSome(sample.call)) {
         const call = sample.call.value(operator, sample.input);
-        const stated = yield* accessCheck(
+        const allowed = yield* accessCheck(
           call,
           callCeiling({
             operation: name,
@@ -4072,7 +4118,7 @@ describe("Operator write access", () => {
           }),
         );
         assert.strictEqual(
-          stated,
+          allowed,
           "Passed",
           `${operation} with the access that its request states`,
         );
@@ -4081,7 +4127,7 @@ describe("Operator write access", () => {
       }
       if (resolution.scope._tag === "Project") {
         const unreadable = yield* operator
-          .resolveWrite({ operation, input: sample.input })
+          .resolveWrite(request)
           .pipe(
             Effect.provideService(RequestPermissions, [
               PermissionGrant.make({ permission: "read", scope: beta }),

@@ -42,7 +42,7 @@ import {
   ConfigurationEditor,
   Operator,
 } from "@usine/orchestrator/operator";
-import { OperatorApi } from "@usine/orchestrator/operator/http";
+import { decodeWriteRequest, OperatorApi } from "@usine/orchestrator/operator/http";
 import { Context, DateTime, Effect, Layer, Option, Redacted, Result, Schema, Stream } from "effect";
 import { HttpRouter } from "effect/http";
 import { AuthApi } from "../../src/auth/api.ts";
@@ -83,8 +83,9 @@ interface MemberGrants {
 /**
  * The operator API with an Operator that records approvals and their actor, alice's role bindings
  * from `grants`, the configuration `editor` if given, and supervisor permissions on in-memory
- * stores. The Operator resolves an approval of run `run-1` in project alpha; it finds no other
- * target.
+ * stores. The Operator resolves an approval of run `run-1`, a pause of loop `deploy` as
+ * `alpha/deploy`, and a pause of project loop `alpha/review`, all in project alpha; it finds no
+ * other target.
  */
 const fixture = (
   grants: MemberGrants,
@@ -106,17 +107,35 @@ const fixture = (
         Effect.map(ActingMember, (actor) => {
           approvals.push({ runId, actor });
         }),
-      resolveWrite: (request) =>
-        request.operation === "approve" && request.input === "run-1"
-          ? Effect.succeed({
-              target: approve.target,
+      resolveWrite: (request) => {
+        const found = (target: string) =>
+          Effect.succeed({
+            target: CallTarget.make(target),
+            scope: alpha,
+            permission: "operate" as const,
+            request,
+          });
+        if (request.operation === "approve" && request.input === "run-1")
+          return found(approve.target);
+        if (request.operation === "pause" && request.input === "deploy")
+          return decodeWriteRequest(request.operation, {
+            params: { loop: "alpha/deploy" },
+            body: undefined,
+          }).pipe(
+            Effect.orDie,
+            Effect.map((qualified) => ({
+              target: CallTarget.make("loop alpha/deploy"),
               scope: alpha,
-              permission: "operate",
-              request,
-            })
-          : Effect.fail(
-              CallTargetNotFoundError.make({ message: "The run of the call was not found." }),
-            ),
+              permission: "operate" as const,
+              request: qualified,
+            })),
+          );
+        if (request.operation === "pauseProjectLoop" && request.input === "alpha/review")
+          return found("loop alpha/review");
+        return Effect.fail(
+          CallTargetNotFoundError.make({ message: "The run of the call was not found." }),
+        );
+      },
     });
     const permissions = permissionsLayer.pipe(
       Layer.provide(actingCallsLayer),
@@ -281,12 +300,32 @@ describe("a supervisor turn's calls that need more than read", () => {
       assert.include(names, "approve");
       const stored = yield* handle("approve", { runId: "run-1" });
       assert.include(stored, "stored permission request r-1");
+      yield* handle("pause", { loop: "deploy" });
+      yield* handle("pauseProjectLoop", { project: "alpha", loop: "review" });
+      yield* handle("checkLoop", { body: {} });
       assert.deepStrictEqual<ReadonlyArray<ReadonlyArray<unknown>>>(
-        calls.map(({ operation, target, scope }) => [operation, target, scope]),
-        [["approve", "run run-1", alpha]],
+        calls.map(({ operation, target, scope, permission }) => [
+          operation,
+          target,
+          scope,
+          permission,
+        ]),
+        [
+          ["approve", "run run-1", alpha, "operate"],
+          ["pause", "loop alpha/deploy", alpha, "operate"],
+          ["pauseProjectLoop", "loop alpha/review", alpha, "operate"],
+          ["checkLoop", "the instance", InstanceScope.make(), "maintain"],
+        ],
+      );
+      assert.deepStrictEqual(
+        calls[1]?.arguments,
+        { loop: "alpha/deploy" },
+        "a short loop name is stored as the loop that the request showed",
       );
       const elsewhere = yield* handle("approve", { runId: "run-9" });
       assert.strictEqual(elsewhere, "The run of the call was not found.");
+      const invalid = yield* handle("resolveFailure", { runId: "run-1" });
+      assert.match(invalid, /^The arguments are invalid:/);
       const binding = yield* handle("replaceConfigurationEntity", {
         kind: "binding",
         identifier: "escalate",
@@ -296,7 +335,11 @@ describe("a supervisor turn's calls that need more than read", () => {
         },
       });
       assert.include(binding, "Role bindings are member access");
-      assert.lengthOf(calls, 1, "an unreadable target or a role binding makes no request");
+      assert.lengthOf(
+        calls,
+        4,
+        "an unreadable target, invalid arguments, or a role binding makes no request",
+      );
       assert.isEmpty(approvals, "nothing ran");
     }).pipe(Effect.scoped),
   );
