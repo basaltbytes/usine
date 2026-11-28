@@ -43,6 +43,7 @@ import {
   type PreparationAccess,
   type RecoveredPlace,
 } from "../checkout/checkout.ts";
+import { type CommandResult, unreachableHost } from "../child-command.ts";
 import { commitIdentity } from "../child-environment.ts";
 import {
   type CheckoutRequest,
@@ -340,30 +341,45 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
       });
     });
 
-    /** Returns whether `path` exists in the sandbox; it doesn't if the sandbox no longer runs. */
+    /**
+     * Returns whether `path` exists in the sandbox; it doesn't if the sandbox no longer runs. If
+     * the sandbox shell can't reach the sandbox, asks the Worker whether it runs.
+     */
     const exists = Effect.fn("CloudflareExecutor.exists")(function* (
       operation: ExecutorOperation,
       worker: CloudflareWorker,
       name: SandboxName,
       path: string,
     ) {
-      const inspected = yield* commands.inspect(operation, worker.shellFor(name), "test", [
-        "-e",
-        path,
-      ]);
-      if (inspected.exitCode === 0) return true;
-      if (inspected.exitCode === 1) return false;
-      // A sandbox that no longer runs has lost its disk, and its shell can't reach it.
-      const summary = yield* worker.client
-        .get(name)
-        .pipe(Effect.mapError(operationError(operation)));
-      if (!Option.exists(summary, ({ running }) => running)) return false;
+      yield* Effect.annotateCurrentSpan({ worker: worker.address.name, sandbox: name, path });
+      const inspected = yield* commands
+        .inspect(operation, worker.shellFor(name), "test", ["-e", path])
+        .pipe(
+          Effect.asSome,
+          Effect.catchIf(unreachableHost, (error) =>
+            Effect.gen(function* () {
+              const summary = yield* worker.client
+                .get(name)
+                .pipe(Effect.mapError(operationError(operation)));
+              if (Option.exists(summary, ({ running }) => running)) return yield* error;
+              // A sandbox that no longer runs has lost its disk, and its shell can't reach it.
+              yield* Effect.logInfo("The sandbox no longer runs, so its files are gone", {
+                worker: worker.address.name,
+                sandbox: name,
+                path,
+              });
+              return Option.none<CommandResult>();
+            }),
+          ),
+        );
+      if (Option.isNone(inspected)) return false;
+      const { exitCode, stderr } = inspected.value;
+      if (exitCode === 0) return true;
+      if (exitCode === 1) return false;
       return yield* ExecutorOperationError.make({
         operation,
         message: `Can't inspect sandbox ${name}`,
-        cause: new Error(
-          inspected.stderr.trim() || `test exited with ${String(inspected.exitCode)}`,
-        ),
+        cause: new Error(stderr.trim() || `test exited with ${String(exitCode)}`),
       });
     });
 
@@ -812,8 +828,9 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
         .get(name)
         .pipe(Effect.mapError(operationError("cleanup")));
       if (Option.isNone(summary)) {
-        yield* Effect.logDebug("The Attempt's sandbox is gone; nothing to reconcile", {
+        yield* Effect.logInfo("The Attempt's sandbox is gone; nothing is left to reconcile", {
           attemptId: attempt.attemptId,
+          worker: attempt.worker,
           host: name,
         });
         return Option.none<RecoveredPlace>();

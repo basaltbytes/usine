@@ -1753,6 +1753,95 @@ describe("SSH Worker with Docker", () => {
       },
     );
 
+  /** The recovery of `request`'s Attempt after a restart. */
+  const recoveryOf = (succeeded: boolean) =>
+    ({
+      attemptId: request.attemptId,
+      repository: request.repository,
+      worker: WORKER,
+      ref: request.salvageRef,
+      permissions: "write",
+      succeeded,
+      open: false,
+      rejected: Option.none(),
+    }) as const;
+
+  const recoverySink = {
+    salvage: () => Effect.void,
+    comments: () => Effect.void,
+    windows: aloneOnItem(),
+  };
+
+  for (const change of ["docker-installed", "docker-removed"] as const)
+    for (const succeeded of [true, false])
+      it.effect(
+        `refuses to recover ${succeeded ? "a succeeded" : "a failed"} Attempt's checkout ${
+          change === "docker-installed"
+            ? "from before Docker, since the SSH user can now use Docker"
+            : "of a container as the SSH user once the machine has no Docker"
+        }`,
+        () => {
+          const machine = change === "docker-installed" ? fakeMachine() : dockerMachine();
+          const credentials = mintingProvider();
+          const storage = new StubStorage();
+          return Effect.gen(function* () {
+            yield* stopWhileRunning(machine, credentials, storage);
+            machine.state.docker = change === "docker-installed" ? "running" : "absent";
+            machine.state.salvage = "dirty";
+            const before = machine.state.calls.length;
+            const failure = yield* Effect.gen(function* () {
+              const executor = yield* Executor;
+              return yield* executor.recover(
+                recoveryOf(succeeded),
+                recoverySink,
+                Effect.succeed(request.commitAuthor),
+              );
+            }).pipe(
+              Effect.flip,
+              Effect.scoped,
+              Effect.provide(runtime(machine, credentials, completes, storage)),
+            );
+            assert.include(
+              failure.message,
+              change === "docker-installed"
+                ? "is from before the machine used containers"
+                : "no longer has a container runtime",
+            );
+            assert.deepStrictEqual(hostGitInCheckout(machine, before), []);
+          });
+        },
+      );
+
+  it.effect("removes a succeeded Attempt's container checkout and its marker in a recovery", () => {
+    const machine = dockerMachine();
+    const credentials = mintingProvider();
+    const storage = new StubStorage();
+    return Effect.gen(function* () {
+      yield* stopWhileRunning(machine, credentials, storage);
+      assert.deepStrictEqual([...machine.state.markers], [MARKER]);
+      const before = machine.state.calls.length;
+      const recovered = yield* Effect.gen(function* () {
+        const executor = yield* Executor;
+        return yield* executor.recover(
+          recoveryOf(true),
+          recoverySink,
+          Effect.succeed(request.commitAuthor),
+        );
+      }).pipe(Effect.scoped, Effect.provide(runtime(machine, credentials, completes, storage)));
+      assert.strictEqual(recovered, "found");
+      const calls = machine.state.calls.slice(before);
+      assert(
+        calls.some(
+          ({ line, container }) =>
+            container === undefined && line.includes('rm -rf "$1"') && line.includes(WORKTREE),
+        ),
+        "the standalone checkout is removed",
+      );
+      assert.deepStrictEqual([...machine.state.markers], [], "the marker goes with the checkout");
+      assert.deepStrictEqual(hostGitInCheckout(machine, before), []);
+    });
+  });
+
   it.effect(
     "fails preflight when the SSH user is in the docker group but has no docker CLI",
     () => {

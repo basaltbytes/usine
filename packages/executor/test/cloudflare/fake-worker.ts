@@ -61,6 +61,8 @@ export interface FakeWorkerState {
   images: Array<string>;
   /** Command lines whose stream drops once, after `Started` and the first half of the output. */
   readonly dropOnce: Set<string>;
+  /** Whether the Worker fails each `DELETE`, as when it can't reach the sandbox's storage. */
+  failDelete: boolean;
   /** Overrides the response to a command; return `None` for the default. */
   respond: (
     sandbox: FakeSandbox,
@@ -242,6 +244,7 @@ export const fakeWorker = Effect.gen(function* () {
     requests: [],
     images: ["usine"],
     dropOnce: new Set(),
+    failDelete: false,
     respond: () => Option.none(),
   };
   const sockets = new WebSocketServer({ noServer: true });
@@ -315,6 +318,8 @@ export const fakeWorker = Effect.gen(function* () {
           return json(response, 200, { stopped: 0 });
         }
         if (request.method === "DELETE") {
+          if (state.failDelete)
+            return json(response, 503, { _tag: "ContainerUnavailable", name, message: "busy" });
           state.sandboxes.delete(name);
           return json(response, 200, { destroyed: true });
         }
@@ -332,7 +337,8 @@ export const fakeWorker = Effect.gen(function* () {
     const [, , , name = "", action, process = ""] = url.pathname.split("/");
     const sandbox = state.sandboxes.get(name);
     sockets.handleUpgrade(request, socket, head, (client) => {
-      if (sandbox === undefined) return client.close(1011);
+      // Like the Worker, refuses exec in a sandbox whose container doesn't run.
+      if (sandbox === undefined || !sandbox.running) return client.close(1011);
       if (action === "exec") return serveExec(state, sandbox, client);
       const pending = pendingAttach.get(process);
       if (pending === undefined) return client.close(1011);

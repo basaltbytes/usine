@@ -15,6 +15,7 @@ import {
   type CheckoutAccess,
   type CheckoutForm,
   linkedWorktreeCheckout,
+  linkedWorktreeForm,
   type PlaceCommands,
   type PreparationAccess,
   type RecoveredPlace,
@@ -628,19 +629,16 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
         return cleaning;
       });
 
+      const linked = linkedWorktreeForm(placeCommands, { layout, url, sharesCache: true });
       const form: CheckoutForm = {
-        layout,
-        url,
-        sharesCache: true,
+        ...linked,
         remove: (git) =>
           Effect.flatMap(isolation, (current) =>
             removing(
               attemptId,
               current._tag === "Container"
                 ? removeStandalone("cleanup", machine, attemptId, worktree)
-                : Effect.asVoid(
-                    git("cleanup", ["--git-dir", cache, "worktree", "remove", "--force", worktree]),
-                  ),
+                : linked.remove(git),
             ),
           ),
         // Without access, nothing starts the Attempt's container, so the one from before the
@@ -656,19 +654,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
                   ),
                 ),
               )
-            : removing(
-                attemptId,
-                Effect.asVoid(
-                  placeCommands.git("cleanup", [
-                    "--git-dir",
-                    cache,
-                    "worktree",
-                    "remove",
-                    "--force",
-                    worktree,
-                  ]),
-                ),
-              ),
+            : removing(attemptId, linked.removeWithoutAccess),
         ),
       };
 
