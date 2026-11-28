@@ -47,7 +47,7 @@ import { WorkerStatus } from "./worker-status.ts";
 
 /**
  * Provides observation, configuration, and attention acknowledgements while trigger credentials
- * are unavailable. No worker runs attempts.
+ * are unavailable. No worker runs attempts. Requires `CurrentInstance`.
  */
 export const operatorObservationLayer = (
   instanceDirectory: InstanceDirectory,

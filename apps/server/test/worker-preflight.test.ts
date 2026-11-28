@@ -31,7 +31,6 @@ import {
   DeskView,
   FactoryOverview,
   Operator,
-  OperatorConfiguration,
   OperatorObservation,
   WorkerPreflightView,
   ConfigurationView,
@@ -174,13 +173,10 @@ it.live(
           ),
           Layer.provide(CompletionCheck.unverified),
         );
-        const observation = Layer.mergeAll(
-          OperatorObservation.layer,
-          Operator.layer,
-          OperatorConfiguration.layer,
-        ).pipe(
+        const observation = Layer.merge(OperatorObservation.layer, Operator.layer).pipe(
           Layer.provide(
             Layer.mergeAll(
+              current,
               Layer.mock(ConfigurationStore)({}),
               Layer.mock(GitHubItemWriter)({}),
               Layer.mock(GitHubItemHistory)({}),
@@ -195,13 +191,8 @@ it.live(
           const runs = yield* RunEngine;
           const steps = yield* StepExecutor;
           const operator = yield* Operator;
-          const configuration = yield* OperatorConfiguration;
           const status = yield* WorkerStatus;
-          const backend = liveBackendLayer(
-            { get: Effect.succeed(fixtureInstance) },
-            operator,
-            configuration,
-          );
+          const backend = liveBackendLayer(operator);
           const server = HttpRouter.serve(
             apiRoutes.pipe(Layer.provide(catalogPools), HttpRouter.provideRequest(backend)),
             { disableLogger: true },
@@ -284,7 +275,7 @@ it.live(
 
             assert.strictEqual((yield* status.checking).size, 0);
 
-            const stored = yield* configuration.view(fixtureInstance);
+            const stored = yield* operator.configuration;
             assert.deepStrictEqual(
               stored.workers.find(({ name }) => name === failedWorker)?.prerequisites,
               fresh.prerequisites,

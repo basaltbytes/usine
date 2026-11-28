@@ -15,7 +15,7 @@ Coordinator startup and `subagent` use the shared harness admission check. `/liv
 - `/gateway`: `gatewayModelAccess(transport, providers?)` returns an Effect that builds Pi model access from a gateway transport. Each Pi provider keeps the wire protocol it speaks and its model request path. A credential check picks the slot of the first of `providers`, by default the Pi harness's catalog providers, that serves that protocol and path and has a credential the Pi provider can use, and model requests go to that slot. Before a check picks one, they go to the first slot that serves the request. Parent admission checks the configured coordinator providers. It uses no local provider login.
 - `/live`: the Node composition: the router over the Pi runtime and the event-driven coordinator, the harness on `<instance>/.usine/durable.sqlite`, Pi's configured models and credentials, the attempt journal on the runtime database's `SqlClient`, and the child backends from `@usine/agents`.
 - `/coordinator/journal`: the `AttemptJournal` port of the event-driven coordinator, with its records and errors. `/coordinator/memory` and `/coordinator/sqlite` provide its adapters; see [Coordinator journal](#coordinator-journal).
-- `/testing`: a scripted parent model and stub children for whole-attempt tests, the routed runtime with an in-memory attempt journal, and a stub `AttemptRuntime` for executor tests.
+- `/testing`: the event-driven coordinator with stub children for whole-attempt tests, a scripted parent model on the routed runtime, and a stub `AttemptRuntime` for executor tests.
 
 ```ts
 import { layer as durableLayer } from "@usine/durable/live";
@@ -152,14 +152,15 @@ Every other event, and an agent without a `decision` brain, takes its rule witho
 ## Testing
 
 ```ts
-import { answer, delegate, layer, StubChildren } from "@usine/durable/testing";
+import { layer, StubChildren } from "@usine/durable/testing";
 
-const attempts = layer({
-  database: "/tmp/attempt.sqlite",
-  parent: [delegate("Fix the flaky test"), answer("Fixed it.")],
-});
+const attempts = layer();
+// In the test: the next child's report completes the attempt.
+const child = yield* (yield* StubChildren).next;
+yield* child.reply("Fixed it.");
 ```
 
+- `layer()` provides the event-driven coordinator as `AttemptRuntime`, with `ChildBackend` and `StubChildren`. The coordinator decides by its rules alone, so a child's report completes the attempt. Its attempt journal is in memory. `layer({ journal })` takes another journal: to simulate a restart, build a second layer on the same journal, such as an already built memory journal or the SQLite journal on the same file.
 - `layer({ database, parent })` provides `AttemptRuntime`, `DurableHarness`, `ChildBackend`, and `StubChildren` on a SQLite file. To simulate a restart, build a second layer on the file with the remaining answers. Attempts go through the router, with the event-driven coordinator on an in-memory journal; `routedRuntimeLayer` is that router without the harness and children.
 - `parent` lists the parent model's answers, one per request: `delegate(task)` calls `subagent`, `answer(text)` is a final answer, and a function gets the request's context and returns an answer.
 - `PARENT_MODEL`, `faux/faux-1`, is the scripted model. It accepts efforts up to `high`; an empty `RunSpec.parentModel` selects it.

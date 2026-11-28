@@ -5,6 +5,7 @@ import { AttemptWindows } from "@usine/core/attempt";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { boardHistory } from "./support/run-reader.ts";
 import { configurationLayer } from "./support/configuration.ts";
+import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { AttentionAcknowledgements } from "@usine/engine/attention";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
@@ -502,8 +503,14 @@ const readTask = (
     const inspected = yield* Ref.make(0);
     const task = yield* Effect.gen(function* () {
       const operator = yield* OperatorObservation;
-      return yield* operator.task(fixtureInstance, project, ItemNumber.make(number), depth);
-    }).pipe(Effect.provide(observation(requested, runEvents, inspected)));
+      return yield* operator.task(project, ItemNumber.make(number), depth);
+    }).pipe(
+      Effect.provide(
+        observation(requested, runEvents, inspected).pipe(
+          Layer.provide(fixedInstanceLayer(fixtureInstance)),
+        ),
+      ),
+    );
     return { task, requested: yield* Ref.get(requested), inspected: yield* Ref.get(inspected) };
   });
 
@@ -531,7 +538,7 @@ describe("Item read", () => {
       yield* Effect.gen(function* () {
         const operator = yield* OperatorObservation;
         const start = ItemEntryCursor.make({ entry: 0, offset: 0 });
-        const item = yield* operator.item(fixtureInstance, repository, ItemNumber.make(41), start);
+        const item = yield* operator.item(repository, ItemNumber.make(41), start);
         assert.strictEqual(item.kind, "pr");
         assert.strictEqual(item.state, "pr-merged");
         assert.deepStrictEqual(
@@ -540,10 +547,14 @@ describe("Item read", () => {
         );
         assert.isNull(item.next);
         const missing = yield* operator
-          .item(fixtureInstance, repository, ItemNumber.make(9_999), start)
+          .item(repository, ItemNumber.make(9_999), start)
           .pipe(Effect.flip);
         assert.strictEqual(missing._tag, "BoardItemNotFoundError");
-      }).pipe(Effect.provide(observation(requested)));
+      }).pipe(
+        Effect.provide(
+          observation(requested).pipe(Layer.provide(fixedInstanceLayer(fixtureInstance))),
+        ),
+      );
     }),
   );
 });

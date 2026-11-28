@@ -4,6 +4,7 @@ import { idleCiMonitor } from "./support/ci.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { testAppLayer } from "./support/github-app.ts";
 import { configurationLayer } from "./support/configuration.ts";
+import { fixedInstanceLayer } from "./support/current-instance.ts";
 // This synchronous Node crypto boundary requires native key and cipher operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createHash } from "node:crypto";
@@ -241,8 +242,12 @@ const executor = Layer.succeed(StepExecutor)({
       : Effect.fail(QuestionFailure.make({ question })),
 });
 
-/** Runs `test` against a real engine in a fresh instance folder, a fake GitHub, and the Operator. */
+/**
+ * Runs `test` against a real engine in a fresh instance folder, a fake GitHub, and the Operator of
+ * `instance`.
+ */
 const withFactory = <A, E>(
+  instance: LoadedInstance,
   items: Map<number, GitHubItem>,
   test: Effect.Effect<
     A,
@@ -301,6 +306,7 @@ const withFactory = <A, E>(
     return yield* test.pipe(
       Effect.provide(
         Operator.layer.pipe(
+          Layer.provide(fixedInstanceLayer(instance)),
           Layer.provide(configurationLayer),
           Layer.provideMerge(polling),
           Layer.provide(catalogPools),
@@ -322,12 +328,11 @@ const settledRuns = Effect.gen(function* () {
   );
 });
 
-const needTags = (instance: LoadedInstance) =>
-  Effect.gen(function* () {
-    const operator = yield* Operator;
-    const overview = yield* operator.overview(instance);
-    return overview.needsYou.map((need) => need._tag);
-  });
+const needTags = Effect.gen(function* () {
+  const operator = yield* Operator;
+  const overview = yield* operator.overview;
+  return overview.needsYou.map((need) => need._tag);
+});
 
 /** Applies `change` to Item `number`, as a GitHub event would. */
 const update = (items: Map<number, GitHubItem>, number: number, change: Partial<GitHubItem>) => {
@@ -346,6 +351,7 @@ describe("Items no Loop acts on", () => {
         ]);
         const instance = yield* instanceWith([reviewPr]);
         return yield* withFactory(
+          instance,
           items,
           Effect.gen(function* () {
             const polling = yield* PollingTriggers;
@@ -355,14 +361,14 @@ describe("Items no Loop acts on", () => {
             update(items, 468, { round: 2 });
             const blocked = (yield* polling.poll(instance)).submissions[0];
             assert(blocked?._tag === "CycleBlocked");
-            const attentionTags = yield* needTags(instance);
+            const attentionTags = yield* needTags;
             assert.deepStrictEqual(attentionTags, ["CycleBudgetNeed"]);
             update(items, 468, { state: "MERGED" });
             const merged = yield* polling.poll(instance);
             assert.deepStrictEqual(merged.submissions, []);
             const currentAsks = yield* budgets.asks;
             assert.deepStrictEqual(currentAsks, []);
-            const currentAttentionTags = yield* needTags(instance);
+            const currentAttentionTags = yield* needTags;
             assert.deepStrictEqual(currentAttentionTags, []);
             const currentGeneration = yield* budgets.generation(gitHubItemKey(repository, 468));
             assert.strictEqual(currentGeneration, 0);
@@ -370,7 +376,7 @@ describe("Items no Loop acts on", () => {
             update(items, 468, { state: "OPEN" });
             const reopened = (yield* polling.poll(instance)).submissions[0];
             assert(reopened?._tag === "CycleBlocked");
-            const nextAttentionTags = yield* needTags(instance);
+            const nextAttentionTags = yield* needTags;
             assert.deepStrictEqual(nextAttentionTags, ["CycleBudgetNeed"]);
           }),
         );
@@ -408,12 +414,13 @@ describe("Items no Loop acts on", () => {
         }),
       });
       return yield* withFactory(
+        instance,
         items,
         Effect.gen(function* () {
           const polling = yield* PollingTriggers;
           const operator = yield* Operator;
           yield* polling.poll(instance);
-          const overview = yield* operator.overview(instance);
+          const overview = yield* operator.overview;
           const cards = overview.projects.flatMap(({ board }) =>
             board.lanes.flatMap(({ items }) => items),
           );
@@ -422,18 +429,12 @@ describe("Items no Loop acts on", () => {
           assert(cards.some(({ number }) => number === 195));
           assert(!cards.some(({ number }) => number === 202));
           for (const number of [182, 195]) {
-            const task = yield* operator.task(
-              instance,
-              repository,
-              ItemNumber.make(number),
-              "results",
-            );
+            const task = yield* operator.task(repository, ItemNumber.make(number), "results");
             assert.strictEqual(task.number, number);
             assert.strictEqual(task.lane.name, "Ready");
             assert.strictEqual(task.runs[0]?.state, "Waiting");
           }
           yield* operator.moveBoardItem(
-            instance,
             BoardMove.make({
               repository,
               item: ItemNumber.make(195),
@@ -474,12 +475,7 @@ describe("Items no Loop acts on", () => {
               },
             }),
           );
-          const relabeled = yield* operator.task(
-            instance,
-            repository,
-            ItemNumber.make(182),
-            "results",
-          );
+          const relabeled = yield* operator.task(repository, ItemNumber.make(182), "results");
           assert.strictEqual(relabeled.lane.name, "Triage");
           assert.strictEqual(relabeled.runs[0]?.state, "Waiting");
           yield* writer.upsert(
@@ -518,19 +514,14 @@ describe("Items no Loop acts on", () => {
               },
             }),
           );
-          const linked = yield* operator.task(
-            instance,
-            repository,
-            ItemNumber.make(702),
-            "results",
-          );
+          const linked = yield* operator.task(repository, ItemNumber.make(702), "results");
           assert.deepStrictEqual(
             linked.items.map(({ number }) => number),
             [182, 702],
           );
           assert.strictEqual(linked.current, stored.value.itemKey);
 
-          const grouped = (yield* operator.overview(instance)).projects.flatMap(({ board }) =>
+          const grouped = (yield* operator.overview).projects.flatMap(({ board }) =>
             board.lanes.flatMap(({ items }) => items),
           );
           assert.lengthOf(grouped, 501);
@@ -546,7 +537,7 @@ describe("Items no Loop acts on", () => {
             }),
           );
 
-          const refreshed = (yield* operator.overview(instance)).needsYou.filter(
+          const refreshed = (yield* operator.overview).needsYou.filter(
             (need) => need._tag === "ApprovalNeed",
           );
           assert.lengthOf(refreshed, 2);
@@ -557,15 +548,15 @@ describe("Items no Loop acts on", () => {
           assert.strictEqual(refreshed.find(({ item }) => item !== null)?.item?.number, 195);
           const waiting = approvals.find(({ item }) => item?.number === 195);
           assert(waiting !== undefined);
-          yield* operator.cancel(instance, waiting.runId);
-          const afterCancel = yield* operator.overview(instance);
+          yield* operator.cancel(waiting.runId);
+          const afterCancel = yield* operator.overview;
           assert(
             !afterCancel.projects.some(({ board }) =>
               board.lanes.some(({ items }) => items.some(({ number }) => number === 195)),
             ),
           );
           const missing = yield* operator
-            .task(instance, repository, ItemNumber.make(195), "results")
+            .task(repository, ItemNumber.make(195), "results")
             .pipe(Effect.flip);
           assert.strictEqual(missing._tag, "BoardItemNotFoundError");
         }),
@@ -582,13 +573,14 @@ describe("Items no Loop acts on", () => {
         ]);
         const instance = yield* instanceWith([startDev("required")]);
         return yield* withFactory(
+          instance,
           items,
           Effect.gen(function* () {
             const polling = yield* PollingTriggers;
             const reader = yield* RunReader;
             const opened = (yield* polling.poll(instance)).submissions[0];
             assert(opened?._tag === "Claimed");
-            const attentionTags = yield* needTags(instance);
+            const attentionTags = yield* needTags;
             assert.deepStrictEqual(attentionTags, ["ApprovalNeed"]);
             update(items, 74, { state: "CLOSED" });
             const closed = yield* polling.poll(instance);
@@ -596,7 +588,7 @@ describe("Items no Loop acts on", () => {
             const revoked = yield* reader.inspect(opened.runId);
             assert(revoked.run.state._tag === "Canceled");
             assert.strictEqual(revoked.run.state.reason._tag, "Revoked");
-            const currentAttentionTags = yield* needTags(instance);
+            const currentAttentionTags = yield* needTags;
             assert.deepStrictEqual(currentAttentionTags, []);
           }),
         );
@@ -614,6 +606,7 @@ describe("Items no Loop acts on", () => {
         ]);
         const instance = yield* instanceWith([startDev("none"), reviewPr]);
         return yield* withFactory(
+          instance,
           items,
           Effect.gen(function* () {
             const polling = yield* PollingTriggers;
@@ -623,7 +616,7 @@ describe("Items no Loop acts on", () => {
             for (const number of [468, 469]) update(items, number, { round: 2 });
             yield* polling.poll(instance);
 
-            assert.deepStrictEqual([...(yield* needTags(instance))].sort(), [
+            assert.deepStrictEqual([...(yield* needTags)].sort(), [
               "CycleBudgetNeed",
               "CycleBudgetNeed",
               "RunFailureNeed",
@@ -631,7 +624,7 @@ describe("Items no Loop acts on", () => {
             for (const number of [468, 469]) update(items, number, { state: "MERGED" });
             update(items, 177, { state: "CLOSED" });
             yield* polling.poll(instance);
-            const attentionTags = yield* needTags(instance);
+            const attentionTags = yield* needTags;
             assert.deepStrictEqual(attentionTags, []);
             const currentAsks = yield* budgets.asks;
             assert.deepStrictEqual(currentAsks, []);
