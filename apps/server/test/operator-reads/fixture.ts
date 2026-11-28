@@ -344,6 +344,7 @@ const decodeConfigurationSummary = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ConfigurationSummaryView),
 );
 const decodeFiles = Schema.decodeUnknownEffect(Schema.fromJsonString(FileChanges));
+const decodeAgents = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(AgentName)));
 const encodeCursor = Schema.encodeEffect(RunTranscriptCursor);
 const bytes = (value: string) => new TextEncoder().encode(value).length;
 
@@ -622,7 +623,9 @@ const checkToolResults = Effect.fn("test.checkToolResults")(function* (
   sizes.statistics = bytes(statisticsText);
   const runStatisticsText = yield* succeeded("runStatistics", { window: "all" });
   sizes.runStatistics = bytes(runStatisticsText);
-  yield* succeeded("agents", {});
+  const agentsText = yield* succeeded("agents", {});
+  const agents = yield* decodeAgents(agentsText);
+  assert.deepStrictEqual(agents, [developer.name]);
   yield* succeeded("serverReady", {});
   yield* succeeded("configurationCapabilities", {});
   // Upgrades aren't part of this fixture, so the read fails with a short error.

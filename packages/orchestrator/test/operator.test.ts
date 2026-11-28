@@ -595,9 +595,9 @@ const testLayer = (
   });
   const controls = Layer.succeed(LoopControl)({
     isPaused: () => Effect.succeed(true),
-    pause: () => Effect.succeed(LoopRuntimeState.make({ loop: loopName, paused: true })),
+    pause: (loop) => Effect.succeed(LoopRuntimeState.make({ loop, paused: true })),
     states: Effect.succeed([LoopRuntimeState.make({ loop: loopName, paused: true })]),
-    unpause: () => Effect.succeed(LoopRuntimeState.make({ loop: loopName, paused: false })),
+    unpause: (loop) => Effect.succeed(LoopRuntimeState.make({ loop, paused: false })),
   });
   const itemReader = Layer.succeed(ItemProjectionReader)({
     openIssues: () => Effect.die("the operator does not check open issues"),
@@ -3671,34 +3671,40 @@ it.effect("filters cached project lists and refuses actions outside a project bi
   }),
 );
 
+// Loops in two Projects: `deploy` and `triage` are unique short names, and `review` is ambiguous.
+const projectLoopsInstance = Effect.gen(function* () {
+  const fixtureInstance = yield* instance;
+  const config = yield* Schema.decodeEffect(UsineConfig)({
+    version: 2,
+    repos: [{ name: repository }, { name: "acme/hidden" }],
+    projects: [
+      { id: "alpha", name: "Alpha", repositories: [repository] },
+      { id: "beta", name: "Beta", repositories: ["acme/hidden"] },
+    ],
+  });
+  return LoadedInstance.make({
+    ...fixtureInstance,
+    config,
+    loops: ["alpha/review", "alpha/deploy", "beta/review", "beta/triage"].map((name) =>
+      LoopFile.make({ ...loop, name: LoopName.make(name) }),
+    ),
+  });
+});
+
+const alphaOperator = RoleBinding.make({
+  name: "alpha-operator",
+  member: GitHubUserId.make(1),
+  role: "operator",
+  scope: ProjectScope.make({ project: ProjectId.make("alpha") }),
+}).permissions;
+
 it.effect("resolves a short Loop name before checking the permission on its Project", () =>
   Effect.gen(function* () {
-    const fixtureInstance = yield* instance;
     const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
     const moved = yield* Ref.make<ItemLabelMutation | null>(null);
     const reads = yield* Ref.make(0);
     const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
-    const config = yield* Schema.decodeEffect(UsineConfig)({
-      version: 2,
-      repos: [{ name: repository }, { name: "acme/hidden" }],
-      projects: [
-        { id: "alpha", name: "Alpha", repositories: [repository] },
-        { id: "beta", name: "Beta", repositories: ["acme/hidden"] },
-      ],
-    });
-    const loaded = LoadedInstance.make({
-      ...fixtureInstance,
-      config,
-      loops: ["alpha/review", "beta/review", "beta/triage"].map((name) =>
-        LoopFile.make({ ...loop, name: LoopName.make(name) }),
-      ),
-    });
-    const alphaOperator = RoleBinding.make({
-      name: "alpha-operator",
-      member: GitHubUserId.make(1),
-      role: "operator",
-      scope: ProjectScope.make({ project: ProjectId.make("alpha") }),
-    }).permissions;
+    const loaded = yield* projectLoopsInstance;
     yield* Effect.gen(function* () {
       const operator = yield* Operator;
       const outcome = (
@@ -3722,6 +3728,10 @@ it.effect("resolves a short Loop name before checking the permission on its Proj
           "LoopNotFoundError",
           "LoopNotFoundError",
         ]);
+        const state = yield* action(LoopName.make("deploy")).pipe(
+          Effect.provideService(RequestPermissions, alphaOperator),
+        );
+        assert.strictEqual(state.loop, "alpha/deploy");
       }
     }).pipe(
       Effect.provide(
@@ -3943,6 +3953,36 @@ describe("Operator.callScope", () => {
       }).pipe(
         Effect.provide(
           testLayer(approved, moved, reads, revision).pipe(Layer.provide(fixtureCurrentInstance)),
+        ),
+      );
+    }),
+  );
+
+  it.effect("resolves a short Loop name to its project-qualified target", () =>
+    Effect.gen(function* () {
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const loaded = yield* projectLoopsInstance;
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        const resolved = yield* operator
+          .callScope(CallScopeTarget.Loop({ loop: LoopName.make("deploy") }))
+          .pipe(Effect.provideService(RequestPermissions, alphaOperator));
+        assert.deepStrictEqual(
+          resolved.target,
+          CallScopeTarget.Loop({ loop: LoopName.make("alpha/deploy") }),
+        );
+        const refused = yield* operator
+          .callScope(CallScopeTarget.Loop({ loop: LoopName.make("review") }))
+          .pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "LoopNotFoundError");
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision).pipe(
+            Layer.provide(fixedInstanceLayer(loaded)),
+          ),
         ),
       );
     }),
