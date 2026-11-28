@@ -24,6 +24,8 @@ import { GitHubApp, InstallationToken, InstallationWide } from "@usine/github/gi
 import { GitHubPolling } from "@usine/github/polling";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { configurationLayer } from "./support/configuration.ts";
+import { fixedInstance, fixedInstanceLayer } from "./support/current-instance.ts";
+import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { AttentionAcknowledgements, type AttentionAcknowledgement } from "@usine/engine/attention";
 import { attentionKey, partitionNeeds } from "../src/operator/attention.ts";
 import { CycleGeneration } from "@usine/core/cycle-budget";
@@ -222,6 +224,17 @@ const instance = Effect.gen(function* () {
     warnings: [],
   });
 });
+/** The fixture instance as the current instance. */
+const fixtureCurrentInstance = Layer.unwrap(Effect.map(instance, fixedInstanceLayer));
+/** A current instance that reads `current`, so that a test can replace it as a reload does. */
+const settableInstanceLayer = (current: Ref.Ref<LoadedInstance>) =>
+  Layer.effect(
+    CurrentInstance,
+    Effect.map(Ref.get(current), (initial) => ({
+      ...fixedInstance(initial),
+      get: Ref.get(current),
+    })),
+  );
 
 const snapshot = RunSnapshot.make({
   resolvedFailureAttemptId: Option.none(),
@@ -582,9 +595,9 @@ const testLayer = (
   });
   const controls = Layer.succeed(LoopControl)({
     isPaused: () => Effect.succeed(true),
-    pause: () => Effect.succeed(LoopRuntimeState.make({ loop: loopName, paused: true })),
+    pause: (loop) => Effect.succeed(LoopRuntimeState.make({ loop, paused: true })),
     states: Effect.succeed([LoopRuntimeState.make({ loop: loopName, paused: true })]),
-    unpause: () => Effect.succeed(LoopRuntimeState.make({ loop: loopName, paused: false })),
+    unpause: (loop) => Effect.succeed(LoopRuntimeState.make({ loop, paused: false })),
   });
   const itemReader = Layer.succeed(ItemProjectionReader)({
     openIssues: () => Effect.die("the operator does not check open issues"),
@@ -800,13 +813,11 @@ describe("Operator", () => {
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
           const health = yield* WebhookHealth;
-          const warnings = operator
-            .overview(endpointInstance)
-            .pipe(
-              Effect.map(({ needsYou }) =>
-                needsYou.filter((need) => need._tag === "WebhookSilenceNeed"),
-              ),
-            );
+          const warnings = operator.overview.pipe(
+            Effect.map(({ needsYou }) =>
+              needsYou.filter((need) => need._tag === "WebhookSilenceNeed"),
+            ),
+          );
           const configWarnings = yield* warnings;
           assert.deepStrictEqual(configWarnings, []);
           yield* TestClock.adjust("10 minutes");
@@ -814,7 +825,7 @@ describe("Operator", () => {
           assert(need !== undefined);
           const readsState = yield* Ref.get(reads);
           assert.strictEqual(readsState, 1);
-          yield* operator.dismissNeed(endpointInstance, attentionKey(need));
+          yield* operator.dismissNeed(attentionKey(need));
           const currentConfigWarnings = yield* warnings;
           assert.deepStrictEqual(currentConfigWarnings, []);
           yield* operator.undoDismissNeed(attentionKey(need));
@@ -828,7 +839,9 @@ describe("Operator", () => {
           assert.strictEqual(currentReadsState, readsBeforeDelivery);
         }).pipe(
           Effect.provide(
-            Layer.merge(testLayer(approved, moved, reads, revision), WebhookHealth.layer),
+            Layer.merge(testLayer(approved, moved, reads, revision), WebhookHealth.layer).pipe(
+              Layer.provide(fixedInstanceLayer(endpointInstance)),
+            ),
           ),
         );
       }),
@@ -838,7 +851,6 @@ describe("Operator", () => {
     "refreshes pool warnings on a cached overview, supports dismissal and undo, and clears at reset",
     () =>
       Effect.gen(function* () {
-        const fixtureInstance = yield* instance;
         yield* TestClock.setTime(DateTime.toEpochMillis(now));
         const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
         const moved = yield* Ref.make<ItemLabelMutation | null>(null);
@@ -883,7 +895,7 @@ describe("Operator", () => {
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
 
-          const needs = Effect.map(operator.overview(fixtureInstance), (view) =>
+          const needs = Effect.map(operator.overview, (view) =>
             view.needsYou.filter((need) => need._tag === "PoolLimitNeed"),
           );
           const attentionNeeds = yield* needs;
@@ -899,16 +911,16 @@ describe("Operator", () => {
           const readsState = yield* Ref.get(reads);
           assert.strictEqual(readsState, 1, "rate windows refresh without a board revision");
 
-          yield* operator.dismissNeed(fixtureInstance, attentionKey(need));
+          yield* operator.dismissNeed(attentionKey(need));
           const currentAttentionNeeds = yield* needs;
           assert.deepStrictEqual(currentAttentionNeeds, []);
 
-          const decodedValue3 = yield* operator.overview(fixtureInstance);
+          const decodedValue3 = yield* operator.overview;
           assert(decodedValue3.dismissedNeeds.some((entry) => entry.id === need.id));
           for (let usedPercent = 81; usedPercent < 90; usedPercent++) {
             append(usedPercent);
 
-            const view = yield* operator.overview(fixtureInstance);
+            const view = yield* operator.overview;
             assert.deepStrictEqual(
               view.needsYou.filter((entry) => entry._tag === "PoolLimitNeed"),
               [],
@@ -923,13 +935,13 @@ describe("Operator", () => {
             PoolLimitNeed.make({ ...need, usedPercent: 89 }),
           ]);
 
-          yield* operator.dismissNeed(fixtureInstance, attentionKey(need));
+          yield* operator.dismissNeed(attentionKey(need));
           append(90);
           const [higherBand] = yield* needs;
           assert(higherBand !== undefined);
           assert.strictEqual(higherBand.usedPercent, 90);
 
-          yield* operator.dismissNeed(fixtureInstance, attentionKey(higherBand));
+          yield* operator.dismissNeed(attentionKey(higherBand));
           const updatedAttentionNeeds = yield* needs;
           assert.deepStrictEqual(updatedAttentionNeeds, []);
           const nextReset = DateTime.add(resetsAt, { hours: 1 });
@@ -938,13 +950,13 @@ describe("Operator", () => {
           assert(nextWindow !== undefined);
           assert.deepStrictEqual(nextWindow.resetsAt, nextReset);
 
-          yield* operator.dismissNeed(fixtureInstance, attentionKey(nextWindow));
+          yield* operator.dismissNeed(attentionKey(nextWindow));
           const latestAttentionNeeds = yield* needs;
           assert.deepStrictEqual(latestAttentionNeeds, []);
           append(20);
           const secondAttentionNeeds = yield* needs;
           assert.deepStrictEqual(secondAttentionNeeds, []);
-          const decodedValue4 = yield* operator.overview(fixtureInstance);
+          const decodedValue4 = yield* operator.overview;
           assert(!decodedValue4.dismissedNeeds.some((entry) => entry.id === need.id));
           append(80);
           const thirdAttentionNeeds = yield* needs;
@@ -975,7 +987,7 @@ describe("Operator", () => {
               undefined,
               [],
               reports,
-            ),
+            ).pipe(Layer.provide(fixtureCurrentInstance)),
           ),
         );
       }),
@@ -985,7 +997,6 @@ describe("Operator", () => {
     "refreshes quota waits on cached boards and run details, including after dismissal",
     () =>
       Effect.gen(function* () {
-        const fixtureInstance = yield* instance;
         const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
         const moved = yield* Ref.make<ItemLabelMutation | null>(null);
         const reads = yield* Ref.make(0);
@@ -1018,7 +1029,7 @@ describe("Operator", () => {
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
 
-          const boardWaits = Effect.map(operator.overview(fixtureInstance), (view) =>
+          const boardWaits = Effect.map(operator.overview, (view) =>
             view.projects.flatMap(({ board }) =>
               board.lanes.flatMap(({ items }) =>
                 items.flatMap((task) =>
@@ -1038,29 +1049,24 @@ describe("Operator", () => {
             waiting.every((wait) => wait?.worker === worker && wait.message === refusal.message),
           );
 
-          const decodedValue6 = yield* operator.detail(fixtureInstance, current.run.id);
+          const decodedValue6 = yield* operator.detail(current.run.id);
           assert.strictEqual(decodedValue6.run.machineWait?.message, refusal.message);
 
-          const task = yield* operator.task(
-            fixtureInstance,
-            repository,
-            ItemNumber.make(31),
-            "results",
-          );
+          const task = yield* operator.task(repository, ItemNumber.make(31), "results");
           assert.strictEqual(
             task.runs.find(({ id }) => id === current.run.id)?.machineWait?.message,
             refusal.message,
           );
 
-          const decodedValue7 = yield* operator.overview(fixtureInstance);
+          const decodedValue7 = yield* operator.overview;
           const need = decodedValue7.needsYou.find((need) => need._tag === "WorkerQuotaNeed");
           assert(need !== undefined);
 
-          yield* operator.dismissNeed(fixtureInstance, attentionKey(need));
-          const decodedValue8 = yield* operator.overview(fixtureInstance);
+          yield* operator.dismissNeed(attentionKey(need));
+          const decodedValue8 = yield* operator.overview;
           assert(!decodedValue8.needsYou.some((entry) => entry._tag === "WorkerQuotaNeed"));
 
-          const decodedValue9 = yield* operator.detail(fixtureInstance, current.run.id);
+          const decodedValue9 = yield* operator.detail(current.run.id);
           assert.strictEqual(decodedValue9.run.machineWait?.message, refusal.message);
           yield* Ref.set(pauses, [{ ...refusal, waitingRuns: [] }]);
 
@@ -1069,14 +1075,14 @@ describe("Operator", () => {
             "an assigned machine clears only its run wait",
           );
 
-          const decodedValue11 = yield* operator.detail(fixtureInstance, current.run.id);
+          const decodedValue11 = yield* operator.detail(current.run.id);
           assert.strictEqual(decodedValue11.run.machineWait, null);
 
-          const decodedValue12 = yield* operator.overview(fixtureInstance);
+          const decodedValue12 = yield* operator.overview;
           assert(decodedValue12.dismissedNeeds.some((entry) => entry._tag === "WorkerQuotaNeed"));
           yield* Ref.set(pauses, []);
 
-          const recovered = yield* operator.overview(fixtureInstance);
+          const recovered = yield* operator.overview;
           assert(
             ![...recovered.needsYou, ...recovered.dismissedNeeds].some(
               (entry) => entry._tag === "WorkerQuotaNeed",
@@ -1098,7 +1104,7 @@ describe("Operator", () => {
               undefined,
               {},
               quotaStatus,
-            ),
+            ).pipe(Layer.provide(fixtureCurrentInstance)),
           ),
         );
       }),
@@ -1108,7 +1114,6 @@ describe("Operator", () => {
     "refreshes worker attention on a cached overview, clears recovery, and resurfaces a later outage",
     () =>
       Effect.gen(function* () {
-        const fixtureInstance = yield* instance;
         const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
         const moved = yield* Ref.make<ItemLabelMutation | null>(null);
         const reads = yield* Ref.make(0);
@@ -1144,7 +1149,7 @@ describe("Operator", () => {
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
 
-          const workerNeeds = Effect.map(operator.overview(fixtureInstance), (view) =>
+          const workerNeeds = Effect.map(operator.overview, (view) =>
             view.needsYou.filter((need) => need._tag === "UnresponsiveWorkerNeed"),
           );
           append(silent(1));
@@ -1163,11 +1168,11 @@ describe("Operator", () => {
           const readsState = yield* Ref.get(reads);
           assert.strictEqual(readsState, 1, "worker notices do not need a board revision");
 
-          yield* operator.dismissNeed(fixtureInstance, attentionKey(need));
+          yield* operator.dismissNeed(attentionKey(need));
           const currentWorkerAttention = yield* workerNeeds;
           assert.deepStrictEqual(currentWorkerAttention, []);
 
-          const decodedValue13 = yield* operator.overview(fixtureInstance);
+          const decodedValue13 = yield* operator.overview;
           assert(decodedValue13.dismissedNeeds.some((entry) => entry.id === need.id));
           append(
             AttemptChannel.WorkerResponsive.make({
@@ -1178,7 +1183,7 @@ describe("Operator", () => {
           );
           const nextWorkerAttention = yield* workerNeeds;
           assert.deepStrictEqual(nextWorkerAttention, []);
-          const decodedValue14 = yield* operator.overview(fixtureInstance);
+          const decodedValue14 = yield* operator.overview;
           assert(!decodedValue14.dismissedNeeds.some((entry) => entry.id === need.id));
           append(silent(3));
           const updatedWorkerAttention = yield* workerNeeds;
@@ -1203,7 +1208,7 @@ describe("Operator", () => {
               undefined,
               [],
               notices,
-            ),
+            ).pipe(Layer.provide(fixtureCurrentInstance)),
           ),
         );
       }),
@@ -1213,7 +1218,6 @@ describe("Operator", () => {
     "dismisses every projected entry across refreshes, keeps approval waiting, and restores badges with undo",
     () =>
       Effect.gen(function* () {
-        const fixtureInstance = yield* instance;
         const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
         const moved = yield* Ref.make<ItemLabelMutation | null>(null);
         const reads = yield* Ref.make(0);
@@ -1221,12 +1225,12 @@ describe("Operator", () => {
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
 
-          const before = yield* operator.overview(fixtureInstance);
+          const before = yield* operator.overview;
           for (const need of before.needsYou) {
-            yield* operator.dismissNeed(fixtureInstance, attentionKey(need));
+            yield* operator.dismissNeed(attentionKey(need));
           }
 
-          const dismissed = yield* operator.overview(fixtureInstance);
+          const dismissed = yield* operator.overview;
           assert.deepStrictEqual(dismissed.needsYou, []);
           assert.deepStrictEqual(dismissed.dismissedNeeds, before.needsYou);
           assert(
@@ -1237,10 +1241,10 @@ describe("Operator", () => {
             ),
           );
 
-          const decodedValue15 = yield* operator.overview(fixtureInstance);
+          const decodedValue15 = yield* operator.overview;
           assert.deepStrictEqual(decodedValue15.needsYou, []);
 
-          const detail = yield* operator.detail(fixtureInstance, runId);
+          const detail = yield* operator.detail(runId);
           assert.strictEqual(detail.run.state, "Waiting");
           assert.strictEqual(detail.run.canApprove, true);
           const approvedState = yield* Ref.get(approved);
@@ -1249,7 +1253,7 @@ describe("Operator", () => {
           assert(approval !== undefined);
           yield* operator.undoDismissNeed(attentionKey(approval));
 
-          const restored = yield* operator.overview(fixtureInstance);
+          const restored = yield* operator.overview;
           assert.deepStrictEqual(restored.needsYou, [approval]);
           assert.strictEqual(restored.projects[0]?.status, "needs-you");
           assert(
@@ -1257,7 +1261,11 @@ describe("Operator", () => {
               items.some((task) => task.needsYou),
             ),
           );
-        }).pipe(Effect.provide(testLayer(approved, moved, reads, revision)));
+        }).pipe(
+          Effect.provide(
+            testLayer(approved, moved, reads, revision).pipe(Layer.provide(fixtureCurrentInstance)),
+          ),
+        );
       }),
   );
 
@@ -1336,7 +1344,7 @@ describe("Operator", () => {
         const overview = yield* Effect.gen(function* () {
           const operator = yield* Operator;
 
-          return yield* operator.overview(fixtureInstance);
+          return yield* operator.overview;
         }).pipe(
           Effect.provide(
             testLayer(
@@ -1354,7 +1362,7 @@ describe("Operator", () => {
               {
                 poll: Effect.succeedSome(cycle),
               },
-            ),
+            ).pipe(Layer.provide(fixtureCurrentInstance)),
           ),
         );
         const need = overview.needsYou.find((entry) => entry._tag === "PollFailureNeed");
@@ -1365,7 +1373,6 @@ describe("Operator", () => {
 
   it.effect("defers pruning until startup reports arrive, then removes obsolete dismissals", () =>
     Effect.gen(function* () {
-      const fixtureInstance = yield* instance;
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
       const reads = yield* Ref.make(0);
@@ -1431,7 +1438,7 @@ describe("Operator", () => {
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
 
-        const before = yield* operator.overview(fixtureInstance);
+        const before = yield* operator.overview;
         const failures = before.needsYou.filter(
           (need) =>
             need._tag === "PollFailureNeed" ||
@@ -1448,7 +1455,7 @@ describe("Operator", () => {
               need.failure.repository === scheduleB.repository,
         );
         for (const need of dismissed) {
-          yield* operator.dismissNeed(fixtureInstance, attentionKey(need));
+          yield* operator.dismissNeed(attentionKey(need));
         }
         for (const [pollReport, scheduleReport] of [
           [Option.none<PollCycle>(), Option.none<ScheduleCycle>()],
@@ -1459,7 +1466,7 @@ describe("Operator", () => {
           yield* Ref.set(latestPoll, pollReport);
           yield* Ref.set(latestSchedule, scheduleReport);
           for (let refresh = 0; refresh < 2; refresh++) {
-            const starting = yield* operator.overview(fixtureInstance);
+            const starting = yield* operator.overview;
             const expected = dismissed.filter((need) =>
               need._tag === "ScheduleFailureNeed"
                 ? Option.isSome(scheduleReport)
@@ -1485,7 +1492,7 @@ describe("Operator", () => {
             Option.some(ScheduleCycle.make({ ...schedule, failures: scheduleFailures })),
           );
 
-          const refreshed = yield* operator.overview(fixtureInstance);
+          const refreshed = yield* operator.overview;
           assert.deepStrictEqual(new Set(refreshed.dismissedNeeds), new Set(dismissed));
           assert(!refreshed.needsYou.some((need) => dismissed.some(({ id }) => id === need.id)));
         }
@@ -1514,7 +1521,7 @@ describe("Operator", () => {
           ),
         );
 
-        const changed = yield* operator.overview(fixtureInstance);
+        const changed = yield* operator.overview;
         assert.deepStrictEqual(changed.dismissedNeeds, []);
         assert.strictEqual(
           changed.needsYou.filter(
@@ -1528,7 +1535,7 @@ describe("Operator", () => {
         yield* Ref.set(latestPoll, Option.some(poll));
         yield* Ref.set(latestSchedule, Option.some(schedule));
 
-        const recurring = yield* operator.overview(fixtureInstance);
+        const recurring = yield* operator.overview;
         assert.deepStrictEqual(recurring.dismissedNeeds, []);
         assert.deepStrictEqual(
           recurring.needsYou.filter(
@@ -1540,20 +1547,20 @@ describe("Operator", () => {
           failures,
         );
 
-        yield* operator.overview(fixtureInstance);
+        yield* operator.overview;
         const readsAfterPruning = yield* Ref.get(reads);
 
-        yield* operator.overview(fixtureInstance);
+        yield* operator.overview;
         const readsState = yield* Ref.get(reads);
         assert.strictEqual(readsState, readsAfterPruning);
 
         for (const need of failures) {
-          yield* operator.dismissNeed(fixtureInstance, attentionKey(need));
+          yield* operator.dismissNeed(attentionKey(need));
         }
         yield* Ref.set(latestPoll, Option.none());
         yield* Ref.set(latestSchedule, Option.none());
 
-        yield* operator.overview(fixtureInstance);
+        yield* operator.overview;
         yield* Ref.set(
           latestPoll,
           Option.some(PollCycle.make({ ...poll, failures: [], preflightFindings: [] })),
@@ -1563,11 +1570,11 @@ describe("Operator", () => {
           Option.some(ScheduleCycle.make({ ...schedule, failures: [] })),
         );
 
-        yield* operator.overview(fixtureInstance);
+        yield* operator.overview;
         yield* Ref.set(latestPoll, Option.some(poll));
         yield* Ref.set(latestSchedule, Option.some(schedule));
 
-        const decodedValue18 = yield* operator.overview(fixtureInstance);
+        const decodedValue18 = yield* operator.overview;
         assert.deepStrictEqual(decodedValue18.dismissedNeeds, []);
       }).pipe(
         Effect.provide(
@@ -1584,7 +1591,7 @@ describe("Operator", () => {
             undefined,
             undefined,
             { poll: Ref.get(latestPoll), schedule: Ref.get(latestSchedule) },
-          ),
+          ).pipe(Layer.provide(fixtureCurrentInstance)),
         ),
       );
     }),
@@ -1594,7 +1601,6 @@ describe("Operator", () => {
     "reads a failed Run's brief, its texts page by page, and its transcript newest first",
     () =>
       Effect.gen(function* () {
-        const fixtureInstance = yield* instance;
         const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
         const moved = yield* Ref.make<ItemLabelMutation | null>(null);
         const reads = yield* Ref.make(0);
@@ -1620,7 +1626,7 @@ describe("Operator", () => {
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
 
-          const brief = yield* operator.brief(fixtureInstance, runId);
+          const brief = yield* operator.brief(runId);
           assert.isAtMost(jsonBytes(brief), PAGE_BYTES);
           assert.strictEqual(brief.task.length, task.length);
           assert.isBelow(brief.task.text.length, task.length);
@@ -1643,7 +1649,6 @@ describe("Operator", () => {
             let offset: number | null = 0;
             while (offset !== null) {
               const page: RunTextPageView = yield* operator.runText(
-                fixtureInstance,
                 runId,
                 part,
                 Option.none(),
@@ -1658,7 +1663,7 @@ describe("Operator", () => {
             assert.strictEqual(read.length, pages, part);
           }
           const unknownAttempt = yield* operator
-            .runText(fixtureInstance, runId, "report", Option.some(AttemptId.make("another")), 0)
+            .runText(runId, "report", Option.some(AttemptId.make("another")), 0)
             .pipe(Effect.flip);
           assert.strictEqual(unknownAttempt._tag, "TranscriptAttemptNotFoundError");
 
@@ -1671,7 +1676,6 @@ describe("Operator", () => {
           } | null = { before: Option.none(), offset: 0 };
           while (cursor !== null) {
             const page: RunTranscriptPageView = yield* operator.transcriptPage(
-              fixtureInstance,
               runId,
               Option.some(attemptId),
               cursor.before,
@@ -1689,7 +1693,6 @@ describe("Operator", () => {
           assert.deepStrictEqual(sequences, transcript.map(({ sequence }) => sequence).reverse());
           assert.isAbove(pages, 2);
           const first = yield* operator.transcriptPage(
-            fixtureInstance,
             runId,
             Option.none(),
             Option.some(TranscriptSequence.make(3)),
@@ -1718,13 +1721,18 @@ describe("Operator", () => {
             ],
           );
           assert.isNull(first.next);
-        }).pipe(Effect.provide(testLayer(approved, moved, reads, revision, failed)));
+        }).pipe(
+          Effect.provide(
+            testLayer(approved, moved, reads, revision, failed).pipe(
+              Layer.provide(fixtureCurrentInstance),
+            ),
+          ),
+        );
       }),
   );
 
   it.effect("offers CI labels in Needs attention only for a failure that kept a CI handoff", () =>
     Effect.gen(function* () {
-      const fixtureInstance = yield* instance;
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
       const reads = yield* Ref.make(0);
@@ -1757,7 +1765,7 @@ describe("Operator", () => {
           ],
         });
         yield* Effect.gen(function* () {
-          const overview = yield* (yield* Operator).overview(fixtureInstance);
+          const overview = yield* (yield* Operator).overview;
 
           const need = overview.needsYou.find((entry) => entry._tag === "RunFailureNeed");
           assert(need?._tag === "RunFailureNeed");
@@ -1768,14 +1776,19 @@ describe("Operator", () => {
             assert.isFalse("unfinishedCiAttemptId" in need);
             assert.notInclude(attentionKey(need).revision, "unfinishedCiAttemptId");
           }
-        }).pipe(Effect.provide(testLayer(approved, moved, reads, revision, failed)));
+        }).pipe(
+          Effect.provide(
+            testLayer(approved, moved, reads, revision, failed).pipe(
+              Layer.provide(fixtureCurrentInstance),
+            ),
+          ),
+        );
       }
     }),
   );
 
   it.effect("clears only resolved failure attention and renews it for a later failed Attempt", () =>
     Effect.gen(function* () {
-      const fixtureInstance = yield* instance;
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
       const reads = yield* Ref.make(0);
@@ -1815,7 +1828,7 @@ describe("Operator", () => {
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
 
-          const overview = yield* operator.overview(fixtureInstance);
+          const overview = yield* operator.overview;
           assert.strictEqual(
             overview.needsYou.some((need) => need._tag === "RunFailureNeed"),
             needsAttention,
@@ -1832,7 +1845,7 @@ describe("Operator", () => {
           assert.strictEqual(card?.needsYou, needsAttention);
           assert.strictEqual(overview.projects[0]?.status, "needs-you");
 
-          const detail = yield* operator.detail(fixtureInstance, runId);
+          const detail = yield* operator.detail(runId);
           assert.strictEqual(detail.run.canResolveFailure, needsAttention);
           assert.strictEqual(detail.run.canRetry, true);
           assert.strictEqual(detail.run.state, "Failed");
@@ -1848,16 +1861,22 @@ describe("Operator", () => {
                 failureNeed,
               ]);
 
-            yield* operator.dismissNeed(fixtureInstance, attentionKey(failureNeed));
+            yield* operator.dismissNeed(attentionKey(failureNeed));
             dismissedFailure = attentionKey(failureNeed);
 
-            const dismissed = yield* operator.overview(fixtureInstance);
+            const dismissed = yield* operator.overview;
             assert(!dismissed.needsYou.some((need) => need._tag === "RunFailureNeed"));
 
-            const decodedValue19 = yield* operator.detail(fixtureInstance, runId);
+            const decodedValue19 = yield* operator.detail(runId);
             assert.strictEqual(decodedValue19.run.canResolveFailure, true);
           }
-        }).pipe(Effect.provide(testLayer(approved, moved, reads, revision, current)));
+        }).pipe(
+          Effect.provide(
+            testLayer(approved, moved, reads, revision, current).pipe(
+              Layer.provide(fixtureCurrentInstance),
+            ),
+          ),
+        );
       }
     }),
   );
@@ -1904,9 +1923,15 @@ describe("Operator", () => {
         ] as const) {
           const needs = (loaded: LoadedInstance) =>
             Effect.gen(function* () {
-              const overview = yield* (yield* Operator).overview(loaded);
+              const overview = yield* (yield* Operator).overview;
               return overview.needsYou.map(({ _tag }) => _tag);
-            }).pipe(Effect.provide(testLayer(approved, moved, reads, revision, current)));
+            }).pipe(
+              Effect.provide(
+                testLayer(approved, moved, reads, revision, current).pipe(
+                  Layer.provide(fixedInstanceLayer(loaded)),
+                ),
+              ),
+            );
 
           const attentionNeeds = yield* needs(fixtureInstance);
           assert.include(attentionNeeds, need);
@@ -1966,11 +1991,10 @@ describe("Operator", () => {
         const recordedMoves: Array<BoardMoveRecord> = [];
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
-          const currentOverview = yield* operator.overview(loaded);
+          const currentOverview = yield* operator.overview;
           assert.strictEqual(laneOf(currentOverview), lane);
           // A move records the lane the Board showed the card in.
           yield* operator.moveBoardItem(
-            loaded,
             BoardMove.make({
               repository,
               item: CoreItemNumber.make(31),
@@ -1994,7 +2018,7 @@ describe("Operator", () => {
               [],
               [],
               recordedMoves,
-            ),
+            ).pipe(Layer.provide(fixedInstanceLayer(loaded))),
           ),
         );
       }
@@ -2085,10 +2109,11 @@ describe("Operator", () => {
           ...fixtureInstance,
           config: decodedValue23,
         });
+        const currentInstance = yield* Ref.make(declared);
         const usageQueries: Array<AttemptId> = [];
         const laterReports: Array<TranscriptEntry> = [];
         yield* Effect.gen(function* () {
-          const detail = yield* (yield* Operator).detail(declared, runId);
+          const detail = yield* (yield* Operator).detail(runId);
           assert.strictEqual(detail.worker, "usine-worker-1");
           assert.deepStrictEqual(
             detail.run.attempts.map(({ workerAccess }) => workerAccess),
@@ -2160,8 +2185,8 @@ describe("Operator", () => {
           );
 
           // The ended Attempt's reports are read once; the running one's on every read.
-
-          const again = yield* (yield* Operator).detail(fixtureInstance, runId);
+          yield* Ref.set(currentInstance, fixtureInstance);
+          const again = yield* (yield* Operator).detail(runId);
           assert.strictEqual(again.usage.tokens, 30_300);
           assert.deepStrictEqual(
             again.run.attempts.map(({ workerAccess }) => workerAccess),
@@ -2170,8 +2195,8 @@ describe("Operator", () => {
           assert.deepStrictEqual(usageQueries, [attemptId, retryAttemptId, retryAttemptId]);
 
           // The Board card sums its Runs the same way, from the same cache.
-
-          const overview = yield* (yield* Operator).overview(declared);
+          yield* Ref.set(currentInstance, declared);
+          const overview = yield* (yield* Operator).overview;
           const card = overview.projects[0]?.board.lanes
             .flatMap(({ items }) => items)
             .find((task) => boardTaskRuns(task).some(({ id }) => id === runId));
@@ -2211,7 +2236,7 @@ describe("Operator", () => {
           // cached overview, rereads the running Attempt, and counts the new tokens.
           laterReports.push(tokenReport(retryAttemptId, codexChild, 9_000, null, 2_000));
 
-          const later = yield* (yield* Operator).overview(declared);
+          const later = yield* (yield* Operator).overview;
           const laterCard = later.projects[0]?.board.lanes
             .flatMap(({ items }) => items)
             .find((task) => boardTaskRuns(task).some(({ id }) => id === runId));
@@ -2229,7 +2254,7 @@ describe("Operator", () => {
           assert.deepStrictEqual(usageQueries.slice(4), [retryAttemptId]);
           // Without a new report, the read returns the same overview.
 
-          const currentOverview = yield* (yield* Operator).overview(declared);
+          const currentOverview = yield* (yield* Operator).overview;
           assert.strictEqual(currentOverview, later);
         }).pipe(
           Effect.provide(
@@ -2243,7 +2268,7 @@ describe("Operator", () => {
               undefined,
               usageQueries,
               laterReports,
-            ),
+            ).pipe(Layer.provide(settableInstanceLayer(currentInstance))),
           ),
         );
       }),
@@ -2274,8 +2299,14 @@ describe("Operator", () => {
         [snapshot, missing, false],
       ] as const) {
         const detail = yield* Effect.gen(function* () {
-          return yield* (yield* Operator).detail(loaded, runId);
-        }).pipe(Effect.provide(testLayer(approved, moved, reads, revision, saved)));
+          return yield* (yield* Operator).detail(runId);
+        }).pipe(
+          Effect.provide(
+            testLayer(approved, moved, reads, revision, saved).pipe(
+              Layer.provide(fixedInstanceLayer(loaded)),
+            ),
+          ),
+        );
         assert.deepStrictEqual(detail.run.agentBrain, saved.agent.brain);
         assert.strictEqual(detail.agentDefinitionChanged, changed);
       }
@@ -2309,10 +2340,10 @@ describe("Operator", () => {
           }),
           agents: [agentFile, replacement],
         });
+        const currentInstance = yield* Ref.make(configured);
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
           yield* operator.editAndRetry(
-            configured,
             runId,
             EditAndRetry.make({
               task: AttemptTask.make("Correct the failed approach"),
@@ -2327,7 +2358,6 @@ describe("Operator", () => {
           ]);
           const refused = yield* Effect.flip(
             operator.editAndRetry(
-              configured,
               runId,
               EditAndRetry.make({
                 task: AttemptTask.make("Task"),
@@ -2337,15 +2367,18 @@ describe("Operator", () => {
           );
           assert.strictEqual(refused._tag, "RosterAgentNotFoundError");
           assert.strictEqual(edits.length, 1);
-          yield* operator.retry(configured, runId);
+          yield* operator.retry(runId);
           assert.deepStrictEqual(retriedBy, [
             Option.some(OperatorLogin.make("Philippe")),
             Option.some(OperatorLogin.make("Philippe")),
           ]);
           assert.strictEqual(edits.length, 1);
           const reloadedAgent = AgentFile.make({ ...replacement, name: agentFile.name });
-          yield* operator.editAndRetry(
+          yield* Ref.set(
+            currentInstance,
             LoadedInstance.make({ ...configured, agents: [reloadedAgent] }),
+          );
+          yield* operator.editAndRetry(
             runId,
             EditAndRetry.make({ task: snapshot.task, agent: agentFile.name }),
           );
@@ -2361,7 +2394,8 @@ describe("Operator", () => {
             action: { _tag: "Steer", message: "Continue" },
           });
           assert.strictEqual(input.target._tag, "Parent");
-          yield* operator.intervene(configured, runId, input);
+          yield* Ref.set(currentInstance, configured);
+          yield* operator.intervene(runId, input);
           assert.deepStrictEqual(inputs, [
             AttemptChannel.Intervention.make({
               operator: "Philippe",
@@ -2383,7 +2417,7 @@ describe("Operator", () => {
                   inputs.push(input);
                 }),
               runAgain: () => Effect.die("unused"),
-            }),
+            }).pipe(Layer.provide(settableInstanceLayer(currentInstance))),
           ),
         );
       }),
@@ -2416,13 +2450,14 @@ describe("Operator", () => {
           eventId: EventId.make("run-again-event"),
           runId: RunId.make("run-opened-again"),
         });
+        const currentInstance = yield* Ref.make(configured);
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
           const edit = EditAndRetry.make({
             task: AttemptTask.make("Finish the review"),
             agent: reviewer.name,
           });
-          const runAgainResult = yield* operator.runAgain(configured, runId, edit);
+          const runAgainResult = yield* operator.runAgain(runId, edit);
           assert.deepStrictEqual(runAgainResult, opened);
           assert.deepStrictEqual(requests, [
             [
@@ -2449,21 +2484,21 @@ describe("Operator", () => {
               ...configured,
               loops: [LoopFile.make({ ...loop, approval: Source.make(approval) })],
             });
-            yield* operator.runAgain(conditional, runId, edit);
+            yield* Ref.set(currentInstance, conditional);
+            yield* operator.runAgain(runId, edit);
             assert.strictEqual(requests.at(-1)?.[1].approval, expected);
             assert(Option.isSome(requests.at(-1)?.[1].approvalReason ?? Option.none()));
           }
+          yield* Ref.set(currentInstance, configured);
           const unknownAgent = yield* Effect.flip(
             operator.runAgain(
-              configured,
               runId,
               EditAndRetry.make({ task: edit.task, agent: AgentName.make("missing") }),
             ),
           );
           assert.strictEqual(unknownAgent._tag, "RosterAgentNotFoundError");
-          const retired = yield* Effect.flip(
-            operator.runAgain(LoadedInstance.make({ ...configured, loops: [] }), runId, edit),
-          );
+          yield* Ref.set(currentInstance, LoadedInstance.make({ ...configured, loops: [] }));
+          const retired = yield* Effect.flip(operator.runAgain(runId, edit));
           assert.strictEqual(retired._tag, "LoopNotFoundError");
           assert.strictEqual(requests.length, 3);
         }).pipe(
@@ -2476,7 +2511,7 @@ describe("Operator", () => {
                   requests.push([id, request]);
                   return opened;
                 }),
-            }),
+            }).pipe(Layer.provide(settableInstanceLayer(currentInstance))),
           ),
         );
       }),
@@ -2484,7 +2519,6 @@ describe("Operator", () => {
 
   it.effect("projects Item-level exhaustion without a new Run and answers the exact Ask", () =>
     Effect.gen(function* () {
-      const fixtureInstance = yield* instance;
       const ask = CycleBudgetAsk.make({
         id: CycleBudgetAskId.make("exhausted-round"),
         itemKey,
@@ -2524,7 +2558,7 @@ describe("Operator", () => {
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
 
-        const overview = yield* operator.overview(fixtureInstance);
+        const overview = yield* operator.overview;
         const need = overview.needsYou.find((need) => need._tag === "CycleBudgetNeed");
         assert(need?._tag === "CycleBudgetNeed");
         assert.deepStrictEqual(need.ask, ask);
@@ -2535,9 +2569,9 @@ describe("Operator", () => {
           ),
         );
 
-        yield* operator.dismissNeed(fixtureInstance, attentionKey(need));
+        yield* operator.dismissNeed(attentionKey(need));
 
-        const dismissed = yield* operator.overview(fixtureInstance);
+        const dismissed = yield* operator.overview;
         assert(!dismissed.needsYou.some((entry) => entry.id === need.id));
         assert(dismissed.dismissedNeeds.some((entry) => entry.id === need.id));
         const asksState = yield* Ref.get(asks);
@@ -2560,26 +2594,32 @@ describe("Operator", () => {
           Option.map((value) => ProjectionRevision.make(value + 1)),
         );
 
-        const changed = yield* operator.overview(fixtureInstance);
+        const changed = yield* operator.overview;
         const changedNeed = changed.needsYou.find((entry) => entry.id === need.id);
         assert(changedNeed !== undefined);
         assert(!changed.dismissedNeeds.some((entry) => entry.id === need.id));
 
-        yield* operator.dismissNeed(fixtureInstance, attentionKey(changedNeed));
+        yield* operator.dismissNeed(attentionKey(changedNeed));
         yield* operator.undoDismissNeed(attentionKey(changedNeed));
 
-        const decodedValue30 = yield* operator.overview(fixtureInstance);
+        const decodedValue30 = yield* operator.overview;
         assert(decodedValue30.needsYou.some((entry) => entry.id === need.id));
 
-        const reset = yield* operator.resetCycleBudget(fixtureInstance, ask.id);
+        const reset = yield* operator.resetCycleBudget(ask.id);
         assert.deepStrictEqual(reset.replayedCiFixEventIds, [EventId.make("blocked-ci-fix")]);
         const answers = yield* Ref.get(answered);
         assert.strictEqual(answers[0]?.id, ask.id);
         assert.strictEqual(answers[0]?.event.id, `cycle-budget-reset:${ask.id}`);
 
-        const refreshed = yield* operator.overview(fixtureInstance);
+        const refreshed = yield* operator.overview;
         assert(!refreshed.needsYou.some((need) => need._tag === "CycleBudgetNeed"));
-      }).pipe(Effect.provide(testLayer(approved, moved, reads, revision, snapshot, budgets)));
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision, snapshot, budgets).pipe(
+            Layer.provide(fixtureCurrentInstance),
+          ),
+        ),
+      );
     }),
   );
 
@@ -2587,7 +2627,6 @@ describe("Operator", () => {
     "rejects approving a Run that already left its gate and keeps it out of needs-you",
     () =>
       Effect.gen(function* () {
-        const fixtureInstance = yield* instance;
         const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
         const movedLabels = yield* Ref.make<ItemLabelMutation | null>(null);
         const overviewReads = yield* Ref.make(0);
@@ -2606,13 +2645,13 @@ describe("Operator", () => {
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
 
-          const rejected = yield* operator.approve(fixtureInstance, runId).pipe(Effect.flip);
+          const rejected = yield* operator.approve(runId).pipe(Effect.flip);
           assert(rejected._tag === "RunOperationRejectedError");
           assert.strictEqual(rejected.state, "Queued");
           const approvedState = yield* Ref.get(approved);
           assert.deepStrictEqual(approvedState, []);
 
-          const overview = yield* operator.overview(fixtureInstance);
+          const overview = yield* operator.overview;
           assert(overview._tag === "Ready");
           const run = overview.projects[0]?.runs?.[0];
           assert(run !== undefined);
@@ -2626,7 +2665,7 @@ describe("Operator", () => {
           });
           assert.deepStrictEqual(run.approval, shown);
 
-          const decodedValue31 = yield* operator.detail(fixtureInstance, runId);
+          const decodedValue31 = yield* operator.detail(runId);
           assert.deepStrictEqual(decodedValue31.run.approval, shown);
           // The fixture's malformed Item, poll failure, and preflight finding still need the
           // operator; the Run does not.
@@ -2636,7 +2675,9 @@ describe("Operator", () => {
           );
         }).pipe(
           Effect.provide(
-            testLayer(approved, movedLabels, overviewReads, projectionRevision, queued),
+            testLayer(approved, movedLabels, overviewReads, projectionRevision, queued).pipe(
+              Layer.provide(fixtureCurrentInstance),
+            ),
           ),
         );
       }),
@@ -2649,33 +2690,33 @@ describe("Operator", () => {
       const movedLabels = yield* Ref.make<ItemLabelMutation | null>(null);
       const overviewReads = yield* Ref.make(0);
       const projectionRevision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const currentInstance = yield* Ref.make(fixtureInstance);
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
-        const [overview] = yield* Effect.all(
-          [operator.overview(fixtureInstance), operator.overview(fixtureInstance)],
-          { concurrency: "unbounded" },
-        );
+        const [overview] = yield* Effect.all([operator.overview, operator.overview], {
+          concurrency: "unbounded",
+        });
         assert(overview !== undefined);
         const overviewReadsState = yield* Ref.get(overviewReads);
         assert.strictEqual(overviewReadsState, 1);
         yield* Ref.set(projectionRevision, Option.some(ProjectionRevision.make(2)));
 
-        yield* operator.overview(fixtureInstance);
+        yield* operator.overview;
         const currentOverviewReadsState = yield* Ref.get(overviewReads);
         assert.strictEqual(currentOverviewReadsState, 2);
         // A missing invalidation singleton must bypass the cache entirely.
         yield* Ref.set(projectionRevision, Option.none());
 
-        yield* operator.overview(fixtureInstance);
+        yield* operator.overview;
 
-        yield* operator.overview(fixtureInstance);
+        yield* operator.overview;
         const nextOverviewReadsState = yield* Ref.get(overviewReads);
         assert.strictEqual(nextOverviewReadsState, 4);
         // Bypassing the cache also clears its old token: once revision
         // tracking recovers, the first request must rebuild the projection.
         yield* Ref.set(projectionRevision, Option.some(ProjectionRevision.make(2)));
 
-        yield* operator.overview(fixtureInstance);
+        yield* operator.overview;
         const updatedOverviewReadsState = yield* Ref.get(overviewReads);
         assert.strictEqual(updatedOverviewReadsState, 5);
         assert.strictEqual(overview.projects[0]?.status, "needs-you");
@@ -2702,7 +2743,7 @@ describe("Operator", () => {
           overview.projects[0]?.board.lanes[0]?.items[0]?.items[0],
         );
 
-        const detail = yield* operator.detail(fixtureInstance, runId, ColdTranscriptRequest.make());
+        const detail = yield* operator.detail(runId, ColdTranscriptRequest.make());
         assert.strictEqual(detail.eventDedupKey, snapshot.event.dedupKey);
         assert.deepStrictEqual(detail.eventPayload, { number: 31 });
         assert.strictEqual(detail.run.attempts[0]?.number, 1);
@@ -2713,7 +2754,6 @@ describe("Operator", () => {
         assert.strictEqual(detail.earlierTranscript[0]?.before, 3);
 
         const tail = yield* operator.detail(
-          fixtureInstance,
           runId,
           TailTranscriptRequest.make({ after: TranscriptSequence.make(1) }),
         );
@@ -2723,7 +2763,6 @@ describe("Operator", () => {
         assert.deepStrictEqual(tail.earlierTranscript, []);
 
         const remainingTail = yield* operator.detail(
-          fixtureInstance,
           runId,
           TailTranscriptRequest.make({ after: TranscriptSequence.make(501) }),
         );
@@ -2733,7 +2772,6 @@ describe("Operator", () => {
         );
 
         const earlier = yield* operator.detail(
-          fixtureInstance,
           runId,
           EarlierTranscriptRequest.make({
             attemptId,
@@ -2752,7 +2790,6 @@ describe("Operator", () => {
 
         const wrongAttempt = yield* operator
           .detail(
-            fixtureInstance,
             runId,
             EarlierTranscriptRequest.make({
               attemptId: AttemptId.make("another-attempt"),
@@ -2770,8 +2807,9 @@ describe("Operator", () => {
             operator: Option.some(OperatorLogin.make("Philippe")),
           }),
         });
+        yield* Ref.set(currentInstance, configured);
         yield* operator
-          .approve(configured, runId)
+          .approve(runId)
           .pipe(Effect.provideService(ActingMember, Option.some(OperatorLogin.make("alice"))));
         const approvals = yield* Ref.get(approved);
         const recorded = approvals[0];
@@ -2795,8 +2833,8 @@ describe("Operator", () => {
           decision: "approved",
         });
 
+        yield* Ref.set(currentInstance, fixtureInstance);
         yield* operator.moveBoardItem(
-          fixtureInstance,
           BoardMove.make({
             repository,
             item: CoreItemNumber.make(31),
@@ -2807,7 +2845,13 @@ describe("Operator", () => {
         assert(mutation !== null);
         assert.deepStrictEqual(mutation.add, ["ready-for-review"]);
         assert.deepStrictEqual(mutation.remove, ["ready"]);
-      }).pipe(Effect.provide(testLayer(approved, movedLabels, overviewReads, projectionRevision)));
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, movedLabels, overviewReads, projectionRevision).pipe(
+            Layer.provide(settableInstanceLayer(currentInstance)),
+          ),
+        ),
+      );
     }),
   );
 
@@ -2821,22 +2865,19 @@ describe("Operator", () => {
         const movedLabels = yield* Ref.make<ItemLabelMutation | null>(null);
         const overviewReads = yield* Ref.make(0);
         const projectionRevision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+        const currentInstance = yield* Ref.make(fixtureInstance);
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
           const rejected = (target: RepositoryName, item: number, toLane: string) =>
-            Effect.gen(function* () {
-              const decodedValue6 = yield* instance;
-              return yield* operator
-                .moveBoardItem(
-                  decodedValue6,
-                  BoardMove.make({
-                    repository: target,
-                    item: CoreItemNumber.make(item),
-                    toLane: BoardLaneId.make(toLane),
-                  }),
-                )
-                .pipe(Effect.flip);
-            });
+            operator
+              .moveBoardItem(
+                BoardMove.make({
+                  repository: target,
+                  item: CoreItemNumber.make(item),
+                  toLane: BoardLaneId.make(toLane),
+                }),
+              )
+              .pipe(Effect.flip);
           const unknownProject = yield* rejected(
             RepositoryName.make("basaltbytes/elsewhere"),
             31,
@@ -2857,9 +2898,9 @@ describe("Operator", () => {
             ...fixtureInstance,
             config: decodedValue32,
           });
+          yield* Ref.set(currentInstance, proposed);
           const proposedLane = yield* operator
             .moveBoardItem(
-              proposed,
               BoardMove.make({
                 repository,
                 item: CoreItemNumber.make(31),
@@ -2916,7 +2957,11 @@ describe("Operator", () => {
                 logs.push(message);
             }),
           ),
-          Effect.provide(testLayer(approved, movedLabels, overviewReads, projectionRevision)),
+          Effect.provide(
+            testLayer(approved, movedLabels, overviewReads, projectionRevision).pipe(
+              Layer.provide(settableInstanceLayer(currentInstance)),
+            ),
+          ),
         );
       }),
   );
@@ -2928,11 +2973,15 @@ describe("Operator", () => {
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
       const reads = yield* Ref.make(0);
       const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const currentInstance = yield* Ref.make(fixtureInstance);
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
         const unconfiguredNeeds = (current: LoadedInstance) =>
-          Effect.map(operator.overview(current), ({ needsYou }) =>
-            needsYou.filter((need) => need._tag === "UnconfiguredWorkerNeed"),
+          Ref.set(currentInstance, current).pipe(
+            Effect.andThen(operator.overview),
+            Effect.map(({ needsYou }) =>
+              needsYou.filter((need) => need._tag === "UnconfiguredWorkerNeed"),
+            ),
           );
 
         // The reader reports three Attempts on `local`, the Worker `instance` declares, one of them open.
@@ -2964,7 +3013,13 @@ describe("Operator", () => {
         );
         const decodedValue34 = yield* Schema.decodeEffect(ReadyOverview)(encoded);
         assert.deepStrictEqual(decodedValue34.needsYou, needs);
-      }).pipe(Effect.provide(testLayer(approved, moved, reads, revision)));
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision).pipe(
+            Layer.provide(settableInstanceLayer(currentInstance)),
+          ),
+        ),
+      );
     }),
   );
 
@@ -2972,7 +3027,6 @@ describe("Operator", () => {
     "lists a closed Attempt whose parent task isn't confirmed stopped until a retried stop succeeds",
     () =>
       Effect.gen(function* () {
-        const fixtureInstance = yield* instance;
         const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
         const moved = yield* Ref.make<ItemLabelMutation | null>(null);
         const reads = yield* Ref.make(0);
@@ -3001,7 +3055,7 @@ describe("Operator", () => {
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
 
-          const unconfirmedNeeds = Effect.map(operator.overview(fixtureInstance), ({ needsYou }) =>
+          const unconfirmedNeeds = Effect.map(operator.overview, ({ needsYou }) =>
             needsYou.filter((need) => need._tag === "UnconfirmedStopNeed"),
           );
           const needs = yield* unconfirmedNeeds;
@@ -3040,7 +3094,7 @@ describe("Operator", () => {
               undefined,
               undefined,
               Ref.get(stops),
-            ),
+            ).pipe(Layer.provide(fixtureCurrentInstance)),
           ),
         );
       }),
@@ -3050,7 +3104,6 @@ describe("Operator", () => {
     "shows on an open Run's detail the unconfirmed stop that keeps it from starting an Attempt",
     () =>
       Effect.gen(function* () {
-        const fixtureInstance = yield* instance;
         const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
         const moved = yield* Ref.make<ItemLabelMutation | null>(null);
         const reads = yield* Ref.make(0);
@@ -3087,7 +3140,7 @@ describe("Operator", () => {
           const operator = yield* Operator;
 
           const shown = Effect.map(
-            operator.detail(fixtureInstance, runId),
+            operator.detail(runId),
             ({ unconfirmedStop }) => unconfirmedStop,
           );
           const visibleAttention = yield* shown;
@@ -3112,7 +3165,7 @@ describe("Operator", () => {
               undefined,
               undefined,
               Ref.get(stops),
-            ),
+            ).pipe(Layer.provide(fixtureCurrentInstance)),
           ),
         );
       }),
@@ -3146,7 +3199,6 @@ it.effect(
   "refreshes upgrade waits on cached runs and clears deferred attention when canceled",
   () =>
     Effect.gen(function* () {
-      const fixtureInstance = yield* instance;
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
       const reads = yield* Ref.make(0);
@@ -3165,7 +3217,7 @@ it.effect(
           since: yield* DateTime.now,
         });
 
-        const runWaits = Effect.map(operator.overview(fixtureInstance), (view) =>
+        const runWaits = Effect.map(operator.overview, (view) =>
           view.projects.flatMap(({ runs }) =>
             (runs ?? [])
               .filter(({ id }) => id === current.run.id)
@@ -3178,10 +3230,10 @@ it.effect(
         const upgradeWaits = yield* runWaits;
         assert.deepStrictEqual(upgradeWaits, [wait]);
 
-        const decodedValue38 = yield* operator.detail(fixtureInstance, current.run.id);
+        const decodedValue38 = yield* operator.detail(current.run.id);
         assert.deepStrictEqual(decodedValue38.run.upgradeWait, wait);
 
-        const desk = yield* operator.desk(fixtureInstance);
+        const desk = yield* operator.desk;
         assert(desk.workers.every(({ upgradeWait }) => upgradeWait?.target === wait.target));
         assert(
           desk.notMoving.some(
@@ -3189,27 +3241,27 @@ it.effect(
           ),
         );
         yield* TestClock.adjust("599 seconds");
-        const decodedValue39 = yield* operator.overview(fixtureInstance);
+        const decodedValue39 = yield* operator.overview;
         assert(!decodedValue39.needsYou.some(({ _tag }) => _tag === "UpgradeDrainNeed"));
         yield* TestClock.adjust("1 second");
 
-        const decodedValue40 = yield* operator.overview(fixtureInstance);
+        const decodedValue40 = yield* operator.overview;
         const warning = decodedValue40.needsYou.find(({ _tag }) => _tag === "UpgradeDrainNeed");
         assert(warning?._tag === "UpgradeDrainNeed");
         assert.strictEqual(warning.deferredRuns, 1);
 
-        yield* operator.dismissNeed(fixtureInstance, attentionKey(warning));
+        yield* operator.dismissNeed(attentionKey(warning));
 
-        const decodedValue41 = yield* operator.overview(fixtureInstance);
+        const decodedValue41 = yield* operator.overview;
         assert(decodedValue41.dismissedNeeds.some(({ _tag }) => _tag === "UpgradeDrainNeed"));
         yield* Ref.set(drain, Option.none());
 
         assert((yield* runWaits).every((value) => value === null));
 
-        const decodedValue43 = yield* operator.detail(fixtureInstance, current.run.id);
+        const decodedValue43 = yield* operator.detail(current.run.id);
         assert.strictEqual(decodedValue43.run.upgradeWait, null);
 
-        const canceled = yield* operator.overview(fixtureInstance);
+        const canceled = yield* operator.overview;
         assert(
           ![...canceled.needsYou, ...canceled.dismissedNeeds].some(
             ({ _tag }) => _tag === "UpgradeDrainNeed",
@@ -3232,7 +3284,7 @@ it.effect(
             {},
             undefined,
             Ref.get(drain),
-          ),
+          ).pipe(Layer.provide(fixtureCurrentInstance)),
         ),
       );
     }),
@@ -3242,7 +3294,6 @@ it.effect(
   "shows one entry per capacity group and the group's next try on the Runs that wait for it",
   () =>
     Effect.gen(function* () {
-      const fixtureInstance = yield* instance;
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
       const reads = yield* Ref.make(0);
@@ -3271,7 +3322,7 @@ it.effect(
       });
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
-        const retries = Effect.map(operator.overview(fixtureInstance), (view) =>
+        const retries = Effect.map(operator.overview, (view) =>
           view.projects.flatMap(({ runs }) =>
             (runs ?? [])
               .filter(({ id }) => id === current.run.id)
@@ -3319,7 +3370,7 @@ it.effect(
         assert.deepStrictEqual(grouped, [
           { retryAt: Option.some(DateTime.toEpochMillis(nextTryAt)), canRetry: true },
         ]);
-        const view = yield* operator.overview(fixtureInstance);
+        const view = yield* operator.overview;
         const needs = view.needsYou.filter(({ _tag }) => _tag === "ProviderCapacityNeed");
         assert.lengthOf(needs, 1);
         const [need] = needs;
@@ -3346,7 +3397,7 @@ it.effect(
             undefined,
             undefined,
             Ref.get(waits),
-          ),
+          ).pipe(Layer.provide(fixtureCurrentInstance)),
         ),
       );
     }),
@@ -3413,7 +3464,6 @@ it.effect(
 
 it.effect("shows the group's next try on a Run that waits for it without an Attempt", () =>
   Effect.gen(function* () {
-    const fixtureInstance = yield* instance;
     const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
     const moved = yield* Ref.make<ItemLabelMutation | null>(null);
     const reads = yield* Ref.make(0);
@@ -3441,7 +3491,7 @@ it.effect("shows the group's next try on a Run that waits for it without an Atte
     });
     yield* Effect.gen(function* () {
       const operator = yield* Operator;
-      const view = yield* operator.overview(fixtureInstance);
+      const view = yield* operator.overview;
       const runs = view.projects.flatMap(({ runs }) =>
         (runs ?? []).filter(({ id }) => id === current.run.id),
       );
@@ -3482,7 +3532,7 @@ it.effect("shows the group's next try on a Run that waits for it without an Atte
           undefined,
           undefined,
           Effect.succeed([wait]),
-        ),
+        ).pipe(Layer.provide(fixtureCurrentInstance)),
       ),
     );
   }),
@@ -3581,10 +3631,10 @@ it.effect("filters cached project lists and refuses actions outside a project bi
     yield* Effect.gen(function* () {
       const operator = yield* Operator;
 
-      assert.lengthOf((yield* operator.overview(loaded)).projects, 2);
-      const scoped = yield* operator
-        .overview(loaded)
-        .pipe(Effect.provideService(RequestPermissions, grants));
+      assert.lengthOf((yield* operator.overview).projects, 2);
+      const scoped = yield* operator.overview.pipe(
+        Effect.provideService(RequestPermissions, grants),
+      );
       assert.deepEqual(
         scoped.projects.map(({ repository }) => repository),
         [repository],
@@ -3595,9 +3645,9 @@ it.effect("filters cached project lists and refuses actions outside a project bi
       );
 
       assert.lengthOf(
-        (yield* operator
-          .overview(loaded)
-          .pipe(Effect.provideService(RequestPermissions, administratorPermissions))).projects,
+        (yield* operator.overview.pipe(
+          Effect.provideService(RequestPermissions, administratorPermissions),
+        )).projects,
         2,
       );
       const refusal = yield* operator
@@ -3613,7 +3663,81 @@ it.effect("filters cached project lists and refuses actions outside a project bi
           .pipe(Effect.provideService(RequestPermissions, viewer), Effect.flip))._tag,
         "AccessDenied",
       );
-    }).pipe(Effect.provide(testLayer(approved, moved, reads, revision)));
+    }).pipe(
+      Effect.provide(
+        testLayer(approved, moved, reads, revision).pipe(Layer.provide(fixedInstanceLayer(loaded))),
+      ),
+    );
+  }),
+);
+
+// Loops in two Projects: `deploy` and `triage` are unique short names, and `review` is ambiguous.
+const projectLoopsInstance = Effect.gen(function* () {
+  const fixtureInstance = yield* instance;
+  const config = yield* Schema.decodeEffect(UsineConfig)({
+    version: 2,
+    repos: [{ name: repository }, { name: "acme/hidden" }],
+    projects: [
+      { id: "alpha", name: "Alpha", repositories: [repository] },
+      { id: "beta", name: "Beta", repositories: ["acme/hidden"] },
+    ],
+  });
+  return LoadedInstance.make({
+    ...fixtureInstance,
+    config,
+    loops: ["alpha/review", "alpha/deploy", "beta/review", "beta/triage"].map((name) =>
+      LoopFile.make({ ...loop, name: LoopName.make(name) }),
+    ),
+  });
+});
+
+const alphaOperator = RoleBinding.make({
+  name: "alpha-operator",
+  member: GitHubUserId.make(1),
+  role: "operator",
+  scope: ProjectScope.make({ project: ProjectId.make("alpha") }),
+}).permissions;
+
+it.effect("resolves a short Loop name before checking the permission on its Project", () =>
+  Effect.gen(function* () {
+    const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+    const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+    const reads = yield* Ref.make(0);
+    const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+    const loaded = yield* projectLoopsInstance;
+    yield* Effect.gen(function* () {
+      const operator = yield* Operator;
+      const outcome = (
+        action: (loop: LoopName) => ReturnType<Operator["Service"]["pause"]>,
+        loop: string,
+      ) =>
+        action(LoopName.make(loop)).pipe(
+          Effect.provideService(RequestPermissions, alphaOperator),
+          Effect.match({ onFailure: ({ _tag }) => _tag, onSuccess: () => "Allowed" }),
+        );
+      for (const action of [operator.pause, operator.unpause]) {
+        const outcomes = yield* Effect.forEach(
+          ["triage", "alpha/review", "review", "missing"],
+          (loop) => outcome(action, loop),
+        );
+        // `triage` is unique, so it names `beta/triage`, which the binding can't operate. `review`
+        // is ambiguous, so it's refused before any permission check.
+        assert.deepStrictEqual(outcomes, [
+          "AccessDenied",
+          "Allowed",
+          "LoopNotFoundError",
+          "LoopNotFoundError",
+        ]);
+        const state = yield* action(LoopName.make("deploy")).pipe(
+          Effect.provideService(RequestPermissions, alphaOperator),
+        );
+        assert.strictEqual(state.loop, "alpha/deploy");
+      }
+    }).pipe(
+      Effect.provide(
+        testLayer(approved, moved, reads, revision).pipe(Layer.provide(fixedInstanceLayer(loaded))),
+      ),
+    );
   }),
 );
 
@@ -3649,7 +3773,7 @@ it.live("admits the queued CI fixes after unpausing a Loop without waiting for t
           runAgain: () => Effect.die("unused"),
           // Holds like a stalled GitHub recheck.
           admitCiFixes: Deferred.succeed(admitting, undefined).pipe(Effect.andThen(Effect.never)),
-        }),
+        }).pipe(Layer.provide(fixtureCurrentInstance)),
       ),
     );
   }),
@@ -3727,29 +3851,30 @@ it.effect("authorizes historical run actions by current repository ownership", (
           }),
       })),
     ).pipe(Layer.provide(noCycleBudgets));
+    const currentInstance = yield* Effect.flatMap(loaded("alpha"), Ref.make);
     yield* Effect.gen(function* () {
       const operator = yield* Operator;
       for (const owner of ["alpha", "beta", "removed"] as const) {
-        const current = yield* loaded(owner);
+        yield* Effect.flatMap(loaded(owner), (current) => Ref.set(currentInstance, current));
         for (const project of ["alpha", "beta"] as const) {
           const permissions = grants(project);
           if (owner === project) {
             yield* operator
-              .detail(current, runId)
+              .detail(runId)
               .pipe(Effect.provideService(RequestPermissions, permissions));
             yield* operator
-              .cancel(current, runId)
+              .cancel(runId)
               .pipe(Effect.provideService(RequestPermissions, permissions));
             yield* operator
-              .intervene(current, runId, intervention)
+              .intervene(runId, intervention)
               .pipe(Effect.provideService(RequestPermissions, permissions));
             yield* operator
-              .resetCycleBudget(current, ask.id)
+              .resetCycleBudget(ask.id)
               .pipe(Effect.provideService(RequestPermissions, permissions));
           } else {
             assert.equal(
               (yield* operator
-                .detail(current, runId)
+                .detail(runId)
                 .pipe(Effect.provideService(RequestPermissions, permissions), Effect.flip))._tag,
               "AccessDenied",
             );
@@ -3758,14 +3883,14 @@ it.effect("authorizes historical run actions by current repository ownership", (
             ? [grants(project, "viewer")]
             : [permissions]) {
             for (const action of [
-              operator.resetCycleBudget(current, ask.id),
-              operator.approve(current, runId),
-              operator.retry(current, runId),
-              operator.editAndRetry(current, runId, edit),
-              operator.runAgain(current, runId, edit),
-              operator.resolveFailure(current, runId, attemptId),
-              operator.cancel(current, runId),
-              operator.intervene(current, runId, intervention),
+              operator.resetCycleBudget(ask.id),
+              operator.approve(runId),
+              operator.retry(runId),
+              operator.editAndRetry(runId, edit),
+              operator.runAgain(runId, edit),
+              operator.resolveFailure(runId, attemptId),
+              operator.cancel(runId),
+              operator.intervene(runId, intervention),
             ]) {
               const currentAction = yield* action.pipe(
                 Effect.provideService(RequestPermissions, deniedGrants),
@@ -3776,9 +3901,8 @@ it.effect("authorizes historical run actions by current repository ownership", (
           }
         }
       }
-      const decodedValue5 = yield* loaded("removed");
       yield* operator
-        .cancel(decodedValue5, runId)
+        .cancel(runId)
         .pipe(Effect.provideService(RequestPermissions, administratorPermissions));
       assert.deepEqual(actions, [
         "cancel",
@@ -3804,7 +3928,7 @@ it.effect("authorizes historical run actions by current repository ownership", (
             Effect.sync(() => {
               actions.push("intervene");
             }),
-        }),
+        }).pipe(Layer.provide(settableInstanceLayer(currentInstance))),
       ),
     );
   }),
@@ -3813,7 +3937,6 @@ it.effect("authorizes historical run actions by current repository ownership", (
 describe("Operator.callScope", () => {
   it.effect("resolves a call's target only for a caller who can read its scope", () =>
     Effect.gen(function* () {
-      const fixtureInstance = yield* instance;
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
       const reads = yield* Ref.make(0);
@@ -3821,13 +3944,47 @@ describe("Operator.callScope", () => {
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
         const target = CallScopeTarget.Run({ runId });
-        const resolved = yield* operator.callScope(fixtureInstance, target);
+        const resolved = yield* operator.callScope(target);
         assert.deepStrictEqual(resolved.target, target);
         const refused = yield* operator
-          .callScope(fixtureInstance, target)
+          .callScope(target)
           .pipe(Effect.provideService(RequestPermissions, []), Effect.flip);
         assert.strictEqual(refused._tag, "AccessDenied");
-      }).pipe(Effect.provide(testLayer(approved, moved, reads, revision)));
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision).pipe(Layer.provide(fixtureCurrentInstance)),
+        ),
+      );
+    }),
+  );
+
+  it.effect("resolves a short Loop name to its project-qualified target", () =>
+    Effect.gen(function* () {
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const loaded = yield* projectLoopsInstance;
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        const resolved = yield* operator
+          .callScope(CallScopeTarget.Loop({ loop: LoopName.make("deploy") }))
+          .pipe(Effect.provideService(RequestPermissions, alphaOperator));
+        assert.deepStrictEqual(
+          resolved.target,
+          CallScopeTarget.Loop({ loop: LoopName.make("alpha/deploy") }),
+        );
+        const refused = yield* operator
+          .callScope(CallScopeTarget.Loop({ loop: LoopName.make("review") }))
+          .pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "LoopNotFoundError");
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision).pipe(
+            Layer.provide(fixedInstanceLayer(loaded)),
+          ),
+        ),
+      );
     }),
   );
 });

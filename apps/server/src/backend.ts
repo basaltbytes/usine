@@ -1,5 +1,4 @@
 import type { WorkerPreflightView } from "@usine/orchestrator/operator";
-import { resolveLoopName } from "@usine/config/project";
 import { requestActor } from "@usine/core/operator";
 import {
   AttentionAcknowledgement,
@@ -29,9 +28,7 @@ import {
   type CycleBudgetResetView,
   type TranscriptRequest,
   type Operator,
-  type OperatorConfiguration,
   type OperatorError,
-  LoopNotFoundError,
   type OperatorObservation,
   type EditAndRetry,
   type SessionIntervention,
@@ -142,92 +139,39 @@ export class FactoryBackend extends Context.Service<
 
 type BackendInstance = Pick<CurrentInstance["Service"], "get">;
 
-const rosterOf = (instances: BackendInstance) =>
-  Effect.map(instances.get, ({ agents }) => agents.map(({ name }) => name));
-
-const loopOf = Effect.fn("FactoryBackend.resolveLoop")(function* (
-  instances: BackendInstance,
-  loop: LoopName,
-) {
-  yield* Effect.annotateCurrentSpan({ loop });
-  const instance = yield* instances.get;
-  const name = resolveLoopName(instance.loops, loop);
-  if (Option.isNone(name))
-    return yield* LoopNotFoundError.make({
-      loop,
-      message: "Loop is missing or ambiguous. Use project/loop.",
-    });
-  return name.value;
-});
-
 /** Provides the backend of a running factory, which reads the current instance on each request. */
-export const liveBackendLayer = (
-  instances: BackendInstance,
-  operator: Operator["Service"],
-  configuration: OperatorConfiguration["Service"],
-): Layer.Layer<FactoryBackend> =>
+export const liveBackendLayer = (operator: Operator["Service"]): Layer.Layer<FactoryBackend> =>
   Layer.succeed(FactoryBackend)({
-    overview: Effect.flatMap(instances.get, operator.overview),
-    detail: (runId, request) =>
-      Effect.flatMap(instances.get, (instance) => operator.detail(instance, runId, request)),
-    brief: (runId) => Effect.flatMap(instances.get, (instance) => operator.brief(instance, runId)),
-    runText: (runId, part, attempt, offset) =>
-      Effect.flatMap(instances.get, (instance) =>
-        operator.runText(instance, runId, part, attempt, offset),
-      ),
-    transcriptPage: (runId, attempt, before, offset) =>
-      Effect.flatMap(instances.get, (instance) =>
-        operator.transcriptPage(instance, runId, attempt, before, offset),
-      ),
-    githubChanges: (runId) =>
-      Effect.flatMap(instances.get, (instance) => operator.githubChanges(instance, runId)),
-    approve: (runId) =>
-      Effect.flatMap(instances.get, (instance) => operator.approve(instance, runId)),
-    dismissNeed: (key) =>
-      Effect.flatMap(instances.get, (instance) => operator.dismissNeed(instance, key)),
+    overview: operator.overview,
+    detail: operator.detail,
+    brief: operator.brief,
+    runText: operator.runText,
+    transcriptPage: operator.transcriptPage,
+    githubChanges: operator.githubChanges,
+    approve: operator.approve,
+    dismissNeed: operator.dismissNeed,
     undoDismissNeed: operator.undoDismissNeed,
-    resetCycleBudget: (askId) =>
-      Effect.flatMap(instances.get, (instance) => operator.resetCycleBudget(instance, askId)),
-    retry: (runId) => Effect.flatMap(instances.get, (instance) => operator.retry(instance, runId)),
-    resolveFailure: (runId, attemptId) =>
-      Effect.flatMap(instances.get, (instance) =>
-        operator.resolveFailure(instance, runId, attemptId),
-      ),
-    applyCiLabels: (runId, attemptId) =>
-      Effect.flatMap(instances.get, (instance) =>
-        operator.applyCiLabels(instance, runId, attemptId),
-      ),
-    agents: rosterOf(instances),
-    editAndRetry: (runId, edit) =>
-      Effect.flatMap(instances.get, (instance) => operator.editAndRetry(instance, runId, edit)),
-    runAgain: (runId, edit) =>
-      Effect.flatMap(instances.get, (instance) => operator.runAgain(instance, runId, edit)),
-    intervene: (runId, input) =>
-      Effect.flatMap(instances.get, (instance) => operator.intervene(instance, runId, input)),
-    cancel: (runId) =>
-      Effect.flatMap(instances.get, (instance) => operator.cancel(instance, runId)),
-    callScope: (target) =>
-      Effect.flatMap(instances.get, (instance) => operator.callScope(instance, target)),
+    resetCycleBudget: operator.resetCycleBudget,
+    retry: operator.retry,
+    resolveFailure: operator.resolveFailure,
+    applyCiLabels: operator.applyCiLabels,
+    agents: operator.agents,
+    editAndRetry: operator.editAndRetry,
+    runAgain: operator.runAgain,
+    intervene: operator.intervene,
+    cancel: operator.cancel,
+    callScope: operator.callScope,
     runWorkerPreflight: operator.runWorkerPreflight,
     discardLeftovers: operator.discardLeftovers,
-    moveBoardItem: (move) =>
-      Effect.flatMap(instances.get, (instance) => operator.moveBoardItem(instance, move)),
-    pause: (loop) => loopOf(instances, loop).pipe(Effect.flatMap(operator.pause), Effect.asVoid),
-    unpause: (loop) =>
-      loopOf(instances, loop).pipe(Effect.flatMap(operator.unpause), Effect.asVoid),
-
-    task: (repository, item, depth) =>
-      Effect.flatMap(instances.get, (instance) => operator.task(instance, repository, item, depth)),
-    item: (repository, item, cursor) =>
-      Effect.flatMap(instances.get, (instance) =>
-        operator.item(instance, repository, item, cursor),
-      ),
-    configuration: Effect.flatMap(instances.get, configuration.view),
-    desk: Effect.flatMap(instances.get, operator.desk),
-    statistics: (window) =>
-      Effect.flatMap(instances.get, (instance) => operator.statistics(instance, window)),
-    runStatistics: (window) =>
-      Effect.flatMap(instances.get, (instance) => operator.runStatistics(instance, window)),
+    moveBoardItem: operator.moveBoardItem,
+    pause: operator.pause,
+    unpause: operator.unpause,
+    task: operator.task,
+    item: operator.item,
+    configuration: operator.configuration,
+    desk: operator.desk,
+    statistics: operator.statistics,
+    runStatistics: operator.runStatistics,
   });
 
 /**
@@ -238,13 +182,12 @@ export const needsSetupBackendLayer = (
   instances: BackendInstance,
   errorTag: string,
   observation: OperatorObservation["Service"],
-  configuration: OperatorConfiguration["Service"],
   acknowledgements: AttentionAcknowledgements["Service"],
 ): Layer.Layer<FactoryBackend> => {
   const unavailable = BackendUnavailableError.make({
     message: "The GitHub App is not set up. Set it up to use operator actions.",
   });
-  const overview = Effect.flatMap(instances.get, observation.overview).pipe(
+  const overview = observation.overview.pipe(
     Effect.map(({ projects, loops, needsYou, dismissedNeeds }) =>
       NeedsSetupOverview.make({ errorTag, projects, loops, needsYou, dismissedNeeds }),
     ),
@@ -252,18 +195,10 @@ export const needsSetupBackendLayer = (
   const fail = () => Effect.fail(unavailable);
   return Layer.succeed(FactoryBackend)({
     overview,
-    detail: (runId, request) =>
-      Effect.flatMap(instances.get, (instance) => observation.detail(instance, runId, request)),
-    brief: (runId) =>
-      Effect.flatMap(instances.get, (instance) => observation.brief(instance, runId)),
-    runText: (runId, part, attempt, offset) =>
-      Effect.flatMap(instances.get, (instance) =>
-        observation.runText(instance, runId, part, attempt, offset),
-      ),
-    transcriptPage: (runId, attempt, before, offset) =>
-      Effect.flatMap(instances.get, (instance) =>
-        observation.transcriptPage(instance, runId, attempt, before, offset),
-      ),
+    detail: observation.detail,
+    brief: observation.brief,
+    runText: observation.runText,
+    transcriptPage: observation.transcriptPage,
     githubChanges: fail,
     approve: fail,
     resetCycleBudget: fail,
@@ -284,7 +219,7 @@ export const needsSetupBackendLayer = (
     retry: fail,
     resolveFailure: fail,
     applyCiLabels: fail,
-    agents: rosterOf(instances),
+    agents: observation.agents,
     editAndRetry: fail,
     runAgain: fail,
     intervene: fail,
@@ -296,19 +231,11 @@ export const needsSetupBackendLayer = (
     pause: fail,
     unpause: fail,
 
-    task: (repository, item, depth) =>
-      Effect.flatMap(instances.get, (instance) =>
-        observation.task(instance, repository, item, depth),
-      ),
-    item: (repository, item, cursor) =>
-      Effect.flatMap(instances.get, (instance) =>
-        observation.item(instance, repository, item, cursor),
-      ),
-    configuration: Effect.flatMap(instances.get, configuration.view),
-    desk: Effect.flatMap(instances.get, observation.desk),
-    statistics: (window) =>
-      Effect.flatMap(instances.get, (instance) => observation.statistics(instance, window)),
-    runStatistics: (window) =>
-      Effect.flatMap(instances.get, (instance) => observation.runStatistics(instance, window)),
+    task: observation.task,
+    item: observation.item,
+    configuration: observation.configuration,
+    desk: observation.desk,
+    statistics: observation.statistics,
+    runStatistics: observation.runStatistics,
   });
 };

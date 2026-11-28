@@ -43,12 +43,7 @@ import { RunEngine, RunEngineShutdown } from "@usine/engine/engine";
 import { GitHubApp, GitHubCredentials } from "@usine/github/github-app";
 import { loadLocalCredentials, loadLocalSecrets } from "@usine/github/local-secrets";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
-import {
-  ConfigurationEditor,
-  Operator,
-  OperatorConfiguration,
-  OperatorObservation,
-} from "@usine/orchestrator/operator";
+import { ConfigurationEditor, Operator, OperatorObservation } from "@usine/orchestrator/operator";
 import { Orchestrator } from "@usine/orchestrator/orchestrator";
 import { operatorObservationLayer, runtimeLayer } from "@usine/orchestrator/runtime";
 import {
@@ -235,12 +230,15 @@ const start = Effect.fnUntraced(function* (
       message: error.message,
       instanceDirectory: directory,
     });
-    const observationContext = yield* Layer.build(operatorObservationLayer(directory, database));
+    const observationContext = yield* Layer.build(
+      operatorObservationLayer(directory, database).pipe(
+        Layer.provide(Layer.succeed(CurrentInstance, instances)),
+      ),
+    );
     const backend = needsSetupBackendLayer(
       instances,
       error._tag,
       Context.get(observationContext, OperatorObservation),
-      Context.get(observationContext, OperatorConfiguration),
       Context.get(observationContext, AttentionAcknowledgements),
     );
     const upgradeContext = yield* Layer.build(
@@ -307,11 +305,7 @@ const start = Effect.fnUntraced(function* (
       }),
     );
     const upgrades = Context.get(upgradeContext, ServerUpgrades);
-    const backend = liveBackendLayer(
-      instances,
-      operator,
-      Context.get(context, OperatorConfiguration),
-    );
+    const backend = liveBackendLayer(operator);
     return {
       drain: engine.drain,
       running: Effect.raceFirst(

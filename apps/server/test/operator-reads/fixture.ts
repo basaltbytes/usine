@@ -42,6 +42,7 @@ import { CompletionCheck } from "@usine/engine/completion-check";
 import { Source } from "@usine/expression/expression-engine";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { idleTriggersLayer } from "@usine/orchestrator/idle-triggers";
+import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import {
   BoardTaskView,
   ConfigurationSummaryView,
@@ -53,7 +54,6 @@ import {
   RunTranscriptCursor,
   RunTranscriptPageView,
   Operator,
-  OperatorConfiguration,
   OperatorObservation,
   PAGE_BYTES,
   RunDetailView,
@@ -344,6 +344,7 @@ const decodeConfigurationSummary = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ConfigurationSummaryView),
 );
 const decodeFiles = Schema.decodeUnknownEffect(Schema.fromJsonString(FileChanges));
+const decodeAgents = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(AgentName)));
 const encodeCursor = Schema.encodeEffect(RunTranscriptCursor);
 const bytes = (value: string) => new TextEncoder().encode(value).length;
 
@@ -622,7 +623,9 @@ const checkToolResults = Effect.fn("test.checkToolResults")(function* (
   sizes.statistics = bytes(statisticsText);
   const runStatisticsText = yield* succeeded("runStatistics", { window: "all" });
   sizes.runStatistics = bytes(runStatisticsText);
-  yield* succeeded("agents", {});
+  const agentsText = yield* succeeded("agents", {});
+  const agents = yield* decodeAgents(agentsText);
+  assert.deepStrictEqual(agents, [developer.name]);
   yield* succeeded("serverReady", {});
   yield* succeeded("configurationCapabilities", {});
   // Upgrades aren't part of this fixture, so the read fails with a short error.
@@ -708,8 +711,9 @@ export const checkReads = ({
       ),
       Layer.provide(CompletionCheck.unverified),
     );
-    const observation = Layer.mergeAll(OperatorObservation.layer, OperatorConfiguration.layer).pipe(
+    const observation = OperatorObservation.layer.pipe(
       Layer.provide(Layer.mock(ConfigurationStore)({ list: () => Effect.succeed([]) })),
+      Layer.provide(Layer.mock(CurrentInstance)({ get: Effect.succeed(fixtureInstance) })),
       Layer.provide(Layer.mergeAll(idleTriggersLayer, MarcbachmannCelLayer, WorkerStatus.idle)),
       Layer.provideMerge(engine),
       Layer.provide(catalogPools),
@@ -732,17 +736,14 @@ export const checkReads = ({
           item: reads.item,
           statistics: reads.statistics,
           runStatistics: reads.runStatistics,
+          configuration: reads.configuration,
+          agents: reads.agents,
         }),
       );
-      const configuration = yield* OperatorConfiguration;
       const githubFiles = Layer.succeed(GitHubFiles)({
         read: () => Effect.succeed(pullRequestChanges),
       });
-      const backend = liveBackendLayer(
-        { get: Effect.succeed(fixtureInstance) },
-        operator,
-        configuration,
-      );
+      const backend = liveBackendLayer(operator);
       const server = HttpRouter.serve(
         apiRoutes.pipe(
           Layer.provide(catalogPools),
