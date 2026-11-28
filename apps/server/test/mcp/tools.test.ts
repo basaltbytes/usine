@@ -1,9 +1,10 @@
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Logger, Result, Schema } from "effect";
 import { operatorOpenApi } from "../../src/openapi.ts";
 import { PAGE_BYTES } from "@usine/orchestrator/operator";
 import {
+  loadOperatorTools,
   MAX_ERROR_BYTES,
   MAX_RESULT_BYTES,
   operatorRequest,
@@ -351,6 +352,43 @@ describe("operator MCP tools", () => {
       const shallow = operatorTools(wide);
       assert.isBelow(performance.now() - started, 1_000);
       assert.isFalse(shallow.complete);
+    }).pipe(Effect.orDie),
+  );
+
+  it.effect("gives no tool to an operation whose permission isn't an operator permission", () =>
+    Effect.gen(function* () {
+      const document = yield* Schema.decodeUnknownEffect(PublishedApi)(operatorOpenApi());
+      const marked: PublishedApi = {
+        ...document,
+        paths: Object.fromEntries(
+          Object.entries(document.paths).map(([path, item]) => [
+            path,
+            item.get?.operationId === "operator.overview"
+              ? { ...item, get: { ...item.get, "x-usine-permission": "session" as const } }
+              : item,
+          ]),
+        ),
+      };
+      const generated = operatorTools(marked);
+      assert.deepStrictEqual(generated.unknownPermissions, ["operator.overview"]);
+      assert.isUndefined(generated.tools.find(({ name }) => name === "overview"));
+      assert.lengthOf(generated.tools, operatorTools(document).tools.length - 1);
+
+      const logs: Array<{ readonly message: unknown; readonly fields: unknown }> = [];
+      const collector = Logger.make<unknown, void>(({ message }) => {
+        const [text, fields] = Array.isArray(message) ? message : [message];
+        logs.push({ message: text, fields });
+      });
+      const loaded = yield* loadOperatorTools(marked, { origin: "https://usine.test" }).pipe(
+        Effect.provide(Logger.layer([collector])),
+      );
+      assert.deepStrictEqual(loaded, generated.tools);
+      assert.deepStrictEqual(logs, [
+        {
+          message: "Operator operations get no tool: their permission is unknown",
+          fields: { origin: "https://usine.test", operations: ["operator.overview"] },
+        },
+      ]);
     }).pipe(Effect.orDie),
   );
 
