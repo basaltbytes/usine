@@ -867,11 +867,26 @@ const makeSetupOperator = (errorTag: string) =>
     const unavailable = BackendUnavailableError.make({
       message: "The GitHub App is not set up. Set it up to use operator actions.",
     });
-    const refuse = (operation: string) => () =>
-      Effect.logInfo("Operator call refused; the GitHub App is not set up", {
-        operation,
-        errorTag,
-      }).pipe(Effect.andThen(Effect.fail(unavailable)));
+    /** Opens the `Operator.<operation>` span, annotates it with `annotations`, and fails. */
+    const refuse = <Args extends ReadonlyArray<unknown>>(
+      operation: string,
+      annotations: (...args: Args) => Readonly<Record<string, string | number>>,
+    ) =>
+      Effect.fn(`Operator.${operation}`)(function* (...args: Args) {
+        const ids = annotations(...args);
+        yield* Effect.annotateCurrentSpan(ids);
+        yield* Effect.logInfo("Operator call refused; the GitHub App is not set up", {
+          operation,
+          errorTag,
+          ...ids,
+        });
+        return yield* unavailable;
+      });
+    const run = (runId: RunId) => ({ runId });
+    const attempt = (runId: RunId, attemptId: AttemptId) => ({ runId, attemptId });
+    const edited = (runId: RunId, edit: EditAndRetry) => ({ runId, agent: edit.agent });
+    const worker = (worker: WorkerName) => ({ worker });
+    const loop = (loop: LoopName) => ({ loop });
 
     return {
       ...observation,
@@ -881,22 +896,30 @@ const makeSetupOperator = (errorTag: string) =>
         ({ projects, loops, needsYou, dismissedNeeds }): FactoryOverview =>
           NeedsSetupOverview.make({ errorTag, projects, loops, needsYou, dismissedNeeds }),
       ),
-      githubChanges: refuse("githubChanges"),
-      approve: refuse("approve"),
-      resetCycleBudget: refuse("resetCycleBudget"),
-      retry: refuse("retry"),
-      resolveFailure: refuse("resolveFailure"),
-      applyCiLabels: refuse("applyCiLabels"),
-      editAndRetry: refuse("editAndRetry"),
-      runAgain: refuse("runAgain"),
-      intervene: refuse("intervene"),
-      cancel: refuse("cancel"),
-      callScope: refuse("callScope"),
-      runWorkerPreflight: refuse("runWorkerPreflight"),
-      discardLeftovers: refuse("discardLeftovers"),
-      moveBoardItem: refuse("moveBoardItem"),
-      pause: refuse("pause"),
-      unpause: refuse("unpause"),
+      githubChanges: refuse("githubChanges", run),
+      approve: refuse("approve", run),
+      resetCycleBudget: refuse("resetCycleBudget", (askId: CycleBudgetAskId) => ({ askId })),
+      retry: refuse("retry", run),
+      resolveFailure: refuse("resolveFailure", attempt),
+      applyCiLabels: refuse("applyCiLabels", attempt),
+      editAndRetry: refuse("editAndRetry", edited),
+      runAgain: refuse("runAgain", edited),
+      intervene: refuse("intervene", (runId: RunId, input: SessionIntervention) => ({
+        runId,
+        attemptId: input.attemptId,
+        action: input.action._tag,
+      })),
+      cancel: refuse("cancel", run),
+      callScope: refuse("callScope", (target: CallScopeTarget) => ({ target: target._tag })),
+      runWorkerPreflight: refuse("runWorkerPreflight", worker),
+      discardLeftovers: refuse("discardLeftovers", worker),
+      moveBoardItem: refuse("moveBoardItem", (move: BoardMove) => ({
+        repository: move.repository,
+        item: move.item,
+        lane: move.toLane,
+      })),
+      pause: refuse("pause", loop),
+      unpause: refuse("unpause", loop),
     } as const;
   });
 

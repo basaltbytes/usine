@@ -141,6 +141,7 @@ import {
   Redacted,
   Ref,
   Schema,
+  Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { LabelPreflightFinding } from "../src/label-reconciler.ts";
@@ -4001,23 +4002,39 @@ describe("Operator.callScope", () => {
 });
 
 describe("Operator.setup", () => {
-  it.effect("answers reads and admin dismissals, and refuses what needs the GitHub App", () =>
+  const unavailable = BackendUnavailableError.make({
+    message: "The GitHub App is not set up. Set it up to use operator actions.",
+  });
+  const setupLayer = (
+    dismissed: Ref.Ref<ReadonlyArray<AttentionAcknowledgement>>,
+    undone: Ref.Ref<ReadonlyArray<AttentionKey>>,
+  ) =>
+    Operator.setup("SecretsFileError").pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(OperatorObservation)({
+            overview: Effect.succeed(ReadyOverview.make({ projects: [], loops: [], needsYou: [] })),
+          }),
+          Layer.mock(AttentionAcknowledgements)({
+            dismiss: (acknowledgement) =>
+              Ref.update(dismissed, (entries) => [...entries, acknowledgement]),
+            undo: (key) => Ref.update(undone, (entries) => [...entries, key]),
+          }),
+          fixtureCurrentInstance,
+        ),
+      ),
+    );
+
+  it.effect("answers reads and admin dismissals", () =>
     Effect.gen(function* () {
       const dismissed = yield* Ref.make<ReadonlyArray<AttentionAcknowledgement>>([]);
+      const undone = yield* Ref.make<ReadonlyArray<AttentionKey>>([]);
       const key = AttentionKey.make({ id: "need-1", revision: AttentionRevision.make("1") });
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
         const overview = yield* operator.overview;
         assert(overview._tag === "NeedsSetup");
         assert.strictEqual(overview.errorTag, "SecretsFileError");
-
-        const refused = yield* Effect.flip(operator.approve(runId));
-        assert.deepStrictEqual(
-          refused,
-          BackendUnavailableError.make({
-            message: "The GitHub App is not set up. Set it up to use operator actions.",
-          }),
-        );
 
         const denied = yield* operator
           .dismissNeed(key)
@@ -4032,25 +4049,127 @@ describe("Operator.setup", () => {
           afterDismissal.map(({ id }) => id),
           [key.id],
         );
+
+        const undoDenied = yield* operator
+          .undoDismissNeed(key)
+          .pipe(Effect.provideService(RequestPermissions, []), Effect.flip);
+        assert.strictEqual(undoDenied._tag, "AccessDenied");
+        const afterUndoDenial = yield* Ref.get(undone);
+        assert.deepStrictEqual(afterUndoDenial, []);
+
+        yield* operator.undoDismissNeed(key);
+        const afterUndo = yield* Ref.get(undone);
+        assert.deepStrictEqual(afterUndo, [key]);
+      }).pipe(Effect.provide(setupLayer(dismissed, undone)));
+    }),
+  );
+
+  it.effect("refuses what needs the GitHub App in the member's span, and logs the refusal", () =>
+    Effect.gen(function* () {
+      const dismissed = yield* Ref.make<ReadonlyArray<AttentionAcknowledgement>>([]);
+      const undone = yield* Ref.make<ReadonlyArray<AttentionKey>>([]);
+      const worker = WorkerName.make("local");
+      const loop = LoopName.make("alpha/deploy");
+      const askId = CycleBudgetAskId.make("setup-ask");
+      const edit = EditAndRetry.make({
+        task: AttemptTask.make("Task"),
+        agent: AgentName.make("a"),
+      });
+      const intervention = yield* Schema.decodeEffect(SessionIntervention)({
+        attemptId,
+        action: { _tag: "Steer", message: "Continue" },
+      });
+      const move = BoardMove.make({
+        repository,
+        item: CoreItemNumber.make(31),
+        toLane: BoardLaneId.make("authored:ready"),
+      });
+      const spans: Array<Tracer.Span> = [];
+      const logs: Array<unknown> = [];
+      const tracer = yield* Effect.service(Tracer.Tracer);
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        // Fails the test with a defect if the call succeeds.
+        const refusal = <A, E>(call: Effect.Effect<A, E>): Effect.Effect<E> =>
+          Effect.orDie(Effect.flip(call));
+        const refusals: ReadonlyArray<
+          readonly [string, Effect.Effect<unknown>, Readonly<Record<string, string | number>>]
+        > = [
+          ["githubChanges", refusal(operator.githubChanges(runId)), { runId }],
+          ["approve", refusal(operator.approve(runId)), { runId }],
+          ["resetCycleBudget", refusal(operator.resetCycleBudget(askId)), { askId }],
+          ["retry", refusal(operator.retry(runId)), { runId }],
+          [
+            "resolveFailure",
+            refusal(operator.resolveFailure(runId, attemptId)),
+            { runId, attemptId },
+          ],
+          [
+            "applyCiLabels",
+            refusal(operator.applyCiLabels(runId, attemptId)),
+            { runId, attemptId },
+          ],
+          [
+            "editAndRetry",
+            refusal(operator.editAndRetry(runId, edit)),
+            { runId, agent: edit.agent },
+          ],
+          ["runAgain", refusal(operator.runAgain(runId, edit)), { runId, agent: edit.agent }],
+          [
+            "intervene",
+            refusal(operator.intervene(runId, intervention)),
+            { runId, attemptId, action: "Steer" },
+          ],
+          ["cancel", refusal(operator.cancel(runId)), { runId }],
+          [
+            "callScope",
+            refusal(operator.callScope(CallScopeTarget.Run({ runId }))),
+            { target: "Run" },
+          ],
+          ["runWorkerPreflight", refusal(operator.runWorkerPreflight(worker)), { worker }],
+          ["discardLeftovers", refusal(operator.discardLeftovers(worker)), { worker }],
+          [
+            "moveBoardItem",
+            refusal(operator.moveBoardItem(move)),
+            { repository, item: move.item, lane: move.toLane },
+          ],
+          ["pause", refusal(operator.pause(loop)), { loop }],
+          ["unpause", refusal(operator.unpause(loop)), { loop }],
+        ];
+        for (const [operation, call, ids] of refusals) {
+          const refused = yield* call;
+          assert.deepStrictEqual(refused, unavailable, operation);
+          const span = spans.find(({ name }) => name === `Operator.${operation}`);
+          assert(span !== undefined, `Operator.${operation} opened no span`);
+          assert.deepStrictEqual(
+            Object.fromEntries(Object.keys(ids).map((name) => [name, span.attributes.get(name)])),
+            ids,
+            operation,
+          );
+        }
+        assert.deepStrictEqual(
+          logs,
+          refusals.map(([operation, , ids]) => [
+            "Operator call refused; the GitHub App is not set up",
+            { operation, errorTag: "SecretsFileError", ...ids },
+          ]),
+        );
       }).pipe(
-        Effect.provide(
-          Operator.setup("SecretsFileError").pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                Layer.mock(OperatorObservation)({
-                  overview: Effect.succeed(
-                    ReadyOverview.make({ projects: [], loops: [], needsYou: [] }),
-                  ),
-                }),
-                Layer.mock(AttentionAcknowledgements)({
-                  dismiss: (acknowledgement) =>
-                    Ref.update(dismissed, (entries) => [...entries, acknowledgement]),
-                }),
-                fixtureCurrentInstance,
-              ),
-            ),
-          ),
+        Effect.withTracer(
+          Tracer.make({
+            span: (options) => {
+              const span = tracer.span(options);
+              spans.push(span);
+              return span;
+            },
+          }),
         ),
+        Effect.withLogger(
+          Logger.make<unknown, void>(({ logLevel, message }) => {
+            if (logLevel === "Info") logs.push(message);
+          }),
+        ),
+        Effect.provide(setupLayer(dismissed, undone)),
       );
     }),
   );
