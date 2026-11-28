@@ -23,14 +23,14 @@ describe("CLI failure messages", () => {
   it("names the proxy settings when the HTTP dispatcher can't be installed", () => {
     const message = failureMessage(
       HttpDispatcherError.make({
-        operation: "read Pi's global settings",
-        message: "Unexpected token } in JSON.",
-        cause: new SyntaxError("Unexpected token } in JSON."),
+        operation: "install the HTTP dispatcher",
+        message: "Invalid URL protocol: the URL must start with `http:` or `https:`.",
+        cause: new TypeError("Invalid URL protocol: the URL must start with `http:` or `https:`."),
       }),
     );
     assert.strictEqual(
       message,
-      "usine up did not start: could not read Pi's global settings for the server's HTTP requests (Unexpected token } in JSON). Check the httpProxy value in the settings.json of Pi's agent folder (~/.pi/agent, or PI_CODING_AGENT_DIR), and the HTTP_PROXY and HTTPS_PROXY variables, then run usine up again.",
+      "usine up did not start: could not install the HTTP dispatcher for the server's HTTP requests (Invalid URL protocol: the URL must start with `http:` or `https:`). Check the httpProxy value in the settings.json of Pi's agent folder (~/.pi/agent, or PI_CODING_AGENT_DIR), and the http_proxy, https_proxy, HTTP_PROXY, and HTTPS_PROXY variables (the lowercase ones take precedence), then run usine up again.",
     );
   });
 });
