@@ -28,8 +28,8 @@ import { execPath } from "node:process";
 import { fileURLToPath } from "node:url";
 import { hostLoginLockLayer } from "../../src/executor.ts";
 import { containersFor, type ContainerSettings } from "../../src/remote/container.ts";
-import { remoteCommandsFor } from "../../src/remote/commands.ts";
-import { attemptHomeIn, attemptHomesFor } from "../../src/ssh/attempt-homes.ts";
+import { type RemoteCommands, remoteCommandsFor } from "../../src/remote/commands.ts";
+import { type AttemptHomes, attemptHomeIn, attemptHomesFor } from "../../src/ssh/attempt-homes.ts";
 import type { SshMachine } from "../../src/ssh/model.ts";
 import { ADDRESS, INSTANCE_ID } from "./support.ts";
 
@@ -143,6 +143,68 @@ it.live.skipIf(process.platform !== "linux")(
             Layer.provide(codexAppServerLive),
           ),
         ).pipe(Layer.provideMerge(NodeServices.layer)),
+      ),
+      Effect.timeout("20 seconds"),
+    ),
+);
+
+it.live.skipIf(process.platform !== "linux")(
+  "keeps a new harness home that a sweep lists right after the machine creates it",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-homes-sweep-" });
+      const machine: SshMachine = {
+        address: ADDRESS,
+        shell: RemoteShell.make({
+          ssh: {
+            command: fileURLToPath(
+              new URL("../../../agents/test/fixtures/ssh-shim.sh", import.meta.url),
+            ),
+            args: [],
+          },
+          sshEnvironment: {},
+          destination: "worker",
+        }),
+        workerDirectory: `${directory}/worker`,
+        gateway: Option.none(),
+        provisioned: Option.none(),
+      };
+      const codex = catalog.descriptors.find(({ id }) => id === "codex");
+      assert(codex !== undefined);
+      const commands = yield* remoteCommandsFor;
+      // Sweeps after each command that creates a harness home, before `hold` returns.
+      let homes: AttemptHomes | undefined;
+      let sweeps = 0;
+      const sweeping: RemoteCommands = {
+        ...commands,
+        run: (operation, shell, command, args, context) =>
+          commands.run(operation, shell, command, args, context).pipe(
+            Effect.tap(() => {
+              if (homes === undefined || !args.some((arg) => arg.includes("mkdir -p")))
+                return Effect.void;
+              sweeps += 1;
+              return homes.sweep(machine);
+            }),
+          ),
+      };
+      homes = yield* attemptHomesFor(sweeping);
+      const held = homes;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const home = yield* held.hold(machine, AttemptId.make("new/execute/1"), codex, "prepare");
+          assert.strictEqual(sweeps, 1);
+          const kept = yield* fs.exists(home);
+          assert.isTrue(kept, "the sweep keeps a home that an Attempt holds");
+        }),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        harnessesLive.pipe(
+          Layer.provide(hostLoginLockLayer),
+          Layer.provideMerge(NodeServices.layer),
+        ),
       ),
       Effect.timeout("20 seconds"),
     ),

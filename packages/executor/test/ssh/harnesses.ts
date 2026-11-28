@@ -45,3 +45,10 @@ export const sharedHarnesses = harnessesLiveFrom(
     return [...runtimes, { ...codexRuntime, id: sharedHarness.id }];
   },
 ).pipe(Layer.orDie);
+
+/** The harnesses, with OpenCode's probe answered by Claude Code's runtime on the fake machine. */
+export const openCodeHarnesses = harnessesLiveFrom(catalog, (runtimes) => {
+  const runtime = runtimes.find(({ id }) => id === "claude");
+  assert(runtime !== undefined);
+  return runtimes.map((each) => (each.id === "opencode" ? { ...runtime, id: each.id } : each));
+}).pipe(Layer.orDie);

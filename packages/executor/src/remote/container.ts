@@ -432,7 +432,10 @@ export const containersFor = (commands: RemoteCommands) => {
         cause: new Error(missingWritable.join("\n")),
       });
     }
-    const missing = spec.readOnly.filter((path) => !present.includes(path));
+    const missing = [
+      ...spec.readOnly.filter((path) => !present.includes(path)),
+      ...logins.filter(({ file }) => !present.includes(file)).map(({ file }) => `${home}/${file}`),
+    ];
     if (missing.length > 0)
       yield* Effect.logWarning("The container doesn't mount these missing machine paths", {
         ...fields,

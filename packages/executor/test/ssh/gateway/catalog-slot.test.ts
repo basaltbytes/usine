@@ -58,7 +58,8 @@ import {
   WORKER,
   stdinValue,
 } from "../support.ts";
-import { fakeGateway, gatewayAddress, gatewayRuntime } from "./support.ts";
+import { fakeGateway, gatewayAddress, gatewayRuntime, openCodeGoProviders } from "./support.ts";
+import { openCodeHarnesses } from "../harnesses.ts";
 
 const PLAN_KEY = "plan-key-for-executor-tests-0123456789";
 
@@ -394,13 +395,6 @@ describe("a provider slot that only the test's catalog declares", () => {
 
 const GO_KEY = "go-key-for-executor-tests-0123456789";
 
-/** OpenCode on its own descriptor, whose preflight runs Claude's runtime on the fake machine. */
-const goHarnesses = harnessesLiveFrom(catalog, (runtimes) => {
-  const runtime = runtimes.find(({ id }) => id === "claude");
-  assert(runtime !== undefined);
-  return runtimes.map((each) => (each.id === "opencode" ? { ...runtime, id: each.id } : each));
-}).pipe(Layer.orDie);
-
 const GO_BRAIN = BrainSpec.make({
   harness: Harness.make("opencode"),
   model: ModelId.make("opencode-go/glm-5.3"),
@@ -412,12 +406,7 @@ describe("the OpenCode Go slot", () => {
     "gives an OpenCode attempt the slot's URL and only a caller token, which the gateway swaps for the plan's key",
     () => {
       const machine = fakeMachine();
-      const gateway = fakeGateway(machine, {
-        [opencodeGo.slot]: LlmProvider.make({
-          upstream: Option.none(),
-          credential: ApiKey.make({ key: Redacted.make(GO_KEY) }),
-        }),
-      });
+      const gateway = fakeGateway(machine, openCodeGoProviders(GO_KEY));
       const upstream: Array<Upstream> = [];
       const proxy = GatewayProxy.layer.pipe(
         Layer.provide(
@@ -513,7 +502,7 @@ describe("the OpenCode Go slot", () => {
           gatewayRuntime(machine, mintingProvider(), gateway, {
             address: gatewayAddress({ llmProviders: ["opencode-go"] }),
             parent,
-            harnesses: goHarnesses,
+            harnesses: openCodeHarnesses,
           }),
           proxy,
           logs.layer,
@@ -533,10 +522,7 @@ describe("the OpenCode Go slot", () => {
             tokenUrl: UpstreamBase.make("https://auth.openai.com/oauth/token"),
           }),
         }),
-        [opencodeGo.slot]: LlmProvider.make({
-          upstream: Option.none(),
-          credential: ApiKey.make({ key: Redacted.make(GO_KEY) }),
-        }),
+        ...openCodeGoProviders(GO_KEY),
       });
       const logs = capturedLogs();
       let given: AttemptRequest | undefined;
@@ -579,7 +565,7 @@ describe("the OpenCode Go slot", () => {
           gatewayRuntime(machine, mintingProvider(), gateway, {
             address: gatewayAddress({ llmProviders: [openai.slot, opencodeGo.slot] }),
             parent,
-            harnesses: goHarnesses,
+            harnesses: openCodeHarnesses,
           }),
           logs.layer,
         ]),

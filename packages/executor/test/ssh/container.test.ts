@@ -1,6 +1,4 @@
 import { anthropic, openai, opencodeGo } from "@usine/core/agent/provider";
-import { catalog } from "@usine/agents/harness";
-import { harnessesLiveFrom } from "@usine/agents/harness/node";
 import { assert, describe, it } from "@effect/vitest";
 import { CHILD_KILL_SCRIPT, HostUnreachable, RemoteShell } from "@usine/agents/child-host";
 import { Agent } from "@usine/core/agent";
@@ -24,7 +22,13 @@ import { readFileSync } from "node:fs";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
 import { SHARED_CACHES } from "../../src/remote/container.ts";
 import { ATTEMPT_IMAGE, type SshWorkerAddress, SshWorkers } from "../../src/ssh/ssh.ts";
-import { fakeGateway, gatewayAddress, gatewayRuntime } from "./gateway/support.ts";
+import {
+  fakeGateway,
+  gatewayAddress,
+  gatewayRuntime,
+  openCodeGoProviders,
+} from "./gateway/support.ts";
+import { openCodeHarnesses } from "./harnesses.ts";
 import {
   ADDRESS,
   aloneOnItem,
@@ -52,20 +56,8 @@ import {
 
 const CONTAINER = "usine-remote-run_execute_1";
 
-/** The harnesses, with OpenCode's probe answered by Claude Code's runtime on the fake machine. */
-const openCodeHarnesses = harnessesLiveFrom(catalog, (runtimes) => {
-  const runtime = runtimes.find(({ id }) => id === "claude");
-  assert(runtime !== undefined);
-  return runtimes.map((each) => (each.id === "opencode" ? { ...runtime, id: each.id } : each));
-}).pipe(Layer.orDie);
-
 /** A Gateway that holds an OpenCode Go key. */
-const GO_PROVIDERS = {
-  [opencodeGo.slot]: LlmProvider.make({
-    upstream: Option.none(),
-    credential: ApiKey.make({ key: Redacted.make("sk-go-for-container-tests") }),
-  }),
-};
+const GO_PROVIDERS = openCodeGoProviders("sk-go-for-container-tests");
 
 const openCodeRequest = CheckoutRequest.make({
   ...request,
@@ -797,6 +789,38 @@ describe("SSH Worker with Docker", () => {
             harnesses: openCodeHarnesses,
           }),
         ),
+      );
+    },
+  );
+
+  it.effect(
+    "starts the container without a read-only path or login file that is missing on the machine, and logs both",
+    () => {
+      const machine = dockerMachine();
+      machine.state.missingPaths.add(CREDENTIALS);
+      machine.state.homeFiles.delete(".claude/.credentials.json");
+      const logs = capturedLogs();
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        yield* (yield* executor.prepare(request)).launch(sink);
+
+        const { words } = runOf(machine, CONTAINER);
+        const mounts = mountsOf(words);
+        assert.isFalse(mounts.some((mount) => mount.includes(`"source=${CREDENTIALS}"`)));
+        assert.isFalse(mounts.some((mount) => mount.includes(".claude/.credentials.json")));
+        assert.include(
+          mounts,
+          `type=bind,"source=/home/usine/.claude.json","destination=/usr/local/share/usine/seed/.claude.json",readonly`,
+        );
+        const warning = logs.warnings.find((line) =>
+          line.includes("The container doesn't mount these missing machine paths"),
+        );
+        assert(warning !== undefined, "the skip is logged");
+        assert.include(warning, CREDENTIALS);
+        assert.include(warning, "/home/usine/.claude/.credentials.json");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(runtime(machine, mintingProvider()).pipe(Layer.provideMerge(logs.layer))),
       );
     },
   );

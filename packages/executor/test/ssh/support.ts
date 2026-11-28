@@ -228,6 +228,8 @@ interface FakeMachineState {
   readonly attemptHomes: Map<string, boolean>;
   /** Whether `mkdir` creates a harness home, as on a machine; `false` leaves the home missing. */
   createsAttemptHomes: boolean;
+  /** The absolute machine paths that a container's preparation reports as missing. */
+  readonly missingPaths: Set<string>;
   /** Whether the Gateway accepts the SSH connection of a forward to its admin API. */
   gatewayAcceptsSsh: boolean;
   /** Every forward the executor started, in order. */
@@ -421,6 +423,7 @@ export const fakeMachine = () => {
     files: new Map(),
     attemptHomes: new Map(),
     createsAttemptHomes: true,
+    missingPaths: new Set(),
     gatewayAcceptsSsh: true,
     forwards: [],
     podmanInfo: undefined,
@@ -645,12 +648,26 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
       // A harness home exists only once the executor creates it or writes a file into it.
       const absolute = rest
         .slice(0, Number(count))
-        .filter((path) => !isAttemptHome(path) || state.attemptHomes.has(path));
+        .filter((path) => !isAttemptHome(path) || state.attemptHomes.has(path))
+        .filter((path) => !state.missingPaths.has(path));
       const home = rest.slice(Number(count)).filter((file) => state.homeFiles.has(file));
       return oneShotHandle(["/home/usine", ...absolute, ...home, ""].join("\n"), 0);
     }
     if (line.startsWith("exec 'docker' 'run' ")) {
       const name = words[words.indexOf("--name") + 1] ?? "";
+      // Docker and Podman refuse a container with two mounts on one destination.
+      const destinations = words.flatMap((word, index) =>
+        words[index - 1] === "--mount"
+          ? Array.from(word.matchAll(/(?:^|,)"?destination=([^",]*)"?/gu), ([, path]) => path)
+          : [],
+      );
+      const repeated = destinations.find((path, index) => destinations.indexOf(path) !== index);
+      if (repeated !== undefined)
+        return oneShotHandle(
+          "",
+          125,
+          `docker: Error response from daemon: Duplicate mount point: ${repeated}\n`,
+        );
       const labels = new Map(
         words.flatMap((word, index) => {
           if (words[index - 1] !== "--label") return [];

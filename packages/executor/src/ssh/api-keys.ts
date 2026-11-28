@@ -6,7 +6,7 @@ import { Effect, Option, Redacted } from "effect";
 import type { ExecutorOperation } from "../executor.ts";
 import { type RemoteCommands, sendingShell } from "../remote/commands.ts";
 import type { MachineCredentialRoute, RemoteAccess } from "../remote/machine.ts";
-import type { AttemptHomes } from "./attempt-homes.ts";
+import { type AttemptHomes, attemptHomeIn } from "./attempt-homes.ts";
 import { writeMachineFiles } from "./gateway/attachments.ts";
 import type { MachineGateway, SshMachine, SshWorkerAddress } from "./model.ts";
 
@@ -111,12 +111,32 @@ export const withApiKeys = Effect.fn("SshExecutor.withApiKeys")(function* (
   const wirings = yield* Effect.forEach(keyed, ({ descriptor, credential, provider }) =>
     Effect.gen(function* () {
       const homes = yield* Effect.forEach(Option.toArray(credential.home), () =>
-        holdAttemptHome(machine, attemptId, descriptor, operation),
+        Effect.gen(function* () {
+          const home = attemptHomeIn(machine.workerDirectory, attemptId, descriptor.id);
+          // Mounted already if the Gateway holds a slot of the harness; a repeated mount
+          // destination stops the container from starting.
+          if (access.writableMounts.some(({ source }) => source === home)) {
+            yield* Effect.logDebug("Reused the harness home that the Attempt already mounts", {
+              attemptId,
+              worker: machine.address.name,
+              harness: descriptor.id,
+              home,
+            });
+            return { home, held: false };
+          }
+          return {
+            home: yield* holdAttemptHome(machine, attemptId, descriptor, operation),
+            held: true,
+          };
+        }),
       );
-      const wiring = credential.apiKey.render(credential.apiKeyBaseUrl(provider), homes[0] ?? "");
+      const wiring = credential.apiKey.render(
+        credential.apiKeyBaseUrl(provider),
+        homes[0]?.home ?? "",
+      );
       if (wiring.files.length > 0)
         yield* writeMachineFiles(commands, operation, machine.shell, wiring.files);
-      return { wiring, homes };
+      return { wiring, held: homes.filter(({ held }) => held).map(({ home }) => home) };
     }),
   );
   const secrets = Object.fromEntries(
@@ -141,7 +161,7 @@ export const withApiKeys = Effect.fn("SshExecutor.withApiKeys")(function* (
     ]),
     writableMounts: [
       ...access.writableMounts,
-      ...wirings.flatMap(({ homes }) => homes.map((home) => ({ source: home, destination: home }))),
+      ...wirings.flatMap(({ held }) => held.map((home) => ({ source: home, destination: home }))),
     ],
     environment: {
       ...access.environment,
