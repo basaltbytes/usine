@@ -3,13 +3,11 @@ import { CompletionCheck } from "@usine/engine/completion-check";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import * as AttemptChannel from "@usine/core/attempt/channel";
 import { InstanceDirectory } from "@usine/core/instance";
 import { safeSegment } from "@usine/core/repository";
-import { AttemptRequest, AttemptRuntime } from "@usine/durable/attempt-runtime";
-import { backup as backupDurableStorage } from "@usine/durable/backup";
+import { sqliteAttemptJournalLayer } from "@usine/durable/coordinator/sqlite";
 import { RunEngine } from "@usine/engine/engine";
-import { backup as backupRuntimeStore } from "@usine/engine/local-sqlite";
+import { backup as backupRuntimeStore, localSqliteLayer } from "@usine/engine/local-sqlite";
 import { TranscriptAllQuery } from "@usine/engine/transcript";
 import { hostLoginLockLayer, CredentialProvider, WorkerCredential } from "@usine/executor";
 import {
@@ -26,13 +24,7 @@ import {
   Ref,
   Scope,
 } from "effect";
-import {
-  answer,
-  delegate,
-  layer as durableTestingLayer,
-  type ParentStep,
-  StubChildren,
-} from "@usine/durable/testing";
+import { layer as durableTestingLayer, StubChildren } from "@usine/durable/testing";
 import { layer as localLayer } from "../../src/local.ts";
 import { fixedConfigLayer } from "../support/current-instance.ts";
 import { testAppLayer } from "../support/github-app.ts";
@@ -52,60 +44,38 @@ import {
 import { catalogPools } from "../support/pools.ts";
 
 /**
- * Provides the routed `AttemptRuntime` of `durable`, with every Attempt started on the Pi parent,
- * as versions that configured a parent model started it.
- */
-const startedOnPiParent = (durable: ReturnType<typeof durableTestingLayer>) =>
-  Layer.merge(
-    durable,
-    Layer.effect(
-      AttemptRuntime,
-      Effect.gen(function* () {
-        const runtime = yield* AttemptRuntime;
-        return AttemptRuntime.of({
-          ...runtime,
-          execute: (request, io) =>
-            runtime.execute(
-              AttemptRequest.make({
-                ...request,
-                spec: AttemptChannel.RunSpec.make({ ...request.spec, coordinator: "session" }),
-              }),
-              io,
-            ),
-        });
-      }),
-    ).pipe(Layer.provide(durable)),
-  );
-
-/**
- * Returns the local composition over the durable testing runtime on `database`, with the parent
- * model answering `steps`. With `piParent`, new Attempts start on the Pi parent, as an earlier
- * version started them; otherwise the runtime routes them as the current version does.
+ * Returns the local composition over the event-driven coordinator with stub children. The
+ * coordinator keeps its attempt journal in the runtime database, as in production, so a
+ * composition built again on `instance` simulates an orchestrator restart.
  */
 const durableRuntime = (
   instance: InstanceDirectory,
   remote: string,
-  database: string,
-  steps: ReadonlyArray<ParentStep>,
-  options: {
-    readonly piParent: boolean;
-    readonly credentials?: Layer.Layer<CredentialProvider>;
-  },
+  credentials: Layer.Layer<CredentialProvider> = credentialLayer,
 ) =>
   Effect.gen(function* () {
     const decodedValue7 = yield* config;
     const decodedValue8 = yield* config;
-    const durable = durableTestingLayer({ database, parent: steps });
-    return localLayer(instance, decodedValue8, [], {
-      repositoryUrl: () => remote,
-      interruptGrace: "1 second",
-      harnessReadiness: harnessReady,
-    }).pipe(
+    const database = localSqliteLayer(instance);
+    const durable = durableTestingLayer({
+      journal: sqliteAttemptJournalLayer.pipe(Layer.provide(database)),
+    });
+    return localLayer(
+      instance,
+      decodedValue8,
+      [],
+      {
+        repositoryUrl: () => remote,
+        interruptGrace: "1 second",
+        harnessReadiness: harnessReady,
+      },
+      database,
+    ).pipe(
       Layer.provide(catalogPools),
       Layer.provide(harnessesLive),
       Layer.provide(MarcbachmannCelLayer),
-      Layer.provide(options.credentials ?? credentialLayer),
-      Layer.provideMerge(options.piParent ? startedOnPiParent(durable) : durable),
+      Layer.provide(credentials),
+      Layer.provideMerge(durable),
       Layer.provide(hostLoginLockLayer),
       Layer.provide(alwaysHoldsLayer),
       Layer.provide(CompletionCheck.unverified),
@@ -132,7 +102,7 @@ const commitInWorktree = (worktree: string, message: string) =>
 
 describe("local worker restart", () => {
   it.live(
-    "reattaches a Pi parent task that an earlier version started, while its child was running",
+    "reattaches an Attempt whose child was running when the orchestrator stopped",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -141,21 +111,14 @@ describe("local worker restart", () => {
         });
         const instance = InstanceDirectory.make(root);
         const remote = yield* makeRemote(root);
-        const database = `${root}/durable.sqlite`;
 
         const firstScope = yield* Scope.make();
-        const decodedValue6 = yield* durableRuntime(
-          instance,
-          remote,
-          database,
-          [delegate("Implement the task")],
-          { piParent: true },
-        );
-        const firstContext = yield* Scope.provide(Layer.build(decodedValue6), firstScope);
+        const firstRuntime = yield* durableRuntime(instance, remote);
+        const firstContext = yield* Scope.provide(Layer.build(firstRuntime), firstScope);
         const first = Context.get(firstContext, RunEngine);
         const accepted = yield* first.submit(submission(2));
         assert(accepted._tag === "Claimed");
-        // The parent delegated, and its child is running when the orchestrator stops.
+        // The child is running when the orchestrator stops.
         yield* Context.get(firstContext, StubChildren).next;
         const [attempt] = (yield* first.inspect(accepted.runId)).attempts;
         assert(attempt !== undefined);
@@ -166,15 +129,12 @@ describe("local worker restart", () => {
         assert(currentExists, "the checkout must survive the restart");
 
         const secondScope = yield* Scope.make();
-        const decodedValue5 = yield* durableRuntime(
-          instance,
-          remote,
-          database,
-          [answer("Finished after the restart")],
-          { piParent: false },
-        );
-        const services = yield* Scope.provide(Layer.build(decodedValue5), secondScope);
+        const secondRuntime = yield* durableRuntime(instance, remote);
+        const services = yield* Scope.provide(Layer.build(secondRuntime), secondScope);
         const second = Context.get(services, RunEngine);
+        // The stopped child saved no session, so the reattached Attempt replaces it.
+        const replacement = yield* Context.get(services, StubChildren).next;
+        yield* replacement.reply("Finished after the restart");
         const finished = yield* waitFor(second, accepted.runId, "Succeeded");
         assert.deepStrictEqual(
           finished.attempts.map(({ id, number }) => [id, number]),
@@ -197,14 +157,15 @@ describe("local worker restart", () => {
           outbound.map((_, index) => index + 1),
         );
         assert.strictEqual(outbound.at(-1)?.envelope.payload._tag, "Final");
-        // The child that was running when the orchestrator stopped is in the same transcript.
-        assert(
-          outbound.some(
+        // Both children, before and after the restart, are in the same transcript.
+        assert.strictEqual(
+          outbound.filter(
             ({ envelope }) =>
               envelope.payload._tag === "SessionEvent" &&
               envelope.payload.event._tag === "SessionStarted" &&
               envelope.payload.event.session._tag === "ChildSession",
-          ),
+          ).length,
+          2,
         );
         let leftover = yield* fileSystem.exists(worktree);
         for (let poll = 0; leftover && poll < STATE_POLL_ATTEMPTS; poll += 1) {
@@ -218,7 +179,7 @@ describe("local worker restart", () => {
   );
 
   it.live(
-    "restores both stores from an online backup and reattaches the Attempt that was live",
+    "restores the runtime store from an online backup and reattaches the Attempt that was live",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -226,51 +187,32 @@ describe("local worker restart", () => {
         const instance = InstanceDirectory.make(root);
         const remote = yield* makeRemote(root);
         const stores = `${root}/.usine`;
-        const database = `${stores}/durable.sqlite`;
         const backups = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usine-backups-" });
 
         const firstScope = yield* Scope.make();
-        const decodedValue4 = yield* durableRuntime(
-          instance,
-          remote,
-          database,
-          [delegate("Implement the task")],
-          { piParent: true },
-        );
-        const firstContext = yield* Scope.provide(Layer.build(decodedValue4), firstScope);
+        const firstRuntime = yield* durableRuntime(instance, remote);
+        const firstContext = yield* Scope.provide(Layer.build(firstRuntime), firstScope);
         const first = Context.get(firstContext, RunEngine);
         const accepted = yield* first.submit(submission(4));
         assert(accepted._tag === "Claimed");
         yield* Context.get(firstContext, StubChildren).next;
         const [attempt] = (yield* first.inspect(accepted.runId)).attempts;
         assert(attempt !== undefined);
-        // The same order as `usine backup`: the durable storage first, then the runtime store.
-        const durableBackup = yield* backupDurableStorage(
-          instance,
-          `${backups}/backup.durable.sqlite`,
-        );
-        assert(durableBackup);
+        // The runtime store holds the attempt journal, so its backup holds the live Attempt.
         yield* backupRuntimeStore(instance, `${backups}/backup.sqlite`);
         yield* Scope.close(firstScope, Exit.void);
 
-        for (const store of ["runtime.sqlite", "durable.sqlite"]) {
-          for (const suffix of ["", "-wal", "-shm"]) {
-            yield* fileSystem.remove(`${stores}/${store}${suffix}`, { force: true });
-          }
+        for (const suffix of ["", "-wal", "-shm"]) {
+          yield* fileSystem.remove(`${stores}/runtime.sqlite${suffix}`, { force: true });
         }
         yield* fileSystem.copyFile(`${backups}/backup.sqlite`, `${stores}/runtime.sqlite`);
-        yield* fileSystem.copyFile(`${backups}/backup.durable.sqlite`, database);
 
         const secondScope = yield* Scope.make();
-        const decodedValue3 = yield* durableRuntime(
-          instance,
-          remote,
-          database,
-          [answer("Finished after the restore")],
-          { piParent: false },
-        );
-        const services = yield* Scope.provide(Layer.build(decodedValue3), secondScope);
+        const secondRuntime = yield* durableRuntime(instance, remote);
+        const services = yield* Scope.provide(Layer.build(secondRuntime), secondScope);
         const second = Context.get(services, RunEngine);
+        const replacement = yield* Context.get(services, StubChildren).next;
+        yield* replacement.reply("Finished after the restore");
         const finished = yield* waitFor(second, accepted.runId, "Succeeded");
         assert.deepStrictEqual(
           finished.attempts.map(({ id, number }) => [id, number]),
@@ -284,7 +226,7 @@ describe("local worker restart", () => {
   );
 
   it.live(
-    "finishes an Attempt whose parent finished before the stop with the parent's result, without running it again",
+    "finishes an Attempt that reported before the stop with its stored report, without running it again",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -293,7 +235,6 @@ describe("local worker restart", () => {
         });
         const instance = InstanceDirectory.make(root);
         const remote = yield* makeRemote(root);
-        const database = `${root}/durable.sqlite`;
         // Credentials close to expiry renew before every harvesting command; once the child has
         // replied, the first renewal blocks the harvest until the process stops.
         const holdRenewals = yield* Ref.make(false);
@@ -314,14 +255,8 @@ describe("local worker restart", () => {
         });
 
         const firstScope = yield* Scope.make();
-        const decodedValue2 = yield* durableRuntime(
-          instance,
-          remote,
-          database,
-          [delegate("Implement the task"), answer("Finished before the stop")],
-          { piParent: true, credentials: holdingCredentials },
-        );
-        const firstContext = yield* Scope.provide(Layer.build(decodedValue2), firstScope);
+        const firstRuntime = yield* durableRuntime(instance, remote, holdingCredentials);
+        const firstContext = yield* Scope.provide(Layer.build(firstRuntime), firstScope);
         const first = Context.get(firstContext, RunEngine);
         const accepted = yield* first.submit(submission(3));
         assert(accepted._tag === "Claimed");
@@ -331,7 +266,7 @@ describe("local worker restart", () => {
         const worktree = `${root}/.usine/workers/local/attempts/${safeSegment(attempt.id)}`;
         yield* commitInWorktree(worktree, "Work before the stop");
         yield* Ref.set(holdRenewals, true);
-        yield* child.reply("Implemented the task.");
+        yield* child.reply("Finished before the stop");
         yield* Deferred.await(harvesting);
         const relayed = yield* first.transcript(TranscriptAllQuery.make({ attemptId: attempt.id }));
         assert.strictEqual(relayed.at(-1)?.envelope.payload._tag, "Final");
@@ -340,10 +275,8 @@ describe("local worker restart", () => {
         assert(currentExists, "the unharvested checkout survives the stop");
 
         const secondScope = yield* Scope.make();
-        const decodedValue1 = yield* durableRuntime(instance, remote, database, [], {
-          piParent: false,
-        });
-        const services = yield* Scope.provide(Layer.build(decodedValue1), secondScope);
+        const secondRuntime = yield* durableRuntime(instance, remote);
+        const services = yield* Scope.provide(Layer.build(secondRuntime), secondScope);
         const second = Context.get(services, RunEngine);
         const finished = yield* waitFor(second, accepted.runId, "Succeeded");
         assert.deepStrictEqual(
