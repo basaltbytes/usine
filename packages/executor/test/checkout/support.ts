@@ -1,9 +1,14 @@
 import { NodeServices } from "@effect/platform-node";
 import { Agent, AgentName, AgentPersona, githubSignature } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
-import { ChildSessionBudget } from "@usine/core/agent/session";
+import {
+  AgentSessionId,
+  ChildSession,
+  ChildSessionBudget,
+  SessionFinished,
+} from "@usine/core/agent/session";
 import { AttemptId, AttemptTask, AttemptWindow, AttemptWindows } from "@usine/core/attempt";
-import type * as AttemptChannel from "@usine/core/attempt/channel";
+import * as AttemptChannel from "@usine/core/attempt/channel";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import type { AttemptRecovery, AttemptSalvage, RecoverySink } from "@usine/core/attempt/salvage";
 import { SalvageRef } from "@usine/core/attempt/salvage";
@@ -11,7 +16,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { BotAccount, BotLogin, BotUserId, WorkerName } from "@usine/core/worker";
-import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
+import { AttemptRuntime, ParentFailed } from "@usine/durable/attempt-runtime";
 import {
   completes,
   type StubParent,
@@ -31,8 +36,19 @@ import {
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { allowlistedEnvironment } from "../../src/child-command.ts";
-import { checkoutLifecycleFor } from "../../src/checkout/checkout.ts";
-import { CheckoutRequest, CredentialProvider, WorkerCredential } from "../../src/executor.ts";
+import {
+  type AttemptPlace,
+  type CheckoutAccess,
+  checkoutLifecycleFor,
+  type PreparationAccess,
+} from "../../src/checkout/checkout.ts";
+import {
+  CheckoutRequest,
+  CredentialProvider,
+  ExecutorOperationError,
+  WorkerCredential,
+} from "../../src/executor.ts";
+import type { CheckoutDisposition } from "../../src/provision.ts";
 import { localPlacesFor } from "../../src/local/place.ts";
 
 export const COMMIT_AUTHOR = BotAccount.make({
@@ -367,3 +383,194 @@ export const stopMidAttempt = (
       }),
     );
   });
+
+/** Returns the event of a disposal with `checkout`. */
+const disposed = (checkout: CheckoutDisposition) =>
+  checkout._tag === "Kept" ? `dispose Kept(${checkout.reason})` : "dispose Removed";
+
+/** Returns `place` whose preparation access is `change` applied to the access it acquires. */
+const withPreparation = (
+  place: AttemptPlace,
+  change: (access: PreparationAccess) => PreparationAccess,
+): AttemptPlace => ({
+  ...place,
+  access: { ...place.access, prepare: (brain) => Effect.map(place.access.prepare(brain), change) },
+});
+
+/**
+ * Returns `place` with its stop, access, and disposal recorded in `events`, in order, and each
+ * git command at the place and each command with its access in `commands`, as `command args…`.
+ */
+export const observe = (place: AttemptPlace) => {
+  const events: Array<string> = [];
+  const commands: Array<string> = [];
+  const note = (event: string) => Effect.sync(() => void events.push(event));
+  const ran = (command: string, args: ReadonlyArray<string>) =>
+    Effect.sync(() => void commands.push([command, ...args].join(" ")));
+  const recorded = <A extends CheckoutAccess>(access: A): A => {
+    const inCheckout: CheckoutAccess["inCheckout"] = (operation, command, args, limit) =>
+      ran(command, args).pipe(Effect.andThen(access.inCheckout(operation, command, args, limit)));
+    const git: CheckoutAccess["git"] = (operation, args, author) =>
+      ran("git", args).pipe(Effect.andThen(access.git(operation, args, author)));
+    return { ...access, inCheckout, git };
+  };
+  const held = <A extends CheckoutAccess, E, R>(name: string, access: Effect.Effect<A, E, R>) =>
+    note(name).pipe(
+      Effect.andThen(access),
+      Effect.map(recorded),
+      Effect.tap(() => Effect.addFinalizer(() => note(`${name} released`))),
+    );
+  const observed: AttemptPlace = {
+    ...place,
+    commands: {
+      ...place.commands,
+      git: (operation, args) =>
+        ran("git", args).pipe(Effect.andThen(place.commands.git(operation, args))),
+    },
+    stop: (operation) => note(`stop ${operation}`).pipe(Effect.andThen(place.stop(operation))),
+    access: {
+      prepare: (brain) => held("access", place.access.prepare(brain)),
+      cleanup: held("cleanup access", place.access.cleanup),
+    },
+    dispose: (checkout) => note(disposed(checkout)).pipe(Effect.andThen(place.dispose(checkout))),
+  };
+  return { place: observed, events, commands };
+};
+
+/**
+ * Returns `place` whose `phase` reports it was reached, then blocks until interrupted: before the
+ * access is acquired, once the staging clone exists, or once the checkout exists.
+ */
+export const blockedAt = (
+  place: AttemptPlace,
+  phase: "access" | "clone" | "checkout",
+  reached: Deferred.Deferred<void>,
+): AttemptPlace => {
+  const block = Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never));
+  if (phase === "access") return { ...place, access: { ...place.access, prepare: () => block } };
+  if (phase === "clone")
+    return withPreparation(place, (access) => ({
+      ...access,
+      git: (operation, args, author) =>
+        args[0] === "clone"
+          ? access.git(operation, args, author).pipe(Effect.andThen(block))
+          : access.git(operation, args, author),
+    }));
+  return {
+    ...place,
+    form: {
+      ...place.form,
+      operations: (git) => {
+        const operations = place.form.operations(git);
+        return {
+          ...operations,
+          git: (operation, args) =>
+            args.includes("update-ref") ? block : operations.git(operation, args),
+        };
+      },
+    },
+  };
+};
+
+/** Returns `place` whose access fails the script that prepares the step output directory. */
+export const failingOutputs = (place: AttemptPlace): AttemptPlace =>
+  withPreparation(place, (access) => ({
+    ...access,
+    inCheckout: (operation, command, args, limit) =>
+      operation === "prepare" && command === "node"
+        ? Effect.fail(
+            ExecutorOperationError.make({
+              operation,
+              message: "node exited with code 3",
+              cause: new Error("exit 3"),
+            }),
+          )
+        : access.inCheckout(operation, command, args, limit),
+  }));
+
+/** Returns the commit that `ref` points at in origin, or `None`. */
+export const originRef = (stand: Stand, ref: string) =>
+  git([
+    "--git-dir",
+    stand.origin,
+    "for-each-ref",
+    "--format=%(objectname)",
+    `refs/heads/${ref}`,
+  ]).pipe(Effect.map((output) => Option.fromNullishOr(output.trim() || undefined)));
+
+/** Removes the checkout at `layout.worktree` outside the lifecycle. */
+export const removeCheckout = (layout: AttemptPlace["form"]["layout"]) =>
+  git(["--git-dir", layout.cache, "worktree", "remove", "--force", layout.worktree]);
+
+/** A child session event whose answer returned at its background wait limit if `passed`. */
+export const childFinished = (passed: boolean) =>
+  Effect.map(DateTime.now, (sentAt) =>
+    AttemptChannel.OutboundEnvelope.make({
+      version: AttemptChannel.PROTOCOL_VERSION,
+      attemptId: ATTEMPT_ID,
+      sequence: AttemptChannel.Sequence.make(1),
+      sentAt,
+      payload: AttemptChannel.SessionEvent.make({
+        event: SessionFinished.make({
+          session: ChildSession.make({
+            id: AgentSessionId.make("child"),
+            parentId: AgentSessionId.make("parent"),
+            agent: AgentName.make("developer"),
+            brain: request.agent.brain,
+          }),
+          backgroundWaitLimitPassed: passed,
+        }),
+      }),
+    }),
+  );
+
+/** A parent that writes uncommitted work in its checkout, then completes. */
+export const completesWithWork: StubParent = (context) =>
+  writeWork(context.request.cwd).pipe(Effect.andThen(completes(context)));
+
+/** A stub runtime that fails to record a harvested result, so the report stays unharvested. */
+export const failingResultWrite = (stub: Layer.Layer<AttemptRuntime>) =>
+  Layer.effect(
+    AttemptRuntime,
+    Effect.map(AttemptRuntime, (runtime) =>
+      AttemptRuntime.of({
+        ...runtime,
+        recordResult: () =>
+          InfraFailure.make({ message: "Result write failed", cause: "storage unavailable" }),
+      }),
+    ),
+  ).pipe(Layer.provide(stub));
+
+/** A stub runtime whose durable storage has the parent's failure from before a restart. */
+export const parentFailed = (stub: Layer.Layer<AttemptRuntime>) =>
+  Layer.effect(
+    AttemptRuntime,
+    Effect.map(AttemptRuntime, (runtime) =>
+      AttemptRuntime.of({
+        ...runtime,
+        isLive: () => Effect.succeed(false),
+        finished: () =>
+          Effect.succeedSome(
+            ParentFailed.make({
+              failure: InfraFailure.make({ message: "The parent stopped", cause: "crash" }),
+            }),
+          ),
+      }),
+    ),
+  ).pipe(Layer.provide(stub));
+
+/** A stub runtime that can't cancel a parent task while `refusing.value` is true. */
+export const refusingCancel =
+  (refusing: { value: boolean }) => (stub: Layer.Layer<AttemptRuntime>) =>
+    Layer.effect(
+      AttemptRuntime,
+      Effect.map(AttemptRuntime, (runtime) =>
+        AttemptRuntime.of({
+          ...runtime,
+          cancel: (attemptId) =>
+            refusing.value
+              ? InfraFailure.make({ message: "Cancel failed", cause: "storage unavailable" })
+              : runtime.cancel(attemptId),
+        }),
+      ),
+    ).pipe(Layer.provide(stub));

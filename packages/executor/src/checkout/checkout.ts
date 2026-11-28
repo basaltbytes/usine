@@ -277,15 +277,18 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
     place: AttemptPlace,
     checkout: CheckoutDisposition,
   ) =>
-    Effect.logInfo(
-      checkout._tag === "Kept"
-        ? "Disposing of the Attempt's place; its checkout stays"
-        : "Disposing of the Attempt's place; its checkout is gone",
-      {
-        ...fieldsOf(attempt, place),
-        reason: checkout._tag === "Kept" ? checkout.reason : "removed",
-      },
-    ).pipe(Effect.andThen(place.dispose(checkout)));
+    CheckoutDisposition.$match(checkout, {
+      Removed: () =>
+        Effect.logInfo(
+          "Disposing of the Attempt's place; its checkout is gone",
+          fieldsOf(attempt, place),
+        ),
+      Kept: ({ reason }) =>
+        Effect.logInfo("Disposing of the Attempt's place; its checkout stays", {
+          ...fieldsOf(attempt, place),
+          reason,
+        }),
+    }).pipe(Effect.andThen(place.dispose(checkout)));
 
   /**
    * Stops the children in `attempt`'s checkout, salvages it with new access, records the salvage
