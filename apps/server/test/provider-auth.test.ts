@@ -222,6 +222,12 @@ it.live("logs in and out through the authenticated provider API using FetchHttpC
           "This instance has no destination usine-gatewaynvims. Choose usine-gateway, backup-gateway.",
         );
       }
+      yield* command("claude", "login", "subscription", Option.some("backup-gateway"));
+      yield* command("claude", "logout", "subscription", Option.some("backup-gateway"));
+      assert.deepStrictEqual(calls.slice(-2), [
+        "begin backup-gateway/claude",
+        "disconnect backup-gateway/anthropic-messages",
+      ]);
       destinations = [{ target: "local", label: "Local harnesses" }];
 
       // The local Codex auth file is unreadable: a key or a logout replaces it, and a sign-in waits.
