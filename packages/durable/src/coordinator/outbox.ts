@@ -43,6 +43,11 @@ export interface Outbox {
   ) => Effect.Effect<boolean, AttemptFailure | JournalError, Scope.Scope>;
   /** Whether an `execute` call is attached. */
   readonly attached: Effect.Effect<boolean>;
+  /**
+   * Whether the outbox relays operator input: an `execute` call is attached, `Started` was
+   * reserved, and no terminal envelope was.
+   */
+  readonly relaying: Effect.Effect<boolean>;
   /** Completes with the first failure of `relay`. Never completes while detached. */
   readonly failed: Effect.Effect<AttemptFailure | JournalError>;
   /**
@@ -65,7 +70,8 @@ export interface Outbox {
   ) => Effect.Effect<void>;
   /**
    * Records the next operator input's sequence in the journal, appends the input to the attached
-   * sink's transcript, and returns the sequence. Fails with `AgentFailure` while detached.
+   * sink's transcript, and returns the sequence. Fails with `AgentFailure` while detached or after
+   * the terminal envelope.
    */
   readonly inbound: (
     intervention: AttemptChannel.Intervention,
@@ -116,6 +122,9 @@ export const outboxFor = Effect.fn("Outbox.open")(function* (
   let started = false;
   let ended = false;
 
+  // The channel admits no envelope, in either direction, after its terminal envelope.
+  const admitting = (): Option.Option<Channel> => (ended ? Option.none() : channel);
+
   const deliver = (attachedChannel: Channel) =>
     Effect.gen(function* () {
       const pending = attachedChannel.pending;
@@ -162,9 +171,9 @@ export const outboxFor = Effect.fn("Outbox.open")(function* (
     write: (outbound: ReadonlyArray<AttemptChannel.OutboundEnvelope>) => Effect.Effect<A, E>,
   ) =>
     Effect.gen(function* () {
-      // The channel admits no envelope after its terminal envelope.
-      if (Option.isNone(channel) || ended) return yield* unavailable();
-      const attachedChannel = channel.value;
+      const open = admitting();
+      if (Option.isNone(open)) return yield* unavailable();
+      const attachedChannel = open.value;
       const starting = payloads.findIndex(({ _tag }) => _tag === "Started");
       const relayedKept = starting < 0 ? [] : kept;
       const sent =
@@ -220,8 +229,9 @@ export const outboxFor = Effect.fn("Outbox.open")(function* (
   const inbound = (intervention: AttemptChannel.Intervention) =>
     emission.withPermits(1)(
       Effect.gen(function* () {
-        if (Option.isNone(channel)) return yield* unavailable();
-        const attachedChannel = channel.value;
+        const open = admitting();
+        if (Option.isNone(open)) return yield* unavailable();
+        const attachedChannel = open.value;
         const envelope = AttemptChannel.InboundEnvelope.make({
           version: AttemptChannel.PROTOCOL_VERSION,
           attemptId,
@@ -296,6 +306,7 @@ export const outboxFor = Effect.fn("Outbox.open")(function* (
   return {
     attach,
     attached: Effect.sync(() => Option.isSome(channel)),
+    relaying: Effect.sync(() => started && Option.isSome(admitting())),
     failed: Effect.suspend(() =>
       Option.match(channel, {
         onNone: () => Effect.never,

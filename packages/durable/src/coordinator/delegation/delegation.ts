@@ -211,6 +211,7 @@ export const delegationsFor = Effect.fn("Delegations.make")(function* (
   scope: Scope.Scope,
 ) {
   const { attemptId, journal, backend, outbox, attachment } = attempt;
+  yield* Effect.annotateCurrentSpan({ attemptId });
   const routing = yield* Semaphore.make(1);
   const deliveries = yield* FiberSet.make<void, never>().pipe(Scope.provide(scope));
   /** The live children by session ID. */
@@ -316,6 +317,7 @@ export const delegationsFor = Effect.fn("Delegations.make")(function* (
 
   /** Rejects the stored inputs of children that are no longer live. The caller holds the permit. */
   const rejectUnread = Effect.fn("Delegations.rejectUnread")(function* () {
+    yield* Effect.annotateCurrentSpan({ attemptId });
     for (const input of (yield* snapshot).inputs) {
       if (children.has(input.sessionId)) continue;
       const fields = {
@@ -558,6 +560,7 @@ export const delegationsFor = Effect.fn("Delegations.make")(function* (
   const awaitChild = Effect.fn("Delegations.awaitChild")(function* (
     intervention: AttemptChannel.Intervention,
   ) {
+    yield* Effect.annotateCurrentSpan({ attemptId, action: intervention.action._tag });
     let logged = false;
     while (true) {
       const next = changed;

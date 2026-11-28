@@ -57,6 +57,7 @@ import {
   interruptingTransition,
   orchestrator,
   stored,
+  toParent,
   until,
 } from "./coordinator-support.ts";
 import {
@@ -1467,6 +1468,56 @@ describe("event-driven coordinator runtime", () => {
         assert.strictEqual(failure.message, "transcript unavailable");
         assert.deepStrictEqual(unresponsiveReasons(recording.outbound()), []);
       }).pipe(Effect.scoped),
+  );
+
+  it.live("refuses operator input while a second execute call resends the terminal envelope", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("coordinator/input-after-end");
+      const attemptId = request.spec.attemptId;
+      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const first = recordingSink();
+      const failing = yield* process.execute(
+        request,
+        failingWhere(first.sink, (payload) => payload._tag === "Final"),
+      );
+      yield* (yield* process.nextChild).reply("Done.");
+      yield* Fiber.await(failing);
+
+      // The second call's sink holds the resent `Final`, so the call stays attached.
+      const recording = recordingSink();
+      const resending = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const holding: AttemptChannel.Sink = {
+        ...recording.sink,
+        append: (direction, envelope) =>
+          envelope._tag === "OutboundEnvelope" && envelope.payload._tag === "Final"
+            ? Deferred.succeed(resending, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(recording.sink.append(direction, envelope)),
+              )
+            : recording.sink.append(direction, envelope),
+      };
+      const execution = yield* process.execute(request, holding);
+      yield* Deferred.await(resending);
+      const refused = yield* process.attempts
+        .intervene(attemptId, toParent(AttemptChannel.Steer.make({ message: "Late." })))
+        .pipe(Effect.flip, Effect.timeoutOption("2 seconds"));
+      yield* Deferred.succeed(release, undefined);
+      const report = yield* Fiber.join(execution);
+      const after = yield* stored(database, attemptId);
+      yield* process.stop;
+
+      assert(Option.isSome(refused), "the input waited for the resent Final");
+      assert.strictEqual(refused.value._tag, "AgentFailure");
+      assert.strictEqual(report.message, "Done.");
+      assert.deepStrictEqual(recording.inbound(), []);
+      assert.deepStrictEqual(trace(recording.outbound()), ["Final"]);
+      assert.deepStrictEqual(
+        Option.map(after, ({ outbox, nextInbound }) => ({ outbox, nextInbound })),
+        Option.some({ outbox: [], nextInbound: AttemptChannel.Sequence.make(1) }),
+      );
+    }).pipe(Effect.scoped),
   );
 });
 

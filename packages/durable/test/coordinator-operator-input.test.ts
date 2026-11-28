@@ -63,11 +63,29 @@ const holdingStart =
       }),
     ).pipe(Layer.provide(journal));
 
+/** Completes `ended` after each delegation records the event that ended it. */
+const signalingSettlement =
+  (ended: Deferred.Deferred<void>) => (journal: Layer.Layer<AttemptJournal>) =>
+    Layer.effect(
+      AttemptJournal,
+      Effect.gen(function* () {
+        const inner = yield* AttemptJournal;
+        return AttemptJournal.of({
+          ...inner,
+          settleDelegation: (id, number, event) =>
+            inner
+              .settleDelegation(id, number, event)
+              .pipe(Effect.tap(() => Deferred.succeed(ended, undefined))),
+        });
+      }),
+    ).pipe(Layer.provide(journal));
+
 /** A stub backend whose children's `intervene` runs `after` once the child applied the input. */
 const afterApplying = (
   after: (
     applied: AttemptChannel.InterventionState,
     session: AgentSessionId,
+    action: AttemptChannel.OperatorAction,
   ) => Effect.Effect<AttemptChannel.InterventionState, AgentSessionError>,
 ) =>
   Layer.effectContext(
@@ -86,7 +104,7 @@ const afterApplying = (
               ) =>
                 running
                   .intervene(action, onDelivery)
-                  .pipe(Effect.flatMap((applied) => after(applied, running.session.id))),
+                  .pipe(Effect.flatMap((applied) => after(applied, running.session.id, action))),
             })),
           ),
       });
@@ -597,6 +615,63 @@ describe("event-driven coordinator operator input", () => {
       assert.deepStrictEqual(
         Option.map(refused, ({ inputs, supervision }) => ({ inputs, supervision })),
         Option.some({ inputs: [], supervision: [] }),
+      );
+      assertAdmitted(attemptId, recording.outbound());
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("event-driven coordinator operator input while a delegation ends", () => {
+  it.live("sends a read input's receipt before the ended child's rejections, in input order", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("input/read-while-routing");
+      const attemptId = request.spec.attemptId;
+      const recording = recordingSink();
+      const ended = yield* Deferred.make<void>();
+      const applying = yield* Deferred.make<void>();
+      const answer = yield* Deferred.make<void>();
+      // The child applies a Release, and its harness answers only once `answer` completes.
+      const holding = afterApplying((applied, _sessionId, action) =>
+        action._tag === "Release"
+          ? Deferred.succeed(applying, undefined).pipe(
+              Effect.andThen(Deferred.await(answer)),
+              Effect.as(applied),
+            )
+          : Effect.succeed(applied),
+      );
+      const process = yield* orchestrator(
+        sqliteJournal(database).pipe(signalingSettlement(ended), coordinatorOver(holding)),
+      );
+      const execution = yield* process.execute(request, recording.sink);
+      const child = yield* process.nextChild;
+      const sessionId = child.request.session.id;
+      yield* process.attempts.intervene(
+        attemptId,
+        toParent(AttemptChannel.Steer.make({ message: "Run the tests." })),
+      );
+      const releasing = yield* Effect.forkChild(
+        process.attempts.intervene(attemptId, toParent(AttemptChannel.Release.make())),
+      );
+      yield* Deferred.await(applying);
+      // While the Release holds the order, the child reads the steer and its delegation ends.
+      yield* child.reply("Ran the tests.");
+      yield* Deferred.await(ended);
+      yield* Deferred.succeed(answer, undefined);
+      yield* Fiber.join(releasing);
+      yield* Fiber.join(execution);
+      const after = yield* stored(database, attemptId);
+      yield* process.stop;
+
+      const state = { held: false, paused: false, forwardedTo: sessionId };
+      assert.deepStrictEqual(receipts(recording.outbound()).map(summary), [
+        { input: 1, applied: true, queued: true, ...state },
+        { input: 2, applied: true, queued: false, ...state },
+        { input: 1, applied: true, queued: false, ...state },
+      ]);
+      assert.deepStrictEqual(
+        Option.map(after, ({ inputs }) => inputs),
+        Option.some([]),
       );
       assertAdmitted(attemptId, recording.outbound());
     }).pipe(Effect.scoped),

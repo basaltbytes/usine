@@ -1,3 +1,4 @@
+import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { AgentFailure, type AttemptFailure } from "@usine/core/attempt/failure";
 import { Effect, Option, Result } from "effect";
@@ -18,18 +19,20 @@ export interface Interventions {
   ) => Effect.Effect<void, AttemptFailure | JournalError>;
 }
 
-/** Returns the operator input of the Attempt that `outbox` relays and `delegations` runs. */
-export const interventionsFor = (outbox: Outbox, delegations: Delegations): Interventions => ({
+/** Returns the operator input of Attempt `attemptId`, which `outbox` relays and `delegations` runs. */
+export const interventionsFor = (
+  attemptId: AttemptId,
+  outbox: Outbox,
+  delegations: Delegations,
+): Interventions => ({
   intervene: Effect.fn("Interventions.intervene")(function* (
     intervention: AttemptChannel.Intervention,
   ) {
     const fields = { target: intervention.target._tag, action: intervention.action._tag };
-    yield* Effect.annotateCurrentSpan(fields);
+    yield* Effect.annotateCurrentSpan({ attemptId, ...fields });
     yield* delegations.intervene(intervention, {
       receive: Effect.gen(function* () {
-        const relaying =
-          (yield* outbox.attached) && (yield* outbox.started) && !(yield* outbox.ended);
-        if (!relaying) {
+        if (!(yield* outbox.relaying)) {
           yield* Effect.logWarning("Operator input addressed an Attempt with no live channel", {
             action: intervention.action._tag,
           });

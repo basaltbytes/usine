@@ -152,7 +152,7 @@ const make = Effect.gen(function* () {
       attemptId,
       outbox,
       delegations,
-      interventions: interventionsFor(outbox, delegations),
+      interventions: interventionsFor(attemptId, outbox, delegations),
       attachment,
       scope: hubScope,
     };
