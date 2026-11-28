@@ -545,7 +545,7 @@ describe("run transcript", () => {
     assert.notInclude(markup.replace(/<[^>]+>/gu, ""), "running");
   });
 
-  it("says an Attempt without a parent session has none in its metadata line", () => {
+  it("names only the children in the metadata line of an Attempt without a parent model", () => {
     const events = [
       record(1, AttemptChannel.Started.make({})),
       sessionEvent(2, TextOutput.make({ session: child, text: "Child explanation" })),
@@ -557,7 +557,6 @@ describe("run transcript", () => {
     );
     assert.deepStrictEqual(document.chapters[0]?.parent, { _tag: "NoSession" });
     const markup = reader(events);
-    assert.include(markup, "No parent session");
     assert.include(markup, "Child reviewer on Codex,");
     assert.include(markup, "Child explanation");
     assert.notInclude(markup, "Parent on");

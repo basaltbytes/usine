@@ -168,7 +168,8 @@ export type ChapterRow =
 
 /**
  * The parent of an Attempt as its `Started` envelope reports it: `Unreported` before the envelope
- * arrives, and `NoSession` for an Attempt that runs without a parent session.
+ * arrives, `Model` for an Attempt that an earlier version started with a Pi parent session, and
+ * `NoSession` for any other Attempt.
  */
 type ChapterParent =
   | { readonly _tag: "Unreported" }
