@@ -1,0 +1,607 @@
+import { assert, describe, it } from "@effect/vitest";
+import { continuationPlan } from "@usine/agents/continuation";
+import {
+  type AgentSessionError,
+  ChildBackend,
+  type ChildRequest,
+  ChildSessionJournal,
+  SessionInterruptedError,
+  SessionOperationError,
+} from "@usine/agents/runtime";
+import { SessionTokensUpdated, TokenCount, UsdAmount } from "@usine/core/agent/session";
+import type { AttemptId } from "@usine/core/attempt";
+import * as AttemptChannel from "@usine/core/attempt/channel";
+import { GatewayCredentialKind, WorkerName } from "@usine/core/worker";
+import { Clock, Context, Effect, Fiber, Layer, Option, Schema } from "effect";
+import { AttemptRequest } from "../src/attempt-runtime.ts";
+import { REPLACEMENT_ASSIGNMENT } from "../src/attempt/coordinator/rules.ts";
+import { SavedChild } from "../src/attempt/delegation/journal.ts";
+import { AttemptJournal, SessionSaved } from "../src/coordinator/journal.ts";
+import { type StubChild, stubChildBackendLayer, type StubChildren } from "../src/testing.ts";
+import {
+  coordinated,
+  coordinator,
+  coordinatorOver,
+  nativeSession,
+  orchestrator,
+  receipts,
+  saveSession,
+  sessionsStarted,
+  stored,
+  summary,
+  toChild,
+  toParent,
+  until,
+} from "./coordinator-support.ts";
+import {
+  assertAdmitted,
+  recordingSink,
+  sqliteJournal,
+  temporaryDatabase,
+  trace,
+} from "./support.ts";
+
+/** Stub children whose launch runs `before` first, with the delegation's session journal. */
+const launchingAfter = (
+  before: (
+    child: ChildRequest,
+    journal: ChildSessionJournal["Service"],
+  ) => Effect.Effect<void, AgentSessionError>,
+  stop: (child: ChildRequest) => Effect.Effect<void, SessionOperationError> = () => Effect.void,
+) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const services = yield* Effect.context<ChildBackend | StubChildren>();
+      const backend = Context.get(services, ChildBackend);
+      return Context.add(services, ChildBackend, {
+        ...backend,
+        launch: (child) =>
+          Effect.gen(function* () {
+            const journal = yield* ChildSessionJournal;
+            yield* before(child, journal);
+            return yield* backend.launch(child);
+          }),
+        stop: (child) => backend.stop(child).pipe(Effect.andThen(stop(child))),
+      });
+    }),
+  ).pipe(Layer.provide(stubChildBackendLayer));
+
+/**
+ * Rewrites the saved conversation of the Attempt's first delegation, as a different version stores
+ * it: with fields of a newer version, with another harness, or with an effort that no longer
+ * decodes.
+ */
+const rewriteSaved = (
+  database: string,
+  attemptId: AttemptId,
+  change: "newer-fields" | "harness" | "undecodable",
+) =>
+  Effect.gen(function* () {
+    const journal = yield* AttemptJournal;
+    const snapshot = yield* journal.load(attemptId);
+    const delegation = Option.flatMap(snapshot, ({ delegations }) =>
+      Option.fromUndefinedOr(delegations[0]),
+    );
+    assert(Option.isSome(delegation));
+    const saved = Option.flatMap(delegation.value.progress, ({ saved }) => saved);
+    assert(Option.isSome(saved));
+    const encoded = yield* Schema.decodeUnknownEffect(SavedChild)(saved.value).pipe(
+      Effect.flatMap(Schema.encodeEffect(SavedChild)),
+    );
+    const { session } = encoded;
+    const rewritten = yield* Schema.decodeEffect(Schema.Json)(
+      change === "newer-fields"
+        ? { ...encoded, newerField: true, session: { ...session, newerField: true } }
+        : {
+            ...encoded,
+            session: {
+              ...session,
+              brain:
+                change === "harness"
+                  ? { ...session.brain, harness: "codex" }
+                  : { ...session.brain, effort: "retired-effort" },
+            },
+          },
+    );
+    yield* journal.saveProgress(
+      attemptId,
+      delegation.value.number,
+      SessionSaved.make({ saved: rewritten, beforePrompt: false }),
+    );
+  }).pipe(Effect.provide(sqliteJournal(database)), Effect.orDie);
+
+describe("event-driven coordinator child recovery on SQLite", () => {
+  it.live(
+    "resumes a saved child with its committed usage and current credential after restarts",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* temporaryDatabase;
+        const coordinatedRequest = coordinated("recovery/usage");
+        const withCredential = (kind: "subscription" | "api-key") =>
+          AttemptRequest.make({
+            ...coordinatedRequest,
+            gatewayCredential: Effect.succeedSome(GatewayCredentialKind.make(kind)),
+          });
+        const request = withCredential("subscription");
+        const recording = recordingSink();
+        const usage = (child: StubChild, totalTokens: number, costUsd: number) =>
+          child.emit(
+            SessionTokensUpdated.make({
+              session: child.request.session,
+              totalTokens: TokenCount.make(totalTokens),
+              costUsd: Option.some(UsdAmount.make(costUsd)),
+              processUsage: Option.some({
+                totalTokens: TokenCount.make(totalTokens / 2),
+                costUsd: Option.some(UsdAmount.make(costUsd / 2)),
+              }),
+            }),
+          );
+        const usageRelayed = (count: number) =>
+          until(
+            () =>
+              recording
+                .outbound()
+                .filter(
+                  ({ payload }) =>
+                    payload._tag === "SessionEvent" &&
+                    payload.event._tag === "SessionTokensUpdated",
+                ).length === count,
+          );
+        const first = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+        yield* first.execute(request, recording.sink);
+        const working = yield* first.nextChild;
+        yield* saveSession(working, request);
+        yield* usage(working, 1000, 0.25);
+        yield* usageRelayed(1);
+        yield* first.stop;
+        const beforeRestart = recording.outbound().length;
+
+        const second = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+        yield* second.execute(withCredential("api-key"), recording.sink);
+        const resumed = yield* second.nextChild;
+        yield* usage(resumed, 1500, 0.375);
+        yield* usageRelayed(2);
+        yield* second.stop;
+
+        const third = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+        const execution = yield* third.execute(withCredential("api-key"), recording.sink);
+        const resumedAgain = yield* third.nextChild;
+        yield* resumedAgain.reply("Done after two restarts.");
+        const report = yield* Fiber.join(execution);
+        yield* third.stop;
+
+        const committed = (totalTokens: number, costUsd: number) =>
+          Option.some({
+            totalTokens: TokenCount.make(totalTokens),
+            costUsd: Option.some(UsdAmount.make(costUsd)),
+            processUsage: Option.some({
+              totalTokens: TokenCount.make(totalTokens / 2),
+              costUsd: Option.some(UsdAmount.make(costUsd / 2)),
+            }),
+          });
+        assert.deepStrictEqual(working.request.usage, Option.none());
+        assert.deepStrictEqual(resumed.request.usage, committed(1000, 0.25));
+        assert.deepStrictEqual(resumedAgain.request.usage, committed(1500, 0.375));
+        for (const child of [resumed, resumedAgain]) {
+          assert.strictEqual(child.request.session.id, working.request.session.id);
+          assert.deepStrictEqual(child.request.resume, Option.some(nativeSession(request)));
+          assert.deepStrictEqual(
+            child.request.session.gatewayCredential,
+            Option.some(GatewayCredentialKind.make("api-key")),
+          );
+        }
+        assert.deepStrictEqual(
+          working.request.session.gatewayCredential,
+          Option.some(GatewayCredentialKind.make("subscription")),
+        );
+        // A resumed child doesn't receive the task prompt again.
+        const prompts = recording
+          .outbound()
+          .slice(beforeRestart)
+          .flatMap(({ payload }) =>
+            payload._tag === "SessionEvent" && payload.event._tag === "SessionStarted"
+              ? [payload.event.prompt]
+              : [],
+          );
+        assert.deepStrictEqual(prompts, [Option.none(), Option.none()]);
+        assert.strictEqual(report.message, "Done after two restarts.");
+        assertAdmitted(request.spec.attemptId, recording.outbound());
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("resumes a saved child whose stored conversation has fields of a newer version", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("recovery/newer-fields");
+      const recording = recordingSink();
+      const first = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      yield* first.execute(request, recording.sink);
+      const working = yield* first.nextChild;
+      yield* saveSession(working, request);
+      yield* sessionsStarted(recording, 2);
+      yield* first.stop;
+      yield* rewriteSaved(database, request.spec.attemptId, "newer-fields");
+
+      const second = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const execution = yield* second.execute(request, recording.sink);
+      const resumed = yield* second.nextChild;
+      yield* resumed.reply("Done after the upgrade.");
+      const report = yield* Fiber.join(execution);
+      yield* second.stop;
+
+      assert.strictEqual(resumed.request.session.id, working.request.session.id);
+      assert.deepStrictEqual(resumed.request.resume, Option.some(nativeSession(request)));
+      assert.strictEqual(report.message, "Done after the upgrade.");
+      assertAdmitted(request.spec.attemptId, recording.outbound());
+    }).pipe(Effect.scoped),
+  );
+
+  // A harness saves the conversation again on every launch, a resume included.
+  for (const acknowledged of [true, false])
+    it.live(
+      `restores whether the saved child acknowledged its prompt (${acknowledged ? "acknowledged" : "unacknowledged"})`,
+      () =>
+        Effect.gen(function* () {
+          const database = yield* temporaryDatabase;
+          const request = coordinated(`recovery/prompted-${acknowledged}`);
+          const restored: Array<boolean> = [];
+          const backend = launchingAfter((child, journal) =>
+            Effect.gen(function* () {
+              if (Option.isSome(child.resume)) {
+                restored.push(child.prompted);
+                return yield* journal.started(child.resume.value);
+              }
+              yield* journal.started(nativeSession(request));
+              if (acknowledged) yield* journal.prompted;
+            }),
+          );
+          for (const restart of [1, 2]) {
+            const process = yield* orchestrator(
+              sqliteJournal(database).pipe(coordinatorOver(backend)),
+            );
+            yield* process.execute(request, recordingSink().sink);
+            yield* process.nextChild;
+            yield* process.stop;
+            assert.lengthOf(restored, restart - 1);
+          }
+          const last = yield* orchestrator(sqliteJournal(database).pipe(coordinatorOver(backend)));
+          const execution = yield* last.execute(request, recordingSink().sink);
+          yield* (yield* last.nextChild).reply("Recovered.");
+          const report = yield* Fiber.join(execution);
+          yield* last.stop;
+
+          assert.deepStrictEqual(restored, [acknowledged, acknowledged]);
+          assert.strictEqual(report.message, "Recovered.");
+        }).pipe(Effect.scoped),
+    );
+
+  it.live("counts a child's continuations across restarts and interrupts it past the limit", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("recovery/continuation-limit", 1);
+      const recording = recordingSink();
+      const histories: Array<ReadonlyArray<number>> = [];
+      const sessions: Array<string> = [];
+      // A resumed child continues its turn under the harnesses' continuation limit.
+      const backend = launchingAfter((child, journal) =>
+        Effect.gen(function* () {
+          histories.push(child.continuations);
+          sessions.push(child.session.id);
+          if (Option.isNone(child.resume)) return;
+          const state = { held: child.held, paused: child.paused, idle: Option.isSome(child.idle) };
+          const now = yield* Clock.currentTimeMillis;
+          const plan = yield* Effect.fromResult(
+            continuationPlan(child.session, state, child.continuations, now),
+          );
+          yield* journal.continued(plan.history);
+        }),
+      );
+      for (const restart of [0, 1, 2, 3]) {
+        const process = yield* orchestrator(sqliteJournal(database).pipe(coordinatorOver(backend)));
+        yield* process.execute(request, recording.sink);
+        const child = yield* process.nextChild;
+        if (restart === 0) {
+          yield* saveSession(child, request);
+          yield* sessionsStarted(recording, 2);
+        }
+        yield* process.stop;
+      }
+      const last = yield* orchestrator(sqliteJournal(database).pipe(coordinatorOver(backend)));
+      const failure = yield* last.attempts.execute(request, recording.sink).pipe(Effect.flip);
+      yield* last.stop;
+
+      assert.deepStrictEqual(
+        histories.map((history) => history.length),
+        [0, 0, 1, 2, 3],
+      );
+      assert.deepStrictEqual(histories[4]?.slice(0, 2), histories[3]);
+      assert.strictEqual(new Set(sessions).size, 1);
+      assert.strictEqual(failure._tag, "InfraFailure");
+      assert.strictEqual(
+        failure.message,
+        "Child 1 was interrupted and couldn't resume, and the 1-child budget has no room for a replacement: The child reached its limit of three continuations within ten minutes",
+      );
+      assertAdmitted(request.spec.attemptId, recording.outbound());
+    }).pipe(Effect.scoped),
+  );
+
+  const unresumable = {
+    worker: "the original worker, machine, or checkout is unavailable",
+    harness: "harness mismatch (saved codex, current claude)",
+    "harness-stop-fails":
+      "the saved child may still be running because stopping it before the harness change failed: SSH connection unavailable",
+    undecodable: "the saved conversation no longer decodes",
+  } as const;
+  for (const [change, reason] of Object.entries(unresumable))
+    it.live(`interrupts a saved child that can't continue after a restart (${change})`, () =>
+      Effect.gen(function* () {
+        const database = yield* temporaryDatabase;
+        const request = coordinated(`recovery/unresumable-${change}`, 1);
+        const attemptId = request.spec.attemptId;
+        const recording = recordingSink();
+        const stops: Array<ChildRequest> = [];
+        const backend = launchingAfter(
+          () => Effect.void,
+          (child) =>
+            Effect.sync(() => stops.push(child)).pipe(
+              Effect.andThen(
+                change === "harness-stop-fails"
+                  ? SessionOperationError.make({
+                      operation: "interrupt",
+                      sessionId: Option.some(child.session.id),
+                      message: "SSH connection unavailable",
+                      cause: "SSH connection unavailable",
+                    })
+                  : Effect.void,
+              ),
+            ),
+        );
+        const first = yield* orchestrator(sqliteJournal(database).pipe(coordinatorOver(backend)));
+        yield* first.execute(request, recording.sink);
+        const working = yield* first.nextChild;
+        yield* saveSession(working, request);
+        yield* sessionsStarted(recording, 2);
+        // A held and paused child with a queued message, whose supervision the failure must end.
+        yield* first.attempts.intervene(
+          attemptId,
+          toChild(
+            working.request.session.id,
+            AttemptChannel.OperatorMessage.make({ message: "Review this with me." }),
+          ),
+        );
+        yield* first.attempts.intervene(
+          attemptId,
+          toChild(working.request.session.id, AttemptChannel.Interrupt.make()),
+        );
+        const supervised = yield* stored(database, attemptId);
+        yield* first.stop;
+        if (change !== "worker")
+          yield* rewriteSaved(
+            database,
+            attemptId,
+            change === "undecodable" ? "undecodable" : "harness",
+          );
+        const beforeRestart = recording.outbound().length;
+
+        const second = yield* orchestrator(sqliteJournal(database).pipe(coordinatorOver(backend)));
+        const attached =
+          change === "worker"
+            ? AttemptRequest.make({ ...request, worker: WorkerName.make("replacement") })
+            : request;
+        const failure = yield* second.attempts.execute(attached, recording.sink).pipe(Effect.flip);
+        const after = yield* stored(database, attemptId);
+        yield* second.stop;
+
+        assert.strictEqual(failure._tag, "InfraFailure");
+        assert.strictEqual(
+          failure.message,
+          `Child 1 was interrupted and couldn't resume, and the 1-child budget has no room for a replacement: ${reason}`,
+        );
+        assert.deepStrictEqual(
+          stops.map(({ session, resume }) => ({ harness: session.brain.harness, resume })),
+          change === "harness" || change === "harness-stop-fails"
+            ? [{ harness: "codex", resume: Option.some(nativeSession(request)) }]
+            : [],
+        );
+        assert.deepStrictEqual(
+          Option.map(supervised, ({ supervision, inputs }) => ({
+            supervision: supervision.map(({ held, paused }) => ({ held, paused })),
+            inputs: inputs.length,
+          })),
+          Option.some({ supervision: [{ held: true, paused: true }], inputs: 1 }),
+        );
+        assert.deepStrictEqual(
+          Option.map(after, ({ supervision, inputs }) => ({ supervision, inputs })),
+          Option.some({ supervision: [], inputs: [] }),
+        );
+        const outbound = recording.outbound().slice(beforeRestart);
+        assert.deepStrictEqual(receipts(outbound).map(summary), [
+          {
+            input: 1,
+            applied: false,
+            message:
+              "The child stopped before it read this message. Send it again if it still applies.",
+          },
+        ]);
+        assert.deepStrictEqual(trace(outbound).slice(-3), [
+          "child.SessionFinished",
+          "InterventionRejected",
+          "Failed",
+        ]);
+        assertAdmitted(attemptId, recording.outbound());
+      }).pipe(Effect.scoped),
+    );
+
+  for (const failure of ["reopen", "crash"] as const)
+    it.live(`replaces a resumed child that fails (${failure}), without its restored input`, () =>
+      Effect.gen(function* () {
+        const database = yield* temporaryDatabase;
+        const request = coordinated(`recovery/replaced-${failure}`, 2);
+        const attemptId = request.spec.attemptId;
+        const recording = recordingSink();
+        const first = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+        yield* first.execute(request, recording.sink);
+        const working = yield* first.nextChild;
+        yield* saveSession(working, request);
+        yield* sessionsStarted(recording, 2);
+        yield* first.attempts.intervene(
+          attemptId,
+          toParent(AttemptChannel.Steer.make({ message: "Fix the third finding." })),
+        );
+        yield* first.stop;
+        const beforeRestart = recording.outbound().length;
+
+        const backend = launchingAfter((child) =>
+          failure === "reopen" && Option.isSome(child.resume)
+            ? SessionInterruptedError.make({
+                sessionId: child.session.id,
+                message: "The saved native conversation is unavailable",
+              })
+            : Effect.void,
+        );
+        const second = yield* orchestrator(sqliteJournal(database).pipe(coordinatorOver(backend)));
+        const execution = yield* second.execute(request, recording.sink);
+        if (failure === "crash") {
+          const resumed = yield* second.nextChild;
+          assert.deepStrictEqual(
+            resumed.request.unread.map(({ message }) => message),
+            ["Fix the third finding."],
+          );
+          yield* resumed.crash("ssh: closed");
+        }
+        const replacement = yield* second.nextChild;
+        yield* replacement.reply("Finished from the checkout.");
+        const report = yield* Fiber.join(execution);
+        const delivered = yield* replacement.interventions;
+        const after = yield* stored(database, attemptId);
+        yield* second.stop;
+
+        assert.notStrictEqual(replacement.request.session.id, working.request.session.id);
+        assert.isTrue(Option.isNone(replacement.request.resume));
+        assert.include(replacement.request.prompt, REPLACEMENT_ASSIGNMENT);
+        assert.deepStrictEqual(replacement.request.unread, []);
+        assert.deepStrictEqual(delivered, []);
+        assert.strictEqual(report.message, "Finished from the checkout.");
+        assert.deepStrictEqual(receipts(recording.outbound().slice(beforeRestart)).map(summary), [
+          {
+            input: 1,
+            applied: false,
+            message:
+              "The child stopped before it read this message. Send it again if it still applies.",
+          },
+        ]);
+        assert.deepStrictEqual(
+          Option.map(after, ({ inputs }) => inputs),
+          Option.some([]),
+        );
+        assertAdmitted(attemptId, recording.outbound());
+      }).pipe(Effect.scoped),
+    );
+
+  it.live("starts another turn of a held idle child resumed after a restart on a steer", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("recovery/held-idle-steer");
+      const attemptId = request.spec.attemptId;
+      const recording = recordingSink();
+      const first = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      yield* first.execute(request, recording.sink);
+      const working = yield* first.nextChild;
+      yield* saveSession(working, request);
+      yield* sessionsStarted(recording, 2);
+      yield* first.attempts.intervene(
+        attemptId,
+        toParent(AttemptChannel.OperatorMessage.make({ message: "Why skip the tests?" })),
+      );
+      // The child answers the message and waits under the Hold when the orchestrator stops.
+      yield* working.reply("The tests need a database.");
+      yield* until(() => trace(recording.outbound()).includes("child.SessionIdle"));
+      yield* until(() => receipts(recording.outbound()).length === 2);
+      yield* first.stop;
+      const beforeRestart = recording.outbound().length;
+
+      const second = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const execution = yield* second.execute(request, recording.sink);
+      const resumed = yield* second.nextChild;
+      yield* second.attempts.intervene(
+        attemptId,
+        toParent(AttemptChannel.Steer.make({ message: "Add the database to CI." })),
+      );
+      yield* resumed.reply("Added the database to CI.");
+      // The Hold outlives the restart, so the new report waits for the release.
+      const early = yield* Fiber.join(execution).pipe(Effect.timeoutOption("200 millis"));
+      yield* second.attempts.intervene(attemptId, toParent(AttemptChannel.Release.make()));
+      const report = yield* Fiber.join(execution);
+      const delivered = yield* resumed.interventions;
+      yield* second.stop;
+
+      const child = resumed.request.session.id;
+      assert.isTrue(resumed.request.held);
+      assert.deepStrictEqual(resumed.request.idle, Option.some("The tests need a database."));
+      assert.isTrue(Option.isNone(early));
+      assert.deepStrictEqual(
+        delivered.map(({ _tag }) => _tag),
+        ["Steer", "Release"],
+      );
+      assert.deepStrictEqual(receipts(recording.outbound().slice(beforeRestart)).map(summary), [
+        { input: 2, applied: true, held: true, paused: false, queued: false, forwardedTo: child },
+        { input: 3, applied: true, held: false, paused: false, queued: false, forwardedTo: child },
+      ]);
+      assert.strictEqual(report.message, "Added the database to CI.");
+      assertAdmitted(attemptId, recording.outbound());
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("keeps a paused child paused after a restart until a steer resumes it", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("recovery/paused");
+      const attemptId = request.spec.attemptId;
+      const recording = recordingSink();
+      const first = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      yield* first.execute(request, recording.sink);
+      const working = yield* first.nextChild;
+      yield* saveSession(working, request);
+      yield* sessionsStarted(recording, 2);
+      yield* first.attempts.intervene(attemptId, toParent(AttemptChannel.Interrupt.make()));
+      yield* until(() => receipts(recording.outbound()).length === 1);
+      yield* first.stop;
+      const beforeRestart = recording.outbound().length;
+
+      const second = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const execution = yield* second.execute(request, recording.sink);
+      const resumed = yield* second.nextChild;
+      // A Release ends a Hold only; the restored pause waits for guidance.
+      yield* second.attempts.intervene(attemptId, toParent(AttemptChannel.Release.make()));
+      yield* second.attempts.intervene(
+        attemptId,
+        toParent(AttemptChannel.Steer.make({ message: "Continue with the docs." })),
+      );
+      yield* resumed.reply("Finished the docs.");
+      const report = yield* Fiber.join(execution);
+      const delivered = yield* resumed.interventions;
+      yield* second.stop;
+
+      assert.isTrue(resumed.request.paused);
+      assert.isFalse(resumed.request.held);
+      assert.deepStrictEqual(
+        delivered.map(({ _tag }) => _tag),
+        ["Release", "Steer"],
+      );
+      const states = recording
+        .outbound()
+        .slice(beforeRestart)
+        .flatMap(({ payload }) =>
+          payload._tag === "InterventionApplied"
+            ? [{ held: payload.state.held, paused: payload.state.paused }]
+            : [],
+        );
+      assert.deepStrictEqual(states, [
+        { held: false, paused: true },
+        { held: false, paused: false },
+      ]);
+      assert.strictEqual(report.message, "Finished the docs.");
+      assertAdmitted(attemptId, recording.outbound());
+    }).pipe(Effect.scoped),
+  );
+});

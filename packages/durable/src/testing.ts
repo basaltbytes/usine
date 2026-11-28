@@ -65,12 +65,18 @@ import {
 } from "./attempt-runtime.ts";
 import { keepNotice } from "./attempt/notices.ts";
 import { layer as attemptRuntimeLayer } from "./attempt/runtime.ts";
+import type { AttemptJournal } from "./coordinator/journal.ts";
 import { memoryAttemptJournalLayer } from "./coordinator/memory.ts";
 import { routerLayer } from "./coordinator/router.ts";
 import { CoordinatorRuntime } from "./coordinator/runtime.ts";
 import { WakeUp } from "./coordinator/wake-up.ts";
 import { SUBAGENT_TOOL } from "./attempt/subagent.ts";
-import { durableError, layer as durableHarnessLayer } from "./harness.ts";
+import {
+  type DurableHarness,
+  type DurableHarnessError,
+  durableError,
+  layer as durableHarnessLayer,
+} from "./harness.ts";
 
 export type ParentStep = FauxResponseStep;
 
@@ -178,7 +184,7 @@ const launchStub = Effect.fn("StubChildBackend.launch")(function* (request: Chil
   let stalled = false;
   const interventions: Array<AttemptChannel.OperatorAction> = [];
   let held = request.held;
-  let paused = false;
+  let paused = request.paused;
   // A resumed child restores its idle report and whether it answered the operator.
   let pending = request.idle;
   const queued: Array<OnDelivery> = [];
@@ -349,6 +355,14 @@ export interface DurableTestingOptions {
   readonly contextWindow?: number;
 }
 
+export interface CoordinatorTestingOptions<E, R> {
+  /**
+   * The attempt journal, an empty in-memory journal by default. To simulate a restart, build another
+   * layer on the same journal.
+   */
+  readonly journal?: Layer.Layer<AttemptJournal, E, R>;
+}
+
 /**
  * Provides `AttemptRuntime` as production routes it: the Pi parent's runtime on the durable
  * harness, and the event-driven coordinator on an in-memory attempt journal.
@@ -363,7 +377,29 @@ export const routedRuntimeLayer = routerLayer.pipe(
  * Returns the routed Attempt runtime with stub children: a scripted Pi parent model on durable
  * storage, and the event-driven coordinator on an in-memory attempt journal.
  */
-export const layer = (options: DurableTestingOptions) =>
+export function layer(
+  options: DurableTestingOptions,
+): Layer.Layer<AttemptRuntime | DurableHarness | ChildBackend | StubChildren, DurableHarnessError>;
+/**
+ * Returns the event-driven coordinator as `AttemptRuntime`, deciding by its rules alone, with stub
+ * children and the attempt journal of `options`.
+ */
+export function layer<E = never, R = never>(
+  options?: CoordinatorTestingOptions<E, R>,
+): Layer.Layer<AttemptRuntime | ChildBackend | StubChildren, E, R>;
+export function layer<E, R>(
+  options?: DurableTestingOptions | CoordinatorTestingOptions<E, R>,
+): Layer.Layer<AttemptRuntime | ChildBackend | StubChildren, DurableHarnessError | E, R> {
+  if (options !== undefined && "parent" in options) return parentLayer(options);
+  return Layer.effect(AttemptRuntime, Effect.service(CoordinatorRuntime)).pipe(
+    Layer.provide(CoordinatorRuntime.layer),
+    Layer.provide(WakeUp.rules),
+    Layer.provideMerge(stubChildBackendLayer),
+    Layer.provide(options?.journal ?? memoryAttemptJournalLayer),
+  );
+}
+
+const parentLayer = (options: DurableTestingOptions) =>
   routedRuntimeLayer.pipe(
     Layer.provideMerge(
       Layer.unwrap(

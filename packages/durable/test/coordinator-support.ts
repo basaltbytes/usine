@@ -1,3 +1,10 @@
+import type { ChildBackend } from "@usine/agents/runtime";
+import {
+  type AgentSessionId,
+  HarnessSession,
+  HarnessSessionId,
+  SessionStarted,
+} from "@usine/core/agent/session";
 import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
@@ -5,8 +12,8 @@ import { AttemptRequest } from "../src/attempt-runtime.ts";
 import { AttemptJournal } from "../src/coordinator/journal.ts";
 import { CoordinatorRuntime } from "../src/coordinator/runtime.ts";
 import { WakeUp } from "../src/coordinator/wake-up.ts";
-import { stubChildBackendLayer, StubChildren } from "../src/testing.ts";
-import { attemptRequest, sqliteJournal } from "./support.ts";
+import { type StubChild, stubChildBackendLayer, StubChildren } from "../src/testing.ts";
+import { attemptRequest, type recordingSink, sqliteJournal, trace } from "./support.ts";
 
 /** A request whose Attempt runs without a parent session. */
 export const coordinated = (attemptId: string, maxChildren = 3) => {
@@ -106,15 +113,23 @@ export const holdingWakeUp = (
     }),
   );
 
-/** A coordinator runtime over the journal with stub children, waking `wakeUp`. */
+/** A coordinator runtime over the journal, waking `wakeUp`, whose children `backend` launches. */
 export const coordinatorWith =
-  (wakeUp: Layer.Layer<WakeUp>) => (journal: Layer.Layer<AttemptJournal>) =>
+  (
+    wakeUp: Layer.Layer<WakeUp>,
+    backend: Layer.Layer<ChildBackend | StubChildren> = stubChildBackendLayer,
+  ) =>
+  (journal: Layer.Layer<AttemptJournal>) =>
     CoordinatorRuntime.layer.pipe(
       Layer.provide(Layer.mergeAll(journal, wakeUp)),
-      Layer.provideMerge(stubChildBackendLayer),
+      Layer.provideMerge(backend),
     );
 
 export const coordinator = coordinatorWith(WakeUp.rules);
+
+/** A coordinator deciding by its rules, whose children `backend` launches. */
+export const coordinatorOver = (backend: Layer.Layer<ChildBackend | StubChildren>) =>
+  coordinatorWith(WakeUp.rules, backend);
 
 /**
  * Starts a runtime in its own scope, as one orchestrator process. `stop` closes the scope, which
@@ -145,4 +160,58 @@ export const until = (check: () => boolean): Effect.Effect<void> =>
 export const stored = (database: string, attemptId: AttemptId) =>
   Effect.flatMap(Effect.service(AttemptJournal), (journal) => journal.load(attemptId)).pipe(
     Effect.provide(sqliteJournal(database)),
+  );
+
+const input = (
+  target: AttemptChannel.SessionTarget,
+  action: AttemptChannel.OperatorAction,
+  operator = "octocat",
+) => AttemptChannel.Intervention.make({ operator, target, action });
+
+export const toParent = (action: AttemptChannel.OperatorAction, operator?: string) =>
+  input(AttemptChannel.ParentTarget.make(), action, operator);
+
+export const toChild = (sessionId: AgentSessionId, action: AttemptChannel.OperatorAction) =>
+  input(AttemptChannel.ChildTarget.make({ sessionId }), action);
+
+/** The operator-input receipts among `envelopes`, in order. */
+export const receipts = (envelopes: ReadonlyArray<AttemptChannel.OutboundEnvelope>) =>
+  envelopes.flatMap(({ payload }) =>
+    payload._tag === "InterventionApplied" || payload._tag === "InterventionRejected"
+      ? [payload]
+      : [],
+  );
+
+/** A receipt's input sequence, outcome, and state, for comparison. */
+export const summary = (receipt: ReturnType<typeof receipts>[number]) =>
+  receipt._tag === "InterventionApplied"
+    ? {
+        input: Number(receipt.inputSequence),
+        applied: true,
+        held: receipt.state.held,
+        paused: receipt.state.paused,
+        queued: receipt.state.queued,
+        forwardedTo: Option.getOrUndefined(receipt.state.forwardedTo),
+      }
+    : { input: Number(receipt.inputSequence), applied: false, message: receipt.message };
+
+/** The harness session that `saveSession` saves for `request`. */
+export const nativeSession = (request: AttemptRequest) =>
+  HarnessSession.make({ id: HarnessSessionId.make("native-1"), cwd: request.cwd });
+
+/** Saves the child's harness session, as Claude and Codex children do, so a restart resumes it. */
+export const saveSession = (child: StubChild, request: AttemptRequest) =>
+  child.emit(
+    SessionStarted.make({
+      session: child.request.session,
+      harnessSession: Option.some(nativeSession(request)),
+    }),
+  );
+
+/** Waits until `recording` holds `count` started child sessions. */
+export const sessionsStarted = (recording: ReturnType<typeof recordingSink>, count: number) =>
+  until(
+    () =>
+      trace(recording.outbound()).filter((entry) => entry === "child.SessionStarted").length ===
+      count,
   );
