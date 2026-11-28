@@ -4,12 +4,13 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { GitHubLabelName } from "@usine/core/label";
 import { AgentName } from "@usine/core/agent";
-import { InstanceId, InstanceDirectory } from "@usine/core/instance";
+import { InstanceDirectory } from "@usine/core/instance";
+import { WorkerName } from "@usine/core/worker";
 import { LoopName } from "@usine/core/loop";
 import { Executor, WorkerCapabilityError, fullPreflight } from "@usine/executor";
-import { ConfigProvider, Effect, FileSystem, Layer, Logger, Path } from "effect";
+import { ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path } from "effect";
 import { TestClock } from "effect/testing";
-import { parentModels } from "../src/parent-models.ts";
+import { instanceModelRoute } from "../src/model-route.ts";
 import { fakeMachine } from "../../executor/test/ssh/support.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
@@ -282,19 +283,6 @@ workers:
       admin_token_env: SECOND_GATEWAY_TOKEN
 `;
 
-it.live("keeps host authentication when the instance has no gateway", () =>
-  withFolder(() =>
-    Effect.gen(function* () {
-      const startup = yield* (yield* CurrentInstance).get;
-      const access = yield* parentModels(
-        startup,
-        InstanceId.make("11111111-1111-4111-8111-111111111111"),
-      );
-      assert.isUndefined(access);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  ),
-);
-
 it.effect("retries opening the selected gateway after a cached setup failure", () => {
   const machine = fakeMachine();
   const env: Record<string, string> = {};
@@ -302,20 +290,17 @@ it.effect("retries opening the selected gateway after a cached setup failure", (
     () =>
       Effect.gen(function* () {
         const startup = yield* (yield* CurrentInstance).get;
-        const access = yield* parentModels(
-          startup,
-          InstanceId.make("11111111-1111-4111-8111-111111111111"),
-        );
-        assert(access !== undefined);
-        assert(access.credentials.route === "gateway");
-        const first = yield* access.credentials.authentication("openai-codex").pipe(Effect.flip);
+        const route = yield* instanceModelRoute(startup, WorkerName.make("coordinator-test"));
+        assert(Option.isSome(route));
+        const open = route.value;
+        const first = yield* open.pipe(Effect.flip);
         assert.include(first.message, "Set FIRST_GATEWAY_TOKEN");
         assert.notInclude(first.message, "SECOND_GATEWAY_TOKEN");
         env.FIRST_GATEWAY_TOKEN = "configured";
-        const cached = yield* access.credentials.authentication("openai-codex").pipe(Effect.flip);
+        const cached = yield* open.pipe(Effect.flip);
         assert.strictEqual(cached.message, first.message);
         yield* TestClock.adjust("6 seconds");
-        const retried = yield* access.credentials.authentication("openai-codex").pipe(Effect.flip);
+        const retried = yield* open.pipe(Effect.flip);
         assert.notInclude(retried.message, "Set FIRST_GATEWAY_TOKEN");
         assert.include(retried.message, "model route");
         assert(machine.state.forwards.every(({ live }) => !live));

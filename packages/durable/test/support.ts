@@ -20,7 +20,6 @@ import { DateTime, Effect, Layer, Option, Result } from "effect";
 import { AttemptRequest } from "../src/attempt-runtime.ts";
 import { sqliteAttemptJournalLayer } from "../src/coordinator/sqlite/store.ts";
 import { HandlerSession, HandlerUsage } from "../src/coordinator/wake-up.ts";
-import { PARENT_MODEL } from "../src/testing.ts";
 
 const agent = Agent.make({
   name: AgentName.make("developer"),
@@ -49,9 +48,7 @@ export const attemptRequest = (
       payload: { number: 176 },
       task: AttemptTask.make("Fix the flaky durable test."),
       agent,
-      parentModel: Option.some(PARENT_MODEL),
       maxChildren: ChildSessionBudget.make(maxChildren),
-      parentEffort: "medium",
       resume: Option.none(),
       preparedAt: Option.some(DateTime.makeUnsafe("2026-10-19T12:00:00Z")),
       botLogin: Option.some(BotLogin.make("usine-basaltbytes[bot]")),
@@ -68,7 +65,7 @@ export const attemptRequest = (
 export const temporaryDatabase = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(sqliteTempDirectory(), "usine-durable-"))),
   (directory) => Effect.sync(() => rmSync(directory, { force: true, recursive: true })),
-).pipe(Effect.map((directory) => join(directory, "durable.sqlite")));
+).pipe(Effect.map((directory) => join(directory, "journal.sqlite")));
 
 /** The attempt journal on the SQLite file `database`. To simulate a restart, build it again. */
 export const sqliteJournal = (database: string) =>

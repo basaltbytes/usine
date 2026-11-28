@@ -1,7 +1,7 @@
 {
   "name": "@usine/durable",
   "version": "0.3.0",
-  "description": "The usine Pi parent on pi-durable storage: one durable conversation per Attempt, resumed after an orchestrator restart.",
+  "description": "The usine attempt runtime: an event-driven coordinator that runs each Attempt's children and keeps the Attempt in a journal, resumed after an orchestrator restart.",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
@@ -20,18 +20,6 @@
       "types": "./dist/attempt-runtime.d.ts",
       "default": "./dist/attempt-runtime.js"
     },
-    "./backup": {
-      "types": "./dist/backup.d.ts",
-      "default": "./dist/backup.js"
-    },
-    "./harness": {
-      "types": "./dist/harness.d.ts",
-      "default": "./dist/harness.js"
-    },
-    "./parent": {
-      "types": "./dist/parent.d.ts",
-      "default": "./dist/parent.js"
-    },
     "./live": {
       "types": "./dist/live.d.ts",
       "default": "./dist/live.js"
@@ -39,10 +27,6 @@
     "./testing": {
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"
-    },
-    "./gateway": {
-      "types": "./dist/gateway.d.ts",
-      "default": "./dist/gateway.js"
     },
     "./coordinator/journal": {
       "types": "./dist/coordinator/journal.d.ts",
@@ -64,33 +48,22 @@
     "build": "tsc -b",
     "check": "effect-tsgo tsc -p tsconfig.check.json",
     "test": "vitest run --exclude 'test/integration/**'",
-    "test:integration": "vitest run test/integration/restart.test.ts",
+    "test:integration": "vitest run test/integration/replay.test.ts",
     "db:generate": "drizzle-kit generate && node scripts/embed-migrations.mjs"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.4.0",
-    "@earendil-works/pi-agent-core": "1.4.0",
-    "@earendil-works/pi-ai": "1.4.0",
-    "@earendil-works/pi-codemode": "1.4.0",
-    "@earendil-works/pi-coding-agent": "1.4.0",
-    "@earendil-works/pi-durable": "1.4.0",
-    "@earendil-works/pi-mcp": "1.4.0",
-    "@earendil-works/pi-telemetry": "1.4.0",
-    "@earendil-works/pi-tui": "1.4.0",
-    "@effect/platform-node": "catalog:",
-    "@effect/platform-node-shared": "catalog:",
     "@usine/agents": "workspace:*",
     "@usine/core": "workspace:*",
     "drizzle-orm": "catalog:"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@usine/tsconfig": "workspace:*",
     "drizzle-kit": "catalog:",
     "effect": "catalog:",
     "typescript": "catalog:",
-    "undici": "^8.12.2",
     "vitest": "catalog:"
   },
   "peerDependencies": {

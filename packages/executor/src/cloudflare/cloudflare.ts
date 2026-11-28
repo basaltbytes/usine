@@ -1169,7 +1169,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
 
 /**
  * The executor for `cloudflare` Workers. Each Attempt runs in its own sandbox, which the
- * Worker deployed from `@usine/cloudflare` creates; its Pi parent is a durable task in this
+ * Worker deployed from `@usine/cloudflare` creates; the Attempt is coordinated in this
  * process (`AttemptRuntime`), and each child and git command runs in the sandbox through the
  * sandbox shell. A live Attempt reattaches to its sandbox after an orchestrator restart.
  * Requires Node.

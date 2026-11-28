@@ -16,7 +16,7 @@ import { GitHubApp } from "@usine/github/github-app";
 import type { RepositoryName } from "@usine/core/repository";
 import { Context, Duration, Effect, Layer, Option } from "effect";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
-import { instanceModelRoute } from "./parent-models.ts";
+import { instanceModelRoute } from "./model-route.ts";
 
 /**
  * Waits for `sandbox`'s startup check, then logs a warning, with the reason, when the instance

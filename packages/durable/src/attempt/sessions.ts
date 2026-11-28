@@ -2,8 +2,8 @@ import { AgentSessionId } from "@usine/core/agent/session";
 import type { AttemptId } from "@usine/core/attempt";
 
 /**
- * Returns the session ID that addresses the Attempt's coordinator: the Pi parent, or the
- * event-driven coordinator's stand-in for one. It is the default target of operator input.
+ * Returns the session ID that addresses the Attempt's coordinator, which earlier versions gave
+ * the Pi parent session. It is the default target of operator input.
  */
 export const parentSessionId = (attemptId: AttemptId): AgentSessionId =>
   AgentSessionId.make(`parent:${attemptId}`);

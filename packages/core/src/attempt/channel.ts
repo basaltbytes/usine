@@ -1,6 +1,6 @@
 import { type Brand, Effect, Option, Result, Schema } from "effect";
-import { Agent, CoordinatorKind } from "../agent/agent.ts";
-import { Effort, ModelId } from "../agent/brain.ts";
+import { Agent } from "../agent/agent.ts";
+import { ModelId } from "../agent/brain.ts";
 import {
   AgentSessionEvent,
   AgentSessionId,
@@ -30,11 +30,11 @@ export const Sequence = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
 export type Sequence = typeof Sequence.Type;
 
 /**
- * The directions relative to the Attempt's parent: `inbound` for operator input and Cancel, and
- * `outbound` for activity and outcome.
+ * The directions relative to the Attempt's coordinator: `inbound` for operator input and Cancel,
+ * and `outbound` for activity and outcome.
  */
 export const DIRECTIONS = ["inbound", "outbound"] as const;
-/** The message direction relative to the attempt's parent: operator input is inbound, activity and outcomes are outbound. */
+/** The message direction relative to the Attempt's coordinator: operator input is inbound, activity and outcomes are outbound. */
 export const Direction = Schema.Literals(DIRECTIONS);
 export type Direction = typeof Direction.Type;
 
@@ -53,13 +53,11 @@ export class RunSpec extends Schema.Class<
   baseCommit: CommitSha,
   /** The event snapshot used by selection expressions and prompt interpolation. */
   payload: Schema.Json,
-  /** The effective task text supplied to the parent. */
+  /** The effective task text that the coordinator delegates to the Attempt's children. */
   task: AttemptTask,
   /** The selected agent definition, including its standing instructions and child brain. */
   agent: Agent,
-  /** The Pi parent model of a `session` Attempt, or `None` to let Pi select it. */
-  parentModel: Schema.OptionFromNullOr(ModelId),
-  /** The total child sessions the parent may start, including sequential starts. */
+  /** The total child sessions the coordinator may start, including sequential starts. */
   maxChildren: ChildSessionBudget,
   /**
    * The minutes an idle child that answered waits for its background work to start a turn, or
@@ -78,16 +76,6 @@ export class RunSpec extends Schema.Class<
   allowUsageCredits: Schema.Boolean.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(false)),
     Schema.withConstructorDefault(Effect.succeed(false)),
-  ),
-  /** The reasoning effort of a `session` Attempt's Pi parent session. */
-  parentEffort: Effort,
-  /**
-   * What coordinates the Attempt's children. A reattached Attempt keeps the coordinator it started
-   * with. Decodes as `session` for older Attempts.
-   */
-  coordinator: CoordinatorKind.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed("session" as const)),
-    Schema.withConstructorDefault(Effect.succeed("session" as const)),
   ),
   /** The labels the Item must carry after a successful Attempt; empty disables the check. */
   outcomeLabels: OutcomeLabels.pipe(
@@ -123,12 +111,15 @@ export class RunSpec extends Schema.Class<
   ),
 }) {}
 
-/** The start of an Attempt, with the parent model selected at launch, which can differ from the roster. */
+/** The start of an Attempt. */
 export class Started extends Schema.TaggedClass<
   Started,
   Brand.Brand<"@usine/core/attempt/channel/Started">
 >("AttemptChannel/Started")("Started", {
-  /** The Pi parent model selected when the attempt launched, or `None` if the attempt has no parent session. */
+  /**
+   * The Pi parent model of an Attempt that an earlier version started with a Pi parent session, or
+   * `None`. A new Attempt has `None`.
+   */
   parentModel: Schema.OptionFromNullOr(ModelId).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
     Schema.withConstructorDefault(Effect.succeed(Option.none<ModelId>())),
@@ -149,7 +140,7 @@ export class SessionEvent extends Schema.TaggedClass<
   event: AgentSessionEvent,
 }) {}
 
-/** The parent's terminal success message with the step result to persist. */
+/** The Attempt's terminal success message with the step result to persist. */
 export class Final extends Schema.TaggedClass<
   Final,
   Brand.Brand<"@usine/core/attempt/channel/Final">
@@ -158,7 +149,7 @@ export class Final extends Schema.TaggedClass<
   result: StepResult,
 }) {}
 
-/** The parent's terminal failure message with the reason the attempt failed. */
+/** The Attempt's terminal failure message with the reason the attempt failed. */
 export class Failed extends Schema.TaggedClass<
   Failed,
   Brand.Brand<"@usine/core/attempt/channel/Failed">
@@ -167,7 +158,7 @@ export class Failed extends Schema.TaggedClass<
   failure: AttemptFailure,
 }) {}
 
-/** The parent's terminal acknowledgment of cancellation. */
+/** The Attempt's terminal acknowledgment of cancellation. */
 export class Interrupted extends Schema.TaggedClass<
   Interrupted,
   Brand.Brand<"@usine/core/attempt/channel/Interrupted">
@@ -230,7 +221,10 @@ export type OperatorAction = typeof OperatorAction.Type;
 export const InboundPayload = Schema.Union([OperatorAction, Cancel]);
 export type InboundPayload = typeof InboundPayload.Type;
 
-/** The default target of operator input. */
+/**
+ * The default target of operator input: the Attempt's coordinator, which forwards the input to the
+ * live child.
+ */
 export class ParentTarget extends Schema.TaggedClass<
   ParentTarget,
   Brand.Brand<"@usine/core/attempt/channel/ParentTarget">

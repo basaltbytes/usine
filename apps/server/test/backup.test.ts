@@ -74,8 +74,6 @@ it.live.each([
         yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
           fileSystem.makeDirectory(runtime),
         );
-        // The durable storage is copied first; the failed runtime copy must remove it again.
-        openWithUncheckpointedRow(join(runtime, "durable.sqlite"), 176).close();
       }
       if (kind === "corrupt")
         yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
@@ -114,37 +112,45 @@ it.live.each([
   slowCli,
 );
 
-it.live.each([{ outputName: "backup.sqlite", durableName: "backup.durable.sqlite" }])(
-  "copies open stores to $outputName and $durableName",
-  ({ outputName, durableName }) =>
+it.live(
+  "copies the open runtime store and leaves the durable storage of earlier versions unchanged",
+  () =>
     Effect.gen(function* () {
       const directory = yield* directoryFixture;
       const runtime = join(directory, ".usine");
       yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
         fileSystem.makeDirectory(runtime),
       );
-      const open = [
-        openWithUncheckpointedRow(join(runtime, "runtime.sqlite"), 183),
-        openWithUncheckpointedRow(join(runtime, "durable.sqlite"), 176),
-      ];
+      const open = openWithUncheckpointedRow(join(runtime, "runtime.sqlite"), 183);
+      const durable = join(runtime, "durable.sqlite");
+      openWithUncheckpointedRow(durable, 176).close();
+      const readDurable = Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+        fileSystem.readFile(durable).pipe(Effect.map(Buffer.from)),
+      );
+      const durableBefore = yield* readDurable;
       try {
-        const output = join(directory, outputName);
+        const output = join(directory, "backup.sqlite");
 
         const result = runBackup(directory, output);
 
         assert.strictEqual(result.status, 0, result.stderr);
-        const durable = join(directory, durableName);
         assert.include(result.stdout, output);
-        assert.include(result.stdout, durable);
         assert.deepStrictEqual(evidence(output), [{ value: 183 }]);
-        assert.deepStrictEqual(evidence(durable), [{ value: 176 }]);
         assert.strictEqual(
-          (yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) => fileSystem.stat(durable)))
+          (yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) => fileSystem.stat(output)))
             .mode & 0o777,
           0o600,
         );
+        assert.deepStrictEqual(
+          (yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+            fileSystem.readDirectory(directory),
+          )).sort(),
+          [".usine", "backup.sqlite"],
+        );
+        const durableAfter = yield* readDurable;
+        assert.deepStrictEqual(durableAfter, durableBefore);
       } finally {
-        for (const database of open) database.close();
+        open.close();
       }
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   slowCli,

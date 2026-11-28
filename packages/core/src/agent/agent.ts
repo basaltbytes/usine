@@ -22,14 +22,6 @@ export const AgentPersona = Schema.String.check(
 ).pipe(Schema.brand("AgentPersona"));
 export type AgentPersona = typeof AgentPersona.Type;
 
-/**
- * What coordinates an Attempt's children: `events`, the event-driven coordinator, which applies
- * rules to the Attempt's lifecycle events and has no session of its own, or `session`, the Pi
- * parent session of Attempts started by earlier versions.
- */
-export const CoordinatorKind = Schema.Literals(["session", "events"]);
-export type CoordinatorKind = typeof CoordinatorKind.Type;
-
 /** The model and effort of an Agent's decision sessions, which run on the Agent's own harness. */
 export class DecisionBrain extends Schema.Class<
   DecisionBrain,

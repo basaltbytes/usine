@@ -42,7 +42,6 @@ import { PollingTriggers } from "./polling-triggers.ts";
 import { ScheduleTriggers } from "./schedule-triggers.ts";
 import { triggerConditionLayer } from "./trigger-condition.ts";
 import { workerEngineLayer } from "./worker-engine.ts";
-import { parentModels } from "./parent-models.ts";
 import { WorkerStatus } from "./worker-status.ts";
 
 /**
@@ -113,13 +112,7 @@ export const runtimeLayer = (
   const itemChecks = engineItemChecksLayer(Layer.mergeAll(app, itemHistory, polling));
   // One Claude login lock per Worker, or per machine of a provisioned Worker, shared by the
   // executor's preflight and the Attempts' Claude children.
-  const attemptRuntime = Layer.unwrap(
-    Effect.gen(function* () {
-      const startup = yield* (yield* CurrentInstance).get;
-      const access = yield* parentModels(startup, instanceId);
-      return durableAttemptRuntimeLayer(instanceDirectory, access);
-    }),
-  ).pipe(
+  const attemptRuntime = durableAttemptRuntimeLayer.pipe(
     Layer.provideMerge(harnessesLive),
     Layer.provideMerge(hostLoginLockLayer),
     // The event-driven coordinator keeps its attempt journal in the runtime database.

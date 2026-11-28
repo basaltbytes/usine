@@ -45,19 +45,15 @@ export class AttemptRequest extends Schema.Class<
   ),
 }) {}
 
-/**
- * The Attempt's final report from its parent, or from its child without a parent session, without
- * the harvested commits, pull requests, and comments.
- */
+/** The Attempt's final report, without the harvested commits, pull requests, and comments. */
 export class AttemptReport extends Schema.Class<
   AttemptReport,
   Brand.Brand<"@usine/durable/attempt-runtime/AttemptReport">
 >("@usine/durable/AttemptReport")({
   message: Schema.NonEmptyString,
   /**
-   * Whether the report replies to an operator message or steer with no work after it: the Pi
-   * parent delegated nothing, or the child started no tool call. Decodes as `false` for older
-   * reports.
+   * Whether the report replies to an operator message or steer with no work after it: the child
+   * started no tool call after it read the input. Decodes as `false` for older reports.
    */
   answeredOperator: Schema.Boolean.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(false)),
@@ -87,11 +83,11 @@ export const harvestedResult = (
         ),
       );
 
-/** A successful parent report with no stored harvested result. */
-export class ParentReported extends Schema.TaggedClass<
-  ParentReported,
-  Brand.Brand<"@usine/durable/attempt-runtime/ParentReported">
->("@usine/durable/ParentReported")("ParentReported", {
+/** A successful report with no stored harvested result. */
+export class ReportRecorded extends Schema.TaggedClass<
+  ReportRecorded,
+  Brand.Brand<"@usine/durable/attempt-runtime/ReportRecorded">
+>("@usine/durable/ReportRecorded")("ReportRecorded", {
   report: AttemptReport,
 }) {}
 
@@ -103,40 +99,41 @@ export class ResultRecorded extends Schema.TaggedClass<
   result: StepCompletion,
 }) {}
 
-export class ParentFailed extends Schema.TaggedClass<
-  ParentFailed,
-  Brand.Brand<"@usine/durable/attempt-runtime/ParentFailed">
->("@usine/durable/ParentFailed")("ParentFailed", {
+/** A failure that `execute` returned. */
+export class FailureRecorded extends Schema.TaggedClass<
+  FailureRecorded,
+  Brand.Brand<"@usine/durable/attempt-runtime/FailureRecorded">
+>("@usine/durable/FailureRecorded")("FailureRecorded", {
   /** The failure that `execute` returned. */
   failure: AttemptFailure,
 }) {}
 
 /** The stored state of an Attempt whose terminal envelope was relayed. */
-export const FinishedAttempt = Schema.Union([ParentReported, ResultRecorded, ParentFailed]);
+export const FinishedAttempt = Schema.Union([ReportRecorded, ResultRecorded, FailureRecorded]);
 export type FinishedAttempt = typeof FinishedAttempt.Type;
 
 /**
- * Runs each Attempt's Pi parent as a durable task in the orchestrator process. `execute` is
- * idempotent per Attempt ID.
+ * Runs each Attempt's children and records the Attempt's state so that an `execute` call after an
+ * orchestrator restart resumes it. `execute` is idempotent per Attempt ID.
  */
 export class AttemptRuntime extends Context.Service<
   AttemptRuntime,
   {
     /**
-     * Creates or reattaches the parent task, appends its activity to `io`, and returns its report.
+     * Starts or reattaches the Attempt, appends its activity to `io`, and returns its report.
      */
     readonly execute: (
       request: AttemptRequest,
       io: AttemptChannel.Sink,
     ) => Effect.Effect<AttemptReport, AttemptFailure>;
     /**
-     * Whether the Attempt is open in durable storage: true until `execute` relays the terminal
-     * envelope, and false for a canceled or settled task.
+     * Whether the Attempt is open in storage: true until `execute` relays the terminal envelope,
+     * and false for a canceled or settled Attempt or one that storage doesn't have.
      */
     readonly isLive: (attemptId: AttemptId) => Effect.Effect<boolean, AttemptFailure>;
     /**
-     * Returns the parent task's final state after `execute` relays the terminal envelope. Returns
-     * `None` while the task runs, after `cancel`, or if the Attempt has no task.
+     * Returns the Attempt's final state after `execute` relays the terminal envelope. Returns
+     * `None` while the Attempt runs, after `cancel`, or if storage doesn't have the Attempt.
      */
     readonly finished: (
       attemptId: AttemptId,
@@ -158,12 +155,12 @@ export class AttemptRuntime extends Context.Service<
     readonly unsupervised: (
       attemptId: AttemptId,
     ) => Effect.Effect<Option.Option<Duration.Duration>, AttemptFailure>;
-    /** Returns the request the task was created with, or `None` if the Attempt has no task. */
+    /** Returns the request the Attempt started with, or `None` if storage doesn't have it. */
     readonly request: (
       attemptId: AttemptId,
     ) => Effect.Effect<Option.Option<StoredRequest>, AttemptFailure>;
     /**
-     * Applies an operator intervention to the live parent or a child and records it in the
+     * Applies an operator intervention to the Attempt's coordinator or a child and records it in the
      * Attempt's sink, so the sink's `append` must not wait on this call. Fails if no `execute` call
      * in this process is relaying the Attempt.
      */
@@ -176,15 +173,15 @@ export class AttemptRuntime extends Context.Service<
      * times out, so callers must bound it.
      */
     readonly attached: (attemptId: AttemptId) => Effect.Effect<void>;
-    /** Aborts the children, then the parent conversation, and ends the pending `execute` call. */
+    /** Aborts the children and ends the pending `execute` call. */
     readonly cancel: (attemptId: AttemptId) => Effect.Effect<void, AttemptFailure>;
     /**
      * Marks an attempt as no longer live after its caller confirms cancellation and stops
-     * relaying it. Preserves the task's outcome and terminal delivery state. Idempotent.
+     * relaying it. Preserves the Attempt's outcome and terminal delivery state. Idempotent.
      */
     readonly settle: (attemptId: AttemptId) => Effect.Effect<void, AttemptFailure>;
     /**
-     * Appends a Worker notice to the transcript. If the parent hasn't started, keeps only the
+     * Appends a Worker notice to the transcript. If the Attempt hasn't started, keeps only the
      * latest notice (and a preceding `WorkerUnresponsive`) until `Started`.
      */
     readonly notify: (

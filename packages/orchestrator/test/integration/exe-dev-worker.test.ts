@@ -120,7 +120,7 @@ describe("live exe.dev Worker", () => {
         Layer.provide(MarcbachmannCelLayer),
         Layer.provide(alwaysHoldsLayer),
         Layer.provide(CompletionCheck.unverified),
-        Layer.provide(durableAttemptRuntimeLayer(instanceDirectory).pipe(Layer.provide(database))),
+        Layer.provide(durableAttemptRuntimeLayer.pipe(Layer.provide(database))),
         Layer.provide(harnessesLive),
         Layer.provide(hostLoginLockLayer),
         Layer.provide(fixedConfigLayer(config)),

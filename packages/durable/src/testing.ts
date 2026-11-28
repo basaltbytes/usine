@@ -1,15 +1,3 @@
-import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { createModels, type MutableModels } from "@earendil-works/pi-ai/models";
-import {
-  type FauxModelDefinition,
-  type FauxResponseStep,
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxText,
-  fauxToolCall,
-} from "@earendil-works/pi-ai/providers/faux";
-import type { ModelRef } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
   AgentBlockedError,
   AgentCapacityError,
@@ -26,7 +14,6 @@ import {
   SessionOperationError,
   SessionResult,
 } from "@usine/agents/runtime";
-import { ModelId } from "@usine/core/agent/brain";
 import {
   type AgentSessionEvent,
   AgentSessionId,
@@ -59,61 +46,15 @@ import {
   type AttemptRequest,
   AttemptRuntime,
   type FinishedAttempt,
-  ParentReported,
+  ReportRecorded,
   ResultRecorded,
   StoredRequest,
 } from "./attempt-runtime.ts";
 import { keepNotice } from "./attempt/notices.ts";
-import { layer as attemptRuntimeLayer } from "./attempt/runtime.ts";
 import type { AttemptJournal } from "./coordinator/journal.ts";
 import { memoryAttemptJournalLayer } from "./coordinator/memory.ts";
-import { routerLayer } from "./coordinator/router.ts";
-import { CoordinatorRuntime } from "./coordinator/runtime.ts";
+import { layer as coordinatorLayer } from "./coordinator/runtime.ts";
 import { WakeUp } from "./coordinator/wake-up.ts";
-import { SUBAGENT_TOOL } from "./attempt/subagent.ts";
-import {
-  type DurableHarness,
-  type DurableHarnessError,
-  durableError,
-  layer as durableHarnessLayer,
-} from "./harness.ts";
-
-export type ParentStep = FauxResponseStep;
-
-/** The model ID that the testing layer serves. */
-export const PARENT_MODEL = ModelId.make("faux/faux-1");
-
-/** Returns a parent turn that calls the `subagent` tool with `task`. */
-export const delegate = (task: string): AssistantMessage =>
-  fauxAssistantMessage([fauxToolCall(SUBAGENT_TOOL, { task })], { stopReason: "toolUse" });
-
-/** Returns a parent turn whose final answer is `text`. */
-export const answer = (text: string): AssistantMessage => fauxAssistantMessage([fauxText(text)]);
-
-/** A scripted model runtime and its default parent model. */
-export interface FauxParent {
-  readonly credentials: { readonly route: "host-login" };
-  readonly models: MutableModels;
-  readonly defaultModel: Option.Option<ModelRef>;
-}
-
-/**
- * Returns pi-ai model access that answers requests with `steps` in order, at any reasoning effort
- * up to `high`. `contextWindow`, in tokens, replaces the faux model's default.
- */
-export const fauxParent = (
-  steps: ReadonlyArray<ParentStep>,
-  contextWindow?: number,
-): FauxParent => {
-  const model: FauxModelDefinition = { id: "faux-1", reasoning: true };
-  if (contextWindow !== undefined) model.contextWindow = contextWindow;
-  const faux = fauxProvider({ models: [model] });
-  const models = createModels();
-  models.setProvider(faux.provider);
-  faux.setResponses([...steps]);
-  const defaultModel: ModelRef = { provider: faux.provider.id, modelId: "faux-1" };
-  return { models, defaultModel: Option.some(defaultModel), credentials: { route: "host-login" } };
-};
 
 /** A child launched by the stub backend and finished by the test. */
 export interface StubChild {
@@ -127,29 +68,28 @@ export interface StubChild {
   readonly reply: (message: string) => Effect.Effect<void>;
   /** Reads the queued operator messages, as a harness does at a turn boundary. */
   readonly readQueued: Effect.Effect<void>;
-  /** Finishes with a blocked report, which fails the Attempt unless the parent relays it. */
+  /** Finishes with a blocked report, which the coordinator ends the Attempt with as blocked. */
   readonly block: (message: string) => Effect.Effect<void>;
   /**
-   * Finishes by asking the operator `question`, which fails the Attempt unless the parent relays
-   * it.
+   * Finishes by asking the operator `question`, which the coordinator ends the Attempt with as a
+   * question.
    */
   readonly ask: (question: string) => Effect.Effect<void>;
   /**
-   * Finishes with a harness failure, which fails the Attempt with `AgentFailure` unless the parent
-   * reports otherwise.
+   * Finishes with a harness failure, which the coordinator reads as a reserved `failed` report.
    */
   readonly fail: (message: string) => Effect.Effect<void>;
   /**
    * Finishes with a provider usage limit that resets at `resetsAt`, which fails the Attempt with
-   * `ProviderCapacityFailure` even if the parent reports a blocker.
+   * `ProviderCapacityFailure`.
    */
   readonly limit: (message: string, resetsAt: DateTime.Utc) => Effect.Effect<void>;
   /**
-   * Ends without a result, as a Claude child whose output stream fails: the parent's `subagent`
-   * call fails with a `stream` `SessionOperationError` whose message is `message`.
+   * Ends without a result, as a Claude child whose output stream fails: its delegation fails with
+   * a `stream` `SessionOperationError` whose message is `message`.
    */
   readonly crash: (message: string) => Effect.Effect<void>;
-  /** Completes when the parent's tool call interrupts the child (abort, cancel, or shutdown). */
+  /** Completes when the coordinator interrupts the child (abort, cancel, or shutdown). */
   readonly interrupted: Effect.Effect<void>;
   /** Makes later turn interrupts never return, as a harness that doesn't answer them. */
   readonly stall: Effect.Effect<void>;
@@ -346,15 +286,6 @@ export const stubChildBackendLayer: Layer.Layer<ChildBackend | StubChildren> = L
   }),
 );
 
-export interface DurableTestingOptions {
-  /** The SQLite file path. To simulate a restart, build another layer on the same file. */
-  readonly database: string;
-  /** The parent model's answers, one per request. */
-  readonly parent: ReadonlyArray<ParentStep>;
-  /** The parent model's context window in tokens, if not the faux default. */
-  readonly contextWindow?: number;
-}
-
 export interface CoordinatorTestingOptions<E, R> {
   /**
    * The attempt journal, an empty in-memory journal by default. To simulate a restart, build another
@@ -364,57 +295,16 @@ export interface CoordinatorTestingOptions<E, R> {
 }
 
 /**
- * Provides `AttemptRuntime` as production routes it: the Pi parent's runtime on the durable
- * harness, and the event-driven coordinator on an in-memory attempt journal.
- */
-export const routedRuntimeLayer = routerLayer.pipe(
-  Layer.provide(Layer.mergeAll(attemptRuntimeLayer, CoordinatorRuntime.layer)),
-  Layer.provide(WakeUp.rules),
-  Layer.provide(memoryAttemptJournalLayer),
-);
-
-/**
- * Returns the routed Attempt runtime with stub children: a scripted Pi parent model on durable
- * storage, and the event-driven coordinator on an in-memory attempt journal.
- */
-export function layer(
-  options: DurableTestingOptions,
-): Layer.Layer<AttemptRuntime | DurableHarness | ChildBackend | StubChildren, DurableHarnessError>;
-/**
  * Returns the event-driven coordinator as `AttemptRuntime`, deciding by its rules alone, with stub
  * children and the attempt journal of `options`.
  */
-export function layer<E = never, R = never>(
+export const layer = <E = never, R = never>(
   options?: CoordinatorTestingOptions<E, R>,
-): Layer.Layer<AttemptRuntime | ChildBackend | StubChildren, E, R>;
-export function layer<E, R>(
-  options?: DurableTestingOptions | CoordinatorTestingOptions<E, R>,
-): Layer.Layer<AttemptRuntime | ChildBackend | StubChildren, DurableHarnessError | E, R> {
-  if (options !== undefined && "parent" in options) return parentLayer(options);
-  return Layer.effect(AttemptRuntime, Effect.service(CoordinatorRuntime)).pipe(
-    Layer.provide(CoordinatorRuntime.layer),
+): Layer.Layer<AttemptRuntime | ChildBackend | StubChildren, E, R> =>
+  coordinatorLayer.pipe(
     Layer.provide(WakeUp.rules),
     Layer.provideMerge(stubChildBackendLayer),
     Layer.provide(options?.journal ?? memoryAttemptJournalLayer),
-  );
-}
-
-const parentLayer = (options: DurableTestingOptions) =>
-  routedRuntimeLayer.pipe(
-    Layer.provideMerge(
-      Layer.unwrap(
-        Effect.sync(() =>
-          durableHarnessLayer({
-            ...fauxParent(options.parent, options.contextWindow),
-            openStorage: Effect.tryPromise({
-              try: () => openNodeSqliteStorage(options.database),
-              catch: (cause) => durableError("open the durable storage", cause),
-            }),
-          }),
-        ),
-      ),
-    ),
-    Layer.provideMerge(stubChildBackendLayer),
   );
 
 export interface StubParentContext {
@@ -470,7 +360,7 @@ export const worksFor =
     Effect.sleep(`${millis} millis`).pipe(Effect.andThen(completes(context)));
 
 /**
- * Returns an in-memory `AttemptRuntime` over `storage` for tests that need no parent model. An
+ * Returns an in-memory `AttemptRuntime` over `storage` for tests that need no children. An
  * interrupted `execute` or a failing parent leaves the task live until it is canceled.
  */
 export const stubAttemptRuntime = (storage: StubStorage, parent: StubParent = completes) =>
@@ -538,9 +428,7 @@ export const stubAttemptRuntime = (storage: StubStorage, parent: StubParent = co
           if (stored === undefined) {
             yield* emit(
               AttemptChannel.Started.make({
-                parentModel: Option.orElseSome(request.spec.parentModel, () =>
-                  ModelId.make("stub/parent"),
-                ),
+                parentModel: Option.none(),
               }),
             );
             yield* event(SessionStarted.make({ session }));
@@ -611,7 +499,7 @@ export const stubAttemptRuntime = (storage: StubStorage, parent: StubParent = co
             if (state?._tag !== "finished") return Option.none<FinishedAttempt>();
             return Option.some(
               Option.match(state.result, {
-                onNone: (): FinishedAttempt => ParentReported.make({ report: state.report }),
+                onNone: (): FinishedAttempt => ReportRecorded.make({ report: state.report }),
                 onSome: (result) => ResultRecorded.make({ result }),
               }),
             );

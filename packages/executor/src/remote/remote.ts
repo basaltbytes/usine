@@ -106,8 +106,8 @@ interface CheckoutHost {
 }
 
 /**
- * Returns the executor for Workers accessed over SSH. Each Attempt's Pi parent is a durable task
- * in this process, and each child runs on the machine as one SSH command with a pid file next
+ * Returns the executor for Workers accessed over SSH. Each Attempt is coordinated in this
+ * process, and each child runs on the machine as one SSH command with a pid file next
  * to the worktree, or inside the Attempt's container. `worker` provides the machine, preflight,
  * isolation, and repository access.
  */
