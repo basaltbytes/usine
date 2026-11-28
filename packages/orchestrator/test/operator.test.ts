@@ -26,7 +26,12 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { configurationLayer } from "./support/configuration.ts";
 import { fixedInstance, fixedInstanceLayer } from "./support/current-instance.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import { AttentionAcknowledgements, type AttentionAcknowledgement } from "@usine/engine/attention";
+import {
+  AttentionAcknowledgements,
+  type AttentionAcknowledgement,
+  AttentionKey,
+  AttentionRevision,
+} from "@usine/engine/attention";
 import { attentionKey, partitionNeeds } from "../src/operator/attention.ts";
 import { CycleGeneration } from "@usine/core/cycle-budget";
 import { assert, describe, it } from "@effect/vitest";
@@ -147,7 +152,13 @@ import {
 } from "../src/operator/transcript.ts";
 import { FailureView, LocalWorkerAccess, SshWorkerAccess } from "../src/operator/attempt.ts";
 import { PoolLimitNeed } from "../src/operator/need.ts";
-import { boardTaskRuns, CallScopeTarget, Operator } from "../src/operator/operator.ts";
+import {
+  BackendUnavailableError,
+  boardTaskRuns,
+  CallScopeTarget,
+  Operator,
+  OperatorObservation,
+} from "../src/operator/operator.ts";
 import { jsonBytes, PAGE_BYTES } from "../src/operator/page.ts";
 import type { RunTextPageView, RunTranscriptPageView } from "../src/operator/run-pages/view.ts";
 import { type FactoryOverview, ReadyOverview } from "../src/operator/overview/view.ts";
@@ -3982,6 +3993,62 @@ describe("Operator.callScope", () => {
         Effect.provide(
           testLayer(approved, moved, reads, revision).pipe(
             Layer.provide(fixedInstanceLayer(loaded)),
+          ),
+        ),
+      );
+    }),
+  );
+});
+
+describe("Operator.setup", () => {
+  it.effect("answers reads and admin dismissals, and refuses what needs the GitHub App", () =>
+    Effect.gen(function* () {
+      const dismissed = yield* Ref.make<ReadonlyArray<AttentionAcknowledgement>>([]);
+      const key = AttentionKey.make({ id: "need-1", revision: AttentionRevision.make("1") });
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        const overview = yield* operator.overview;
+        assert(overview._tag === "NeedsSetup");
+        assert.strictEqual(overview.errorTag, "SecretsFileError");
+
+        const refused = yield* Effect.flip(operator.approve(runId));
+        assert.deepStrictEqual(
+          refused,
+          BackendUnavailableError.make({
+            message: "The GitHub App is not set up. Set it up to use operator actions.",
+          }),
+        );
+
+        const denied = yield* operator
+          .dismissNeed(key)
+          .pipe(Effect.provideService(RequestPermissions, []), Effect.flip);
+        assert.strictEqual(denied._tag, "AccessDenied");
+        const afterDenial = yield* Ref.get(dismissed);
+        assert.deepStrictEqual(afterDenial, []);
+
+        yield* operator.dismissNeed(key);
+        const afterDismissal = yield* Ref.get(dismissed);
+        assert.deepStrictEqual(
+          afterDismissal.map(({ id }) => id),
+          [key.id],
+        );
+      }).pipe(
+        Effect.provide(
+          Operator.setup("SecretsFileError").pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.mock(OperatorObservation)({
+                  overview: Effect.succeed(
+                    ReadyOverview.make({ projects: [], loops: [], needsYou: [] }),
+                  ),
+                }),
+                Layer.mock(AttentionAcknowledgements)({
+                  dismiss: (acknowledgement) =>
+                    Ref.update(dismissed, (entries) => [...entries, acknowledgement]),
+                }),
+                fixtureCurrentInstance,
+              ),
+            ),
           ),
         ),
       );
