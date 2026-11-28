@@ -85,7 +85,8 @@ describe("durable session settlement", () => {
     () =>
       Effect.gen(function* () {
         // Each startup builds the runtime again on the same journal.
-        const journal = Layer.succeedContext(yield* Layer.build(memoryAttemptJournalLayer));
+        const stored = yield* Layer.build(memoryAttemptJournalLayer);
+        const journal = Layer.succeedContext(stored);
         let cancellations = 0;
         const runtimeLayer = Layer.effect(
           AttemptRuntime,
