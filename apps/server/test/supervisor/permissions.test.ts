@@ -2,7 +2,6 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import {
   type AccessScope,
-  AccessDenied,
   administratorPermissions,
   InstanceScope,
   PermissionGrant,
@@ -38,7 +37,11 @@ import { Permissions, permissionsLayer } from "@usine/orchestrator/conversation/
 import { memoryPermissionStoreLayer } from "@usine/orchestrator/conversation/permissions/memory";
 import { PermissionStore } from "@usine/orchestrator/conversation/permissions/store";
 import { ConversationNotFound, ConversationStore } from "@usine/orchestrator/conversation/store";
-import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
+import {
+  CallTargetNotFoundError,
+  ConfigurationEditor,
+  Operator,
+} from "@usine/orchestrator/operator";
 import { OperatorApi } from "@usine/orchestrator/operator/http";
 import { Context, DateTime, Effect, Layer, Option, Redacted, Result, Schema, Stream } from "effect";
 import { HttpRouter } from "effect/http";
@@ -80,7 +83,8 @@ interface MemberGrants {
 /**
  * The operator API with an Operator that records approvals and their actor, alice's role bindings
  * from `grants`, the configuration `editor` if given, and supervisor permissions on in-memory
- * stores. A run `run-1` is in project alpha; any other target can't be read.
+ * stores. The Operator resolves an approval of run `run-1` in project alpha; it finds no other
+ * target.
  */
 const fixture = (
   grants: MemberGrants,
@@ -102,10 +106,17 @@ const fixture = (
         Effect.map(ActingMember, (actor) => {
           approvals.push({ runId, actor });
         }),
-      callScope: (target) =>
-        target._tag === "Run" && target.runId === "run-1"
-          ? Effect.succeed({ target, scope: alpha })
-          : Effect.fail(AccessDenied.make({ permission: "read" })),
+      resolveWrite: (request) =>
+        request.operation === "approve" && request.input === "run-1"
+          ? Effect.succeed({
+              target: approve.target,
+              scope: alpha,
+              permission: "operate",
+              request,
+            })
+          : Effect.fail(
+              CallTargetNotFoundError.make({ message: "The run of the call was not found." }),
+            ),
     });
     const permissions = permissionsLayer.pipe(
       Layer.provide(actingCallsLayer),
