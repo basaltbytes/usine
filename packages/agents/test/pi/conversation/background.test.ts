@@ -189,6 +189,7 @@ describe("background work", () => {
       yield* session.reportBackground(Option.some([ciWatch]));
       yield* session.finish("Waiting for CI");
       yield* session.reportBackground(nothingRuns);
+      yield* session.processLost;
       yield* session.processRestarted;
       yield* TestClock.adjust("10 hours");
       assert.isUndefined(session.result.pollUnsafe(), "the recovery decides what the session does");
@@ -470,7 +471,8 @@ describe("background work", () => {
       const answer = yield* controls
         .finish("Done")
         .pipe(Effect.forkChild({ startImmediately: true }));
-      const restart = yield* controls.processRestarted.pipe(
+      const restart = yield* controls.processLost.pipe(
+        Effect.andThen(controls.processRestarted),
         Effect.forkChild({ startImmediately: true }),
       );
       yield* unlock;

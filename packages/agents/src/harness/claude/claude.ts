@@ -921,6 +921,7 @@ const makeClaudeSessions = Effect.gen(function* () {
         return [taskSaved, { ...current, taskSaved }];
       }));
       yield* channel.emit(SessionTokensUpdated.make({ session, ...usage.restart() }));
+      yield* conversation.processLost;
       yield* conversation.processRestarted;
       provider.clear();
       yield* Ref.update(state, (current) => ({

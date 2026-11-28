@@ -112,8 +112,8 @@ interface ConversationState extends WaitState {
  * the conversation records each change with `BackgroundWorkUpdated`. An answer while the snapshot
  * lists work waits for that work, up to `maxBackgroundWaitMinutes`: a turn that the work starts
  * replaces the answer, and an answer whose work ended returns once `BACKGROUND_TURN_GRACE` passes
- * without a turn. The adapter calls `turnStarted`, `turnEnded`, and `processRestarted` from one
- * fiber or several: each takes the conversation's lock.
+ * without a turn. The adapter calls `turnStarted`, `turnEnded`, `processLost`, and
+ * `processRestarted` from one fiber or several: each takes the conversation's lock.
  */
 export const sessionConversation = Effect.fn("SessionConversation.make")(function* <S>(
   options: ConversationOptions<S>,
@@ -647,14 +647,17 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
      */
     turnEnded: endTurn,
     /**
-     * Records that the harness process restarted: ends the wait for its background work, keeps the
-     * answer that an ended wait kept for the recovery, clears the earlier process's own inputs and
-     * marks queued operator messages unsent for the new process, and records the work as not
-     * reported until the new process reports it.
+     * Records that the harness process was lost: ends the wait for its background work and keeps
+     * the answer that an ended wait kept for the recovery.
+     */
+    processLost: mutex.withPermits(1)(cancelWait("process restarted")),
+    /**
+     * Records that a new harness process replaced the lost one: clears the earlier process's own
+     * inputs, marks queued operator messages unsent for the new process, and records the
+     * background work as not reported until the new process reports it.
      */
     processRestarted: mutex.withPermits(1)(
       Effect.gen(function* () {
-        yield* cancelWait("process restarted");
         const { droppedOwn, droppedNextOwn, reset } = yield* Ref.modify(state, (current) => {
           const next = resetProcess(current.inbox);
           return [next, { ...current, inbox: next.inbox }];

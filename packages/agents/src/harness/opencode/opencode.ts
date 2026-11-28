@@ -558,6 +558,7 @@ const makeOpenCodeSessions = Effect.gen(function* () {
       );
       const interrupted = yield* channel.endToolsInFlight;
       yield* Ref.update(state, (latest) => ({ ...latest, toolNames: new Map() }));
+      yield* conversation.processLost;
       yield* conversation.processRestarted;
       yield* conversation.recover(interrupted, recoverInput);
     });
