@@ -86,6 +86,10 @@
     "./harness/node": {
       "types": "./dist/harness/node.d.ts",
       "default": "./dist/harness/node.js"
+    },
+    "./http-dispatcher": {
+      "types": "./dist/http-dispatcher.d.ts",
+      "default": "./dist/http-dispatcher.js"
     }
   },
   "publishConfig": {
@@ -115,7 +119,8 @@
     "@earendil-works/pi-telemetry": "1.4.0",
     "@earendil-works/pi-tui": "1.4.0",
     "@modelcontextprotocol/sdk": "1.32.1",
-    "@usine/core": "workspace:*"
+    "@usine/core": "workspace:*",
+    "undici": "^8.12.2"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

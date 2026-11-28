@@ -229,6 +229,8 @@ export const failureMessage = (failure: CliFailure): string =>
       `usine up stopped: the GitHub App could not authenticate: ${clause(message)}. Check USINE_GITHUB_APP_ID and USINE_GITHUB_PRIVATE_KEY, or .usine/github-app.json.`,
     EnginePersistenceError: ({ operation, cause }) =>
       `usine up stopped: runtime store error: could not ${operation}${because(cause)}. Check .usine/runtime.sqlite and its folder.`,
+    HttpDispatcherError: ({ operation, message }) =>
+      `usine up did not start: could not ${operation} for the server's HTTP requests (${clause(message)}). Check the httpProxy value in the settings.json of Pi's agent folder (~/.pi/agent, or PI_CODING_AGENT_DIR), and the http_proxy, https_proxy, HTTP_PROXY, and HTTPS_PROXY variables (the lowercase ones take precedence), then run usine up again.`,
     DurableHarnessError: ({ operation, message }) =>
       `usine up did not start: durable storage error: could not ${operation} (${clause(message)}). Check .usine/durable.sqlite and its folder, then run usine up again.`,
     AttemptCancellationError: ({ attemptId, cause }) =>

@@ -11,6 +11,7 @@ import type { EnginePersistenceError } from "@usine/engine/engine";
 import { AttentionAcknowledgements } from "@usine/engine/attention";
 import { BrainSpec } from "@usine/core/agent/brain";
 import { harnessesLive } from "@usine/agents/harness/node";
+import { installHttpDispatcher } from "@usine/agents/http-dispatcher";
 import { NodeServices } from "@effect/platform-node";
 import { ConfigParser } from "@usine/config/parser";
 import type { InstanceDirectory, InstanceId } from "@usine/core/instance";
@@ -85,6 +86,7 @@ export const engineItemChecksLayer = <E, R>(
 /**
  * Provides the full Node composition for one factory: trigger streams, the durable engine, Worker
  * execution, and the operator surface. Requires the GitHub credentials and `CurrentInstance`.
+ * Installs the process-wide HTTP dispatcher before it builds anything else.
  */
 export const runtimeLayer = (
   instanceDirectory: InstanceDirectory,
@@ -199,5 +201,5 @@ export const runtimeLayer = (
     supervisorSandbox,
     supervisorSources,
     harnessesLive.pipe(Layer.provide(hostLoginLockLayer)),
-  );
+  ).pipe(Layer.provide(Layer.effectDiscard(installHttpDispatcher(instanceDirectory))));
 };

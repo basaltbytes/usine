@@ -11,14 +11,14 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 
-it.live.each(["environment", "unknown-parent", "gateway"])(
-  "opens the live harness with one proxy-aware dispatcher (%s fetch/environment)",
+it.live.each(["unknown-parent", "gateway"])(
+  "opens the live harness without installing an HTTP dispatcher (%s)",
   (scenario) =>
     Effect.gen(function* () {
       const directory = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
         fileSystem.makeTempDirectory({
-          directory: dirname(join(tmpdir(), "usine-http-dispatcher-")),
-          prefix: basename(join(tmpdir(), "usine-http-dispatcher-")),
+          directory: dirname(join(tmpdir(), "usine-parent-models-")),
+          prefix: basename(join(tmpdir(), "usine-parent-models-")),
         }),
       );
       try {
@@ -27,7 +27,7 @@ it.live.each(["environment", "unknown-parent", "gateway"])(
             process.execPath,
             [
               "--experimental-strip-types",
-              fileURLToPath(new URL("./fixtures/http-dispatcher.ts", import.meta.url)),
+              fileURLToPath(new URL("./fixtures/parent-models.ts", import.meta.url)),
               directory,
               scenario,
             ],
@@ -41,8 +41,6 @@ it.live.each(["environment", "unknown-parent", "gateway"])(
                 HTTPS_PROXY: undefined,
                 http_proxy: undefined,
                 https_proxy: undefined,
-                NO_PROXY: "127.0.0.1",
-                no_proxy: "127.0.0.1",
               },
             },
           ),
