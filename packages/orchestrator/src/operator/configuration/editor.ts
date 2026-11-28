@@ -369,7 +369,6 @@ export class ConfigurationEditor extends Context.Service<
           const key = yield* resolveKey(snapshot, requestedKey);
           yield* Effect.annotateCurrentSpan({ entity: key.key, expectedRevision: input.expected });
           const entity = yield* findEntity(snapshot, key);
-          yield* authorizeEntityWrite(key);
           return yield* save(snapshot, input, [
             ConfigurationChange.make({
               key,

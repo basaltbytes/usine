@@ -1,15 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   type AccessScope,
+  GitHubUserId,
   InstanceScope,
   PermissionGrant,
   ProjectScope,
   RequestPermissions,
+  type ProjectRole,
+  RoleBinding,
 } from "@usine/core/access";
-import {
-  ConfigurationEntityId,
-  type ConfigurationRevisionNumber,
-} from "@usine/config/configuration";
+import { ConfigurationEntityId, ConfigurationRevisionNumber } from "@usine/config/configuration";
 import { callCeiling, OperationName } from "@usine/core/permission-request";
 import { LoopName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
@@ -34,6 +34,8 @@ const other = ProjectScope.make({ project: ProjectId.make("acme-other") });
 const instance = InstanceScope.make();
 const grant = (permission: PermissionGrant["permission"], scope: AccessScope) =>
   PermissionGrant.make({ permission, scope });
+const member = (role: ProjectRole, scope: AccessScope) =>
+  RoleBinding.make({ name: role, member: GitHubUserId.make(1), role, scope }).permissions;
 
 /**
  * A configuration write's tool arguments with a target in project `acme-project` or on the
@@ -270,6 +272,28 @@ describe("configuration write access", () => {
         discard: true,
       }),
     );
+
+  it.effect("allows a revert of a loop change only for a maintainer of its project", () =>
+    Effect.gen(function* () {
+      const { editor } = yield* harness();
+      const changed = yield* editor.replace(entity("loop", "acme-project/implement"), {
+        expected: ConfigurationRevisionNumber.make(1),
+        text: loopText.replace("Implement.", "Implement carefully."),
+      });
+      const revert = editor.revert(
+        changed.number,
+        ConfigurationWrite.make({ expected: changed.number }),
+      );
+      // The refused reverts commit nothing, so the allowed one runs last on the same revision.
+      const viewer = yield* accessCheck(revert, member("viewer", project));
+      const otherMaintainer = yield* accessCheck(revert, member("maintainer", other));
+      const maintainer = yield* accessCheck(revert, member("maintainer", project));
+      assert.deepStrictEqual(
+        { viewer, otherMaintainer, maintainer },
+        { viewer: "AccessDenied", otherMaintainer: "AccessDenied", maintainer: "Passed" },
+      );
+    }).pipe(Effect.scoped),
+  );
 
   it.effect("finds no target for an ambiguous short loop name", () =>
     Effect.gen(function* () {
