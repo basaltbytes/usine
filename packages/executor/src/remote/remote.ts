@@ -36,6 +36,7 @@ import { childEnvironment, commitIdentity } from "../child-environment.ts";
 import { keyedLockFor } from "../keyed-lock.ts";
 import {
   cacheDirectoryName,
+  type CheckoutDisposition,
   type CheckoutOps,
   keptCheckoutRecovery,
   linkedWorktree,
@@ -931,6 +932,8 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
           { cache, staging, worktree },
           checkoutHost,
         );
+        // The release reports whether the checkout stays; this kind doesn't need it.
+        const disposition = yield* Deferred.make<CheckoutDisposition>();
         const checkout = Option.match(reattached, {
           onNone: () =>
             provisionWorktree({
@@ -939,6 +942,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
               host,
               layout: { cache, staging, worktree },
               ops,
+              disposition,
             }),
           onSome: (spec) =>
             reattachWorktree({
@@ -947,6 +951,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
               layout: { worktree },
               ops,
               spec,
+              disposition,
               confirmStop: session.stopForRecovery(keptCheckoutRecovery(request)),
             }),
         });

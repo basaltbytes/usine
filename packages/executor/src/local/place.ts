@@ -6,9 +6,9 @@ import type { WorkerName } from "@usine/core/worker";
 import { Effect, FileSystem, Option, Path, type PlatformError } from "effect";
 import { type ChildProcess, ChildProcessSpawner } from "effect/process";
 import { collectCommand, requireSuccess } from "../child-command.ts";
+import { commitIdentity } from "../child-environment.ts";
 import {
   type AttemptPlace,
-  type CommandOptions,
   linkedWorktreeForm,
   type PlaceCommands,
   type PreparationAccess,
@@ -21,6 +21,18 @@ import { localCredentialsFor } from "./credentials.ts";
 export const failedTo =
   (operation: ExecutorOperation, message: string) => (cause: PlatformError.PlatformError) =>
     ExecutorOperationError.make({ operation, message, cause });
+
+/** How `execute` runs one command. */
+interface Invocation {
+  /** The command's whole environment. */
+  readonly environment: Record<string, string>;
+  /** The directory the command runs in; `None` is this process's. */
+  readonly cwd: Option.Option<string>;
+  /** The limit on each output stream, in bytes; `None` is no limit. */
+  readonly limit: Option.Option<number>;
+  /** Removes secrets from the command's output. */
+  readonly scrub: (text: string) => string;
+}
 
 /** The Attempt that a place is for. */
 interface LocalAttempt {
@@ -54,49 +66,50 @@ export const localPlacesFor = Effect.fn("LocalExecutor.places")(function* (
   const { baseEnvironment } = options;
 
   /**
-   * Runs `command` with `environment` only, and scrubs its output with `scrub` before it is put
-   * in an error or parsed: git can print a token in its diagnostics.
+   * Runs `command` with `invocation.environment` only, in `invocation.cwd` or this process's
+   * directory, and scrubs its output with `invocation.scrub` before it is put in an error or
+   * parsed: git can print a token in its diagnostics.
    */
   const execute = Effect.fn("LocalExecutor.executeCommand")(function* (
     operation: ExecutorOperation,
     command: string,
     args: ReadonlyArray<string>,
-    environment: Record<string, string>,
-    commandOptions: CommandOptions,
-    scrub: (text: string) => string = (text) => text,
+    invocation: Invocation,
   ) {
     yield* Effect.annotateCurrentSpan({ host: "local", operation });
     const isolated: ChildProcess.CommandOptions = {
-      env: { ...environment, ...commandOptions.environment },
+      env: invocation.environment,
       extendEnv: false,
     };
-    const processOptions =
-      commandOptions.cwd === undefined ? isolated : { ...isolated, cwd: commandOptions.cwd };
     const result = yield* collectCommand(
       spawner,
       operation,
       command,
       args,
-      processOptions,
-      commandOptions.maxOutputBytes,
+      Option.match(invocation.cwd, {
+        onNone: () => isolated,
+        onSome: (cwd) => ({ ...isolated, cwd }),
+      }),
+      Option.getOrUndefined(invocation.limit),
     );
     return yield* requireSuccess(operation, "local", command, args, {
       ...result,
-      stdout: scrub(result.stdout),
-      stderr: scrub(result.stderr),
+      stdout: invocation.scrub(result.stdout),
+      stderr: invocation.scrub(result.stderr),
     });
   });
 
   /** Runs `command` on this host with `baseEnvironment`, without an Attempt's credential. */
-  const onHost = (
-    operation: ExecutorOperation,
-    command: string,
-    args: ReadonlyArray<string>,
-    commandOptions: CommandOptions = {},
-  ) => execute(operation, command, args, baseEnvironment, commandOptions);
+  const onHost = (operation: ExecutorOperation, command: string, args: ReadonlyArray<string>) =>
+    execute(operation, command, args, {
+      environment: baseEnvironment,
+      cwd: Option.none(),
+      limit: Option.none(),
+      scrub: (text) => text,
+    });
 
   const commands: PlaceCommands = {
-    run: onHost,
+    git: (operation, args) => onHost(operation, "git", args),
     exists: (operation, target) =>
       fileSystem
         .exists(target)
@@ -139,23 +152,40 @@ export const localPlacesFor = Effect.fn("LocalExecutor.places")(function* (
         attempt.permissions,
         baseEnvironment,
       );
-      const preparation: PreparationAccess = {
-        run: (operation, command, args, commandOptions = {}) =>
-          credential.refresh().pipe(
-            Effect.catchTag("PlatformError", (cause) =>
-              Effect.fail(failedTo(operation, "Can't write the attempt's credential files")(cause)),
-            ),
-            Effect.andThen(
-              execute(
-                operation,
-                command,
-                args,
-                credential.environment,
-                commandOptions,
-                credential.scrub,
-              ),
-            ),
+      /** Runs `command` with the credential, refreshed first, and `environment` on top of it. */
+      const withCredential = (
+        operation: ExecutorOperation,
+        command: string,
+        args: ReadonlyArray<string>,
+        invocation: Pick<Invocation, "cwd" | "limit"> & {
+          readonly environment: Record<string, string>;
+        },
+      ) =>
+        credential.refresh().pipe(
+          Effect.catchTag("PlatformError", (cause) =>
+            Effect.fail(failedTo(operation, "Can't write the attempt's credential files")(cause)),
           ),
+          Effect.andThen(
+            execute(operation, command, args, {
+              ...invocation,
+              environment: { ...credential.environment, ...invocation.environment },
+              scrub: credential.scrub,
+            }),
+          ),
+        );
+      const preparation: PreparationAccess = {
+        inCheckout: (operation, command, args, limit) =>
+          withCredential(operation, command, args, {
+            environment: {},
+            cwd: Option.some(worktree),
+            limit,
+          }),
+        git: (operation, args, author) =>
+          withCredential(operation, "git", args, {
+            environment: commitIdentity(author),
+            cwd: Option.none(),
+            limit: Option.none(),
+          }),
         children: () =>
           Effect.succeed({
             host: LocalProcess.make(),

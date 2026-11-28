@@ -156,6 +156,15 @@ export const working =
   () =>
     Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never));
 
+/** A command that the stand's spawner started, with the environment it was given. */
+export interface SpawnedCommand {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  /** Whether the command also receives this process's environment. */
+  readonly inheritsEnvironment: boolean;
+  readonly environment: Readonly<Record<string, string | undefined>>;
+}
+
 /** A temporary instance: a bare origin with one commit on `main`, and the Workers' directory. */
 export interface Stand {
   readonly root: string;
@@ -163,6 +172,8 @@ export interface Stand {
   readonly workersRoot: string;
   /** The Attempts that a credential was issued for, in order. */
   readonly issued: Array<AttemptId>;
+  /** Each command that the spawner started, in order. */
+  readonly spawned: Array<SpawnedCommand>;
   /** What the fake `gh` returns for the conversation comments of issue 42. */
   issueComments: string;
 }
@@ -229,7 +240,7 @@ export const postSignedComments = (stand: Stand) =>
 
 /**
  * Runs `use` with a new stand in a temporary directory, with Node's platform services and a
- * spawner that answers `gh` from the stand.
+ * spawner that records each command and answers `gh` from the stand.
  */
 export const withStand = <A, E, R>(use: (stand: Stand) => Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
@@ -254,10 +265,19 @@ export const withStand = <A, E, R>(use: (stand: Stand) => Effect.Effect<A, E, R>
       origin,
       workersRoot,
       issued: [],
+      spawned: [],
       issueComments: "[[]]",
     };
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const github = ChildProcessSpawner.make((command) => {
+      if (command._tag === "StandardCommand")
+        stand.spawned.push({
+          command: command.command,
+          args: command.args,
+          inheritsEnvironment:
+            command.options.extendEnv === true || command.options.env === undefined,
+          environment: command.options.env ?? {},
+        });
       if (command._tag !== "StandardCommand" || command.command !== "gh")
         return spawner.spawn(command);
       const listsComments = command.args.some((arg) =>

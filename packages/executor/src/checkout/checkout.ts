@@ -12,7 +12,7 @@ import type { RepositoryName } from "@usine/core/repository";
 import { harvestFacts, harvestPostedComments } from "@usine/core/step/harvest";
 import type { BotAccount, GatewayCredentialKind, MachineId } from "@usine/core/worker";
 import { Crypto, Deferred, Effect, Exit, Option, Ref, Scope } from "effect";
-import { childEnvironment, commitIdentity } from "../child-environment.ts";
+import { childEnvironment } from "../child-environment.ts";
 import {
   durableSessionFor,
   type DurableSessionOptions,
@@ -28,6 +28,7 @@ import { keyedLockFor } from "../keyed-lock.ts";
 import { prepareOutputs, readOutputs } from "../outputs.ts";
 import type { AcquiredAttempt } from "../prepared-attempt.ts";
 import {
+  CheckoutDisposition,
   type CheckoutOps,
   keptCheckoutRecovery,
   linkedWorktree,
@@ -49,29 +50,19 @@ interface CheckoutLayout {
   readonly roots: ReadonlyArray<string>;
 }
 
-export interface CommandOptions {
-  /** The directory the command runs in. Defaults to the place's own. */
-  readonly cwd?: string;
-  /** Variables set on top of the command's environment. */
-  readonly environment?: Record<string, string>;
-  /** The limit on each output stream, in bytes. Unlimited if `undefined`. */
-  readonly maxOutputBytes?: number | undefined;
-}
-
 /**
- * Runs `command` with `args` at the Attempt's place and returns its standard output. Fails with
- * an `ExecutorError` that names the command if it can't run or exits with a nonzero code.
+ * Runs git with `args`, which carry their own `--git-dir` or `-C`, and returns its standard output.
+ * Fails with an `ExecutorError` that names the command if it can't run or exits with a nonzero code.
  */
-type RunCommand = (
-  operation: ExecutorOperation,
-  command: string,
+export type CheckoutGit = (
+  operation: "prepare" | "cleanup",
   args: ReadonlyArray<string>,
-  options?: CommandOptions,
 ) => Effect.Effect<string, ExecutorError>;
 
 /** The commands at an Attempt's place that need no repository access. */
 export interface PlaceCommands {
-  readonly run: RunCommand;
+  /** Runs git at the place without access. */
+  readonly git: CheckoutGit;
   readonly exists: (
     operation: ExecutorOperation,
     path: string,
@@ -99,13 +90,29 @@ interface ChildLaunch {
   readonly gatewayCredential: Effect.Effect<Option.Option<GatewayCredentialKind>>;
 }
 
-/** The Attempt's repository access, held until its scope closes. */
+/**
+ * The Attempt's repository access, held until its scope closes. Each command refreshes the access
+ * first, runs with its environment, and has the access scrubbed from its output. Each command
+ * returns its standard output, or fails with an `ExecutorError` that names the command if it can't
+ * run or exits with a nonzero code.
+ */
 export interface CheckoutAccess {
   /**
-   * Runs a command with the access: refreshes it first, sets its environment under
-   * `options.environment`, and scrubs it from the output.
+   * Runs `command` in the Attempt's checkout. `limit` is the limit on each output stream, in
+   * bytes; `None` is no limit.
    */
-  readonly run: RunCommand;
+  readonly inCheckout: (
+    operation: ExecutorOperation,
+    command: string,
+    args: ReadonlyArray<string>,
+    limit: Option.Option<number>,
+  ) => Effect.Effect<string, ExecutorError>;
+  /** Runs git at the place, like `CheckoutGit`, with `author` as the author and committer. */
+  readonly git: (
+    operation: "prepare" | "cleanup",
+    args: ReadonlyArray<string>,
+    author: BotAccount,
+  ) => Effect.Effect<string, ExecutorError>;
 }
 
 /** The access that a preparation holds until the Attempt is released. */
@@ -119,12 +126,6 @@ export interface PreparationAccess extends CheckoutAccess {
     io: AttemptChannel.Sink,
   ) => Effect.Effect<ChildLaunch, AttemptFailure, Scope.Scope>;
 }
-
-/** Runs git with the arguments' own `--git-dir` or `-C`. */
-export type CheckoutGit = (
-  operation: "prepare" | "cleanup",
-  args: ReadonlyArray<string>,
-) => Effect.Effect<string, ExecutorError>;
 
 /** How an Attempt's checkout is laid out, created, and removed. */
 export interface CheckoutForm {
@@ -159,11 +160,10 @@ export interface AttemptPlace {
   readonly stop: (operation: "prepare" | "cleanup") => Effect.Effect<void, ExecutorError>;
   readonly form: CheckoutForm;
   /**
-   * Disposes of the place after a release or a recovery, once its access is released.
-   * `checkoutStays` is whether the checkout must stay for a reattachment or a later recovery.
-   * Called again when a kept checkout is reconciled.
+   * Disposes of the place after a release or a recovery, once its access is released, with what
+   * became of the checkout. Called again when a kept checkout is reconciled.
    */
-  readonly dispose: (checkoutStays: boolean) => Effect.Effect<void>;
+  readonly dispose: (checkout: CheckoutDisposition) => Effect.Effect<void>;
 }
 
 /** The place that a recovery found for an Attempt. */
@@ -234,21 +234,21 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
   const { label } = options;
   const span = (name: string) => `${options.spanPrefix}.${name}`;
 
+  /** Returns the command runner in the checkout that `outputs.ts` takes. */
   const inCheckout =
-    (operation: ExecutorOperation, place: AttemptPlace, access: CheckoutAccess) =>
+    (operation: ExecutorOperation, access: CheckoutAccess) =>
     (command: string, args: ReadonlyArray<string>, maxOutputBytes?: number) =>
-      access.run(operation, command, args, { cwd: place.form.layout.worktree, maxOutputBytes });
+      access.inCheckout(operation, command, args, Option.fromUndefinedOr(maxOutputBytes));
 
   const harvestCommand =
-    (operation: ExecutorOperation, place: AttemptPlace, access: CheckoutAccess) =>
+    (operation: ExecutorOperation, access: CheckoutAccess) =>
     (command: "git" | "gh", args: ReadonlyArray<string>) =>
-      inCheckout(operation, place, access)(command, args).pipe(Effect.map(lines));
+      access.inCheckout(operation, command, args, Option.none()).pipe(Effect.map(lines));
 
-  /** Runs git with `access` and `author` as the author and committer. */
   const accessGit =
     (access: CheckoutAccess, author: BotAccount): CheckoutGit =>
     (operation, args) =>
-      access.run(operation, "git", args, { environment: commitIdentity(author) });
+      access.git(operation, args, author);
 
   const recoveryComments =
     (place: AttemptPlace): PostedCommentsHarvest =>
@@ -256,20 +256,42 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
       Effect.scoped(
         Effect.gen(function* () {
           const access = yield* place.access.cleanup;
-          return yield* harvestPostedComments(
-            spec,
-            harvestCommand("cleanup", place, access),
-            windows,
-          );
+          return yield* harvestPostedComments(spec, harvestCommand("cleanup", access), windows);
         }),
       );
+
+  /** The span and log fields of the checkout of `attempt` at `place`. */
+  const fieldsOf = (
+    attempt: Pick<AttemptRecovery, "attemptId" | "worker">,
+    place: AttemptPlace,
+  ) => ({
+    attemptId: attempt.attemptId,
+    worker: attempt.worker,
+    host: place.host,
+    worktree: place.form.layout.worktree,
+  });
+
+  /** Logs what became of the checkout at `place`, then disposes of the place. */
+  const disposeOf = (
+    attempt: Pick<AttemptRecovery, "attemptId" | "worker">,
+    place: AttemptPlace,
+    checkout: CheckoutDisposition,
+  ) =>
+    Effect.logInfo(
+      checkout._tag === "Kept"
+        ? "Disposing of the Attempt's place; its checkout stays"
+        : "Disposing of the Attempt's place; its checkout is gone",
+      {
+        ...fieldsOf(attempt, place),
+        reason: checkout._tag === "Kept" ? checkout.reason : "removed",
+      },
+    ).pipe(Effect.andThen(place.dispose(checkout)));
 
   /**
    * Stops the children in `attempt`'s checkout, salvages it with new access, records the salvage
    * through `record`, and removes the checkout once its work is pushed. An Attempt that succeeded
    * or whose Loop has read permissions has nothing to salvage, so its checkout is removed without
-   * access. Returns whether the checkout stays because its salvage isn't pushed. See
-   * `recoverWorktree`.
+   * access. Returns what became of the checkout. See `recoverWorktree`.
    */
   const reconcileCheckout = Effect.fn(span("reconcileCheckout"))(function* <E, A>(
     attempt: AttemptRecovery,
@@ -277,17 +299,17 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
     record: RecoverySink<E>["salvage"],
     commitAuthor: Effect.Effect<BotAccount, A>,
   ) {
-    const worktree = place.form.layout.worktree;
-    yield* Effect.annotateCurrentSpan({
-      attemptId: attempt.attemptId,
-      worker: attempt.worker,
-      host: place.host,
-      worktree,
-    });
-    const retained = yield* Ref.make(false);
+    const fields = fieldsOf(attempt, place);
+    const { worktree } = fields;
+    yield* Effect.annotateCurrentSpan(fields);
+    const disposition = yield* Ref.make<CheckoutDisposition>(CheckoutDisposition.Removed());
     const recording = (salvage: AttemptSalvage) =>
       record(salvage).pipe(
-        Effect.andThen(salvage._tag === "Pushed" ? Effect.void : Ref.set(retained, true)),
+        Effect.andThen(
+          salvage._tag === "Pushed"
+            ? Effect.void
+            : Ref.set(disposition, CheckoutDisposition.Kept({ reason: "unpreserved-work" })),
+        ),
       );
     const reconcile = (git: CheckoutGit) =>
       recoverWorktree(
@@ -302,8 +324,8 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
       );
     if (attempt.succeeded || attempt.permissions === "read") {
       yield* place.stop("cleanup");
-      yield* reconcile((operation, args) => place.commands.run(operation, "git", args));
-      return false;
+      yield* reconcile(place.commands.git);
+      return CheckoutDisposition.Removed();
     }
     const author = yield* commitAuthor;
     yield* Effect.scoped(
@@ -313,36 +335,31 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
         yield* reconcile(accessGit(access, author));
       }),
     );
-    return yield* Ref.get(retained);
+    return yield* Ref.get(disposition);
   });
 
   /**
    * Reconciles the checkout that the launch of `request` kept while its parent task's stop was
-   * unconfirmed, then tells the place whether it stays. Does nothing else if the checkout is gone.
+   * unconfirmed, then disposes of the place. Does nothing else if the checkout is gone.
    */
   const reconcileKept = Effect.fn(span("reconcileKept"))(function* (
     request: CheckoutRequest,
     place: AttemptPlace,
     record: AttemptChannel.Sink["salvage"],
   ) {
-    const fields = {
-      attemptId: request.attemptId,
-      worker: request.worker,
-      host: place.host,
-      worktree: place.form.layout.worktree,
-    };
+    const fields = fieldsOf(request, place);
     yield* Effect.annotateCurrentSpan(fields);
     if (!(yield* place.commands.exists("cleanup", fields.worktree))) {
       yield* Effect.logInfo("The kept checkout is gone; nothing to reconcile", fields);
-      return yield* place.dispose(false);
+      return yield* disposeOf(request, place, CheckoutDisposition.Removed());
     }
-    const retained = yield* reconcileCheckout(
+    const checkout = yield* reconcileCheckout(
       keptCheckoutRecovery(request),
       place,
       record,
       Effect.succeed(request.commitAuthor),
     );
-    yield* place.dispose(retained);
+    yield* disposeOf(request, place, checkout);
   });
 
   /**
@@ -358,13 +375,16 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
     yield* Effect.annotateCurrentSpan(recoveryFields(attempt));
     yield* session.stopForRecovery(attempt);
     const { place, listed } = yield* locate;
-    const worktree = place.form.layout.worktree;
-    yield* Effect.annotateCurrentSpan({ host: place.host, worktree });
-    const stays = yield* Ref.make(false);
-    yield* Effect.addFinalizer((exit) =>
-      Ref.get(stays).pipe(Effect.flatMap((kept) => place.dispose(kept || Exit.isFailure(exit)))),
+    const fields = fieldsOf(attempt, place);
+    yield* Effect.annotateCurrentSpan({ host: fields.host, worktree: fields.worktree });
+    // Until the recovery decides, the checkout stays for a later one.
+    const disposition = yield* Ref.make<CheckoutDisposition>(
+      CheckoutDisposition.Kept({ reason: "recovery" }),
     );
-    const present = listed && (yield* place.commands.exists("cleanup", worktree));
+    yield* Effect.addFinalizer(() =>
+      Ref.get(disposition).pipe(Effect.flatMap((checkout) => disposeOf(attempt, place, checkout))),
+    );
+    const present = listed && (yield* place.commands.exists("cleanup", fields.worktree));
     yield* session.recoverPostedComments(
       attempt,
       present ? Option.some(recoveryComments(place)) : Option.none(),
@@ -373,12 +393,13 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
     if (!present) {
       yield* Effect.logInfo(
         "The Attempt's checkout is gone from its Worker's machine; nothing is left to reconcile",
-        { attemptId: attempt.attemptId, worker: attempt.worker, host: place.host, worktree },
+        fields,
       );
+      yield* Ref.set(disposition, CheckoutDisposition.Removed());
       return "gone" satisfies RecoveredLeftovers;
     }
-    const retained = yield* reconcileCheckout(attempt, place, record.salvage, commitAuthor);
-    yield* Ref.set(stays, retained);
+    const checkout = yield* reconcileCheckout(attempt, place, record.salvage, commitAuthor);
+    yield* Ref.set(disposition, checkout);
     return "found" satisfies RecoveredLeftovers;
   }, Effect.scoped);
 
@@ -391,13 +412,9 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
     request: CheckoutRequest,
     place: AttemptPlace,
   ) {
-    const worktree = place.form.layout.worktree;
-    yield* Effect.annotateCurrentSpan({
-      attemptId: request.attemptId,
-      worker: request.worker,
-      host: place.host,
-      worktree,
-    });
+    const fields = fieldsOf(request, place);
+    const { worktree } = fields;
+    yield* Effect.annotateCurrentSpan(fields);
     const { cwd, spec } = yield* session.storedRequest(request.attemptId);
     if (cwd !== worktree)
       return yield* ExecutorOperationError.make({
@@ -417,8 +434,8 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
 
   /**
    * Releases a prepared checkout: stops the children, then closes the checkout scope, which
-   * salvages and removes the checkout, then completes `salvaged`. If the stop fails, the
-   * checkout stays, `salvaged` is `None`, and `keep` is set.
+   * salvages and removes the checkout and completes `disposition`, then completes `salvaged`. If
+   * the stop fails, the checkout stays, `salvaged` is `None`, and `disposition` is `Kept`.
    */
   const releaseWorkspace = Effect.fn(span("releaseWorkspace"))(
     function* (
@@ -426,16 +443,12 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
       place: AttemptPlace,
       handles: {
         readonly salvaged: Deferred.Deferred<Option.Option<AttemptSalvage>, AttemptFailure>;
-        readonly keep: Ref.Ref<boolean>;
+        readonly disposition: Deferred.Deferred<CheckoutDisposition>;
       },
       resource: { readonly provisioned: ProvisionedWorktree; readonly scope: Scope.Closeable },
       exit: Exit.Exit<unknown, unknown>,
     ) {
-      yield* Effect.annotateCurrentSpan({
-        attemptId: request.attemptId,
-        worker: request.worker,
-        host: place.host,
-      });
+      yield* Effect.annotateCurrentSpan(fieldsOf(request, place));
       yield* place.stop("cleanup");
       yield* Scope.close(resource.scope, exit);
       const salvage = yield* Effect.exit(resource.provisioned.salvaged);
@@ -445,12 +458,16 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
       effect.pipe(
         Effect.tapError((error) =>
           Effect.logError("Remote termination failed; Attempt checkout retained for recovery", {
-            attemptId: request.attemptId,
-            worker: request.worker,
-            host: place.host,
-            worktree: place.form.layout.worktree,
+            ...fieldsOf(request, place),
             message: error.message,
-          }).pipe(Effect.andThen(Ref.set(handles.keep, true))),
+          }).pipe(
+            Effect.andThen(
+              Deferred.succeed(
+                handles.disposition,
+                CheckoutDisposition.Kept({ reason: "unconfirmed-stop" }),
+              ),
+            ),
+          ),
         ),
         Effect.ignore,
         // Completes the salvage result if the stop failed before the checkout scope closed.
@@ -490,29 +507,28 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
       },
     );
 
-    /** Set when the checkout must stay: it is kept, or its children may still run in it. */
-    const keep = yield* Ref.make(false);
-    // A checkout kept after a failed stop never closes its scope, so its salvage result is
-    // completed by `releaseWorkspace` instead of by the checkout finalizer.
+    // Completed by `releaseWorkspace` if a failed stop keeps the checkout scope open.
     const salvaged = yield* Deferred.make<Option.Option<AttemptSalvage>, AttemptFailure>();
-    // Added before the access is acquired, so it runs after the checkout's release and after the
-    // access is released.
+    // Completed by the checkout's release, or by `releaseWorkspace` if a failed stop keeps the
+    // checkout scope open.
+    const disposition = yield* Deferred.make<CheckoutDisposition>();
+    // Runs after the checkout's release and after the access is released. Without a release, a
+    // reattached checkout stays for a later recovery and a new Attempt has no checkout.
     yield* Effect.addFinalizer(() =>
-      Effect.gen(function* () {
-        const salvage = (yield* Deferred.isDone(salvaged))
-          ? yield* Effect.exit(Deferred.await(salvaged)).pipe(Effect.asSome)
-          : Option.none();
-        const stays =
-          (yield* Ref.get(keep)) ||
-          Option.match(salvage, {
-            // Preparation failed before it held the checkout. A reattached checkout existed
-            // before, with the Attempt's work, and a later recovery salvages it.
-            onNone: () => request.reattach,
-            onSome: (exit) =>
-              Exit.isFailure(exit) || Option.exists(exit.value, ({ _tag }) => _tag !== "Pushed"),
-          });
-        yield* place.dispose(stays);
-      }),
+      Deferred.poll(disposition).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () =>
+              Effect.succeed(
+                request.reattach
+                  ? CheckoutDisposition.Kept({ reason: "recovery" })
+                  : CheckoutDisposition.Removed(),
+              ),
+            onSome: (released) => released,
+          }),
+        ),
+        Effect.flatMap((checkout) => disposeOf(request, place, checkout)),
+      ),
     );
 
     // A reattachment takes over its checkout before any access is acquired.
@@ -536,7 +552,7 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
         checkout: form.operations(git),
       };
       const checkout = Option.match(reattached, {
-        onNone: () => provisionWorktree({ request, url: form.url, host, layout, ops }),
+        onNone: () => provisionWorktree({ request, url: form.url, host, layout, ops, disposition }),
         onSome: (spec) =>
           reattachWorktree({
             request,
@@ -544,9 +560,8 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
             layout,
             ops,
             spec,
-            confirmStop: session
-              .stopForRecovery(keptCheckoutRecovery(request))
-              .pipe(Effect.tapError(() => Ref.set(keep, true))),
+            disposition,
+            confirmStop: session.stopForRecovery(keptCheckoutRecovery(request)),
           }),
       });
       const { provisioned } = yield* Effect.acquireRelease(
@@ -562,7 +577,8 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
             return { provisioned, scope };
           }),
         ),
-        (resource, exit) => releaseWorkspace(request, place, { salvaged, keep }, resource, exit),
+        (resource, exit) =>
+          releaseWorkspace(request, place, { salvaged, disposition }, resource, exit),
         { interruptible: true },
       );
       return { provisioned, access };
@@ -573,7 +589,7 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
 
     const { workspace } = provisioned;
     const { spec } = workspace;
-    yield* prepareOutputs(inCheckout("prepare", place, access));
+    yield* prepareOutputs(inCheckout("prepare", access));
     yield* Effect.logInfo(`${label} Attempt workspace ready`, {
       attemptId: request.attemptId,
       worker: request.worker,
@@ -584,7 +600,6 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
       reattach: request.reattach,
       worktree: layout.worktree,
     });
-    const keeping = (kept: Effect.Effect<void>) => Ref.set(keep, true).pipe(Effect.andThen(kept));
     return {
       workspace,
       launch: (io: AttemptChannel.Sink) =>
@@ -602,7 +617,7 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
               ),
               gatewayCredential: children.gatewayCredential,
               harvest: (windows, handoff) =>
-                harvestFacts(spec, harvestCommand("launch", place, access), windows, handoff).pipe(
+                harvestFacts(spec, harvestCommand("launch", access), windows, handoff).pipe(
                   Effect.mapError((error) =>
                     InfraFailure.make({
                       message: `Can't harvest the attempt's checkout: ${error.message}`,
@@ -610,12 +625,12 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
                     }),
                   ),
                 ),
-              readOutputs: readOutputs(spec, inCheckout("launch", place, access), crypto),
+              readOutputs: readOutputs(spec, inCheckout("launch", access), crypto),
               harvestComments: (windows) =>
-                harvestPostedComments(spec, harvestCommand("launch", place, access), windows),
+                harvestPostedComments(spec, harvestCommand("launch", access), windows),
               harvestKeptComments: (windows) => recoveryComments(place)(spec, windows),
-              keepForReattach: keeping(provisioned.keepForReattach),
-              keepUntilStopped: keeping(provisioned.keepUntilStopped),
+              keepForReattach: provisioned.keepForReattach,
+              keepUntilStopped: provisioned.keepUntilStopped,
               reconcileKept: (record) => reconcileKept(request, place, record),
             });
           }),

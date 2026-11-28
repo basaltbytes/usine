@@ -7,8 +7,15 @@ import { InfraFailure } from "@usine/core/attempt/failure";
 import { AttemptRuntime, ParentFailed } from "@usine/durable/attempt-runtime";
 import { completes, type StubParent, StubStorage } from "@usine/durable/testing";
 import { Cause, DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Result } from "effect";
-import type { AttemptPlace } from "../../src/checkout/checkout.ts";
+import { commitIdentity } from "../../src/child-environment.ts";
+import type {
+  AttemptPlace,
+  CheckoutAccess,
+  PreparationAccess,
+} from "../../src/checkout/checkout.ts";
+import { credentialEnvironment } from "../../src/credential-environment.ts";
 import { CheckoutRequest, ExecutorOperationError } from "../../src/executor.ts";
+import type { CheckoutDisposition } from "../../src/provision.ts";
 import {
   ATTEMPT_ID,
   COMMENT,
@@ -34,28 +41,70 @@ import {
   writeWork,
 } from "./support.ts";
 
-/** Returns `place` with its stop, access, and disposal recorded in `events`, in order. */
+/** Returns the event of a disposal with `checkout`. */
+const disposed = (checkout: CheckoutDisposition) =>
+  checkout._tag === "Kept" ? `dispose Kept(${checkout.reason})` : "dispose Removed";
+
+/** Returns `place` whose preparation access runs git through `git`. */
+const withPreparationGit = (
+  place: AttemptPlace,
+  git: (access: PreparationAccess) => CheckoutAccess["git"],
+): AttemptPlace => ({
+  ...place,
+  access: {
+    ...place.access,
+    prepare: (brain) =>
+      Effect.map(place.access.prepare(brain), (access): PreparationAccess => ({
+        ...access,
+        git: git(access),
+      })),
+  },
+});
+
+/**
+ * Returns `place` with its stop, access, and disposal recorded in `events`, in order, and each
+ * git command at the place and each command with its access in `commands`, as `command args…`.
+ */
 const observe = (place: AttemptPlace) => {
   const events: Array<string> = [];
+  const commands: Array<string> = [];
   const note = (event: string) => Effect.sync(() => void events.push(event));
-  const held = <A, E, R>(name: string, access: Effect.Effect<A, E, R>) =>
+  const ran = (command: string, args: ReadonlyArray<string>) =>
+    Effect.sync(() => void commands.push([command, ...args].join(" ")));
+  const recorded = <A extends CheckoutAccess>(access: A): A => {
+    const inCheckout: CheckoutAccess["inCheckout"] = (operation, command, args, limit) =>
+      ran(command, args).pipe(Effect.andThen(access.inCheckout(operation, command, args, limit)));
+    const git: CheckoutAccess["git"] = (operation, args, author) =>
+      ran("git", args).pipe(Effect.andThen(access.git(operation, args, author)));
+    return { ...access, inCheckout, git };
+  };
+  const held = <A extends CheckoutAccess, E, R>(name: string, access: Effect.Effect<A, E, R>) =>
     note(name).pipe(
       Effect.andThen(access),
+      Effect.map(recorded),
       Effect.tap(() => Effect.addFinalizer(() => note(`${name} released`))),
     );
   const observed: AttemptPlace = {
     ...place,
+    commands: {
+      ...place.commands,
+      git: (operation, args) =>
+        ran("git", args).pipe(Effect.andThen(place.commands.git(operation, args))),
+    },
     stop: (operation) => note(`stop ${operation}`).pipe(Effect.andThen(place.stop(operation))),
     access: {
       prepare: (brain) => held("access", place.access.prepare(brain)),
       cleanup: held("cleanup access", place.access.cleanup),
     },
-    dispose: (stays) => note(`dispose ${String(stays)}`).pipe(Effect.andThen(place.dispose(stays))),
+    dispose: (checkout) => note(disposed(checkout)).pipe(Effect.andThen(place.dispose(checkout))),
   };
-  return { place: observed, events };
+  return { place: observed, events, commands };
 };
 
-/** Returns `place` whose step `operation` reports it was reached, then blocks until interrupted. */
+/**
+ * Returns `place` whose `phase` reports it was reached, then blocks until interrupted: before the
+ * access is acquired, once the staging clone exists, or once the checkout exists.
+ */
 const blockedAt = (
   place: AttemptPlace,
   phase: "access" | "clone" | "checkout",
@@ -64,15 +113,50 @@ const blockedAt = (
   const block = Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never));
   if (phase === "access") return { ...place, access: { ...place.access, prepare: () => block } };
   if (phase === "clone")
-    return { ...place, commands: { ...place.commands, makeDirectories: () => block } };
+    return withPreparationGit(
+      place,
+      (access) => (operation, args, author) =>
+        args[0] === "clone"
+          ? access.git(operation, args, author).pipe(Effect.andThen(block))
+          : access.git(operation, args, author),
+    );
   return {
     ...place,
     form: {
       ...place.form,
-      operations: (run) => ({ ...place.form.operations(run), add: () => block }),
+      operations: (git) => {
+        const operations = place.form.operations(git);
+        return {
+          ...operations,
+          git: (operation, args) =>
+            args.includes("update-ref") ? block : operations.git(operation, args),
+        };
+      },
     },
   };
 };
+
+/** Returns `place` whose access fails the script that prepares the step output directory. */
+const failingOutputs = (place: AttemptPlace): AttemptPlace => ({
+  ...place,
+  access: {
+    ...place.access,
+    prepare: (brain) =>
+      Effect.map(place.access.prepare(brain), (access): PreparationAccess => ({
+        ...access,
+        inCheckout: (operation, command, args, limit) =>
+          operation === "prepare" && command === "node"
+            ? Effect.fail(
+                ExecutorOperationError.make({
+                  operation,
+                  message: "node exited with code 3",
+                  cause: new Error("exit 3"),
+                }),
+              )
+            : access.inCheckout(operation, command, args, limit),
+      })),
+  },
+});
 
 /** Returns the commit that `ref` points at in origin, or `None`. */
 const originRef = (stand: Stand, ref: string) =>
@@ -163,12 +247,24 @@ const refusingCancel = (refusing: { value: boolean }) => (stub: Layer.Layer<Atte
 describe("checkout lifecycle", () => {
   describe("release", () => {
     it.live.each([
-      { push: "accepted", salvage: "Pushed", stays: false },
-      { push: "refused", salvage: "Rejected", stays: true, refusal: "GH001: Large files detected" },
-      { push: "failed", salvage: "Retained", stays: true, refusal: "pre-receive hook declined" },
+      { push: "accepted", salvage: "Pushed", stays: false, disposal: "dispose Removed" },
+      {
+        push: "refused",
+        salvage: "Rejected",
+        stays: true,
+        disposal: "dispose Kept(unpreserved-work)",
+        refusal: "GH001: Large files detected",
+      },
+      {
+        push: "failed",
+        salvage: "Retained",
+        stays: true,
+        disposal: "dispose Kept(unpreserved-work)",
+        refusal: "pre-receive hook declined",
+      },
     ] as const)(
       "records a failed Attempt's salvage before it removes the checkout; a $push push keeps it",
-      ({ salvage, stays, ...push }) =>
+      ({ salvage, stays, disposal, ...push }) =>
         withStand((stand) =>
           inProcess(stand, { parent: failsWithWork }, ({ lifecycle, placeFor }) =>
             Effect.gen(function* () {
@@ -198,7 +294,7 @@ describe("checkout lifecycle", () => {
                 "access",
                 "stop cleanup",
                 "access released",
-                `dispose ${String(stays)}`,
+                disposal,
               ]);
             }),
           ),
@@ -228,7 +324,7 @@ describe("checkout lifecycle", () => {
               const pushed = yield* originRef(stand, request.salvageRef);
               assert(Option.isSome(pushed), "the work is pushed");
               yield* expectPath(observed.place.form.layout.worktree, true);
-              assert.include(observed.events, "dispose true");
+              assert.include(observed.events, "dispose Kept(unrecorded-salvage)");
             }),
           ),
         ),
@@ -298,7 +394,7 @@ describe("checkout lifecycle", () => {
           );
           const worktree = first.place.form.layout.worktree;
           yield* expectPath(worktree, true, "the checkout stays until the result is stored");
-          assert.include(first.events, "dispose true");
+          assert.include(first.events, "dispose Kept(reattach)");
           // A new process harvests the same checkout from the stored parent report.
           yield* inProcess(stand, { storage, parent: fails }, ({ lifecycle, placeFor }) =>
             Effect.gen(function* () {
@@ -346,7 +442,7 @@ describe("checkout lifecycle", () => {
                 "access",
                 "stop cleanup",
                 "access released",
-                "dispose true",
+                "dispose Kept(unconfirmed-stop)",
               ]);
             }),
           ),
@@ -371,6 +467,10 @@ describe("checkout lifecycle", () => {
                 .prepare(request, admit)
                 .pipe(Effect.scoped, Effect.forkChild);
               yield* Deferred.await(reached);
+              const { layout } = observed.place.form;
+              if (phase === "clone") yield* expectPath(layout.staging, true, "the clone started");
+              if (phase === "checkout")
+                yield* expectPath(layout.worktree, true, "it is checked out");
               yield* lifecycle.cancel(ATTEMPT_ID, "cancel");
               const released = [...observed.events];
               const exit = yield* Fiber.await(preparing);
@@ -380,7 +480,8 @@ describe("checkout lifecycle", () => {
                 released.includes("access released"),
                 "the access is released before the cancel returns",
               );
-              yield* expectPath(observed.place.form.layout.worktree, false);
+              yield* expectPath(layout.worktree, false);
+              yield* expectPath(layout.staging, false);
               yield* lifecycle.cancel(ATTEMPT_ID, "cancel");
             }),
           ),
@@ -441,7 +542,7 @@ describe("checkout lifecycle", () => {
                 const launch = yield* prepared.launch(recordingSink().sink).pipe(Effect.forkChild);
                 yield* Deferred.await(started);
                 yield* lifecycle.cancel(ATTEMPT_ID, "cancel");
-                assert.include(observed.events, "dispose false", "cancel waits for the release");
+                assert.include(observed.events, "dispose Removed", "cancel waits for the release");
                 yield* expectPath(observed.place.form.layout.worktree, false);
                 yield* lifecycle.cancel(ATTEMPT_ID, "cancel");
                 const failure = yield* Fiber.join(launch).pipe(Effect.flip);
@@ -511,17 +612,7 @@ describe("checkout lifecycle", () => {
             Effect.gen(function* () {
               yield* lifecycle.isLive(ATTEMPT_ID).pipe(Effect.map((live) => assert.isTrue(live)));
               const local = placeFor(request);
-              const commands: Array<string> = [];
-              const observed = observe({
-                ...local,
-                commands: {
-                  ...local.commands,
-                  run: (operation, command, args, options) =>
-                    Effect.sync(() => commands.push([command, ...args].join(" "))).pipe(
-                      Effect.andThen(local.commands.run(operation, command, args, options)),
-                    ),
-                },
-              });
+              const observed = observe(local);
               const issued = stand.issued.length;
               const prepared = yield* lifecycle.prepare(
                 reattaching(),
@@ -534,6 +625,11 @@ describe("checkout lifecycle", () => {
               assert.strictEqual(completed.result.message, `Completed: ${request.task}`);
               yield* lifecycle.isLive(ATTEMPT_ID).pipe(Effect.map((live) => assert.isFalse(live)));
               yield* expectPath(local.form.layout.worktree, false);
+              const { commands } = observed;
+              assert(
+                commands.some((line) => line.includes("update-ref")),
+                "commands are recorded",
+              );
               for (const fresh of ["clone", "fetch", "worktree add"])
                 assert(!commands.some((line) => line.includes(fresh)), `no ${fresh}`);
             }),
@@ -600,17 +696,61 @@ describe("checkout lifecycle", () => {
               const { layout } = local.form;
               const worktree = `${layout.worktree}-moved`;
               if (!moved) yield* removeCheckout(layout);
-              const place: AttemptPlace = moved
-                ? { ...local, form: { ...local.form, layout: { ...layout, worktree } } }
-                : local;
+              const observed = observe(
+                moved
+                  ? { ...local, form: { ...local.form, layout: { ...layout, worktree } } }
+                  : local,
+              );
               const issued = stand.issued.length;
               const error = yield* lifecycle
-                .prepare(reattaching(), Effect.succeed(place))
+                .prepare(reattaching(), Effect.succeed(observed.place))
                 .pipe(Effect.scoped, Effect.flip);
               assert.strictEqual(error.message, message);
               assert.strictEqual(stand.issued.length, issued);
+              assert.deepStrictEqual(observed.events, ["dispose Kept(recovery)"]);
               yield* lifecycle.isLive(ATTEMPT_ID).pipe(Effect.map((live) => assert.isFalse(live)));
             }),
+          );
+        }),
+      ),
+    );
+
+    it.live.each([
+      {
+        case: "keeps its checkout with a salvage that no record names",
+        refusing: false,
+        pushed: true,
+        disposal: "dispose Kept(unrecorded-salvage)",
+      },
+      {
+        case: "keeps its checkout when its parent task isn't confirmed stopped",
+        refusing: true,
+        pushed: false,
+        disposal: "dispose Kept(unconfirmed-stop)",
+      },
+    ])("a reattachment that can't prepare its outputs $case", ({ refusing, pushed, disposal }) =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(stand, storage);
+          yield* inProcess(
+            stand,
+            { storage, runtime: refusingCancel({ value: refusing }) },
+            ({ lifecycle, placeFor }) =>
+              Effect.gen(function* () {
+                const observed = observe(failingOutputs(placeFor(request)));
+                const worktree = observed.place.form.layout.worktree;
+                yield* writeWork(worktree);
+                const exit = yield* lifecycle
+                  .prepare(reattaching(), Effect.succeed(observed.place))
+                  .pipe(Effect.scoped, Effect.exit);
+                assert(Exit.isFailure(exit));
+                assert.include(Cause.pretty(exit.cause), "node exited with code 3");
+                yield* expectPath(worktree, true);
+                const salvage = yield* originRef(stand, request.salvageRef);
+                assert.strictEqual(Option.isSome(salvage), pushed);
+                assert.deepStrictEqual(observed.events.slice(-1), [disposal]);
+              }),
           );
         }),
       ),
@@ -637,7 +777,7 @@ describe("checkout lifecycle", () => {
               assert.strictEqual(failure.message, "The parent stopped");
               assert.deepStrictEqual(salvaged, []);
               yield* expectPath(worktree, true, "the checkout stays while its parent may run");
-              assert.deepStrictEqual(observed.events.slice(-1), ["dispose true"]);
+              assert.deepStrictEqual(observed.events.slice(-1), ["dispose Kept(unconfirmed-stop)"]);
               if (gone) yield* removeCheckout(observed.place.form.layout);
               refusing.value = false;
               yield* lifecycle.cancel(ATTEMPT_ID, "cancel");
@@ -646,7 +786,7 @@ describe("checkout lifecycle", () => {
                 gone ? [] : ["Pushed"],
               );
               yield* expectPath(worktree, false);
-              assert.deepStrictEqual(observed.events.slice(-1), ["dispose false"]);
+              assert.deepStrictEqual(observed.events.slice(-1), ["dispose Removed"]);
             }),
         );
       }),
@@ -681,7 +821,7 @@ describe("checkout lifecycle", () => {
                 "cleanup access",
                 "stop cleanup",
                 "cleanup access released",
-                "dispose false",
+                "dispose Removed",
               ]);
               const author = yield* git([
                 "--git-dir",
@@ -722,7 +862,7 @@ describe("checkout lifecycle", () => {
               assert.deepStrictEqual(salvaged, []);
               assert.strictEqual(stand.issued.length, issued);
               yield* expectPath(observed.place.form.layout.worktree, false);
-              assert.deepStrictEqual(observed.events, ["stop cleanup", "dispose false"]);
+              assert.deepStrictEqual(observed.events, ["stop cleanup", "dispose Removed"]);
             }),
           );
         }),
@@ -751,7 +891,40 @@ describe("checkout lifecycle", () => {
                 ["Retained"],
               );
               yield* expectPath(observed.place.form.layout.worktree, true);
-              assert.deepStrictEqual(observed.events.slice(-1), ["dispose true"]);
+              assert.deepStrictEqual(observed.events.slice(-1), ["dispose Kept(unpreserved-work)"]);
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.live("keeps a crashed Attempt's checkout whose salvage can't be recorded", () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(stand, storage);
+          yield* inProcess(stand, { storage }, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              const observed = observe(placeFor(request));
+              yield* writeWork(observed.place.form.layout.worktree);
+              const { sink } = recoverySink();
+              const exit = yield* lifecycle
+                .recover(
+                  recovery(),
+                  {
+                    ...sink,
+                    salvage: () =>
+                      Effect.fail(
+                        InfraFailure.make({ message: "database unavailable", cause: "outage" }),
+                      ),
+                  },
+                  Effect.succeed(COMMIT_AUTHOR),
+                  Effect.succeed({ place: observed.place, listed: true }),
+                )
+                .pipe(Effect.exit);
+              assert(Exit.isFailure(exit));
+              yield* expectPath(observed.place.form.layout.worktree, true);
+              assert.deepStrictEqual(observed.events.slice(-1), ["dispose Kept(recovery)"]);
             }),
           );
         }),
@@ -800,10 +973,75 @@ describe("checkout lifecycle", () => {
             );
             assert.strictEqual(recovered, "gone");
             assert.deepStrictEqual(salvaged, []);
-            assert.deepStrictEqual(observed.events, ["dispose false"]);
+            assert.deepStrictEqual(observed.events, ["dispose Removed"]);
           }),
         ),
       ),
+    );
+
+    it.live("returns gone without salvage when a listed checkout no longer exists", () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(stand, storage);
+          yield* inProcess(stand, { storage }, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              const observed = observe(placeFor(request));
+              yield* removeCheckout(observed.place.form.layout);
+              const { salvaged, sink } = recoverySink();
+              const recovered = yield* lifecycle.recover(
+                recovery(),
+                sink,
+                Effect.die("a recovery without a checkout has nothing to salvage"),
+                Effect.succeed({ place: observed.place, listed: true }),
+              );
+              assert.strictEqual(recovered, "gone");
+              assert.deepStrictEqual(salvaged, []);
+              assert.deepStrictEqual(observed.events, ["dispose Removed"]);
+            }),
+          );
+        }),
+      ),
+    );
+  });
+
+  describe("environment", () => {
+    it.live(
+      "runs each command with only the base environment, the credential, and the commit identity",
+      () =>
+        withStand((stand) =>
+          inProcess(stand, { parent: failsWithWork }, ({ lifecycle, placeFor }) =>
+            Effect.gen(function* () {
+              yield* postSignedComments(stand);
+              const prepared = yield* lifecycle.prepare(request, Effect.succeed(placeFor(request)));
+              yield* prepared.launch(recordingSink().sink).pipe(Effect.flip);
+              const allowed = new Set([
+                "PATH",
+                "HOME",
+                ...Object.keys(credentialEnvironment("")),
+                ...Object.keys(commitIdentity(COMMIT_AUTHOR)),
+              ]);
+              for (const { command, args, inheritsEnvironment, environment } of stand.spawned) {
+                const line = [command, ...args].join(" ");
+                assert.isFalse(inheritsEnvironment, `${line} gets this process's environment`);
+                assert.deepStrictEqual(
+                  Object.keys(environment).filter((name) => !allowed.has(name)),
+                  [],
+                  line,
+                );
+              }
+              for (const step of ["clone", "worktree", "push", "comments"])
+                assert(
+                  stand.spawned.some(({ args }) => args.some((arg) => arg.includes(step))),
+                  `${step} ran`,
+                );
+              assert(
+                stand.spawned.some(({ command }) => command === "node"),
+                "node ran",
+              );
+            }),
+          ),
+        ),
     );
   });
 
