@@ -16,7 +16,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { BotAccount, BotLogin, BotUserId, WorkerName } from "@usine/core/worker";
-import { AttemptRuntime, ParentFailed } from "@usine/durable/attempt-runtime";
+import { AttemptRuntime, FailureRecorded } from "@usine/durable/attempt-runtime";
 import {
   completes,
   type StubParent,
@@ -566,7 +566,7 @@ export const failingResultWrite = (stub: Layer.Layer<AttemptRuntime>) =>
     ),
   ).pipe(Layer.provide(stub));
 
-/** A stub runtime whose durable storage has the parent's failure from before a restart. */
+/** A stub runtime whose attempt journal has the attempt's failure from before a restart. */
 export const parentFailed = (stub: Layer.Layer<AttemptRuntime>) =>
   Layer.effect(
     AttemptRuntime,
@@ -576,7 +576,7 @@ export const parentFailed = (stub: Layer.Layer<AttemptRuntime>) =>
         isLive: () => Effect.succeed(false),
         finished: () =>
           Effect.succeedSome(
-            ParentFailed.make({
+            FailureRecorded.make({
               failure: InfraFailure.make({ message: "The parent stopped", cause: "crash" }),
             }),
           ),

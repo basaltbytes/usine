@@ -47,11 +47,9 @@ const spec = AttemptChannel.RunSpec.make({
   payload: { number: 30, title: "Agent layer" },
   task: AttemptTask.make("Implement the issue"),
   agent,
-  parentModel: Option.some(parentModel),
   maxChildren: ChildSessionBudget.make(4),
   maxBackgroundWaitMinutes: Option.some(7),
   allowUsageCredits: true,
-  parentEffort: "high",
   resume: Option.none(),
   preparedAt: Option.some(DateTime.makeUnsafe("2026-08-30T11:59:00Z")),
   botLogin: Option.some(BotLogin.make("usine-basaltbytes[bot]")),
@@ -242,7 +240,6 @@ describe("attempt channel", () => {
               ![
                 "preparedAt",
                 "botLogin",
-                "coordinator",
                 "outcomeLabels",
                 "maxBackgroundWaitMinutes",
                 "allowUsageCredits",
@@ -264,8 +261,14 @@ describe("attempt channel", () => {
       // An Attempt stored before the usage-credits setting stops its children on usage credits.
       assert.isFalse(storedSpec.allowUsageCredits);
       assert.isTrue(limited.allowUsageCredits);
-      // An Attempt stored before the event-driven coordinator reattaches to its parent session.
-      assert.strictEqual(storedSpec.coordinator, "session");
+      // An Attempt that an earlier version stored with a Pi parent still decodes.
+      const parented = yield* Schema.decodeUnknownEffect(AttemptChannel.RunSpec)({
+        ...decodedValue2,
+        coordinator: "session",
+        parentModel: "anthropic/claude-opus-4-6",
+        parentEffort: "high",
+      });
+      assert.strictEqual(parented.attemptId, spec.attemptId);
       assert.deepStrictEqual(storedSpec.outcomeLabels, []);
       const started = SessionStarted.make({
         session,

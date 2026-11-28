@@ -1,6 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Agent, AgentName } from "@usine/core/agent";
-import { ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ParentSession, TextOutput } from "@usine/core/agent/session";
 import { Attempt, AttemptId, AttemptTask, FailureResolution } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
@@ -239,9 +238,7 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
               attemptId: started.execution.attempt.id,
               sequence: AttemptChannel.Sequence.make(1),
               sentAt: lifecycleSubmission.event.receivedAt,
-              payload: AttemptChannel.Started.make({
-                parentModel: Option.some(ModelId.make("concurrent-model")),
-              }),
+              payload: AttemptChannel.Started.make({}),
             });
             yield* Effect.all(
               Array.from({ length: 8 }, () => store.appendTranscript("outbound", envelope)),

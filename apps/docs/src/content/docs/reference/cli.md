@@ -63,7 +63,7 @@ usine logout chatgpt --target usine-gateway
 
 Both commands read connection status from the running instance and authenticate with its local `.usine/admin-token`. Run them as the user who started the instance. Subscription login polls until authorization completes; logout disconnects the selected provider immediately.
 
-`--target <SSH destination>` selects one gateway when several are configured. With one gateway, usine selects it automatically, and lists every provider that the gateway serves. With none, it stores credentials where the local Claude Code and Codex harnesses read them, honoring `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, and lists their two providers.
+`--target <SSH destination>` selects one gateway when several are configured; a `--target` that matches no destination fails with a list of the instance's destinations. With one gateway, usine selects it automatically, and lists every provider that the gateway serves. With none, it stores credentials where the local Claude Code and Codex harnesses read them, honoring `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, and lists their two providers.
 
 Local preflight and attempt children use the same credential directories. If one gateway is unavailable, Settings shows its error while other gateways remain usable. `--target` can select a healthy gateway independently.
 
@@ -108,7 +108,7 @@ The first stop request stops admission and drains running attempts. A command ti
 
 ### Shutdown
 
-Ctrl+C or SIGTERM starts a drain. Its deadline uses `settings.max_attempt_minutes` when set. A second signal stops immediately. Retained Pi parent tasks and checkouts can reattach on the next start. If a task cannot be confirmed stopped, its slot remains reserved and reconciliation retries rather than starting duplicate work.
+Ctrl+C or SIGTERM starts a drain. Its deadline uses `settings.max_attempt_minutes` when set. A second signal stops immediately. Open attempts and their retained checkouts can reattach on the next start. If a task cannot be confirmed stopped, its slot remains reserved and reconciliation retries rather than starting duplicate work.
 
 ## usine restart
 
@@ -154,9 +154,9 @@ A checkout installation requires updating and building its checkout, then restar
 usine backup /backups/instance.sqlite
 ```
 
-The command creates a compact runtime snapshot with `VACUUM INTO` while the instance runs and syncs the file and destination directory before reporting success. Durable storage uses SQLite’s backup API. It copies durable storage first and the runtime store second, with owner-only permissions, and refuses an existing destination. The directory must exist and support hard links. A runtime backup failure removes the durable copy. An instance without durable storage produces only the runtime copy and reports it.
+The command creates a compact runtime snapshot with `VACUUM INTO` while the instance runs and syncs the file and destination directory before reporting success. It writes the copy with owner-only permissions and refuses an existing destination. The directory must exist and support hard links.
 
-The durable path inserts `.durable` before `.sqlite` or `.db`, or appends `.durable.sqlite` for another extension. Backups omit credentials and connection-record files. See [Back up instance state](/guides/back-up-instance-state/).
+Backups omit credentials, connection-record files, and `.usine/durable.sqlite`, which usine doesn't read. See [Back up instance state](/guides/back-up-instance-state/).
 
 ## usine export-run
 

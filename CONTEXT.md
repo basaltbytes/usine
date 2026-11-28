@@ -117,7 +117,7 @@ The time from an attempt's start to its recorded outcome. The run reader uses it
 _Avoid_: session, lease
 
 **Reattach**:
-To resume an open attempt after an orchestrator restart, if its coordinator is still live: the Pi parent's durable task, or the event-driven coordinator's attempt journal.
+To resume an open attempt after an orchestrator restart from the coordinator's attempt journal.
 _Avoid_: retry, takeover
 
 **Approval**:
@@ -133,7 +133,7 @@ Sending operator messages to a running attempt's session as user turns. A takeov
 _Avoid_: attach, remote control, child takeover
 
 **Hold**:
-A session state that stops an idle child from returning its result, and stops an idle Pi parent from ending the attempt, until the operator releases it.
+A session state that stops an idle child from returning its result until the operator releases it.
 _Avoid_: claim, lock, pause
 
 **Edit-and-retry**:
@@ -165,7 +165,7 @@ The headless server that evaluates triggers, schedules attempts, stores state, a
 _Avoid_: daemon, app, backend
 
 **Worker**:
-A machine that runs an attempt's harness children in a checkout: local, an exe.dev VM, or an SSH host. The Pi parent always runs in the orchestrator.
+A machine that runs an attempt's harness children in a checkout: local, an exe.dev VM, or an SSH host. The coordinator always runs in the orchestrator.
 _Avoid_: runner, sandbox, executor
 
 **Provisioner**:
@@ -173,7 +173,7 @@ The setting of an SSH worker that creates and retires machines at Hetzner Cloud,
 _Avoid_: autoscaler, pool, fleet
 
 **Attempt channel**:
-The messages of one attempt: session events from its parent and children, and operator input to a session.
+The messages of one attempt: session events from its children and coordinator, and operator input to a session.
 _Avoid_: stream, pipe, socket
 
 **Transcript**:
@@ -285,12 +285,8 @@ The branch `usine/salvage/<run>/<attempt>` that the executor pushes with the wor
 _Avoid_: backup, checkpoint, recovery branch
 
 **Coordinator**:
-What starts an attempt's children and turns their reports into the attempt's outcome: the event-driven coordinator, which handles each attempt lifecycle event with a rule, or a child's report with a completion from the decision brain, and has no parent session. Attempts that earlier versions started have a Pi parent session instead.
+What starts an attempt's children and turns their reports into the attempt's outcome: the event-driven coordinator, which handles each attempt lifecycle event with a rule, or a child's report with a completion from the decision brain, and has no parent session.
 _Avoid_: orchestrator, supervisor
-
-**Coordinator kind**:
-The coordinator that an attempt runs with: `events` for every new attempt, or `session` for an attempt that an earlier version started with a Pi parent session.
-_Avoid_: parent kind, `parent: pi | none`
 
 **Decision brain**:
 The model and effort that decide a child's report for the event-driven coordinator, set by an agent's `decision` field; the harness is the agent's own.

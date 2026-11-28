@@ -9,9 +9,9 @@ Two adapters are decided:
 
 Each store adapter owns its schema and its migrations under a separate ledger, and keeps its dialect-specific SQL in one module: `packages/engine/src/database/dialect.ts` for the engine, and the store's `sqlite` module elsewhere. JSON functions, indexes, and transaction semantics differ between dialects, so each adapter needs its own review. Drizzle `sqlite-core` schemas generate the engine, configuration, and attempt journal migrations. Rows decode through Effect Schema at the port boundary.
 
-Losing the runtime database loses the dedup ledger, so polling acts again on every matching item. `usine backup` copies the databases while the server runs. A restore needs the engine version that wrote the backup, because startup migrations change stored schemas.
+Losing the runtime database loses the dedup ledger, so polling acts again on every matching item. `usine backup` copies the runtime database while the server runs. A restore needs the engine version that wrote the backup, because startup migrations change stored schemas.
 
-pi-durable keeps each Pi-parent attempt in a second file, `.usine/durable.sqlite`, with its own schema. That file goes with the Pi parent (#1166); the attempt journal that replaces it has a SQLite adapter on the runtime database's connection.
+The attempt journal keeps each attempt in the runtime database. usine doesn't open `.usine/durable.sqlite`, where versions with a Pi parent kept its tasks, and doesn't back it up or remove it: the file stays on disk until the operator deletes it, because usine doesn't delete an operator's data unasked.
 
 ## Considered options
 

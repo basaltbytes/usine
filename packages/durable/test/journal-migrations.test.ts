@@ -3,12 +3,11 @@ import { SqliteClient } from "@effect/sql-sqlite-node";
 import { assert, it } from "@effect/vitest";
 import { ChildSessionCount } from "@usine/core/agent/session";
 import { AttemptId } from "@usine/core/attempt";
-import * as AttemptChannel from "@usine/core/attempt/channel";
-import { Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { Effect, Fiber, FileSystem, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
-import { StoredRequest } from "../src/attempt-runtime.ts";
+import { AttemptRuntime, StoredRequest } from "../src/attempt-runtime.ts";
 import {
   AttemptJournal,
   ChildProgress,
@@ -21,18 +20,15 @@ import {
   Transition,
 } from "../src/coordinator/journal.ts";
 import { sqliteAttemptJournalLayer } from "../src/coordinator/sqlite/store.ts";
-import { attemptRequest } from "./support.ts";
+import { layer as durableTestingLayer, StubChildren } from "../src/testing.ts";
+import { attemptRequest, recordingSink } from "./support.ts";
 
-const stored = (attemptId: string, coordinator: AttemptChannel.RunSpec["coordinator"]) => {
+const stored = (attemptId: string) => {
   const { spec, worker, cwd } = attemptRequest(attemptId);
-  return StoredRequest.make({
-    spec: AttemptChannel.RunSpec.make({ ...spec, coordinator }),
-    worker,
-    cwd,
-  });
+  return StoredRequest.make({ spec, worker, cwd });
 };
 
-it.effect("reads a journaled RunSpec.parent as its coordinator kind", () =>
+it.live("opens and runs a journaled Attempt whose request has the removed parent keys", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const directory = yield* fs.makeTempDirectoryScoped({
@@ -47,34 +43,41 @@ it.effect("reads a journaled RunSpec.parent as its coordinator kind", () =>
         Effect.provide(database),
         Effect.orDie,
       );
+    const attemptIds = ["migration/events", "migration/session"];
 
     yield* Effect.gen(function* () {
       const attempts = yield* AttemptJournal;
-      yield* attempts.open(stored("migration/events", "events"));
-      yield* attempts.open(stored("migration/session", "session"));
+      for (const attemptId of attemptIds) yield* attempts.open(stored(attemptId));
     }).pipe(Effect.provide(journal()));
-    // The rows as an orchestrator wrote them before the rename, with the rename not yet applied.
+    // The rows as an orchestrator wrote them before `RunSpec.parent` became
+    // `RunSpec.coordinator`, with that migration not yet applied.
     yield* statement(
-      "UPDATE usine_attempt_coordination SET request = json_set(json_remove(request, '$.spec.coordinator'), '$.spec.parent', CASE json_extract(request, '$.spec.coordinator') WHEN 'events' THEN 'none' ELSE 'pi' END)",
+      "UPDATE usine_attempt_coordination SET request = json_set(request, '$.spec.parent', CASE json_extract(request, '$.spec.attemptId') WHEN 'migration/events' THEN 'none' ELSE 'pi' END, '$.spec.parentModel', 'anthropic/claude-sonnet-4-6', '$.spec.parentEffort', 'medium')",
     );
     yield* statement(
       "DELETE FROM usine_attempt_journal_migrations WHERE name LIKE '%coordinator_kind'",
     );
 
-    const kinds = yield* Effect.gen(function* () {
-      const attempts = yield* AttemptJournal;
-      return yield* Effect.forEach(["migration/events", "migration/session"], (attemptId) =>
-        attempts
-          .load(AttemptId.make(attemptId))
-          .pipe(Effect.map(Option.map(({ request }) => request.spec.coordinator))),
+    const reports = yield* Effect.gen(function* () {
+      const runtime = yield* AttemptRuntime;
+      const children = yield* StubChildren;
+      return yield* Effect.forEach(attemptIds, (attemptId) =>
+        Effect.gen(function* () {
+          const execution = yield* Effect.forkChild(
+            runtime.execute(attemptRequest(attemptId), recordingSink().sink),
+          );
+          yield* (yield* children.next).reply(`Done: ${attemptId}`);
+          const report = yield* Fiber.join(execution);
+          const request = yield* runtime.request(AttemptId.make(attemptId));
+          return { report: report.message, request: Option.isSome(request) };
+        }),
       );
-    }).pipe(Effect.provide(journal()));
+    }).pipe(Effect.provide(durableTestingLayer({ journal: journal() })));
 
-    assert.deepStrictEqual(kinds, [Option.some("events"), Option.some("session")]);
-    const legacy = yield* statement(
-      "SELECT count(*) AS count FROM usine_attempt_coordination WHERE json_type(request, '$.spec.parent') IS NOT NULL",
+    assert.deepStrictEqual(
+      reports,
+      attemptIds.map((attemptId) => ({ report: `Done: ${attemptId}`, request: true })),
     );
-    assert.deepStrictEqual(legacy, [{ count: 0 }]);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -88,7 +91,7 @@ it.effect("restores delegation progress written before native receipts were reco
     const database = SqliteClient.layer({ filename: `${directory}/runtime.sqlite` });
     const journal = () =>
       Layer.fresh(sqliteAttemptJournalLayer.pipe(Layer.provide(database), Layer.orDie));
-    const request = stored("migration/receipts", "events");
+    const request = stored("migration/receipts");
     const attemptId = request.spec.attemptId;
     const number = ChildSessionCount.make(1);
     yield* Effect.gen(function* () {

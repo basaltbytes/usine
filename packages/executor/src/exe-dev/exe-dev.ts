@@ -105,7 +105,7 @@ const makeExeDevExecutor = (options: ExeDevExecutorOptions) =>
   });
 
 /**
- * The executor for exe.dev Workers. Each Attempt's Pi parent is a durable task in this process
+ * The executor for exe.dev Workers. Each Attempt is coordinated in this process
  * (`AttemptRuntime`), and its children run on the Worker's VM over SSH. A live Attempt
  * reattaches to its checkout after an orchestrator restart. Requires Node.
  */

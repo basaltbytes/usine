@@ -229,7 +229,7 @@ const runtimeLayer = (
     Layer.provide(triggerCondition),
     Layer.provide(CompletionCheck.unverified),
     Layer.provide(
-      durableAttemptRuntimeLayer(runtimeDirectory).pipe(
+      durableAttemptRuntimeLayer.pipe(
         Layer.provide(database),
         Layer.provideMerge(harnessesLive),
         Layer.provideMerge(hostLoginLockLayer),

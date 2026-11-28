@@ -30,11 +30,9 @@ export type NativeTools = typeof NativeTools.Type;
 
 /**
  * What a role keeps of its conversation. `saved` keeps a conversation that a later session can
- * reopen. `journaled` runs the session inside usine's durable journal, which supplies its tools and
- * commits their intents and results, so a tool call continues after an orchestrator restart.
- * `ephemeral` keeps nothing.
+ * reopen. `ephemeral` keeps nothing.
  */
-const RolePersistence = Schema.Literals(["saved", "journaled", "ephemeral"]);
+const RolePersistence = Schema.Literals(["saved", "ephemeral"]);
 type RolePersistence = typeof RolePersistence.Type;
 
 /**
@@ -62,28 +60,23 @@ export class RoleSpec extends Schema.Class<
 
 const persistenceRequirements = {
   saved: [],
-  journaled: ["durable-coordination"],
   ephemeral: ["ephemeral"],
 } satisfies Record<RolePersistence, ReadonlyArray<Capability>>;
 
 /**
  * The harness capabilities that `role` needs for a session. Every session needs `token-usage`,
- * and a session that reopens a saved conversation needs `resume-session`. A journaled session
- * takes its tools from the journal, so `durable-coordination` replaces `usine-tools` and
- * `closed-tools`. A role that keeps only `read` tools doesn't require `closed-tools`.
+ * and a session that reopens a saved conversation needs `resume-session`. A role that keeps only
+ * `read` tools doesn't require `closed-tools`.
  */
 export const requirements = (
   role: RoleSpec,
   options: { readonly reopens: boolean } = { reopens: false },
-): ReadonlyArray<Capability> => {
-  const contractTools = role.persistence !== "journaled";
-  return [
-    ...(contractTools && role.hostTools ? (["usine-tools"] as const) : []),
-    ...(contractTools && role.nativeTools === "none" ? (["closed-tools"] as const) : []),
-    ...(role.output === "structured" ? (["structured-output"] as const) : []),
-    ...persistenceRequirements[role.persistence],
-    ...(options.reopens ? (["resume-session"] as const) : []),
-    ...(role.interventions ? (["steer", "interrupt"] as const) : []),
-    "token-usage",
-  ];
-};
+): ReadonlyArray<Capability> => [
+  ...(role.hostTools ? (["usine-tools"] as const) : []),
+  ...(role.nativeTools === "none" ? (["closed-tools"] as const) : []),
+  ...(role.output === "structured" ? (["structured-output"] as const) : []),
+  ...persistenceRequirements[role.persistence],
+  ...(options.reopens ? (["resume-session"] as const) : []),
+  ...(role.interventions ? (["steer", "interrupt"] as const) : []),
+  "token-usage",
+];

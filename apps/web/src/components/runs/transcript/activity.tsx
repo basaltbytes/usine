@@ -85,7 +85,7 @@ export const CurrentActivity = ({ chapter }: CurrentActivityProps) => {
   const activity: Activity =
     session === undefined
       ? {
-          label: "Parent session starting",
+          label: "Attempt starting",
           detail: "",
           since: Option.none(),
         }

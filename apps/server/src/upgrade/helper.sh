@@ -132,7 +132,7 @@ prepare_backup() {
   mkdir -p -- "$backup_root" || return 1
   backup_root=$(cd -- "$backup_root" && pwd -P) || return 1
   local database size=0 bytes available required space_folder
-  for database in runtime.sqlite durable.sqlite runtime.sqlite-wal durable.sqlite-wal; do
+  for database in runtime.sqlite runtime.sqlite-wal; do
     if [ -f "$folder/../$database" ]; then
       bytes=$(stat -c %s -- "$folder/../$database") || return 1
       size=$((size+bytes))
@@ -180,27 +180,16 @@ backup_data() {
   snapshot=$(mktemp -d "${backup_root%/}/backup.XXXXXXXX") || return 1
   printf 'upgrade backup previous=%s target=%s snapshot=%s\n' "$previous" "$target" "$snapshot"
   (cd "$folder/../.." && timeout 5m node "$prefix/lib/node_modules/@usine/server/dist/main.js" backup "$snapshot/runtime.sqlite") || return 1
-  durable_snapshot=
-  if [ -f "$snapshot/runtime.durable.sqlite" ]; then durable_snapshot="$snapshot/runtime.durable.sqlite"; fi
 }
 
 restore_data() {
-  local database restore
+  local restore
   recovery_reason="Rollback failed: could not restore the databases. The service is stopped. Check the upgrade service output and restore the backup in $snapshot."
   printf 'upgrade restore previous=%s snapshot=%s\n' "$previous" "$snapshot"
   restore=$(mktemp -d "$folder/restore.XXXXXXXX") || return 1
   cp "$snapshot/runtime.sqlite" "$restore/runtime.sqlite" || return 1
-  if [ -n "$durable_snapshot" ]; then
-    cp "$durable_snapshot" "$restore/durable.sqlite" || return 1
-  fi
-  for database in runtime durable; do
-    rm -f "$folder/../$database.sqlite-wal" "$folder/../$database.sqlite-shm" || return 1
-    if [ -f "$restore/$database.sqlite" ]; then
-      mv "$restore/$database.sqlite" "$folder/../$database.sqlite" || return 1
-    else
-      rm -f "$folder/../$database.sqlite" || return 1
-    fi
-  done
+  rm -f "$folder/../runtime.sqlite-wal" "$folder/../runtime.sqlite-shm" || return 1
+  mv "$restore/runtime.sqlite" "$folder/../runtime.sqlite" || return 1
   rmdir "$restore" || return 1
   recovery_reason=
   printf 'upgrade restore previous=%s status=complete snapshot=%s\n' "$previous" "$snapshot"

@@ -12,7 +12,6 @@ import { AgentFailure, type AttemptFailure, InfraFailure } from "@usine/core/att
 import { type StepCompletion, StepResult } from "@usine/core/step/result";
 import {
   Cause,
-  Context,
   Deferred,
   Duration,
   Effect,
@@ -29,10 +28,10 @@ import {
 import {
   AttemptReport,
   type AttemptRequest,
-  type AttemptRuntime,
+  AttemptRuntime,
   type FinishedAttempt,
-  ParentFailed,
-  ParentReported,
+  FailureRecorded,
+  ReportRecorded,
   ResultRecorded,
   StoredRequest,
 } from "../attempt-runtime.ts";
@@ -378,8 +377,7 @@ const make = Effect.gen(function* () {
    * failure, nothing resumes the child, so its delegation is interrupted while the call is attached
    * and the child's host stops it. Otherwise, as on a process stop, the call detaches first, so the
    * child's harness releases its session for a later resume. A live child's delegation then aborts
-   * as on a cancel, as the Pi parent's children do when its harness closes; any other delegation is
-   * interrupted.
+   * as on a cancel; any other delegation is interrupted.
    */
   const stopDelegation = <A, E>(
     hub: CoordinatorHub,
@@ -788,9 +786,9 @@ const make = Effect.gen(function* () {
           ? Option.none<FinishedAttempt>()
           : Option.map(outcomeOf(found), (outcome): FinishedAttempt =>
               outcome._tag === "Failed"
-                ? ParentFailed.make({ failure: outcome.failure })
+                ? FailureRecorded.make({ failure: outcome.failure })
                 : Option.match(found.result, {
-                    onNone: () => ParentReported.make({ report: outcome.report }),
+                    onNone: () => ReportRecorded.make({ report: outcome.report }),
                     onSome: (result) => ResultRecorded.make({ result }),
                   }),
             ),
@@ -936,7 +934,7 @@ const make = Effect.gen(function* () {
     (effect, attemptId) => effect.pipe(Effect.annotateLogs({ attemptId })),
   );
 
-  return CoordinatorRuntime.of({
+  return AttemptRuntime.of({
     execute,
     isLive,
     finished: finishedAttempt,
@@ -953,20 +951,12 @@ const make = Effect.gen(function* () {
 });
 
 /**
- * The event-driven coordinator: runs Attempts without a parent session. Each lifecycle event wakes
+ * The event-driven coordinator: runs every Attempt as `AttemptRuntime`. Each lifecycle event wakes
  * `WakeUp`, whose decision the coordinator records, checks with the rules' `clamp`, and commits
  * with its effects and envelopes in one journal transition. Delegations run after their transition
  * commits, and an `execute` call after a restart resumes the open delegation from the journal.
  * Operator input goes to its target child, or to the live child for input addressed to the
  * parent; the journal keeps each child's Hold, pause, and queued input across restarts.
  */
-export class CoordinatorRuntime extends Context.Service<
-  CoordinatorRuntime,
-  AttemptRuntime["Service"]
->()("@usine/durable/coordinator/runtime/CoordinatorRuntime") {
-  static readonly layer: Layer.Layer<
-    CoordinatorRuntime,
-    never,
-    AttemptJournal | ChildBackend | WakeUp
-  > = Layer.effect(CoordinatorRuntime, make);
-}
+export const layer: Layer.Layer<AttemptRuntime, never, AttemptJournal | ChildBackend | WakeUp> =
+  Layer.effect(AttemptRuntime, make);

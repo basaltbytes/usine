@@ -39,7 +39,7 @@ import {
 } from "./support.ts";
 
 describe("Run evidence reader", () => {
-  it.live("keeps the Attempt's selected model consistent with its transcript while it starts", () =>
+  it.live("keeps the Attempt's intervention flag consistent with its transcript", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -73,7 +73,15 @@ describe("Run evidence reader", () => {
                 attemptId: execution.attempt.id,
                 sequence: AttemptChannel.Sequence.make(1),
                 sentAt: now,
-                payload: AttemptChannel.Started.make({ parentModel: Option.some(model) }),
+                payload: AttemptChannel.InterventionApplied.make({
+                  inputSequence: AttemptChannel.Sequence.make(1),
+                  intervention: AttemptChannel.Intervention.make({
+                    operator: "operator",
+                    target: AttemptChannel.ParentTarget.make({}),
+                    action: AttemptChannel.Release.make({}),
+                  }),
+                  state: AttemptChannel.InterventionState.make({ held: false, paused: false }),
+                }),
               }),
             ),
           ).pipe(Effect.andThen(Effect.never)),
@@ -103,10 +111,9 @@ describe("Run evidence reader", () => {
             brain: BrainSpec.make({ harness: Harness.make("codex"), model, effort: "high" }),
             persona: AgentPersona.make("Implement the task."),
           }),
-          parentModel: Option.none(),
         };
-        const observedStarts = new Set<boolean>();
-        // Delivers `Started` at each database operation boundary in turn. The sweep ends at the
+        const observedInterventions = new Set<boolean>();
+        // Delivers `InterventionApplied` at each database operation boundary in turn. The sweep ends at the
         // first boundary not reached, so it doesn't depend on the query structure.
         for (let boundary = 1; ; boundary += 1) {
           const submitted = yield* engine.submit(
@@ -154,26 +161,25 @@ describe("Run evidence reader", () => {
 
           const attempt = evidence.snapshot.attempts[0];
           assert(attempt !== undefined);
-          const includesStarted = evidence.transcript.some(
-            ({ envelope }) => envelope.payload._tag === "Started",
+          const includesIntervention = evidence.transcript.some(
+            ({ envelope }) => envelope.payload._tag === "InterventionApplied",
           );
-          assert.deepStrictEqual(
-            attempt.parentModel,
-            includesStarted ? Option.some(model) : Option.none(),
-          );
-          observedStarts.add(includesStarted);
+          assert.strictEqual(attempt.operatorIntervened, includesIntervention);
+          observedInterventions.add(includesIntervention);
           const current = yield* Effect.flatMap(RunReader, (reader) =>
             reader.evidence(submitted.runId),
           );
-          observedStarts.add(
-            current.transcript.some(({ envelope }) => envelope.payload._tag === "Started"),
+          observedInterventions.add(
+            current.transcript.some(
+              ({ envelope }) => envelope.payload._tag === "InterventionApplied",
+            ),
           );
           if (operations < boundary) break;
         }
         assert.sameMembers(
-          [...observedStarts],
+          [...observedInterventions],
           [false, true],
-          "The fixture must observe evidence both before and after Started",
+          "The fixture must observe evidence both before and after InterventionApplied",
         );
       }).pipe(Effect.provide(writer));
     }).pipe(Effect.provide(NodeServices.layer)),

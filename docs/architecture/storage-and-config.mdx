@@ -1,6 +1,6 @@
 ---
 title: "Storage and configuration"
-description: "Configuration entities and revisions in SQLite, first-start import, the runtime and durable stores, and export files."
+description: "Configuration entities and revisions in SQLite, first-start import, the runtime store, and export files."
 sidebar:
   order: 4
 ---
@@ -30,7 +30,7 @@ An instance folder with bootstrap or exported files and the default `local` work
 - .env variables that the environment doesn't set, such as tokens
 - .usine/
   - runtime.sqlite configuration, revisions, events, runs, attempts, transcripts, projections, cursors
-  - durable.sqlite each attempt's parent task, conversations, documents
+  - durable.sqlite Pi parent tasks of earlier versions, which usine doesn't open
   - instance.lock prevents a second usine up
   - instance.pid the pid of the process that has the lock
   - instance.json the pid, port, version, start time, and command line of that process
@@ -50,7 +50,7 @@ An instance folder with bootstrap or exported files and the default `local` work
 | `usine.yaml`, `projects/<project>/loops/<name>.md`, `agents/<name>.md`   | bootstrap or exported configuration                                                                     | the operator                                                                                                                                                                                                                                                                          |
 | `.env`                                                                   | `KEY=value` lines for the variables that the environment doesn't set, such as tokens                    | the operator; read by `instanceEnvironment` in `apps/server/src/instance/environment.ts` ([#547](https://github.com/basaltbytes/usine/issues/547))                                                                                                                                    |
 | `.usine/runtime.sqlite`                                                  | runtime store                                                                                           | [local-sqlite.ts:31](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/database/local-sqlite.ts#L31)                                                                                                                             |
-| `.usine/durable.sqlite`                                                  | pi-durable storage                                                                                      | [storage-path.ts:5](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/durable/src/storage-path.ts#L5)                                                                                                                                       |
+| `.usine/durable.sqlite` | pi-durable storage of versions with a Pi parent, which usine doesn't open and you can delete | earlier versions |
 | `.usine/instance.lock`, `.usine/instance.pid`                            | an exclusive SQLite transaction that prevents a second `usine up`, and the pid of its process           | [instance-lock.ts:44](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/apps/server/src/instance-lock.ts#L44)                                                                                                                                        |
 | `.usine/instance.json`                                                   | the instance record: pid, port, version, start time, and command line, which `usine restart` runs again | `holdInstance` in `apps/server/src/instance/lock.ts` ([#154](https://github.com/basaltbytes/usine/issues/154))                                                                                                                                                                        |
 | `.usine/instance-id`                                                     | the instance ID, a UUID that every `usine up` of the folder reuses, which labels its attempt containers | `instanceIdOf` in `apps/server/src/instance/id.ts` ([#589](https://github.com/basaltbytes/usine/issues/589))                                                                                                                                                                          |
@@ -236,18 +236,15 @@ export const attempts = snakeCase.table(
 
 `layerWithDatabase` ([engine.ts:268](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/engine/engine.ts#L268)) builds `RunEngine`, `RunReader`, `CursorStore`, `CycleBudgets`, the two projection readers and writers, and `LoopControl` over these tables; the internal `RunStore` serves only `RunEngine`. `observationLayer` ([local-sqlite.ts:91](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/database/local-sqlite.ts#L91)) opens the file without recovering runs, for setup mode, and `runReaderLayer` ([local-sqlite.ts:139](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/database/local-sqlite.ts#L139)) opens it read-only for `usine export-run`.
 
-`usine backup <path>` copies `durable.sqlite`, then `runtime.sqlite`, each with SQLite's backup API and a hard link into place, so it never overwrites an existing file ([backup.ts:19](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/apps/server/src/backup.ts#L19)). For `backup.sqlite`, the durable copy is `backup.durable.sqlite` beside it.
+`usine backup <path>` copies `runtime.sqlite` and moves the copy into place with a hard link, so it never overwrites an existing file ([backup.ts](https://github.com/basaltbytes/usine/blob/main/apps/server/src/backup.ts)). It doesn't copy `durable.sqlite`.
 
 ## Durable storage
 
-pi-durable opens `.usine/durable.sqlite` through its own connection and defines its format and tables, which this page doesn't document ([live.ts:47](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/durable/src/live.ts#L47)). usine writes two documents per attempt there ([documents.ts](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/durable/src/attempt/documents.ts)):
-
-- `AttemptRecordDoc`: the task id; the parent model and conversation; the child spawn count, first child blocker, and exceeded child budget; the next outbound and inbound sequences, the relay position, and the parent's last relayed token count; whether the terminal envelope was relayed; the harvested result; a storage failure that explains an aborted task; and the operator inputs queued for the busy parent whose delivery receipt isn't sent yet.
-- `HoldDoc`: whether the parent is paused, the operator guidance waiting for it, and the held sessions, the parent included.
+Versions with a Pi parent kept each attempt's parent task, conversation, and documents in `.usine/durable.sqlite` through pi-durable. usine doesn't open, back up, or restore that file, and an upgrade rollback leaves it as it is, so the operator can delete it. An open attempt stored there isn't reattached; see [Reattachment after a restart](./execution.mdx#reattachment-after-a-restart).
 
 ## Attempt journal
 
-The event-driven coordinator's journal ([#1162](https://github.com/basaltbytes/usine/issues/1162), [#1157](https://github.com/basaltbytes/usine/issues/1157)) lives in the runtime database and stores every attempt whose `RunSpec.coordinator` is `events`. The `AttemptJournal` port ([journal.ts](https://github.com/basaltbytes/usine/blob/main/packages/durable/src/coordinator/journal.ts)) has a memory adapter and a SQLite adapter on the application's `SqlClient`, with the `usine_attempt_journal_migrations` ledger:
+The event-driven coordinator's journal ([#1162](https://github.com/basaltbytes/usine/issues/1162), [#1157](https://github.com/basaltbytes/usine/issues/1157)) lives in the runtime database and stores every attempt. The `AttemptJournal` port ([journal.ts](https://github.com/basaltbytes/usine/blob/main/packages/durable/src/coordinator/journal.ts)) has a memory adapter and a SQLite adapter on the application's `SqlClient`, with the `usine_attempt_journal_migrations` ledger:
 
 | Table                        | Rows                                                                                                                                                                                                 |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

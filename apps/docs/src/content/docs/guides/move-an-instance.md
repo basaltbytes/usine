@@ -28,9 +28,9 @@ Access to both machines, the same usine version on the destination or one suppor
      ./ usine-orchestrator:factory/
    ```
 
-   Keep both databases, `.env`, App credentials, `.usine/instance-id`, worker state, SSH recovery records, known-hosts files, and `.usine/attempt-connections/`.
+   Keep `.usine/runtime.sqlite`, `.env`, App credentials, `.usine/instance-id`, worker state, SSH recovery records, known-hosts files, and `.usine/attempt-connections/`.
 
-3. Copy the referenced SSH keys and trusted host entries. Supply the Pi parent credential for the destination service user, with private file permissions. A copied refresh token must have only one active owner; alternatively, create a fresh login on the destination.
+3. Copy the referenced SSH keys and trusted host entries. Supply the harness logins that the supervisor and local workers use for the destination service user, with private file permissions. A copied refresh token must have only one active owner; alternatively, create a fresh login on the destination.
 4. Update `.env` for the destination origin and every credential variable used by workers. Adjust fixed-worker firewalls for the destination’s address if needed.
 5. Start `usine up` or the configured service on the destination and inspect startup recovery.
 

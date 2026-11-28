@@ -25,7 +25,7 @@ Success: the operator hands off issue-to-PR work and looks only where a run need
 ## Positioning
 
 - **Loops are the operator's.** The engine has no built-in loop. Loops and agents are stored configuration with a revision history, edited in the UI or the CLI, and exported to or imported from Markdown files.
-- **Agent-agnostic.** One orchestrator runs Claude Code, Codex, and Pi children under a Pi parent, with the operator's harness logins.
+- **Agent-agnostic.** One orchestrator runs Claude Code, Codex, OpenCode, and Pi children under the event-driven coordinator, with the operator's harness logins.
 - **Self-hosted.** The orchestrator runs on the operator's machine; attempts run on the local worker, exe.dev VMs, or SSH workers behind a gateway. Each instance pins its engine version in `package.json`. Licensed under the GNU AGPL-3.0.
 
 ## Operating Context

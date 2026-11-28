@@ -79,7 +79,7 @@ interface Refused {
 }
 
 /** The result of `DelegationJournal.start`. */
-export type DelegationStart = Admitted | Refused;
+type DelegationStart = Admitted | Refused;
 
 /** An operator input queued for a child and not yet reported read. */
 export interface QueuedChildInput {
@@ -90,9 +90,8 @@ export interface QueuedChildInput {
 /**
  * The durable state of one delegation and the supervision of its child. Each operation is atomic.
  *
- * The journal's owner numbers delegations and applies the child-session budget in `start`: the Pi
- * parent's `subagent` tool counts each call, and the event-driven coordinator numbers each
- * delegation in the transition that decided it.
+ * The journal's owner numbers delegations and applies the child-session budget in `start`: the
+ * event-driven coordinator numbers each delegation in the transition that decided it.
  */
 export interface DelegationJournal {
   /**
@@ -167,9 +166,8 @@ export interface ReservedChildReport {
 }
 
 /**
- * The call that runs one delegation: a Pi parent's `subagent` tool call, or the event-driven
- * coordinator. It owns the running output and decides what a child's failure means for the
- * Attempt.
+ * The call that runs one delegation for the event-driven coordinator. It owns the running output
+ * and decides what a child's failure means for the Attempt.
  */
 export interface DelegationCall {
   /** Appends `chunk` to the delegation's running output. */

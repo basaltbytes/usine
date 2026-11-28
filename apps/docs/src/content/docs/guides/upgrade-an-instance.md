@@ -37,9 +37,20 @@ An instance with a gateway upgrades the gateway first; see [Upgrade the gateway]
 
 If the service stops during its health check, the recorded failure includes the service state and exit status or signal. A failed service start reports the start command's exit status. The helper reports a readiness timeout only when the service keeps running until the readiness deadline passes.
 
-Managed upgrades check that required packages resolve before draining. Before it backs up the stores and stops the server, the helper downloads the target version and its dependencies into the npm cache. When the registry answers `E404` or `ETARGET`, it retries the download up to three times, 60 seconds apart, while the server keeps running. If the download fails, the helper records a failed upgrade and leaves the server and packages unchanged. After the stop, the helper installs from the npm cache. The helper backs up both stores before changing packages and requires free space on both the backup and instance filesystems equal to at least twice the combined database and WAL file sizes, so rollback can stage database copies locally even with external backups. If space is insufficient, it records a failed upgrade with the folder to clean and leaves the server and packages unchanged. Instance-local upgrades back up stores, change package pins, install dependencies, commit the pin change, and restart. A failed local installation restores manifests and lockfiles; follow the CLI’s recovery instructions if startup fails.
+Managed upgrades check that required packages resolve before draining. Before it backs up the stores and stops the server, the helper downloads the target version and its dependencies into the npm cache. When the registry answers `E404` or `ETARGET`, it retries the download up to three times, 60 seconds apart, while the server keeps running. If the download fails, the helper records a failed upgrade and leaves the server and packages unchanged. After the stop, the helper installs from the npm cache. The helper backs up the runtime database before changing packages and requires free space on both the backup and instance filesystems equal to at least twice the database and WAL file sizes, so rollback can stage database copies locally even with external backups. If space is insufficient, it records a failed upgrade with the folder to clean and leaves the server and packages unchanged. Instance-local upgrades back up stores, change package pins, install dependencies, commit the pin change, and restart. A failed local installation restores manifests and lockfiles; follow the CLI’s recovery instructions if startup fails.
 
 Startup applies runtime database migrations before readiness. The transcript migration builds an index over stored envelope tags and backfills session usage and billing-pool limits. This requires a one-time pass over historical transcripts and adds disk space for the index and summary tables. It preserves conversations and reported usage. Allow startup to finish within the managed helper's readiness window.
+
+## Upgrade from a version with a Pi parent session
+
+usine doesn't read `.usine/durable.sqlite`, where versions with a Pi parent session kept the parent's tasks. Upgrades, `usine backup`, and rollbacks leave the file as it is. After the upgrade succeeds, and once you don't need to roll back to such a version, you can delete it with its `-wal` and `-shm` files.
+
+An upgrade that waits for idle leaves no open attempt. After a forced upgrade, an open attempt that a Pi parent session ran isn't reattached:
+
+- Startup salvages its checkout, and its run fails it as an infrastructure failure.
+- The run's next attempt starts on the event-driven coordinator from the salvage. The failed attempt counts toward the run's automatic attempts.
+- A report that the parent finished just before the upgrade is dropped. The work in the checkout is kept.
+- Queued operator input, holds, and pauses of that attempt aren't carried over. Send a message again if it still applies.
 
 ## Managed upgrade backups
 

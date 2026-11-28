@@ -121,7 +121,7 @@ item.labels.nodes.exists(label, label.name == "low-priority") ? -1 : 0
 
 Schema, expression, and reference checks run before saving. An unknown agent or selector reference rejects the revision. A nullable field can still cause an evaluation failure on a particular item. For issue and pull request triggers, **Needs attention** identifies the loop, item, and expression; other work continues. Failed items are evaluated again after an item change, restart, or applied revision. Failed schedule ticks are evaluated at the next wake.
 
-The parent receives the event payload, rendered task, persona, and salvage information. Fixed instructions require foreground checks, pushed work, `COMMENT` reviews, and the signature `— usine agent: <name>` on GitHub prose. `[usine:blocked]` reports an unresolved blocker; `[usine:question]` asks for an operator decision.
+Each child receives the rendered task and the agent's persona. Fixed instructions require foreground checks, pushed work, `COMMENT` reviews, and the signature `— usine agent: <name>` on GitHub prose. `[usine:blocked]` reports an unresolved blocker; `[usine:question]` asks for an operator decision.
 
 ## CI policy
 

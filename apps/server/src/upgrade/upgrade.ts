@@ -84,7 +84,7 @@ export class UpgradeFailedError extends Schema.TaggedError<
   previous: Schema.String,
   target: Schema.String,
   packageManager: PackageManager,
-  /** The runtime store copy, if the instance had a runtime store. The durable copy is next to it. */
+  /** The runtime store copy, if the instance had a runtime store. */
   backup: Schema.Option(Schema.String),
   /** The commit of the pin change, if `usine upgrade` made one. */
   commit: Schema.Option(Schema.String),

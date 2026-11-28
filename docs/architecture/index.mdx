@@ -14,7 +14,7 @@ Configuration storage and revision behavior on this page describe commit [`06a10
 
 usine is one long-running Node process, the orchestrator. It polls the issues and pull requests of the operator's repositories and, when one matches a loop, opens a run in which a coding agent works on it. The runtime database stores loops and agents with configuration revisions. Markdown files are their import and export format. The process also serves the web UI on `127.0.0.1`.
 
-Each try of a run is an attempt. Its Pi parent runs in the orchestrator as a pi-durable task and delegates the coding to Claude Code, Codex, or Pi children on a worker: the orchestrator's machine, or an SSH machine, optionally behind a gateway VM that adds the GitHub token to its requests. See [`CONTEXT.md`](https://github.com/basaltbytes/usine/blob/main/CONTEXT.md) for the vocabulary and [`docs/adr/`](https://github.com/basaltbytes/usine/tree/main/docs/adr) for the decisions.
+Each try of a run is an attempt. Its event-driven coordinator runs in the orchestrator, applies rules to the attempt's lifecycle events, and delegates the coding to Claude Code, Codex, OpenCode, or Pi children on a worker: the orchestrator's machine, or an SSH machine, optionally behind a gateway VM that adds the GitHub token to its requests. See [`CONTEXT.md`](https://github.com/basaltbytes/usine/blob/main/CONTEXT.md) for the vocabulary and [`docs/adr/`](https://github.com/basaltbytes/usine/tree/main/docs/adr) for the decisions.
 
 ## System
 
@@ -32,8 +32,7 @@ flowchart TB
     runtimeDb[(".usine/<br/>runtime.sqlite")]
     scheduler["StepExecutor<br/>Worker slots"]
     executor["Executor<br/>local or SSH"]
-    attempt["AttemptRuntime<br/>Pi parent task"]
-    durableDb[(".usine/<br/>durable.sqlite")]
+    attempt["AttemptRuntime<br/>event-driven coordinator"]
     children["Child backends<br/>Claude Code, Codex, Pi"]
   end
 
@@ -45,7 +44,7 @@ flowchart TB
   triggers -- "submit" --> engine
   engine --- runtimeDb
   engine --> scheduler --> executor --> attempt --> children
-  attempt --- durableDb
+  attempt --- runtimeDb
   children --> workers
 ```
 
@@ -89,7 +88,7 @@ Dependencies are workspace packages only. `effect` is a peer dependency of every
 | `@usine/github` 0.1.2, `packages/github`             | GitHub App authentication and token minting, change detection, GraphQL payload slices, label writes.                                              | core                                                            |
 | `@usine/engine` 0.3.0, `packages/engine`             | Event ledger, run claims, supersede and revoke, one fiber per open run, cycle budgets, attempt admission and drain, the SQLite store.             | core                                                            |
 | `@usine/agents` 0.3.0, `packages/agents`             | Claude Code, Codex, and Pi child backends, where children run (`ChildHost`), prompt assembly, harness preflight.                                  | core                                                            |
-| `@usine/durable` 0.0.0, `packages/durable`           | Runs each attempt's Pi parent as a pi-durable task, or with the event-driven coordinator on the attempt journal, forwards its activity as envelopes, resumes it after a restart. | agents, core                                                    |
+| `@usine/durable` 0.0.0, `packages/durable`           | Runs each attempt with the event-driven coordinator on the attempt journal, forwards its activity as envelopes, resumes it after a restart. | agents, core                                                    |
 | `@usine/executor` 0.2.1, `packages/executor`         | Worker contract for local, SSH, and exe.dev workers: preflight, checkout, credentials, launch, cancel, interventions, salvage, harvest, recovery. | agents, core, durable, gateway                                  |
 | `@usine/gateway` 0.0.0, `packages/gateway`           | Gateway service: reverse proxy for GitHub and LLM providers, allowlisted forward proxy, admin API for attachments. Binary `usine-gateway`.        | core                                                            |
 | `@usine/orchestrator` 0.2.1, `packages/orchestrator` | Polling and schedule triggers, worker scheduling, the operator service and HTTP contract, the board projection, the runtime layer.                | config, core, durable, engine, executor, expression, github     |
@@ -106,7 +105,7 @@ The public subpaths are the `exports` of each `package.json`:
 | `@usine/github`       | `/github-app`, `/item-writer`, `/label-writer`, `/local-secrets`, `/polling`                                                                                                                                                                                                                                    |
 | `@usine/engine`       | `/completion-check`, `/cursor`, `/cycle-budget`, `/database`, `/engine`, `/item-projection`, `/local-sqlite`, `/loop-control`, `/repository-label-projection`, `/run-reader`, `/step-executor`, `/transcript`, `/trigger-condition`                                                                             |
 | `@usine/agents`       | `/child-host`, `/children`, `/claude`, `/codex`, `/pi`, `/pi/authentication`, `/preflight`, `/prompt`, `/runtime`                                                                                                                                                                                               |
-| `@usine/durable`      | `/attempt-runtime`, `/backup`, `/coordinator/journal`, `/coordinator/memory`, `/coordinator/sqlite`, `/harness`, `/live`, `/testing`                                                                                                                                                                                                                                                  |
+| `@usine/durable`      | `/attempt-runtime`, `/coordinator/journal`, `/coordinator/memory`, `/coordinator/sqlite`, `/live`, `/testing`                                                                                                                                                                                                                                                  |
 | `@usine/executor`     | `.`, `/local`, `/ssh`, `/exe-dev`                                                                                                                                                                                                                                                                               |
 | `@usine/gateway`      | `.`, `/admin`, `/node`                                                                                                                                                                                                                                                                                          |
 | `@usine/orchestrator` | `/board/projection`, `/credentials`, `/current-instance`, `/exe-dev`, `/idle-triggers`, `/label-reconciler`, `/local`, `/operator`, `/operator/http`, `/orchestrator`, `/polling-triggers`, `/runtime`, `/schedule-triggers`, `/scheduler`, `/ssh`                                                              |
@@ -151,9 +150,9 @@ sequenceDiagram
   S->>X: prepare, launch
   Note over X: checkout<br/>on the Worker
   X->>D: execute
-  Note over D: Pi parent<br/>delegates
+  Note over D: coordinator<br/>delegates
   D-->>E: envelopes
-  D-->>X: parent report
+  D-->>X: attempt report
   Note over X: harvest
   X-->>E: StepResult
   Note over E: finishAttempt
@@ -171,9 +170,9 @@ sequenceDiagram
 
 5. The executor prepares a checkout on the worker, and its durable session ([durable-session.ts:120](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/executor/src/durable-session.ts#L120)) passes the attempt to `AttemptRuntime.execute` ([durable-session.ts:145](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/executor/src/durable-session.ts#L145)).
 
-6. The Pi parent delegates to children with its `subagent` tool ([subagent.ts:31](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/durable/src/attempt/subagent.ts#L31)), and the engine appends their activity to the transcript as envelopes.
+6. The event-driven coordinator delegates to children ([runtime.ts](https://github.com/basaltbytes/usine/blob/main/packages/durable/src/coordinator/runtime.ts)), and the engine appends their activity to the transcript as envelopes.
 
-7. When the parent finishes, the executor harvests commits and pull requests from the checkout ([harvest.ts:135](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/core/src/step/harvest.ts#L135)), and the engine closes the attempt and the run (`finishAttempt`, [store.ts:362](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/store/store.ts#L362)).
+7. When the attempt reports, the executor harvests commits and pull requests from the checkout ([harvest.ts:135](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/core/src/step/harvest.ts#L135)), and the engine closes the attempt and the run (`finishAttempt`, [store.ts:362](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/store/store.ts#L362)).
 
 </Steps>
 
@@ -198,7 +197,7 @@ sequenceDiagram
   <LinkCard
     title="Storage and configuration"
     href="./storage-and-config.mdx"
-    description="Runtime store, durable storage, configuration revisions, and export files."
+    description="Runtime store, attempt journal, configuration revisions, and export files."
   />
   <LinkCard
     title="Operator surfaces"

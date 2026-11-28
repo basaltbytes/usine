@@ -692,10 +692,6 @@ export const provisionWorktree = Effect.fn("Executor.provisionWorktree")(functio
         maxChildren: request.maxChildren,
         maxBackgroundWaitMinutes: request.maxBackgroundWaitMinutes,
         allowUsageCredits: request.allowUsageCredits,
-        // New Attempts run on the event-driven coordinator, which has no parent session.
-        coordinator: "events",
-        parentModel: Option.none(),
-        parentEffort: request.agent.brain.effort,
         resume: checkout.resume,
         conflictingSalvage: checkout.conflicting,
         preparedAt: Option.some(preparedAt),

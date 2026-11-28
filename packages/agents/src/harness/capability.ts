@@ -1,7 +1,6 @@
 import { type Brand, Schema } from "effect";
 
 export const Capability = Schema.Literals([
-  "durable-coordination",
   "resume-session",
   "steer",
   "interrupt",
