@@ -8,7 +8,7 @@ import { Context, Effect, Layer, Option, Redacted, Result, Schema, Stream } from
 import { HttpRouter } from "effect/http";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { OperationId, TokenName } from "../../src/auth/model.ts";
-import { FactoryBackend } from "../../src/backend.ts";
+import { Operator } from "@usine/orchestrator/operator";
 import { apiRoutes } from "../../src/http.ts";
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
@@ -51,7 +51,7 @@ const fixture = Effect.gen(function* () {
     });
     return issued.secret;
   });
-  const backend = Layer.mock(FactoryBackend)({
+  const operator = Layer.mock(Operator)({
     approve: (runId) =>
       Effect.map(ActingMember, (actor) => {
         approvals.push({ runId, actor });
@@ -61,7 +61,7 @@ const fixture = Effect.gen(function* () {
   const routes = Layer.mergeAll(
     apiRoutes.pipe(Layer.provide(catalogPools), Layer.provide(authenticated.guard.layer)),
     authenticated.routes,
-  ).pipe(HttpRouter.provideRequest(backend));
+  ).pipe(HttpRouter.provideRequest(operator));
   const context = yield* Layer.build(Layer.provideMerge(routes, HttpRouter.layer));
   const router = Context.get(context, HttpRouter.HttpRouter);
   const document = yield* Schema.decodeUnknownEffect(PublishedApi)(operatorOpenApi());

@@ -6,12 +6,11 @@ import {
   TurnAccessError,
   type TurnRequests,
 } from "@usine/orchestrator/conversation/access";
-import type { CallScopeTarget } from "@usine/orchestrator/operator";
+import { type CallScopeTarget, Operator } from "@usine/orchestrator/operator";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { Authentication } from "../auth/authentication.ts";
 import type { OperationId } from "../auth/model.ts";
-import { FactoryBackend } from "../backend.ts";
 import { routedOperatorCall } from "../mcp/http.ts";
 import { loadOperatorTools, type OperatorTool, PublishedApi } from "../mcp/tools.ts";
 import { operatorOpenApi } from "../openapi.ts";
@@ -36,7 +35,7 @@ export interface TurnServices {
   readonly tools: ReadonlyArray<OperatorTool>;
   readonly router: HttpRouter.HttpRouter;
   readonly authentication: Authentication["Service"];
-  readonly backend: FactoryBackend["Service"];
+  readonly operator: Operator["Service"];
 }
 
 /**
@@ -53,13 +52,13 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
   ceiling: Option.Option<ReadonlyArray<OperationId>>,
   requests: TurnRequests,
 ) {
-  const { authentication, backend } = services;
+  const { authentication, operator } = services;
   // Resolved with the turn's current read access, so a target it can't read is not found.
   const scopeOf = (target: CallScopeTarget) =>
     authentication.authenticate(Redacted.value(secret)).pipe(
       Effect.mapError(({ message }) => message),
       Effect.flatMap((current) =>
-        backend.callScope(target).pipe(
+        operator.callScope(target).pipe(
           Effect.provideService(RequestPermissions, current.permissions),
           Effect.tapError((error) =>
             Effect.logInfo("Supervisor call refused: its target can't be read", {
@@ -108,12 +107,12 @@ export const turnAccessLayer = Layer.effect(
   Effect.gen(function* () {
     const router = yield* HttpRouter.HttpRouter;
     const authentication = yield* Authentication;
-    const backend = yield* FactoryBackend;
+    const operator = yield* Operator;
     const document = yield* Schema.decodeUnknownEffect(PublishedApi)(operatorOpenApi()).pipe(
       Effect.orDie,
     );
     const tools = yield* loadOperatorTools(document);
-    const services: TurnServices = { tools, router, authentication, backend };
+    const services: TurnServices = { tools, router, authentication, operator };
     return TurnAccess.of({
       open: Effect.fn("Supervisor.turnAccess")(function* (member, credential, scope, requests) {
         yield* Effect.annotateCurrentSpan({ member: member.login });
@@ -128,10 +127,10 @@ export const turnAccessLayer = Layer.effect(
         const access = yield* authentication
           .authenticate(Redacted.value(secret))
           .pipe(Effect.mapError(refused));
-        const operator = yield* turnToolkit(services, secret, posting.operations, requests).pipe(
+        const toolkit = yield* turnToolkit(services, secret, posting.operations, requests).pipe(
           Effect.mapError(refused),
         );
-        const handlers = yield* Layer.build(operator.handlers);
+        const handlers = yield* Layer.build(toolkit.handlers);
         const response = yield* routedOperatorCall(router, {
           authorization: `Bearer ${Redacted.value(secret)}`,
           "x-usine-view": "attention",
@@ -160,9 +159,7 @@ export const turnAccessLayer = Layer.effect(
           needsYou: listed,
           needsTotal: needsYou.length,
           run: (turn, observe) =>
-            runSupervisorTurn(turn, operator.toolkit, observe).pipe(
-              Effect.provideContext(handlers),
-            ),
+            runSupervisorTurn(turn, toolkit.toolkit, observe).pipe(Effect.provideContext(handlers)),
         };
       }),
     });

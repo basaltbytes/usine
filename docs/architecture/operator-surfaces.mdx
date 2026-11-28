@@ -16,24 +16,22 @@ The operator uses a local HTTP API, the web UI on it, the `usine` CLI, and logs.
 
 `usine up` serves on `127.0.0.1`, port 7331 unless `--port` or `USINE_PORT` sets another ([cli.ts:10][]). The server ([http.ts:277][]) serves `/api/*`, the operator API; `GET /` and `GET /assets/*`, the web build from the `web` folder beside the server's `main.js`; and `index.html` for any other `GET` path without a file extension outside `/api` and `/assets`, so client routes load on refresh ([http.ts:254][]).
 
-There is no authentication. A request whose `Origin` header has another host than a loopback name, and isn't the origin that `--origin` or `USINE_ORIGIN` sets for a proxy such as `tailscale serve`, gets 403 `CrossSiteRequestError` before its handler runs ([http.ts:81][]). JSON bodies are accepted with any `Content-Type`. In setup mode, without GitHub App credentials, only the overview, roster, run detail, configuration, and reload work; other actions return 503 `BackendUnavailableError` ([backend.ts:131][]). Every UI action takes the same path, here an approval:
+There is no authentication. A request whose `Origin` header has another host than a loopback name, and isn't the origin that `--origin` or `USINE_ORIGIN` sets for a proxy such as `tailscale serve`, gets 403 `CrossSiteRequestError` before its handler runs ([http.ts:81][]). JSON bodies are accepted with any `Content-Type`. In setup mode, without GitHub App credentials, only the overview, roster, run detail, configuration, and reload work; other actions return 503 `BackendUnavailableError` ([operator.ts][]). Every UI action takes the same path, here an approval:
 
 ```mermaid
 sequenceDiagram
   participant B as Browser (apps/web)
   participant S as apps/server
-  participant F as FactoryBackend
   participant O as Operator
   participant E as RunEngine
   B->>S: POST /api/runs/:runId/approve
   alt Origin present, not a loopback host, and not the --origin URL
     S-->>B: 403 CrossSiteRequestError
   end
-  S->>F: approve(runId)
+  S->>O: approve(runId)
   alt setup mode
-    F-->>B: 503 BackendUnavailableError
+    O-->>B: 503 BackendUnavailableError
   end
-  F->>O: approve(runId)
   O->>E: inspect(runId)
   alt the Run is not Waiting
     O-->>B: 409 RunOperationRejectedError
@@ -45,7 +43,7 @@ sequenceDiagram
   end
 ```
 
-`OperatorApi` ([operator/http.ts:166][]), an Effect `HttpApi`, is the shared contract: the web client derives its typed client from it ([api.ts:6][]), and the server attaches a handler to each endpoint ([http.ts:156][]) behind `OperatorHttpPolicy`, which applies the cross-site check. `FactoryBackend` is the live backend, which calls the `Operator` service, or the setup-mode backend ([backend.ts:92][]).
+`OperatorApi` ([operator/http.ts:166][]), an Effect `HttpApi`, is the shared contract: the web client derives its typed client from it ([api.ts:6][]), and the server attaches a handler to each endpoint ([http.ts:156][]) behind `OperatorHttpPolicy`, which applies the cross-site check. Each handler calls the `Operator` service: the Operator of the running factory, or in setup mode `Operator.setup` ([operator.ts][]).
 
 ## Endpoints
 
@@ -278,8 +276,6 @@ Every service method is an `Effect.fn` span annotated with domain ids (`runId`, 
 [http.ts:156]: https://github.com/basaltbytes/usine/blob/a38610863e1d43adaaba85f49b90c69c1beaed53/apps/server/src/http.ts#L156
 [http.ts:254]: https://github.com/basaltbytes/usine/blob/a38610863e1d43adaaba85f49b90c69c1beaed53/apps/server/src/http.ts#L254
 [http.ts:277]: https://github.com/basaltbytes/usine/blob/a38610863e1d43adaaba85f49b90c69c1beaed53/apps/server/src/http.ts#L277
-[backend.ts:92]: https://github.com/basaltbytes/usine/blob/a38610863e1d43adaaba85f49b90c69c1beaed53/apps/server/src/backend.ts#L92
-[backend.ts:131]: https://github.com/basaltbytes/usine/blob/a38610863e1d43adaaba85f49b90c69c1beaed53/apps/server/src/backend.ts#L131
 [backup.ts:19]: https://github.com/basaltbytes/usine/blob/a38610863e1d43adaaba85f49b90c69c1beaed53/apps/server/src/backup.ts#L19
 [export-run.ts]: https://github.com/basaltbytes/usine/blob/a38610863e1d43adaaba85f49b90c69c1beaed53/apps/server/src/export-run.ts
 [instance-lock.ts:44]: https://github.com/basaltbytes/usine/blob/a38610863e1d43adaaba85f49b90c69c1beaed53/apps/server/src/instance-lock.ts#L44
@@ -297,6 +293,7 @@ Every service method is an `Effect.fn` span annotated with domain ids (`runId`, 
 [usage.tsx]: https://github.com/basaltbytes/usine/blob/main/apps/web/src/run-page/usage.tsx
 [outline.tsx]: https://github.com/basaltbytes/usine/blob/main/apps/web/src/run-page/outline.tsx
 [navigation/model.ts]: https://github.com/basaltbytes/usine/blob/main/apps/web/src/run-transcript/navigation/model.ts
+[operator.ts]: https://github.com/basaltbytes/usine/blob/main/packages/orchestrator/src/operator/operator.ts
 [operator.ts:520]: https://github.com/basaltbytes/usine/blob/a38610863e1d43adaaba85f49b90c69c1beaed53/packages/orchestrator/src/operator/operator.ts#L520
 [operator.ts:740]: https://github.com/basaltbytes/usine/blob/a38610863e1d43adaaba85f49b90c69c1beaed53/packages/orchestrator/src/operator/operator.ts#L740
 [run.ts:25]: https://github.com/basaltbytes/usine/blob/a38610863e1d43adaaba85f49b90c69c1beaed53/packages/orchestrator/src/operator/run.ts#L25

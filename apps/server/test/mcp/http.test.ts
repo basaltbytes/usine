@@ -48,7 +48,7 @@ import { FetchHttpClient, HttpRouter, HttpServer, HttpServerResponse } from "eff
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { OperationCeilingChange, OperationId, TokenName } from "../../src/auth/model.ts";
 import type { AuthStore } from "../../src/auth/store.ts";
-import { FactoryBackend } from "../../src/backend.ts";
+import { Operator } from "@usine/orchestrator/operator";
 import { Port } from "../../src/cli.ts";
 import { apiRoutes, serverLayer } from "../../src/http.ts";
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
@@ -187,7 +187,7 @@ const makeFixture = () =>
       });
       return Redacted.value(issued.secret);
     });
-    const backend = Layer.mock(FactoryBackend)({
+    const operator = Layer.mock(Operator)({
       approve: (runId) =>
         runId === "run-slow"
           ? Effect.never
@@ -217,7 +217,7 @@ const makeFixture = () =>
         Layer.provide(NodeHttpServer.layerHttpServices),
       ),
       authenticated.routes,
-    ).pipe(HttpRouter.provideRequest(Layer.merge(backend, upgrades)));
+    ).pipe(HttpRouter.provideRequest(Layer.merge(operator, upgrades)));
     const logged = HttpRouter.middleware(
       (handler) =>
         Effect.clockWith((real) =>
@@ -238,7 +238,7 @@ const makeFixture = () =>
       device,
       approvals,
       services,
-      backend,
+      operator,
       upgrades,
       browser: { session, csrf: browser.csrf },
       logs,
@@ -715,7 +715,7 @@ describe("operator MCP endpoint", () => {
 
   it.live("guards /api/mcp and limits request bodies on the assembled server", () =>
     Effect.gen(function* () {
-      const { device, approvals, services, backend, upgrades, browser } = yield* fixture;
+      const { device, approvals, services, operator, upgrades, browser } = yield* fixture;
       const context = yield* Layer.build(NodeHttpServer.layerTest);
       const origin = yield* loopbackOrigin(context);
       const listener = yield* startupListener("test").pipe(Effect.provideContext(context));
@@ -751,7 +751,7 @@ describe("operator MCP endpoint", () => {
         ),
       );
       yield* Layer.build(
-        serverLayer(backend, webRoot, listener, services, upgrades, webhooks).pipe(
+        serverLayer(operator, webRoot, listener, services, upgrades, webhooks).pipe(
           Layer.provide(catalogPools),
         ),
       );

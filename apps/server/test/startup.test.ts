@@ -26,7 +26,7 @@ import {
 } from "effect";
 import { HttpClient } from "effect/http";
 import { serverLayer } from "../src/http.ts";
-import { FactoryBackend } from "../src/backend.ts";
+import { Operator } from "@usine/orchestrator/operator";
 import { authFixture } from "./auth/fixture.ts";
 import { assert, it } from "@effect/vitest";
 import { committedBeforeCrash, submission } from "../../../packages/engine/test/support.ts";
@@ -167,7 +167,7 @@ it.live(
       const auth = yield* authFixture();
       yield* Layer.build(
         serverLayer(
-          Layer.mock(FactoryBackend)({}),
+          Layer.mock(Operator)({}),
           directory,
           listener,
           auth,
@@ -200,14 +200,9 @@ it.live("restores the startup responses when the installed routes close", () =>
     const client = yield* HttpClient.HttpClient;
     const routes = yield* Scope.make();
     yield* Layer.buildWithScope(
-      serverLayer(
-        Layer.mock(FactoryBackend)({}),
-        "",
-        listener,
-        auth,
-        Layer.empty,
-        Layer.empty,
-      ).pipe(Layer.provide(catalogPools)),
+      serverLayer(Layer.mock(Operator)({}), "", listener, auth, Layer.empty, Layer.empty).pipe(
+        Layer.provide(catalogPools),
+      ),
       routes,
     );
     const unstarted = yield* client.get("/api/overview");

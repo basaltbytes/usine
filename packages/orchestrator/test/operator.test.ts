@@ -26,7 +26,12 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { configurationLayer } from "./support/configuration.ts";
 import { fixedInstance, fixedInstanceLayer } from "./support/current-instance.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import { AttentionAcknowledgements, type AttentionAcknowledgement } from "@usine/engine/attention";
+import {
+  AttentionAcknowledgements,
+  type AttentionAcknowledgement,
+  AttentionKey,
+  AttentionRevision,
+} from "@usine/engine/attention";
 import { attentionKey, partitionNeeds } from "../src/operator/attention.ts";
 import { CycleGeneration } from "@usine/core/cycle-budget";
 import { assert, describe, it } from "@effect/vitest";
@@ -136,6 +141,7 @@ import {
   Redacted,
   Ref,
   Schema,
+  Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { LabelPreflightFinding } from "../src/label-reconciler.ts";
@@ -147,10 +153,16 @@ import {
 } from "../src/operator/transcript.ts";
 import { FailureView, LocalWorkerAccess, SshWorkerAccess } from "../src/operator/attempt.ts";
 import { PoolLimitNeed } from "../src/operator/need.ts";
-import { boardTaskRuns, CallScopeTarget, Operator } from "../src/operator/operator.ts";
+import {
+  BackendUnavailableError,
+  boardTaskRuns,
+  CallScopeTarget,
+  Operator,
+  OperatorObservation,
+} from "../src/operator/operator.ts";
 import { jsonBytes, PAGE_BYTES } from "../src/operator/page.ts";
 import type { RunTextPageView, RunTranscriptPageView } from "../src/operator/run-pages/view.ts";
-import { ReadyOverview } from "../src/operator/overview/view.ts";
+import { type FactoryOverview, ReadyOverview } from "../src/operator/overview/view.ts";
 import {
   ApprovalView,
   EditAndRetry,
@@ -1974,7 +1986,7 @@ describe("Operator", () => {
         ...fixtureInstance,
         config: decodedValue22,
       });
-      const laneOf = (overview: ReadyOverview): string | undefined =>
+      const laneOf = (overview: FactoryOverview): string | undefined =>
         overview.projects[0]?.board.lanes.find(({ items }) =>
           items.some((item) => item.itemKey === itemKey),
         )?.name;
@@ -3984,6 +3996,180 @@ describe("Operator.callScope", () => {
             Layer.provide(fixedInstanceLayer(loaded)),
           ),
         ),
+      );
+    }),
+  );
+});
+
+describe("Operator.setup", () => {
+  const unavailable = BackendUnavailableError.make({
+    message: "The GitHub App is not set up. Set it up to use operator actions.",
+  });
+  const setupLayer = (
+    dismissed: Ref.Ref<ReadonlyArray<AttentionAcknowledgement>>,
+    undone: Ref.Ref<ReadonlyArray<AttentionKey>>,
+  ) =>
+    Operator.setup("SecretsFileError").pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(OperatorObservation)({
+            overview: Effect.succeed(ReadyOverview.make({ projects: [], loops: [], needsYou: [] })),
+          }),
+          Layer.mock(AttentionAcknowledgements)({
+            dismiss: (acknowledgement) =>
+              Ref.update(dismissed, (entries) => [...entries, acknowledgement]),
+            undo: (key) => Ref.update(undone, (entries) => [...entries, key]),
+          }),
+          fixtureCurrentInstance,
+        ),
+      ),
+    );
+
+  it.effect("answers reads and admin dismissals", () =>
+    Effect.gen(function* () {
+      const dismissed = yield* Ref.make<ReadonlyArray<AttentionAcknowledgement>>([]);
+      const undone = yield* Ref.make<ReadonlyArray<AttentionKey>>([]);
+      const key = AttentionKey.make({ id: "need-1", revision: AttentionRevision.make("1") });
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        const overview = yield* operator.overview;
+        assert(overview._tag === "NeedsSetup");
+        assert.strictEqual(overview.errorTag, "SecretsFileError");
+
+        const denied = yield* operator
+          .dismissNeed(key)
+          .pipe(Effect.provideService(RequestPermissions, []), Effect.flip);
+        assert.strictEqual(denied._tag, "AccessDenied");
+        const afterDenial = yield* Ref.get(dismissed);
+        assert.deepStrictEqual(afterDenial, []);
+
+        yield* operator.dismissNeed(key);
+        const afterDismissal = yield* Ref.get(dismissed);
+        assert.deepStrictEqual(
+          afterDismissal.map(({ id }) => id),
+          [key.id],
+        );
+
+        const undoDenied = yield* operator
+          .undoDismissNeed(key)
+          .pipe(Effect.provideService(RequestPermissions, []), Effect.flip);
+        assert.strictEqual(undoDenied._tag, "AccessDenied");
+        const afterUndoDenial = yield* Ref.get(undone);
+        assert.deepStrictEqual(afterUndoDenial, []);
+
+        yield* operator.undoDismissNeed(key);
+        const afterUndo = yield* Ref.get(undone);
+        assert.deepStrictEqual(afterUndo, [key]);
+      }).pipe(Effect.provide(setupLayer(dismissed, undone)));
+    }),
+  );
+
+  it.effect("refuses what needs the GitHub App in the member's span, and logs the refusal", () =>
+    Effect.gen(function* () {
+      const dismissed = yield* Ref.make<ReadonlyArray<AttentionAcknowledgement>>([]);
+      const undone = yield* Ref.make<ReadonlyArray<AttentionKey>>([]);
+      const worker = WorkerName.make("local");
+      const loop = LoopName.make("alpha/deploy");
+      const askId = CycleBudgetAskId.make("setup-ask");
+      const edit = EditAndRetry.make({
+        task: AttemptTask.make("Task"),
+        agent: AgentName.make("a"),
+      });
+      const intervention = yield* Schema.decodeEffect(SessionIntervention)({
+        attemptId,
+        action: { _tag: "Steer", message: "Continue" },
+      });
+      const move = BoardMove.make({
+        repository,
+        item: CoreItemNumber.make(31),
+        toLane: BoardLaneId.make("authored:ready"),
+      });
+      const spans: Array<Tracer.Span> = [];
+      const logs: Array<unknown> = [];
+      const tracer = yield* Effect.service(Tracer.Tracer);
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        // Fails the test with a defect if the call succeeds.
+        const refusal = <A, E>(call: Effect.Effect<A, E>): Effect.Effect<E> =>
+          Effect.orDie(Effect.flip(call));
+        const refusals: ReadonlyArray<
+          readonly [string, Effect.Effect<unknown>, Readonly<Record<string, string | number>>]
+        > = [
+          ["githubChanges", refusal(operator.githubChanges(runId)), { runId }],
+          ["approve", refusal(operator.approve(runId)), { runId }],
+          ["resetCycleBudget", refusal(operator.resetCycleBudget(askId)), { askId }],
+          ["retry", refusal(operator.retry(runId)), { runId }],
+          [
+            "resolveFailure",
+            refusal(operator.resolveFailure(runId, attemptId)),
+            { runId, attemptId },
+          ],
+          [
+            "applyCiLabels",
+            refusal(operator.applyCiLabels(runId, attemptId)),
+            { runId, attemptId },
+          ],
+          [
+            "editAndRetry",
+            refusal(operator.editAndRetry(runId, edit)),
+            { runId, agent: edit.agent },
+          ],
+          ["runAgain", refusal(operator.runAgain(runId, edit)), { runId, agent: edit.agent }],
+          [
+            "intervene",
+            refusal(operator.intervene(runId, intervention)),
+            { runId, attemptId, action: "Steer" },
+          ],
+          ["cancel", refusal(operator.cancel(runId)), { runId }],
+          [
+            "callScope",
+            refusal(operator.callScope(CallScopeTarget.Run({ runId }))),
+            { target: "Run" },
+          ],
+          ["runWorkerPreflight", refusal(operator.runWorkerPreflight(worker)), { worker }],
+          ["discardLeftovers", refusal(operator.discardLeftovers(worker)), { worker }],
+          [
+            "moveBoardItem",
+            refusal(operator.moveBoardItem(move)),
+            { repository, item: move.item, lane: move.toLane },
+          ],
+          ["pause", refusal(operator.pause(loop)), { loop }],
+          ["unpause", refusal(operator.unpause(loop)), { loop }],
+        ];
+        for (const [operation, call, ids] of refusals) {
+          const refused = yield* call;
+          assert.deepStrictEqual(refused, unavailable, operation);
+          const span = spans.find(({ name }) => name === `Operator.${operation}`);
+          assert(span !== undefined, `Operator.${operation} opened no span`);
+          assert.deepStrictEqual(
+            Object.fromEntries(Object.keys(ids).map((name) => [name, span.attributes.get(name)])),
+            ids,
+            operation,
+          );
+        }
+        assert.deepStrictEqual(
+          logs,
+          refusals.map(([operation, , ids]) => [
+            "Operator call refused; the GitHub App is not set up",
+            { operation, errorTag: "SecretsFileError", ...ids },
+          ]),
+        );
+      }).pipe(
+        Effect.withTracer(
+          Tracer.make({
+            span: (options) => {
+              const span = tracer.span(options);
+              spans.push(span);
+              return span;
+            },
+          }),
+        ),
+        Effect.withLogger(
+          Logger.make<unknown, void>(({ logLevel, message }) => {
+            if (logLevel === "Info") logs.push(message);
+          }),
+        ),
+        Effect.provide(setupLayer(dismissed, undone)),
       );
     }),
   );

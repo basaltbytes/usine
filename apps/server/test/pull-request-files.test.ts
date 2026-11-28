@@ -25,10 +25,14 @@ import {
   ProjectNotInstalledError,
   RepositoryId,
 } from "@usine/github/github-app";
-import { ConfigurationView, PAGE_BYTES, SettingsView } from "@usine/orchestrator/operator";
+import {
+  ConfigurationView,
+  Operator,
+  PAGE_BYTES,
+  SettingsView,
+} from "@usine/orchestrator/operator";
 import { DateTime, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse, HttpRouter } from "effect/http";
-import { FactoryBackend } from "../src/backend.ts";
 import { apiRoutes } from "../src/http.ts";
 import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
 
@@ -125,7 +129,7 @@ const fixture = Effect.fn(function* (
       HttpRouter.provideRequest(
         Layer.mergeAll(
           github,
-          Layer.mock(FactoryBackend)({ configuration: Effect.succeed(configuration) }),
+          Layer.mock(Operator)({ configuration: Effect.succeed(configuration) }),
           Layer.succeed(RequestPermissions, permissions),
         ),
       ),
