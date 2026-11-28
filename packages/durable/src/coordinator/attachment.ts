@@ -2,7 +2,6 @@ import type { AttemptId } from "@usine/core/attempt";
 import { Effect, Option, type Scope, Stream, SubscriptionRef } from "effect";
 
 import type { AttemptRequest } from "../attempt-runtime.ts";
-import type { AttachedCall, DelegationAttachment } from "./delegation/journal.ts";
 
 /** Why the attached `execute` call ends for good: a cancel, or a failure of its sink. */
 type Ending = "canceled" | "sink failed";
@@ -39,6 +38,14 @@ interface Releasing {
 
 type State = Detached | Attaching | Attached | Releasing;
 
+/** An attached `execute` call, as a delegation sees it. */
+export interface AttachedCall {
+  /** The call's request, which supplies the child host and environment. */
+  readonly request: AttemptRequest;
+  /** Whether the call has stopped relaying the Attempt since, as on a process stop. */
+  readonly stopped: Effect.Effect<boolean>;
+}
+
 const detached: State = { _tag: "Detached" };
 
 /**
@@ -71,8 +78,12 @@ export interface Attachment {
   readonly detached: (call: CallNumber) => Effect.Effect<void>;
   /** Whether no call relays the Attempt or waits in `hold` to. */
   readonly isIdle: Effect.Effect<boolean>;
-  /** The attachment as the Attempt's delegations see it. */
-  readonly delegation: DelegationAttachment;
+  /** The call that holds the Attempt, or `None` while none does. */
+  readonly call: Effect.Effect<Option.Option<CallNumber>>;
+  /** Whether a call relays the Attempt and its children run. */
+  readonly isAttached: Effect.Effect<boolean>;
+  /** Waits for an attached call and returns it. */
+  readonly next: Effect.Effect<AttachedCall>;
 }
 
 /** Returns the attachment of Attempt `attemptId`, which no call relays yet. */
@@ -170,16 +181,19 @@ export const attachmentFor = Effect.fn("Attachment.make")(function* (attemptId: 
     isIdle: SubscriptionRef.get(state).pipe(
       Effect.map((current) => isDetached(current) && waiting === 0),
     ),
-    delegation: {
-      isAttached: SubscriptionRef.get(state).pipe(Effect.map(isAttached)),
-      next: nextAttached.pipe(
-        Effect.map(({ call, request }): AttachedCall => ({
-          request,
-          stopped: SubscriptionRef.get(state).pipe(
-            Effect.map((current) => !(current._tag === "Attached" && current.call === call)),
-          ),
-        })),
+    call: SubscriptionRef.get(state).pipe(
+      Effect.map((current) =>
+        current._tag === "Detached" ? Option.none<CallNumber>() : Option.some(current.call),
       ),
-    },
+    ),
+    isAttached: SubscriptionRef.get(state).pipe(Effect.map(isAttached)),
+    next: nextAttached.pipe(
+      Effect.map(({ call, request }): AttachedCall => ({
+        request,
+        stopped: SubscriptionRef.get(state).pipe(
+          Effect.map((current) => !(current._tag === "Attached" && current.call === call)),
+        ),
+      })),
+    ),
   } satisfies Attachment;
 });

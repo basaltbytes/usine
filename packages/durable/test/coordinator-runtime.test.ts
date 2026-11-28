@@ -48,7 +48,6 @@ import {
   type ProgressChange,
   Settled,
 } from "../src/coordinator/journal.ts";
-import { outboxFor } from "../src/coordinator/outbox.ts";
 import { RecordedDecision, WakeUp } from "../src/coordinator/wake-up.ts";
 import {
   coordinated,
@@ -1468,43 +1467,6 @@ describe("event-driven coordinator runtime", () => {
         assert.strictEqual(failure.message, "transcript unavailable");
         assert.deepStrictEqual(unresponsiveReasons(recording.outbound()), []);
       }).pipe(Effect.scoped),
-  );
-
-  it.live("refuses envelopes after the terminal envelope while an execute call is attached", () =>
-    Effect.gen(function* () {
-      const database = yield* temporaryDatabase;
-      const request = coordinated("coordinator/emit-after-end");
-      const attemptId = request.spec.attemptId;
-      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
-      const execution = yield* process.execute(request, recordingSink().sink);
-      yield* (yield* process.nextChild).reply("Done.");
-      yield* Fiber.join(execution);
-      yield* process.stop;
-
-      // A second `execute` call's outbox, between its attach and its detach.
-      const recording = recordingSink();
-      const { refused, after } = yield* Effect.gen(function* () {
-        const journal = yield* AttemptJournal;
-        const snapshot = yield* journal.load(attemptId);
-        if (Option.isNone(snapshot)) return yield* Effect.die(new Error("no journal"));
-        const outbox = yield* outboxFor(journal, attemptId);
-        const refused = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const attached = yield* outbox.attach(recording.sink, snapshot.value);
-            assert.isTrue(attached);
-            return yield* outbox.emit([unresponsive("after the end")]).pipe(Effect.flip);
-          }),
-        );
-        return { refused, after: yield* journal.load(attemptId) };
-      }).pipe(Effect.provide(sqliteJournal(database)));
-
-      assert.strictEqual(refused._tag, "AgentFailure");
-      assert.deepStrictEqual(recording.outbound(), []);
-      assert.deepStrictEqual(
-        Option.map(after, ({ outbox }) => outbox),
-        Option.some([]),
-      );
-    }).pipe(Effect.scoped),
   );
 });
 

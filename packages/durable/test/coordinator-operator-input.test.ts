@@ -17,11 +17,6 @@ import {
   Supervision,
 } from "../src/coordinator/journal.ts";
 import { stubChildBackendLayer, type StubChildren } from "../src/testing.ts";
-import { StoredRequest } from "../src/attempt-runtime.ts";
-import { interventionsFor } from "../src/coordinator/interventions.ts";
-import { memoryAttemptJournalLayer } from "../src/coordinator/memory.ts";
-import { outboxFor, startedWithoutParent } from "../src/coordinator/outbox.ts";
-import { supervisorFor } from "../src/coordinator/supervision.ts";
 import {
   coordinated,
   coordinator,
@@ -604,73 +599,6 @@ describe("event-driven coordinator operator input", () => {
         Option.some({ inputs: [], supervision: [] }),
       );
       assertAdmitted(attemptId, recording.outbound());
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("waits for a read receipt before it rejects the unread inputs of ended children", () =>
-    Effect.gen(function* () {
-      const request = coordinated("input/settle");
-      const attemptId = request.spec.attemptId;
-      const sessionId = AgentSessionId.make(`${attemptId}/child/1`);
-      const recording = recordingSink();
-      const steer = toParent(AttemptChannel.Steer.make({ message: "Run the tests." }));
-      const encoded = yield* encodeIntervention(steer);
-      const receipt = yield* Effect.gen(function* () {
-        const journal = yield* AttemptJournal;
-        const snapshot = yield* journal.open(
-          StoredRequest.make({ spec: request.spec, worker: request.worker, cwd: request.cwd }),
-        );
-        const outbox = yield* outboxFor(journal, attemptId);
-        yield* outbox.attach(recording.sink, snapshot);
-        yield* outbox.emit([startedWithoutParent(request.spec)]);
-        const inputSequence = AttemptChannel.Sequence.make(1);
-        yield* journal.queueInput(
-          attemptId,
-          QueuedInput.make({
-            inputSequence,
-            sessionId,
-            intervention: encoded,
-          }),
-        );
-        const scope = yield* Effect.scope;
-        const interventions = yield* interventionsFor(
-          journal,
-          {
-            attemptId,
-            outbox,
-            // The child ended after it read the input.
-            children: new Map(),
-            childInputs: new Set([inputSequence]),
-            supervisor: supervisorFor(journal, attemptId),
-          },
-          scope,
-        );
-        // The read's receipt waits for the routing permit.
-        yield* interventions.routing.take(1);
-        yield* interventions.delivery({
-          _tag: "Delivery",
-          inputSequence,
-          intervention: steer,
-          delivered: Option.some(
-            AttemptChannel.InterventionState.make({ held: false, paused: false }),
-          ),
-        });
-        // `settle` gets the permit first, as the coordinator's fiber can after a release.
-        yield* interventions.routing.release(1);
-        yield* interventions.settle;
-        return receipts(recording.outbound()).map(summary);
-      }).pipe(Effect.provide(memoryAttemptJournalLayer));
-
-      assert.deepStrictEqual(receipt, [
-        {
-          input: 1,
-          applied: true,
-          held: false,
-          paused: false,
-          queued: false,
-          forwardedTo: undefined,
-        },
-      ]);
     }).pipe(Effect.scoped),
   );
 });

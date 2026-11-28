@@ -1,29 +1,9 @@
-import {
-  type AgentReport,
-  AgentSessionError,
-  ChildBackend,
-  reportText,
-  type RunningSession,
-} from "@usine/agents/runtime";
-import type { AgentSessionId, ChildSessionCount } from "@usine/core/agent/session";
+import { ChildBackend } from "@usine/agents/runtime";
 import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { AgentFailure, type AttemptFailure, InfraFailure } from "@usine/core/attempt/failure";
 import { type StepCompletion, StepResult } from "@usine/core/step/result";
-import {
-  Cause,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Match,
-  Option,
-  Schema,
-  Scope,
-  Semaphore,
-} from "effect";
+import { Cause, type Duration, Effect, Exit, Layer, Match, Option, Scope, Semaphore } from "effect";
 
 import {
   AttemptReport,
@@ -39,33 +19,22 @@ import {
   AttemptStarted,
   apply,
   AwaitingStart,
-  BLANK_REPORT_MESSAGE,
-  ChildAtCapacity,
-  ChildFailed,
-  ChildInterrupted,
-  ChildReported,
   clamp,
-  CoordinatorEvent,
+  type CoordinatorEvent,
   type CoordinatorState,
   type EffectIntent,
-  FIRST_ASSIGNMENT,
-  ReservedReport,
   ruleFor,
 } from "./rules.ts";
-import { delegate, type DelegationOutcome } from "./delegation/delegation.ts";
-import type { DelegationHub } from "./delegation/journal.ts";
+import { type Delegations, delegationsFor } from "./delegation/delegation.ts";
 import type { JournalError } from "./journal-error.ts";
-import { childSessionId } from "./sessions.ts";
 import { type Attachment, attachmentFor } from "./attachment.ts";
 import { buildAttemptContext } from "./context.ts";
-import { coordinatorCall, journalDelegation } from "./delegation.ts";
 import {
   AttemptJournal,
   type CoordinatorOutcome,
   type CoordinatorSnapshot,
   Delegate,
   Delegation,
-  type DelegationRecord,
   Failed,
   Finish,
   type Intent,
@@ -75,10 +44,8 @@ import {
 } from "./journal.ts";
 import { type Outbox, outboxFor, startedWithoutParent } from "./outbox.ts";
 import { type Interventions, interventionsFor } from "./interventions.ts";
-import { type Supervisor, supervisorFor } from "./supervision.ts";
 import {
   decodeDecision,
-  decodeOutcome,
   decodeState,
   encodeDecision,
   encodeEvent,
@@ -91,10 +58,7 @@ import { RecordedDecision, WakeUp } from "./wake-up.ts";
 interface CoordinatorHub {
   readonly attemptId: AttemptId;
   readonly outbox: Outbox;
-  readonly children: Map<AgentSessionId, RunningSession>;
-  readonly childSpawns: Set<string>;
-  readonly childInputs: Set<number>;
-  readonly supervisor: Supervisor;
+  readonly delegations: Delegations;
   readonly interventions: Interventions;
   /** The `execute` call relaying the Attempt. */
   readonly attachment: Attachment;
@@ -118,68 +82,6 @@ const unreadable = (error: UnreadableRecord) =>
 
 const canceledFailure = () =>
   AgentFailure.make({ message: "The attempt was canceled, and its children stopped" });
-
-/** How long a process stop waits for a live child's turn to stop before its session closes. */
-const CHILD_STOP_GRACE = Duration.seconds(10);
-
-const nonEmpty = (text: string, fallback: string) => (text.trim() === "" ? fallback : text);
-
-/**
- * Returns the event that ends delegation `child` with `outcome`. Dies on `BudgetExceeded`: the
- * transition that decided the delegation numbered it within the child-session budget, so its
- * journal never refuses it.
- */
-const eventOf = (
-  child: ChildSessionCount,
-  outcome: DelegationOutcome,
-): Effect.Effect<CoordinatorEvent> =>
-  Match.valueTags(outcome, {
-    Reported: ({ report, answeredOperator }) =>
-      Effect.succeed<CoordinatorEvent>(
-        ChildReported.make({ child, report, answeredOperator, reserved: Option.none() }),
-      ),
-    Reserved: ({ report }) =>
-      Effect.succeed(
-        Match.valueTags(report, {
-          AgentCapacityError: ({ message, resetsAt }): CoordinatorEvent =>
-            ChildAtCapacity.make({
-              child,
-              message: nonEmpty(
-                message,
-                "The model provider refused the child for lack of capacity",
-              ),
-              resetsAt,
-            }),
-          AgentBlockedError: (blocked) => reservedEvent(child, "blocked", blocked),
-          AgentQuestionError: (question) => reservedEvent(child, "question", question),
-          AgentResultError: (failed) => reservedEvent(child, "failed", failed),
-        }),
-      ),
-    Interrupted: ({ reason }) =>
-      Effect.succeed<CoordinatorEvent>(
-        ChildInterrupted.make({ child, reason: nonEmpty(reason, "the child stopped") }),
-      ),
-    BudgetExceeded: ({ attempted }) =>
-      Effect.die(
-        new Error(
-          `The coordinator's delegation ${child} was refused as child ${attempted} over the budget`,
-        ),
-      ),
-  });
-
-const reservedEvent = (
-  child: ChildSessionCount,
-  kind: ReservedReport["kind"],
-  report: AgentReport,
-): CoordinatorEvent =>
-  ChildReported.make({
-    child,
-    report: reportText(report),
-    answeredOperator: false,
-    reserved: Option.some(
-      ReservedReport.make({ kind, message: nonEmpty(report.message, BLANK_REPORT_MESSAGE) }),
-    ),
-  });
 
 /** Returns the terminal envelope payload and the journal outcome of a rules outcome. */
 const terminalOf = (
@@ -241,22 +143,17 @@ const make = Effect.gen(function* () {
   const created = Effect.fn("CoordinatorRuntime.hub")(function* (attemptId: AttemptId) {
     const hubScope = yield* Scope.fork(scope);
     const outbox = yield* outboxFor(journal, attemptId);
-    const children = new Map<AgentSessionId, RunningSession>();
-    const childInputs = new Set<number>();
-    const supervisor = supervisorFor(journal, attemptId);
+    const attachment = yield* attachmentFor(attemptId);
+    const delegations = yield* delegationsFor(
+      { attemptId, journal, backend, outbox, attachment },
+      hubScope,
+    );
     const hub: CoordinatorHub = {
       attemptId,
       outbox,
-      children,
-      childSpawns: new Set(),
-      childInputs,
-      supervisor,
-      interventions: yield* interventionsFor(
-        journal,
-        { attemptId, outbox, children, childInputs, supervisor },
-        hubScope,
-      ),
-      attachment: yield* attachmentFor(attemptId),
+      delegations,
+      interventions: interventionsFor(outbox, delegations),
+      attachment,
       scope: hubScope,
     };
     hubs.set(attemptId, hub);
@@ -362,98 +259,6 @@ const make = Effect.gen(function* () {
       onSome: (state) => decodeState(snapshot.attemptId, state),
     });
 
-  const delegationHub = (hub: CoordinatorHub): DelegationHub => ({
-    children: hub.children,
-    childSpawns: hub.childSpawns,
-    childInputs: hub.childInputs,
-    routing: hub.interventions.routing,
-    attachment: hub.attachment.delegation,
-    event: (event) => hub.outbox.relay([AttemptChannel.SessionEvent.make({ event })]),
-    delivery: hub.interventions.delivery,
-  });
-
-  /**
-   * Stops delegation `child` when its `execute` call is interrupted. After a cancel or a sink
-   * failure, nothing resumes the child, so its delegation is interrupted while the call is attached
-   * and the child's host stops it. Otherwise, as on a process stop, the call detaches first, so the
-   * child's harness releases its session for a later resume. A live child's delegation then aborts
-   * as on a cancel; any other delegation is interrupted.
-   */
-  const stopDelegation = <A, E>(
-    hub: CoordinatorHub,
-    child: ChildSessionCount,
-    stopping: Deferred.Deferred<void>,
-    running: Fiber.Fiber<A, E>,
-  ) =>
-    Effect.gen(function* () {
-      const annotations = { attemptId: hub.attemptId, child };
-      const ended = yield* hub.attachment.ending;
-      if (Option.isSome(ended)) {
-        yield* Effect.logInfo("The execute call ended for good; its child stops without a resume", {
-          ...annotations,
-          reason: ended.value,
-        });
-        yield* Fiber.interrupt(running);
-        return;
-      }
-      yield* hub.attachment.release;
-      if (!hub.children.has(childSessionId(hub.attemptId, child))) {
-        yield* Effect.logInfo("The execute call stopped before its child ran", annotations);
-        return;
-      }
-      yield* Effect.logInfo("The execute call stopped; stopping its live child", annotations);
-      yield* Deferred.succeed(stopping, undefined);
-      const stopped = yield* Fiber.await(running).pipe(Effect.timeoutOption(CHILD_STOP_GRACE));
-      if (Option.isNone(stopped))
-        yield* Effect.logWarning("The child didn't stop in time; its delegation is interrupted", {
-          ...annotations,
-          grace: Duration.format(CHILD_STOP_GRACE),
-        });
-    });
-
-  /** Runs delegation `record` to its outcome and records the event that ends it. */
-  const runDelegation = Effect.fn("CoordinatorRuntime.delegation")(function* (
-    hub: CoordinatorHub,
-    snapshot: CoordinatorSnapshot,
-    record: DelegationRecord,
-  ) {
-    const attemptId = hub.attemptId;
-    yield* Effect.annotateCurrentSpan({ attemptId, child: record.number });
-    const stopping = yield* Deferred.make<void>();
-    const running = yield* delegate(backend, {
-      spec: snapshot.request.spec,
-      hub: delegationHub(hub),
-      journal: journalDelegation(journal, hub.supervisor, hub.outbox, attemptId, record.number),
-      call: coordinatorCall(
-        Effect.raceFirst(hub.attachment.canceled, Deferred.await(stopping)),
-        hub.interventions.childChanged,
-      ),
-      assignment: Option.getOrElse(record.assignment, () => FIRST_ASSIGNMENT),
-    }).pipe(Effect.forkChild({ startImmediately: true }));
-    const ended = yield* Fiber.await(running).pipe(
-      Effect.onInterrupt(() => stopDelegation(hub, record.number, stopping, running)),
-    );
-    const outcome = yield* ended.pipe(
-      Effect.flatMap((delegation) => eventOf(record.number, delegation)),
-      Effect.catchIf(Schema.is(AgentSessionError), (error) =>
-        Effect.succeed<CoordinatorEvent>(
-          ChildFailed.make({
-            child: record.number,
-            message: nonEmpty(error.message, "The child session failed"),
-          }),
-        ),
-      ),
-    );
-    const encoded = yield* encodeEvent(outcome);
-    const recorded = yield* journal.settleDelegation(attemptId, record.number, encoded);
-    yield* Effect.logInfo("The coordinator's child ended", {
-      attemptId,
-      child: record.number,
-      event: outcome._tag,
-    });
-    return yield* decodeOutcome(attemptId, recorded);
-  });
-
   /** Returns the next event of an open Attempt, running its latest delegation if it is open. */
   const nextEvent = Effect.fn("CoordinatorRuntime.nextEvent")(function* (
     hub: CoordinatorHub,
@@ -473,15 +278,7 @@ const make = Effect.gen(function* () {
       return yield* Effect.die(
         new Error(`Attempt ${hub.attemptId} delegates child ${state.child} without its record`),
       );
-    return yield* Option.match(record.outcome, {
-      onNone: () =>
-        runDelegation(hub, snapshot, record).pipe(Effect.ensuring(hub.interventions.childChanged)),
-      onSome: (outcome) =>
-        Effect.logInfo("Handling the outcome the child recorded before a restart", {
-          attemptId: hub.attemptId,
-          child: record.number,
-        }).pipe(Effect.andThen(decodeOutcome(hub.attemptId, outcome))),
-    });
+    return yield* hub.delegations.run(snapshot.request.spec, record);
   });
 
   /** Decides `event` and commits the transition with its intents and envelopes. */
@@ -581,8 +378,8 @@ const make = Effect.gen(function* () {
     }
     const encodedEvent = yield* encodeEvent(event);
     const encodedState = yield* encodeState(next);
-    // Under the routing permit, so an operator input's receipts don't straddle the transition.
-    return yield* hub.interventions.routing.withPermits(1)(
+    // In order with operator input, so its receipts don't straddle the transition.
+    return yield* hub.delegations.commit(
       hub.outbox.commit(payloads, (outbound) =>
         journal.transition(
           attemptId,
@@ -607,7 +404,6 @@ const make = Effect.gen(function* () {
       if (snapshot.status._tag !== "Open") return snapshot;
       const state = yield* stateOf(snapshot);
       const event = yield* nextEvent(hub, snapshot, state);
-      yield* hub.interventions.settle;
       // Reload: the delegation saved progress that the context reads.
       const current = yield* loaded(hub.attemptId);
       if (current.status._tag !== "Open") {
@@ -660,8 +456,6 @@ const make = Effect.gen(function* () {
   ): Effect.Effect<AttemptReport, AttemptFailure | JournalError | UnreadableRecord> =>
     Effect.scoped(
       Effect.gen(function* () {
-        // Runs after the call detaches, so the coordinator's waiters see the change.
-        yield* Effect.addFinalizer(() => hub.interventions.childChanged);
         // Released after the outbox detaches, so the next call finds the outbox free.
         const call = yield* hub.attachment.hold;
         const snapshot = yield* loaded(hub.attemptId);
@@ -700,18 +494,9 @@ const make = Effect.gen(function* () {
               "The canceled Attempt's coordinator failed while it stopped; the cancel still applies",
               { cause: Cause.pretty(ended.cause) },
             );
-          if ((yield* hub.outbox.started) && !(yield* hub.outbox.ended)) {
-            // The stopped children's unread inputs get their rejection before the channel ends.
-            yield* hub.interventions.settle.pipe(
-              Effect.catch((failure) =>
-                Effect.logWarning(
-                  "Could not reject the unread operator inputs of the canceled Attempt",
-                  { errorTag: failure._tag, message: failure.message },
-                ),
-              ),
-            );
+          // The canceled delegation rejected its child's unread inputs before it returned.
+          if ((yield* hub.outbox.started) && !(yield* hub.outbox.ended))
             yield* hub.outbox.emit([AttemptChannel.Interrupted.make()]);
-          }
           yield* Effect.logInfo("The canceled Attempt stopped its children");
           return yield* canceledFailure();
         }
