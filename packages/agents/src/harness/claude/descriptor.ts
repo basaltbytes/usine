@@ -81,11 +81,6 @@ export const claude = HarnessDescriptor.make({
       ],
       lacking: [
         Lacking.make({
-          capability: "durable-coordination",
-          reason:
-            "Claude Code resumes conversations without a durable journal of usine tool intents and results",
-        }),
-        Lacking.make({
           capability: "model-check",
           reason: "Claude Code checks the model when the first request starts",
         }),
@@ -106,11 +101,6 @@ export const claude = HarnessDescriptor.make({
         "ephemeral",
       ],
       lacking: [
-        Lacking.make({
-          capability: "durable-coordination",
-          reason:
-            "Claude Code resumes conversations without a durable journal of usine tool intents and results",
-        }),
         Lacking.make({
           capability: "model-check",
           reason: "Claude Code checks the model when the first request starts",

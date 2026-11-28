@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { RoleName } from "@usine/core/agent/session";
-import { Array as Arr, Option, Result } from "effect";
+import { Option, Result } from "effect";
 import {
   admitBrain,
   AdmissionContext,
@@ -25,19 +25,6 @@ const onOrchestrator = (role: string) =>
     placements: ["orchestrator"],
     reason: `The ${role} runs on the orchestrator host`,
   });
-
-// A role that runs inside the durable journal. No adapter declares `durable-coordination`, so only
-// this test declares it.
-const journaled = RoleSpec.make({
-  name: RoleName.make("journaled"),
-  placement: onOrchestrator("journaled role"),
-  credential: Option.none(),
-  nativeTools: "none",
-  hostTools: true,
-  persistence: "journaled",
-  interventions: true,
-  output: "text",
-});
 
 // The supervisor (#799) has no runtime yet, so only this test declares it.
 const supervisor = RoleSpec.make({
@@ -87,33 +74,6 @@ const local = AdmissionContext.make({ placement: "local", credential: "host-logi
 const orchestrator = AdmissionContext.make({ placement: "orchestrator", credential: "host-login" });
 
 describe("brain admission", () => {
-  it("requires durable coordination, rather than a particular harness ID", () => {
-    for (const id of ["claude", "codex", "pi"]) {
-      const result = admitBrain(catalog, journaled, brain(id), orchestrator);
-      assert(Result.isFailure(result));
-      assert.strictEqual(result.failure.role, "journaled");
-      assert.strictEqual(result.failure.missing[0].capability, "durable-coordination");
-      assert.include(result.failure.message, "durable journal");
-    }
-    const template = catalog.descriptors.find(({ id }) => id === "pi");
-    assert(template !== undefined);
-    const declaring = HarnessDescriptor.make({
-      ...template,
-      id: Harness.make("journaled"),
-      capabilities: Arr.map(template.capabilities, (profile) =>
-        CapabilityProfile.make({
-          ...profile,
-          supported: [...profile.supported, "durable-coordination"],
-          lacking: profile.lacking.filter(
-            ({ capability }) => capability !== "durable-coordination",
-          ),
-        }),
-      ),
-    });
-    const declared = HarnessCatalog.make({ descriptors: [...catalog.descriptors, declaring] });
-    assert(Result.isSuccess(admitBrain(declared, journaled, brain("journaled"), orchestrator)));
-  });
-
   it("admits coding agents on supported workers and returns adapter reasons for every remote Pi refusal", () => {
     for (const id of catalog.ids.filter((harness) => harness !== "opencode"))
       assert(Result.isSuccess(admitBrain(catalog, codingAgent, brain(id), local)));
@@ -358,7 +318,7 @@ describe("brain admission", () => {
       ],
     });
     const extended = HarnessCatalog.make({ descriptors: [...catalog.descriptors, unbounded] });
-    for (const role of [codingAgent, journaled, supervisor, reviewer])
+    for (const role of [codingAgent, supervisor, reviewer])
       for (const placement of Placement.literals)
         for (const credential of CredentialRoute.literals) {
           const expected = [
@@ -430,9 +390,8 @@ describe("brain admission", () => {
       "launch",
     ]);
     // Pi declares no pool for a gateway subscription, so Pi reports a subscription's pool itself.
-    const onOrchestratorTools = RoleSpec.make({ ...journaled, persistence: "saved" });
-    assert.deepStrictEqual(pools("pi", onOrchestratorTools, "orchestrator"), [
-      "launch",
+    assert.deepStrictEqual(pools("pi", supervisor, "orchestrator"), [
+      "refused",
       "launch",
       "launch",
       "apiKeys",

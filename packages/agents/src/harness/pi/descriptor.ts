@@ -35,11 +35,6 @@ export const pi = HarnessDescriptor.make({
       ],
       lacking: [
         Lacking.make({
-          capability: "durable-coordination",
-          reason:
-            "Pi persists conversations without a durable journal of usine tool intents and results",
-        }),
-        Lacking.make({
           capability: "plan-windows",
           reason: "Pi does not report subscription rate windows",
         }),
@@ -61,11 +56,6 @@ export const pi = HarnessDescriptor.make({
         "ephemeral",
       ],
       lacking: [
-        Lacking.make({
-          capability: "durable-coordination",
-          reason:
-            "Pi persists conversations without a durable journal of usine tool intents and results",
-        }),
         Lacking.make({
           capability: "plan-windows",
           reason: "Pi does not report subscription rate windows",

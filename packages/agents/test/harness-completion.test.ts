@@ -166,7 +166,6 @@ describe("structured completions through the registry", () => {
       const runtime = yield* (yield* Harnesses).runtime(claude.id);
       for (const role of [
         RoleSpec.make({ ...decision, persistence: "saved" }),
-        RoleSpec.make({ ...decision, persistence: "journaled" }),
         RoleSpec.make({ ...decision, output: "text" }),
       ]) {
         const refused = yield* runtime

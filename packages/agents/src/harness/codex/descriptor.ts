@@ -149,11 +149,6 @@ export const codex = HarnessDescriptor.make({
       lacking: [
         closedToolsLacking,
         Lacking.make({
-          capability: "durable-coordination",
-          reason:
-            "Codex resumes conversations without a durable journal of usine tool intents and results",
-        }),
-        Lacking.make({
           capability: "cost-usd",
           reason: "Codex reports tokens; usine estimates USD from a price table",
         }),
@@ -174,11 +169,6 @@ export const codex = HarnessDescriptor.make({
       ],
       lacking: [
         closedToolsLacking,
-        Lacking.make({
-          capability: "durable-coordination",
-          reason:
-            "Codex resumes conversations without a durable journal of usine tool intents and results",
-        }),
         Lacking.make({
           capability: "cost-usd",
           reason: "Codex reports tokens; usine estimates USD from a price table",
