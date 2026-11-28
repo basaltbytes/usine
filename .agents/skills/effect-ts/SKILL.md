@@ -15,16 +15,17 @@ Every API name in this skill is verified against `effect@4.0.6`, the version pin
 
 When working in any repo that uses Effect (`effect` or `@effect/*` in package/dependency files), verify against the Effect source before writing, reviewing, or refactoring Effect code. Do not rely on stale memory, blog posts, or high-level docs alone.
 
-- **API names and signatures**: grep the installed pinned package first, at `node_modules/.pnpm/effect@<pinned>*/node_modules/effect/dist/*.d.ts` (plus `src/` and `internal/` for semantics). It is the exact version the code compiles against. Cite the `.d.ts` or source line when you state how something behaves.
+- **API names and signatures**: grep the installed pinned package first, at `node_modules/effect/dist/*.d.ts` (plus `node_modules/effect/src/` and its `internal/` folder for semantics). pnpm links `node_modules/effect` in the repository root and in each package that depends on `effect`. It is the exact version the code compiles against. Cite the `.d.ts` or source line when you state how something behaves.
 - **Behavior**: for a question about what the code does at runtime, such as how a decoder treats an absent key or what a stream emits for a blank line, prove it with a throwaway `node --input-type=module` probe against the installed package. Do not answer it by reading alone.
-- **Broader reading** (tests, examples, implementation context): use the repo-local shallow mirror at `.agent-sources/effect/`; create it if missing with `mkdir -p .agent-sources && git clone --depth 1 --filter=blob:none https://github.com/effect-ts/effect.git .agent-sources/effect` (or the `effect_source` tool if available). The mirror follows upstream main, which is usually ahead of the pinned version. When the two disagree, the installed package is correct. Keep the mirror out of product commits via `.git/info/exclude`, not the project `.gitignore`.
+- **Broader reading** (implementation context): read `node_modules/effect/src/`, the source of the pinned version. The main checkout can also hold a shallow upstream mirror at `.agent-sources/effect/`, with tests and examples; worktrees and workers do not have it. The mirror follows upstream main, which is usually ahead of the pinned version. When the two disagree, the installed package is correct.
 
 ## Local Source References
 
-- **repo-local Effect source mirror** (canonical for current work): `.agent-sources/effect/`
+- **installed Effect source** (canonical for current work): `node_modules/effect/src/`
+- **upstream mirror** (main checkout only): `.agent-sources/effect/`
 - **effect-solutions** (best practices, docs, examples): `~/Code/kitlangton/effect-solutions/`
 - **fallback global Effect monorepo**: `~/Code/effect-ts/effect/`
-- Search source for implementations: `grep -r "pattern" .agent-sources/effect/packages/effect/src/`
+- Search source for implementations: `grep -r "pattern" node_modules/effect/src/`
 
 ## Effect.gen and Effect.fn
 

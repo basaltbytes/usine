@@ -46,13 +46,14 @@ Agent PRs merge through you, one at a time:
 4. Merge with the repository's merge method. Then watch the default branch's workflows for that commit and retry transient failures once.
 5. Record the merge under Done with the issue it closed, and remove the PR from the watchlist.
 
-Never merge a release or version-bump PR; publishing belongs to the human. Never close a PR the human has not decided on.
+Never merge a release or version-bump PR; publishing belongs to the human. A `next` snapshot is the exception: when the default branch is green and the instance needs what merged, dispatch `gh workflow run release.yml --ref main` yourself. Never close a PR the human has not decided on.
 
 ## Instance changes
 
 - **Loops and agents** live in the configuration store, not in files. Read the entity, change the text, write it back with the latest revision number: `scripts/config-edit.sh <kind> <name>` does the round trip and refuses on a stale revision. A prompt renders when the run is created, so a waiting run keeps the old prompt: cancel it, remove the trigger label for one poll, re-add it.
 - **Pause before a risky edit**: pause the loop, edit, resume. New loops start paused.
 - **Upgrade**: `GET /api/upgrade` for the state; `POST /api/upgrade` with `{"timing":"idle"}` or `"now"`. Before a release that migrates storage, take a backup with `usine backup` on the host and note the path under Done. After the restart: check the host log for errors, confirm the version with `GET /api/version`, re-read the admin token into `env.sh` (every `usine up` writes a new one, so the old bearer answers 401), and watch one run finish end to end before the next upgrade.
+- **Upgrades on a busy queue**: an idle upgrade starts no new attempt until the running ones end, so it stalls the factory for as long as the longest running attempt. Request it when the fewest long runs are in flight, such as after the developer runs opened their pull requests. Release and upgrade once for several merges that can't affect each other: different tracks, or a worker kind the instance doesn't run. A merge that changes the attempt path of every worker still gets its own upgrade and one watched attempt. A merge deploys nothing until the release, so it never has to wait for an upgrade.
 - **Host access**: `env.sh` names the SSH destination and instance folder when there is one. `usine` may not be on the SSH `PATH`; use the absolute path `discover.md` found. Root changes, credential changes, and anything the permission classifier refuses go to the human as a ready-made script under Actions.
 
 ## Scripts for the human
