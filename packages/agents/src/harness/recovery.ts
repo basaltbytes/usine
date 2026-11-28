@@ -116,7 +116,7 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
       const read = yield* Effect.result(options.read);
       const reason = yield* ending;
       if (Option.isSome(reason))
-        return yield* Effect.logDebug("Session stopped reading its harness output", {
+        return yield* Effect.logInfo("Session stopped reading its harness output", {
           ...fields,
           reason: reason.value,
         });
@@ -131,7 +131,7 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
     yield* Effect.annotateCurrentSpan({ ...fields, errorTag: error._tag });
     const reason = yield* ending;
     if (Option.isSome(reason)) {
-      yield* Effect.logDebug("Skipping the report of a failed operation", {
+      yield* Effect.logInfo("Skipping the report of a failed operation", {
         ...fields,
         errorTag: error._tag,
         reason: reason.value,

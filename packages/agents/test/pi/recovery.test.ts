@@ -187,6 +187,21 @@ describe("the recovery of a session from a lost harness process", () => {
     }),
   );
 
+  it.effect("neither reopens nor fails again when the process of an ended session is lost", () =>
+    Effect.gen(function* () {
+      const harness = yield* scripted("ended", {});
+      const loop = yield* Effect.forkChild(harness.recovery.loop);
+      const outside = failure("The operator's operation failed", new Error("refused"));
+      yield* harness.channel.fail(outside);
+      yield* Queue.fail(harness.first, lost);
+      yield* Queue.end(harness.second);
+      yield* Fiber.join(loop);
+      const error = yield* Effect.flip(Fiber.join(harness.result));
+      assert.strictEqual(error, outside);
+      assert.deepStrictEqual(harness.steps, []);
+    }),
+  );
+
   it.effect("neither reopens nor fails nor warns while the attempt stops", () => {
     const logs = capturedLogs();
     return Effect.gen(function* () {

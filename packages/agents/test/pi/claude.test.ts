@@ -3033,6 +3033,45 @@ describe("Claude child backend", () => {
       }),
     );
 
+    it.effect("ends the call in flight as interrupted when a remote process is lost", () =>
+      Effect.gen(function* () {
+        const { outputs, layer, prompted, inputs } = yield* resumableSdk();
+        yield* Effect.gen(function* () {
+          const running = yield* (yield* ChildBackend).launch(
+            request(undefined, undefined, exitingHost(0)),
+          );
+          const events: Array<AgentSessionEvent> = [];
+          yield* Effect.forkScoped(
+            running.events.pipe(
+              Stream.runForEach((event) => Effect.sync(() => events.push(event))),
+            ),
+          );
+          const result = yield* Effect.forkChild(running.result);
+          yield* Deferred.await(prompted);
+          assert.strictEqual((yield* Queue.take(inputs)).message.content, request().prompt);
+          yield* Queue.offer(outputs[0]!, {
+            type: "assistant",
+            message: {
+              content: [{ type: "tool_use", id: "bash-1", name: "Bash", input: { command: "ls" } }],
+            },
+          });
+          while (!events.some((event) => event._tag === "ToolStarted")) yield* Effect.yieldNow;
+          yield* Queue.offer(outputs[0]!, lost);
+          assert.strictEqual((yield* Queue.take(inputs)).message.content, CONTINUATION_MESSAGE);
+          yield* Queue.offer(outputs.at(-1)!, answered("Continued"));
+          assert.strictEqual((yield* Fiber.join(result)).message, "Continued");
+          assert.deepStrictEqual(
+            events.flatMap((event) =>
+              event._tag === "ToolFinished"
+                ? [{ callId: event.callId, tool: event.tool, isError: event.isError }]
+                : [],
+            ),
+            [{ callId: "bash-1", tool: "Bash", isError: true }],
+          );
+        }).pipe(Effect.provide(layer), Effect.scoped);
+      }),
+    );
+
     it.effect("returns the kept answer on a Release after a process resume", () =>
       Effect.gen(function* () {
         const { outputs, layer, prompted } = yield* resumableSdk();
