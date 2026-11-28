@@ -6,7 +6,14 @@ import {
   TurnAccessError,
   type TurnRequests,
 } from "@usine/orchestrator/conversation/access";
-import { Operator, type WriteRequest } from "@usine/orchestrator/operator";
+import {
+  type CallRefusedError,
+  type CallResolution,
+  type CallTargetNotFoundError,
+  ConfigurationEditor,
+  Operator,
+} from "@usine/orchestrator/operator";
+import { type CallRequest, isWriteRequest } from "@usine/orchestrator/operator/http";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { Authentication } from "../auth/authentication.ts";
@@ -29,13 +36,15 @@ export interface TurnServices {
   readonly router: HttpRouter.HttpRouter;
   readonly authentication: Authentication["Service"];
   readonly operator: Operator["Service"];
+  readonly editor: ConfigurationEditor["Service"];
 }
 
 /**
  * Returns the operator toolkit of a turn whose read-only credential is `secret`: the read tools
  * that the credential allows, answered through the router with it, and the tools that need more
  * than `read` within the posting token's operation `ceiling`. A call of one of those is resolved
- * by the Operator with the turn's current read access and goes to `requests`, which run it under a
+ * with the turn's current read access, by the Operator for a write operation and by the
+ * configuration editor for a configuration write, and goes to `requests`, which run it under a
  * standing grant or store a permission request; it never reaches the router with the turn's
  * credential.
  */
@@ -45,13 +54,17 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
   ceiling: Option.Option<ReadonlyArray<OperationId>>,
   requests: TurnRequests,
 ) {
-  const { authentication, operator } = services;
+  const { authentication, operator, editor } = services;
+  const resolution = (
+    request: CallRequest,
+  ): Effect.Effect<CallResolution<CallRequest>, CallTargetNotFoundError | CallRefusedError> =>
+    isWriteRequest(request) ? operator.resolveWrite(request) : editor.resolveWrite(request);
   // Resolved with the turn's current read access, so a target it can't read is not found.
-  const resolve = (request: WriteRequest) =>
+  const resolve = (request: CallRequest) =>
     authentication.authenticate(Redacted.value(secret)).pipe(
       Effect.mapError(({ message }) => message),
       Effect.flatMap((current) =>
-        operator.resolveWrite(request).pipe(
+        resolution(request).pipe(
           Effect.provideService(RequestPermissions, current.permissions),
           Effect.mapError(({ message }) => message),
         ),
@@ -95,11 +108,12 @@ export const turnAccessLayer = Layer.effect(
     const router = yield* HttpRouter.HttpRouter;
     const authentication = yield* Authentication;
     const operator = yield* Operator;
+    const editor = yield* ConfigurationEditor;
     const document = yield* Schema.decodeUnknownEffect(PublishedApi)(operatorOpenApi()).pipe(
       Effect.orDie,
     );
     const tools = yield* loadOperatorTools(document);
-    const services: TurnServices = { tools, router, authentication, operator };
+    const services: TurnServices = { tools, router, authentication, operator, editor };
     return TurnAccess.of({
       open: Effect.fn("Supervisor.turnAccess")(function* (member, credential, scope, requests) {
         yield* Effect.annotateCurrentSpan({ member: member.login });

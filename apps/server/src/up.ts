@@ -328,6 +328,7 @@ const start = Effect.fnUntraced(function* (
               Layer.mergeAll(
                 Layer.succeedContext(context),
                 Layer.succeed(Authentication, auth.authentication),
+                Layer.succeed(ConfigurationEditor, configurationEditor),
                 Layer.succeed(CurrentInstance, instances),
                 database,
                 NodeServices.layer,

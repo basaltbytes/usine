@@ -22,22 +22,38 @@ export class CallTargetNotFoundError extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-/** A write operation's call as the Operator resolves it, without running it. */
-export interface WriteResolution<K extends WriteOperation = WriteOperation> {
+/** A supervisor turn's call names an operation or a target that a turn can't request. */
+export class CallRefusedError extends Schema.TaggedError<
+  CallRefusedError,
+  Brand.Brand<"@usine/orchestrator/operator/operations/resolution/CallRefusedError">
+>("@usine/orchestrator/CallRefusedError")("CallRefusedError", {
+  /** The text that the supervisor reads, such as where a member makes the change instead. */
+  message: Schema.String,
+}) {}
+
+/** A supervisor turn's call of `request`, resolved without running it. */
+export interface CallResolution<Request> {
   readonly target: CallTarget;
   readonly scope: AccessScope;
   readonly permission: WritePermission;
   /** The request with its input as resolved, such as a short loop name qualified with its project. */
-  readonly request: WriteRequest<K>;
+  readonly request: Request;
 }
 
-const readable = <A, E extends { readonly _tag: string }>(
+/** A write operation's call as the Operator resolves it, without running it. */
+export type WriteResolution<K extends WriteOperation = WriteOperation> = CallResolution<
+  WriteRequest<K>
+>;
+
+/**
+ * Runs `lookup` for a supervisor permission request. A lookup that fails is the `noun` of the call
+ * not found.
+ */
+export const findable = <A, E extends { readonly _tag: string }>(
   noun: string,
   lookup: Effect.Effect<A, E>,
-  scopeOf: (found: A) => AccessScope,
 ) =>
   lookup.pipe(
-    Effect.tap((found) => requirePermission("read", scopeOf(found))),
     Effect.tapError((error) =>
       Effect.logInfo("Supervisor call refused: its target can't be read", {
         target: noun,
@@ -49,7 +65,21 @@ const readable = <A, E extends { readonly _tag: string }>(
     ),
   );
 
+/**
+ * Runs `lookup` for a supervisor permission request and checks that the caller can read the scope
+ * of what it finds. A lookup that fails, or a scope that the caller can't read, is the `noun` of
+ * the call not found.
+ */
+export const readable = <A, E extends { readonly _tag: string }>(
+  noun: string,
+  lookup: Effect.Effect<A, E>,
+  scopeOf: (found: A) => AccessScope,
+) => findable(noun, lookup.pipe(Effect.tap((found) => requirePermission("read", scopeOf(found)))));
+
 const itself = (scope: AccessScope) => scope;
+
+/** The target of a call in words, cut to the 300 characters that a stored call keeps. */
+export const callTarget = (text: string) => CallTarget.make(text.slice(0, 300));
 
 /**
  * Returns `targets` for a supervisor permission request: each target is found only for a caller
@@ -86,7 +116,7 @@ export const resolveWriteRequest = <K extends WriteOperation, E extends TargetEr
 ): Effect.Effect<WriteResolution<K>, E[WriteLookups[K]]> => {
   const declaration = writeDeclarations[request.operation];
   return Effect.map(declaration.resolve(request.input, targets), (found) => ({
-    target: CallTarget.make(found.target.slice(0, 300)),
+    target: callTarget(found.target),
     scope: found.scope,
     permission: declaration.permission,
     request: { operation: request.operation, input: found.input },

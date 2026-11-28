@@ -13,6 +13,8 @@ export { ChangeNotice, ChangeTarget } from "./changes.ts";
 import {
   attemptPayload,
   cycleBudgetResetPayload,
+  entityParams,
+  revisionParams,
   laneMovePayload,
   loopParams,
   projectItemMovePayload,
@@ -23,13 +25,18 @@ import {
   workerParams,
 } from "./operations/requests.ts";
 export {
+  callParameters,
+  type CallOperation,
+  type CallRequest,
+  decodeCallRequest,
   decodeWriteRequest,
+  isCallOperation,
+  isWriteRequest,
   projectItemMove,
   projectLoopOf,
   type RawWriteRequest,
   repositoryItemMove,
   repositoryOf,
-  writeParameters,
 } from "./operations/requests.ts";
 import { WorkerPreflightView } from "./preflight.ts";
 import { ProjectId } from "@usine/core/project";
@@ -62,7 +69,6 @@ import {
   ConfigurationRevisionView,
   ConfigurationWrite,
   ConfigurationRevisionQuery,
-  ConfigurationEntityRequest,
 } from "./configuration/model.ts";
 export {
   ConfigurationEntityView,
@@ -449,10 +455,6 @@ const configurationWriteErrors = [
   ReloadPreflightRefusal,
   FactoryConfigRefusal,
 ];
-const revisionParams = {
-  number: Schema.FiniteFromString.pipe(Schema.decodeTo(ConfigurationRevisionNumber)),
-};
-const entityParams = ConfigurationEntityRequest.fields;
 
 const absent = Schema.optionalKey(Schema.Never);
 // Use the first occurrence of a repeated query key, as `URLSearchParams.get` did.

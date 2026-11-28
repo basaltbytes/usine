@@ -6,13 +6,26 @@ import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
+import { ConfigurationRevisionNumber } from "@usine/config/configuration";
 import { AttentionKey } from "@usine/engine/attention";
 import { Effect, Schema } from "effect";
 import { BoardLaneId, BoardMove } from "../board.ts";
+import type { ConfigurationInputs } from "../configuration/declarations.ts";
+import { LoopDraft } from "../configuration/loops/model.ts";
+import {
+  ConfigurationEntityRequest,
+  ConfigurationReplacement,
+  ConfigurationWrite,
+} from "../configuration/model.ts";
 import { repositoryPart } from "../reads.ts";
 import { EditAndRetry, SessionIntervention } from "../run.ts";
 import { UpgradeRequest } from "../upgrade.ts";
-import type { WriteInputs, WriteOperation, WriteRequest } from "./declarations.ts";
+import {
+  isWriteOperation,
+  type WriteInputs,
+  type WriteOperation,
+  type WriteRequest,
+} from "./declarations.ts";
 
 const itemNumber = Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber));
 
@@ -33,6 +46,10 @@ export const projectItemMovePayload = Schema.Struct({
 });
 export const laneMovePayload = Schema.Struct({ toLane: BoardLaneId });
 export const cycleBudgetResetPayload = Schema.Struct({ askId: CycleBudgetAskId });
+export const revisionParams = {
+  number: Schema.FiniteFromString.pipe(Schema.decodeTo(ConfigurationRevisionNumber)),
+};
+export const entityParams = ConfigurationEntityRequest.fields;
 
 type ProjectItemRequest = {
   readonly params: Schema.Struct<typeof projectItemParams>["Type"];
@@ -102,6 +119,17 @@ const laneMovePayloadOf = decodePayload(laneMovePayload);
 const cycleBudgetResetPayloadOf = decodePayload(cycleBudgetResetPayload);
 const upgradeRequestOf = decodePayload(UpgradeRequest);
 const nothing: Decode<void> = () => Effect.void;
+const loopDraftOf = decodePayload(LoopDraft);
+const entityParamsOf = decodeParams(entityParams);
+const entityRequestWith = <S extends Schema.Codec<unknown, unknown>>(
+  payload: S,
+): Decode<ConfigurationEntityRequest> => {
+  const payloadOf = decodePayload(payload);
+  return (raw) =>
+    Effect.map(entityParamsOf(raw), (params) => ConfigurationEntityRequest.make(params)).pipe(
+      Effect.tap(() => payloadOf(raw)),
+    );
+};
 
 /**
  * Decodes the input of each write operation from its path parameters and body, with the
@@ -144,16 +172,60 @@ const writeInputs: WriteInputDecoders = {
   configurationRepositories: nothing,
 };
 
-/** Decodes the request of `operation` from its path parameters and body. */
+/**
+ * The input of each operation that needs more than `read`: the write operations, which the
+ * Operator resolves, and the configuration writes, which the configuration editor resolves.
+ */
+type CallInputs = WriteInputs & ConfigurationInputs;
+
+/** The operations that need more than `read`, whose calls a supervisor turn requests. */
+export type CallOperation = keyof CallInputs;
+
+/** A call of an operation that needs more than `read`, with its input. */
+export type CallRequest<K extends CallOperation = CallOperation> = {
+  [P in K]: { readonly operation: P; readonly input: CallInputs[P] };
+}[K];
+
+/**
+ * Decodes the input of each operation that needs more than `read` from its path parameters and
+ * body, with the endpoint's schemas and the mapping that its handler applies.
+ */
+type CallInputDecoders = { readonly [K in CallOperation]: Decode<CallInputs[K]> };
+
+const callInputs: CallInputDecoders = {
+  ...writeInputs,
+  checkLoop: (raw) => Effect.map(loopDraftOf(raw), (draft) => draft.name),
+  replaceConfigurationEntity: entityRequestWith(ConfigurationReplacement),
+  deleteConfigurationEntity: entityRequestWith(ConfigurationWrite),
+  // A supervisor turn can't request a revert; its arguments decide nothing.
+  revertConfigurationRevision: nothing,
+};
+
+/** Whether `name` is an operation that needs more than `read`. */
+export const isCallOperation = (name: string): name is CallOperation =>
+  Object.hasOwn(callInputs, name);
+
+/** Whether `request` is a call of a write operation, which the Operator resolves. */
+export const isWriteRequest = (request: CallRequest): request is WriteRequest =>
+  isWriteOperation(request.operation);
+
+/** Decodes the request of the write operation `operation` from its path parameters and body. */
 export const decodeWriteRequest = <K extends WriteOperation>(
   operation: K,
   raw: RawWriteRequest,
 ): Effect.Effect<WriteRequest<K>, Schema.SchemaError> =>
   Effect.map(writeInputs[operation](raw), (input) => ({ operation, input }));
 
+/** Decodes the request of `operation` from its path parameters and body. */
+export const decodeCallRequest = <K extends CallOperation>(
+  operation: K,
+  raw: RawWriteRequest,
+): Effect.Effect<CallRequest<K>, Schema.SchemaError> =>
+  Effect.map(callInputs[operation](raw), (input) => ({ operation, input }));
+
 /** For each operation whose input the resolution can change, the path parameters that name it. */
 type ResolvedParameters = {
-  readonly [K in WriteOperation]?: (input: WriteInputs[K]) => Readonly<Record<string, string>>;
+  readonly [K in CallOperation]?: (input: CallInputs[K]) => Readonly<Record<string, string>>;
 };
 
 const resolvedParameters: ResolvedParameters = {
@@ -166,6 +238,6 @@ const resolvedParameters: ResolvedParameters = {
  * qualified with its project, so that a stored call runs on what was resolved. Empty for an
  * operation whose input the resolution doesn't change.
  */
-export const writeParameters = <K extends WriteOperation>(
-  request: WriteRequest<K>,
+export const callParameters = <K extends CallOperation>(
+  request: CallRequest<K>,
 ): Readonly<Record<string, string>> => resolvedParameters[request.operation]?.(request.input) ?? {};

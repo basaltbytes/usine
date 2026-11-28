@@ -6,6 +6,19 @@ import {
   requirePermission,
 } from "@usine/core/access";
 import { entityPermission, loopScope } from "../access.ts";
+import {
+  type CallRefusedError,
+  type CallTargetNotFoundError,
+  findable,
+} from "../operations/resolution.ts";
+import {
+  authorizeEntityWrite,
+  type ConfigurationOperation,
+  type ConfigurationRequest,
+  type ConfigurationResolution,
+  loopCheckTarget,
+  resolveConfigurationRequest,
+} from "./declarations.ts";
 import { repositoryEditorEntity, repositoryEditorChanges } from "./repositories.ts";
 import { requestActor } from "@usine/core/operator";
 import { configurationLoopOperations } from "./loops/operations.ts";
@@ -86,6 +99,17 @@ export class ConfigurationEditor extends Context.Service<
      * problems without writing.
      */
     readonly checkLoop: (input: LoopDraft) => Effect.Effect<LoopCheck, ConfigurationEditorError>;
+    /**
+     * Resolves a supervisor turn's call of a configuration write without running it: its target in
+     * words, the scope that the write checks its permission on, the permission that a request of it
+     * states, and the input as resolved, such as a short loop name qualified with its project.
+     * Fails with `CallTargetNotFoundError` when a short loop name is ambiguous or the caller can't
+     * read the scope of a loop or project, and with `CallRefusedError` when a supervisor turn can't
+     * request the write, such as a role binding write or a revert.
+     */
+    readonly resolveWrite: <K extends ConfigurationOperation>(
+      request: ConfigurationRequest<K>,
+    ) => Effect.Effect<ConfigurationResolution<K>, CallTargetNotFoundError | CallRefusedError>;
     /**
      * Evaluates `input` against stored items and optionally renders a prompt. It does not submit
      * runs or change configuration.
@@ -180,7 +204,7 @@ export class ConfigurationEditor extends Context.Service<
         Effect.gen(function* () {
           const grants = yield* RequestPermissions;
           for (const change of changes) {
-            yield* entityPermission(change.key, "maintain");
+            yield* authorizeEntityWrite(change.key);
             if (change.key.kind !== "project" || permits(grants, "admin", InstanceScope.make()))
               continue;
             // A maintainer edits lanes; project membership and identity require an admin.
@@ -224,10 +248,26 @@ export class ConfigurationEditor extends Context.Service<
       return ConfigurationEditor.of({
         head: Effect.map(store.read, ({ number }) => number),
         writes: current.writes,
-        checkLoop: (input) =>
-          requirePermission("maintain", loopScope(input.name)).pipe(
-            Effect.andThen(loops.checkLoop(input)),
-          ),
+        checkLoop: (input) => {
+          const { permission, scope } = loopCheckTarget(input.name);
+          return requirePermission(permission, scope).pipe(Effect.andThen(loops.checkLoop(input)));
+        },
+        resolveWrite: Effect.fn("ConfigurationEditor.resolveWrite")(function* <
+          K extends ConfigurationOperation,
+        >(request: ConfigurationRequest<K>) {
+          yield* Effect.annotateCurrentSpan({ operation: request.operation });
+          const snapshot = yield* findable("configuration", store.read);
+          return yield* resolveConfigurationRequest(entitiesOf(snapshot), request).pipe(
+            Effect.tapError((error) =>
+              error._tag === "CallRefusedError"
+                ? Effect.logInfo("Supervisor call refused", {
+                    operation: request.operation,
+                    reason: error.message,
+                  })
+                : Effect.void,
+            ),
+          );
+        }),
         previewLoop: (input) =>
           requirePermission("read", loopScope(input.name)).pipe(
             Effect.andThen(loops.previewLoop(input)),
@@ -303,7 +343,7 @@ export class ConfigurationEditor extends Context.Service<
           const requestedKey = yield* entityKey(request);
           const key = yield* resolveKey(snapshot, requestedKey);
           yield* Effect.annotateCurrentSpan({ entity: key.key, expectedRevision: input.expected });
-          yield* entityPermission(key, "maintain");
+          yield* authorizeEntityWrite(key);
           const parsed =
             input.text !== undefined
               ? yield* parseConfigurationEntity(parser, key, input.text)
@@ -329,6 +369,7 @@ export class ConfigurationEditor extends Context.Service<
           const key = yield* resolveKey(snapshot, requestedKey);
           yield* Effect.annotateCurrentSpan({ entity: key.key, expectedRevision: input.expected });
           const entity = yield* findEntity(snapshot, key);
+          yield* authorizeEntityWrite(key);
           return yield* save(snapshot, input, [
             ConfigurationChange.make({
               key,

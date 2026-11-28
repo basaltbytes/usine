@@ -22,8 +22,18 @@ import {
   resolveWriteRequest,
   type WriteResolution,
 } from "./operations/resolution.ts";
-export { CallTargetNotFoundError, type WriteResolution } from "./operations/resolution.ts";
-export { entityRequirement } from "./access.ts";
+export {
+  type CallResolution,
+  CallRefusedError,
+  CallTargetNotFoundError,
+  type WriteResolution,
+} from "./operations/resolution.ts";
+export {
+  type ConfigurationOperation,
+  type ConfigurationRequest,
+  type ConfigurationResolution,
+  isConfigurationOperation,
+} from "./configuration/declarations.ts";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { approvalFor } from "../approval.ts";
 import { WorkerPreflightView, workerPreflightView } from "./preflight.ts";

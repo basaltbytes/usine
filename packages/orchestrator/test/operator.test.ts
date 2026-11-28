@@ -166,7 +166,7 @@ import {
   OperatorObservation,
   type WriteInputs,
   type WriteOperation,
-  type WriteResolution,
+  type CallResolution,
 } from "../src/operator/operator.ts";
 import { writeDeclarations } from "../src/operator/operations/declarations.ts";
 import { decodeWriteRequest, type RawWriteRequest } from "../src/operator/operations/requests.ts";
@@ -4079,7 +4079,7 @@ describe("Operator write access", () => {
       const sample = samples[operation];
       const request = yield* decodeWriteRequest(operation, sample.raw);
       assert.deepStrictEqual(request.input, sample.input, `${operation} decodes its arguments`);
-      const stated = (resolution: WriteResolution) => [
+      const stated = (resolution: CallResolution<unknown>) => [
         resolution.target,
         resolution.scope,
         resolution.permission,
