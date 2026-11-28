@@ -498,6 +498,48 @@ describe("cloudflare Worker", { timeout: SANDBOX_TEST_TIMEOUT }, () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live(
+    "keeps a running kept sandbox whose shell can't reach it when a cancel confirms the stop",
+    () =>
+      Effect.gen(function* () {
+        const worker = yield* fakeWorker;
+        const storage = new StubStorage();
+        const refusing = yield* Ref.make(true);
+        const runtime = refusingCancel(refusing, stubAttemptRuntime(storage, fails));
+        yield* Effect.gen(function* () {
+          const cloudflare = yield* Executor;
+          const prepared = yield* cloudflare.prepare(request);
+          yield* prepared.launch(sink).pipe(Effect.flip);
+          const kept = worker.state.sandboxes.get(SANDBOX);
+          assert(kept !== undefined, "the checkout stays while its parent may run");
+          assert.isTrue(kept.held);
+          // The sandbox still runs, but its exec connection drops, so the shell exits 255.
+          worker.state.respond = (_sandbox, words) =>
+            words[0] === "test" ? Option.some({ stdout: "", exitCode: 255 }) : Option.none();
+          yield* Ref.set(refusing, false);
+          yield* cloudflare.cancel(request.attemptId, "cancel");
+          assert.isTrue(kept.running);
+          assert.isTrue(kept.held);
+          assert.isTrue(kept.paths.has(WORKTREE));
+          assert.notInclude(worker.state.requests, `DELETE /v1/sandboxes/${SANDBOX}`);
+          assert.isTrue(worker.state.sandboxes.has(SANDBOX));
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            executor(
+              worker,
+              mintingProvider(),
+              fails,
+              storage,
+              [ANTHROPIC],
+              ACCESS_CLIENT_SECRET,
+              runtime,
+            ),
+          ),
+        );
+      }).pipe(Effect.scoped),
+  );
+
   describe("recovery after a crash", () => {
     /** Starts `request`'s Attempt in a process that stops while its parent runs, which keeps the sandbox. */
     const crashMidAttempt = (worker: { readonly url: URL }, storage: StubStorage) =>
