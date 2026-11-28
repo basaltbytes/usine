@@ -19,7 +19,6 @@ import {
 } from "./harness.ts";
 import { durableStoragePath } from "./storage-path.ts";
 import type { ParentModelAccess } from "./gateway.ts";
-import { configureHarnessHttp } from "./http-dispatcher.ts";
 
 /** Loads the orchestrator's Pi models and credentials without opening durable storage. */
 export const loadParentModels = Effect.fn("ParentModels.load")(function* (
@@ -31,7 +30,6 @@ export const loadParentModels = Effect.fn("ParentModels.load")(function* (
   const settings = SettingsManager.create(instanceDirectory, getAgentDir(), {
     projectTrusted: false,
   });
-  yield* configureHarnessHttp(settings.getGlobalSettings().httpProxy);
   const models =
     access?.models ??
     (yield* Effect.tryPromise({

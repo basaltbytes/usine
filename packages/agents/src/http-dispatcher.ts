@@ -21,7 +21,9 @@
 // SOFTWARE.
 
 import { EventEmitter } from "node:events";
-import { Effect } from "effect";
+import { getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
+import type { InstanceDirectory } from "@usine/core/instance";
+import { type Brand, Effect, Schema } from "effect";
 import {
   Client,
   type Dispatcher,
@@ -30,7 +32,25 @@ import {
   Pool,
   setGlobalDispatcher,
 } from "undici";
-import { durableError } from "./harness.ts";
+
+/** A failure to read the proxy setting or to install the process-wide HTTP dispatcher. */
+export class HttpDispatcherError extends Schema.TaggedError<
+  HttpDispatcherError,
+  Brand.Brand<"@usine/agents/http-dispatcher/HttpDispatcherError">
+>("@usine/agents/HttpDispatcherError")("HttpDispatcherError", {
+  /** The failed operation, such as `read Pi's global settings`. */
+  operation: Schema.NonEmptyString,
+  /** The error message of the cause. */
+  message: Schema.NonEmptyString,
+  cause: Schema.Defect(),
+}) {}
+
+const dispatcherError = (operation: string, cause: unknown) =>
+  HttpDispatcherError.make({
+    operation,
+    message: (cause instanceof Error ? cause.message : String(cause)) || "unknown",
+    cause,
+  });
 
 const originalFetch = globalThis.fetch;
 let installed = false;
@@ -52,13 +72,7 @@ const createOriginDispatcher = (origin: string | URL, options: Pool.Options) =>
     ? createClient(origin, options)
     : withErrorListener(new Pool(origin, { ...options, factory: createClient }));
 
-export const configureHarnessHttp = Effect.fn("DurableHarness.configureHttp")(function* (
-  httpProxy: string | undefined,
-) {
-  if (installed) {
-    yield* Effect.logDebug("Durable harness HTTP dispatcher already installed");
-    return;
-  }
+const configure = Effect.fn("HttpDispatcher.configure")(function* (httpProxy: string | undefined) {
   const replacedFetch = yield* Effect.try({
     try: () => {
       const proxy = httpProxy?.trim();
@@ -87,11 +101,36 @@ export const configureHarnessHttp = Effect.fn("DurableHarness.configureHttp")(fu
       installed = true;
       return replaceFetch;
     },
-    catch: (cause) => durableError("configure the harness HTTP dispatcher", cause),
+    catch: (cause) => dispatcherError("install the HTTP dispatcher", cause),
   });
-  yield* Effect.logInfo("Durable harness HTTP dispatcher installed", {
+  yield* Effect.logInfo("HTTP dispatcher installed", {
     bodyTimeoutMs: 300_000,
     headersTimeoutMs: 300_000,
     replacedFetch,
   });
+});
+
+/**
+ * Installs the process-wide HTTP dispatcher and `fetch`: HTTP/1.1, CONNECT proxy tunnels, and
+ * five-minute body and header timeouts. Pi's global `httpProxy` setting is the default for
+ * `HTTP_PROXY` and `HTTPS_PROXY`; the instance folder's own `.pi/` settings are ignored. Runs once
+ * per process; later calls only log.
+ */
+export const installHttpDispatcher = Effect.fn("HttpDispatcher.install")(function* (
+  instanceDirectory: InstanceDirectory,
+) {
+  yield* Effect.annotateCurrentSpan({ directory: instanceDirectory });
+  if (installed) {
+    yield* Effect.logDebug("HTTP dispatcher already installed");
+    return;
+  }
+  // Only the Pi user's global settings: the instance folder's own `.pi/` is not trusted.
+  const httpProxy = yield* Effect.try({
+    try: () =>
+      SettingsManager.create(instanceDirectory, getAgentDir(), {
+        projectTrusted: false,
+      }).getGlobalSettings().httpProxy,
+    catch: (cause) => dispatcherError("read Pi's global settings", cause),
+  });
+  yield* configure(httpProxy);
 });

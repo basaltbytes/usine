@@ -3,9 +3,9 @@ import { jsonKey } from "@usine/core/json-key";
 // @effect-diagnostics asyncFunction:off
 import { strict as assert } from "node:assert";
 import { once } from "node:events";
-// The standalone SDK fixture writes its bootstrap files synchronously before opening the harness.
+// The standalone fixture writes Pi's settings synchronously before installing the dispatcher.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 // The Node server adapter requires native HTTP server and connection types.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createServer } from "node:http";
@@ -15,13 +15,9 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { InstanceDirectory } from "@usine/core/instance";
-import { Effect, Option, Schema } from "effect";
-import { ModelId } from "@usine/core/agent/brain";
-import { resolveParent } from "../../src/parent.ts";
+import { Effect, Schema } from "effect";
 import { EnvHttpProxyAgent, fetch as undiciFetch, getGlobalDispatcher } from "undici";
-import { gatewayModelAccess } from "../../src/gateway.ts";
-import { DurableHarness } from "../../src/harness.ts";
-import { loadParentModels, harnessLayer } from "../../src/live.ts";
+import { installHttpDispatcher } from "../../src/http-dispatcher.ts";
 
 assert(process.argv[2]);
 const directory = InstanceDirectory.make(process.argv[2]);
@@ -65,17 +61,17 @@ proxy.on("connect", (request, socket, head) => {
 });
 proxy.listen(0, "127.0.0.1");
 await once(proxy, "listening");
-// The standalone fixture configures the proxy before starting its harness.
+// The standalone fixture configures the proxy before installing the dispatcher.
 // @effect-diagnostics-next-line schemaSync:off
 const proxyAddress = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Finite }))(
   proxy.address(),
 );
 const proxyUrl = `http://127.0.0.1:${proxyAddress.port}`;
 if (scenario === "environment") {
-  // This fixture verifies the SDK bridge’s process-wide environment mutation.
+  // This fixture verifies the dispatcher's process-wide environment mutation.
   // @effect-diagnostics-next-line processEnv:off
   process.env.HTTP_PROXY = proxyUrl;
-  // This fixture verifies the SDK bridge’s process-wide environment mutation.
+  // This fixture verifies the dispatcher's process-wide environment mutation.
   // @effect-diagnostics-next-line processEnv:off
   process.env.HTTPS_PROXY = proxyUrl;
 }
@@ -93,85 +89,41 @@ writeFileSync(
   jsonKey({ httpProxy: "invalid-project-proxy" }),
 );
 
-const access =
-  scenario === "gateway"
-    ? await Effect.runPromise(
-        gatewayModelAccess({
-          credential: () => Effect.succeedSome("subscription"),
-          request: () => Effect.die("model requests are not used by this fixture"),
-        }),
-      )
-    : undefined;
-
-const openHarness = () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const harness = yield* DurableHarness;
-      if (access !== undefined) {
-        assert.strictEqual(harness.models, access.models);
-        const resolved = yield* resolveParent(
-          harness,
-          {
-            parentModel: Option.some(ModelId.make("openai-codex/gpt-5.6-sol")),
-            parentEffort: "high",
-          },
-          Option.none(),
-        );
-        assert.strictEqual(resolved.pool, "chatgptPlan");
-      }
-      yield* harness.use("check the HTTP dispatcher", async () => {
-        assert(getGlobalDispatcher() instanceof EnvHttpProxyAgent);
-      });
-    }).pipe(Effect.provide(harnessLayer(directory, access)), Effect.scoped),
-  );
+const install = () => Effect.runPromise(installHttpDispatcher(directory));
 
 try {
   assert.strictEqual(getGlobalDispatcher(), initialDispatcher);
-  if (scenario === "unknown-parent") {
-    await assert.rejects(
-      Effect.runPromise(
-        Effect.gen(function* () {
-          const parents = yield* loadParentModels(directory);
-          yield* resolveParent(parents, {
-            parentModel: Option.some(ModelId.make("missing/parent-model")),
-            parentEffort: "high",
-          });
-        }),
-      ),
-      /Pi has no model "missing\/parent-model"/u,
-    );
-    assert.strictEqual(existsSync(join(directory, ".usine/durable.sqlite")), false);
-  }
-  await openHarness();
+  await install();
   const dispatcher = getGlobalDispatcher();
+  assert(dispatcher instanceof EnvHttpProxyAgent);
   assert.notStrictEqual(dispatcher, initialDispatcher);
-  // This fixture verifies the SDK bridge’s process-wide environment mutation.
+  // This fixture verifies the dispatcher's process-wide environment mutation.
   // @effect-diagnostics-next-line processEnv:off
   assert.strictEqual(process.env.HTTP_PROXY, proxyUrl);
-  // This fixture verifies the SDK bridge’s process-wide environment mutation.
+  // This fixture verifies the dispatcher's process-wide environment mutation.
   // @effect-diagnostics-next-line processEnv:off
   assert.strictEqual(process.env.HTTPS_PROXY, proxyUrl);
   assert.notStrictEqual(globalThis.fetch, initialFetch);
   assert.strictEqual(globalThis.fetch, undiciFetch);
-  await openHarness();
+  await install();
   assert.strictEqual(getGlobalDispatcher(), dispatcher);
 
-  // This fixture exercises the SDK-installed global fetch override directly.
+  // This fixture exercises the installed global fetch override directly.
   // @effect-diagnostics-next-line globalFetch:off
   const direct = await fetch(`http://127.0.0.1:${originAddress.port}/json`);
   assert.deepStrictEqual(await direct.json(), { ok: true });
   assert.strictEqual(tunnels.length, 0);
-  // This fixture exercises the SDK-installed global fetch override directly.
+  // This fixture exercises the installed global fetch override directly.
   // @effect-diagnostics-next-line globalFetch:off
   const proxied = await fetch(`http://pi.invalid:${originAddress.port}/json`);
   assert.deepStrictEqual(await proxied.json(), { ok: true });
   assert.deepStrictEqual(tunnels, [`pi.invalid:${originAddress.port}`]);
   await assert.rejects(
-    // This fixture exercises the SDK-installed global fetch override directly.
+    // This fixture exercises the installed global fetch override directly.
     // @effect-diagnostics-next-line globalFetch:off
     fetch(`http://127.0.0.1:${originAddress.port}/broken`).then((response) => response.text()),
   );
-  // This fixture exercises the SDK-installed global fetch override directly.
+  // This fixture exercises the installed global fetch override directly.
   // @effect-diagnostics-next-line globalFetch:off
   const recovered = await fetch(`http://127.0.0.1:${originAddress.port}/json`);
   assert.deepStrictEqual(await recovered.json(), { ok: true });

@@ -81,8 +81,7 @@
     "@effect/platform-node-shared": "catalog:",
     "@usine/agents": "workspace:*",
     "@usine/core": "workspace:*",
-    "drizzle-orm": "catalog:",
-    "undici": "^8.12.2"
+    "drizzle-orm": "catalog:"
   },
   "devDependencies": {
     "@effect/sql-sqlite-node": "catalog:",
@@ -91,6 +90,7 @@
     "drizzle-kit": "catalog:",
     "effect": "catalog:",
     "typescript": "catalog:",
+    "undici": "^8.12.2",
     "vitest": "catalog:"
   },
   "peerDependencies": {

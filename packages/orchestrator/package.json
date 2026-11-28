@@ -159,6 +159,7 @@
     "@usine/tsconfig": "workspace:*",
     "effect": "catalog:",
     "typescript": "catalog:",
+    "undici": "^8.12.2",
     "vitest": "catalog:"
   },
   "peerDependencies": {
