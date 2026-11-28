@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 
-it.live.each(["environment", "settings"])(
-  "installs one proxy-aware dispatcher (proxy from the %s)",
+it.live.each(["environment", "settings", "malformed"])(
+  "installs one proxy-aware dispatcher (%s scenario)",
   (scenario) =>
     Effect.gen(function* () {
       const directory = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>

@@ -72,18 +72,75 @@ const createOriginDispatcher = (origin: string | URL, options: Pool.Options) =>
     ? createClient(origin, options)
     : withErrorListener(new Pool(origin, { ...options, factory: createClient }));
 
-const configure = Effect.fn("HttpDispatcher.configure")(function* (httpProxy: string | undefined) {
-  const replacedFetch = yield* Effect.try({
+/** Where the proxy of a scheme comes from, in the order undici's `EnvHttpProxyAgent` reads it. */
+type ProxySource = "environment" | "pi-settings" | "none";
+
+const proxySource = (
+  lower: string | undefined,
+  upper: string | undefined,
+  upperFromPi: boolean,
+): ProxySource => {
+  // undici reads the lowercase variable whenever it is set, even when it is empty.
+  const value = lower ?? upper;
+  if (value === undefined || value === "") return "none";
+  return lower === undefined && upperFromPi ? "pi-settings" : "environment";
+};
+
+/**
+ * Fills unset `HTTP_PROXY` and `HTTPS_PROXY` with Pi's proxy and returns where undici's proxy for
+ * each scheme comes from. Lowercase `http_proxy` and `https_proxy` take precedence in undici.
+ */
+const fillProxyEnvironment = (httpProxy: string | undefined) => {
+  const proxy = httpProxy?.trim();
+  const fromPi = proxy !== undefined && proxy !== "";
+  // The vendor proxy agent reads the host environment; Config has no environment setter.
+  const environment = process.env;
+  const fillHttp = fromPi && environment.HTTP_PROXY === undefined;
+  const fillHttps = fromPi && environment.HTTPS_PROXY === undefined;
+  if (fillHttp) environment.HTTP_PROXY = proxy;
+  if (fillHttps) environment.HTTPS_PROXY = proxy;
+  const http = proxySource(environment.http_proxy, environment.HTTP_PROXY, fillHttp);
+  const https = proxySource(environment.https_proxy, environment.HTTPS_PROXY, fillHttps);
+  return { httpProxySource: http, httpsProxySource: https === "none" ? http : https };
+};
+
+/**
+ * Installs the process-wide HTTP dispatcher and `fetch`: HTTP/1.1, CONNECT proxy tunnels, and
+ * five-minute body and header timeouts. Pi's global `httpProxy` setting is the default for
+ * `HTTP_PROXY` and `HTTPS_PROXY`; the instance folder's own `.pi/` settings are ignored. A Pi
+ * settings file that can't be read or parsed is logged as a warning and gives no proxy default.
+ * Runs once per process; later calls only log.
+ */
+export const installHttpDispatcher = Effect.fn("HttpDispatcher.install")(function* (
+  instanceDirectory: InstanceDirectory,
+) {
+  yield* Effect.annotateCurrentSpan({ directory: instanceDirectory });
+  if (installed) {
+    yield* Effect.logInfo("HTTP dispatcher already installed; restart the server to change it");
+    return;
+  }
+  // Only the Pi user's global settings: the instance folder's own `.pi/` is not trusted.
+  const settings = yield* Effect.try({
     try: () => {
-      const proxy = httpProxy?.trim();
-      if (proxy !== undefined && proxy !== "") {
-        // The vendor proxy agent reads the host environment; Config has no environment setter.
-        // @effect-diagnostics-next-line processEnvInEffect:off
-        process.env.HTTP_PROXY ??= proxy;
-        // The vendor proxy agent reads the host environment; Config has no environment setter.
-        // @effect-diagnostics-next-line processEnvInEffect:off
-        process.env.HTTPS_PROXY ??= proxy;
-      }
+      const manager = SettingsManager.create(instanceDirectory, getAgentDir(), {
+        projectTrusted: false,
+      });
+      return {
+        httpProxy: manager.getGlobalSettings().httpProxy,
+        errors: manager.drainErrors().filter(({ scope }) => scope === "global"),
+      };
+    },
+    catch: (cause) => dispatcherError("read Pi's global settings", cause),
+  });
+  for (const { path, error } of settings.errors) {
+    yield* Effect.logWarning("Pi's global settings unreadable; no proxy default from Pi", {
+      path,
+      error: error.message,
+    });
+  }
+  const { replacedFetch, ...sources } = yield* Effect.try({
+    try: () => {
+      const sources = fillProxyEnvironment(settings.httpProxy);
       const dispatcher = withErrorListener(
         new EnvHttpProxyAgent({
           allowH2: false,
@@ -99,7 +156,7 @@ const configure = Effect.fn("HttpDispatcher.configure")(function* (httpProxy: st
       const replaceFetch = globalThis.fetch === originalFetch;
       if (replaceFetch) install();
       installed = true;
-      return replaceFetch;
+      return { ...sources, replacedFetch: replaceFetch };
     },
     catch: (cause) => dispatcherError("install the HTTP dispatcher", cause),
   });
@@ -107,30 +164,6 @@ const configure = Effect.fn("HttpDispatcher.configure")(function* (httpProxy: st
     bodyTimeoutMs: 300_000,
     headersTimeoutMs: 300_000,
     replacedFetch,
+    ...sources,
   });
-});
-
-/**
- * Installs the process-wide HTTP dispatcher and `fetch`: HTTP/1.1, CONNECT proxy tunnels, and
- * five-minute body and header timeouts. Pi's global `httpProxy` setting is the default for
- * `HTTP_PROXY` and `HTTPS_PROXY`; the instance folder's own `.pi/` settings are ignored. Runs once
- * per process; later calls only log.
- */
-export const installHttpDispatcher = Effect.fn("HttpDispatcher.install")(function* (
-  instanceDirectory: InstanceDirectory,
-) {
-  yield* Effect.annotateCurrentSpan({ directory: instanceDirectory });
-  if (installed) {
-    yield* Effect.logDebug("HTTP dispatcher already installed");
-    return;
-  }
-  // Only the Pi user's global settings: the instance folder's own `.pi/` is not trusted.
-  const httpProxy = yield* Effect.try({
-    try: () =>
-      SettingsManager.create(instanceDirectory, getAgentDir(), {
-        projectTrusted: false,
-      }).getGlobalSettings().httpProxy,
-    catch: (cause) => dispatcherError("read Pi's global settings", cause),
-  });
-  yield* configure(httpProxy);
 });
