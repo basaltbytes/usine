@@ -7,7 +7,7 @@ import { Clock, Context, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { OperationCeilingChange, OperationId, TokenName } from "../../src/auth/model.ts";
-import { FactoryBackend } from "../../src/backend.ts";
+import { Operator } from "@usine/orchestrator/operator";
 import { apiRoutes } from "../../src/http.ts";
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { ProviderLogins } from "../../src/providers/control.ts";
@@ -72,9 +72,7 @@ const fixture = Effect.gen(function* () {
     setup.protected.pipe(Layer.provide(authenticated.guard.layer)),
     providerRoutes.pipe(Layer.provide(authenticated.guard.layer)),
     authenticated.routes,
-  ).pipe(
-    HttpRouter.provideRequest(Layer.mergeAll(Layer.mock(FactoryBackend)({}), upgrades, logins)),
-  );
+  ).pipe(HttpRouter.provideRequest(Layer.mergeAll(Layer.mock(Operator)({}), upgrades, logins)));
   const app = HttpRouter.toWebHandler(routes, { disableLogger: true });
   yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
   const device = Effect.fn(function* (

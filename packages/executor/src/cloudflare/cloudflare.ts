@@ -62,6 +62,7 @@ import { agentsHarnessProbe, verifyHarnessReadiness } from "../harness-preflight
 import { prepareOutputs, readOutputs } from "../outputs.ts";
 import {
   cacheDirectoryName,
+  type CheckoutDisposition,
   keptCheckoutRecovery,
   linkedWorktree,
   type ProvisionedWorktree,
@@ -975,6 +976,8 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
             ),
           ),
         };
+        // The release reports whether the checkout stays; this kind doesn't need it.
+        const disposition = yield* Deferred.make<CheckoutDisposition>();
         const checkout = Option.match(reattached, {
           onNone: () =>
             provisionWorktree({
@@ -983,6 +986,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
               host: name,
               layout,
               ops,
+              disposition,
             }),
           onSome: (spec) =>
             reattachWorktree({
@@ -991,6 +995,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
               layout: { worktree: layout.worktree },
               ops,
               spec,
+              disposition,
               confirmStop: session
                 .stopForRecovery(keptCheckoutRecovery(request))
                 .pipe(Effect.tapError(() => Ref.set(keep, true))),

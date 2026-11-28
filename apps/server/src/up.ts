@@ -35,7 +35,6 @@ import { localSqliteLayer, SqliteReader } from "@usine/engine/local-sqlite";
 import type { RunDatabase, TranscriptCodec } from "@usine/engine/database";
 import type { EnginePersistenceError } from "@usine/engine/engine";
 import { configurationLayer, initializeConfiguration } from "./configuration/runtime.ts";
-import { AttentionAcknowledgements } from "@usine/engine/attention";
 import { NodeServices } from "@effect/platform-node";
 import { InstanceDirectory, type InstanceId } from "@usine/core/instance";
 import type { ReleaseVersion } from "@usine/core/upgrade";
@@ -43,7 +42,7 @@ import { RunEngine, RunEngineShutdown } from "@usine/engine/engine";
 import { GitHubApp, GitHubCredentials } from "@usine/github/github-app";
 import { loadLocalCredentials, loadLocalSecrets } from "@usine/github/local-secrets";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
-import { ConfigurationEditor, Operator, OperatorObservation } from "@usine/orchestrator/operator";
+import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import { Orchestrator } from "@usine/orchestrator/orchestrator";
 import { operatorObservationLayer, runtimeLayer } from "@usine/orchestrator/runtime";
 import {
@@ -62,7 +61,6 @@ import {
   References,
   Result,
 } from "effect";
-import { liveBackendLayer, needsSetupBackendLayer } from "./backend.ts";
 import { UiOrigin } from "@usine/config/factory";
 import {
   type Port,
@@ -91,7 +89,7 @@ const serve = Effect.fnUntraced(function* (options: {
   readonly auth: AuthServices;
   readonly setup: Setup["Service"];
   readonly providers: ProviderLogins["Service"];
-  readonly backend: ReturnType<typeof liveBackendLayer>;
+  readonly operator: Operator["Service"];
   readonly webRoot: string;
   readonly url: string;
   readonly openSetupPage: boolean;
@@ -104,7 +102,7 @@ const serve = Effect.fnUntraced(function* (options: {
 }) {
   yield* Layer.build(
     serverLayer(
-      options.backend,
+      Layer.succeed(Operator, options.operator),
       options.webRoot,
       options.listener,
       options.auth,
@@ -230,16 +228,11 @@ const start = Effect.fnUntraced(function* (
       message: error.message,
       instanceDirectory: directory,
     });
-    const observationContext = yield* Layer.build(
-      operatorObservationLayer(directory, database).pipe(
+    const operatorContext = yield* Layer.build(
+      Operator.setup(error._tag).pipe(
+        Layer.provide(operatorObservationLayer(directory, database)),
         Layer.provide(Layer.succeed(CurrentInstance, instances)),
       ),
-    );
-    const backend = needsSetupBackendLayer(
-      instances,
-      error._tag,
-      Context.get(observationContext, OperatorObservation),
-      Context.get(observationContext, AttentionAcknowledgements),
     );
     const upgradeContext = yield* Layer.build(
       ServerUpgrades.layer({
@@ -258,7 +251,7 @@ const start = Effect.fnUntraced(function* (
       setup,
       providers,
       auth,
-      backend,
+      operator: Context.get(operatorContext, Operator),
       configurationEditor,
       webRoot,
       url,
@@ -305,7 +298,6 @@ const start = Effect.fnUntraced(function* (
       }),
     );
     const upgrades = Context.get(upgradeContext, ServerUpgrades);
-    const backend = liveBackendLayer(operator);
     return {
       drain: engine.drain,
       running: Effect.raceFirst(
@@ -313,7 +305,7 @@ const start = Effect.fnUntraced(function* (
           setup,
           providers,
           auth,
-          backend,
+          operator,
           configurationEditor,
           catalog: Layer.mergeAll(
             Layer.succeed(GitHubApp, Context.get(context, GitHubApp)),
@@ -337,7 +329,6 @@ const start = Effect.fnUntraced(function* (
                 Layer.succeedContext(context),
                 Layer.succeed(Authentication, auth.authentication),
                 Layer.succeed(CurrentInstance, instances),
-                backend,
                 database,
                 NodeServices.layer,
               ),

@@ -122,13 +122,15 @@ For each attempt, `@usine/executor/local`:
 - harvests commits and pull requests from the worktree, and the attempt's comments and reviews on the item, with `@usine/core/step/harvest`, running `git` and `gh` in that environment. A failed or canceled attempt (unless this process stopped) gets only its comments harvested, after its parent task stops, through `Sink.comments`. `Sink.windows` reads the attempt windows after GitHub lists the comments, and the harvest keeps comments by the window rule of `@usine/core` (#429). If the windows can't be read, a finished attempt's harvest fails and a failed attempt records no comment;
 - cancels the attempt's coordinator before forced interruption, then removes the worktree and wipes the credential.
 
+The local adapter is the place (`src/local/place.ts`) that it gives the checkout lifecycle in `src/checkout/checkout.ts`: the commands on this host, the attempt's credential, and the linked worktree. The lifecycle prepares, reattaches, releases, and recovers the checkout. It acquires the credential after the per-repository clone lock, and runs harvest and step-output commands with the credential's environment.
+
 `TURBO_CACHE_DIR` is `.usine/workers/<worker>/turbo`. Startup cache sweeps prune only the `*.git` directories the adapter creates under `repos/`, skip and log anything else at debug, and end with an info log of pruned, skipped, and failed counts.
 
 The local layer needs Effect `FileSystem`, `Path`, and `ChildProcessSpawner`, a `CredentialProvider`, and an `AttemptRuntime`.
 
 ### Restarts
 
-If the orchestrator stops during an attempt, the attempt stays open in its attempt journal and the worktree stays on disk. After a restart, `isLive` lets the engine reattach, and `prepare` with `reattach` takes over the worktree with fresh credentials, reading the run spec and base commit from `AttemptRuntime.request`. An attempt that reported success before its harvest also counts as live, so the reattachment harvests it.
+If the orchestrator stops during an attempt, the attempt stays open in its attempt journal and the worktree stays on disk. After a restart, `isLive` lets the engine reattach, and `prepare` with `reattach` takes over the worktree with fresh credentials, reading the run spec and base commit from `AttemptRuntime.request`. Before it issues a credential, it checks that the attempt's request names that worktree path and that the worktree exists; otherwise the reattachment fails and the engine retries on a new attempt. An attempt that reported success before its harvest also counts as live, so the reattachment harvests it.
 
 The reattached launch resumes its runaway guard (#178) from `Sink.transcript`: each session's highest token report, finished children included; the parent's hold, if still placed; and the warnings already sent, which aren't resent. The guard checks the restored total at start, so a total past a lowered ceiling trips at once. A warning that the restored totals owe waits until `execute` relays the parent's channel.
 

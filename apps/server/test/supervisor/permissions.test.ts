@@ -38,7 +38,7 @@ import { Permissions, permissionsLayer } from "@usine/orchestrator/conversation/
 import { memoryPermissionStoreLayer } from "@usine/orchestrator/conversation/permissions/memory";
 import { PermissionStore } from "@usine/orchestrator/conversation/permissions/store";
 import { ConversationNotFound, ConversationStore } from "@usine/orchestrator/conversation/store";
-import { ConfigurationEditor } from "@usine/orchestrator/operator";
+import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import { OperatorApi } from "@usine/orchestrator/operator/http";
 import { Context, DateTime, Effect, Layer, Option, Redacted, Result, Schema, Stream } from "effect";
 import { HttpRouter } from "effect/http";
@@ -46,7 +46,6 @@ import { AuthApi } from "../../src/auth/api.ts";
 import { Authentication } from "../../src/auth/authentication.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { OperationId } from "../../src/auth/model.ts";
-import { FactoryBackend } from "../../src/backend.ts";
 import { apiRoutes } from "../../src/http.ts";
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
@@ -79,7 +78,7 @@ interface MemberGrants {
 }
 
 /**
- * The operator API with a backend that records approvals and their actor, alice's role bindings
+ * The operator API with an Operator that records approvals and their actor, alice's role bindings
  * from `grants`, the configuration `editor` if given, and supervisor permissions on in-memory
  * stores. A run `run-1` is in project alpha; any other target can't be read.
  */
@@ -98,7 +97,7 @@ const fixture = (
     const stores = yield* Layer.build(
       Layer.merge(memoryConversationStoreLayer, memoryPermissionStoreLayer),
     );
-    const backend = Layer.mock(FactoryBackend)({
+    const operator = Layer.mock(Operator)({
       approve: (runId) =>
         Effect.map(ActingMember, (actor) => {
           approvals.push({ runId, actor });
@@ -137,7 +136,7 @@ const fixture = (
       authenticated.routes,
     ).pipe(
       HttpRouter.provideRequest(
-        Layer.mergeAll(backend, editor, Layer.provideMerge(conversations, permissions)),
+        Layer.mergeAll(operator, editor, Layer.provideMerge(conversations, permissions)),
       ),
     );
     const context = yield* Layer.build(Layer.provideMerge(routes, HttpRouter.layer));
@@ -149,8 +148,8 @@ const fixture = (
       routedOperatorCall(router, {
         authorization: `Bearer ${Redacted.value(secret)}`,
       });
-    const backendService = yield* Layer.build(backend).pipe(
-      Effect.map((built) => Context.get(built, FactoryBackend)),
+    const operatorService = yield* Layer.build(operator).pipe(
+      Effect.map((built) => Context.get(built, Operator)),
     );
     // A turn's tools in `scope`; each call of a gated tool lands in `calls` as a waiting request.
     const toolsOfTurn = (
@@ -165,7 +164,7 @@ const fixture = (
         );
         const calls: Array<OperationCall> = [];
         const toolkit = yield* turnToolkit(
-          { tools, router, authentication: services.authentication, backend: backendService },
+          { tools, router, authentication: services.authentication, operator: operatorService },
           secret,
           ceiling,
           {

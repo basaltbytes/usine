@@ -77,7 +77,6 @@ import {
 } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
 import { assert } from "vitest";
-import { liveBackendLayer } from "../../src/backend.ts";
 import { apiRoutes } from "../../src/http.ts";
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { type OperatorCall, OperatorUnavailableError } from "../../src/mcp/server.ts";
@@ -722,32 +721,14 @@ export const checkReads = ({
       const items = yield* ItemProjectionWriter;
       const runs = yield* RunEngine;
       const reads = yield* OperatorObservation;
-      // Serves the overview and desk from `OperatorObservation`.
-      const operator = yield* Effect.provide(
-        Operator,
-        Layer.mock(Operator)({
-          overview: reads.overview,
-          desk: reads.desk,
-          detail: reads.detail,
-          brief: reads.brief,
-          runText: reads.runText,
-          transcriptPage: reads.transcriptPage,
-          task: reads.task,
-          item: reads.item,
-          statistics: reads.statistics,
-          runStatistics: reads.runStatistics,
-          configuration: reads.configuration,
-          agents: reads.agents,
-        }),
-      );
       const githubFiles = Layer.succeed(GitHubFiles)({
         read: () => Effect.succeed(pullRequestChanges),
       });
-      const backend = liveBackendLayer(operator);
       const server = HttpRouter.serve(
         apiRoutes.pipe(
           Layer.provide(catalogPools),
-          HttpRouter.provideRequest(Layer.merge(backend, githubFiles)),
+          // Serves every read from `OperatorObservation`.
+          HttpRouter.provideRequest(Layer.merge(Layer.mock(Operator)(reads), githubFiles)),
         ),
         { disableLogger: true },
       ).pipe(Layer.provideMerge(NodeHttpServer.layerTest));

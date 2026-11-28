@@ -6,7 +6,7 @@ import {
   SalvagePushed,
 } from "@usine/core/attempt/salvage";
 import { RepositoryName, CommitSha, safeSegment } from "@usine/core/repository";
-import { DateTime, Deferred, Effect, Exit, Option, Ref, Result, Schema } from "effect";
+import { Data, DateTime, Deferred, Effect, Exit, Option, Ref, Result, Schema } from "effect";
 import {
   ExecutorOperationError,
   AttemptWorkspace,
@@ -150,12 +150,38 @@ export const linkedWorktree = <E>(
     }),
 });
 
+/**
+ * Why a checkout stays on disk:
+ *
+ * - `reattach`: a restart reattaches its parent task, or repeats a harvest whose result wasn't
+ *   stored.
+ * - `unconfirmed-stop`: its parent task or its children may still run in it.
+ * - `unrecorded-salvage`: its salvage is pushed, but no stored record names the salvage.
+ * - `unpreserved-work`: its salvage didn't push all of its work.
+ * - `recovery`: a later recovery reconciles it.
+ */
+type KeptReason =
+  | "reattach"
+  | "unconfirmed-stop"
+  | "unrecorded-salvage"
+  | "unpreserved-work"
+  | "recovery";
+
+/** Whether an Attempt's checkout is gone after its release or recovery, or stays, and why. */
+export type CheckoutDisposition = Data.TaggedEnum<{
+  Removed: {};
+  Kept: { readonly reason: KeptReason };
+}>;
+export const CheckoutDisposition = Data.taggedEnum<CheckoutDisposition>();
+
 export interface ProvisionOptions<E> {
   readonly request: CheckoutRequest;
   readonly url: string;
   readonly host: string;
   readonly layout: WorkspaceLayout;
   readonly ops: WorkspaceOps<E>;
+  /** Completed by the checkout's release. */
+  readonly disposition: Deferred.Deferred<CheckoutDisposition>;
 }
 
 export interface ProvisionedWorktree {
@@ -202,13 +228,12 @@ interface ReleaseOptions<E> {
   readonly host: string;
   readonly layout: Pick<WorkspaceLayout, "worktree">;
   readonly ops: Pick<WorkspaceOps<E>, "checkout">;
+  /** Completed by the checkout's release. */
+  readonly disposition: Deferred.Deferred<CheckoutDisposition>;
 }
 
-/**
- * Why a checkout's release leaves it on disk: for a restart to reattach its parent task, or until
- * the parent task is confirmed stopped.
- */
-type KeptFor = "reattach" | "unconfirmed-stop";
+/** Why a checkout's release leaves it on disk, as its launch requests it. */
+type KeptFor = Extract<KeptReason, "reattach" | "unconfirmed-stop">;
 
 /** Returns the `CleanupStep` that logs a failed step with the Attempt's fields. */
 const cleanupFor =
@@ -231,9 +256,9 @@ const cleanupFor =
 /**
  * Registers the checkout's finalizer. On a non-success exit, or a success where a session's answer
  * returned at its background wait limit, salvages a checked-out worktree before removing it; a
- * worktree with unpreserved work stays on disk. `waitLimit` is the background wait limit, in
- * minutes, that the Attempt's children ran with. `checkedOut` contains the base commit once a
- * worktree exists.
+ * worktree with unpreserved work stays on disk. Completes `options.disposition` with whether the
+ * worktree stays. `waitLimit` is the background wait limit, in minutes, that the Attempt's children
+ * ran with. `checkedOut` contains the base commit once a worktree exists.
  */
 const registerRelease = Effect.fn("Executor.registerRelease")(function* <E extends Error>(
   options: ReleaseOptions<E>,
@@ -246,6 +271,8 @@ const registerRelease = Effect.fn("Executor.registerRelease")(function* <E exten
   const recorder = yield* Ref.make(Option.none<SalvageSink>());
   const cleanup = cleanupFor(options);
   const kept = yield* Ref.make(Option.none<KeptFor>());
+  const keeps = (reason: KeptReason) =>
+    Deferred.succeed(options.disposition, CheckoutDisposition.Kept({ reason }));
   /**
    * Returns whether the transcript reports a session whose answer returned at its background wait
    * limit. The child's background work then ended before the Attempt's work was pushed. Returns
@@ -308,6 +335,7 @@ const registerRelease = Effect.fn("Executor.registerRelease")(function* <E exten
       const keptFor = yield* Ref.get(kept);
       if (Option.isSome(keptFor)) {
         yield* Deferred.succeed(salvaged, Option.none());
+        yield* keeps(keptFor.value);
         yield* Effect.logInfo(
           keptFor.value === "reattach"
             ? "Leaving the checkout in place for the Attempt's reattachment"
@@ -324,6 +352,7 @@ const registerRelease = Effect.fn("Executor.registerRelease")(function* <E exten
       const stopped = yield* confirmStop.pipe(Effect.result);
       if (Result.isFailure(stopped)) {
         yield* Deferred.succeed(salvaged, Option.none());
+        yield* keeps("unconfirmed-stop");
         yield* Effect.logWarning(
           "Checkout retained because its parent task is not confirmed stopped",
           {
@@ -365,6 +394,7 @@ const registerRelease = Effect.fn("Executor.registerRelease")(function* <E exten
         const record = yield* Ref.get(recorder);
         if (Option.isNone(record)) {
           yield* Deferred.succeed(salvaged, salvage);
+          yield* keeps("unrecorded-salvage");
           yield* Effect.logWarning("Attempt worktree retained; no salvage recorder installed", {
             attemptId: request.attemptId,
             worktree: layout.worktree,
@@ -374,6 +404,7 @@ const registerRelease = Effect.fn("Executor.registerRelease")(function* <E exten
         const recorded = yield* Effect.result(record.value.salvage(salvage.value));
         if (Result.isFailure(recorded)) {
           yield* Deferred.fail(salvaged, recorded.failure);
+          yield* keeps("unrecorded-salvage");
           yield* Effect.logError("Attempt salvage could not be recorded; checkout retained", {
             attemptId: request.attemptId,
             worktree: layout.worktree,
@@ -384,6 +415,7 @@ const registerRelease = Effect.fn("Executor.registerRelease")(function* <E exten
       }
       yield* Deferred.succeed(salvaged, salvage);
       if (Option.exists(salvage, ({ _tag }) => _tag !== "Pushed")) {
+        yield* keeps("unpreserved-work");
         yield* Effect.logWarning("Attempt worktree retained; salvage did not preserve all work", {
           attemptId: request.attemptId,
           worker: request.worker,
@@ -399,6 +431,7 @@ const registerRelease = Effect.fn("Executor.registerRelease")(function* <E exten
         worktree: layout.worktree,
       });
       yield* ops.checkout.remove(cleanup);
+      yield* Deferred.succeed(options.disposition, CheckoutDisposition.Removed());
     }),
   );
   return {

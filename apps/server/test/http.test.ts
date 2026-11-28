@@ -28,7 +28,10 @@ import {
   AttentionKey,
   AttentionRevision,
   type AttentionAcknowledgement,
+  AttentionAcknowledgements,
 } from "@usine/engine/attention";
+import { CurrentInstance } from "@usine/orchestrator/current-instance";
+import { LoopRuntimeState } from "@usine/engine/loop-control";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { TokenCount } from "@usine/core/agent/session";
 import { OperatorMessage, ParentTarget } from "@usine/core/attempt/channel";
@@ -104,7 +107,9 @@ import {
   TranscriptPageCursor,
   TailTranscriptRequest,
   type TranscriptRequest,
+  Operator,
   OperatorObservation,
+  BackendUnavailableError,
   BoardItemNotFoundError,
   TaskCommentView,
   TaskItemView,
@@ -135,7 +140,6 @@ import { Context, DateTime, Effect, Layer, Option, Redacted, Schema, FileSystem 
 import { HttpClient, HttpClientRequest, HttpRouter, FetchHttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { beforeAll, afterAll, assert, describe, it } from "@effect/vitest";
-import { BackendUnavailableError, FactoryBackend, needsSetupBackendLayer } from "../src/backend.ts";
 import { boundedDesk, projectSummary, summaryOverview, taskSummary } from "../src/changes/reads.ts";
 import { Port, SERVER_HOST } from "../src/cli.ts";
 import { apiRoutes, serverLayer, staticRoutes } from "../src/http.ts";
@@ -434,29 +438,31 @@ const observation: OperatorObservation["Service"] = {
   agents: Effect.succeed([]),
 };
 const dismissed: Array<AttentionAcknowledgement> = [];
-const makeBackend = Effect.gen(function* () {
-  const fixtureInstance = yield* instance;
-  return needsSetupBackendLayer(
-    { get: Effect.succeed(fixtureInstance) },
-    "SecretsFileError",
-    observation,
-    {
-      list: Effect.succeed(dismissed),
-      prune: () => Effect.die("unused"),
-      dismiss: (acknowledgement) =>
-        Effect.sync(() => {
-          dismissed.push(acknowledgement);
+const makeBackend = Effect.map(instance, (fixtureInstance) =>
+  Operator.setup("SecretsFileError").pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(OperatorObservation, observation),
+        Layer.mock(CurrentInstance)({ get: Effect.succeed(fixtureInstance) }),
+        Layer.succeed(AttentionAcknowledgements, {
+          list: Effect.succeed(dismissed),
+          prune: () => Effect.die("unused"),
+          dismiss: (acknowledgement) =>
+            Effect.sync(() => {
+              dismissed.push(acknowledgement);
+            }),
+          undo: (key) =>
+            Effect.sync(() => {
+              const index = dismissed.findIndex(
+                (entry) => entry.id === key.id && entry.revision === key.revision,
+              );
+              if (index >= 0) dismissed.splice(index, 1);
+            }),
         }),
-      undo: (key) =>
-        Effect.sync(() => {
-          const index = dismissed.findIndex(
-            (entry) => entry.id === key.id && entry.revision === key.revision,
-          );
-          if (index >= 0) dismissed.splice(index, 1);
-        }),
-    },
-  );
-});
+      ),
+    ),
+  ),
+);
 const makeApp = (backend: Effect.Success<typeof makeBackend>) =>
   HttpRouter.toWebHandler(
     Layer.merge(operatorRoutes, responseCompression).pipe(HttpRouter.provideRequest(backend)),
@@ -1023,15 +1029,8 @@ describe("operator HTTP API", () => {
   it.live("maps typed engine errors onto operator-readable statuses", () =>
     Effect.gen(function* () {
       let moved: BoardMove | undefined;
-      const rejecting = Layer.succeed(FactoryBackend)({
+      const rejecting = Layer.mock(Operator)({
         brief: (id) => Effect.fail(RunNotFoundError.make({ runId: id })),
-        runText: () => Effect.die("unused"),
-        transcriptPage: () => Effect.die("unused"),
-        runWorkerPreflight: () => Effect.die("unused"),
-        resolveFailure: () => Effect.void,
-        applyCiLabels: () => Effect.void,
-        agents: Effect.succeed([]),
-        editAndRetry: () => Effect.void,
         runAgain: (id) =>
           id === runId
             ? Effect.fail(
@@ -1047,10 +1046,9 @@ describe("operator HTTP API", () => {
                   message: `Run ${id} cannot run again: loop "${loopName}" is not loaded.`,
                 }),
               ),
-        intervene: () => Effect.void,
         overview: Effect.succeed(overview),
         detail: (id, request) =>
-          request._tag === "EarlierTranscriptRequest"
+          request?._tag === "EarlierTranscriptRequest"
             ? Effect.fail(
                 TranscriptAttemptNotFoundError.make({ runId: id, attemptId: request.attemptId }),
               )
@@ -1068,10 +1066,6 @@ describe("operator HTTP API", () => {
           Effect.fail(
             RunOperationRejectedError.make({ runId: id, operation: "approve", state: "Running" }),
           ),
-        dismissNeed: () => Effect.void,
-        undoDismissNeed: () => Effect.void,
-        resetCycleBudget: () =>
-          Effect.succeed(CycleBudgetResetView.make({ replayedCiFixEventIds: [] })),
         retry: (id: RunId) =>
           Effect.fail(
             RunRetryBlockedError.make({
@@ -1084,8 +1078,6 @@ describe("operator HTTP API", () => {
           Effect.fail(
             RunOperationRejectedError.make({ runId: id, operation: "cancel", state: "Failed" }),
           ),
-        callScope: () => Effect.die("unused"),
-        discardLeftovers: () => Effect.void,
         moveBoardItem: (move) => {
           if (move.toLane === "Ready")
             return Effect.fail(
@@ -1097,14 +1089,8 @@ describe("operator HTTP API", () => {
             );
           return Effect.sync(() => void (moved = move));
         },
-        pause: () => Effect.void,
-        unpause: () => Effect.void,
         task: (repository, item) => Effect.fail(BoardItemNotFoundError.make({ repository, item })),
-        item: (repository, item) => Effect.fail(BoardItemNotFoundError.make({ repository, item })),
         configuration: Effect.succeed(configurationView),
-        desk: Effect.succeed(desk),
-        statistics: (window) => Effect.succeed(statisticsOf(window)),
-        runStatistics: (window) => Effect.succeed(runStatisticsOf(window)),
       });
       const rejectingApp = HttpRouter.toWebHandler(
         operatorRoutes.pipe(HttpRouter.provideRequest(rejecting)),
@@ -1320,11 +1306,7 @@ describe("operator HTTP API", () => {
           runId: RunId.make("run-2"),
         });
         const inputs: Array<SessionIntervention> = [];
-        const live = Layer.succeed(FactoryBackend)({
-          brief: () => Effect.die("unused"),
-          runText: () => Effect.die("unused"),
-          transcriptPage: () => Effect.die("unused"),
-          runWorkerPreflight: () => Effect.die("unused"),
+        const live = Layer.mock(Operator)({
           resolveFailure: (id, attemptId) =>
             attemptId === "attempt/1"
               ? record(`resolve:${id}:${attemptId}`)
@@ -1363,13 +1345,13 @@ describe("operator HTTP API", () => {
           overview: Effect.succeed(overview),
           detail: (id, request) => {
             if (id !== runId) return Effect.fail(RunNotFoundError.make({ runId: id }));
-            if (request._tag === "EarlierTranscriptRequest" && request.attemptId !== "attempt/1") {
+            if (request?._tag === "EarlierTranscriptRequest" && request.attemptId !== "attempt/1") {
               return Effect.fail(
                 TranscriptAttemptNotFoundError.make({ runId: id, attemptId: request.attemptId }),
               );
             }
             return Effect.sync(() => {
-              observed.push(request);
+              if (request !== undefined) observed.push(request);
               return detail;
             });
           },
@@ -1398,25 +1380,24 @@ describe("operator HTTP API", () => {
               : Effect.fail(CycleBudgetResetRejectedError.make({ askId: id })),
           retry: (id) => record(`retry:${id}`),
           cancel: (id) => record(`cancel:${id}`),
-          callScope: () => Effect.die("unused"),
           discardLeftovers: (worker) =>
             Effect.fail(LeftoversDiscardRejectedError.make({ worker, running: 2 })),
           pause: (loop) =>
             loop === loopName
-              ? record(`pause:${loop}`)
+              ? record(`pause:${loop}`).pipe(
+                  Effect.as(LoopRuntimeState.make({ loop, paused: true })),
+                )
               : Effect.fail(BackendUnavailableError.make({ message: "Setup is required." })),
-          unpause: (loop) => record(`unpause:${loop}`),
+          unpause: (loop) =>
+            record(`unpause:${loop}`).pipe(
+              Effect.as(LoopRuntimeState.make({ loop, paused: false })),
+            ),
           moveBoardItem: (move) => record(`move:${move.repository}#${move.item}:${move.toLane}`),
           task: (repository, item) =>
             repository === repositoryName && item === 31
               ? Effect.succeed(task)
               : Effect.fail(BoardItemNotFoundError.make({ repository, item })),
-          item: (repository, item) =>
-            Effect.fail(BoardItemNotFoundError.make({ repository, item })),
           configuration: Effect.succeed(configurationView),
-          desk: Effect.succeed(desk),
-          statistics: (window) => Effect.succeed(statisticsOf(window)),
-          runStatistics: (window) => Effect.succeed(runStatisticsOf(window)),
         });
         const server = HttpRouter.serve(operatorRoutes.pipe(HttpRouter.provideRequest(live))).pipe(
           Layer.provideMerge(NodeHttpServer.layerTest),
@@ -1951,8 +1932,8 @@ it.live("retains all linked card membership when the board read omits settled ca
       }),
     });
     const read = Layer.effect(
-      FactoryBackend,
-      Effect.map(FactoryBackend, (service) => ({
+      Operator,
+      Effect.map(Operator, (service) => ({
         ...service,
         overview: Effect.succeed(ReadyOverview.make({ ...overview, projects: [project] })),
       })),

@@ -21,12 +21,12 @@ import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope, Stream } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { TestClock } from "effect/testing";
-import { FactoryBackend } from "../src/backend.ts";
+import { Operator } from "@usine/orchestrator/operator";
 import { ChangeAccess } from "../src/changes/access.ts";
 import { AuthError } from "../src/auth/model.ts";
 import { Changes } from "../src/changes/changes.ts";
 
-const unused = () => Effect.die("unexpected backend read");
+const unused = () => Effect.die("unexpected read");
 const project = ProjectId.make("visible");
 const repository = RepositoryName.make("owner/visible");
 const config = Schema.decodeEffect(UsineConfig)({
@@ -92,37 +92,10 @@ it.effect("keeps a connected stream idle for 30 seconds without reading projecti
       Effect.sync(() => {
         reads[key]++;
       }).pipe(Effect.andThen(unused()));
-    const backend = Layer.succeed(FactoryBackend)({
+    const operator = Layer.mock(Operator)({
       overview: failRead("overview"),
       desk: failRead("desk"),
       configuration: failRead("configuration"),
-      detail: unused,
-      githubChanges: unused,
-      approve: unused,
-      dismissNeed: unused,
-      undoDismissNeed: unused,
-      resetCycleBudget: unused,
-      resolveFailure: unused,
-      applyCiLabels: unused,
-      retry: unused,
-      agents: unused(),
-      editAndRetry: unused,
-      runAgain: unused,
-      intervene: unused,
-      cancel: unused,
-      callScope: unused,
-      runWorkerPreflight: unused,
-      discardLeftovers: unused,
-      moveBoardItem: unused,
-      pause: unused,
-      unpause: unused,
-      task: unused,
-      brief: unused,
-      runText: unused,
-      transcriptPage: unused,
-      item: unused,
-      statistics: unused,
-      runStatistics: unused,
     });
     return yield* Effect.gen(function* () {
       const stream = yield* open();
@@ -134,7 +107,7 @@ it.effect("keeps a connected stream idle for 30 seconds without reading projecti
       assert.deepStrictEqual(reads, { overview: 0, desk: 0, configuration: 0 });
     }).pipe(
       Effect.provide(
-        (yield* live).pipe(Layer.provideMerge(backend), Layer.provideMerge(changeBusLayer)),
+        (yield* live).pipe(Layer.provideMerge(operator), Layer.provideMerge(changeBusLayer)),
       ),
       Effect.scoped,
     );
