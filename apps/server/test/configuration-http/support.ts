@@ -26,14 +26,13 @@ import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Executor, fullPreflight, WorkerCapabilityError } from "@usine/executor";
 import { GitHubApp } from "@usine/github/github-app";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
-import { ConfigurationEditor, OperatorConfiguration } from "@usine/orchestrator/operator";
+import { ConfigurationEditor, Operator, OperatorConfiguration } from "@usine/orchestrator/operator";
 import { idleTriggersLayer } from "@usine/orchestrator/idle-triggers";
 import { stepExecutorLayer } from "@usine/orchestrator/scheduler";
 import { WorkerStatus } from "@usine/orchestrator/worker-status";
 import type { BillingPools } from "@usine/core/agent/pool";
 import { Context, Effect, FileSystem, Layer, Option, Ref, Schema } from "effect";
 import { HttpRouter } from "effect/http";
-import { FactoryBackend } from "../../src/backend.ts";
 import { apiRoutes } from "../../src/http.ts";
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { configurationLoopControlLayer } from "../../src/configuration/store.ts";
@@ -225,43 +224,14 @@ export const harness = (
       ),
     );
     const views = Context.get(viewContext, OperatorConfiguration);
-    const backend = Layer.succeed(FactoryBackend, {
+    const operator = Layer.mock(Operator)({
       configuration: current.get.pipe(Effect.flatMap(views.view)),
-      overview: Effect.die("unused"),
-      detail: () => unused,
-      githubChanges: () => unused,
-      approve: () => unused,
-      dismissNeed: () => unused,
-      undoDismissNeed: () => unused,
-      resetCycleBudget: () => unused,
-      resolveFailure: () => unused,
-      applyCiLabels: () => unused,
-      retry: () => unused,
-      agents: Effect.die("unused"),
-      editAndRetry: () => unused,
-      runAgain: () => unused,
-      intervene: () => unused,
-      cancel: () => unused,
-      callScope: () => unused,
-      runWorkerPreflight: () => unused,
-      discardLeftovers: () => unused,
-      moveBoardItem: () => unused,
-      pause: () => unused,
-      unpause: () => unused,
-      task: () => unused,
-      brief: () => unused,
-      runText: () => unused,
-      transcriptPage: () => unused,
-      item: () => unused,
-      desk: Effect.die("unused"),
-      statistics: () => unused,
-      runStatistics: () => unused,
     });
     const app = HttpRouter.toWebHandler(
       apiRoutes.pipe(
         Layer.provide(pools),
         HttpRouter.provideRequest(
-          Layer.mergeAll(backend, Layer.succeedContext(editorContext), catalog),
+          Layer.mergeAll(operator, Layer.succeedContext(editorContext), catalog),
         ),
       ),
       { disableLogger: true },

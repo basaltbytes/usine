@@ -38,7 +38,7 @@ import { HttpRouter } from "effect/http";
 import { Authentication } from "../../src/auth/authentication.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { OperationId, TokenName } from "../../src/auth/model.ts";
-import { FactoryBackend } from "../../src/backend.ts";
+import { Operator } from "@usine/orchestrator/operator";
 import { apiRoutes } from "../../src/http.ts";
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
@@ -149,7 +149,7 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
     ).pipe(
       HttpRouter.provideRequest(
         Layer.mergeAll(
-          Layer.mock(FactoryBackend)({}),
+          Layer.mock(Operator)({}),
           conversations,
           Layer.mock(Permissions)({ ofConversation: () => Effect.succeed([]) }),
         ),
@@ -166,7 +166,7 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
       turnAccessLayer.pipe(
         Layer.provide(Layer.succeed(HttpRouter.HttpRouter, router)),
         Layer.provide(Layer.succeed(Authentication, services.authentication)),
-        Layer.provide(Layer.mock(FactoryBackend)({})),
+        Layer.provide(Layer.mock(Operator)({})),
       ),
     ).pipe(Effect.map((context) => Context.get(context, TurnAccess)));
     return {

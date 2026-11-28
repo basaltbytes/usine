@@ -45,7 +45,12 @@ import { fromConfiguration, fromConfigurationRevision } from "./configuration/ht
 import { type UpgradeError, ServerUpgrades } from "./upgrade/control.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import { RepositoryName } from "@usine/core/repository";
-import { type ConfigurationEditor, BoardMove } from "@usine/orchestrator/operator";
+import {
+  type ConfigurationEditor,
+  BoardMove,
+  Operator,
+  type OperatorError,
+} from "@usine/orchestrator/operator";
 import {
   ConfigurationEntityRequest,
   ConfigurationRevisionQuery,
@@ -67,9 +72,8 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
-import { FactoryBackend, type BackendError } from "./backend.ts";
 
-const operatorFailure = (error: BackendError) => {
+const operatorFailure = (error: OperatorError) => {
   const message = (() => {
     switch (error._tag) {
       case "AccessDenied":
@@ -128,7 +132,7 @@ const operatorFailure = (error: BackendError) => {
 };
 
 const requireProjectRepository = (project: ProjectId, repository: RepositoryName) =>
-  fromBackend((backend) => backend.configuration).pipe(
+  fromOperator((operator) => operator.configuration).pipe(
     Effect.flatMap((configuration) => {
       const member = configuration.projects.find(({ id }) => id === project);
       return member?.includes(repository) === true
@@ -233,9 +237,8 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
 const acknowledge = <E, R>(effect: Effect.Effect<void, E, R>) =>
   Effect.as(effect, { ok: true } as const);
 
-const fromBackend = <A>(
-  use: (backend: FactoryBackend["Service"]) => Effect.Effect<A, BackendError>,
-) => Effect.flatMap(FactoryBackend, use).pipe(Effect.mapError(operatorFailure));
+const fromOperator = <A>(use: (operator: Operator["Service"]) => Effect.Effect<A, OperatorError>) =>
+  Effect.flatMap(Operator, use).pipe(Effect.mapError(operatorFailure));
 
 /** The cards in one page of a lane. */
 const LANE_PAGE_CARDS = 50;
@@ -256,7 +259,7 @@ const taskRepresentation = (repository: RepositoryName, item: ItemNumber) =>
   Effect.gen(function* () {
     const view = yield* requestedView;
     const depth = view === "task" || view === "full" ? "results" : "summary";
-    const task = yield* fromBackend((backend) => backend.task(repository, item, depth));
+    const task = yield* fromOperator((operator) => operator.task(repository, item, depth));
     return view === "task" ? taskPage(task) : view === "full" ? task : taskSummary(task);
   });
 
@@ -311,14 +314,14 @@ const handlers = HttpApiBuilder.group(
         fromUpgrades((upgrades) => upgrades.request(payload)).pipe(acknowledge),
       )
       .handle("workers", () =>
-        fromBackend((backend) => backend.configuration).pipe(
+        fromOperator((operator) => operator.configuration).pipe(
           Effect.map(({ workers, removedWorkers }) => ({ workers, removedWorkers })),
         ),
       )
       .handle("overview", () =>
         Effect.gen(function* () {
           const view = yield* requestedView;
-          const overview = yield* fromBackend((backend) => backend.overview);
+          const overview = yield* fromOperator((operator) => operator.overview);
           return view === "shell"
             ? shellOverview(overview)
             : view === "attention"
@@ -329,7 +332,7 @@ const handlers = HttpApiBuilder.group(
         }),
       )
       .handle("project", ({ params }) =>
-        fromBackend((backend) => backend.overview).pipe(
+        fromOperator((operator) => operator.overview).pipe(
           Effect.flatMap((overview) => {
             const project = overview.projects.find(({ id }) => id === params.project);
             return project === undefined
@@ -350,7 +353,7 @@ const handlers = HttpApiBuilder.group(
         ),
       )
       .handle("boardLaneItems", ({ params, query }) =>
-        fromBackend((backend) => backend.overview).pipe(
+        fromOperator((operator) => operator.overview).pipe(
           Effect.flatMap((overview) => {
             const lane = overview.projects
               .find(({ id }) => id === params.project)
@@ -434,8 +437,8 @@ const handlers = HttpApiBuilder.group(
       .handle("moveProjectItem", ({ params, payload }) =>
         requireProjectRepository(params.project, payload.repository).pipe(
           Effect.andThen(
-            fromBackend((backend) =>
-              backend.moveBoardItem(
+            fromOperator((operator) =>
+              operator.moveBoardItem(
                 BoardMove.make({
                   repository: payload.repository,
                   item: params.item,
@@ -448,50 +451,50 @@ const handlers = HttpApiBuilder.group(
         ),
       )
       .handle("pauseProjectLoop", ({ params }) =>
-        fromBackend((backend) =>
-          backend.pause(LoopName.make(`${params.project}/${params.loop}`)),
+        fromOperator((operator) =>
+          operator.pause(LoopName.make(`${params.project}/${params.loop}`)),
         ).pipe(acknowledge),
       )
       .handle("unpauseProjectLoop", ({ params }) =>
-        fromBackend((backend) =>
-          backend.unpause(LoopName.make(`${params.project}/${params.loop}`)),
+        fromOperator((operator) =>
+          operator.unpause(LoopName.make(`${params.project}/${params.loop}`)),
         ).pipe(acknowledge),
       )
-      .handle("agents", () => fromBackend((backend) => backend.agents))
+      .handle("agents", () => fromOperator((operator) => operator.agents))
       .handle("editAndRetry", ({ params, payload }) =>
-        fromBackend((backend) => backend.editAndRetry(params.runId, payload)).pipe(acknowledge),
+        fromOperator((operator) => operator.editAndRetry(params.runId, payload)).pipe(acknowledge),
       )
       .handle("runAgain", ({ params, payload }) =>
-        fromBackend((backend) => backend.runAgain(params.runId, payload)),
+        fromOperator((operator) => operator.runAgain(params.runId, payload)),
       )
       .handle("intervene", ({ params, payload }) =>
-        fromBackend((backend) => backend.intervene(params.runId, payload)).pipe(acknowledge),
+        fromOperator((operator) => operator.intervene(params.runId, payload)).pipe(acknowledge),
       )
       .handle("dismissNeed", ({ payload }) =>
-        fromBackend((backend) => backend.dismissNeed(payload)).pipe(acknowledge),
+        fromOperator((operator) => operator.dismissNeed(payload)).pipe(acknowledge),
       )
       .handle("undoDismissNeed", ({ payload }) =>
-        fromBackend((backend) => backend.undoDismissNeed(payload)).pipe(acknowledge),
+        fromOperator((operator) => operator.undoDismissNeed(payload)).pipe(acknowledge),
       )
       .handle("resetCycleBudget", ({ payload }) =>
-        fromBackend((backend) => backend.resetCycleBudget(payload.askId)),
+        fromOperator((operator) => operator.resetCycleBudget(payload.askId)),
       )
       .handle("detail", ({ params, query }) =>
         Effect.gen(function* () {
           if ((yield* requestedView) === "full")
-            return yield* fromBackend((backend) => backend.detail(params.runId, query));
+            return yield* fromOperator((operator) => operator.detail(params.runId, query));
           if (query._tag !== "ColdTranscriptRequest")
             return yield* OperatorHttpError.make({
               error: "InvalidRequestError",
               message:
                 "The transcript cursors of detail need `X-Usine-View: full`. Read a transcript page by page with runTranscript.",
             });
-          return yield* fromBackend((backend) => backend.brief(params.runId));
+          return yield* fromOperator((operator) => operator.brief(params.runId));
         }),
       )
       .handle("runTranscript", ({ params, query }) =>
-        fromBackend((backend) =>
-          backend.transcriptPage(
+        fromOperator((operator) =>
+          operator.transcriptPage(
             params.runId,
             Option.fromUndefinedOr(query.attempt),
             Option.fromUndefinedOr(query.before),
@@ -500,8 +503,8 @@ const handlers = HttpApiBuilder.group(
         ),
       )
       .handle("runText", ({ params, query }) =>
-        fromBackend((backend) =>
-          backend.runText(
+        fromOperator((operator) =>
+          operator.runText(
             params.runId,
             params.part,
             Option.fromUndefinedOr(query.attempt),
@@ -510,32 +513,32 @@ const handlers = HttpApiBuilder.group(
         ),
       )
       .handle("githubChanges", ({ params }) =>
-        fromBackend((backend) => backend.githubChanges(params.runId)),
+        fromOperator((operator) => operator.githubChanges(params.runId)),
       )
       .handle("approve", ({ params }) =>
-        fromBackend((backend) => backend.approve(params.runId)).pipe(acknowledge),
+        fromOperator((operator) => operator.approve(params.runId)).pipe(acknowledge),
       )
       .handle("resolveFailure", ({ params, payload }) =>
-        fromBackend((backend) => backend.resolveFailure(params.runId, payload.attemptId)).pipe(
+        fromOperator((operator) => operator.resolveFailure(params.runId, payload.attemptId)).pipe(
           acknowledge,
         ),
       )
       .handle("applyCiLabels", ({ params, payload }) =>
-        fromBackend((backend) => backend.applyCiLabels(params.runId, payload.attemptId)).pipe(
+        fromOperator((operator) => operator.applyCiLabels(params.runId, payload.attemptId)).pipe(
           acknowledge,
         ),
       )
       .handle("retry", ({ params }) =>
-        fromBackend((backend) => backend.retry(params.runId)).pipe(acknowledge),
+        fromOperator((operator) => operator.retry(params.runId)).pipe(acknowledge),
       )
       .handle("cancel", ({ params }) =>
-        fromBackend((backend) => backend.cancel(params.runId)).pipe(acknowledge),
+        fromOperator((operator) => operator.cancel(params.runId)).pipe(acknowledge),
       )
       .handle("runWorkerPreflight", ({ params }) =>
-        fromBackend((backend) => backend.runWorkerPreflight(params.worker)),
+        fromOperator((operator) => operator.runWorkerPreflight(params.worker)),
       )
       .handle("discardLeftovers", ({ params }) =>
-        fromBackend((backend) => backend.discardLeftovers(params.worker)).pipe(acknowledge),
+        fromOperator((operator) => operator.discardLeftovers(params.worker)).pipe(acknowledge),
       )
       .handle(
         "moveBoardItem",
@@ -546,24 +549,24 @@ const handlers = HttpApiBuilder.group(
             item: params.item,
             lane: payload.toLane,
           });
-          return yield* fromBackend((backend) =>
-            backend.moveBoardItem(
+          return yield* fromOperator((operator) =>
+            operator.moveBoardItem(
               BoardMove.make({ repository, item: params.item, toLane: payload.toLane }),
             ),
           ).pipe(acknowledge);
         }),
       )
       .handle("pause", ({ params }) =>
-        fromBackend((backend) => backend.pause(params.loop)).pipe(acknowledge),
+        fromOperator((operator) => operator.pause(params.loop)).pipe(acknowledge),
       )
       .handle("unpause", ({ params }) =>
-        fromBackend((backend) => backend.unpause(params.loop)).pipe(acknowledge),
+        fromOperator((operator) => operator.unpause(params.loop)).pipe(acknowledge),
       )
       .handle("taskRuns", ({ params, query }) =>
         Effect.gen(function* () {
           const repository = yield* projectRepository(params);
-          const task = yield* fromBackend((backend) =>
-            backend.task(repository, params.item, "summary"),
+          const task = yield* fromOperator((operator) =>
+            operator.task(repository, params.item, "summary"),
           );
           const page = pageOf(task.runs, query.offset ?? 0, TASK_RUNS_PAGE);
           return { runs: page.entries, total: page.total, nextOffset: page.nextOffset };
@@ -582,8 +585,8 @@ const handlers = HttpApiBuilder.group(
         Effect.fn("Http.item")(function* ({ params, query }) {
           const repository = yield* projectRepository(params);
           yield* Effect.annotateCurrentSpan({ repository, item: params.item });
-          return yield* fromBackend((backend) =>
-            backend.item(
+          return yield* fromOperator((operator) =>
+            operator.item(
               repository,
               params.item,
               ItemEntryCursor.make({ entry: query.entry ?? 0, offset: query.offset ?? 0 }),
@@ -615,7 +618,7 @@ const handlers = HttpApiBuilder.group(
           const grants = yield* RequestPermissions;
           if (permits(grants, "admin", InstanceScope.make()))
             return yield* configurationLabels(params.repository);
-          const view = yield* fromBackend((backend) => backend.configuration);
+          const view = yield* fromOperator((operator) => operator.configuration);
           if (
             !view.repositories.some(
               ({ name }) => name.toLowerCase() === params.repository.toLowerCase(),
@@ -654,7 +657,7 @@ const handlers = HttpApiBuilder.group(
       )
       .handle("configuration", () =>
         Effect.gen(function* () {
-          const configuration = yield* fromBackend((backend) => backend.configuration);
+          const configuration = yield* fromOperator((operator) => operator.configuration);
           return (yield* requestedView) === "full"
             ? configuration
             : configurationSummary(configuration);
@@ -662,15 +665,15 @@ const handlers = HttpApiBuilder.group(
       )
       .handle("desk", () =>
         Effect.gen(function* () {
-          const desk = yield* fromBackend((backend) => backend.desk);
+          const desk = yield* fromOperator((operator) => operator.desk);
           return (yield* requestedView) === "full" ? desk : boundedDesk(desk);
         }),
       )
       .handle("statistics", ({ query }) =>
-        fromBackend((backend) => backend.statistics(query.window)),
+        fromOperator((operator) => operator.statistics(query.window)),
       )
       .handle("runStatistics", ({ query }) =>
-        fromBackend((backend) => backend.runStatistics(query.window)),
+        fromOperator((operator) => operator.runStatistics(query.window)),
       );
   }),
 );
@@ -768,7 +771,7 @@ const requestBodyLimit = HttpRouter.middleware(
  * responses.
  */
 export const serverLayer = (
-  backend: Layer.Layer<FactoryBackend>,
+  operator: Layer.Layer<Operator>,
   webRoot: string,
   listener: StartupListener,
   auth: AuthServices,
@@ -806,7 +809,7 @@ export const serverLayer = (
     securityMiddleware(auth.authentication),
     responseCompression,
     requestBodyLimit,
-  ).pipe(HttpRouter.provideRequest(Layer.mergeAll(backend, services, conversations)));
+  ).pipe(HttpRouter.provideRequest(Layer.mergeAll(operator, services, conversations)));
   return Layer.effectDiscard(
     Effect.gen(function* () {
       const platform = yield* HttpPlatform.HttpPlatform;

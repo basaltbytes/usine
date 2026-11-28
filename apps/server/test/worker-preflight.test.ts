@@ -50,7 +50,6 @@ import {
 import { HttpClient, HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
 import { assert, it } from "@effect/vitest";
-import { liveBackendLayer } from "../src/backend.ts";
 import { apiRoutes } from "../src/http.ts";
 import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
 
@@ -192,9 +191,11 @@ it.live(
           const steps = yield* StepExecutor;
           const operator = yield* Operator;
           const status = yield* WorkerStatus;
-          const backend = liveBackendLayer(operator);
           const server = HttpRouter.serve(
-            apiRoutes.pipe(Layer.provide(catalogPools), HttpRouter.provideRequest(backend)),
+            apiRoutes.pipe(
+              Layer.provide(catalogPools),
+              HttpRouter.provideRequest(Layer.succeed(Operator, operator)),
+            ),
             { disableLogger: true },
           ).pipe(Layer.provideMerge(NodeHttpServer.layerTest));
           yield* Effect.gen(function* () {
