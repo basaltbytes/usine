@@ -37,3 +37,5 @@ Access to both machines, the same usine version on the destination or one suppor
 ## Check the result
 
 `usine status` reports the destination process. The expected configuration and history appear in the UI, and retained attempts reattach or retry from salvage. The source remains stopped.
+
+A local worker's attempt reattaches only when the destination instance folder has the source's absolute path. At another path, its reattachment fails and its run retries on a new attempt.

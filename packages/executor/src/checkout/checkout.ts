@@ -40,7 +40,7 @@ import {
 } from "../provision.ts";
 
 /** Where an Attempt's cached clone and checkout are on its place. */
-export interface CheckoutLayout {
+interface CheckoutLayout {
   readonly cache: string;
   /** Where a new cached clone is cloned before it is moved to `cache`. */
   readonly staging: string;
@@ -62,7 +62,7 @@ export interface CommandOptions {
  * Runs `command` with `args` at the Attempt's place and returns its standard output. Fails with
  * an `ExecutorError` that names the command if it can't run or exits with a nonzero code.
  */
-export type RunCommand = (
+type RunCommand = (
   operation: ExecutorOperation,
   command: string,
   args: ReadonlyArray<string>,
@@ -90,7 +90,7 @@ export interface PlaceCommands {
 }
 
 /** Where a launched Attempt's children run. */
-export interface ChildLaunch {
+interface ChildLaunch {
   readonly host: ChildHost;
   /** The provider's ID of a machine created for the Attempt, or `None`. */
   readonly machine: Option.Option<MachineId>;
