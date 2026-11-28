@@ -66,7 +66,12 @@ it.live("opens and runs a journaled Attempt whose request has the removed parent
           const execution = yield* Effect.forkChild(
             runtime.execute(attemptRequest(attemptId), recordingSink().sink),
           );
-          yield* (yield* children.next).reply(`Done: ${attemptId}`);
+          // A row that fails to decode fails `execute` before any child starts.
+          const child = yield* Effect.raceFirst(
+            children.next,
+            Fiber.join(execution).pipe(Effect.andThen(Effect.never)),
+          );
+          yield* child.reply(`Done: ${attemptId}`);
           const report = yield* Fiber.join(execution);
           const request = yield* runtime.request(AttemptId.make(attemptId));
           return { report: report.message, request: Option.isSome(request) };
