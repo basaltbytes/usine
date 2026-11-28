@@ -30,7 +30,7 @@ At startup, a failed worker preflight excludes that worker from scheduling while
 
 ## Manage the instance
 
-When the runtime starts, the server installs one HTTP dispatcher for all its requests, including GitHub, gateway administration, and Boat. It uses five-minute stream timeouts and respects `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`; Pi's global `httpProxy` setting fills unset proxy variables. Restart the server after changing proxy settings.
+When the runtime starts, the server installs one HTTP dispatcher for the requests it sends with `fetch`, such as GitHub's. It uses five-minute stream timeouts and respects `http_proxy`, `https_proxy`, `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`, where the lowercase variables take precedence; Pi's global `httpProxy` setting fills unset `HTTP_PROXY` and `HTTPS_PROXY`. The SSH executor's gateway administration, gateway model, and machine provisioner requests use Node's HTTP client, which doesn't use the dispatcher, its proxy, or its timeouts. Restart the server after changing proxy settings.
 
 ```sh
 usine up --detach   # start in the background, with the output in .usine/usine.log
