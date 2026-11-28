@@ -193,10 +193,17 @@ const makeLocalExecutor = (options: LocalExecutorOptions) =>
           commitAuthor,
           Effect.gen(function* () {
             const place = placeFor(attempt);
+            const { worktree } = place.form.layout;
             const listed = yield* workerLeftovers(attempt.worker).pipe(
               Effect.mapError(failedTo("cleanup", "Can't list the local checkouts")),
             );
-            return { place, listed: listed.has(place.form.layout.worktree) };
+            return Option.some({
+              place,
+              checkout: listed.has(worktree)
+                ? place.commands.exists("cleanup", worktree)
+                : Effect.succeed(false),
+              leftover: false,
+            });
           }),
         ),
       cancel: lifecycle.cancel,

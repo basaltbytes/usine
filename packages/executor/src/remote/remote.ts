@@ -1,52 +1,36 @@
-import type { CiHandoff } from "@usine/core/ci";
-import { prepareOutputs, readOutputs } from "../outputs.ts";
 import { CHILD_KILL_SCRIPT, type RemoteHost } from "@usine/agents/child-host";
-import type { Harness } from "@usine/core/agent/brain";
+import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { AttemptId } from "@usine/core/attempt";
-import { type AttemptFailure, InfraFailure } from "@usine/core/attempt/failure";
-import type {
-  AttemptRecovery,
-  AttemptSalvage,
-  RecoveredLeftovers,
-  RecoverySink,
-} from "@usine/core/attempt/salvage";
+import { InfraFailure } from "@usine/core/attempt/failure";
+import type { AttemptRecovery } from "@usine/core/attempt/salvage";
 import type * as AttemptChannel from "@usine/core/attempt/channel";
-import { type CommitSha, RepositoryName, safeSegment } from "@usine/core/repository";
+import type { LoopPermissions } from "@usine/core/loop";
+import { type CommitSha, type RepositoryName, safeSegment } from "@usine/core/repository";
 import type { BotAccount, WorkerName } from "@usine/core/worker";
-import {
-  type AttemptWindowsRead,
-  harvestFacts,
-  harvestPostedComments,
-} from "@usine/core/step/harvest";
 import { AttemptRuntime } from "@usine/durable/attempt-runtime";
-import { Crypto, Deferred, Effect, Exit, Option, Schema, Scope, SynchronizedRef } from "effect";
-import { durableSessionFor, type PostedCommentsHarvest } from "../durable-session.ts";
+import { Effect, Option, Ref, Scope, SynchronizedRef } from "effect";
 import {
-  type AttemptWorkspace,
-  CheckoutRequest,
+  type AttemptPlace,
+  checkoutLifecycleFor,
+  type CheckoutAccess,
+  type CheckoutForm,
+  linkedWorktreeCheckout,
+  type PlaceCommands,
+  type PreparationAccess,
+  type RecoveredPlace,
+} from "../checkout/checkout.ts";
+import {
+  type CheckoutRequest,
   Executor,
-  ExecutorError,
+  type ExecutorError,
   type ExecutorOperation,
   ExecutorOperationError,
   WorkerCapabilityError,
 } from "../executor.ts";
 import { verifyHarnessReadiness } from "../harness-preflight.ts";
 import { classifyDiskFull } from "../disk-full.ts";
-import { childEnvironment, commitIdentity } from "../child-environment.ts";
-import { keyedLockFor } from "../keyed-lock.ts";
-import {
-  cacheDirectoryName,
-  type CheckoutDisposition,
-  type CheckoutOps,
-  keptCheckoutRecovery,
-  linkedWorktree,
-  type ProvisionedWorktree,
-  provisionWorktree,
-  reattachWorktree,
-  recoverWorktree,
-  recoveryFields,
-  type WorkspaceOps,
-} from "../provision.ts";
+import { commitIdentity } from "../child-environment.ts";
+import { cacheDirectoryName, type CheckoutOps } from "../provision.ts";
 import {
   type AttemptIsolation,
   attemptContainerName,
@@ -56,13 +40,8 @@ import {
 } from "./container.ts";
 import { workerLeftoversFor } from "./leftovers.ts";
 import { workerWatchesFor } from "./liveness.ts";
-import type { RemoteAccess, RemoteMachine, RemoteWorker } from "./machine.ts";
+import type { RemoteAccess, RemoteGrant, RemoteMachine, RemoteWorker } from "./machine.ts";
 import { abandonedWorktreeSweepFor } from "./sweep.ts";
-
-const isExecutorError = Schema.is(ExecutorError);
-
-const executorError = (message: string, cause: unknown): ExecutorOperationError =>
-  ExecutorOperationError.make({ operation: "prepare", message, cause });
 
 /** A script that writes `$2` to the file `$1`, creating its directory, and makes it executable. */
 const WRITE_EXECUTABLE_SCRIPT = String.raw`
@@ -106,6 +85,23 @@ interface CheckoutHost {
   readonly recordOutOfMemory: (record: AttemptChannel.Sink["outOfMemory"]) => Effect.Effect<void>;
 }
 
+/** The Attempt that a place on a machine is for. */
+interface RemoteAttempt {
+  readonly attemptId: AttemptId;
+  readonly worker: WorkerName;
+  readonly repository: RepositoryName;
+  readonly permissions: LoopPermissions;
+}
+
+/** How a place on a machine runs commands in its checkout, and what becomes of it. */
+interface RemotePlaceOptions {
+  /** Returns how commands run in the checkout. */
+  readonly isolation: Effect.Effect<AttemptIsolation, ExecutorError>;
+  /** Checks the request's brain through `shell`, in the Attempt's container. */
+  readonly probe: (shell: RemoteHost) => Effect.Effect<void, ExecutorError>;
+  readonly dispose: AttemptPlace["dispose"];
+}
+
 /**
  * Returns the executor for Workers accessed over SSH. Each Attempt's Pi parent is a durable task
  * in this process, and each child runs on the machine as one SSH command with a pid file next
@@ -114,13 +110,15 @@ interface CheckoutHost {
  */
 export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<M>) =>
   Effect.gen(function* () {
-    const crypto = yield* Crypto.Crypto;
     const { commands, label } = worker;
     const span = (name: string) => `${worker.spanPrefix}.${name}`;
-    const fetches = yield* keyedLockFor<RepositoryName>();
     const abandonedWorktrees = yield* abandonedWorktreeSweepFor(commands);
     const workerLeftovers = yield* workerLeftoversFor(commands, worker.machineFor, worker.reclaim);
-    const session = yield* durableSessionFor({ interruptGrace: worker.interruptGrace });
+    const lifecycle = yield* checkoutLifecycleFor({
+      spanPrefix: worker.spanPrefix,
+      label,
+      interruptGrace: worker.interruptGrace,
+    });
     const runtime = yield* AttemptRuntime;
     const workerWatches = yield* workerWatchesFor(commands);
     const containers = containersFor(commands);
@@ -139,6 +137,8 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
 
     const cachePath = (machine: M, repository: RepositoryName) =>
       `${machine.workerDirectory}/repos/${cacheDirectoryName(repository)}`;
+    const worktreePath = (machine: M, attemptId: AttemptId) =>
+      `${machine.workerDirectory}/attempts/${safeSegment(attemptId)}`;
 
     const stopChildren = Effect.fn(span("stopChildren"))(function* (
       operation: ExecutorOperation,
@@ -310,48 +310,6 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
         );
       };
 
-    const checkoutCommand =
-      (operation: ExecutorOperation, worktree: string, access: RemoteAccess, shell: RemoteHost) =>
-      (command: string, args: ReadonlyArray<string>, maxOutputBytes?: number) =>
-        access.refresh.pipe(
-          Effect.andThen(
-            commands.run(operation, shell, command, args, {
-              maxOutputBytes,
-              cwd: worktree,
-              environment: access.environment,
-              scrub: access.scrub,
-            }),
-          ),
-        );
-
-    const harvestCommand =
-      (operation: ExecutorOperation, worktree: string, access: RemoteAccess, shell: RemoteHost) =>
-      (command: "git" | "gh", args: ReadonlyArray<string>) =>
-        checkoutCommand(
-          operation,
-          worktree,
-          access,
-          shell,
-        )(command, args).pipe(
-          Effect.map((stdout) => (stdout === "" ? [] : stdout.replace(/\n$/u, "").split("\n"))),
-        );
-
-    /** Returns whether the checkout at `worktree` exists on `machine`. */
-    const checkoutExists = (machine: M, worktree: string) =>
-      Effect.gen(function* () {
-        const inspected = yield* commands.inspect("cleanup", machine.shell, "test", [
-          "-d",
-          worktree,
-        ]);
-        if (inspected.exitCode === 1) return false;
-        if (inspected.exitCode !== 0)
-          return yield* executorError(
-            "Can't inspect the recovery checkout",
-            new Error(inspected.stderr),
-          );
-        return true;
-      });
-
     /**
      * Removes a container's checkout at `worktree` from the machine, then its container marker.
      * It holds no registration in the cached clone.
@@ -372,275 +330,20 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
         ]),
       );
 
-    /** Stops children, salvages with a fresh credential, and removes the preserved checkout. */
-    const reconcileCheckout = Effect.fn(span("reconcileCheckout"))(function* <E, A>(
-      attempt: AttemptRecovery,
-      machine: M,
-      worktree: string,
-      record: RecoverySink<E>["salvage"],
-      commitAuthor: Effect.Effect<BotAccount, A>,
-    ) {
-      yield* Effect.annotateCurrentSpan({ attemptId: attempt.attemptId, worker: attempt.worker });
-      const workerIsolation = yield* worker.isolation(machine);
-      const isolation = yield* isolationOfCheckout(
-        "cleanup",
-        machine,
-        attempt.attemptId,
-        worktree,
-        workerIsolation,
-      );
-      const reconcile = (
-        git: (args: ReadonlyArray<string>) => Effect.Effect<string, ExecutorError>,
-        removeCheckout: Effect.Effect<void, ExecutorError>,
-      ) =>
-        recoverWorktree(
-          { attempt, host: machine.shell.destination, worktree, git, removeCheckout },
-          record,
-        );
-      const removeCheckout = (
-        git: (args: ReadonlyArray<string>) => Effect.Effect<string, ExecutorError>,
-      ) =>
-        removing(
-          attempt.attemptId,
-          isolation._tag === "Container"
-            ? removeStandalone("cleanup", machine, attempt.attemptId, worktree)
-            : Effect.asVoid(
-                git([
-                  "--git-dir",
-                  cachePath(machine, attempt.repository),
-                  "worktree",
-                  "remove",
-                  "--force",
-                  worktree,
-                ]),
-              ),
-        );
-      if (attempt.succeeded || attempt.permissions === "read") {
-        yield* stopChildren("cleanup", machine, worktree, attempt.attemptId, isolation);
-        const git = (args: ReadonlyArray<string>) =>
-          commands.run("cleanup", machine.shell, "git", args);
-        yield* reconcile(git, removeCheckout(git));
-        if (isolation._tag === "Container")
-          yield* containers.remove(
-            machine.shell,
-            attemptContainerName(attempt.attemptId),
-            isolation.settings.runtime,
-          );
-        return;
-      }
-      const author = yield* commitAuthor;
-      const grant = yield* worker.grantFor(attempt.repository);
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const access = yield* grant.acquire(
-            attempt.attemptId,
-            attempt.worker,
-            attempt.permissions,
-            machine,
-            "cleanup",
-            Option.none(),
-          );
-          yield* stopChildren("cleanup", machine, worktree, attempt.attemptId, isolation);
-          const checkoutScope = yield* Effect.scope;
-          const checkout = yield* checkoutHostFor(
-            "cleanup",
-            checkoutScope,
-            machine,
-            attempt,
-            worktree,
-            access,
-            isolation,
-            [],
-          );
-          const git = accessGit("cleanup", access, author, checkout.shell);
-          yield* reconcile(git, removeCheckout(git));
-        }),
-      );
-    });
-
-    const recoveryComments =
-      (attempt: AttemptRecovery, machine: M, worktree: string): PostedCommentsHarvest =>
-      (spec, windows) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const grant = yield* worker.grantFor(attempt.repository);
-            const access = yield* grant.acquire(
-              attempt.attemptId,
-              attempt.worker,
-              attempt.permissions,
-              machine,
-              "cleanup",
-              Option.none(),
-            );
-            const checkoutScope = yield* Effect.scope;
-            const workerIsolation = yield* worker.isolation(machine);
-            const checkoutIsolation = yield* isolationOfCheckout(
-              "cleanup",
-              machine,
-              attempt.attemptId,
-              worktree,
-              workerIsolation,
-            );
-            const checkout = yield* checkoutHostFor(
-              "cleanup",
-              checkoutScope,
-              machine,
-              attempt,
-              worktree,
-              access,
-              checkoutIsolation,
-              [],
-            );
-            const checkoutShell = yield* checkout.shell;
-            return yield* harvestPostedComments(
-              spec,
-              harvestCommand("cleanup", worktree, access, checkoutShell),
-              windows,
-            );
-          }),
-        );
-
-    const recover = Effect.fn(span("recover"))(function* <E, A>(
-      attempt: AttemptRecovery,
-      record: RecoverySink<E>,
-      commitAuthor: Effect.Effect<BotAccount, A>,
-    ) {
-      yield* Effect.annotateCurrentSpan(recoveryFields(attempt));
-      yield* session.stopForRecovery(attempt);
-      const located = yield* leftoversOf(attempt);
-      if (Option.isNone(located)) {
-        yield* Effect.logInfo("The Attempt's machine is gone; nothing is left to reconcile", {
-          attemptId: attempt.attemptId,
-          worker: attempt.worker,
-        });
-        yield* session.recoverPostedComments(attempt, Option.none(), record);
-        return "gone" satisfies RecoveredLeftovers;
-      }
-      const { machine, checkouts } = located.value;
-      const worktree = `${machine.workerDirectory}/attempts/${safeSegment(attempt.attemptId)}`;
-      yield* Effect.addFinalizer(
-        (exit) =>
-          worker.released?.(
-            attempt.attemptId,
-            machine,
-            Exit.isSuccess(exit) && exit.value === "gone",
-          ) ?? Effect.void,
-      );
-      yield* Effect.addFinalizer((exit) => recovered(attempt, Exit.isSuccess(exit)));
-      // Checks the cached listing first to avoid an SSH round trip per persisted Attempt.
-      const present = checkouts.has(worktree) && (yield* checkoutExists(machine, worktree));
-      yield* checkoutHeld(attempt.attemptId, present);
-      yield* session.recoverPostedComments(
-        attempt,
-        present
-          ? Option.some<PostedCommentsHarvest>(recoveryComments(attempt, machine, worktree))
-          : Option.none(),
-        record,
-      );
-      if (present) {
-        yield* reconcileCheckout(attempt, machine, worktree, record.salvage, commitAuthor);
-        return "found" satisfies RecoveredLeftovers;
-      }
-      // A machine created for the Attempt stays until the finalizers release it, so a later
-      // recovery visits it again. A long-lived machine keeps nothing of the Attempt outside its
-      // checkout: listing its leftovers reclaimed whatever else no Attempt holds.
-      if (Option.isSome(machine.provisioned)) return "found" satisfies RecoveredLeftovers;
-      yield* Effect.logInfo(
-        "The Attempt's checkout is gone from its Worker's machine; nothing is left to reconcile",
-        { attemptId: attempt.attemptId, worker: attempt.worker },
-      );
-      return "gone" satisfies RecoveredLeftovers;
-    }, Effect.scoped);
-
-    /** Reconciles a kept checkout after its parent stops; skips a missing checkout. */
-    const reconcileKept = Effect.fn(span("reconcileKept"))(function* (
-      request: CheckoutRequest,
-      machine: M,
-      worktree: string,
-      record: AttemptChannel.Sink["salvage"],
-    ) {
-      const fields = { attemptId: request.attemptId, worker: request.worker, worktree };
-      yield* Effect.annotateCurrentSpan(fields);
-      if (!(yield* checkoutExists(machine, worktree))) {
-        yield* Effect.logInfo("The kept checkout is gone; nothing to reconcile", fields);
-        return;
-      }
-      yield* reconcileCheckout(
-        keptCheckoutRecovery(request),
-        machine,
-        worktree,
-        record,
-        Effect.succeed(request.commitAuthor),
-      );
-    });
-
-    const harvest = (
-      workspace: AttemptWorkspace,
-      access: RemoteAccess,
-      shell: RemoteHost,
-      windows: AttemptWindowsRead<AttemptFailure>,
-      handoff: Option.Option<CiHandoff>,
-    ) =>
-      harvestFacts(
-        workspace.spec,
-        harvestCommand("launch", workspace.worktree, access, shell),
-        windows,
-        handoff,
-      ).pipe(
-        Effect.mapError((error) =>
-          InfraFailure.make({
-            message: `Can't harvest the attempt's checkout: ${error.message}`,
-            cause: error,
-          }),
-        ),
-      );
-
-    /**
-     * Checks that a reattached Attempt's parent task was created for this worktree, the worktree
-     * still exists, and `isolation` can run commands in it, then stops children left from before
-     * the restart. Returns the parent's RunSpec.
-     */
-    const takeOver = Effect.fn(span("takeOver"))(function* (
-      request: CheckoutRequest,
-      machine: M,
-      worktree: string,
-      isolation: AttemptIsolation,
-    ) {
-      const { cwd, spec } = yield* session.storedRequest(request.attemptId);
-      if (cwd !== worktree)
-        return yield* executorError(
-          `The reattached attempt's checkout isn't on the machine of this ${label} worker`,
-          new Error(cwd),
-        );
-      const inspected = yield* commands.inspect("prepare", machine.shell, "test", ["-d", worktree]);
-      if (inspected.exitCode === 1)
-        return yield* executorError(
-          "The reattached attempt's checkout no longer exists",
-          new Error(worktree),
-        );
-      if (inspected.exitCode !== 0)
-        return yield* executorError(
-          "Can't inspect the reattached attempt's checkout",
-          new Error(inspected.stderr.trim()),
-        );
-      yield* isolationOfCheckout("prepare", machine, request.attemptId, worktree, isolation);
-      yield* stopChildren("prepare", machine, worktree, request.attemptId, isolation);
-      return spec;
-    });
-
     /**
      * Returns the checkout operations of an Attempt in its own container: a standalone repository
      * that borrows the cached clone's objects, with every git command run in the container.
      */
     const containerCheckout = (
-      request: CheckoutRequest,
+      attemptId: AttemptId,
       machine: M,
       access: RemoteAccess,
-      worktree: string,
-      cache: string,
+      layout: { readonly cache: string; readonly worktree: string },
       url: string,
       checkout: CheckoutHost,
+      author: BotAccount,
     ): CheckoutOps<ExecutorError> => {
+      const { cache, worktree } = layout;
       const inContainer = (
         operation: ExecutorOperation,
         command: string,
@@ -651,7 +354,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
           Effect.andThen(operation === "cleanup" ? checkout.salvageShell : checkout.shell),
           Effect.flatMap((shell) =>
             commands.run(operation, shell, command, args, {
-              environment: { ...access.gitEnvironment, ...commitIdentity(request.commitAuthor) },
+              environment: { ...access.gitEnvironment, ...commitIdentity(author) },
               scrub: access.scrub,
             }),
           ),
@@ -691,77 +394,8 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
         remove: (cleanup) =>
           cleanup(
             "worktree-directory",
-            removing(
-              request.attemptId,
-              removeStandalone("cleanup", machine, request.attemptId, worktree),
-            ),
+            removing(attemptId, removeStandalone("cleanup", machine, attemptId, worktree)),
           ),
-      };
-    };
-
-    /** Returns the `WorkspaceOps` for the machine; git runs with the Attempt's repository access. */
-    const workspaceOps = (
-      request: CheckoutRequest,
-      machine: M,
-      access: RemoteAccess,
-      layout: { readonly cache: string; readonly staging: string; readonly worktree: string },
-      checkout: CheckoutHost,
-    ): WorkspaceOps<ExecutorError> => {
-      const host = {
-        removePath: (operation: "prepare" | "cleanup", target: string) =>
-          Effect.asVoid(commands.run(operation, machine.shell, "rm", ["-rf", target])),
-        cacheExists: Effect.gen(function* () {
-          const inspected = yield* commands.inspect("prepare", machine.shell, "test", [
-            "-d",
-            layout.cache,
-          ]);
-          if (inspected.exitCode === 0) return true;
-          if (inspected.exitCode === 1) return false;
-          return yield* executorError(
-            `Can't inspect the cached clone on worker "${request.worker}"`,
-            new Error(inspected.stderr.trim()),
-          );
-        }),
-        git: (operation: "prepare" | "cleanup", args: ReadonlyArray<string>) =>
-          accessGit(operation, access, request.commitAuthor)(args),
-      };
-      return {
-        ...host,
-        ensureRoots: Effect.asVoid(
-          commands.run("prepare", machine.shell, "mkdir", [
-            "-p",
-            `${machine.workerDirectory}/repos`,
-            `${machine.workerDirectory}/attempts`,
-          ]),
-        ),
-        promoteStaging: Effect.asVoid(
-          commands.run("prepare", machine.shell, "mv", [layout.staging, layout.cache]),
-        ),
-        checkout:
-          checkout.isolation._tag === "Container"
-            ? containerCheckout(
-                request,
-                machine,
-                access,
-                layout.worktree,
-                layout.cache,
-                worker.repositoryUrl(machine, request.repository),
-                checkout,
-              )
-            : linkedCheckout(
-                request.attemptId,
-                linkedWorktree(host, layout, (target, content) =>
-                  Effect.asVoid(
-                    commands.run("prepare", machine.shell, "sh", [
-                      "-c",
-                      WRITE_EXECUTABLE_SCRIPT,
-                      "sh",
-                      target,
-                      content,
-                    ]),
-                  ),
-                ),
-              ),
       };
     };
 
@@ -780,15 +414,286 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
         ),
     });
 
-    const prepare = Effect.fn(span("prepare"))(function* (request: CheckoutRequest) {
-      yield* Effect.annotateCurrentSpan({
-        attemptId: request.attemptId,
-        worker: request.worker,
-        repository: request.repository,
-        loop: request.loop,
-        permissions: request.permissions,
-        reattach: request.reattach,
+    /**
+     * Returns the place of `attempt` on `machine`: its checkout under the Worker directory, in
+     * which commands run as `options.isolation` returns.
+     */
+    const placeOn = (
+      machine: M,
+      attempt: RemoteAttempt,
+      options: RemotePlaceOptions & {
+        /** Returns the access grant for the Attempt's repository. */
+        readonly grant: Effect.Effect<RemoteGrant<M>, ExecutorError>;
+      },
+    ): AttemptPlace => {
+      const { attemptId } = attempt;
+      const { isolation } = options;
+      const cache = cachePath(machine, attempt.repository);
+      const worktree = worktreePath(machine, attemptId);
+      const layout = {
+        cache,
+        staging: `${cache}.cloning`,
+        worktree,
+        roots: [`${machine.workerDirectory}/repos`, `${machine.workerDirectory}/attempts`],
+      };
+      const url = worker.repositoryUrl(machine, attempt.repository);
+      const placeCommands: PlaceCommands = {
+        git: (operation, args) => commands.run(operation, machine.shell, "git", args),
+        exists: (operation, path) =>
+          Effect.gen(function* () {
+            const inspected = yield* commands.inspect(operation, machine.shell, "test", [
+              "-d",
+              path,
+            ]);
+            if (inspected.exitCode === 0) return true;
+            if (inspected.exitCode === 1) return false;
+            return yield* ExecutorOperationError.make({
+              operation,
+              message:
+                path === cache
+                  ? `Can't inspect the cached clone on worker "${attempt.worker}"`
+                  : operation === "prepare"
+                    ? "Can't inspect the reattached attempt's checkout"
+                    : "Can't inspect the recovery checkout",
+              cause: new Error(inspected.stderr.trim()),
+            });
+          }),
+        makeDirectories: (paths) =>
+          Effect.asVoid(commands.run("prepare", machine.shell, "mkdir", ["-p", ...paths])),
+        remove: (operation, path) =>
+          Effect.asVoid(commands.run(operation, machine.shell, "rm", ["-rf", path])),
+        rename: (from, to) =>
+          Effect.asVoid(commands.run("prepare", machine.shell, "mv", [from, to])),
+        writeExecutable: (path, content) =>
+          Effect.asVoid(
+            commands.run("prepare", machine.shell, "sh", [
+              "-c",
+              WRITE_EXECUTABLE_SCRIPT,
+              "sh",
+              path,
+              content,
+            ]),
+          ),
+      };
+
+      /** Returns the runner of commands in the checkout, through `checkout`, with `access`. */
+      const inCheckout =
+        (access: RemoteAccess, checkout: CheckoutHost): CheckoutAccess["inCheckout"] =>
+        (operation, command, args, limit) =>
+          checkout.shell.pipe(
+            Effect.flatMap((shell) =>
+              access.refresh.pipe(
+                Effect.andThen(
+                  commands.run(operation, shell, command, args, {
+                    maxOutputBytes: Option.getOrUndefined(limit),
+                    cwd: worktree,
+                    environment: access.environment,
+                    scrub: access.scrub,
+                  }),
+                ),
+              ),
+            ),
+          );
+
+      const preparation = Effect.fnUntraced(function* (brain: BrainSpec) {
+        const current = yield* isolation;
+        const grant = yield* options.grant;
+        // Credentials are scoped to the Attempt, not the checkout, so they are released exactly
+        // once even when checkout cleanup is skipped.
+        const access = yield* grant.acquire(
+          attemptId,
+          attempt.worker,
+          attempt.permissions,
+          machine,
+          "prepare",
+          Option.some(brain),
+        );
+        // Forked before the checkout's release is registered, so the container is removed after
+        // the release salvages the checkout in it.
+        const preparationScope = yield* Effect.scope;
+        const containerScope = yield* Scope.fork(preparationScope);
+        const credentialRoute = worker.credentialRoute(machine, brain);
+        const checkout = yield* checkoutHostFor(
+          "prepare",
+          containerScope,
+          machine,
+          attempt,
+          worktree,
+          access,
+          current,
+          credentialRoute === "host-login" ? [brain.harness] : [],
+        );
+        const prepared: PreparationAccess = {
+          inCheckout: inCheckout(access, checkout),
+          git: (operation, args, author) => accessGit(operation, access, author)(args),
+          checkout: (author) =>
+            current._tag === "Container"
+              ? containerCheckout(attemptId, machine, access, layout, url, checkout, author)
+              : linkedCheckout(
+                  attemptId,
+                  linkedWorktreeCheckout(placeCommands, layout, (operation, args) =>
+                    accessGit(operation, access, author)(args),
+                  ),
+                ),
+          // An Attempt container starts with the checkout, so its probe runs once it exists.
+          checkedOut: checkoutHeld(attemptId, true).pipe(
+            Effect.andThen(
+              current._tag === "Container"
+                ? Effect.flatMap(checkout.shell, options.probe)
+                : Effect.void,
+            ),
+          ),
+          fields: { harness: brain.harness, credentialRoute },
+          children: (spec, io) =>
+            Effect.gen(function* () {
+              // Uses the RunSpec's brain, including on reattachment. Each child reads the kind
+              // when it starts, so a preflight during the Attempt takes effect.
+              const gatewayCredential = worker
+                .gatewayCredential(machine, spec.agent.brain)
+                .pipe(
+                  Effect.map((kind) =>
+                    Option.orElse(kind, () =>
+                      access.apiKeyHarnesses.has(spec.agent.brain.harness)
+                        ? Option.some("api-key" as const)
+                        : Option.none(),
+                    ),
+                  ),
+                );
+              yield* checkout.recordOutOfMemory(io.outOfMemory);
+              const shell = yield* checkout.shell.pipe(
+                Effect.mapError((error) =>
+                  InfraFailure.make({
+                    message: `Can't start the attempt's container: ${error.message}`,
+                    cause: error,
+                  }),
+                ),
+              );
+              yield* workerWatches.watch({
+                attemptId,
+                worker: attempt.worker,
+                shell: machine.shell,
+                machine: machine.provisioned,
+                probe: machine.probe,
+                report: (notice) => runtime.notify(attemptId, notice),
+                lost: (reason) =>
+                  lifecycle.drain(attemptId, reason).pipe(
+                    Effect.tapError((error) =>
+                      Effect.logError("Could not drain the attempt after its machine disappeared", {
+                        attemptId,
+                        worker: attempt.worker,
+                        message: error.message,
+                      }),
+                    ),
+                    Effect.ignore,
+                  ),
+              });
+              return {
+                host: shell,
+                machine: machine.provisioned,
+                environment: { ...access.environment },
+                gatewayCredential,
+              };
+            }),
+        };
+        return prepared;
       });
+
+      const cleanup = Effect.gen(function* () {
+        const current = yield* isolation;
+        const grant = yield* options.grant;
+        const access = yield* grant.acquire(
+          attemptId,
+          attempt.worker,
+          attempt.permissions,
+          machine,
+          "cleanup",
+          Option.none(),
+        );
+        const checkoutScope = yield* Effect.scope;
+        const checkout = yield* checkoutHostFor(
+          "cleanup",
+          checkoutScope,
+          machine,
+          attempt,
+          worktree,
+          access,
+          current,
+          [],
+        );
+        const cleaning: CheckoutAccess = {
+          inCheckout: inCheckout(access, checkout),
+          git: (operation, args, author) =>
+            accessGit(operation, access, author, checkout.shell)(args),
+        };
+        return cleaning;
+      });
+
+      const form: CheckoutForm = {
+        layout,
+        url,
+        sharesCache: true,
+        remove: (git) =>
+          Effect.flatMap(isolation, (current) =>
+            removing(
+              attemptId,
+              current._tag === "Container"
+                ? removeStandalone("cleanup", machine, attemptId, worktree)
+                : Effect.asVoid(
+                    git("cleanup", ["--git-dir", cache, "worktree", "remove", "--force", worktree]),
+                  ),
+            ),
+          ),
+        // Without access, nothing starts the Attempt's container, so the one from before the
+        // restart is removed with the checkout.
+        removeWithoutAccess: Effect.flatMap(isolation, (current) =>
+          current._tag === "Container"
+            ? removing(attemptId, removeStandalone("cleanup", machine, attemptId, worktree)).pipe(
+                Effect.andThen(
+                  containers.remove(
+                    machine.shell,
+                    attemptContainerName(attemptId),
+                    current.settings.runtime,
+                  ),
+                ),
+              )
+            : removing(
+                attemptId,
+                Effect.asVoid(
+                  placeCommands.git("cleanup", [
+                    "--git-dir",
+                    cache,
+                    "worktree",
+                    "remove",
+                    "--force",
+                    worktree,
+                  ]),
+                ),
+              ),
+        ),
+      };
+
+      return {
+        host: machine.shell.destination,
+        commands: placeCommands,
+        access: { prepare: preparation, cleanup },
+        stop: (operation) =>
+          Effect.gen(function* () {
+            const current = yield* isolation;
+            // A reattachment refuses a checkout that `current` can't run commands in.
+            if (operation === "prepare")
+              yield* isolationOfCheckout("prepare", machine, attemptId, worktree, current);
+            yield* stopChildren(operation, machine, worktree, attemptId, current);
+          }),
+        form,
+        dispose: options.dispose,
+      };
+    };
+
+    /**
+     * Runs the remote refusals and checks of `request`, and returns its place on the Attempt's
+     * machine. A new Attempt's machine must have room for its checkout.
+     */
+    const admit = Effect.fnUntraced(function* (request: CheckoutRequest) {
       if (request.permissions === "read" && Option.isSome(worker.readOnlyAccessGap)) {
         const message = `${label} worker "${request.worker}" can't run loop "${request.loop}", which has permissions: read. ${worker.readOnlyAccessGap.value}.`;
         yield* Effect.logWarning("Refused an Attempt that needs read-only repository access", {
@@ -807,13 +712,14 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
       }
       const grant = yield* worker.grantFor(request.repository);
       const machine = yield* attemptMachine(request.worker, request.attemptId);
+      // Runs last, after the checkout's release and the access's.
       yield* Effect.addFinalizer(
         () => worker.released?.(request.attemptId, machine) ?? Effect.void,
       );
       const isolation = yield* worker.isolation(machine);
       if (!request.reattach && worker.verifyBeforeCheckout !== undefined)
         yield* worker.verifyBeforeCheckout(machine, isolation);
-      const probeBrain = (shell: RemoteHost) =>
+      const probe = (shell: RemoteHost) =>
         verifyHarnessReadiness(
           request.worker,
           machine.provisioned,
@@ -821,287 +727,93 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
           worker.harnessProbe(machine, shell),
         );
       // An Attempt container doesn't exist yet, so its probe runs once the checkout is prepared.
-      if (isolation._tag === "SharedUser") yield* probeBrain(machine.shell);
-      const host = machine.shell.destination;
-      const cache = cachePath(machine, request.repository);
-      const worktree = `${machine.workerDirectory}/attempts/${safeSegment(request.attemptId)}`;
-      const staging = `${cache}.cloning`;
-      yield* Effect.annotateCurrentSpan({ host, isolation: isolation._tag });
-      yield* Effect.logInfo(
-        request.reattach
-          ? `Reattaching the Attempt to its ${label} checkout`
-          : `Preparing ${label} Attempt workspace`,
-        {
-          attemptId: request.attemptId,
-          worker: request.worker,
-          host,
-          repository: request.repository,
-          loop: request.loop,
-          permissions: request.permissions,
-          isolation: isolation._tag,
-          worktree,
-        },
-      );
+      if (isolation._tag === "SharedUser") yield* probe(machine.shell);
       yield* abandonedWorktrees.sweep(
         request.attemptId,
         request.worker,
         machine.shell,
         machine.workerDirectory,
       );
-      // A reattachment reuses its checkout before any credential is granted.
-      const reattached = request.reattach
-        ? yield* takeOver(request, machine, worktree, isolation).pipe(Effect.asSome)
-        : Option.none();
-      const brain = Option.match(reattached, {
-        onNone: () => request.agent.brain,
-        onSome: (spec) => spec.agent.brain,
+      const place = placeOn(machine, request, {
+        isolation: Effect.succeed(isolation),
+        grant: Effect.succeed(grant),
+        probe,
+        // The machine is released by the finalizer above.
+        dispose: () => Effect.void,
       });
-      const harness = brain.harness;
-      const credentialRoute = worker.credentialRoute(machine, brain);
+      return { ...place, fields: { isolation: isolation._tag } } satisfies AttemptPlace;
+    });
 
-      // A checkout kept after a failed remote stop never closes its scope, so its salvage result
-      // is completed here instead of by the checkout finalizer.
-      const salvaged = yield* Deferred.make<Option.Option<AttemptSalvage>, AttemptFailure>();
-      const releaseWorkspace = Effect.fn(span("releaseWorkspace"))(
-        function* (
-          resource: { readonly provisioned: ProvisionedWorktree; readonly scope: Scope.Closeable },
-          exit: Exit.Exit<unknown, unknown>,
-        ) {
-          yield* Effect.annotateCurrentSpan({
-            attemptId: request.attemptId,
-            worker: request.worker,
-            host,
-          });
-          // Closes the checkout scope only if stopping the remote children succeeds.
-          yield* stopChildren(
-            "cleanup",
-            machine,
-            resource.provisioned.workspace.worktree,
-            request.attemptId,
-            isolation,
-          );
-          yield* Scope.close(resource.scope, exit);
-          const salvage = yield* Effect.exit(resource.provisioned.salvaged);
-          yield* Deferred.done(salvaged, salvage);
-        },
-        (effect) =>
-          effect.pipe(
-            Effect.tapError((error) =>
-              Effect.logError("Remote termination failed; Attempt checkout retained for recovery", {
-                attemptId: request.attemptId,
-                worker: request.worker,
-                host,
-                worktree,
-                message: error.message,
-              }),
-            ),
-            Effect.ignore,
-            Effect.andThen(Deferred.succeed(salvaged, Option.none())),
-          ),
-      );
-
-      const prepareScope = yield* Effect.scope;
-      const acquire = Effect.gen(function* () {
-        // Credentials are scoped to the Attempt, not the checkout, so they are released exactly once
-        // even when checkout cleanup is skipped.
-        const access = yield* grant.acquire(
-          request.attemptId,
-          request.worker,
-          request.permissions,
-          machine,
-          "prepare",
-          Option.some(brain),
-        );
-        // Forked before the checkout's release is registered, so the container is removed after
-        // the release salvages the checkout in it.
-        const containerScope = yield* Scope.fork(prepareScope);
-        const checkoutHost = yield* checkoutHostFor(
-          "prepare",
-          containerScope,
-          machine,
-          request,
-          worktree,
-          access,
-          isolation,
-          credentialRoute === "host-login" ? [harness] : [],
-        );
-        const ops = workspaceOps(
-          request,
-          machine,
-          access,
-          { cache, staging, worktree },
-          checkoutHost,
-        );
-        // The release reports whether the checkout stays; this kind doesn't need it.
-        const disposition = yield* Deferred.make<CheckoutDisposition>();
-        const checkout = Option.match(reattached, {
-          onNone: () =>
-            provisionWorktree({
-              request,
-              url: worker.repositoryUrl(machine, request.repository),
-              host,
-              layout: { cache, staging, worktree },
-              ops,
-              disposition,
-            }),
-          onSome: (spec) =>
-            reattachWorktree({
-              request,
-              host,
-              layout: { worktree },
-              ops,
-              spec,
-              disposition,
-              confirmStop: session.stopForRecovery(keptCheckoutRecovery(request)),
-            }),
+    /** Returns the place of `attempt` on its machine, or `None` if the machine is gone. */
+    const locate = Effect.fnUntraced(function* (attempt: AttemptRecovery) {
+      const located = yield* leftoversOf(attempt);
+      if (Option.isNone(located)) {
+        yield* Effect.logInfo("The Attempt's machine is gone; nothing is left to reconcile", {
+          attemptId: attempt.attemptId,
+          worker: attempt.worker,
         });
-        const { provisioned } = yield* Effect.acquireRelease(
-          Effect.uninterruptibleMask((restore) =>
-            Effect.gen(function* () {
-              const scope = yield* Scope.make();
-              // No child can exist before preparation succeeds, so a partial checkout is always rolled
-              // back; only a completed workspace uses the guarded release above.
-              const provisioned = yield* restore(checkout).pipe(
-                Scope.provide(scope),
-                Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
-              );
-              return { provisioned, scope };
-            }),
-          ),
-          releaseWorkspace,
-          { interruptible: true },
-        );
-        return { provisioned, access, checkoutHost };
-      });
-      const { provisioned, access, checkoutHost } = yield* (
-        request.reattach ? acquire : fetches.withLock(request.repository)(acquire)
-      ).pipe(
-        Effect.mapError((cause) =>
-          isExecutorError(cause)
-            ? cause
-            : executorError(`Can't prepare the ${label} attempt workspace`, cause),
-        ),
-      );
-      yield* checkoutHeld(request.attemptId, true);
-      if (isolation._tag === "Container") {
-        const checkoutShell = yield* checkoutHost.shell;
-        yield* probeBrain(checkoutShell);
+        return Option.none<RecoveredPlace>();
       }
-
-      const prepared = provisioned.workspace;
-      const outputShell = yield* checkoutHost.shell;
-      yield* prepareOutputs(checkoutCommand("prepare", worktree, access, outputShell));
-      yield* Effect.logInfo(`${label} Attempt workspace ready`, {
-        attemptId: request.attemptId,
-        worker: request.worker,
-        host,
-        repository: request.repository,
-        baseCommit: prepared.spec.baseCommit,
-        resume: Option.map(prepared.spec.resume, ({ ref }) => ref),
-        reattach: request.reattach,
-        isolation: isolation._tag,
-        harness,
-        credentialRoute,
-        worktree,
-      });
-      return {
-        workspace: prepared,
-        launch: (io: AttemptChannel.Sink) =>
-          Effect.scoped(
-            Effect.gen(function* () {
-              // Uses the RunSpec's brain, including on reattachment. Each child reads the kind when it
-              // starts, so a preflight during the Attempt takes effect.
-              const gatewayCredential = worker
-                .gatewayCredential(machine, prepared.spec.agent.brain)
-                .pipe(
-                  Effect.map((kind) =>
-                    Option.orElse(kind, () =>
-                      access.apiKeyHarnesses.has(prepared.spec.agent.brain.harness)
-                        ? Option.some("api-key" as const)
-                        : Option.none(),
-                    ),
-                  ),
-                );
-              yield* checkoutHost.recordOutOfMemory(io.outOfMemory);
-              const shell = yield* checkoutHost.shell.pipe(
-                Effect.mapError((error) =>
-                  InfraFailure.make({
-                    message: `Can't start the attempt's container: ${error.message}`,
-                    cause: error,
-                  }),
-                ),
-              );
-              yield* workerWatches.watch({
-                attemptId: request.attemptId,
-                worker: request.worker,
-                shell: machine.shell,
-                machine: machine.provisioned,
-                probe: machine.probe,
-                report: (notice) => runtime.notify(request.attemptId, notice),
-                lost: (reason) =>
-                  session.drain(request.attemptId, reason).pipe(
-                    Effect.tapError((error) =>
-                      Effect.logError("Could not drain the attempt after its machine disappeared", {
-                        attemptId: request.attemptId,
-                        worker: request.worker,
-                        message: error.message,
-                      }),
-                    ),
-                    Effect.ignore,
-                  ),
-              });
-              return yield* session.launch(prepared, io, {
-                host: shell,
-                machine: machine.provisioned,
-                environment: childEnvironment(
-                  access.environment,
-                  request.commitAuthor,
-                  provisioned.gitHooks,
-                ),
-                gatewayCredential,
-                harvest: (windows, handoff) => harvest(prepared, access, shell, windows, handoff),
-                readOutputs: readOutputs(
-                  prepared.spec,
-                  checkoutCommand("launch", worktree, access, shell),
-                  crypto,
-                ),
-                harvestComments: (windows) =>
-                  harvestPostedComments(
-                    prepared.spec,
-                    harvestCommand("launch", prepared.worktree, access, shell),
-                    windows,
-                  ),
-                harvestKeptComments: (windows) =>
-                  recoveryComments(
-                    keptCheckoutRecovery(request),
-                    machine,
-                    worktree,
-                  )(prepared.spec, windows),
-                keepForReattach: provisioned.keepForReattach,
-                keepUntilStopped: provisioned.keepUntilStopped,
-                reconcileKept: (record) => reconcileKept(request, machine, worktree, record),
-              });
-            }),
+      const { machine, checkouts } = located.value;
+      const worktree = worktreePath(machine, attempt.attemptId);
+      const present = yield* Ref.make(false);
+      const isolation = yield* Effect.cached(
+        worker
+          .isolation(machine)
+          .pipe(
+            Effect.flatMap((current) =>
+              isolationOfCheckout("cleanup", machine, attempt.attemptId, worktree, current),
+            ),
           ),
-        salvaged: Deferred.await(salvaged),
-        recordSalvage: provisioned.recordSalvage,
-      };
-    }, session.prepare);
+      );
+      const place = placeOn(machine, attempt, {
+        isolation,
+        grant: worker.grantFor(attempt.repository),
+        // A recovery prepares no checkout.
+        probe: () => Effect.void,
+        dispose: (checkout) =>
+          Effect.gen(function* () {
+            const succeeded = checkout._tag === "Removed" || checkout.reason !== "recovery";
+            yield* recovered(attempt, succeeded);
+            const gone =
+              succeeded && !(yield* Ref.get(present)) && Option.isNone(machine.provisioned);
+            yield* worker.released?.(attempt.attemptId, machine, gone) ?? Effect.void;
+          }),
+      });
+      return Option.some<RecoveredPlace>({
+        place,
+        // Checks the cached listing first to avoid an SSH round trip per persisted Attempt.
+        checkout: (checkouts.has(worktree)
+          ? place.commands.exists("cleanup", worktree)
+          : Effect.succeed(false)
+        ).pipe(
+          Effect.tap((held) =>
+            Ref.set(present, held).pipe(Effect.andThen(checkoutHeld(attempt.attemptId, held))),
+          ),
+        ),
+        // A machine created for the Attempt stays until its release, so a later recovery visits
+        // it again. A long-lived machine keeps nothing of the Attempt outside its checkout:
+        // listing its leftovers reclaimed whatever else no Attempt holds.
+        leftover: Option.isSome(machine.provisioned),
+      });
+    });
 
     return Executor.of({
       kind: worker.kind,
-      recover,
-      cancel: session.cancel,
-      intervene: session.intervene,
+      recover: (attempt, record, commitAuthor) =>
+        lifecycle.recover(attempt, record, commitAuthor, locate(attempt)),
+      cancel: lifecycle.cancel,
+      intervene: lifecycle.intervene,
       isLive: (attemptId) =>
-        session
+        lifecycle
           .isLive(attemptId)
           .pipe(
             Effect.tap((live) => (live ? abandonedWorktrees.reattaching(attemptId) : Effect.void)),
           ),
-      outcome: session.outcome,
+      outcome: lifecycle.outcome,
       preflight: worker.preflight,
-      prepare: (request) => classifyDiskFull(request.worker, prepare(request)),
+      prepare: (request) =>
+        classifyDiskFull(request.worker, lifecycle.prepare(request, admit(request))),
       sweep: worker.sweep ?? Effect.void,
     });
   });

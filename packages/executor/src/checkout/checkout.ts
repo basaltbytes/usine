@@ -118,6 +118,18 @@ export interface CheckoutAccess {
 /** The access that a preparation holds until the Attempt is released. */
 export interface PreparationAccess extends CheckoutAccess {
   /**
+   * Returns how this preparation creates, discards, and removes the checkout, with `author` as
+   * the author and committer of its git commands.
+   */
+  readonly checkout: (author: BotAccount) => CheckoutOps<ExecutorError>;
+  /**
+   * Runs once the checkout exists, before the step outputs are prepared, such as a check of the
+   * brain where the children run.
+   */
+  readonly checkedOut?: Effect.Effect<void, ExecutorError>;
+  /** The fields that the access adds to the "ready" log line, such as its credential route. */
+  readonly fields?: Readonly<Record<string, string>>;
+  /**
    * Returns where the launch of `spec` runs its children. Anything it starts or watches for the
    * launch is released with the scope.
    */
@@ -137,16 +149,21 @@ export interface CheckoutForm {
    * checkout holds a lock per repository, and access is acquired once the lock is held.
    */
   readonly sharesCache: boolean;
-  /** Returns how a preparation creates, discards, and removes the checkout, with `git`. */
-  readonly operations: (git: CheckoutGit) => CheckoutOps<ExecutorError>;
-  /** Removes the checkout that a recovery reconciles, with `git`. */
+  /** Removes the checkout that a recovery reconciles, with `git`, which runs with access. */
   readonly remove: (git: CheckoutGit) => Effect.Effect<void, ExecutorError>;
+  /**
+   * Removes the checkout that a recovery reconciles without access, and what ran commands in it
+   * before the restart.
+   */
+  readonly removeWithoutAccess: Effect.Effect<void, ExecutorError>;
 }
 
 /** Where one Attempt runs, as its worker kind provides it. */
 export interface AttemptPlace {
   /** The host in log lines and spans. */
   readonly host: string;
+  /** The fields that the place adds to the preparation's log lines, such as its isolation. */
+  readonly fields?: Readonly<Record<string, string>>;
   readonly commands: PlaceCommands;
   readonly access: {
     /** Acquires access for a preparation of an Attempt whose parent runs `brain`. */
@@ -160,8 +177,9 @@ export interface AttemptPlace {
   readonly stop: (operation: "prepare" | "cleanup") => Effect.Effect<void, ExecutorError>;
   readonly form: CheckoutForm;
   /**
-   * Disposes of the place after a release or a recovery, once its access is released, with what
-   * became of the checkout. Called again when a kept checkout is reconciled.
+   * Disposes of the place after a release or a recovery, once its access is released, with
+   * whether the checkout must stay. After a recovery that fails, `checkout` is `Kept` with the
+   * reason `recovery`. Called again when a kept checkout is reconciled.
    */
   readonly dispose: (checkout: CheckoutDisposition) => Effect.Effect<void>;
 }
@@ -169,8 +187,17 @@ export interface AttemptPlace {
 /** The place that a recovery found for an Attempt. */
 export interface RecoveredPlace {
   readonly place: AttemptPlace;
-  /** Whether the kind's listing has the checkout. The lifecycle then checks that it exists. */
-  readonly listed: boolean;
+  /**
+   * Returns whether the place has the checkout, such as from the kind's listing and an existence
+   * check. Runs once the place's disposal is registered.
+   */
+  readonly checkout: Effect.Effect<boolean, ExecutorError>;
+  /**
+   * Whether the place itself is a leftover of the Attempt, such as a machine or a sandbox created
+   * for it. A recovery that finds no checkout then returns `found`, and `dispose` decides what
+   * becomes of the place.
+   */
+  readonly leftover: boolean;
 }
 
 export interface CheckoutLifecycleOptions extends DurableSessionOptions {
@@ -181,38 +208,35 @@ export interface CheckoutLifecycleOptions extends DurableSessionOptions {
 }
 
 /**
- * Returns the checkout as a linked worktree of the cached clone, created and removed with
- * `git worktree`, with `commands` for the files around it.
+ * Returns how a preparation creates, discards, and removes a linked worktree of the cached
+ * clone with `git worktree`: `git` runs the git commands, and `commands` handle the files around
+ * the checkout.
+ */
+export const linkedWorktreeCheckout = (
+  commands: PlaceCommands,
+  layout: Pick<CheckoutLayout, "cache" | "worktree">,
+  git: CheckoutGit,
+): CheckoutOps<ExecutorError> =>
+  linkedWorktree(
+    { cacheExists: commands.exists("cleanup", layout.cache), git, removePath: commands.remove },
+    layout,
+    commands.writeExecutable,
+  );
+
+/**
+ * Returns the checkout as a linked worktree of the cached clone, which a recovery removes with
+ * `git worktree remove`.
  */
 export const linkedWorktreeForm = (
   commands: PlaceCommands,
   options: Pick<CheckoutForm, "layout" | "url" | "sharesCache">,
 ): CheckoutForm => {
   const { layout } = options;
-  return {
-    ...options,
-    operations: (git) =>
-      linkedWorktree(
-        {
-          cacheExists: commands.exists("cleanup", layout.cache),
-          git,
-          removePath: commands.remove,
-        },
-        layout,
-        commands.writeExecutable,
-      ),
-    remove: (git) =>
-      Effect.asVoid(
-        git("cleanup", [
-          "--git-dir",
-          layout.cache,
-          "worktree",
-          "remove",
-          "--force",
-          layout.worktree,
-        ]),
-      ),
-  };
+  const remove = (git: CheckoutGit) =>
+    Effect.asVoid(
+      git("cleanup", ["--git-dir", layout.cache, "worktree", "remove", "--force", layout.worktree]),
+    );
+  return { ...options, remove, removeWithoutAccess: remove(commands.git) };
 };
 
 /** Splits a command's output into lines, without the final newline. */
@@ -279,12 +303,12 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
   ) =>
     CheckoutDisposition.$match(checkout, {
       Removed: () =>
-        Effect.logInfo(
-          "Disposing of the Attempt's place; its checkout is gone",
+        Effect.logDebug(
+          "Disposing of the Attempt's place; nothing of its checkout must stay",
           fieldsOf(attempt, place),
         ),
       Kept: ({ reason }) =>
-        Effect.logInfo("Disposing of the Attempt's place; its checkout stays", {
+        Effect.logDebug("Disposing of the Attempt's place; its checkout stays", {
           ...fieldsOf(attempt, place),
           reason,
         }),
@@ -314,20 +338,20 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
             : Ref.set(disposition, CheckoutDisposition.Kept({ reason: "unpreserved-work" })),
         ),
       );
-    const reconcile = (git: CheckoutGit) =>
+    const reconcile = (git: CheckoutGit, removeCheckout: Effect.Effect<void, ExecutorError>) =>
       recoverWorktree(
         {
           attempt,
           host: place.host,
           worktree,
           git: (args) => git("cleanup", args),
-          removeCheckout: place.form.remove(git),
+          removeCheckout,
         },
         recording,
       );
     if (attempt.succeeded || attempt.permissions === "read") {
       yield* place.stop("cleanup");
-      yield* reconcile(place.commands.git);
+      yield* reconcile(place.commands.git, place.form.removeWithoutAccess);
       return CheckoutDisposition.Removed();
     }
     const author = yield* commitAuthor;
@@ -335,7 +359,8 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
       Effect.gen(function* () {
         const access = yield* place.access.cleanup;
         yield* place.stop("cleanup");
-        yield* reconcile(accessGit(access, author));
+        const git = accessGit(access, author);
+        yield* reconcile(git, place.form.remove(git));
       }),
     );
     return yield* Ref.get(disposition);
@@ -367,17 +392,23 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
 
   /**
    * Stops the parent task of `attempt`, locates its place with `locate`, records the comments of
-   * an open Attempt whose parent failed before the restart, and reconciles its checkout.
+   * an open Attempt whose parent failed before the restart, and reconciles its checkout. `locate`
+   * returns `None` if the place is gone, and runs in the recovery's scope.
    */
   const recover = Effect.fn(span("recover"))(function* <E, A>(
     attempt: AttemptRecovery,
     record: RecoverySink<E>,
     commitAuthor: Effect.Effect<BotAccount, A>,
-    locate: Effect.Effect<RecoveredPlace, ExecutorError>,
+    locate: Effect.Effect<Option.Option<RecoveredPlace>, ExecutorError, Scope.Scope>,
   ) {
     yield* Effect.annotateCurrentSpan(recoveryFields(attempt));
     yield* session.stopForRecovery(attempt);
-    const { place, listed } = yield* locate;
+    const located = yield* locate;
+    if (Option.isNone(located)) {
+      yield* session.recoverPostedComments(attempt, Option.none(), record);
+      return "gone" satisfies RecoveredLeftovers;
+    }
+    const { place, leftover } = located.value;
     const fields = fieldsOf(attempt, place);
     yield* Effect.annotateCurrentSpan({ host: fields.host, worktree: fields.worktree });
     // Until the recovery decides, the checkout stays for a later one.
@@ -387,18 +418,19 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
     yield* Effect.addFinalizer(() =>
       Ref.get(disposition).pipe(Effect.flatMap((checkout) => disposeOf(attempt, place, checkout))),
     );
-    const present = listed && (yield* place.commands.exists("cleanup", fields.worktree));
+    const present = yield* located.value.checkout;
     yield* session.recoverPostedComments(
       attempt,
       present ? Option.some(recoveryComments(place)) : Option.none(),
       record,
     );
     if (!present) {
+      yield* Ref.set(disposition, CheckoutDisposition.Removed());
+      if (leftover) return "found" satisfies RecoveredLeftovers;
       yield* Effect.logInfo(
         "The Attempt's checkout is gone from its Worker's machine; nothing is left to reconcile",
         fields,
       );
-      yield* Ref.set(disposition, CheckoutDisposition.Removed());
       return "gone" satisfies RecoveredLeftovers;
     }
     const checkout = yield* reconcileCheckout(attempt, place, record.salvage, commitAuthor);
@@ -478,181 +510,184 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
       ),
   );
 
-  const prepareIn = Effect.fn(span("prepare"))(function* (
-    request: CheckoutRequest,
-    admit: Effect.Effect<AttemptPlace, ExecutorError, Scope.Scope>,
-  ) {
-    yield* Effect.annotateCurrentSpan({
-      attemptId: request.attemptId,
-      worker: request.worker,
-      repository: request.repository,
-      loop: request.loop,
-      permissions: request.permissions,
-      reattach: request.reattach,
-    });
-    const place = yield* admit;
-    const { form, host } = place;
-    const { layout } = form;
-    yield* Effect.annotateCurrentSpan({ host });
-    yield* Effect.logInfo(
-      request.reattach
-        ? `Reattaching the Attempt to its ${label} checkout`
-        : `Preparing ${label} Attempt workspace`,
-      {
-        attemptId: request.attemptId,
-        worker: request.worker,
-        host,
-        repository: request.repository,
-        revision: request.revision,
-        loop: request.loop,
-        permissions: request.permissions,
-        worktree: layout.worktree,
-      },
-    );
-
-    // Completed by `releaseWorkspace` if a failed stop keeps the checkout scope open.
-    const salvaged = yield* Deferred.make<Option.Option<AttemptSalvage>, AttemptFailure>();
-    // Completed by the checkout's release, or by `releaseWorkspace` if a failed stop keeps the
-    // checkout scope open.
-    const disposition = yield* Deferred.make<CheckoutDisposition>();
-    // Runs after the checkout's release and after the access is released. Without a release, a
-    // reattached checkout stays for a later recovery and a new Attempt has no checkout.
-    yield* Effect.addFinalizer(() =>
-      Deferred.poll(disposition).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () =>
-              Effect.succeed(
-                request.reattach
-                  ? CheckoutDisposition.Kept({ reason: "recovery" })
-                  : CheckoutDisposition.Removed(),
-              ),
-            onSome: (released) => released,
-          }),
-        ),
-        Effect.flatMap((checkout) => disposeOf(request, place, checkout)),
-      ),
-    );
-
-    // A reattachment takes over its checkout before any access is acquired.
-    const reattached = request.reattach
-      ? yield* takeOver(request, place).pipe(Effect.asSome)
-      : Option.none<AttemptChannel.RunSpec>();
-    const brain = Option.match(reattached, {
-      onNone: () => request.agent.brain,
-      onSome: (spec) => spec.agent.brain,
-    });
-
-    const acquire = Effect.gen(function* () {
-      const access = yield* place.access.prepare(brain);
-      const git = accessGit(access, request.commitAuthor);
-      const ops: WorkspaceOps<ExecutorError> = {
-        ensureRoots: place.commands.makeDirectories(layout.roots),
-        removePath: place.commands.remove,
-        cacheExists: place.commands.exists("prepare", layout.cache),
-        promoteStaging: place.commands.rename(layout.staging, layout.cache),
-        git,
-        checkout: form.operations(git),
-      };
-      const checkout = Option.match(reattached, {
-        onNone: () => provisionWorktree({ request, url: form.url, host, layout, ops, disposition }),
-        onSome: (spec) =>
-          reattachWorktree({
-            request,
-            host,
-            layout,
-            ops,
-            spec,
-            disposition,
-            confirmStop: session.stopForRecovery(keptCheckoutRecovery(request)),
-          }),
-      });
-      const { provisioned } = yield* Effect.acquireRelease(
-        Effect.uninterruptibleMask((restore) =>
-          Effect.gen(function* () {
-            const scope = yield* Scope.make();
-            // No child can exist before preparation succeeds, so a partial checkout is always
-            // rolled back; only a completed checkout gets the guarded release.
-            const provisioned = yield* restore(checkout).pipe(
-              Scope.provide(scope),
-              Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
-            );
-            return { provisioned, scope };
-          }),
-        ),
-        (resource, exit) =>
-          releaseWorkspace(request, place, { salvaged, disposition }, resource, exit),
-        { interruptible: true },
-      );
-      return { provisioned, access };
-    });
-    const { provisioned, access } = yield* form.sharesCache && !request.reattach
-      ? clones.withLock(request.repository)(acquire)
-      : acquire;
-
-    const { workspace } = provisioned;
-    const { spec } = workspace;
-    yield* prepareOutputs(inCheckout("prepare", access));
-    yield* Effect.logInfo(`${label} Attempt workspace ready`, {
-      attemptId: request.attemptId,
-      worker: request.worker,
-      host,
-      repository: request.repository,
-      baseCommit: spec.baseCommit,
-      resume: Option.map(spec.resume, ({ ref }) => ref),
-      reattach: request.reattach,
-      worktree: layout.worktree,
-    });
-    return {
-      workspace,
-      launch: (io: AttemptChannel.Sink) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            // The RunSpec's brain, also on a reattachment.
-            const children = yield* access.children(spec, io);
-            return yield* session.launch(workspace, io, {
-              host: children.host,
-              machine: children.machine,
-              environment: childEnvironment(
-                children.environment,
-                request.commitAuthor,
-                provisioned.gitHooks,
-              ),
-              gatewayCredential: children.gatewayCredential,
-              harvest: (windows, handoff) =>
-                harvestFacts(spec, harvestCommand("launch", access), windows, handoff).pipe(
-                  Effect.mapError((error) =>
-                    InfraFailure.make({
-                      message: `Can't harvest the attempt's checkout: ${error.message}`,
-                      cause: error,
-                    }),
-                  ),
-                ),
-              readOutputs: readOutputs(spec, inCheckout("launch", access), crypto),
-              harvestComments: (windows) =>
-                harvestPostedComments(spec, harvestCommand("launch", access), windows),
-              harvestKeptComments: (windows) => recoveryComments(place)(spec, windows),
-              keepForReattach: provisioned.keepForReattach,
-              keepUntilStopped: provisioned.keepUntilStopped,
-              reconcileKept: (record) => reconcileKept(request, place, record),
-            });
-          }),
-        ),
-      salvaged: Deferred.await(salvaged),
-      recordSalvage: provisioned.recordSalvage,
-    } satisfies AcquiredAttempt;
-  });
-
   /**
    * Prepares `request`'s checkout, or reattaches it to its checkout, at the place that `admit`
    * returns, in the caller's scope. `admit` runs the kind's refusals and probes first. If a
    * reattachment can't be prepared, cancels its parent task so the engine retries on a new
    * Attempt.
    */
-  const prepare = (
-    request: CheckoutRequest,
-    admit: Effect.Effect<AttemptPlace, ExecutorError, Scope.Scope>,
-  ) => session.prepare(prepareIn(request, admit), request);
+  const prepare = Effect.fn(span("prepare"))(
+    function* (
+      request: CheckoutRequest,
+      admit: Effect.Effect<AttemptPlace, ExecutorError, Scope.Scope>,
+    ) {
+      yield* Effect.annotateCurrentSpan({
+        attemptId: request.attemptId,
+        worker: request.worker,
+        repository: request.repository,
+        loop: request.loop,
+        permissions: request.permissions,
+        reattach: request.reattach,
+      });
+      const place = yield* admit;
+      const { form, host } = place;
+      const { layout } = form;
+      yield* Effect.annotateCurrentSpan({ host, ...place.fields });
+      yield* Effect.logInfo(
+        request.reattach
+          ? `Reattaching the Attempt to its ${label} checkout`
+          : `Preparing ${label} Attempt workspace`,
+        {
+          attemptId: request.attemptId,
+          worker: request.worker,
+          host,
+          repository: request.repository,
+          revision: request.revision,
+          loop: request.loop,
+          permissions: request.permissions,
+          ...place.fields,
+          worktree: layout.worktree,
+        },
+      );
+
+      // Completed by `releaseWorkspace` if a failed stop keeps the checkout scope open.
+      const salvaged = yield* Deferred.make<Option.Option<AttemptSalvage>, AttemptFailure>();
+      // Completed by the checkout's release, or by `releaseWorkspace` if a failed stop keeps the
+      // checkout scope open.
+      const disposition = yield* Deferred.make<CheckoutDisposition>();
+      // Runs after the checkout's release and after the access is released. Without a release, a
+      // reattached checkout stays for a later recovery and a new Attempt has no checkout.
+      yield* Effect.addFinalizer(() =>
+        Deferred.poll(disposition).pipe(
+          Effect.flatMap(
+            Option.match({
+              onNone: () =>
+                Effect.succeed(
+                  request.reattach
+                    ? CheckoutDisposition.Kept({ reason: "recovery" })
+                    : CheckoutDisposition.Removed(),
+                ),
+              onSome: (released) => released,
+            }),
+          ),
+          Effect.flatMap((checkout) => disposeOf(request, place, checkout)),
+        ),
+      );
+
+      // A reattachment takes over its checkout before any access is acquired.
+      const reattached = request.reattach
+        ? yield* takeOver(request, place).pipe(Effect.asSome)
+        : Option.none<AttemptChannel.RunSpec>();
+      const brain = Option.match(reattached, {
+        onNone: () => request.agent.brain,
+        onSome: (spec) => spec.agent.brain,
+      });
+
+      const acquire = Effect.gen(function* () {
+        const access = yield* place.access.prepare(brain);
+        const git = accessGit(access, request.commitAuthor);
+        const ops: WorkspaceOps<ExecutorError> = {
+          ensureRoots: place.commands.makeDirectories(layout.roots),
+          removePath: place.commands.remove,
+          cacheExists: place.commands.exists("prepare", layout.cache),
+          promoteStaging: place.commands.rename(layout.staging, layout.cache),
+          git,
+          checkout: access.checkout(request.commitAuthor),
+        };
+        const checkout = Option.match(reattached, {
+          onNone: () =>
+            provisionWorktree({ request, url: form.url, host, layout, ops, disposition }),
+          onSome: (spec) =>
+            reattachWorktree({
+              request,
+              host,
+              layout,
+              ops,
+              spec,
+              disposition,
+              confirmStop: session.stopForRecovery(keptCheckoutRecovery(request)),
+            }),
+        });
+        const { provisioned } = yield* Effect.acquireRelease(
+          Effect.uninterruptibleMask((restore) =>
+            Effect.gen(function* () {
+              const scope = yield* Scope.make();
+              // No child can exist before preparation succeeds, so a partial checkout is always
+              // rolled back; only a completed checkout gets the guarded release.
+              const provisioned = yield* restore(checkout).pipe(
+                Scope.provide(scope),
+                Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+              );
+              return { provisioned, scope };
+            }),
+          ),
+          (resource, exit) =>
+            releaseWorkspace(request, place, { salvaged, disposition }, resource, exit),
+          { interruptible: true },
+        );
+        return { provisioned, access };
+      });
+      const { provisioned, access } = yield* form.sharesCache && !request.reattach
+        ? clones.withLock(request.repository)(acquire)
+        : acquire;
+
+      const { workspace } = provisioned;
+      const { spec } = workspace;
+      if (access.checkedOut !== undefined) yield* access.checkedOut;
+      yield* prepareOutputs(inCheckout("prepare", access));
+      yield* Effect.logInfo(`${label} Attempt workspace ready`, {
+        attemptId: request.attemptId,
+        worker: request.worker,
+        host,
+        repository: request.repository,
+        baseCommit: spec.baseCommit,
+        resume: Option.map(spec.resume, ({ ref }) => ref),
+        reattach: request.reattach,
+        ...place.fields,
+        ...access.fields,
+        worktree: layout.worktree,
+      });
+      return {
+        workspace,
+        launch: (io: AttemptChannel.Sink) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              // The RunSpec's brain, also on a reattachment.
+              const children = yield* access.children(spec, io);
+              return yield* session.launch(workspace, io, {
+                host: children.host,
+                machine: children.machine,
+                environment: childEnvironment(
+                  children.environment,
+                  request.commitAuthor,
+                  provisioned.gitHooks,
+                ),
+                gatewayCredential: children.gatewayCredential,
+                harvest: (windows, handoff) =>
+                  harvestFacts(spec, harvestCommand("launch", access), windows, handoff).pipe(
+                    Effect.mapError((error) =>
+                      InfraFailure.make({
+                        message: `Can't harvest the attempt's checkout: ${error.message}`,
+                        cause: error,
+                      }),
+                    ),
+                  ),
+                readOutputs: readOutputs(spec, inCheckout("launch", access), crypto),
+                harvestComments: (windows) =>
+                  harvestPostedComments(spec, harvestCommand("launch", access), windows),
+                harvestKeptComments: (windows) => recoveryComments(place)(spec, windows),
+                keepForReattach: provisioned.keepForReattach,
+                keepUntilStopped: provisioned.keepUntilStopped,
+                reconcileKept: (record) => reconcileKept(request, place, record),
+              });
+            }),
+          ),
+        salvaged: Deferred.await(salvaged),
+        recordSalvage: provisioned.recordSalvage,
+      } satisfies AcquiredAttempt;
+    },
+    (effect, request) => session.prepare(effect, request),
+  );
 
   return {
     prepare,
