@@ -150,7 +150,7 @@ import { PoolLimitNeed } from "../src/operator/need.ts";
 import { boardTaskRuns, CallScopeTarget, Operator } from "../src/operator/operator.ts";
 import { jsonBytes, PAGE_BYTES } from "../src/operator/page.ts";
 import type { RunTextPageView, RunTranscriptPageView } from "../src/operator/run-pages/view.ts";
-import { ReadyOverview } from "../src/operator/overview/view.ts";
+import { type FactoryOverview, ReadyOverview } from "../src/operator/overview/view.ts";
 import {
   ApprovalView,
   EditAndRetry,
@@ -1974,7 +1974,7 @@ describe("Operator", () => {
         ...fixtureInstance,
         config: decodedValue22,
       });
-      const laneOf = (overview: ReadyOverview): string | undefined =>
+      const laneOf = (overview: FactoryOverview): string | undefined =>
         overview.projects[0]?.board.lanes.find(({ items }) =>
           items.some((item) => item.itemKey === itemKey),
         )?.name;

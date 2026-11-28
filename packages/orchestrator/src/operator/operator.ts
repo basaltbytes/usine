@@ -83,7 +83,8 @@ import {
   RunTextPageView,
   RunTranscriptPageView,
 } from "./run-pages/view.ts";
-import { ReadyOverview } from "./overview/view.ts";
+import { type FactoryOverview, NeedsSetupOverview, ReadyOverview } from "./overview/view.ts";
+import { BackendUnavailableError } from "./setup.ts";
 import {
   RunDetailView,
   EditAndRetry,
@@ -113,6 +114,7 @@ export type BoardMoveError =
   | BoardLaneNotFoundError
   | BoardLaneReadOnlyError
   | BoardProjectNotFoundError
+  | BackendUnavailableError
   | EnginePersistenceError
   | RunStoreError
   | GitHubAppError;
@@ -130,7 +132,8 @@ export type OperatorError =
   | BoardMoveError
   | CycleBudgetResetRejectedError
   | RunGitHubChangesError
-  | ConfigurationStoreError;
+  | ConfigurationStoreError
+  | BackendUnavailableError;
 /** A failure to read stored operator views or locate a requested transcript attempt. */
 export type OperatorObservationError =
   | AccessDenied
@@ -389,25 +392,10 @@ const resolveLoop = (instance: LoadedInstance, loop: LoopName) =>
     onSome: Effect.succeed,
   });
 
-const makeOperator = Effect.gen(function* () {
-  const expressions = yield* ExpressionEngine;
-  const workerStatus = yield* WorkerStatus;
+/** The attention dismissals, which both the running and the setup Operator answer. */
+const makeDismissals = Effect.gen(function* () {
   const acknowledgements = yield* AttentionAcknowledgements;
-  const budgets = yield* CycleBudgets;
-  const observation = yield* OperatorObservation;
-  const runs = yield* RunEngine;
-  const controls = yield* LoopControl;
-  const items = yield* ItemProjectionReader;
-  const repositoryLabels = yield* RepositoryLabelProjectionReader;
-  const github = yield* GitHubItemWriter;
-  const reader = yield* RunReader;
-  const boardMoves = yield* BoardMoves;
-  const polling = yield* PollingTriggers;
-  const githubChanges = yield* RunGitHubChanges;
-  const ci = yield* CiMonitor;
-  const pools = yield* BillingPools;
   const instances = yield* CurrentInstance;
-  const scope = yield* Effect.scope;
 
   const dismissNeed = Effect.fn("Operator.dismissNeed")(function* (key: AttentionKey) {
     const instance = yield* instances.get;
@@ -428,6 +416,27 @@ const makeOperator = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan({ needId: key.id });
     yield* acknowledgements.undo(key, attentionAudiences(key));
   });
+  return { dismissNeed, undoDismissNeed } as const;
+});
+
+const makeOperator = Effect.gen(function* () {
+  const expressions = yield* ExpressionEngine;
+  const workerStatus = yield* WorkerStatus;
+  const budgets = yield* CycleBudgets;
+  const observation = yield* OperatorObservation;
+  const runs = yield* RunEngine;
+  const controls = yield* LoopControl;
+  const items = yield* ItemProjectionReader;
+  const repositoryLabels = yield* RepositoryLabelProjectionReader;
+  const github = yield* GitHubItemWriter;
+  const reader = yield* RunReader;
+  const boardMoves = yield* BoardMoves;
+  const polling = yield* PollingTriggers;
+  const githubChanges = yield* RunGitHubChanges;
+  const ci = yield* CiMonitor;
+  const pools = yield* BillingPools;
+  const instances = yield* CurrentInstance;
+  const scope = yield* Effect.scope;
 
   const requireRunOperation = Effect.fn("Operator.requireRunOperation")(function* (
     instance: LoadedInstance,
@@ -844,17 +853,64 @@ const makeOperator = Effect.gen(function* () {
     intervene,
     unpause,
     resetCycleBudget,
-    dismissNeed,
-    undoDismissNeed,
+    ...(yield* makeDismissals),
   } as const;
 });
+
+/**
+ * The Operator of setup mode. Its overview carries `errorTag`, and the members that need the
+ * GitHub App fail with `BackendUnavailableError`.
+ */
+const makeSetupOperator = (errorTag: string) =>
+  Effect.gen(function* () {
+    const observation = yield* OperatorObservation;
+    const unavailable = BackendUnavailableError.make({
+      message: "The GitHub App is not set up. Set it up to use operator actions.",
+    });
+    const refuse = (operation: string) => () =>
+      Effect.logInfo("Operator call refused; the GitHub App is not set up", {
+        operation,
+        errorTag,
+      }).pipe(Effect.andThen(Effect.fail(unavailable)));
+
+    return {
+      ...observation,
+      ...(yield* makeDismissals),
+      overview: Effect.map(
+        observation.overview,
+        ({ projects, loops, needsYou, dismissedNeeds }): FactoryOverview =>
+          NeedsSetupOverview.make({ errorTag, projects, loops, needsYou, dismissedNeeds }),
+      ),
+      githubChanges: refuse("githubChanges"),
+      approve: refuse("approve"),
+      resetCycleBudget: refuse("resetCycleBudget"),
+      retry: refuse("retry"),
+      resolveFailure: refuse("resolveFailure"),
+      applyCiLabels: refuse("applyCiLabels"),
+      editAndRetry: refuse("editAndRetry"),
+      runAgain: refuse("runAgain"),
+      intervene: refuse("intervene"),
+      cancel: refuse("cancel"),
+      callScope: refuse("callScope"),
+      runWorkerPreflight: refuse("runWorkerPreflight"),
+      discardLeftovers: refuse("discardLeftovers"),
+      moveBoardItem: refuse("moveBoardItem"),
+      pause: refuse("pause"),
+      unpause: refuse("unpause"),
+    } as const;
+  });
 
 /**
  * The operator's factory view and actions for approving, retrying, canceling, and directing work.
  */
 export class Operator extends Context.Service<
   Operator,
-  OperatorObservation["Service"] & {
+  Omit<OperatorObservation["Service"], "overview"> & {
+    /**
+     * Builds the instance's Projects, Boards, Runs, and items needing operator attention, as
+     * `OperatorObservation.overview` does. In setup mode, returns the needs-setup overview.
+     */
+    readonly overview: Effect.Effect<FactoryOverview, OperatorObservationError>;
     /** Acknowledges only the displayed revision, preserving the run or ask state. */
     readonly dismissNeed: (key: AttentionKey) => Effect.Effect<void, OperatorError>;
     /** Removes the acknowledgement of this revision. */
@@ -920,7 +976,10 @@ export class Operator extends Context.Service<
     /** Runs verify-only preflight on one idle worker and returns the stored checks. */
     readonly runWorkerPreflight: (
       worker: WorkerName,
-    ) => Effect.Effect<WorkerPreflightView, WorkerPreflightRejectedError | AccessDenied>;
+    ) => Effect.Effect<
+      WorkerPreflightView,
+      WorkerPreflightRejectedError | AccessDenied | BackendUnavailableError
+    >;
     /**
      * Answers an `UnconfiguredWorkerNeed` so startup stops reconciling the Attempts recorded on
      * `worker`. Fails with `LeftoversDiscardRejectedError` if `usine.yaml` declares the Worker or
@@ -938,7 +997,10 @@ export class Operator extends Context.Service<
      */
     readonly githubChanges: (
       runId: RunId,
-    ) => Effect.Effect<RunGitHubChangesView, RunGitHubChangesError | AccessDenied>;
+    ) => Effect.Effect<
+      RunGitHubChangesView,
+      RunGitHubChangesError | AccessDenied | BackendUnavailableError
+    >;
     /**
      * Pauses new work for a Loop; its existing Runs continue. `loop` is project-qualified, or a
      * short name while it is unique. Fails with `LoopNotFoundError` if no loaded Loop has the name,
@@ -946,20 +1008,39 @@ export class Operator extends Context.Service<
      */
     readonly pause: (
       loop: LoopName,
-    ) => Effect.Effect<LoopRuntimeState, LoopNotFoundError | EnginePersistenceError | AccessDenied>;
+    ) => Effect.Effect<
+      LoopRuntimeState,
+      LoopNotFoundError | EnginePersistenceError | AccessDenied | BackendUnavailableError
+    >;
     /**
      * Lets the Loop's triggers open new Runs again. `loop` is named as for `pause`, and fails the
      * same way.
      */
     readonly unpause: (
       loop: LoopName,
-    ) => Effect.Effect<LoopRuntimeState, LoopNotFoundError | EnginePersistenceError | AccessDenied>;
+    ) => Effect.Effect<
+      LoopRuntimeState,
+      LoopNotFoundError | EnginePersistenceError | AccessDenied | BackendUnavailableError
+    >;
   }
 >()("@usine/orchestrator/operator/operator") {
   /** Provides operator observations and mutations using the run engine and GitHub writers. */
   static readonly layer = Layer.effect(Operator, makeOperator).pipe(
     Layer.provide(Layer.merge(OperatorObservation.layer, RunGitHubChanges.layer)),
   );
+
+  /**
+   * Provides the Operator while the GitHub App credentials are absent. It answers the reads and
+   * the attention dismissals, and its overview is the needs-setup overview with `errorTag`, the
+   * tag of the credentials' load failure. The other members fail with `BackendUnavailableError`.
+   */
+  static readonly setup = (
+    errorTag: string,
+  ): Layer.Layer<
+    Operator,
+    never,
+    OperatorObservation | AttentionAcknowledgements | CurrentInstance
+  > => Layer.effect(Operator, makeSetupOperator(errorTag));
 }
 
 export { CiLabelExpressionError, CiNotPassedError } from "../ci.ts";
@@ -1202,7 +1283,7 @@ export { attentionKey, attentionAudiences, projectAttention } from "./attention.
 
 export { ConfigurationEditor, type ConfigurationEditorError } from "./configuration/editor.ts";
 
-export { SetupState } from "./setup.ts";
+export { BackendUnavailableError, SetupState } from "./setup.ts";
 
 export { TaskIdentityView } from "./overview/view.ts";
 
