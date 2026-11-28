@@ -1,7 +1,6 @@
 import { type AccessScope, InstanceScope } from "@usine/core/access";
 import type { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import type { LoopName } from "@usine/core/loop";
-import type { WritePermission } from "@usine/core/permission-request";
 import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import type { WorkerName } from "@usine/core/worker";
@@ -54,17 +53,58 @@ export type WriteRequest<K extends WriteOperation = WriteOperation> = {
   [P in K]: { readonly operation: P; readonly input: WriteInputs[P] };
 }[K];
 
-/** How the Operator finds the targets of write operations; `E` is what a lookup fails with. */
-export interface WriteTargets<E> {
+/** What each lookup of `WriteTargets` fails with. */
+export interface TargetErrors {
+  readonly run: unknown;
+  readonly repository: unknown;
+  readonly loop: unknown;
+  readonly cycleBudgetAsk: unknown;
+}
+
+/** Every lookup fails with `E`. */
+export type SameTargetErrors<E> = { readonly [K in keyof TargetErrors]: E };
+
+/** How the Operator finds the targets of write operations; `E` is what each lookup fails with. */
+export interface WriteTargets<E extends TargetErrors> {
   /** The scope of the run's repository. */
-  readonly run: (runId: RunId) => Effect.Effect<AccessScope, E>;
-  readonly repository: (repository: RepositoryName) => Effect.Effect<AccessScope, E>;
+  readonly run: (runId: RunId) => Effect.Effect<AccessScope, E["run"]>;
+  readonly repository: (repository: RepositoryName) => Effect.Effect<AccessScope, E["repository"]>;
   /** The loop that `loop` names, project-qualified, and its scope. */
   readonly loop: (
     loop: LoopName,
-  ) => Effect.Effect<{ readonly loop: LoopName; readonly scope: AccessScope }, E>;
+  ) => Effect.Effect<{ readonly loop: LoopName; readonly scope: AccessScope }, E["loop"]>;
   /** The scope of the ask's repository. */
-  readonly cycleBudgetAsk: (askId: CycleBudgetAskId) => Effect.Effect<AccessScope, E>;
+  readonly cycleBudgetAsk: (
+    askId: CycleBudgetAskId,
+  ) => Effect.Effect<AccessScope, E["cycleBudgetAsk"]>;
+}
+
+/** The lookup of `WriteTargets` that finds each write operation's target; `never` for none. */
+export interface WriteLookups {
+  readonly approve: "run";
+  readonly retry: "run";
+  readonly cancel: "run";
+  readonly resolveFailure: "run";
+  readonly applyCiLabels: "run";
+  readonly editAndRetry: "run";
+  readonly runAgain: "run";
+  readonly intervene: "run";
+  readonly moveProjectItem: "repository";
+  readonly moveBoardItem: "repository";
+  readonly pause: "loop";
+  readonly unpause: "loop";
+  readonly pauseProjectLoop: "loop";
+  readonly unpauseProjectLoop: "loop";
+  readonly resetCycleBudget: "cycleBudgetAsk";
+  readonly dismissNeed: never;
+  readonly undoDismissNeed: never;
+  readonly runWorkerPreflight: never;
+  readonly discardLeftovers: never;
+  readonly upgradeStatus: never;
+  readonly cancelUpgrade: never;
+  readonly requestUpgrade: never;
+  readonly workers: never;
+  readonly configurationRepositories: never;
 }
 
 /** A write operation's target as the Operator found it. */
@@ -77,24 +117,27 @@ export interface FoundTarget<Input> {
   readonly input: Input;
 }
 
-/** The minimum permission of a write operation, and how its input gives its target. */
-interface WriteDeclaration<Input> {
-  readonly permission: WritePermission;
-  readonly resolve: <E>(
+/**
+ * The minimum permission of a write operation, and how its input gives its target with the lookup
+ * `Lookup` of `WriteTargets`.
+ */
+interface WriteDeclaration<Input, Lookup extends keyof TargetErrors> {
+  readonly permission: "operate" | "admin";
+  readonly resolve: <E extends TargetErrors>(
     input: Input,
     targets: WriteTargets<E>,
-  ) => Effect.Effect<FoundTarget<Input>, E>;
+  ) => Effect.Effect<FoundTarget<Input>, E[Lookup]>;
 }
 
 const instanceTarget = (target: string) => ({ target, scope: InstanceScope.make() });
 
-const run: WriteDeclaration<RunId> = {
+const run: WriteDeclaration<RunId, "run"> = {
   permission: "operate",
   resolve: (runId, targets) =>
     Effect.map(targets.run(runId), (scope) => ({ target: `run ${runId}`, scope, input: runId })),
 };
 
-const boardMove: WriteDeclaration<BoardMove> = {
+const boardMove: WriteDeclaration<BoardMove, "repository"> = {
   permission: "operate",
   resolve: (move, targets) =>
     Effect.map(targets.repository(move.repository), (scope) => ({
@@ -104,7 +147,7 @@ const boardMove: WriteDeclaration<BoardMove> = {
     })),
 };
 
-const loop: WriteDeclaration<LoopName> = {
+const loop: WriteDeclaration<LoopName, "loop"> = {
   permission: "operate",
   resolve: (requested, targets) =>
     Effect.map(targets.loop(requested), ({ loop: resolved, scope }) => ({
@@ -114,23 +157,25 @@ const loop: WriteDeclaration<LoopName> = {
     })),
 };
 
-const attention: WriteDeclaration<AttentionKey> = {
+const attention: WriteDeclaration<AttentionKey, never> = {
   permission: "admin",
   resolve: (key) => Effect.succeed({ ...instanceTarget(`attention item ${key.id}`), input: key }),
 };
 
-const worker: WriteDeclaration<WorkerName> = {
+const worker: WriteDeclaration<WorkerName, never> = {
   permission: "admin",
   resolve: (name) => Effect.succeed({ ...instanceTarget(`worker ${name}`), input: name }),
 };
 
-const instance: WriteDeclaration<void> = {
+const instance: WriteDeclaration<void, never> = {
   permission: "admin",
   resolve: (input) => Effect.succeed({ ...instanceTarget("the instance"), input }),
 };
 
 /** The declaration of each write operation. */
-type WriteDeclarations = { readonly [K in WriteOperation]: WriteDeclaration<WriteInputs[K]> };
+type WriteDeclarations = {
+  readonly [K in WriteOperation]: WriteDeclaration<WriteInputs[K], WriteLookups[K]>;
+};
 
 export const writeDeclarations: WriteDeclarations = {
   approve: run,

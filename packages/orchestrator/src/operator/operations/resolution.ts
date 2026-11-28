@@ -6,6 +6,9 @@ import {
   type WriteInputs,
   type WriteOperation,
   type WriteRequest,
+  type SameTargetErrors,
+  type TargetErrors,
+  type WriteLookups,
   type WriteTargets,
   writeDeclarations,
 } from "./declarations.ts";
@@ -52,9 +55,9 @@ const itself = (scope: AccessScope) => scope;
  * Returns `targets` for a supervisor permission request: each target is found only for a caller
  * who can read its scope, and a target that fails, or that the caller can't read, is not found.
  */
-export const readableTargets = <E extends { readonly _tag: string }>(
+export const readableTargets = <E extends SameTargetErrors<{ readonly _tag: string }>>(
   targets: WriteTargets<E>,
-): WriteTargets<CallTargetNotFoundError> => ({
+): WriteTargets<SameTargetErrors<CallTargetNotFoundError>> => ({
   run: (runId) => readable("run", targets.run(runId), itself),
   repository: (repository) => readable("repository", targets.repository(repository), itself),
   loop: (loop) => readable("loop", targets.loop(loop), ({ scope }) => scope),
@@ -65,11 +68,11 @@ export const readableTargets = <E extends { readonly _tag: string }>(
  * Resolves the target of `operation` with `input`, and checks the operation's permission on its
  * scope. Returns the target with the input as resolved.
  */
-export const authorizeWrite = <K extends WriteOperation, E>(
+export const authorizeWrite = <K extends WriteOperation, E extends TargetErrors>(
   targets: WriteTargets<E>,
   operation: K,
   input: WriteInputs[K],
-): Effect.Effect<FoundTarget<WriteInputs[K]>, E | AccessDenied> => {
+): Effect.Effect<FoundTarget<WriteInputs[K]>, E[WriteLookups[K]] | AccessDenied> => {
   const declaration = writeDeclarations[operation];
   return declaration
     .resolve(input, targets)
@@ -77,10 +80,10 @@ export const authorizeWrite = <K extends WriteOperation, E>(
 };
 
 /** Resolves `request` without running it or checking its permission. */
-export const resolveWriteRequest = <K extends WriteOperation, E>(
+export const resolveWriteRequest = <K extends WriteOperation, E extends TargetErrors>(
   targets: WriteTargets<E>,
   request: WriteRequest<K>,
-): Effect.Effect<WriteResolution<K>, E> => {
+): Effect.Effect<WriteResolution<K>, E[WriteLookups[K]]> => {
   const declaration = writeDeclarations[request.operation];
   return Effect.map(declaration.resolve(request.input, targets), (found) => ({
     target: CallTarget.make(found.target.slice(0, 300)),
