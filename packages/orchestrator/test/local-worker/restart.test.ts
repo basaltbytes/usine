@@ -2,7 +2,10 @@ import { harnessesLive } from "@usine/agents/harness/node";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { NodeServices } from "@effect/platform-node";
+import { SqliteClient } from "@effect/sql-sqlite-node";
 import { assert, describe, it } from "@effect/vitest";
+import { ModelId } from "@usine/core/agent/brain";
+import { AttemptId } from "@usine/core/attempt";
 import { InstanceDirectory } from "@usine/core/instance";
 import { safeSegment } from "@usine/core/repository";
 import { sqliteAttemptJournalLayer } from "@usine/durable/coordinator/sqlite";
@@ -24,7 +27,13 @@ import {
   Ref,
   Scope,
 } from "effect";
-import { layer as durableTestingLayer, StubChildren } from "@usine/durable/testing";
+import { SqlClient } from "effect/sql";
+import {
+  layer as durableTestingLayer,
+  StubChildren,
+  stubAttemptRuntime,
+  StubStorage,
+} from "@usine/durable/testing";
 import { layer as localLayer } from "../../src/local.ts";
 import { fixedConfigLayer } from "../support/current-instance.ts";
 import { testAppLayer } from "../support/github-app.ts";
@@ -35,11 +44,14 @@ import {
   config,
   credentialLayer,
   harnessReady,
+  localRuntime,
   makeRemote,
+  output,
   run,
   submission,
   TOKEN,
   waitFor,
+  waitForStarted,
 } from "./support.ts";
 import { catalogPools } from "../support/pools.ts";
 
@@ -83,6 +95,23 @@ const durableRuntime = (
       Layer.provide(testAppLayer),
     );
   });
+
+/** The parent model that an earlier version stored on an Attempt with a Pi parent. */
+const PI_PARENT_MODEL = ModelId.make("anthropic/claude-sonnet-4-6");
+
+/** Stores `parentModel` on the Attempt's row, as a version with a Pi parent stored it. */
+const storeParentModel = (
+  instance: InstanceDirectory,
+  attemptId: AttemptId,
+  parentModel: ModelId,
+) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE usine_attempts SET parent_model = ${parentModel} WHERE attempt_id = ${attemptId}`;
+  }).pipe(
+    Effect.provide(SqliteClient.layer({ filename: `${instance}/.usine/runtime.sqlite` })),
+    Effect.orDie,
+  );
 
 const commitInWorktree = (worktree: string, message: string) =>
   run(
@@ -300,6 +329,82 @@ describe("local worker restart", () => {
         );
         yield* Scope.close(secondScope, Exit.void);
       }).pipe(Effect.provide(NodeServices.layer)),
+    LIVE_TEST_TIMEOUT,
+  );
+
+  it.live(
+    "does not reattach an open Attempt that an earlier version started with a Pi parent, and runs the next Attempt on the coordinator",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "usine-pi-upgrade-" });
+        const instance = InstanceDirectory.make(root);
+        const remote = yield* makeRemote(root);
+
+        // The earlier version's parent task never finishes, and nothing outside its process
+        // stores it, as pi-durable's file is no longer read.
+        const firstScope = yield* Scope.make();
+        const earlier = localRuntime(instance, remote, {
+          attemptRuntime: stubAttemptRuntime(new StubStorage(), () => Effect.never),
+        });
+        const firstContext = yield* Scope.provide(Layer.build(earlier), firstScope);
+        const first = Context.get(firstContext, RunEngine);
+        const accepted = yield* first.submit(submission(5));
+        assert(accepted._tag === "Claimed");
+        const [attempt] = (yield* waitFor(first, accepted.runId, "Running")).attempts;
+        assert(attempt !== undefined);
+        yield* waitForStarted(first, attempt.id);
+        const worktree = `${root}/.usine/workers/local/attempts/${safeSegment(attempt.id)}`;
+        yield* fileSystem.writeFileString(`${worktree}/progress.md`, "half done\n");
+        yield* Scope.close(firstScope, Exit.void);
+        yield* storeParentModel(instance, attempt.id, PI_PARENT_MODEL);
+
+        const secondScope = yield* Scope.make();
+        const secondRuntime = yield* durableRuntime(instance, remote);
+        const services = yield* Scope.provide(Layer.build(secondRuntime), secondScope);
+        const second = Context.get(services, RunEngine);
+        const child = yield* Context.get(services, StubChildren).next;
+        yield* child.reply("Finished on the coordinator");
+        const finished = yield* waitFor(second, accepted.runId, "Succeeded");
+        const next = finished.attempts[1];
+        assert(next !== undefined);
+        const transcript = yield* second.transcript(
+          TranscriptAllQuery.make({ attemptId: next.id }),
+        );
+        yield* Scope.close(secondScope, Exit.void);
+
+        assert.deepStrictEqual(
+          finished.attempts.map(({ id, number }) => [id, number]),
+          [
+            [attempt.id, 1],
+            [AttemptId.make(`${accepted.runId}/execute/2`), 2],
+          ],
+        );
+        const [stale] = finished.attempts;
+        assert(stale !== undefined);
+        assert.deepStrictEqual(stale.parentModel, Option.some(PI_PARENT_MODEL));
+        assert(Option.isSome(stale.outcome) && stale.outcome.value._tag === "Failed");
+        assert.strictEqual(stale.outcome.value.failure._tag, "InfraFailure");
+        // Startup salvaged the checkout instead of reattaching the Attempt.
+        assert(Option.isSome(stale.salvage) && stale.salvage.value._tag === "Pushed");
+        const salvaged = yield* output("git", [
+          "--git-dir",
+          remote,
+          "show",
+          `${stale.salvage.value.commit}:progress.md`,
+        ]);
+        assert.strictEqual(salvaged, "half done\n");
+        assert.isFalse(yield* fileSystem.exists(worktree));
+        assert.deepStrictEqual(next.parentModel, Option.none());
+        assert(Option.isSome(finished.step.result));
+        assert.strictEqual(finished.step.result.value.message, "Finished on the coordinator");
+        assert.isTrue(
+          transcript.some(
+            ({ envelope }) =>
+              envelope.payload._tag === "Started" && Option.isNone(envelope.payload.parentModel),
+          ),
+        );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     LIVE_TEST_TIMEOUT,
   );
 });
