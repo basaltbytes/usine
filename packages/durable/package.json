@@ -68,15 +68,15 @@
     "db:generate": "drizzle-kit generate && node scripts/embed-migrations.mjs"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.4.0",
-    "@earendil-works/pi-agent-core": "1.4.0",
-    "@earendil-works/pi-ai": "1.4.0",
-    "@earendil-works/pi-codemode": "1.4.0",
-    "@earendil-works/pi-coding-agent": "1.4.0",
-    "@earendil-works/pi-durable": "1.4.0",
-    "@earendil-works/pi-mcp": "1.4.0",
-    "@earendil-works/pi-telemetry": "1.4.0",
-    "@earendil-works/pi-tui": "1.4.0",
+    "@earendil-works/chord": "1.6.1",
+    "@earendil-works/pi-agent-core": "1.6.1",
+    "@earendil-works/pi-ai": "1.6.1",
+    "@earendil-works/pi-codemode": "1.6.1",
+    "@earendil-works/pi-coding-agent": "1.6.1",
+    "@earendil-works/pi-durable": "1.6.1",
+    "@earendil-works/pi-mcp": "1.6.1",
+    "@earendil-works/pi-telemetry": "1.6.1",
+    "@earendil-works/pi-tui": "1.6.1",
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@usine/agents": "workspace:*",
@@ -90,7 +90,7 @@
     "drizzle-kit": "catalog:",
     "effect": "catalog:",
     "typescript": "catalog:",
-    "undici": "^8.12.2",
+    "undici": "^8.13.1",
     "vitest": "catalog:"
   },
   "peerDependencies": {
