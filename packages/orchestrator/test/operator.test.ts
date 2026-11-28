@@ -7,12 +7,16 @@ import { EnginePersistenceError } from "@usine/engine/engine";
 import { boardHistory } from "./support/run-reader.ts";
 import { summarizeRun } from "@usine/engine/run-reader";
 import {
+  type AccessScope,
+  InstanceScope,
+  PermissionGrant,
   RequestPermissions,
   RoleBinding,
   ProjectScope,
   GitHubUserId,
   administratorPermissions,
 } from "@usine/core/access";
+import { callCeiling, OperationName, type WritePermission } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { CapacityWait, UpgradeDrain, UpgradeWait } from "@usine/engine/engine";
@@ -134,6 +138,7 @@ import {
   DateTime,
   Deferred,
   Effect,
+  Exit,
   Layer,
   Logger,
   Match,
@@ -156,10 +161,13 @@ import { PoolLimitNeed } from "../src/operator/need.ts";
 import {
   BackendUnavailableError,
   boardTaskRuns,
-  CallScopeTarget,
+  isWriteOperation,
   Operator,
   OperatorObservation,
+  type WriteInputs,
+  type WriteOperation,
 } from "../src/operator/operator.ts";
+import { writeDeclarations } from "../src/operator/operations/declarations.ts";
 import { jsonBytes, PAGE_BYTES } from "../src/operator/page.ts";
 import type { RunTextPageView, RunTranscriptPageView } from "../src/operator/run-pages/view.ts";
 import { type FactoryOverview, ReadyOverview } from "../src/operator/overview/view.ts";
@@ -3601,7 +3609,7 @@ it.effect(
     }),
 );
 
-it.effect("filters cached project lists and refuses actions outside a project binding", () =>
+it.effect("filters cached project lists by the caller's project bindings", () =>
   Effect.gen(function* () {
     const fixtureInstance = yield* instance;
     const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
@@ -3661,19 +3669,6 @@ it.effect("filters cached project lists and refuses actions outside a project bi
           Effect.provideService(RequestPermissions, administratorPermissions),
         )).projects,
         2,
-      );
-      const refusal = yield* operator
-        .pause(betaLoop)
-        .pipe(Effect.provideService(RequestPermissions, grants), Effect.flip);
-      assert.equal(refusal._tag, "AccessDenied");
-      yield* operator.pause(alphaLoop).pipe(Effect.provideService(RequestPermissions, grants));
-      const viewer = grants.filter(({ permission }) => permission === "read");
-
-      assert.equal(
-        (yield* operator
-          .pause(alphaLoop)
-          .pipe(Effect.provideService(RequestPermissions, viewer), Effect.flip))._tag,
-        "AccessDenied",
       );
     }).pipe(
       Effect.provide(
@@ -3791,7 +3786,40 @@ it.live("admits the queued CI fixes after unpausing a Loop without waiting for t
   }),
 );
 
-it.effect("authorizes historical run actions by current repository ownership", () =>
+/** The fixture run's repository in project `owner`, or in no project. */
+const repositoryOwnedBy = (owner: "alpha" | "beta" | "removed", loops: ReadonlyArray<LoopFile>) =>
+  Effect.gen(function* () {
+    return LoadedInstance.make({
+      ...(yield* instance),
+      config: yield* Schema.decodeEffect(UsineConfig)({
+        version: 2,
+        repos: [{ name: repository }, { name: "acme/alpha" }, { name: "acme/beta" }],
+        projects: [
+          {
+            id: "alpha",
+            name: "Alpha",
+            repositories: owner === "alpha" ? [repository, "acme/alpha"] : ["acme/alpha"],
+          },
+          {
+            id: "beta",
+            name: "Beta",
+            repositories: owner === "beta" ? [repository, "acme/beta"] : ["acme/beta"],
+          },
+        ],
+      }),
+      loops,
+    });
+  });
+
+const projectBinding = (project: "alpha" | "beta", role: "operator" | "viewer" = "operator") =>
+  RoleBinding.make({
+    name: `${project}-${role}`,
+    member: GitHubUserId.make(1),
+    role,
+    scope: ProjectScope.make({ project: ProjectId.make(project) }),
+  }).permissions;
+
+it.effect("authorizes historical run reads by current repository ownership", () =>
   Effect.gen(function* () {
     const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
     const moved = yield* Ref.make<ItemLabelMutation | null>(null);
@@ -3801,176 +3829,341 @@ it.effect("authorizes historical run actions by current repository ownership", (
       ...snapshot,
       run: Run.make({ ...snapshot.run, loop: LoopName.make("alpha/review") }),
     });
-    const loaded = (owner: "alpha" | "beta" | "removed") =>
-      Effect.gen(function* () {
-        return LoadedInstance.make({
-          ...(yield* instance),
-          config: yield* Schema.decodeEffect(UsineConfig)({
-            version: 2,
-            repos: [{ name: repository }, { name: "acme/alpha" }, { name: "acme/beta" }],
-            projects: [
-              {
-                id: "alpha",
-                name: "Alpha",
-                repositories: owner === "alpha" ? [repository, "acme/alpha"] : ["acme/alpha"],
-              },
-              {
-                id: "beta",
-                name: "Beta",
-                repositories: owner === "beta" ? [repository, "acme/beta"] : ["acme/beta"],
-              },
-            ],
-          }),
-          loops: [LoopFile.make({ ...loop, name: historical.run.loop })],
-        });
-      });
-    const grants = (project: "alpha" | "beta", role: "operator" | "viewer" = "operator") =>
-      RoleBinding.make({
-        name: `${project}-${role}`,
-        member: GitHubUserId.make(1),
-        role,
-        scope: ProjectScope.make({ project: ProjectId.make(project) }),
-      }).permissions;
-    const edit = EditAndRetry.make({ task: snapshot.task, agent: agentFile.name });
-    const intervention = yield* Schema.decodeEffect(SessionIntervention)({
-      attemptId,
-      action: { _tag: "Steer", message: "Continue" },
-    });
-    const actions: Array<string> = [];
-    const ask = CycleBudgetAsk.make({
-      id: CycleBudgetAskId.make("historical-budget"),
-      itemKey,
-      repository,
-      loop: historical.run.loop,
-      limit: CycleLimit.make(3),
-      counts: [
-        LoopCycleCount.make({
-          loop: historical.run.loop,
-          admitted: CycleCount.make(3),
-          completed: CycleCount.make(3),
-        }),
-      ],
-    });
-    const budgets = Layer.effect(
-      CycleBudgets,
-      Effect.map(CycleBudgets, (service) => ({
-        ...service,
-        asks: Effect.succeed([ask]),
-        reset: () =>
-          Effect.sync(() => {
-            actions.push("reset");
-            return [];
-          }),
-      })),
-    ).pipe(Layer.provide(noCycleBudgets));
-    const currentInstance = yield* Effect.flatMap(loaded("alpha"), Ref.make);
+    const loops = [LoopFile.make({ ...loop, name: historical.run.loop })];
+    const currentInstance = yield* Effect.flatMap(repositoryOwnedBy("alpha", loops), Ref.make);
     yield* Effect.gen(function* () {
       const operator = yield* Operator;
       for (const owner of ["alpha", "beta", "removed"] as const) {
-        yield* Effect.flatMap(loaded(owner), (current) => Ref.set(currentInstance, current));
+        yield* Effect.flatMap(repositoryOwnedBy(owner, loops), (current) =>
+          Ref.set(currentInstance, current),
+        );
         for (const project of ["alpha", "beta"] as const) {
-          const permissions = grants(project);
-          if (owner === project) {
-            yield* operator
-              .detail(runId)
-              .pipe(Effect.provideService(RequestPermissions, permissions));
-            yield* operator
-              .cancel(runId)
-              .pipe(Effect.provideService(RequestPermissions, permissions));
-            yield* operator
-              .intervene(runId, intervention)
-              .pipe(Effect.provideService(RequestPermissions, permissions));
-            yield* operator
-              .resetCycleBudget(ask.id)
-              .pipe(Effect.provideService(RequestPermissions, permissions));
-          } else {
-            assert.equal(
-              (yield* operator
-                .detail(runId)
-                .pipe(Effect.provideService(RequestPermissions, permissions), Effect.flip))._tag,
-              "AccessDenied",
-            );
-          }
-          for (const deniedGrants of owner === project
-            ? [grants(project, "viewer")]
-            : [permissions]) {
-            for (const action of [
-              operator.resetCycleBudget(ask.id),
-              operator.approve(runId),
-              operator.retry(runId),
-              operator.editAndRetry(runId, edit),
-              operator.runAgain(runId, edit),
-              operator.resolveFailure(runId, attemptId),
-              operator.cancel(runId),
-              operator.intervene(runId, intervention),
-            ]) {
-              const currentAction = yield* action.pipe(
-                Effect.provideService(RequestPermissions, deniedGrants),
-                Effect.match({ onFailure: (error) => error._tag, onSuccess: () => "Allowed" }),
-              );
-              assert.equal(currentAction, "AccessDenied");
-            }
-          }
+          const read = operator
+            .detail(runId)
+            .pipe(Effect.provideService(RequestPermissions, projectBinding(project)));
+          if (owner === project) yield* read;
+          else assert.equal((yield* Effect.flip(read))._tag, "AccessDenied");
         }
       }
-      yield* operator
-        .cancel(runId)
-        .pipe(Effect.provideService(RequestPermissions, administratorPermissions));
-      assert.deepEqual(actions, [
-        "cancel",
-        "intervene",
-        "reset",
-        "cancel",
-        "intervene",
-        "reset",
-        "cancel",
-      ]);
-      const approvedState = yield* Ref.get(approved);
-      assert.deepEqual(approvedState, []);
     }).pipe(
       Effect.provide(
-        testLayer(approved, moved, reads, revision, historical, budgets, {
-          retry: () => Effect.die("unauthorized retry"),
-          runAgain: () => Effect.die("unauthorized run again"),
-          cancel: () =>
-            Effect.sync(() => {
-              actions.push("cancel");
-            }),
-          intervene: () =>
-            Effect.sync(() => {
-              actions.push("intervene");
-            }),
-        }).pipe(Layer.provide(settableInstanceLayer(currentInstance))),
+        testLayer(approved, moved, reads, revision, historical).pipe(
+          Layer.provide(settableInstanceLayer(currentInstance)),
+        ),
       ),
     );
   }),
 );
 
-describe("Operator.callScope", () => {
-  it.effect("resolves a call's target only for a caller who can read its scope", () =>
+/** The outcome of an Operator member's access check for a caller with `grants`. */
+const accessCheck = (
+  call: Effect.Effect<unknown, { readonly _tag: string }>,
+  grants: ReadonlyArray<PermissionGrant>,
+) =>
+  call.pipe(
+    Effect.provideService(RequestPermissions, grants),
+    Effect.exit,
+    Effect.map((exit) =>
+      Option.exists(Exit.findErrorOption(exit), ({ _tag }) => _tag === "AccessDenied")
+        ? "AccessDenied"
+        : "Passed",
+    ),
+  );
+
+describe("Operator write access", () => {
+  const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
+  const beta = ProjectScope.make({ project: ProjectId.make("beta") });
+  const instanceScope = InstanceScope.make();
+  const askId = CycleBudgetAskId.make("alpha-budget");
+  const ask = CycleBudgetAsk.make({
+    id: askId,
+    itemKey,
+    repository,
+    loop: LoopName.make("alpha/review"),
+    limit: CycleLimit.make(3),
+    counts: [
+      LoopCycleCount.make({
+        loop: LoopName.make("alpha/review"),
+        admitted: CycleCount.make(3),
+        completed: CycleCount.make(3),
+      }),
+    ],
+  });
+  const budgets = Layer.effect(
+    CycleBudgets,
+    Effect.map(CycleBudgets, (service) => ({
+      ...service,
+      asks: Effect.succeed([ask]),
+      reset: () => Effect.succeed([]),
+    })),
+  ).pipe(Layer.provide(noCycleBudgets));
+  const move = BoardMove.make({
+    repository,
+    item: ItemNumber.make(31),
+    toLane: BoardLaneId.make("authored:In review"),
+  });
+  const need = AttentionKey.make({ id: "need-1", revision: AttentionRevision.make("1") });
+  const edit = EditAndRetry.make({ task: snapshot.task, agent: agentFile.name });
+  const intervention = Schema.decodeEffect(SessionIntervention)({
+    attemptId,
+    action: { _tag: "Steer", message: "Continue" },
+  });
+  const local = WorkerName.make("local");
+
+  /**
+   * A write operation's sample input with a target in project alpha, or on the instance, the
+   * target, scope, and permission that a request of it states, and the Operator member that its
+   * handler calls, if the Operator answers it.
+   */
+  interface Sample<Input> {
+    readonly input: Input;
+    readonly target: string;
+    readonly scope: AccessScope;
+    readonly permission: WritePermission;
+    readonly call: Option.Option<
+      (
+        operator: Operator["Service"],
+        input: Input,
+      ) => Effect.Effect<unknown, { readonly _tag: string }>
+    >;
+  }
+  const inRun = (
+    call: (
+      operator: Operator["Service"],
+      runId: RunId,
+    ) => Effect.Effect<unknown, { readonly _tag: string }>,
+  ): Sample<RunId> => ({
+    input: runId,
+    target: `run ${runId}`,
+    scope: alpha,
+    permission: "operate",
+    call: Option.some(call),
+  });
+  const onInstance: Sample<void> = {
+    input: undefined,
+    target: "the instance",
+    scope: instanceScope,
+    permission: "admin",
+    call: Option.none(),
+  };
+  type Samples = { readonly [K in WriteOperation]: Sample<WriteInputs[K]> };
+  const samples: Samples = {
+    approve: inRun((operator, id) => operator.approve(id)),
+    retry: inRun((operator, id) => operator.retry(id)),
+    cancel: inRun((operator, id) => operator.cancel(id)),
+    resolveFailure: inRun((operator, id) => operator.resolveFailure(id, attemptId)),
+    applyCiLabels: inRun((operator, id) => operator.applyCiLabels(id, attemptId)),
+    editAndRetry: inRun((operator, id) => operator.editAndRetry(id, edit)),
+    runAgain: inRun((operator, id) => operator.runAgain(id, edit)),
+    intervene: inRun((operator, id) =>
+      Effect.flatMap(intervention, (input) => operator.intervene(id, input)),
+    ),
+    moveProjectItem: {
+      input: move,
+      target: `${repository}#31`,
+      scope: alpha,
+      permission: "operate",
+      call: Option.some((operator, input) => operator.moveBoardItem(input)),
+    },
+    moveBoardItem: {
+      input: move,
+      target: `${repository}#31`,
+      scope: alpha,
+      permission: "operate",
+      call: Option.some((operator, input) => operator.moveBoardItem(input)),
+    },
+    pause: {
+      input: LoopName.make("deploy"),
+      target: "loop alpha/deploy",
+      scope: alpha,
+      permission: "operate",
+      call: Option.some((operator, input) => operator.pause(input)),
+    },
+    unpause: {
+      input: LoopName.make("deploy"),
+      target: "loop alpha/deploy",
+      scope: alpha,
+      permission: "operate",
+      call: Option.some((operator, input) => operator.unpause(input)),
+    },
+    pauseProjectLoop: {
+      input: LoopName.make("alpha/review"),
+      target: "loop alpha/review",
+      scope: alpha,
+      permission: "operate",
+      call: Option.some((operator, input) => operator.pause(input)),
+    },
+    unpauseProjectLoop: {
+      input: LoopName.make("alpha/review"),
+      target: "loop alpha/review",
+      scope: alpha,
+      permission: "operate",
+      call: Option.some((operator, input) => operator.unpause(input)),
+    },
+    resetCycleBudget: {
+      input: askId,
+      target: `cycle budget ask ${askId}`,
+      scope: alpha,
+      permission: "operate",
+      call: Option.some((operator, input) => operator.resetCycleBudget(input)),
+    },
+    dismissNeed: {
+      input: need,
+      target: "attention item need-1",
+      scope: instanceScope,
+      permission: "admin",
+      call: Option.some((operator, input) => operator.dismissNeed(input)),
+    },
+    undoDismissNeed: {
+      input: need,
+      target: "attention item need-1",
+      scope: instanceScope,
+      permission: "admin",
+      call: Option.some((operator, input) => operator.undoDismissNeed(input)),
+    },
+    runWorkerPreflight: {
+      input: local,
+      target: "worker local",
+      scope: instanceScope,
+      permission: "admin",
+      call: Option.some((operator, input) => operator.runWorkerPreflight(input)),
+    },
+    discardLeftovers: {
+      input: local,
+      target: "worker local",
+      scope: instanceScope,
+      permission: "admin",
+      call: Option.some((operator, input) => operator.discardLeftovers(input)),
+    },
+    upgradeStatus: onInstance,
+    cancelUpgrade: onInstance,
+    requestUpgrade: onInstance,
+    workers: onInstance,
+    configurationRepositories: onInstance,
+  };
+
+  /**
+   * Checks that a request of `operation` states the sample's target, scope, and permission; that
+   * this access passes the operation's check and the same access elsewhere doesn't; and that a
+   * caller who can't read the scope can't resolve the target.
+   */
+  const verify = <K extends WriteOperation>(operator: Operator["Service"], operation: K) =>
     Effect.gen(function* () {
+      const sample = samples[operation];
+      const resolution = yield* operator.resolveWrite({ operation, input: sample.input });
+      assert.deepStrictEqual(
+        [resolution.target, resolution.scope, resolution.permission],
+        [sample.target, sample.scope, sample.permission],
+        operation,
+      );
+      const name = OperationName.make(operation);
+      const elsewhere =
+        resolution.scope._tag === "Project"
+          ? callCeiling({ operation: name, permission: resolution.permission, scope: beta })
+          : callCeiling({ operation: name, permission: "operate", scope: alpha });
+      if (Option.isSome(sample.call)) {
+        const call = sample.call.value(operator, sample.input);
+        const stated = yield* accessCheck(
+          call,
+          callCeiling({
+            operation: name,
+            permission: resolution.permission,
+            scope: resolution.scope,
+          }),
+        );
+        assert.strictEqual(
+          stated,
+          "Passed",
+          `${operation} with the access that its request states`,
+        );
+        const refused = yield* accessCheck(call, elsewhere);
+        assert.strictEqual(refused, "AccessDenied", `${operation} with that access elsewhere`);
+      }
+      if (resolution.scope._tag === "Project") {
+        const unreadable = yield* operator
+          .resolveWrite({ operation, input: sample.input })
+          .pipe(
+            Effect.provideService(RequestPermissions, [
+              PermissionGrant.make({ permission: "read", scope: beta }),
+            ]),
+            Effect.flip,
+          );
+        assert.strictEqual(unreadable._tag, "CallTargetNotFoundError", operation);
+      }
+    });
+
+  it.effect(
+    "states each write's target, and allows a call with that access but not elsewhere",
+    () =>
+      Effect.gen(function* () {
+        const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+        const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+        const reads = yield* Ref.make(0);
+        const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+        const loaded = yield* projectLoopsInstance;
+        const operations = Object.keys(writeDeclarations).filter(isWriteOperation);
+        assert.lengthOf(operations, 24);
+        yield* Effect.gen(function* () {
+          const operator = yield* Operator;
+          for (const operation of operations) yield* verify(operator, operation);
+        }).pipe(
+          Effect.provide(
+            testLayer(approved, moved, reads, revision, snapshot, budgets).pipe(
+              Layer.provide(fixedInstanceLayer(loaded)),
+            ),
+          ),
+        );
+      }),
+  );
+
+  it.effect("resolves a run's target in its repository's current project", () =>
+    Effect.gen(function* () {
+      const projectLoops = [LoopFile.make({ ...loop, name: LoopName.make("alpha/review") })];
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
       const reads = yield* Ref.make(0);
       const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const currentInstance = yield* Effect.flatMap(
+        repositoryOwnedBy("alpha", projectLoops),
+        Ref.make,
+      );
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
-        const target = CallScopeTarget.Run({ runId });
-        const resolved = yield* operator.callScope(target);
-        assert.deepStrictEqual(resolved.target, target);
-        const refused = yield* operator
-          .callScope(target)
-          .pipe(Effect.provideService(RequestPermissions, []), Effect.flip);
-        assert.strictEqual(refused._tag, "AccessDenied");
+        const scopes = { alpha, beta, removed: instanceScope };
+        for (const owner of ["alpha", "beta", "removed"] as const) {
+          yield* Effect.flatMap(repositoryOwnedBy(owner, projectLoops), (current) =>
+            Ref.set(currentInstance, current),
+          );
+          const resolution = yield* operator.resolveWrite({ operation: "cancel", input: runId });
+          assert.deepStrictEqual(resolution.scope, scopes[owner], owner);
+          const outcomes = yield* Effect.forEach(["alpha", "beta"] as const, (project) =>
+            accessCheck(operator.cancel(runId), projectBinding(project)),
+          );
+          assert.deepStrictEqual(
+            outcomes,
+            [
+              owner === "alpha" ? "Passed" : "AccessDenied",
+              owner === "beta" ? "Passed" : "AccessDenied",
+            ],
+            owner,
+          );
+          const viewer = yield* accessCheck(
+            operator.cancel(runId),
+            projectBinding(owner === "beta" ? "beta" : "alpha", "viewer"),
+          );
+          assert.strictEqual(viewer, "AccessDenied", owner);
+        }
       }).pipe(
         Effect.provide(
-          testLayer(approved, moved, reads, revision).pipe(Layer.provide(fixtureCurrentInstance)),
+          testLayer(approved, moved, reads, revision).pipe(
+            Layer.provide(settableInstanceLayer(currentInstance)),
+          ),
         ),
       );
     }),
   );
 
-  it.effect("resolves a short Loop name to its project-qualified target", () =>
+  it.effect("finds no target for a request of an answered ask or an ambiguous loop", () =>
     Effect.gen(function* () {
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
@@ -3979,20 +4172,18 @@ describe("Operator.callScope", () => {
       const loaded = yield* projectLoopsInstance;
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
-        const resolved = yield* operator
-          .callScope(CallScopeTarget.Loop({ loop: LoopName.make("deploy") }))
-          .pipe(Effect.provideService(RequestPermissions, alphaOperator));
-        assert.deepStrictEqual(
-          resolved.target,
-          CallScopeTarget.Loop({ loop: LoopName.make("alpha/deploy") }),
-        );
+        const closed = CycleBudgetAskId.make("answered-budget");
         const refused = yield* operator
-          .callScope(CallScopeTarget.Loop({ loop: LoopName.make("review") }))
+          .resolveWrite({ operation: "resetCycleBudget", input: closed })
           .pipe(Effect.flip);
-        assert.strictEqual(refused._tag, "LoopNotFoundError");
+        assert.strictEqual(refused.message, "The cycle budget ask of the call was not found.");
+        const missing = yield* operator
+          .resolveWrite({ operation: "pause", input: LoopName.make("review") })
+          .pipe(Effect.flip);
+        assert.strictEqual(missing.message, "The loop of the call was not found.");
       }).pipe(
         Effect.provide(
-          testLayer(approved, moved, reads, revision).pipe(
+          testLayer(approved, moved, reads, revision, snapshot, budgets).pipe(
             Layer.provide(fixedInstanceLayer(loaded)),
           ),
         ),
@@ -4064,6 +4255,28 @@ describe("Operator.setup", () => {
     }),
   );
 
+  it.effect("finds only the targets on the instance for a supervisor's request", () =>
+    Effect.gen(function* () {
+      const dismissed = yield* Ref.make<ReadonlyArray<AttentionAcknowledgement>>([]);
+      const undone = yield* Ref.make<ReadonlyArray<AttentionKey>>([]);
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        const run = yield* operator
+          .resolveWrite({ operation: "approve", input: runId })
+          .pipe(Effect.flip);
+        assert.strictEqual(run.message, "The run of the call was not found.");
+        const worker = yield* operator.resolveWrite({
+          operation: "runWorkerPreflight",
+          input: WorkerName.make("local"),
+        });
+        assert.deepStrictEqual(
+          [worker.target, worker.scope, worker.permission],
+          ["worker local", InstanceScope.make(), "admin"],
+        );
+      }).pipe(Effect.provide(setupLayer(dismissed, undone)));
+    }),
+  );
+
   it.effect("refuses what needs the GitHub App in the member's span, and logs the refusal", () =>
     Effect.gen(function* () {
       const dismissed = yield* Ref.make<ReadonlyArray<AttentionAcknowledgement>>([]);
@@ -4121,11 +4334,6 @@ describe("Operator.setup", () => {
             { runId, attemptId, action: "Steer" },
           ],
           ["cancel", refusal(operator.cancel(runId)), { runId }],
-          [
-            "callScope",
-            refusal(operator.callScope(CallScopeTarget.Run({ runId }))),
-            { target: "Run" },
-          ],
           ["runWorkerPreflight", refusal(operator.runWorkerPreflight(worker)), { worker }],
           ["discardLeftovers", refusal(operator.discardLeftovers(worker)), { worker }],
           [

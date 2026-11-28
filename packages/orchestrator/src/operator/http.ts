@@ -10,6 +10,27 @@ import {
   taskRunsRead,
 } from "./reads.ts";
 export { ChangeNotice, ChangeTarget } from "./changes.ts";
+import {
+  attemptPayload,
+  cycleBudgetResetPayload,
+  laneMovePayload,
+  loopParams,
+  projectItemMovePayload,
+  projectItemParams,
+  projectLoopParams,
+  repositoryItemParams,
+  runParams,
+  workerParams,
+} from "./operations/requests.ts";
+export {
+  decodeWriteRequest,
+  projectItemMove,
+  projectLoopOf,
+  type RawWriteRequest,
+  repositoryItemMove,
+  repositoryOf,
+  writeParameters,
+} from "./operations/requests.ts";
 import { WorkerPreflightView } from "./preflight.ts";
 import { ProjectId } from "@usine/core/project";
 import { ProjectView } from "./overview/view.ts";
@@ -58,9 +79,7 @@ import { AttentionKey } from "@usine/engine/attention";
 import { FileStage, InstancePath } from "@usine/config/file";
 import { AttemptId } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
-import { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import { ItemNumber } from "@usine/core/item";
-import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
@@ -84,7 +103,6 @@ export {
   RevisionStep,
 } from "../current-instance/steps.ts";
 import type { InstanceReloadError } from "../current-instance/current-instance.ts";
-import { BoardLaneId } from "./board.ts";
 import { CycleBudgetResetView } from "./need.ts";
 import {
   ColdTranscriptRequest,
@@ -499,8 +517,6 @@ const acknowledged = Schema.Struct({ ok: Schema.Literal(true) }).annotate({
   title: "Acknowledgement",
   description: "The request was accepted. An asynchronous action may still be running.",
 });
-const runParams = { runId: RunId };
-const loopParams = { loop: LoopName };
 const statisticsQuery = Schema.Struct({
   window: queryValue.pipe(
     Schema.decodeTo(StatisticsWindow),
@@ -768,7 +784,7 @@ export const OperatorApi = operatorApi.add(
           "Sends a message to the selected session of a running attempt.",
         ),
       HttpApiEndpoint.post("resetCycleBudget", "/api/cycle-budgets/reset", {
-        payload: Schema.Struct({ askId: CycleBudgetAskId }),
+        payload: cycleBudgetResetPayload,
         success: CycleBudgetResetView,
       })
         .annotate(OpenApi.Summary, "Reset an item cycle budget")
@@ -888,7 +904,7 @@ export const OperatorApi = operatorApi.add(
         ),
       HttpApiEndpoint.post("resolveFailure", "/api/runs/:runId/resolve-failure", {
         params: runParams,
-        payload: Schema.Struct({ attemptId: AttemptId }),
+        payload: attemptPayload,
         success: acknowledged,
       })
         .annotate(OpenApi.Summary, "Resolve a run failure")
@@ -898,7 +914,7 @@ export const OperatorApi = operatorApi.add(
         ),
       HttpApiEndpoint.post("applyCiLabels", "/api/runs/:runId/apply-ci-labels", {
         params: runParams,
-        payload: Schema.Struct({ attemptId: AttemptId }),
+        payload: attemptPayload,
         success: acknowledged,
       })
         .annotate(OpenApi.Summary, "Apply CI labels after CI passes")
@@ -946,11 +962,8 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Read a project task")
         .annotate(OpenApi.Description, `Reads a task of a project repository. ${taskDescription}`),
       HttpApiEndpoint.post("moveProjectItem", "/api/projects/:project/items/:item/lane", {
-        params: {
-          project: ProjectId,
-          item: Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber)),
-        },
-        payload: Schema.Struct({ repository: RepositoryName, toLane: BoardLaneId }),
+        params: projectItemParams,
+        payload: projectItemMovePayload,
         success: acknowledged,
       })
         .annotate(OpenApi.Summary, "Move a project item")
@@ -959,7 +972,7 @@ export const OperatorApi = operatorApi.add(
           "Changes the GitHub labels of the task current item to match the destination lane.",
         ),
       HttpApiEndpoint.post("pauseProjectLoop", "/api/loops/:project/:loop/pause", {
-        params: { project: ProjectId, loop: LoopName },
+        params: projectLoopParams,
         success: acknowledged,
       })
         .annotate(OpenApi.Summary, "Pause a project loop")
@@ -968,18 +981,14 @@ export const OperatorApi = operatorApi.add(
           "Stops the loop from opening new runs without canceling existing runs.",
         ),
       HttpApiEndpoint.post("unpauseProjectLoop", "/api/loops/:project/:loop/unpause", {
-        params: { project: ProjectId, loop: LoopName },
+        params: projectLoopParams,
         success: acknowledged,
       })
         .annotate(OpenApi.Summary, "Resume a project loop")
         .annotate(OpenApi.Description, "Allows the loop to open runs for matching items."),
       HttpApiEndpoint.post("moveBoardItem", "/api/projects/:owner/:repository/items/:item/lane", {
-        params: {
-          owner: repositoryPart,
-          repository: repositoryPart,
-          item: Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber)),
-        },
-        payload: Schema.Struct({ toLane: BoardLaneId }),
+        params: repositoryItemParams,
+        payload: laneMovePayload,
         success: acknowledged,
       })
         .annotate(OpenApi.Summary, "Move a repository item")
@@ -988,7 +997,7 @@ export const OperatorApi = operatorApi.add(
           "Moves the item using the lanes of the project that contains its repository.",
         ),
       HttpApiEndpoint.post("runWorkerPreflight", "/api/workers/:worker/preflight", {
-        params: { worker: WorkerName },
+        params: workerParams,
         success: WorkerPreflightView,
       })
         .annotate(OpenApi.Summary, "Run worker preflight")
@@ -997,7 +1006,7 @@ export const OperatorApi = operatorApi.add(
           "Checks one idle worker and replaces its stored capability results, including failures with remediation. Returns 409 while an attempt or another preflight uses the worker.",
         ),
       HttpApiEndpoint.post("discardLeftovers", "/api/workers/:worker/discard-leftovers", {
-        params: { worker: WorkerName },
+        params: workerParams,
         success: acknowledged,
       })
         .annotate(OpenApi.Summary, "Discard worker leftovers")

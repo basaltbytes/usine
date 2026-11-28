@@ -1,0 +1,172 @@
+import { type AccessScope, InstanceScope } from "@usine/core/access";
+import type { CycleBudgetAskId } from "@usine/core/cycle-budget";
+import type { LoopName } from "@usine/core/loop";
+import type { WritePermission } from "@usine/core/permission-request";
+import type { RepositoryName } from "@usine/core/repository";
+import type { RunId } from "@usine/core/run";
+import type { WorkerName } from "@usine/core/worker";
+import type { AttentionKey } from "@usine/engine/attention";
+import { Effect } from "effect";
+import type { BoardMove } from "../board.ts";
+import type { operatorPermissions } from "../http.ts";
+
+type OperatorPermissions = typeof operatorPermissions;
+
+/**
+ * The operations of the operator group that need `operate` or `admin`. The configuration editor
+ * states the rule of the operations that need `maintain`.
+ */
+export type WriteOperation = {
+  [K in keyof OperatorPermissions]: OperatorPermissions[K] extends "operate" | "admin" ? K : never;
+}[keyof OperatorPermissions];
+
+/** The input that decides the target of each write operation. */
+export interface WriteInputs {
+  readonly approve: RunId;
+  readonly retry: RunId;
+  readonly cancel: RunId;
+  readonly resolveFailure: RunId;
+  readonly applyCiLabels: RunId;
+  readonly editAndRetry: RunId;
+  readonly runAgain: RunId;
+  readonly intervene: RunId;
+  readonly moveProjectItem: BoardMove;
+  readonly moveBoardItem: BoardMove;
+  /** Project-qualified, or a short name while it is unique. */
+  readonly pause: LoopName;
+  readonly unpause: LoopName;
+  readonly pauseProjectLoop: LoopName;
+  readonly unpauseProjectLoop: LoopName;
+  readonly resetCycleBudget: CycleBudgetAskId;
+  readonly dismissNeed: AttentionKey;
+  readonly undoDismissNeed: AttentionKey;
+  readonly runWorkerPreflight: WorkerName;
+  readonly discardLeftovers: WorkerName;
+  readonly upgradeStatus: void;
+  readonly cancelUpgrade: void;
+  readonly requestUpgrade: void;
+  readonly workers: void;
+  readonly configurationRepositories: void;
+}
+
+/** A write operation with its input. */
+export type WriteRequest<K extends WriteOperation = WriteOperation> = {
+  [P in K]: { readonly operation: P; readonly input: WriteInputs[P] };
+}[K];
+
+/** How the Operator finds the targets of write operations; `E` is what a lookup fails with. */
+export interface WriteTargets<E> {
+  /** The scope of the run's repository. */
+  readonly run: (runId: RunId) => Effect.Effect<AccessScope, E>;
+  readonly repository: (repository: RepositoryName) => Effect.Effect<AccessScope, E>;
+  /** The loop that `loop` names, project-qualified, and its scope. */
+  readonly loop: (
+    loop: LoopName,
+  ) => Effect.Effect<{ readonly loop: LoopName; readonly scope: AccessScope }, E>;
+  /** The scope of the ask's repository. */
+  readonly cycleBudgetAsk: (askId: CycleBudgetAskId) => Effect.Effect<AccessScope, E>;
+}
+
+/** A write operation's target as the Operator found it. */
+export interface FoundTarget<Input> {
+  /** The target in words, such as `run 4f2c`. */
+  readonly target: string;
+  /** Where the operation checks its permission. */
+  readonly scope: AccessScope;
+  /** The input as resolved, such as a short loop name qualified with its project. */
+  readonly input: Input;
+}
+
+/** The minimum permission of a write operation, and how its input gives its target. */
+interface WriteDeclaration<Input> {
+  readonly permission: WritePermission;
+  readonly resolve: <E>(
+    input: Input,
+    targets: WriteTargets<E>,
+  ) => Effect.Effect<FoundTarget<Input>, E>;
+}
+
+const instanceTarget = (target: string) => ({ target, scope: InstanceScope.make() });
+
+const run: WriteDeclaration<RunId> = {
+  permission: "operate",
+  resolve: (runId, targets) =>
+    Effect.map(targets.run(runId), (scope) => ({ target: `run ${runId}`, scope, input: runId })),
+};
+
+const boardMove: WriteDeclaration<BoardMove> = {
+  permission: "operate",
+  resolve: (move, targets) =>
+    Effect.map(targets.repository(move.repository), (scope) => ({
+      target: `${move.repository}#${move.item}`,
+      scope,
+      input: move,
+    })),
+};
+
+const loop: WriteDeclaration<LoopName> = {
+  permission: "operate",
+  resolve: (requested, targets) =>
+    Effect.map(targets.loop(requested), ({ loop: resolved, scope }) => ({
+      target: `loop ${resolved}`,
+      scope,
+      input: resolved,
+    })),
+};
+
+const attention: WriteDeclaration<AttentionKey> = {
+  permission: "admin",
+  resolve: (key) => Effect.succeed({ ...instanceTarget(`attention item ${key.id}`), input: key }),
+};
+
+const worker: WriteDeclaration<WorkerName> = {
+  permission: "admin",
+  resolve: (name) => Effect.succeed({ ...instanceTarget(`worker ${name}`), input: name }),
+};
+
+const instance: WriteDeclaration<void> = {
+  permission: "admin",
+  resolve: (input) => Effect.succeed({ ...instanceTarget("the instance"), input }),
+};
+
+/** The declaration of each write operation. */
+type WriteDeclarations = { readonly [K in WriteOperation]: WriteDeclaration<WriteInputs[K]> };
+
+export const writeDeclarations: WriteDeclarations = {
+  approve: run,
+  retry: run,
+  cancel: run,
+  resolveFailure: run,
+  applyCiLabels: run,
+  editAndRetry: run,
+  runAgain: run,
+  intervene: run,
+  moveProjectItem: boardMove,
+  moveBoardItem: boardMove,
+  pause: loop,
+  unpause: loop,
+  pauseProjectLoop: loop,
+  unpauseProjectLoop: loop,
+  resetCycleBudget: {
+    permission: "operate",
+    resolve: (askId, targets) =>
+      Effect.map(targets.cycleBudgetAsk(askId), (scope) => ({
+        target: `cycle budget ask ${askId}`,
+        scope,
+        input: askId,
+      })),
+  },
+  dismissNeed: attention,
+  undoDismissNeed: attention,
+  runWorkerPreflight: worker,
+  discardLeftovers: worker,
+  upgradeStatus: instance,
+  cancelUpgrade: instance,
+  requestUpgrade: instance,
+  workers: instance,
+  configurationRepositories: instance,
+};
+
+/** Whether `name` is a write operation. */
+export const isWriteOperation = (name: string): name is WriteOperation =>
+  Object.hasOwn(writeDeclarations, name);

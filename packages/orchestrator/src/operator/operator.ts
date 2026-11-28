@@ -1,8 +1,26 @@
 import { jsonKey } from "@usine/core/json-key";
 import { AccessDenied, InstanceScope, requirePermission } from "@usine/core/access";
 import { filterOverview, loopScope, repositoryScope } from "./access.ts";
-import { CallScopeTarget, type ResolvedCall } from "./call-scope.ts";
-export { CallScopeTarget, type ResolvedCall } from "./call-scope.ts";
+import {
+  type WriteInputs,
+  type WriteOperation,
+  type WriteRequest,
+  type WriteTargets,
+} from "./operations/declarations.ts";
+export {
+  isWriteOperation,
+  type WriteInputs,
+  type WriteOperation,
+  type WriteRequest,
+} from "./operations/declarations.ts";
+import {
+  authorizeWrite,
+  type CallTargetNotFoundError,
+  readableTargets,
+  resolveWriteRequest,
+  type WriteResolution,
+} from "./operations/resolution.ts";
+export { CallTargetNotFoundError, type WriteResolution } from "./operations/resolution.ts";
 export { entityRequirement } from "./access.ts";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { approvalFor } from "../approval.ts";
@@ -134,6 +152,8 @@ export type OperatorError =
   | RunGitHubChangesError
   | ConfigurationStoreError
   | BackendUnavailableError;
+/** A failure to find the target of a write operation: its run, its loop, or its cycle budget ask. */
+type WriteTargetError = RunStoreError | LoopNotFoundError;
 /** A failure to read stored operator views or locate a requested transcript attempt. */
 export type OperatorObservationError =
   | AccessDenied
@@ -392,32 +412,37 @@ const resolveLoop = (instance: LoadedInstance, loop: LoopName) =>
     onSome: Effect.succeed,
   });
 
-/** The attention dismissals, which both the running and the setup Operator answer. */
-const makeDismissals = Effect.gen(function* () {
-  const acknowledgements = yield* AttentionAcknowledgements;
-  const instances = yield* CurrentInstance;
+/**
+ * The attention dismissals, which both the running and the setup Operator answer, with the targets
+ * of `targetsOf` the instance.
+ */
+const makeDismissals = <E>(targetsOf: (instance: LoadedInstance) => WriteTargets<E>) =>
+  Effect.gen(function* () {
+    const acknowledgements = yield* AttentionAcknowledgements;
+    const instances = yield* CurrentInstance;
 
-  const dismissNeed = Effect.fn("Operator.dismissNeed")(function* (key: AttentionKey) {
-    const instance = yield* instances.get;
-    yield* requirePermission("admin", InstanceScope.make());
-    yield* Effect.annotateCurrentSpan({ needId: key.id });
+    const dismissNeed = Effect.fn("Operator.dismissNeed")(function* (key: AttentionKey) {
+      const instance = yield* instances.get;
+      yield* authorizeWrite(targetsOf(instance), "dismissNeed", key);
+      yield* Effect.annotateCurrentSpan({ needId: key.id });
 
-    yield* acknowledgements.dismiss(
-      AttentionAcknowledgement.make({
-        ...key,
-        dismissedBy: yield* requestActor(instance.config.operator),
-        dismissedAt: yield* DateTime.now,
-      }),
-      attentionAudiences(key),
-    );
+      yield* acknowledgements.dismiss(
+        AttentionAcknowledgement.make({
+          ...key,
+          dismissedBy: yield* requestActor(instance.config.operator),
+          dismissedAt: yield* DateTime.now,
+        }),
+        attentionAudiences(key),
+      );
+    });
+    const undoDismissNeed = Effect.fn("Operator.undoDismissNeed")(function* (key: AttentionKey) {
+      const instance = yield* instances.get;
+      yield* authorizeWrite(targetsOf(instance), "undoDismissNeed", key);
+      yield* Effect.annotateCurrentSpan({ needId: key.id });
+      yield* acknowledgements.undo(key, attentionAudiences(key));
+    });
+    return { dismissNeed, undoDismissNeed } as const;
   });
-  const undoDismissNeed = Effect.fn("Operator.undoDismissNeed")(function* (key: AttentionKey) {
-    yield* requirePermission("admin", InstanceScope.make());
-    yield* Effect.annotateCurrentSpan({ needId: key.id });
-    yield* acknowledgements.undo(key, attentionAudiences(key));
-  });
-  return { dismissNeed, undoDismissNeed } as const;
-});
 
 const makeOperator = Effect.gen(function* () {
   const expressions = yield* ExpressionEngine;
@@ -438,18 +463,43 @@ const makeOperator = Effect.gen(function* () {
   const instances = yield* CurrentInstance;
   const scope = yield* Effect.scope;
 
-  const requireRunOperation = Effect.fn("Operator.requireRunOperation")(function* (
-    instance: LoadedInstance,
-    runId: RunId,
-  ) {
-    const { repository } = yield* reader.inspect(runId);
-    yield* Effect.annotateCurrentSpan({ runId, repository });
-    yield* requirePermission("operate", repositoryScope(instance, repository));
+  const askRepository = (askId: CycleBudgetAskId) =>
+    Effect.map(budgets.asks, (asks) =>
+      Option.map(
+        Option.fromUndefinedOr(asks.find(({ id }) => id === askId)),
+        (ask) => ask.repository,
+      ),
+    );
+  /** The targets that a write member checks its permission on. */
+  const executingTargets = (instance: LoadedInstance): WriteTargets<WriteTargetError> => ({
+    run: (runId) =>
+      reader.inspect(runId).pipe(
+        Effect.tap(({ repository }) => Effect.annotateCurrentSpan({ runId, repository })),
+        Effect.map(({ repository }) => repositoryScope(instance, repository)),
+      ),
+    repository: (repository) => Effect.succeed(repositoryScope(instance, repository)),
+    loop: (requested) =>
+      Effect.map(resolveLoop(instance, requested), (loop) => ({ loop, scope: loopScope(loop) })),
+    // An ask that is no longer open needs `operate` on the instance.
+    cycleBudgetAsk: (askId) =>
+      Effect.map(
+        askRepository(askId),
+        Option.match({
+          onNone: () => InstanceScope.make(),
+          onSome: (repository) => repositoryScope(instance, repository),
+        }),
+      ),
   });
+  /** Resolves the target of `operation` with `input` and checks its permission. */
+  const authorize = <K extends WriteOperation>(
+    instance: LoadedInstance,
+    operation: K,
+    input: WriteInputs[K],
+  ) => authorizeWrite(executingTargets(instance), operation, input);
 
   const approve = Effect.fn("Operator.approve")(function* (runId: RunId) {
     const instance = yield* instances.get;
-    yield* requireRunOperation(instance, runId);
+    yield* authorize(instance, "approve", runId);
     yield* Effect.annotateCurrentSpan({ runId });
     const current = yield* runs.inspect(runId);
     if (current.run.state._tag !== "Waiting") {
@@ -488,7 +538,7 @@ const makeOperator = Effect.gen(function* () {
     attemptId: AttemptId,
   ) {
     const instance = yield* instances.get;
-    yield* requireRunOperation(instance, runId);
+    yield* authorize(instance, "resolveFailure", runId);
     yield* Effect.annotateCurrentSpan({ runId, attemptId });
     const actor = yield* requestActor(instance.config.operator);
     yield* runs.resolveFailure(runId, attemptId, actor);
@@ -499,7 +549,7 @@ const makeOperator = Effect.gen(function* () {
     attemptId: AttemptId,
   ) {
     const instance = yield* instances.get;
-    yield* requireRunOperation(instance, runId);
+    yield* authorize(instance, "applyCiLabels", runId);
     yield* Effect.annotateCurrentSpan({ runId, attemptId });
     const actor = yield* requestActor(instance.config.operator);
     yield* ci.applyLabelsAfterGreen(instance, runId, attemptId, actor);
@@ -507,7 +557,7 @@ const makeOperator = Effect.gen(function* () {
 
   const retry = Effect.fn("Operator.retry")(function* (runId: RunId) {
     const instance = yield* instances.get;
-    yield* requireRunOperation(instance, runId);
+    yield* authorize(instance, "retry", runId);
     yield* Effect.annotateCurrentSpan({ runId });
 
     yield* runs.retry(
@@ -525,7 +575,7 @@ const makeOperator = Effect.gen(function* () {
     edit: EditAndRetry,
   ) {
     const instance = yield* instances.get;
-    yield* requireRunOperation(instance, runId);
+    yield* authorize(instance, "editAndRetry", runId);
     yield* Effect.annotateCurrentSpan({ runId, agent: edit.agent });
     const file = instance.agents.find(({ name }) => name === edit.agent);
     if (file === undefined)
@@ -547,7 +597,7 @@ const makeOperator = Effect.gen(function* () {
 
   const runAgain = Effect.fn("Operator.runAgain")(function* (runId: RunId, edit: EditAndRetry) {
     const instance = yield* instances.get;
-    yield* requireRunOperation(instance, runId);
+    yield* authorize(instance, "runAgain", runId);
     yield* Effect.annotateCurrentSpan({ runId, agent: edit.agent });
     const current = yield* runs.inspect(runId);
     const loop = instance.loops.find(({ name }) => name === current.run.loop);
@@ -607,7 +657,7 @@ const makeOperator = Effect.gen(function* () {
     input: SessionIntervention,
   ) {
     const instance = yield* instances.get;
-    yield* requireRunOperation(instance, runId);
+    yield* authorize(instance, "intervene", runId);
     yield* Effect.annotateCurrentSpan({
       runId,
       attemptId: input.attemptId,
@@ -627,7 +677,7 @@ const makeOperator = Effect.gen(function* () {
 
   const cancel = Effect.fn("Operator.cancel")(function* (runId: RunId) {
     const instance = yield* instances.get;
-    yield* requireRunOperation(instance, runId);
+    yield* authorize(instance, "cancel", runId);
     yield* Effect.annotateCurrentSpan({ runId });
     yield* runs.cancel(runId);
     yield* Effect.logInfo("Operator canceled Run", { runId });
@@ -635,15 +685,13 @@ const makeOperator = Effect.gen(function* () {
 
   const pause = Effect.fn("Operator.pause")(function* (requested: LoopName) {
     const instance = yield* instances.get;
-    const loop = yield* resolveLoop(instance, requested);
-    yield* requirePermission("operate", loopScope(loop));
+    const { input: loop } = yield* authorize(instance, "pause", requested);
     yield* Effect.annotateCurrentSpan({ loop });
     return yield* controls.pause(loop);
   });
   const unpause = Effect.fn("Operator.unpause")(function* (requested: LoopName) {
     const instance = yield* instances.get;
-    const loop = yield* resolveLoop(instance, requested);
-    yield* requirePermission("operate", loopScope(loop));
+    const { input: loop } = yield* authorize(instance, "unpause", requested);
     yield* Effect.annotateCurrentSpan({ loop });
     const state = yield* controls.unpause(loop);
     // A paused Loop holds its queued CI fixes; admit them now instead of at the next reconcile.
@@ -664,7 +712,7 @@ const makeOperator = Effect.gen(function* () {
   const moveBoardItem = Effect.fn("Operator.moveBoardItem")(
     function* (move: BoardMove) {
       const instance = yield* instances.get;
-      yield* requirePermission("operate", repositoryScope(instance, move.repository));
+      yield* authorize(instance, "moveBoardItem", move);
       yield* Effect.annotateCurrentSpan({
         repository: move.repository,
         item: move.item,
@@ -770,11 +818,7 @@ const makeOperator = Effect.gen(function* () {
     askId: CycleBudgetAskId,
   ) {
     const instance = yield* instances.get;
-    const ask = (yield* budgets.asks).find((ask) => ask.id === askId);
-    yield* requirePermission(
-      "operate",
-      ask === undefined ? InstanceScope.make() : repositoryScope(instance, ask.repository),
-    );
+    yield* authorize(instance, "resetCycleBudget", askId);
     yield* Effect.annotateCurrentSpan({ askId });
     const key = `cycle-budget-reset:${askId}`;
 
@@ -788,52 +832,39 @@ const makeOperator = Effect.gen(function* () {
     return CycleBudgetResetView.make({ replayedCiFixEventIds: replayed });
   });
 
-  const callScope = Effect.fn("Operator.callScope")(function* (target: CallScopeTarget) {
+  const resolveWrite = Effect.fn("Operator.resolveWrite")(function* <K extends WriteOperation>(
+    request: WriteRequest<K>,
+  ) {
     const instance = yield* instances.get;
-    yield* Effect.annotateCurrentSpan({ target: target._tag });
-    const resolved = yield* CallScopeTarget.$match(target, {
-      Run: ({ runId }) =>
-        Effect.map(reader.inspect(runId), ({ repository }): ResolvedCall => ({
-          target,
-          scope: repositoryScope(instance, repository),
-        })),
-      Repository: ({ repository }) =>
-        Effect.succeed<ResolvedCall>({ target, scope: repositoryScope(instance, repository) }),
-      Loop: ({ loop }) =>
-        Effect.map(resolveLoop(instance, loop), (name): ResolvedCall => ({
-          target: CallScopeTarget.Loop({ loop: name }),
-          scope: loopScope(name),
-        })),
-      CycleBudgetAsk: ({ askId }) =>
-        Effect.flatMap(budgets.asks, (asks) => {
-          const ask = asks.find(({ id }) => id === askId);
-          return ask === undefined
-            ? Effect.fail(CycleBudgetResetRejectedError.make({ askId }))
-            : Effect.succeed<ResolvedCall>({
-                target,
-                scope: repositoryScope(instance, ask.repository),
-              });
-        }),
-    });
-    yield* requirePermission("read", resolved.scope);
-    return resolved;
+    yield* Effect.annotateCurrentSpan({ operation: request.operation });
+    // An ask that is no longer open can't be requested.
+    const targets: WriteTargets<WriteTargetError | CycleBudgetResetRejectedError> = {
+      ...executingTargets(instance),
+      cycleBudgetAsk: (askId) =>
+        Effect.flatMap(
+          askRepository(askId),
+          Option.match({
+            onNone: () => Effect.fail(CycleBudgetResetRejectedError.make({ askId })),
+            onSome: (repository) => Effect.succeed(repositoryScope(instance, repository)),
+          }),
+        ),
+    };
+    return yield* resolveWriteRequest(readableTargets(targets), request);
   });
 
   return {
     ...observation,
     approve,
     cancel,
-    callScope,
+    resolveWrite,
     runWorkerPreflight: (worker: WorkerName) =>
-      requirePermission("admin", InstanceScope.make()).pipe(
-        Effect.andThen(workerStatus.runPreflight(worker)),
-        Effect.map(workerPreflightView),
-      ),
+      Effect.flatMap(instances.get, (instance) =>
+        authorize(instance, "runWorkerPreflight", worker),
+      ).pipe(Effect.andThen(workerStatus.runPreflight(worker)), Effect.map(workerPreflightView)),
     discardLeftovers: (worker: WorkerName) =>
-      requirePermission("admin", InstanceScope.make()).pipe(
-        Effect.andThen(runs.discardLeftovers(worker)),
-        Effect.asVoid,
-      ),
+      Effect.flatMap(instances.get, (instance) =>
+        authorize(instance, "discardLeftovers", worker),
+      ).pipe(Effect.andThen(runs.discardLeftovers(worker)), Effect.asVoid),
     moveBoardItem,
     githubChanges: (runId: RunId) =>
       Effect.flatMap(instances.get, (instance) =>
@@ -853,7 +884,7 @@ const makeOperator = Effect.gen(function* () {
     intervene,
     unpause,
     resetCycleBudget,
-    ...(yield* makeDismissals),
+    ...(yield* makeDismissals(executingTargets)),
   } as const;
 });
 
@@ -882,6 +913,19 @@ const makeSetupOperator = (errorTag: string) =>
         });
         return yield* unavailable;
       });
+    /** Logs that the target of a call can't be found without the GitHub App, and fails. */
+    const unavailableTarget = (target: string) =>
+      Effect.logInfo("Operator call refused; the GitHub App is not set up", {
+        operation: "resolveWrite",
+        target,
+        errorTag,
+      }).pipe(Effect.andThen(Effect.fail(unavailable)));
+    const targets: WriteTargets<BackendUnavailableError> = {
+      run: () => unavailableTarget("run"),
+      repository: () => unavailableTarget("repository"),
+      loop: () => unavailableTarget("loop"),
+      cycleBudgetAsk: () => unavailableTarget("cycle budget ask"),
+    };
     const run = (runId: RunId) => ({ runId });
     const attempt = (runId: RunId, attemptId: AttemptId) => ({ runId, attemptId });
     const edited = (runId: RunId, edit: EditAndRetry) => ({ runId, agent: edit.agent });
@@ -890,7 +934,7 @@ const makeSetupOperator = (errorTag: string) =>
 
     return {
       ...observation,
-      ...(yield* makeDismissals),
+      ...(yield* makeDismissals(() => targets)),
       overview: Effect.map(
         observation.overview,
         ({ projects, loops, needsYou, dismissedNeeds }): FactoryOverview =>
@@ -910,7 +954,12 @@ const makeSetupOperator = (errorTag: string) =>
         action: input.action._tag,
       })),
       cancel: refuse("cancel", run),
-      callScope: refuse("callScope", (target: CallScopeTarget) => ({ target: target._tag })),
+      resolveWrite: Effect.fn("Operator.resolveWrite")(function* <K extends WriteOperation>(
+        request: WriteRequest<K>,
+      ) {
+        yield* Effect.annotateCurrentSpan({ operation: request.operation });
+        return yield* resolveWriteRequest(readableTargets(targets), request);
+      }),
       runWorkerPreflight: refuse("runWorkerPreflight", worker),
       discardLeftovers: refuse("discardLeftovers", worker),
       moveBoardItem: refuse("moveBoardItem", (move: BoardMove) => ({
@@ -967,12 +1016,15 @@ export class Operator extends Context.Service<
       attemptId: AttemptId,
     ) => Effect.Effect<void, OperatorError>;
     /**
-     * Returns `target` as the operation will resolve it, such as a short loop name qualified with
-     * its project, and the scope that the call checks its permission on: the project of the
-     * target's repository or loop, or the instance. Fails with `AccessDenied` when the caller
-     * can't read that scope.
+     * Resolves a supervisor turn's call of a write operation without running it: its target in
+     * words, the scope that the operation checks its permission on, the permission, and the input
+     * as the operation resolves it, such as a short loop name qualified with its project. Fails
+     * with `CallTargetNotFoundError` when the target doesn't exist or the caller can't read its
+     * scope.
      */
-    readonly callScope: (target: CallScopeTarget) => Effect.Effect<ResolvedCall, OperatorError>;
+    readonly resolveWrite: <K extends WriteOperation>(
+      request: WriteRequest<K>,
+    ) => Effect.Effect<WriteResolution<K>, CallTargetNotFoundError>;
     /** Requests a new Attempt for a failed Run with its effective task and Agent. */
     readonly retry: (runId: RunId) => Effect.Effect<void, OperatorError>;
     /** Amends a failed Run and requests its next Attempt atomically. */
@@ -1001,7 +1053,7 @@ export class Operator extends Context.Service<
       worker: WorkerName,
     ) => Effect.Effect<
       WorkerPreflightView,
-      WorkerPreflightRejectedError | AccessDenied | BackendUnavailableError
+      WorkerPreflightRejectedError | WriteTargetError | AccessDenied | BackendUnavailableError
     >;
     /**
      * Answers an `UnconfiguredWorkerNeed` so startup stops reconciling the Attempts recorded on
@@ -1013,7 +1065,9 @@ export class Operator extends Context.Service<
      * Records the move, swaps lane labels on GitHub, and hints a refresh of the Item's Board
      * position and Loop matches. If the move can't be recorded, nothing is sent to GitHub.
      */
-    readonly moveBoardItem: (move: BoardMove) => Effect.Effect<void, BoardMoveError>;
+    readonly moveBoardItem: (
+      move: BoardMove,
+    ) => Effect.Effect<void, BoardMoveError | WriteTargetError>;
     /**
      * Reads the changes on the Run's GitHub Item during each Attempt from the Item's timeline: the
      * Agent's label, comment, and review changes, and the operator's Board moves.
@@ -1033,7 +1087,7 @@ export class Operator extends Context.Service<
       loop: LoopName,
     ) => Effect.Effect<
       LoopRuntimeState,
-      LoopNotFoundError | EnginePersistenceError | AccessDenied | BackendUnavailableError
+      WriteTargetError | EnginePersistenceError | AccessDenied | BackendUnavailableError
     >;
     /**
      * Lets the Loop's triggers open new Runs again. `loop` is named as for `pause`, and fails the
@@ -1043,7 +1097,7 @@ export class Operator extends Context.Service<
       loop: LoopName,
     ) => Effect.Effect<
       LoopRuntimeState,
-      LoopNotFoundError | EnginePersistenceError | AccessDenied | BackendUnavailableError
+      WriteTargetError | EnginePersistenceError | AccessDenied | BackendUnavailableError
     >;
   }
 >()("@usine/orchestrator/operator/operator") {

@@ -444,6 +444,8 @@ Provisioned SSH workers can reuse machines with `provisioner.reuse`. Worker stat
 
 The operator API declares minimum route permissions and checks project scope before reading or changing resources. Overview, desk, statistics, configuration, and revision lists filter by request permissions after shared caches. Internal callers are trusted; HTTP adapters must supply authenticated `RequestPermissions`.
 
+Each operation of the operator group that needs `operate` or `admin` has one declaration: its permission, and how its input gives its target, such as `run <id>`, and the scope that the permission is checked on. The Operator's write members check their permission through it. `Operator.resolveWrite` gives the same resolution without running the operation, for a supervisor permission request: a target that the caller can't read is `CallTargetNotFoundError`, and a short loop name comes back qualified with its project. `decodeWriteRequest` from `@usine/orchestrator/operator/http` decodes an operation's input from its path parameters and JSON body with the endpoint's schemas.
+
 ## CI waits
 
 Polling and repository hints reconcile persisted CI waits before fetching trigger input. While a cycle-budget reset is pending, they first call `RunEngine.admitCiFixes`. It admits every queue whose newest event is a CI fix, on every loop and repository, including the CI fixes the reset replayed. When such a fix no longer matches, the item's next queued event is rechecked, and a trigger match that still holds opens its run. A failure there logs a warning and leaves the fixes to the periodic reconcile; the poll continues.
