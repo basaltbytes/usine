@@ -35,16 +35,12 @@ import {
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { ChildBackend, ChildSessionJournal, SessionInterruptedError } from "@usine/agents/runtime";
-import { childSessionId } from "../src/attempt/sessions.ts";
+import { childSessionId } from "../src/coordinator/sessions.ts";
 import { layer as coordinatorLayer } from "../src/coordinator/runtime.ts";
 import { stubChildBackendLayer, StubChildren } from "../src/testing.ts";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { ReportRecorded, ResultRecorded } from "../src/attempt-runtime.ts";
-import {
-  Complete,
-  FIRST_ASSIGNMENT,
-  REPLACEMENT_ASSIGNMENT,
-} from "../src/attempt/coordinator/rules.ts";
+import { Complete, FIRST_ASSIGNMENT, REPLACEMENT_ASSIGNMENT } from "../src/coordinator/rules.ts";
 import {
   AttemptJournal,
   EventSequence,

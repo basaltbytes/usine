@@ -14,8 +14,8 @@ import * as AttemptChannel from "@usine/core/attempt/channel";
 import { GatewayCredentialKind, WorkerName } from "@usine/core/worker";
 import { Clock, Context, Effect, Fiber, Layer, Option, Schema } from "effect";
 import { AttemptRequest } from "../src/attempt-runtime.ts";
-import { REPLACEMENT_ASSIGNMENT } from "../src/attempt/coordinator/rules.ts";
-import { SavedChild } from "../src/attempt/delegation/journal.ts";
+import { REPLACEMENT_ASSIGNMENT } from "../src/coordinator/rules.ts";
+import { SavedChild } from "../src/coordinator/delegation/journal.ts";
 import { AttemptJournal, SessionSaved } from "../src/coordinator/journal.ts";
 import { type StubChild, stubChildBackendLayer, type StubChildren } from "../src/testing.ts";
 import {

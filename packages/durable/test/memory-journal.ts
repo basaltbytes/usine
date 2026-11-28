@@ -14,7 +14,7 @@ import type {
   QueuedChildInput,
   ReservedChildReport,
   SavedChild,
-} from "../src/attempt/delegation/journal.ts";
+} from "../src/coordinator/delegation/journal.ts";
 
 /** What a delegation reported to its call about a child's end. */
 export type CallReport =

@@ -15,8 +15,8 @@ import {
   Semaphore,
 } from "effect";
 
-import type { ChildDelivery } from "../attempt/delegation/journal.ts";
-import type { JournalError } from "../attempt/journal-error.ts";
+import type { ChildDelivery } from "./delegation/journal.ts";
+import type { JournalError } from "./journal-error.ts";
 import {
   type AttemptJournal,
   decodeIntervention,

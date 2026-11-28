@@ -51,11 +51,11 @@ import {
   FIRST_ASSIGNMENT,
   ReservedReport,
   ruleFor,
-} from "../attempt/coordinator/rules.ts";
-import { delegate, type DelegationOutcome } from "../attempt/delegation/delegation.ts";
-import type { DelegationHub } from "../attempt/delegation/journal.ts";
-import type { JournalError } from "../attempt/journal-error.ts";
-import { childSessionId } from "../attempt/sessions.ts";
+} from "./rules.ts";
+import { delegate, type DelegationOutcome } from "./delegation/delegation.ts";
+import type { DelegationHub } from "./delegation/journal.ts";
+import type { JournalError } from "./journal-error.ts";
+import { childSessionId } from "./sessions.ts";
 import { type Attachment, attachmentFor } from "./attachment.ts";
 import { buildAttemptContext } from "./context.ts";
 import { coordinatorCall, journalDelegation } from "./delegation.ts";

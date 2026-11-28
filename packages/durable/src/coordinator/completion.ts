@@ -30,8 +30,8 @@ import {
   modelEligible,
   Question,
   RetryChild,
-} from "../attempt/coordinator/rules.ts";
-import { childSessionId, decisionSessionId } from "../attempt/sessions.ts";
+} from "./rules.ts";
+import { childSessionId, decisionSessionId } from "./sessions.ts";
 import { encodeAttemptContext } from "./context.ts";
 import {
   HandlerSession,

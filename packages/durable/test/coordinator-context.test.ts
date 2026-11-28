@@ -5,11 +5,7 @@ import * as AttemptChannel from "@usine/core/attempt/channel";
 import { GitHubLabelName } from "@usine/core/label";
 import { Effect, Option, Schema } from "effect";
 import { StoredRequest } from "../src/attempt-runtime.ts";
-import {
-  AttemptContext,
-  ChildReported,
-  CoordinatorEvent,
-} from "../src/attempt/coordinator/rules.ts";
+import { AttemptContext, ChildReported, CoordinatorEvent } from "../src/coordinator/rules.ts";
 import { buildAttemptContext, CONTEXT_CHARACTERS } from "../src/coordinator/context.ts";
 import {
   AttemptJournal,

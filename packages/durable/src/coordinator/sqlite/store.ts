@@ -7,7 +7,7 @@ import { Duration, Effect, Layer, Option, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 
 import { StoredRequest } from "../../attempt-runtime.ts";
-import { JournalError } from "../../attempt/journal-error.ts";
+import { JournalError } from "../journal-error.ts";
 import {
   AttemptJournal,
   ChildProgress,

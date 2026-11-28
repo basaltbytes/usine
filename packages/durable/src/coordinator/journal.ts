@@ -6,7 +6,7 @@ import { StepCompletion } from "@usine/core/step/result";
 import { type Brand, Context, type Duration, Effect, Option, Schema } from "effect";
 
 import { AttemptReport, StoredRequest } from "../attempt-runtime.ts";
-import { JournalError } from "../attempt/journal-error.ts";
+import { JournalError } from "./journal-error.ts";
 
 // Part of the journal's public surface: every operation fails with it.
 export { JournalError };

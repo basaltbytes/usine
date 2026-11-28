@@ -4,11 +4,7 @@ import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { Effect, Option, Schema } from "effect";
 
-import type {
-  DelegationCall,
-  DelegationJournal,
-  SavedChild,
-} from "../attempt/delegation/journal.ts";
+import type { DelegationCall, DelegationJournal, SavedChild } from "./delegation/journal.ts";
 import {
   type AttemptJournal,
   ContinuationsSaved,

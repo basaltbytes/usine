@@ -8,7 +8,7 @@ import {
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { Effect, Option } from "effect";
 import { StoredRequest } from "../src/attempt-runtime.ts";
-import { childSessionId, parentSessionId } from "../src/attempt/sessions.ts";
+import { childSessionId, parentSessionId } from "../src/coordinator/sessions.ts";
 import { journalDelegation } from "../src/coordinator/delegation.ts";
 import {
   AttemptJournal,

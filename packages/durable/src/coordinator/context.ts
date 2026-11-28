@@ -6,7 +6,7 @@ import {
   CoordinatorEvent,
   type DelegationEnd,
   DelegationSummary,
-} from "../attempt/coordinator/rules.ts";
+} from "./rules.ts";
 import type { CoordinatorSnapshot, DelegationRecord } from "./journal.ts";
 import { decodeOutcome } from "./records.ts";
 

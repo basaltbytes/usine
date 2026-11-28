@@ -18,13 +18,13 @@ import * as AttemptChannel from "@usine/core/attempt/channel";
 import { MachineId, WorkerName } from "@usine/core/worker";
 import { Deferred, Effect, Fiber, Option, Queue, Schema, Semaphore } from "effect";
 import type { AttemptRequest } from "../src/attempt-runtime.ts";
-import { delegate } from "../src/attempt/delegation/delegation.ts";
+import { delegate } from "../src/coordinator/delegation/delegation.ts";
 import {
   type ChildDelivery,
   type DelegationAttachment,
   SavedChild,
-} from "../src/attempt/delegation/journal.ts";
-import { childSessionId, parentSessionId } from "../src/attempt/sessions.ts";
+} from "../src/coordinator/delegation/journal.ts";
+import { childSessionId, parentSessionId } from "../src/coordinator/sessions.ts";
 import { stubChildBackendLayer, StubChildren } from "../src/testing.ts";
 import { memoryJournal } from "./memory-journal.ts";
 import { attemptRequest } from "./support.ts";

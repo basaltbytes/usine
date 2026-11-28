@@ -19,7 +19,7 @@ import { openFixture, providers, recordingModel } from "../../agents/test/replay
 import { waitingPrompt, waitScript } from "../../agents/test/replay/scenarios.ts";
 import { isJsonObject, type Transcript } from "../../agents/test/replay/transcript.ts";
 import { AttemptRequest, AttemptRuntime } from "../src/attempt-runtime.ts";
-import { FIRST_ASSIGNMENT } from "../src/attempt/coordinator/rules.ts";
+import { FIRST_ASSIGNMENT } from "../src/coordinator/rules.ts";
 import { layer as coordinatorLayer } from "../src/coordinator/runtime.ts";
 import { WakeUp } from "../src/coordinator/wake-up.ts";
 import { attemptRequest, recordingSink, sqliteJournal, temporaryDatabase } from "./support.ts";

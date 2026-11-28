@@ -2,7 +2,7 @@ import type { AttemptId } from "@usine/core/attempt";
 import { Effect, Option, type Scope, Stream, SubscriptionRef } from "effect";
 
 import type { AttemptRequest } from "../attempt-runtime.ts";
-import type { AttachedCall, DelegationAttachment } from "../attempt/delegation/journal.ts";
+import type { AttachedCall, DelegationAttachment } from "./delegation/journal.ts";
 
 /** Why the attached `execute` call ends for good: a cancel, or a failure of its sink. */
 type Ending = "canceled" | "sink failed";
