@@ -27,7 +27,6 @@ import { setupRoutes } from "./setup/http.ts";
 import type { Setup } from "./setup/control.ts";
 import { securityMiddleware } from "./security.ts";
 import { ProjectId } from "@usine/core/project";
-import { LoopName } from "@usine/core/loop";
 import {
   authenticatedRoutes,
   RequestCredentialKind,
@@ -47,7 +46,6 @@ import { NodeHttpServer } from "@effect/platform-node";
 import { RepositoryName } from "@usine/core/repository";
 import {
   type ConfigurationEditor,
-  BoardMove,
   Operator,
   type OperatorError,
 } from "@usine/orchestrator/operator";
@@ -59,6 +57,10 @@ import {
   OperatorHttpPolicy,
   conversationPermissions,
   operatorPermissions,
+  projectItemMove,
+  projectLoopOf,
+  repositoryItemMove,
+  repositoryOf,
 } from "@usine/orchestrator/operator/http";
 import type { Conversations } from "@usine/orchestrator/conversation";
 import type { Permissions } from "@usine/orchestrator/conversation/permissions";
@@ -263,8 +265,9 @@ const taskRepresentation = (repository: RepositoryName, item: ItemNumber) =>
     return view === "task" ? taskPage(task) : view === "full" ? task : taskSummary(task);
   });
 
-const projectRepository = (params: { readonly owner: string; readonly repository: string }) =>
-  Schema.decodeEffect(RepositoryName)(`${params.owner}/${params.repository}`).pipe(
+/** Maps a failure to decode part of a request to the response that the handlers return. */
+const invalidRequest = <A>(decoded: Effect.Effect<A, Schema.SchemaError>) =>
+  decoded.pipe(
     Effect.mapError((error) =>
       OperatorHttpError.make({
         error: "SchemaError",
@@ -272,6 +275,9 @@ const projectRepository = (params: { readonly owner: string; readonly repository
       }),
     ),
   );
+
+const projectRepository = (params: { readonly owner: string; readonly repository: string }) =>
+  invalidRequest(repositoryOf(params));
 
 const fromUpgrades = <A>(
   use: (upgrades: ServerUpgrades["Service"]) => Effect.Effect<A, UpgradeError>,
@@ -438,27 +444,17 @@ const handlers = HttpApiBuilder.group(
         requireProjectRepository(params.project, payload.repository).pipe(
           Effect.andThen(
             fromOperator((operator) =>
-              operator.moveBoardItem(
-                BoardMove.make({
-                  repository: payload.repository,
-                  item: params.item,
-                  toLane: payload.toLane,
-                }),
-              ),
+              operator.moveBoardItem(projectItemMove({ params, payload })),
             ),
           ),
           acknowledge,
         ),
       )
       .handle("pauseProjectLoop", ({ params }) =>
-        fromOperator((operator) =>
-          operator.pause(LoopName.make(`${params.project}/${params.loop}`)),
-        ).pipe(acknowledge),
+        fromOperator((operator) => operator.pause(projectLoopOf(params))).pipe(acknowledge),
       )
       .handle("unpauseProjectLoop", ({ params }) =>
-        fromOperator((operator) =>
-          operator.unpause(LoopName.make(`${params.project}/${params.loop}`)),
-        ).pipe(acknowledge),
+        fromOperator((operator) => operator.unpause(projectLoopOf(params))).pipe(acknowledge),
       )
       .handle("agents", () => fromOperator((operator) => operator.agents))
       .handle("editAndRetry", ({ params, payload }) =>
@@ -543,17 +539,13 @@ const handlers = HttpApiBuilder.group(
       .handle(
         "moveBoardItem",
         Effect.fn("Http.boardMove")(function* ({ params, payload }) {
-          const repository = yield* projectRepository(params);
+          const move = yield* invalidRequest(repositoryItemMove({ params, payload }));
           yield* Effect.annotateCurrentSpan({
-            repository,
-            item: params.item,
-            lane: payload.toLane,
+            repository: move.repository,
+            item: move.item,
+            lane: move.toLane,
           });
-          return yield* fromOperator((operator) =>
-            operator.moveBoardItem(
-              BoardMove.make({ repository, item: params.item, toLane: payload.toLane }),
-            ),
-          ).pipe(acknowledge);
+          return yield* fromOperator((operator) => operator.moveBoardItem(move)).pipe(acknowledge);
         }),
       )
       .handle("pause", ({ params }) =>

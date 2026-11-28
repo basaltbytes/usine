@@ -6,7 +6,7 @@ import {
   TurnAccessError,
   type TurnRequests,
 } from "@usine/orchestrator/conversation/access";
-import { type CallScopeTarget, Operator } from "@usine/orchestrator/operator";
+import { Operator, type WriteRequest } from "@usine/orchestrator/operator";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { Authentication } from "../auth/authentication.ts";
@@ -19,13 +19,6 @@ import { type GatedCall, gatedResult, gatedTools, memberOperatorToolkit } from "
 
 /** The most characters of one needs-you entry that a turn's context keeps. */
 const NEED_CHARACTERS = 1_000;
-
-const TARGET_NOUNS = {
-  Run: "run",
-  Repository: "repository",
-  Loop: "loop",
-  CycleBudgetAsk: "cycle budget ask",
-} as const satisfies Record<CallScopeTarget["_tag"], string>;
 
 const Attention = Schema.fromJsonString(Schema.Struct({ needsYou: Schema.Array(Schema.Json) }));
 const jsonText = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
@@ -41,8 +34,8 @@ export interface TurnServices {
 /**
  * Returns the operator toolkit of a turn whose read-only credential is `secret`: the read tools
  * that the credential allows, answered through the router with it, and the tools that need more
- * than `read` within the posting token's operation `ceiling`. A call of one of those resolves its
- * target's scope with the turn's current read access and goes to `requests`, which run it under a
+ * than `read` within the posting token's operation `ceiling`. A call of one of those is resolved
+ * by the Operator with the turn's current read access and goes to `requests`, which run it under a
  * standing grant or store a permission request; it never reaches the router with the turn's
  * credential.
  */
@@ -54,24 +47,18 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
 ) {
   const { authentication, operator } = services;
   // Resolved with the turn's current read access, so a target it can't read is not found.
-  const scopeOf = (target: CallScopeTarget) =>
+  const resolve = (request: WriteRequest) =>
     authentication.authenticate(Redacted.value(secret)).pipe(
       Effect.mapError(({ message }) => message),
       Effect.flatMap((current) =>
-        operator.callScope(target).pipe(
+        operator.resolveWrite(request).pipe(
           Effect.provideService(RequestPermissions, current.permissions),
-          Effect.tapError((error) =>
-            Effect.logInfo("Supervisor call refused: its target can't be read", {
-              target: target._tag,
-              error: error._tag,
-            }),
-          ),
-          Effect.mapError(() => `The ${TARGET_NOUNS[target._tag]} of the call was not found.`),
+          Effect.mapError(({ message }) => message),
         ),
       ),
     );
   const gate: GatedCall = (tool, args, toolCall) =>
-    operationCall(tool, args, scopeOf).pipe(
+    operationCall(tool, args, resolve).pipe(
       Effect.flatMap((call) =>
         requests.call(call, toolCall).pipe(
           Effect.catchTags({
