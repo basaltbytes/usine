@@ -20,6 +20,9 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+// undici's EnvHttpProxyAgent reads the proxy variables from the host environment, and Config has no
+// environment setter, so this module reads those variables and fills unset ones in `process.env`.
+// @effect-diagnostics processEnv:off
 import { EventEmitter } from "node:events";
 import { getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { InstanceDirectory } from "@usine/core/instance";
@@ -93,14 +96,16 @@ const proxySource = (
 const fillProxyEnvironment = (httpProxy: string | undefined) => {
   const proxy = httpProxy?.trim();
   const fromPi = proxy !== undefined && proxy !== "";
-  // The vendor proxy agent reads the host environment; Config has no environment setter.
-  const environment = process.env;
-  const fillHttp = fromPi && environment.HTTP_PROXY === undefined;
-  const fillHttps = fromPi && environment.HTTPS_PROXY === undefined;
-  if (fillHttp) environment.HTTP_PROXY = proxy;
-  if (fillHttps) environment.HTTPS_PROXY = proxy;
-  const http = proxySource(environment.http_proxy, environment.HTTP_PROXY, fillHttp);
-  const https = proxySource(environment.https_proxy, environment.HTTPS_PROXY, fillHttps);
+  const lowerHttp = process.env.http_proxy;
+  const lowerHttps = process.env.https_proxy;
+  const upperHttp = process.env.HTTP_PROXY;
+  const upperHttps = process.env.HTTPS_PROXY;
+  const fillHttp = fromPi && upperHttp === undefined;
+  const fillHttps = fromPi && upperHttps === undefined;
+  if (fillHttp) process.env.HTTP_PROXY = proxy;
+  if (fillHttps) process.env.HTTPS_PROXY = proxy;
+  const http = proxySource(lowerHttp, fillHttp ? proxy : upperHttp, fillHttp);
+  const https = proxySource(lowerHttps, fillHttps ? proxy : upperHttps, fillHttps);
   return { httpProxySource: http, httpsProxySource: https === "none" ? http : https };
 };
 

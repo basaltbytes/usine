@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 
-it.live.each(["environment", "settings", "malformed"])(
+it.live.each(["environment", "settings", "malformed", "lowercase-https", "lowercase-http"])(
   "installs one proxy-aware dispatcher (%s scenario)",
   (scenario) =>
     Effect.gen(function* () {

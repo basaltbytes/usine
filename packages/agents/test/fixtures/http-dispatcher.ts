@@ -76,6 +76,18 @@ if (scenario === "environment") {
   // @effect-diagnostics-next-line processEnv:off
   process.env.HTTPS_PROXY = proxyUrl;
 }
+// undici reads a lowercase variable first, even an empty one, and HTTPS falls back to HTTP's proxy.
+const lowercase = { "lowercase-https": ["", proxyUrl], "lowercase-http": [proxyUrl, ""] }[
+  scenario ?? ""
+];
+if (lowercase !== undefined) {
+  // This fixture verifies the proxy sources under undici's lowercase precedence.
+  // @effect-diagnostics-next-line processEnv:off
+  process.env.http_proxy = lowercase[0];
+  // This fixture verifies the proxy sources under undici's lowercase precedence.
+  // @effect-diagnostics-next-line processEnv:off
+  process.env.https_proxy = lowercase[1];
+}
 mkdirSync(join(directory, "pi"));
 writeFileSync(
   join(directory, "pi/settings.json"),
@@ -142,6 +154,25 @@ try {
     // @effect-diagnostics-next-line globalFetch:off
     const direct = await fetch(`http://127.0.0.1:${originAddress.port}/json`);
     assert.deepStrictEqual(await direct.json(), { ok: true });
+  } else if (lowercase !== undefined) {
+    // Pi's proxy fills the unset uppercase variables, but the lowercase ones decide each scheme.
+    assert.deepStrictEqual(messages(), [
+      [
+        "Info",
+        [
+          "HTTP dispatcher installed",
+          scenario === "lowercase-https"
+            ? { ...installed, httpProxySource: "none", httpsProxySource: "environment" }
+            : { ...installed, httpProxySource: "environment", httpsProxySource: "environment" },
+        ],
+      ],
+    ]);
+    // This fixture verifies the dispatcher's process-wide environment mutation.
+    // @effect-diagnostics-next-line processEnv:off
+    assert.strictEqual(process.env.HTTP_PROXY, proxyUrl);
+    // This fixture verifies the dispatcher's process-wide environment mutation.
+    // @effect-diagnostics-next-line processEnv:off
+    assert.strictEqual(process.env.HTTPS_PROXY, proxyUrl);
   } else {
     const source = scenario === "environment" ? "environment" : "pi-settings";
     assert.deepStrictEqual(messages(), [
