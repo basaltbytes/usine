@@ -129,8 +129,6 @@ interface CodexState {
   readonly turnActive: boolean;
   /** Whether the session asked Codex to interrupt the running turn. */
   readonly interrupting: boolean;
-  /** The tool calls of the running turn that started and haven't finished, by item ID. */
-  readonly toolsInFlight: ReadonlyMap<string, string>;
   /** The inputs that wait for an interrupted turn to end. */
   readonly pending: ReadonlyArray<TurnInput>;
   /**
@@ -290,13 +288,14 @@ const makeCodexSessions = Effect.gen(function* () {
       sandboxPolicy: { type: "dangerFullAccess" },
       effort,
     };
-    const { items, ...fromThread } = yield* restoredState(
+    const { items, inFlight, ...fromThread } = yield* restoredState(
       session.id,
       thread,
       start,
       policy.restored,
       tools.toolName,
     );
+    yield* channel.restoreToolsInFlight(inFlight);
     const state = yield* Ref.make<CodexState>({
       ...fromThread,
       connection,
@@ -324,6 +323,8 @@ const makeCodexSessions = Effect.gen(function* () {
         pending: current.pending.filter((input) => !drop(input)),
         submitted: current.submitted.filter((input) => !drop(input)),
       }));
+    /** Whether a tool call of the running turn started and hasn't finished. */
+    const runsTools = Effect.map(channel.toolsInFlight, Arr.isReadonlyArrayNonEmpty);
     // A turn that ends while the send is in flight has moved the input to `pending`.
     const forgetInput = (input: TurnInput) => dropInputs((candidate) => candidate === input);
     const startTurn = Effect.fn("CodexRuntime.startTurn")(function* (input: TurnInput) {
@@ -496,9 +497,7 @@ const makeCodexSessions = Effect.gen(function* () {
       items,
       decode: codexReceipts,
       send: (message, _activity, id) => steer({ kind: "operator", message, id }),
-      pause: Effect.flatMap(Ref.get(state), ({ toolsInFlight }) =>
-        toolsInFlight.size === 0 ? interruptTurn() : Effect.void,
-      ),
+      pause: Effect.flatMap(runsTools, (running) => (running ? Effect.void : interruptTurn())),
       beforeFinish: Effect.flatMap(Ref.get(state), ({ connection }) => connection.close),
       maxBackgroundWaitMinutes: spec.maxBackgroundWaitMinutes,
     });
@@ -522,9 +521,9 @@ const makeCodexSessions = Effect.gen(function* () {
     const recoverInput = (message: string, id?: OperatorMessageId) =>
       steer(id === undefined ? { kind: "own", message } : { kind: "operator", message, id }).pipe(
         Effect.tap(() =>
-          Effect.all([conversation.isPaused, Ref.get(state)]).pipe(
-            Effect.flatMap(([paused, { toolsInFlight }]) =>
-              paused && toolsInFlight.size === 0 ? interruptTurn() : Effect.void,
+          Effect.all([conversation.isPaused, runsTools]).pipe(
+            Effect.flatMap(([paused, running]) =>
+              paused && !running ? interruptTurn() : Effect.void,
             ),
           ),
         ),
@@ -577,15 +576,14 @@ const makeCodexSessions = Effect.gen(function* () {
           return yield* resumeThread(connection, client, spec, harnessSession);
         }),
       );
-      const { toolsInFlight } = yield* Ref.getAndUpdate(state, (current) => ({
+      yield* Ref.update(state, (current) => ({
         ...current,
-        toolsInFlight: new Map(),
         pending: [],
         submitted: [],
         turnActive: false,
         interrupting: false,
       }));
-      const interruptedTools = [...toolsInFlight].map(([callId, tool]) => ({ callId, tool }));
+      const interruptedTools = yield* channel.endToolsInFlight;
       yield* readLastTurn(restored.lastTurn);
       yield* conversation.processRestarted;
       yield* conversation.recover(interruptedTools, recoverInput, restored.empty);
@@ -596,7 +594,7 @@ const makeCodexSessions = Effect.gen(function* () {
         sessionId: session.id,
         turnId: opened.turnId,
       });
-      if (policy.restored.paused && opened.toolsInFlight.size === 0) yield* interruptTurn();
+      if (policy.restored.paused && !(yield* runsTools)) yield* interruptTurn();
     } else if (
       !policy.restored.paused &&
       Option.isNone(policy.restored.idle) &&
@@ -665,13 +663,6 @@ const makeCodexSessions = Effect.gen(function* () {
             if (Schema.is(ModelKindItem)(item)) yield* reportModelOutput();
             const tool = yield* decodeNotifiedToolItem(session.id, item);
             if (Option.isNone(tool)) return;
-            yield* Ref.update(state, (current) => ({
-              ...current,
-              toolsInFlight: new Map(current.toolsInFlight).set(
-                tool.value.id,
-                tools.toolName(tool.value),
-              ),
-            }));
             return yield* channel.emit(
               ToolStarted.make({
                 session,
@@ -719,11 +710,6 @@ const makeCodexSessions = Effect.gen(function* () {
             if (Option.isNone(tool)) return;
             // Codex completes the item of a call that it cancelled without waiting for the answer.
             yield* tools.cancel(tool.value.id);
-            yield* Ref.update(state, (current) => {
-              const toolsInFlight = new Map(current.toolsInFlight);
-              toolsInFlight.delete(tool.value.id);
-              return { ...current, toolsInFlight };
-            });
             yield* channel.emit(
               ToolFinished.make({
                 session,
@@ -736,8 +722,7 @@ const makeCodexSessions = Effect.gen(function* () {
                   tool.value.success === false,
               }),
             );
-            const { toolsInFlight } = yield* Ref.get(state);
-            if (toolsInFlight.size === 0 && (yield* conversation.isPaused)) yield* interruptTurn();
+            if (!(yield* runsTools) && (yield* conversation.isPaused)) yield* interruptTurn();
             return;
           }
           if (method === "account/updated") {
@@ -822,12 +807,11 @@ const makeCodexSessions = Effect.gen(function* () {
                       ...current,
                       turnActive: false,
                       interrupting: false,
-                      toolsInFlight: new Map(),
                       submitted: [],
                       pending: [...unread, ...current.pending],
                     },
                   ];
-                }),
+                }).pipe(Effect.tap(() => channel.endToolsInFlight)),
               ),
             );
             yield* tools.cancelAll;

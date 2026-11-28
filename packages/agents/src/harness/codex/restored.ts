@@ -10,7 +10,7 @@ import {
   type ToolItem,
   UserMessageItem,
 } from "../../protocol/codex/codex.ts";
-import type { RestartState } from "../../runtime.ts";
+import type { InterruptedTool, RestartState } from "../../runtime.ts";
 import { checkContinuation } from "../continuation.ts";
 import type { SessionSpec, Start } from "../contract.ts";
 import type { RestoredItems } from "../conversation/conversation.ts";
@@ -147,15 +147,13 @@ export const restoredState = Effect.fn("CodexRuntime.restoredState")(function* (
       ? decodeItem(AgentMessageItem, "agent message", sessionId, item)
       : Effect.succeedNone,
   ).pipe(Effect.map((items) => Arr.getSomes(items).filter((item) => item.text.trim().length > 0)));
-  const toolsInFlight: ReadonlyMap<string, string> = new Map(
-    resumedTools
-      .filter((item) => isToolStatus(item.status, "inProgress"))
-      .map((item): [string, string] => [item.id, toolName(item)]),
-  );
+  const inFlight = resumedTools
+    .filter((item) => isToolStatus(item.status, "inProgress"))
+    .map((item): InterruptedTool => ({ callId: item.id, tool: toolName(item) }));
   return {
     items,
     receiptsKnown,
-    toolsInFlight,
+    inFlight,
     lastText: Option.fromUndefinedOr(savedMessages.at(-1)?.text.trim()),
     finalText: Option.fromUndefinedOr(
       savedMessages

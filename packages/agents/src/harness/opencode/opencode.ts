@@ -240,7 +240,6 @@ const makeOpenCodeSessions = Effect.gen(function* () {
         emptyPending,
       ),
       toolNames: new Map(),
-      toolsInFlight: new Map(),
       lastText: Option.none(),
       retries: 0,
       retrying: false,
@@ -557,15 +556,9 @@ const makeOpenCodeSessions = Effect.gen(function* () {
           }));
         }),
       );
-      const { toolsInFlight } = yield* Ref.getAndUpdate(state, (latest) => ({
-        ...latest,
-        toolsInFlight: new Map(),
-        toolNames: new Map(),
-      }));
+      const interrupted = yield* channel.endToolsInFlight;
+      yield* Ref.update(state, (latest) => ({ ...latest, toolNames: new Map() }));
       yield* conversation.processRestarted;
-      const interrupted: ReadonlyArray<InterruptedTool> = [...toolsInFlight].map(
-        ([callId, tool]) => ({ callId, tool }),
-      );
       yield* conversation.recover(interrupted, recoverInput);
     });
 

@@ -18,6 +18,7 @@ import { addUsage, piMessageUsage, type SessionUsage } from "./usage.ts";
 import {
   type AgentSessionError,
   ChildSessionLifecycle,
+  type InterruptedTool,
   reportedOutcome,
   SessionResult,
 } from "../runtime.ts";
@@ -60,6 +61,15 @@ export interface SessionChannel {
    * if no more than `results` tool calls have finished.
    */
   readonly toolCallsAtResult: (results: number) => Effect.Effect<Option.Option<number>>;
+  /** The tool calls that started and haven't finished, in start order. */
+  readonly toolsInFlight: Effect.Effect<ReadonlyArray<InterruptedTool>>;
+  /**
+   * Records `calls` as in flight without `ToolStarted` events, for calls that a reattached turn
+   * already runs.
+   */
+  readonly restoreToolsInFlight: (calls: ReadonlyArray<InterruptedTool>) => Effect.Effect<void>;
+  /** Records that the calls in flight are over, without events, and returns them. */
+  readonly endToolsInFlight: Effect.Effect<ReadonlyArray<InterruptedTool>>;
   readonly fail: (error: AgentSessionError) => Effect.Effect<void>;
   /**
    * Ends the session with `message`, or fails it with the report that `message` marks.
@@ -74,11 +84,24 @@ export interface SessionChannel {
   ) => Effect.Effect<void>;
 }
 
-/** The tool calls that a session started, and the `started` count when each one finished. */
+/**
+ * The tool calls that a session started, the `started` count when each one finished, and the calls
+ * in flight.
+ */
 interface ToolCounts {
   readonly started: number;
   readonly finishedAt: ReadonlyArray<number>;
+  readonly inFlight: ReadonlyArray<InterruptedTool>;
 }
+
+/** Adds `call` to `inFlight`, or renames the call with the same ID in place. */
+const startCall = (
+  inFlight: ReadonlyArray<InterruptedTool>,
+  call: InterruptedTool,
+): ReadonlyArray<InterruptedTool> =>
+  inFlight.some(({ callId }) => callId === call.callId)
+    ? inFlight.map((running) => (running.callId === call.callId ? call : running))
+    : [...inFlight, call];
 
 export const sessionChannel = Effect.fn("SessionChannel.make")(function* (
   options: SessionChannelOptions,
@@ -91,14 +114,22 @@ export const sessionChannel = Effect.fn("SessionChannel.make")(function* (
   const runCleanups = Effect.sync(() => {
     for (const cleanup of cleanups.splice(0)) cleanup();
   });
-  const tools = yield* Ref.make<ToolCounts>({ started: 0, finishedAt: [] });
+  const tools = yield* Ref.make<ToolCounts>({ started: 0, finishedAt: [], inFlight: [] });
   const count =
     (event: AgentSessionEvent) =>
     (current: ToolCounts): ToolCounts =>
       event._tag === "ToolStarted"
-        ? { ...current, started: current.started + 1 }
+        ? {
+            ...current,
+            started: current.started + 1,
+            inFlight: startCall(current.inFlight, { callId: event.callId, tool: event.tool }),
+          }
         : event._tag === "ToolFinished"
-          ? { ...current, finishedAt: [...current.finishedAt, current.started] }
+          ? {
+              ...current,
+              finishedAt: [...current.finishedAt, current.started],
+              inFlight: current.inFlight.filter(({ callId }) => callId !== event.callId),
+            }
           : current;
 
   const emitUnsafe = (event: AgentSessionEvent) => {
@@ -182,6 +213,16 @@ export const sessionChannel = Effect.fn("SessionChannel.make")(function* (
     toolResults: Effect.map(Ref.get(tools), ({ finishedAt }) => finishedAt.length),
     toolCallsAtResult: (results) =>
       Effect.map(Ref.get(tools), ({ finishedAt }) => Option.fromUndefinedOr(finishedAt[results])),
+    toolsInFlight: Effect.map(Ref.get(tools), ({ inFlight }) => inFlight),
+    restoreToolsInFlight: (calls) =>
+      Ref.update(tools, (current) => ({
+        ...current,
+        inFlight: calls.reduce(startCall, current.inFlight),
+      })),
+    endToolsInFlight: Ref.modify(tools, (current) => [
+      current.inFlight,
+      { ...current, inFlight: [] },
+    ]),
     fail,
     finish,
   } satisfies SessionChannel;
