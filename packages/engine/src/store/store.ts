@@ -195,9 +195,6 @@ const makeRunStore = Effect.gen(function* () {
           });
           return false;
         }
-        if (direction === "outbound" && envelope.payload._tag === "Started") {
-          yield* tx.updateAttemptParentModel(envelope.attemptId, envelope.payload.parentModel);
-        }
         if (direction === "outbound" && envelope.payload._tag === "InterventionApplied") {
           yield* tx.markIntervened(envelope.attemptId);
         }

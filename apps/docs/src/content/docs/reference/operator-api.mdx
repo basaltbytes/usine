@@ -53,7 +53,7 @@ Each run summary read uses one read-only snapshot for run state and attempts. Th
 
 A task read, `GET /api/projects/:owner/:repository/tasks/:item`, returns the task's items, its lane, `runsTotal`, and its newest runs as `RunSummaryView`, up to 10 KB of them. `GET /api/projects/:owner/:repository/tasks/:item/runs?offset=<n>` returns the other runs in pages. Read `GET /api/runs/:runId` with `X-Usine-View: full` for the run's task, result message, each attempt's task, event payload, and transcript. **Run again** on the board and the task page, and **Edit and retry** on the task page, read run detail for the saved task and agent.
 
-A transcript's `Started` payload has a `parentModel` with the selected Pi parent model, or `null` for an attempt without a parent session.
+A transcript's `Started` payload has a `parentModel`, which is `null` for every new attempt. A transcript that an earlier version stored for an attempt with a Pi parent session has that parent's model there. The `target` of operator input is `{"_tag":"Parent"}` by default, which means the attempt's coordinator: it forwards the input to the live child.
 
 Session records in transcripts and usage responses include an optional `pool` resolved at launch and an optional `endpoint` provider name for API-key models. Usage reads the recorded pool; older records without it use the historical harness and model rule. Endpoint names exclude URLs and credentials.
 

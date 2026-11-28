@@ -45,11 +45,6 @@ export const capabilityProofs = {
   "closed-tools": proven("closed-tools"),
   "structured-output": proven("structured-result"),
   ephemeral: proven("ephemeral"),
-  "durable-coordination": {
-    _tag: "Suites",
-    files: { pi: ["../durable/test/subagent-recovery.test.ts"] },
-    reason: "The durable journal belongs to the parent session, which runs outside the adapters",
-  },
   "plan-windows": {
     _tag: "Suites",
     files: { claude: ["test/pi/claude.test.ts"], codex: ["test/pi/codex/codex.test.ts"] },

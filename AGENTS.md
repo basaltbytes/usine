@@ -13,7 +13,7 @@ usine must work with whichever model provider and login the operator has, on mac
 - **No provider names in generic places.** Don't name a provider or harness in a role's interface, a configuration value, an issue title for a generic feature, or a prerequisite.
 - **One credential.** A feature uses the credential the attempt already has.
 - **One way to call a model.** Every model call goes through the harness contract.
-- **The coordinator applies rules to events.** It replaces the Pi parent session (#1150), with no parent model and no setting: every new attempt runs on it (#1166). The Pi parent in `packages/durable` remains only for attempts that earlier versions started.
+- **The coordinator applies rules to events.** It replaces the Pi parent session (#1150), with no parent model and no setting: every attempt runs on it (#1166).
 - **Names.** The supervisor observes and operates the factory. The orchestrator is the server. The coordinator decides what an attempt does next.
 - **Platform tools first.** For a worker provider, start from the goal and use the platform's own transport, snapshots, and network rules, even when an existing interface has to change.
 - **Storage behind ports.** SQLite and Postgres adapters, with a contract suite per port.

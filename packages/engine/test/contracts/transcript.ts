@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { BillingPool, PoolDescriptor } from "@usine/core/agent/pool";
 import {
   AgentSessionId,
@@ -49,13 +49,12 @@ const togetherPlan = PoolDescriptor.make({
 
 export const transcriptContract = (adapter: PersistenceAdapter) => {
   describe(`${adapter.name} Transcripts contract`, () => {
-    it.live("writes the effective parent model back onto the Attempt", () =>
+    it.live("reads an Attempt's transcript whole, by tail, and by page", () =>
       withPersistence(
         adapter,
         Effect.gen(function* () {
           const submission = lifecycleSubmission;
           const runId = RunId.make("started-run");
-          const effectiveParentModel = ModelId.make("openai/gpt-5.6-sol");
           const store = yield* RunStore;
           yield* store.recordAndClaim(submission, runId);
           const started = yield* store.beginAttempt(
@@ -74,9 +73,7 @@ export const transcriptContract = (adapter: PersistenceAdapter) => {
               attemptId,
               sequence: AttemptChannel.Sequence.make(1),
               sentAt: DateTime.makeUnsafe("2026-08-25T00:00:01Z"),
-              payload: AttemptChannel.Started.make({
-                parentModel: Option.some(effectiveParentModel),
-              }),
+              payload: AttemptChannel.Started.make({}),
             }),
           );
           const parent = ParentSession.make({
@@ -101,10 +98,6 @@ export const transcriptContract = (adapter: PersistenceAdapter) => {
 
           const snapshot = yield* store.snapshot(runId);
           assert.deepStrictEqual(snapshot.attempts[0]?.brain, testAgent.brain);
-          assert.deepStrictEqual(
-            snapshot.attempts[0]?.parentModel,
-            Option.some(effectiveParentModel),
-          );
           const all = yield* store.transcript(TranscriptAllQuery.make({ attemptId }));
           const first = all[0];
           const last = all[2];

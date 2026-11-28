@@ -66,7 +66,7 @@ An attempt is one try of a run's step, running the loop's agent on a worker. Ret
 
 ## Worker
 
-A worker is an instance-level machine configuration for running an attempt's child sessions in a checkout. The default local worker uses the machine and user running `usine up`; the Pi parent session always runs in the orchestrator. [Add a worker](/guides/add-a-worker/) to run children on another machine.
+A worker is an instance-level machine configuration for running an attempt's child sessions in a checkout. The default local worker uses the machine and user running `usine up`; the attempt's coordinator always runs in the orchestrator. [Add a worker](/guides/add-a-worker/) to run children on another machine.
 
 ## Board and task
 

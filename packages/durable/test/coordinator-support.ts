@@ -8,21 +8,16 @@ import {
 import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope } from "effect";
-import { AttemptRequest } from "../src/attempt-runtime.ts";
+import { type AttemptRequest, AttemptRuntime } from "../src/attempt-runtime.ts";
 import { AttemptJournal } from "../src/coordinator/journal.ts";
-import { CoordinatorRuntime } from "../src/coordinator/runtime.ts";
+import { layer as coordinatorLayer } from "../src/coordinator/runtime.ts";
 import { WakeUp } from "../src/coordinator/wake-up.ts";
 import { type StubChild, stubChildBackendLayer, StubChildren } from "../src/testing.ts";
 import { attemptRequest, type recordingSink, sqliteJournal, trace } from "./support.ts";
 
-/** A request whose Attempt runs without a parent session. */
-export const coordinated = (attemptId: string, maxChildren = 3) => {
-  const request = attemptRequest(attemptId, maxChildren);
-  return AttemptRequest.make({
-    ...request,
-    spec: AttemptChannel.RunSpec.make({ ...request.spec, coordinator: "events" }),
-  });
-};
+/** A request for an Attempt that may start `maxChildren` children. */
+export const coordinated = (attemptId: string, maxChildren = 3) =>
+  attemptRequest(attemptId, maxChildren);
 
 /** Interrupts, as a process stop does, each transition whose event has tag `tag`. */
 export const interruptingTransition = (tag: string) => (journal: Layer.Layer<AttemptJournal>) =>
@@ -120,7 +115,7 @@ export const coordinatorWith =
     backend: Layer.Layer<ChildBackend | StubChildren> = stubChildBackendLayer,
   ) =>
   (journal: Layer.Layer<AttemptJournal>) =>
-    CoordinatorRuntime.layer.pipe(
+    coordinatorLayer.pipe(
       Layer.provide(Layer.mergeAll(journal, wakeUp)),
       Layer.provideMerge(backend),
     );
@@ -135,11 +130,11 @@ export const coordinatorOver = (backend: Layer.Layer<ChildBackend | StubChildren
  * Starts a runtime in its own scope, as one orchestrator process. `stop` closes the scope, which
  * interrupts its `execute` calls and children as a process stop does.
  */
-export const orchestrator = (layer: Layer.Layer<CoordinatorRuntime | StubChildren>) =>
+export const orchestrator = (layer: Layer.Layer<AttemptRuntime | StubChildren>) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
     const context = yield* Layer.buildWithScope(layer, scope);
-    const attempts = Context.get(context, CoordinatorRuntime);
+    const attempts = Context.get(context, AttemptRuntime);
     return {
       attempts,
       nextChild: Context.get(context, StubChildren).next,

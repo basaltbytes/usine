@@ -19,9 +19,6 @@ const workspace = AttemptWorkspace.make({
   spec: AttemptChannel.RunSpec.make({
     ...request,
     baseCommit: CommitSha.make("0123456789abcdef0123456789abcdef01234567"),
-    coordinator: "events",
-    parentModel: Option.none(),
-    parentEffort: "medium",
     preparedAt: Option.none(),
   }),
 });

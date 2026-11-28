@@ -9,7 +9,7 @@ For each attempt, the executor:
 
 Coordination runs in the orchestrator and stores activity, as versioned attempt channel envelopes, before the transcript shows it. After an orchestrator restart, the engine reattaches a live attempt to its checkout and saved child sessions without spending a retry.
 
-Built: the event-driven coordinator runs every new attempt (#1157, #1166). The Pi parent, a pi-durable task in the orchestrator (ADR 0005), still runs the attempts that earlier versions started with it.
+Built: the event-driven coordinator runs every attempt in the orchestrator and keeps it in the attempt journal (#1157, #1166).
 
 ## Considered options
 

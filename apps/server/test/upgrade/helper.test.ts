@@ -78,10 +78,8 @@ const run = (
     | "migrated-startup-failure"
     | "migrated-startup-wait"
     | "migrated-startup-deadline"
-    | "migrated-no-durable"
     | "bad-backup"
-    | "missing-backup"
-    | "missing-durable-backup",
+    | "missing-backup",
   shutdown: "normal" | "exit-term" | "exit-kill" | "stuck" = "normal",
   manager: "systemd" | "launchd" = "systemd",
 ) => {
@@ -124,18 +122,13 @@ const run = (
   runtime.exec("CREATE TABLE configuration (kind TEXT, value TEXT)");
   runtime.exec("INSERT INTO configuration VALUES ('settings', 'before')");
   runtime.close();
-  if (scenario !== "migrated-no-durable") {
-    const durable = new DatabaseSync(join(storage, "durable.sqlite"));
-    durable.exec("CREATE TABLE evidence (value TEXT); INSERT INTO evidence VALUES ('before')");
-    durable.close();
-  }
+  // The durable storage that an earlier version left, which no upgrade step reads or writes.
+  const durable = new DatabaseSync(join(storage, "durable.sqlite"));
+  durable.exec("CREATE TABLE evidence (value TEXT); INSERT INTO evidence VALUES ('before')");
+  durable.close();
   if (scenario === "bad-backup") writeFileSync(join(storage, "runtime.sqlite"), "not SQLite");
   try {
-    const databaseBytes = ["runtime.sqlite", "durable.sqlite"].reduce(
-      (total, database) =>
-        total + (existsSync(join(storage, database)) ? statSync(join(storage, database)).size : 0),
-      0,
-    );
+    const databaseBytes = statSync(join(storage, "runtime.sqlite")).size;
     if (scenario === "low-space") {
       command("df", `printf 'Avail\\n${databaseBytes * 2 - 1}\\n'`);
     }
@@ -241,10 +234,9 @@ if [ "$1" = start ]; then
   printf '%043d' "$(cat "$folder/installed" | tr -cd '0-9')" > "$folder/../admin-token"
   if [ "$(cat "$folder/installed")" = @usine/server@2.0.0 ]; then
     case "$scenario" in
-      migrated-*|missing-*backup) node "$folder/database.cjs" migrate;;
+      migrated-*|missing-backup) node "$folder/database.cjs" migrate;;
     esac
     if [ "$scenario" = missing-backup ]; then rm -f "$folder"/backup.*/runtime.sqlite; fi
-    if [ "$scenario" = missing-durable-backup ]; then rm -f "$folder"/backup.*/runtime.durable.sqlite; fi
   fi
 fi
 if [ "$2" = --property=ActiveState ]; then cat "$folder/state"; fi
@@ -313,7 +305,7 @@ read -r authorization
 [ "$authorization" = "Authorization: Bearer $(< "$folder/../admin-token")" ] || exit 1
 if [ "$scenario" = unchanged-unhealthy ]; then exit 1; fi
 if [ "$installed" = @usine/server@2.0.0 ]; then
-  case "$scenario" in bad-api|failed-retention|*-rollback|migrated-api|migrated-external|migrated-no-durable|missing-*backup) exit 1;; esac
+  case "$scenario" in bad-api|failed-retention|*-rollback|migrated-api|migrated-external|missing-backup) exit 1;; esac
 else
   node "$folder/database.cjs" read || exit 1
 fi
@@ -322,29 +314,19 @@ printf '"%s"' "\${installed#@usine/server@}"`,
     writeFileSync(
       join(folder, "database.cjs"),
       `const { DatabaseSync } = require("node:sqlite");
-const { existsSync, writeFileSync } = require("node:fs");
+const { writeFileSync } = require("node:fs");
 const folder = process.env.folder;
 const runtime = new DatabaseSync(folder + "/../runtime.sqlite");
 if (process.argv[2] === "migrate") {
   runtime.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0");
   runtime.exec("INSERT INTO configuration VALUES ('binding', 'new')");
-  const durable = new DatabaseSync(folder + "/../durable.sqlite");
-  durable.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0");
-  durable.exec("CREATE TABLE IF NOT EXISTS evidence (value TEXT)");
-  durable.exec("DELETE FROM evidence; INSERT INTO evidence VALUES ('new')");
-  durable.exec("ALTER TABLE evidence ADD COLUMN migrated TEXT");
   writeFileSync(folder + "/migrated", "binding");
   process.exit(0);
 }
 if (runtime.prepare("SELECT kind FROM configuration WHERE kind != 'settings'").all().length) {
   process.exit(1);
 }
-runtime.close();
-if (existsSync(folder + "/../durable.sqlite")) {
-  const durable = new DatabaseSync(folder + "/../durable.sqlite");
-  if (durable.prepare("PRAGMA table_info(evidence)").all().length !== 1) process.exit(1);
-  durable.close();
-}`,
+runtime.close();`,
     );
     const script = join(folder, "run.sh");
     writeFileSync(
@@ -418,7 +400,7 @@ ${helper}`,
           : query(join(storage, "runtime.sqlite"), "SELECT * FROM configuration ORDER BY kind"),
       durable: existsSync(join(storage, "durable.sqlite"))
         ? query(join(storage, "durable.sqlite"), "SELECT * FROM evidence")
-        : [],
+        : undefined,
       snapshot:
         snapshotPath !== undefined && existsSync(join(snapshotPath, "runtime.sqlite"))
           ? {
@@ -530,8 +512,8 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     expect(result.retained.some((path) => path.endsWith("backup.old00000"))).toBe(false);
   });
 
-  it.each(["migrated-api", "migrated-external", "migrated-no-durable"] as const)(
-    "restores the previous stores before its API answers after %s",
+  it.each(["migrated-api", "migrated-external"] as const)(
+    "restores the previous runtime store and leaves durable.sqlite unchanged after %s",
     slowCli,
     (scenario) => {
       const result = run(scenario);
@@ -540,9 +522,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
       expect(result.record.status).toBe("rolled-back");
       expect(result.running).toBe("@usine/server@1.0.0");
       expect(result.configuration).toEqual([{ kind: "settings", value: "before" }]);
-      expect(result.durable).toEqual(
-        scenario === "migrated-no-durable" ? [] : [{ value: "before" }],
-      );
+      expect(result.durable).toEqual([{ value: "before" }]);
       expect(result.snapshot).toEqual({
         mode: 0o600,
         configuration: [{ kind: "settings", value: "before" }],
@@ -555,7 +535,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     "migrated-startup-signal",
     "migrated-startup-deadline",
   ] as const)(
-    "restores the package and both databases when the version answers but readiness fails: %s",
+    "restores the package and the runtime database when the version answers but readiness fails: %s",
     slowCli,
     (scenario) => {
       const result = run(scenario);
@@ -605,7 +585,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     expect(result.record.status).toBe("good");
     expect(result.commands).toContain("sleep 3");
     expect(result.configuration).toContainEqual({ kind: "binding", value: "new" });
-    expect(result.durable).toEqual([{ value: "new", migrated: null }]);
+    expect(result.durable).toEqual([{ value: "before" }]);
   });
 
   it("keeps migrated data and a private backup after a successful upgrade", slowCli, () => {
@@ -613,7 +593,7 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     expect(result.failed, result.output).toBe(false);
     expect(result.record.status).toBe("good");
     expect(result.configuration).toContainEqual({ kind: "binding", value: "new" });
-    expect(result.durable).toEqual([{ value: "new", migrated: null }]);
+    expect(result.durable).toEqual([{ value: "before" }]);
     expect(result.snapshot?.configuration).toEqual([{ kind: "settings", value: "before" }]);
   });
 

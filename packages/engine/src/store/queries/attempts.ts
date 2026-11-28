@@ -2,7 +2,6 @@ import type { RecordChange } from "../changes.ts";
 import { changeRecorder } from "../changes.ts";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
-import type { ModelId } from "@usine/core/agent/brain";
 import {
   type Attempt,
   AttemptId,
@@ -355,19 +354,6 @@ export const attemptQueries = (database: RunDatabaseClient, record?: RecordChang
     yield* changedAttempt(attemptId);
   });
 
-  /** Records the parent model from the Attempt's `Started` envelope, clearing it for an Attempt without a parent session. */
-  const updateAttemptParentModel = Effect.fn("RunStoreQueries.updateAttemptParentModel")(function* (
-    attemptId: AttemptId,
-    parentModel: Option.Option<ModelId>,
-  ) {
-    yield* database
-      .update(attempts)
-      .set({ parentModel: Option.getOrNull(parentModel) })
-      .where(eq(attempts.attemptId, attemptId))
-      .execute();
-    yield* changedAttempt(attemptId);
-  });
-
   const recordAttemptResult = Effect.fn("RunStoreQueries.recordAttemptResult")(function* (
     attemptId: AttemptId,
     result: StepResult,
@@ -395,7 +381,6 @@ export const attemptQueries = (database: RunDatabaseClient, record?: RecordChang
     closeAttempt,
     settleCiAttempt,
     markIntervened,
-    updateAttemptParentModel,
     recordAttemptResult,
   } as const;
 };

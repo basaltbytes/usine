@@ -139,8 +139,8 @@ const stopReasons = {
 } as const satisfies Record<StopReason, string>;
 
 /**
- * Returns the session that runs Attempts whose Pi parent is a durable task in this process
- * (`AttemptRuntime`), for every Worker kind. If a launch is interrupted without a stop, the
+ * Returns the session that runs Attempts through the `AttemptRuntime` of this process, for every
+ * Worker kind. If a launch is interrupted without a stop, the
  * parent task stays live and the checkout stays on disk for reattachment after restart; every
  * other ending stops the parent task. If that stop can't be confirmed, the checkout stays on disk
  * until a `cancel` confirms it (#523).
@@ -765,7 +765,7 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
       return true;
     }
     const finished = yield* runtime.finished(attemptId);
-    const unharvested = Option.exists(finished, ({ _tag }) => _tag === "ParentReported");
+    const unharvested = Option.exists(finished, ({ _tag }) => _tag === "ReportRecorded");
     yield* Effect.logDebug(
       unharvested
         ? "The Attempt's parent task finished before its checkout was harvested; it is reattached"
@@ -783,9 +783,9 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
       finished,
       (found): Option.Option<Result.Result<StepCompletion, AttemptFailure>> =>
         Match.valueTags(found, {
-          ParentReported: () => Option.none(),
+          ReportRecorded: () => Option.none(),
           ResultRecorded: ({ result }) => Option.some(Result.succeed(result)),
-          ParentFailed: ({ failure }) => Option.some(Result.fail(failure)),
+          FailureRecorded: ({ failure }) => Option.some(Result.fail(failure)),
         }),
     );
     yield* Effect.logDebug("Read the Attempt's stored outcome", {
@@ -834,7 +834,7 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
       );
       return;
     }
-    if (!Option.exists(finished.success, ({ _tag }) => _tag === "ParentFailed")) {
+    if (!Option.exists(finished.success, ({ _tag }) => _tag === "FailureRecorded")) {
       yield* Effect.logDebug(
         "Durable storage holds no failure of the open Attempt's parent task; reconciliation records no comment",
         {

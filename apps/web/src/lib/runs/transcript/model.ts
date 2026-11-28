@@ -12,7 +12,7 @@ import type { AttemptId } from "@usine/core/attempt";
 import type { AttemptView, TranscriptEventView } from "@usine/orchestrator/operator";
 import { DateTime, Match, Option, type Schema } from "effect";
 import { brainLine, clockLabel, durationLabel } from "~/lib/strings";
-import { conflictingSalvageMessage, failureMessage, NO_PARENT_SESSION } from "~/lib/runs/strings";
+import { conflictingSalvageMessage, failureMessage } from "~/lib/runs/strings";
 import {
   indexSessions,
   type SessionEvents,
@@ -426,19 +426,16 @@ export const projectTranscript = (
       notice(
         record,
         Match.valueTags(payload, {
-          Started: ({ parentModel, conflictingSalvage }): NoticeContent => {
-            const parent = Option.getOrElse(parentModel, () => NO_PARENT_SESSION);
-            return {
-              kind: "status",
-              label: "Attempt started",
-              detail: Option.match(conflictingSalvage, {
-                onNone: () => parent,
-                onSome: (salvage) => `${parent}. ${conflictingSalvageMessage(salvage)}`,
-              }),
-              format: "plain",
-              tone: "plain",
-            };
-          },
+          Started: ({ parentModel, conflictingSalvage }): NoticeContent => ({
+            kind: "status",
+            label: "Attempt started",
+            detail: [
+              ...Option.toArray(parentModel),
+              ...Option.toArray(Option.map(conflictingSalvage, conflictingSalvageMessage)),
+            ].join(". "),
+            format: "plain",
+            tone: "plain",
+          }),
           Final: ({ result }): NoticeContent => ({
             kind: "status",
             label: "Attempt finished",
@@ -463,7 +460,7 @@ export const projectTranscript = (
           Interrupted: (): NoticeContent => ({
             kind: "status",
             label: "Interrupted",
-            detail: "Acknowledged by the parent session",
+            detail: "Attempt stopped",
             format: "plain",
             tone: "plain",
           }),

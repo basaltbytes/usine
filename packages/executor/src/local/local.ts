@@ -219,9 +219,8 @@ const makeLocalExecutor = (options: LocalExecutorOptions) =>
   });
 
 /**
- * The executor for the local machine. Each Attempt runs in its own checkout with its Pi parent
- * as a durable task in this process (`AttemptRuntime`), so a live Attempt reattaches after an
- * orchestrator restart. Requires Node.
+ * The executor for the local machine. Each Attempt runs in its own checkout, coordinated in this
+ * process (`AttemptRuntime`), so a live Attempt reattaches after an orchestrator restart. Requires Node.
  */
 export const layer = (
   options: LocalExecutorOptions,

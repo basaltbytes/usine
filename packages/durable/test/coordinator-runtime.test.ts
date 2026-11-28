@@ -36,10 +36,10 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { ChildBackend, ChildSessionJournal, SessionInterruptedError } from "@usine/agents/runtime";
 import { childSessionId } from "../src/attempt/sessions.ts";
-import { CoordinatorRuntime } from "../src/coordinator/runtime.ts";
+import { layer as coordinatorLayer } from "../src/coordinator/runtime.ts";
 import { stubChildBackendLayer, StubChildren } from "../src/testing.ts";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { ParentReported, ResultRecorded } from "../src/attempt-runtime.ts";
+import { ReportRecorded, ResultRecorded } from "../src/attempt-runtime.ts";
 import {
   Complete,
   FIRST_ASSIGNMENT,
@@ -395,11 +395,11 @@ describe("event-driven coordinator runtime", () => {
       assert.include(child.request.prompt, request.spec.task);
       assert.strictEqual(report.message, "Opened #12.");
       assert.isFalse(live);
-      assert.deepStrictEqual(reported, Option.some(ParentReported.make({ report })));
+      assert.deepStrictEqual(reported, Option.some(ReportRecorded.make({ report })));
       assert.deepStrictEqual(harvested, Option.some(ResultRecorded.make({ result })));
       assert.deepStrictEqual(
-        Option.map(kept, ({ spec }) => spec.coordinator),
-        Option.some("events"),
+        Option.map(kept, ({ spec }) => spec.attemptId),
+        Option.some(attemptId),
       );
       assert.deepStrictEqual(
         Option.map(snapshot, ({ delegations }) => delegations.map(({ number }) => number)),
@@ -530,7 +530,7 @@ describe("event-driven coordinator runtime", () => {
           assert.deepStrictEqual(failure.resetsAt, Option.some(resetsAt));
         assert.deepStrictEqual(
           Option.map(finished, ({ _tag }) => _tag),
-          Option.some("ParentFailed"),
+          Option.some("FailureRecorded"),
           kind,
         );
         assertAdmitted(request.spec.attemptId, recording.outbound());
@@ -1641,7 +1641,7 @@ describe("event-driven coordinator restarts on SQLite", () => {
       yield* first.stop;
 
       const second = yield* orchestrator(
-        CoordinatorRuntime.layer.pipe(
+        coordinatorLayer.pipe(
           Layer.provide(Layer.mergeAll(sqliteJournal(database), WakeUp.rules)),
           Layer.provideMerge(unavailableConversations),
         ),
@@ -1665,7 +1665,7 @@ describe("event-driven coordinator restarts on SQLite", () => {
         const recording = recordingSink();
         const launching = yield* Deferred.make<void>();
         const first = yield* orchestrator(
-          CoordinatorRuntime.layer.pipe(
+          coordinatorLayer.pipe(
             Layer.provide(Layer.mergeAll(sqliteJournal(database), WakeUp.rules)),
             Layer.provideMerge(hangingLaunches(launching, stage)),
           ),
@@ -1685,7 +1685,7 @@ describe("event-driven coordinator restarts on SQLite", () => {
           assert.strictEqual(Option.isSome(progress.value.saved), stage === "after-save");
         }
         const second = yield* orchestrator(
-          CoordinatorRuntime.layer.pipe(
+          coordinatorLayer.pipe(
             Layer.provide(Layer.mergeAll(sqliteJournal(database), WakeUp.rules)),
             Layer.provideMerge(unavailableConversations),
           ),
@@ -1741,7 +1741,7 @@ describe("event-driven coordinator restarts on SQLite", () => {
       const recording = recordingSink();
       const launching = yield* Deferred.make<void>();
       const first = yield* orchestrator(
-        CoordinatorRuntime.layer.pipe(
+        coordinatorLayer.pipe(
           Layer.provide(Layer.mergeAll(sqliteJournal(database), WakeUp.rules)),
           Layer.provideMerge(hangingLaunches(launching, "after-save")),
         ),
@@ -1751,7 +1751,7 @@ describe("event-driven coordinator restarts on SQLite", () => {
       yield* first.stop;
 
       const second = yield* orchestrator(
-        CoordinatorRuntime.layer.pipe(
+        coordinatorLayer.pipe(
           Layer.provide(Layer.mergeAll(sqliteJournal(database), WakeUp.rules)),
           Layer.provideMerge(unavailableConversations),
         ),
@@ -2057,7 +2057,7 @@ describe("event-driven coordinator restarts on SQLite", () => {
       assert.isTrue(Option.isNone(finishedBeforeRestart));
       assert.strictEqual(report.message, "Opened #12.");
       assert.isFalse(liveAfter);
-      assert.deepStrictEqual(finishedAfter, Option.some(ParentReported.make({ report })));
+      assert.deepStrictEqual(finishedAfter, Option.some(ReportRecorded.make({ report })));
       assertAdmitted(attemptId, recording.outbound());
     }).pipe(Effect.scoped),
   );

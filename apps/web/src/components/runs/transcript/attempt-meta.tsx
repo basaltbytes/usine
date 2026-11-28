@@ -7,7 +7,7 @@ import { Value } from "~/components/runs/transcript/value";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
 import type { Chapter } from "~/lib/runs/transcript/document/model";
-import { childPromptLabel, NO_PARENT_SESSION } from "~/lib/runs/strings";
+import { childPromptLabel } from "~/lib/runs/strings";
 import { dayLabel, windowLabel } from "~/lib/strings";
 
 type AttemptMetaProps = {
@@ -43,7 +43,6 @@ export const AttemptMeta = ({ chapter, runTask }: AttemptMetaProps) => {
     <div className="space-y-1">
       <p className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
         {attempt !== undefined && <Meta label="Worker" value={<Value>{attempt.worker}</Value>} />}
-        {chapter.parent._tag === "NoSession" && <Meta label={NO_PARENT_SESSION} />}
         {Option.match(parentModel, {
           onNone: () => null,
           onSome: (model) => (

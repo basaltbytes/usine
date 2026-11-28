@@ -1,12 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { TaskId } from "@earendil-works/pi-durable";
 import {
   ChildBackend,
   type ChildRequest,
   ChildSessionJournal,
   ContinuationMismatchError,
+  type RunningSession,
 } from "@usine/agents/runtime";
 import {
+  type AgentSessionEvent,
   AgentSessionId,
   ChildSessionBudget,
   ChildSessionCount,
@@ -15,17 +16,41 @@ import {
 } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { MachineId, WorkerName } from "@usine/core/worker";
-import { Deferred, Effect, Fiber, Option, Queue, Schema } from "effect";
+import { Deferred, Effect, Fiber, Option, Queue, Schema, Semaphore } from "effect";
+import type { AttemptRequest } from "../src/attempt-runtime.ts";
 import { delegate } from "../src/attempt/delegation/delegation.ts";
-import { SavedChild } from "../src/attempt/delegation/journal.ts";
+import {
+  type ChildDelivery,
+  type DelegationAttachment,
+  SavedChild,
+} from "../src/attempt/delegation/journal.ts";
 import { childSessionId, parentSessionId } from "../src/attempt/sessions.ts";
-import { attemptHubs, delegationAttachment } from "../src/attempt/hubs.ts";
 import { stubChildBackendLayer, StubChildren } from "../src/testing.ts";
 import { memoryJournal } from "./memory-journal.ts";
 import { attemptRequest } from "./support.ts";
 
-// SAFETY: the hub uses the task ID only as a lookup key; no durable task backs these tests.
-const ATTEMPT_TASK = 1 as TaskId;
+/** The in-process state of one test Attempt, with the events and deliveries it relayed. */
+const testHub = Effect.gen(function* () {
+  const attached = yield* Deferred.make<AttemptRequest>();
+  const attachment: DelegationAttachment = {
+    isAttached: Deferred.isDone(attached),
+    next: Effect.map(Deferred.await(attached), (request) => ({
+      request,
+      stopped: Effect.succeed(false),
+    })),
+  };
+  return {
+    attached,
+    attachment,
+    children: new Map<AgentSessionId, RunningSession>(),
+    childSpawns: new Set<string>(),
+    childInputs: new Set<number>(),
+    routing: yield* Semaphore.make(1),
+    queue: yield* Queue.unbounded<
+      { readonly _tag: "Event"; readonly event: AgentSessionEvent } | ChildDelivery
+    >(),
+  };
+});
 
 /**
  * Starts one delegation, after an `execute` call supplied the child host, and returns its fiber.
@@ -38,8 +63,7 @@ const start = (
 ) =>
   Effect.gen(function* () {
     const request = attemptRequest(attemptId);
-    const hubs = yield* attemptHubs;
-    const hub = yield* hubs.hub(request.spec.attemptId, ATTEMPT_TASK);
+    const hub = yield* testHub;
     yield* Deferred.succeed(hub.attached, request);
     const backend = yield* ChildBackend;
     const fiber = yield* Effect.forkChild(
@@ -50,9 +74,10 @@ const start = (
           childSpawns: hub.childSpawns,
           childInputs: hub.childInputs,
           routing: hub.routing,
-          attachment: delegationAttachment(hub),
-          event: (event) => hubs.event(hub, event),
-          delivery: (delivery) => hubs.delivery(hub, delivery).pipe(Effect.andThen(afterDelivery)),
+          attachment: hub.attachment,
+          event: (event) => Queue.offer(hub.queue, { _tag: "Event", event }).pipe(Effect.asVoid),
+          delivery: (delivery) =>
+            Queue.offer(hub.queue, delivery).pipe(Effect.andThen(afterDelivery)),
         },
         journal: memory.journal,
         call: memory.call,

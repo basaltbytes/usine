@@ -105,8 +105,6 @@ const requiring = (
       return role({ output: "structured" });
     case "ephemeral":
       return role({ persistence: "ephemeral" });
-    case "durable-coordination":
-      return role({ persistence: "journaled" });
     case "steer":
     case "interrupt":
       return role({ interventions: true });

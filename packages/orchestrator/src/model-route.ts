@@ -1,6 +1,4 @@
-import { gatewayModelAccess, ParentCredentialError } from "@usine/durable/gateway";
 import type { LoadedInstance } from "@usine/config/instance";
-import type { InstanceId } from "@usine/core/instance";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import {
@@ -64,27 +62,4 @@ export const instanceModelRoute = Effect.fn("Orchestrator.instanceModelRoute")(f
     Effect.cachedInvalidateWithTTL("5 seconds"),
   );
   return Option.some(current);
-});
-
-/**
- * Provides retryable gateway model access for the Pi parent of attempts that earlier versions
- * started.
- */
-export const parentModels = Effect.fn("Orchestrator.parentModels")(function* (
-  startup: LoadedInstance,
-  instanceId: InstanceId,
-) {
-  const route = yield* instanceModelRoute(startup, WorkerName.make(`coordinator-${instanceId}`));
-  if (Option.isNone(route)) return undefined;
-  const current = route.value;
-  return yield* gatewayModelAccess({
-    credential: (slot) =>
-      Effect.flatMap(current, (opened) => opened.credential(slot)).pipe(
-        Effect.mapError((error) => ParentCredentialError.make({ message: error.message })),
-      ),
-    request: (slot, path, body, headers, signal) =>
-      Effect.flatMap(current, (opened) => opened.request(slot, path, body, headers, signal)).pipe(
-        Effect.mapError((error) => ParentCredentialError.make({ message: error.message })),
-      ),
-  });
 });

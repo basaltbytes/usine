@@ -26,19 +26,6 @@ const onOrchestrator = (role: string) =>
     reason: `The ${role} runs on the orchestrator host`,
   });
 
-// The coordinator's declaration lives with the parent in `@usine/durable`, which depends on this
-// package; this one states the same needs.
-const coordinator = RoleSpec.make({
-  name: RoleName.make("coordinator"),
-  placement: onOrchestrator("coordinator"),
-  credential: Option.none(),
-  nativeTools: "none",
-  hostTools: true,
-  persistence: "journaled",
-  interventions: true,
-  output: "text",
-});
-
 // The supervisor (#799) has no runtime yet, so only this test declares it.
 const supervisor = RoleSpec.make({
   name: RoleName.make("supervisor"),
@@ -87,22 +74,6 @@ const local = AdmissionContext.make({ placement: "local", credential: "host-logi
 const orchestrator = AdmissionContext.make({ placement: "orchestrator", credential: "host-login" });
 
 describe("brain admission", () => {
-  it("requires durable coordination, rather than a particular harness ID", () => {
-    assert(Result.isSuccess(admitBrain(catalog, coordinator, brain("pi"), orchestrator)));
-    for (const id of ["claude", "codex"]) {
-      const result = admitBrain(catalog, coordinator, brain(id), orchestrator);
-      assert(Result.isFailure(result));
-      assert.strictEqual(result.failure.role, "coordinator");
-      assert.strictEqual(result.failure.missing[0].capability, "durable-coordination");
-      assert.include(result.failure.message, "durable journal");
-    }
-    const template = catalog.descriptors.find(({ id }) => id === "pi");
-    assert(template !== undefined);
-    const added = HarnessDescriptor.make({ ...template, id: Harness.make("journaled") });
-    const extended = HarnessCatalog.make({ descriptors: [...catalog.descriptors, added] });
-    assert(Result.isSuccess(admitBrain(extended, coordinator, brain("journaled"), orchestrator)));
-  });
-
   it("admits coding agents on supported workers and returns adapter reasons for every remote Pi refusal", () => {
     for (const id of catalog.ids.filter((harness) => harness !== "opencode"))
       assert(Result.isSuccess(admitBrain(catalog, codingAgent, brain(id), local)));
@@ -347,7 +318,7 @@ describe("brain admission", () => {
       ],
     });
     const extended = HarnessCatalog.make({ descriptors: [...catalog.descriptors, unbounded] });
-    for (const role of [codingAgent, coordinator, supervisor, reviewer])
+    for (const role of [codingAgent, supervisor, reviewer])
       for (const placement of Placement.literals)
         for (const credential of CredentialRoute.literals) {
           const expected = [
@@ -419,8 +390,8 @@ describe("brain admission", () => {
       "launch",
     ]);
     // Pi declares no pool for a gateway subscription, so Pi reports a subscription's pool itself.
-    assert.deepStrictEqual(pools("pi", coordinator, "orchestrator"), [
-      "launch",
+    assert.deepStrictEqual(pools("pi", supervisor, "orchestrator"), [
+      "refused",
       "launch",
       "launch",
       "apiKeys",

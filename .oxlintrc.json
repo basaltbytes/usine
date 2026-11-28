@@ -103,7 +103,7 @@
       }
     },
     {
-      "files": ["packages/durable/src/coordinator/**"],
+      "files": ["packages/durable/**"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -111,7 +111,7 @@
             "patterns": [
               {
                 "group": ["@earendil-works/*", "@earendil-works/*/**"],
-                "message": "The coordinator journal runs without pi-durable."
+                "message": "@usine/durable runs without Pi packages; Pi is a child harness in @usine/agents."
               }
             ]
           }

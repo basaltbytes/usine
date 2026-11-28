@@ -11,7 +11,11 @@ import { PullRequestNotFound } from "@usine/core/ci";
 import { ItemNumber } from "@usine/core/item";
 import type { AttemptRecovery } from "@usine/core/attempt/salvage";
 import { BotLogin } from "@usine/core/worker";
-import { type AttemptRequest, AttemptRuntime, ParentFailed } from "@usine/durable/attempt-runtime";
+import {
+  type AttemptRequest,
+  AttemptRuntime,
+  FailureRecorded,
+} from "@usine/durable/attempt-runtime";
 import { completes, type StubParent, StubStorage } from "@usine/durable/testing";
 import { DateTime, Deferred, Effect, Fiber, Layer, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -105,7 +109,7 @@ const openAttempt: AttemptRecovery = {
 };
 
 /**
- * Returns a stub runtime where durable storage has `ParentFailed`: the parent task failed and
+ * Returns a stub runtime where durable storage has `FailureRecorded`: the parent task failed and
  * the previous process stopped before recording the failure.
  */
 const parentFailed = (stub: Layer.Layer<AttemptRuntime>) =>
@@ -117,7 +121,7 @@ const parentFailed = (stub: Layer.Layer<AttemptRuntime>) =>
         isLive: () => Effect.succeed(false),
         finished: () =>
           Effect.succeedSome(
-            ParentFailed.make({
+            FailureRecorded.make({
               failure: InfraFailure.make({ message: "The parent stopped", cause: "crash" }),
             }),
           ),
@@ -127,7 +131,7 @@ const parentFailed = (stub: Layer.Layer<AttemptRuntime>) =>
 
 /**
  * Returns a stub runtime that fails to record a harvested result, so the report stays
- * `ParentReported` and `isLive` keeps returning true.
+ * `ReportRecorded` and `isLive` keeps returning true.
  */
 const failingResultWrite = (stub: Layer.Layer<AttemptRuntime>) =>
   Layer.effect(

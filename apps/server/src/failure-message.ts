@@ -50,8 +50,8 @@ const because = (cause: unknown, message = ""): string =>
   });
 
 /**
- * Returns the operator message for a failed backup of either store. `openHint` explains how to fix
- * an unreadable source.
+ * Returns the operator message for a failed backup of the runtime store. `openHint` explains how
+ * to fix an unreadable source.
  */
 const backupFailure = (
   failure: {
@@ -141,7 +141,7 @@ const rollback = (failure: UpgradeFailedError): string =>
       Option.map(
         failure.backup,
         (backup) =>
-          `3. Move .usine/runtime.sqlite and .usine/durable.sqlite aside with their -wal and -shm files. Copy ${backup} to .usine/runtime.sqlite, and ${backup.replace(/\.sqlite$/u, ".durable.sqlite")}, if it exists, to .usine/durable.sqlite.`,
+          `3. Move .usine/runtime.sqlite aside with its -wal and -shm files. Copy ${backup} to .usine/runtime.sqlite.`,
       ),
     ),
     `${Option.isSome(failure.backup) ? 4 : 3}. Run ${startCommand(failure.unit)}.`,
@@ -185,8 +185,6 @@ export const failureMessage = (failure: CliFailure): string =>
         error,
         "Run usine backup from the instance folder that contains .usine/runtime.sqlite.",
       ),
-    DurableStorageBackupError: (error) =>
-      backupFailure(error, "Check that the instance's .usine/durable.sqlite is a readable file."),
     VolatileInstanceDirectoryError: ({ directory, root }) =>
       `usine up did not start: ${directory} is inside ${root}, which the OS clears. The runtime store in it is the only copy of every run and transcript. Move the instance folder, or pass --allow-volatile-instance (or set USINE_ALLOW_VOLATILE_INSTANCE=1) to start anyway.`,
     InstanceInUseError: ({ directory, holder }) =>
@@ -231,8 +229,6 @@ export const failureMessage = (failure: CliFailure): string =>
       `usine up stopped: runtime store error: could not ${operation}${because(cause)}. Check .usine/runtime.sqlite and its folder.`,
     HttpDispatcherError: ({ operation, message }) =>
       `usine up did not start: could not ${operation} for the server's HTTP requests (${clause(message)}). Check the httpProxy value in the settings.json of Pi's agent folder (~/.pi/agent, or PI_CODING_AGENT_DIR), and the http_proxy, https_proxy, HTTP_PROXY, and HTTPS_PROXY variables (the lowercase ones take precedence), then run usine up again.`,
-    DurableHarnessError: ({ operation, message }) =>
-      `usine up did not start: durable storage error: could not ${operation} (${clause(message)}). Check .usine/durable.sqlite and its folder, then run usine up again.`,
     AttemptCancellationError: ({ attemptId, cause }) =>
       `usine up stopped: attempt ${attemptId} could not be canceled${because(cause)}.`,
     RunOperationRejectedError: ({ runId, operation, state }) =>

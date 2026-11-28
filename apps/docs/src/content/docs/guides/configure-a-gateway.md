@@ -103,7 +103,7 @@ If the orchestrator is upgraded first, attempts keep running. While the gateway 
 
 ## Orchestrator credentials
 
-The supervisor runs on the orchestrator host and sends model requests through an SSH forward to the first gateway declared by the instance's SSH workers, so the orchestrator host needs no provider login. An attempt that an earlier version started with a Pi parent session uses the same route when an orchestrator restart reattaches it. Restart usine after changing which gateway appears first.
+The supervisor runs on the orchestrator host and sends model requests through an SSH forward to the first gateway declared by the instance's SSH workers, so the orchestrator host needs no provider login. Restart usine after changing which gateway appears first.
 
 ## Manual credential configuration
 
