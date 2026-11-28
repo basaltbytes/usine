@@ -184,7 +184,7 @@ const launchStub = Effect.fn("StubChildBackend.launch")(function* (request: Chil
   let stalled = false;
   const interventions: Array<AttemptChannel.OperatorAction> = [];
   let held = request.held;
-  let paused = false;
+  let paused = request.paused;
   // A resumed child restores its idle report and whether it answered the operator.
   let pending = request.idle;
   const queued: Array<OnDelivery> = [];
