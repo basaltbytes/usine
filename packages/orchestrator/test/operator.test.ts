@@ -4149,6 +4149,11 @@ describe("Operator write access", () => {
         const loaded = yield* projectLoopsInstance;
         const operations = Object.keys(writeDeclarations).filter(isWriteOperation);
         assert.lengthOf(operations, 24);
+        const unknownField = yield* decodeWriteRequest("resolveFailure", {
+          params: { runId },
+          body: { attemptId, note: "extra" },
+        }).pipe(Effect.flip);
+        assert.strictEqual(unknownField._tag, "SchemaError", "a body with an unknown field");
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
           for (const operation of operations) yield* verify(operator, operation);

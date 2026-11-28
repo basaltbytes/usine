@@ -322,6 +322,11 @@ describe("a supervisor turn's calls that need more than read", () => {
         { loop: "alpha/deploy" },
         "a short loop name is stored as the loop that the request showed",
       );
+      assert.deepStrictEqual(
+        calls[2]?.arguments,
+        { project: "alpha", loop: "review" },
+        "a project loop's path names its project already",
+      );
       const elsewhere = yield* handle("approve", { runId: "run-9" });
       assert.strictEqual(elsewhere, "The run of the call was not found.");
       const invalid = yield* handle("resolveFailure", { runId: "run-1" });
