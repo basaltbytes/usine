@@ -394,7 +394,8 @@ describe("local worker restart", () => {
           `${stale.salvage.value.commit}:progress.md`,
         ]);
         assert.strictEqual(salvaged, "half done\n");
-        assert.isFalse(yield* fileSystem.exists(worktree));
+        const kept = yield* fileSystem.exists(worktree);
+        assert.isFalse(kept, "the salvaged checkout is removed");
         assert.deepStrictEqual(next.parentModel, Option.none());
         assert(Option.isSome(finished.step.result));
         assert.strictEqual(finished.step.result.value.message, "Finished on the coordinator");
