@@ -86,9 +86,8 @@ import {
   ChildSessionLifecycle,
   type RunningSession,
 } from "../../runtime.ts";
-import { isRemoteHost } from "../../child-host/child-host.ts";
-import { ChildProcessLost } from "../../child-host/process.ts";
 import { sessionChannel } from "../session.ts";
+import { sessionRecovery } from "../recovery.ts";
 import { type MessageTaken, sessionConversation } from "../conversation/conversation.ts";
 import { codexThreadTokens, codexTokenBreakdown } from "../usage.ts";
 import {
@@ -543,39 +542,19 @@ const makeCodexSessions = Effect.gen(function* () {
       );
       yield* channel.fail(error);
     });
-    const resume = Effect.fn("CodexRuntime.resume")(function* (error: AgentSessionError) {
+    /** Opens the saved thread on a new app-server after the remote one was lost. */
+    const reopen = Effect.fn("CodexRuntime.resume")(function* () {
       yield* Effect.annotateCurrentSpan({ sessionId: session.id, threadId: thread.id });
-      if (yield* lifecycle.isStopping) return yield* Effect.never;
-      if (
-        !isRemoteHost(spec.host) ||
-        error._tag !== "SessionOperationError" ||
-        !Schema.is(ChildProcessLost)(error.cause)
-      )
-        return yield* error;
-      yield* Effect.logWarning("Remote Codex app-server stopped; resuming its saved thread", {
-        sessionId: session.id,
-        threadId: thread.id,
+      const connection = yield* appServer.open({
+        ...client,
+        sessionId: Option.some(session.id),
+        transport: "replace",
       });
-      // The lost process no longer waits for its calls; the resumed thread sends them again.
-      yield* tools.cancelAll;
-      const restored = yield* policy.reopen(
-        Effect.gen(function* () {
-          const connection = yield* appServer.open({
-            ...client,
-            sessionId: Option.some(session.id),
-            transport: "replace",
-          });
-          yield* Ref.update(state, (current) => ({ ...current, connection, answered: false }));
-          yield* initializeCodex(connection, initialization);
-          const billing = yield* codexChildAccount(
-            connection,
-            spec.session.brain,
-            spec.admitted.pool,
-          );
-          yield* Ref.update(state, (current) => ({ ...current, billing }));
-          return yield* resumeThread(connection, client, spec, harnessSession);
-        }),
-      );
+      yield* Ref.update(state, (current) => ({ ...current, connection, answered: false }));
+      yield* initializeCodex(connection, initialization);
+      const billing = yield* codexChildAccount(connection, spec.session.brain, spec.admitted.pool);
+      yield* Ref.update(state, (current) => ({ ...current, billing }));
+      const restored = yield* resumeThread(connection, client, spec, harnessSession);
       yield* Ref.update(state, (current) => ({
         ...current,
         pending: [],
@@ -583,26 +562,8 @@ const makeCodexSessions = Effect.gen(function* () {
         turnActive: false,
         interrupting: false,
       }));
-      const interruptedTools = yield* channel.endToolsInFlight;
-      yield* readLastTurn(restored.lastTurn);
-      yield* conversation.processRestarted;
-      yield* conversation.recover(interruptedTools, recoverInput, restored.empty);
+      return restored;
     });
-    const opened = yield* Ref.get(state);
-    if (opened.turnActive) {
-      yield* Effect.logInfo("Reattached the active Codex turn", {
-        sessionId: session.id,
-        turnId: opened.turnId,
-      });
-      if (policy.restored.paused && !(yield* runsTools)) yield* interruptTurn();
-    } else if (
-      !policy.restored.paused &&
-      Option.isNone(policy.restored.idle) &&
-      Option.isSome(prompt)
-    )
-      yield* conversation
-        .sendOwn(prompt.value, (message) => startTurn({ kind: "own", message }))
-        .pipe(Effect.catch(resume));
     const consumeNotifications = Stream.unwrap(
       Effect.map(Ref.get(state), ({ connection }) => connection.notifications),
     ).pipe(
@@ -868,25 +829,46 @@ const makeCodexSessions = Effect.gen(function* () {
         }),
       ),
     );
-    const consume = Effect.gen(function* () {
-      for (;;) {
-        const consumed = yield* Effect.result(consumeNotifications);
-        if ((yield* channel.isTerminal) || (yield* conversation.isClosing)) return;
-        if (consumed._tag === "Success")
-          return yield* fail(
-            operationError(
-              "stream",
-              client,
-              "Codex notification stream closed without a result",
-              new Error("unexpected end of notifications"),
-            ),
-          );
-        yield* resume(consumed.failure);
-      }
-    }).pipe(Effect.catch(fail));
+    const recovery = yield* sessionRecovery({
+      sessionId: session.id,
+      host: spec.host,
+      channel,
+      conversation,
+      policy,
+      read: consumeNotifications,
+      // The lost process no longer waits for its calls; the resumed thread sends them again.
+      release: tools.cancelAll,
+      reopen: reopen(),
+      history: (restored) => readLastTurn(restored.lastTurn).pipe(Effect.as(restored.empty)),
+      send: recoverInput,
+      fail,
+      ended: operationError(
+        "stream",
+        client,
+        "Codex notification stream closed without a result",
+        new Error("unexpected end of notifications"),
+      ),
+      lost: "Remote Codex app-server stopped; resuming its saved thread",
+      annotations: { threadId: thread.id },
+    });
+    const opened = yield* Ref.get(state);
+    if (opened.turnActive) {
+      yield* Effect.logInfo("Reattached the active Codex turn", {
+        sessionId: session.id,
+        turnId: opened.turnId,
+      });
+      if (policy.restored.paused && !(yield* runsTools)) yield* interruptTurn();
+    } else if (
+      !policy.restored.paused &&
+      Option.isNone(policy.restored.idle) &&
+      Option.isSome(prompt)
+    )
+      yield* conversation
+        .sendOwn(prompt.value, (message) => startTurn({ kind: "own", message }))
+        .pipe(Effect.catch(recovery.report));
     // Replayed notifications must not save these receipts before restored guidance is matched.
     if (Option.isNone(thread.activeTurn)) yield* readLastTurn(thread.lastTurn);
-    yield* Effect.forkScoped(consume);
+    yield* Effect.forkScoped(recovery.loop);
 
     const interrupt = interruptTurn();
     const running = {

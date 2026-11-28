@@ -13,30 +13,37 @@ describe("the session channel's tool calls in flight", () => {
         ToolStarted.make({ session, callId, tool, input: null });
       const finished = (callId: string, tool: string) =>
         ToolFinished.make({ session, callId, tool, output: "ok", isError: false });
+      const inFlight = channel.toolsInFlight.pipe(
+        Effect.map((calls) => calls.map(({ callId, tool }) => `${callId}:${tool}`)),
+      );
 
       yield* channel.restoreToolsInFlight([{ callId: "restored", tool: "bash" }]);
-      assert.deepStrictEqual(yield* channel.toolsInFlight, [{ callId: "restored", tool: "bash" }]);
-      assert.strictEqual(yield* channel.toolCalls, 0);
+      const restored = yield* inFlight;
+      assert.deepStrictEqual(restored, ["restored:bash"]);
 
       yield* channel.emit(started("call-1", "read"));
       assert.isTrue(channel.emitUnsafe(started("call-2", "edit")));
-      assert.deepStrictEqual(yield* channel.toolsInFlight, [
-        { callId: "restored", tool: "bash" },
-        { callId: "call-1", tool: "read" },
-        { callId: "call-2", tool: "edit" },
-      ]);
+      const running = yield* inFlight;
+      assert.deepStrictEqual(running, ["restored:bash", "call-1:read", "call-2:edit"]);
 
       yield* channel.emit(finished("call-1", "read"));
       assert.isTrue(channel.emitUnsafe(finished("restored", "bash")));
       yield* channel.emit(finished("unknown-call", "bash"));
-      assert.deepStrictEqual(yield* channel.toolsInFlight, [{ callId: "call-2", tool: "edit" }]);
+      const remaining = yield* inFlight;
+      assert.deepStrictEqual(remaining, ["call-2:edit"]);
 
-      assert.deepStrictEqual(yield* channel.endToolsInFlight, [{ callId: "call-2", tool: "edit" }]);
-      assert.deepStrictEqual(yield* channel.toolsInFlight, []);
-      assert.strictEqual(yield* channel.toolCalls, 2);
-      assert.strictEqual(yield* channel.toolResults, 3);
+      const ended = yield* channel.endToolsInFlight;
+      const after = yield* inFlight;
+      assert.deepStrictEqual(ended, [{ callId: "call-2", tool: "edit" }]);
+      assert.deepStrictEqual(after, []);
+
+      const calls = yield* channel.toolCalls;
+      const results = yield* channel.toolResults;
+      const events = yield* Queue.clear(channel.events);
+      assert.strictEqual(calls, 2, "a restored call emits no ToolStarted event");
+      assert.strictEqual(results, 3);
       assert.deepStrictEqual(
-        (yield* Queue.clear(channel.events)).map((event) => event._tag),
+        events.map((event) => event._tag),
         ["ToolStarted", "ToolStarted", "ToolFinished", "ToolFinished", "ToolFinished"],
       );
     }),

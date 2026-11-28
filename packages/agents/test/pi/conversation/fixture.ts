@@ -60,6 +60,7 @@ export const conversation = (
     readonly idleAnsweredOperator?: boolean;
   } = {},
   maxBackgroundWaitMinutes: Option.Option<number> = Option.none(),
+  policy: (restored: RestartState) => ContinuationPolicy = policyOf,
 ) =>
   Effect.gen(function* () {
     const channel = yield* sessionChannel({ sessionId: session.id, label: "Conversation test" });
@@ -67,7 +68,7 @@ export const conversation = (
     const controls = yield* sessionConversation({
       session,
       channel,
-      policy: policyOf(
+      policy: policy(
         RestartState.make({
           held: restored.held ?? false,
           idle: restored.idle ?? Option.none(),
@@ -113,6 +114,7 @@ export const conversation = (
       controls.observe({ ids, at });
     return {
       ...controls,
+      channel,
       read,
       result,
       turns,
