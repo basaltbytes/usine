@@ -11,7 +11,7 @@ import {
 import { SessionTokensUpdated, TokenCount, UsdAmount } from "@usine/core/agent/session";
 import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { GatewayCredentialKind, WorkerName } from "@usine/core/worker";
+import { GatewayCredentialKind, MachineId, WorkerName } from "@usine/core/worker";
 import { Clock, Context, Effect, Fiber, Layer, Option, Schema } from "effect";
 import { AttemptRequest } from "../src/attempt-runtime.ts";
 import { REPLACEMENT_ASSIGNMENT } from "../src/coordinator/rules.ts";
@@ -327,6 +327,8 @@ describe("event-driven coordinator child recovery on SQLite", () => {
 
   const unresumable = {
     worker: "the original worker, machine, or checkout is unavailable",
+    machine: "the original worker, machine, or checkout is unavailable",
+    checkout: "the original worker, machine, or checkout is unavailable",
     harness: "harness mismatch (saved codex, current claude)",
     "harness-stop-fails":
       "the saved child may still be running because stopping it before the harness change failed: SSH connection unavailable",
@@ -375,7 +377,7 @@ describe("event-driven coordinator child recovery on SQLite", () => {
         );
         const supervised = yield* stored(database, attemptId);
         yield* first.stop;
-        if (change !== "worker")
+        if (change === "harness" || change === "harness-stop-fails" || change === "undecodable")
           yield* rewriteSaved(
             database,
             attemptId,
@@ -384,10 +386,13 @@ describe("event-driven coordinator child recovery on SQLite", () => {
         const beforeRestart = recording.outbound().length;
 
         const second = yield* orchestrator(sqliteJournal(database).pipe(coordinatorOver(backend)));
-        const attached =
-          change === "worker"
-            ? AttemptRequest.make({ ...request, worker: WorkerName.make("replacement") })
-            : request;
+        const attached = AttemptRequest.make({
+          ...request,
+          worker: change === "worker" ? WorkerName.make("replacement") : request.worker,
+          machine:
+            change === "machine" ? Option.some(MachineId.make("replacement")) : request.machine,
+          cwd: change === "checkout" ? "/workspace/replacement" : request.cwd,
+        });
         const failure = yield* second.attempts.execute(attached, recording.sink).pipe(Effect.flip);
         const after = yield* stored(database, attemptId);
         yield* second.stop;

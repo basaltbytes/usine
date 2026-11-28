@@ -745,6 +745,79 @@ describe("event-driven coordinator operator input across restarts", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live(
+    "sends one receipt for a restored input that the child reads as its delegation ends",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* temporaryDatabase;
+        const request = coordinated("input/restart/read-at-end");
+        const attemptId = request.spec.attemptId;
+        const recording = recordingSink();
+        const first = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+        yield* first.execute(request, recording.sink);
+        const working = yield* first.nextChild;
+        yield* saveSession(working, request);
+        yield* sessionsStarted(recording, 2);
+        yield* first.attempts.intervene(
+          attemptId,
+          toParent(AttemptChannel.Steer.make({ message: "Fix the third finding." })),
+        );
+        yield* first.stop;
+        const beforeRestart = recording.outbound().length;
+
+        const saving = yield* Deferred.make<ChildSessionJournal["Service"]>();
+        const capturing = Layer.effectContext(
+          Effect.gen(function* () {
+            const services = yield* Effect.context<ChildBackend | StubChildren>();
+            const backend = Context.get(services, ChildBackend);
+            return Context.add(services, ChildBackend, {
+              ...backend,
+              launch: (child) =>
+                ChildSessionJournal.pipe(
+                  Effect.tap((journal) => Deferred.succeed(saving, journal)),
+                  Effect.andThen(backend.launch(child)),
+                ),
+            });
+          }),
+        ).pipe(Layer.provide(stubChildBackendLayer));
+        const second = yield* orchestrator(
+          sqliteJournal(database).pipe(coordinatorOver(capturing)),
+        );
+        const execution = yield* second.execute(request, recording.sink);
+        const resumed = yield* second.nextChild;
+        const journal = yield* Deferred.await(saving);
+        const unread = resumed.request.unread.map(({ id }) => id);
+        yield* resumed.reply("Fixed the third finding.");
+        // The child reports its read while its delegation ends, and again after it ended.
+        for (const id of [...unread, ...unread])
+          yield* journal.delivered(
+            id,
+            Option.some(AttemptChannel.InterventionState.make({ held: false, paused: false })),
+          );
+        yield* Fiber.join(execution);
+        for (const id of unread)
+          yield* journal.delivered(
+            id,
+            Option.some(AttemptChannel.InterventionState.make({ held: false, paused: false })),
+          );
+        const after = yield* stored(database, attemptId);
+        yield* second.stop;
+
+        assert.lengthOf(unread, 1);
+        assert.deepStrictEqual(
+          receipts(recording.outbound().slice(beforeRestart)).map(({ inputSequence }) =>
+            Number(inputSequence),
+          ),
+          [1],
+        );
+        assert.deepStrictEqual(
+          Option.map(after, ({ inputs }) => inputs),
+          Option.some([]),
+        );
+        assertAdmitted(attemptId, recording.outbound());
+      }).pipe(Effect.scoped),
+  );
+
   it.live("restores the native user-message items that the child observed after a restart", () =>
     Effect.gen(function* () {
       const database = yield* temporaryDatabase;

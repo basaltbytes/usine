@@ -45,6 +45,7 @@ import {
   AttemptJournal,
   EventSequence,
   JournalError,
+  type ProgressChange,
   Settled,
 } from "../src/coordinator/journal.ts";
 import { outboxFor } from "../src/coordinator/outbox.ts";
@@ -86,6 +87,31 @@ const holdingStartDelegation =
         });
       }),
     ).pipe(Layer.provide(journal));
+
+/**
+ * Fails every `saveProgress` of a change tagged `tag` with `JournalError`, as a storage failure
+ * during that write does.
+ */
+const failingProgress = (tag: ProgressChange["_tag"]) => (journal: Layer.Layer<AttemptJournal>) =>
+  Layer.effect(
+    AttemptJournal,
+    Effect.gen(function* () {
+      const inner = yield* AttemptJournal;
+      return AttemptJournal.of({
+        ...inner,
+        saveProgress: (attemptId, number, change) =>
+          change._tag === tag
+            ? Effect.fail(
+                JournalError.make({
+                  operation: `save the child's ${tag} progress`,
+                  attemptId,
+                  cause: new Error("disk I/O error"),
+                }),
+              )
+            : inner.saveProgress(attemptId, number, change),
+      });
+    }),
+  ).pipe(Layer.provide(journal));
 
 /**
  * Stops a launch before it returns, optionally after the harness saves its session reference.
@@ -413,6 +439,62 @@ describe("event-driven coordinator runtime", () => {
       const [started] = outbound;
       assert.isTrue(
         started?.payload._tag === "Started" && Option.isNone(started.payload.parentModel),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("completes with the child's report when a progress checkpoint fails", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("coordinator/checkpoint-fails");
+      const attemptId = request.spec.attemptId;
+      const recording = recordingSink();
+      const process = yield* orchestrator(
+        sqliteJournal(database).pipe(failingProgress("OutputSaved"), coordinator),
+      );
+      const execution = yield* process.execute(request, recording.sink);
+      const child = yield* process.nextChild;
+      yield* child.emit(TextOutput.make({ session: child.request.session, text: "Working" }));
+      yield* child.reply("Opened #12.");
+      const report = yield* Fiber.join(execution);
+      yield* process.stop;
+      const snapshot = yield* stored(database, attemptId);
+
+      assert.strictEqual(report.message, "Opened #12.");
+      assert.deepStrictEqual(
+        Option.map(snapshot, ({ delegations }) =>
+          delegations.map(({ progress }) => Option.map(progress, ({ output }) => output)),
+        ),
+        Option.some([Option.some("")]),
+      );
+      assert.deepStrictEqual(trace(recording.outbound()), [
+        "Started",
+        "child.SessionStarted",
+        "child.TextOutput",
+        "child.TextOutput",
+        "child.SessionFinished",
+        "Final",
+      ]);
+      assertAdmitted(attemptId, recording.outbound());
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("fails as infrastructure when the journal fails outside a progress checkpoint", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("coordinator/journal-fails");
+      const process = yield* orchestrator(
+        sqliteJournal(database).pipe(failingProgress("Launched"), coordinator),
+      );
+      const failure = yield* process.attempts
+        .execute(request, recordingSink().sink)
+        .pipe(Effect.flip, Effect.timeout("5 seconds"));
+      yield* process.stop;
+
+      assert.strictEqual(failure._tag, "InfraFailure");
+      assert.strictEqual(
+        failure.message,
+        "Could not save the child's Launched progress: disk I/O error",
       );
     }).pipe(Effect.scoped),
   );
@@ -1728,6 +1810,42 @@ describe("event-driven coordinator restarts on SQLite", () => {
         );
       }).pipe(Effect.scoped),
     );
+
+  it.live("resumes a child whose launch saved its conversation and didn't return", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("restart/saved-during-launch", 1);
+      const attemptId = request.spec.attemptId;
+      const recording = recordingSink();
+      const launching = yield* Deferred.make<void>();
+      const first = yield* orchestrator(
+        coordinatorLayer.pipe(
+          Layer.provide(Layer.mergeAll(sqliteJournal(database), WakeUp.rules)),
+          Layer.provideMerge(hangingLaunches(launching, "after-save")),
+        ),
+      );
+      yield* first.execute(request, recording.sink);
+      yield* Deferred.await(launching);
+      yield* first.stop;
+
+      const second = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const execution = yield* second.execute(request, recording.sink);
+      const resumed = yield* second.nextChild;
+      yield* resumed.reply("Opened #12.");
+      const report = yield* Fiber.join(execution);
+      yield* second.stop;
+
+      assert.strictEqual(report.message, "Opened #12.");
+      assert.strictEqual(resumed.request.session.id, childSessionId(attemptId, 1));
+      assert.deepStrictEqual(
+        resumed.request.resume,
+        Option.some(
+          HarnessSession.make({ id: HarnessSessionId.make("not-created-yet"), cwd: request.cwd }),
+        ),
+      );
+      assertAdmitted(attemptId, recording.outbound());
+    }).pipe(Effect.scoped),
+  );
 
   it.live("fails a relaunched child as new without starting a replacement after a crash", () =>
     Effect.gen(function* () {
