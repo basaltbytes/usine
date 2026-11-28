@@ -47,8 +47,8 @@ export const capabilityProofs = {
   ephemeral: proven("ephemeral"),
   "durable-coordination": {
     _tag: "Suites",
-    files: { pi: ["../durable/test/subagent-recovery.test.ts"] },
-    reason: "The durable journal belongs to the parent session, which runs outside the adapters",
+    files: {},
+    reason: "No adapter runs its session inside the durable journal, so no harness may declare it",
   },
   "plan-windows": {
     _tag: "Suites",

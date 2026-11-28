@@ -22,7 +22,6 @@ export const pi = HarnessDescriptor.make({
       placements: ["orchestrator"],
       credentials: ["host-login", "gateway", "gateway-subscription", "gateway-api-key"],
       supported: [
-        "durable-coordination",
         "resume-session",
         "steer",
         "interrupt",
@@ -35,6 +34,11 @@ export const pi = HarnessDescriptor.make({
         "ephemeral",
       ],
       lacking: [
+        Lacking.make({
+          capability: "durable-coordination",
+          reason:
+            "Pi persists conversations without a durable journal of usine tool intents and results",
+        }),
         Lacking.make({
           capability: "plan-windows",
           reason: "Pi does not report subscription rate windows",
@@ -60,7 +64,7 @@ export const pi = HarnessDescriptor.make({
         Lacking.make({
           capability: "durable-coordination",
           reason:
-            "Pi children persist conversations without a durable journal of usine tool intents and results",
+            "Pi persists conversations without a durable journal of usine tool intents and results",
         }),
         Lacking.make({
           capability: "plan-windows",
