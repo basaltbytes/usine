@@ -42,10 +42,7 @@ interface WorkspaceLayout {
 }
 
 /** Runs one cleanup step, and logs and ignores its failure, so later steps still run. */
-export type CleanupStep<E> = <A>(
-  resource: string,
-  effect: Effect.Effect<A, E>,
-) => Effect.Effect<void>;
+type CleanupStep<E> = <A>(resource: string, effect: Effect.Effect<A, E>) => Effect.Effect<void>;
 
 /** The Attempt's checkout: how it is created and removed, and where git runs in it. */
 export interface CheckoutOps<E> {
@@ -167,14 +164,18 @@ type KeptReason =
   | "unpreserved-work"
   | "recovery";
 
-/** Whether an Attempt's checkout is gone after its release or recovery, or stays, and why. */
+/**
+ * Whether an Attempt's checkout must stay after its release or recovery, and why. `Removed`
+ * means that nothing of the checkout must stay: its removal ran, though a cleanup step that
+ * failed can leave files behind.
+ */
 export type CheckoutDisposition = Data.TaggedEnum<{
   Removed: {};
   Kept: { readonly reason: KeptReason };
 }>;
 export const CheckoutDisposition = Data.taggedEnum<CheckoutDisposition>();
 
-export interface ProvisionOptions<E> {
+interface ProvisionOptions<E> {
   readonly request: CheckoutRequest;
   readonly url: string;
   readonly host: string;
@@ -712,7 +713,7 @@ export const provisionWorktree = Effect.fn("Executor.provisionWorktree")(functio
   } satisfies ProvisionedWorktree;
 });
 
-export interface ReattachOptions<E> extends ReleaseOptions<E> {
+interface ReattachOptions<E> extends ReleaseOptions<E> {
   /** The RunSpec from the parent's durable request. */
   readonly spec: AttemptChannel.RunSpec;
   readonly confirmStop: Effect.Effect<void, E>;
@@ -762,7 +763,7 @@ export const reattachWorktree = Effect.fn("Executor.reattachWorktree")(function*
   } satisfies ProvisionedWorktree;
 });
 
-export interface RecoveryOptions<E> {
+interface RecoveryOptions<E> {
   readonly attempt: AttemptRecovery;
   readonly host: string;
   readonly worktree: string;
