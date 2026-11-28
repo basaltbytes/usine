@@ -2,6 +2,8 @@ import { AttemptSummary } from "@usine/engine/run-reader";
 import { RequestPermissions, RoleBinding, ProjectScope, GitHubUserId } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
 import { configurationLayer } from "./support/configuration.ts";
+import { fixedInstanceLayer } from "./support/current-instance.ts";
+import type { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { AttentionAcknowledgements } from "@usine/engine/attention";
 import { PriorityValue } from "@usine/config/loop";
 import { assert, describe, it } from "@effect/vitest";
@@ -367,6 +369,9 @@ const deskLayer = (
     readonly runs: ReadonlyArray<RunSummary>;
     readonly unconfirmed: ReadonlyArray<UnconfirmedStop>;
   } = { runs: [], unconfirmed: [] },
+  current: Layer.Layer<CurrentInstance, Schema.SchemaError> = Layer.unwrap(
+    Effect.map(instance, fixedInstanceLayer),
+  ),
 ) => {
   const all = [...runs, ...stopped.runs];
   const reader = Layer.succeed(RunReader)({
@@ -490,6 +495,7 @@ const deskLayer = (
     ]),
   });
   return OperatorObservation.layer.pipe(
+    Layer.provide(current),
     Layer.provide(catalogPools),
     Layer.provide(configurationLayer),
     Layer.provide(
@@ -524,9 +530,7 @@ const polled = [RepositoryPoll.make({ repository, completedAt: time("11:59:00") 
 describe("Operator desk", () => {
   it.effect("says why each Item a Loop matches has no Attempt running on it", () =>
     Effect.gen(function* () {
-      const fixtureInstance = yield* instance;
-
-      const desk = yield* (yield* OperatorObservation).desk(fixtureInstance);
+      const desk = yield* (yield* OperatorObservation).desk;
       assert.deepStrictEqual(
         desk.notMoving.map(({ loop, item, reason }) => [item.number, loop, reason._tag]),
         [
@@ -561,9 +565,7 @@ describe("Operator desk", () => {
     "says that an Item's open Run waits for the stop of an earlier Attempt on the Item",
     () =>
       Effect.gen(function* () {
-        const fixtureInstance = yield* instance;
-
-        const desk = yield* (yield* OperatorObservation).desk(fixtureInstance);
+        const desk = yield* (yield* OperatorObservation).desk;
         const reason = desk.notMoving.find(({ item }) => item.number === 4)?.reason;
         assert(reason?._tag === "WaitingForStop");
         assert.strictEqual(reason.run.id, RunId.make("queued-4"));
@@ -644,24 +646,26 @@ describe("Operator desk", () => {
             role,
             scope: ProjectScope.make({ project: ProjectId.make("visible") }),
           }).permissions;
-          const desk = yield* observation
-            .desk(loaded)
-            .pipe(Effect.provideService(RequestPermissions, grants));
+          const desk = yield* observation.desk.pipe(
+            Effect.provideService(RequestPermissions, grants),
+          );
           assert.deepStrictEqual(
             desk.lastOutcomes.map(({ run }) => run.id),
             closed.slice(110, 120).map(({ run }) => run.id),
           );
         }
-        const empty = yield* observation
-          .desk(loaded)
-          .pipe(Effect.provideService(RequestPermissions, []));
+        const empty = yield* observation.desk.pipe(Effect.provideService(RequestPermissions, []));
         assert.deepStrictEqual(empty.lastOutcomes, []);
-        const admin = yield* observation.desk(loaded);
+        const admin = yield* observation.desk;
         assert.deepStrictEqual(
           admin.lastOutcomes.map(({ run }) => run.id),
           closed.slice(0, 10).map(({ run }) => run.id),
         );
-      }).pipe(Effect.provide(deskLayer(polled, { runs: closed, unconfirmed: [] })));
+      }).pipe(
+        Effect.provide(
+          deskLayer(polled, { runs: closed, unconfirmed: [] }, fixedInstanceLayer(loaded)),
+        ),
+      );
     }),
   );
 });

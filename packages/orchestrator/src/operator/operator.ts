@@ -24,6 +24,9 @@ import { BillingPools } from "@usine/core/agent/pool";
 import { AttemptContext, AttemptId } from "@usine/core/attempt";
 import { Intervention } from "@usine/core/attempt/channel";
 import type { LoadedInstance } from "@usine/config/instance";
+import { AgentName } from "@usine/core/agent";
+import { CurrentInstance } from "../current-instance/current-instance.ts";
+import { type ConfigurationView, OperatorConfiguration } from "./configuration/view.ts";
 import { loopCiPolicy } from "@usine/config/loop";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
@@ -143,13 +146,15 @@ const makeOperatorObservation = Effect.gen(function* () {
   const tasks = yield* TaskReader;
   const { desk } = yield* OperatorDesk;
   const { statistics, runStatistics } = yield* OperatorStatistics;
+  const configuration = yield* OperatorConfiguration;
+  const instances = yield* CurrentInstance;
 
   const task = Effect.fn("Operator.task")(function* (
-    instance: LoadedInstance,
     repository: RepositoryName,
     item: ItemNumber,
     depth: TaskReadDepth,
   ) {
+    const instance = yield* instances.get;
     yield* Effect.annotateCurrentSpan({ repository, item, depth });
     yield* requirePermission("read", repositoryScope(instance, repository));
     const [view, current] = yield* Effect.all(
@@ -159,11 +164,11 @@ const makeOperatorObservation = Effect.gen(function* () {
     return TaskView.make({ ...view, needsYou: taskNeedsAttention(view, current.needsYou) });
   });
   const item = Effect.fn("Operator.item")(function* (
-    instance: LoadedInstance,
     repository: RepositoryName,
     number: ItemNumber,
     cursor: ItemEntryCursor,
   ) {
+    const instance = yield* instances.get;
     yield* Effect.annotateCurrentSpan({ repository, item: number, ...cursor });
     yield* requirePermission("read", repositoryScope(instance, repository));
     const current = yield* overview(instance);
@@ -217,18 +222,42 @@ const makeOperatorObservation = Effect.gen(function* () {
   });
 
   return {
-    ...pages,
-    overview: (instance: LoadedInstance) =>
+    overview: Effect.flatMap(instances.get, (instance) =>
       overview(instance).pipe(Effect.flatMap((view) => filterOverview(instance, view))),
+    ),
+    detail: (runId: RunId, request?: TranscriptRequest) =>
+      Effect.flatMap(instances.get, (instance) => pages.detail(instance, runId, request)),
+    brief: (runId: RunId) =>
+      Effect.flatMap(instances.get, (instance) => pages.brief(instance, runId)),
+    runText: (runId: RunId, part: RunTextPart, attempt: Option.Option<AttemptId>, offset: number) =>
+      Effect.flatMap(instances.get, (instance) =>
+        pages.runText(instance, runId, part, attempt, offset),
+      ),
+    transcriptPage: (
+      runId: RunId,
+      attempt: Option.Option<AttemptId>,
+      before: Option.Option<TranscriptSequence>,
+      offset: number,
+    ) =>
+      Effect.flatMap(instances.get, (instance) =>
+        pages.transcriptPage(instance, runId, attempt, before, offset),
+      ),
     task,
     item,
-    desk,
-    statistics,
-    runStatistics,
+    desk: Effect.flatMap(instances.get, desk),
+    statistics: (window: StatisticsWindow) =>
+      Effect.flatMap(instances.get, (instance) => statistics(instance, window)),
+    runStatistics: (window: StatisticsWindow) =>
+      Effect.flatMap(instances.get, (instance) => runStatistics(instance, window)),
+    configuration: Effect.flatMap(instances.get, configuration.view),
+    agents: Effect.map(instances.get, ({ agents }) => agents.map(({ name }) => name)),
   } as const;
 });
 
-/** The read-only operator surface, which needs no trigger execution. */
+/**
+ * The read-only operator surface, which needs no trigger execution. Each call reads the current
+ * instance once, at its start.
+ */
 export class OperatorObservation extends Context.Service<
   OperatorObservation,
   {
@@ -237,15 +266,12 @@ export class OperatorObservation extends Context.Service<
      * result is cached until the projection revision or instance changes, except for running
      * Attempts' token usage.
      */
-    readonly overview: (
-      instance: LoadedInstance,
-    ) => Effect.Effect<ReadyOverview, OperatorObservationError>;
+    readonly overview: Effect.Effect<ReadyOverview, OperatorObservationError>;
     /**
      * Reads one Run and a bounded transcript page, where `request` selects the latest, newer, or
      * earlier activity.
      */
     readonly detail: (
-      instance: LoadedInstance,
       runId: RunId,
       request?: TranscriptRequest,
     ) => Effect.Effect<RunDetailView, OperatorObservationError>;
@@ -256,7 +282,6 @@ export class OperatorObservation extends Context.Service<
      * among the Board's newest Items.
      */
     readonly task: (
-      instance: LoadedInstance,
       repository: RepositoryName,
       item: ItemNumber,
       depth: TaskReadDepth,
@@ -265,16 +290,12 @@ export class OperatorObservation extends Context.Service<
      * Reads the Run without its event payload and transcript, with the beginnings of its task
      * prompt, result message, and newest kept report.
      */
-    readonly brief: (
-      instance: LoadedInstance,
-      runId: RunId,
-    ) => Effect.Effect<RunBriefView, OperatorObservationError>;
+    readonly brief: (runId: RunId) => Effect.Effect<RunBriefView, OperatorObservationError>;
     /**
      * Reads the page of one of the Run's texts from `offset`. For `report`, reads the report of
      * `attempt`, or of the newest Attempt that kept one.
      */
     readonly runText: (
-      instance: LoadedInstance,
       runId: RunId,
       part: RunTextPart,
       attempt: Option.Option<AttemptId>,
@@ -285,7 +306,6 @@ export class OperatorObservation extends Context.Service<
      * newest entry before `before`, starting `offset` into that entry's text.
      */
     readonly transcriptPage: (
-      instance: LoadedInstance,
       runId: RunId,
       attempt: Option.Option<AttemptId>,
       before: Option.Option<TranscriptSequence>,
@@ -296,7 +316,6 @@ export class OperatorObservation extends Context.Service<
      * comments, and reviews from `cursor`. Fails if the Item isn't on its Project's Board.
      */
     readonly item: (
-      instance: LoadedInstance,
       repository: RepositoryName,
       item: ItemNumber,
       cursor: ItemEntryCursor,
@@ -305,14 +324,13 @@ export class OperatorObservation extends Context.Service<
      * Builds the instance's desk: running Attempts, matched Items with no running Attempt, recently
      * closed Runs, Worker slots and preflights, and poll times.
      */
-    readonly desk: (instance: LoadedInstance) => Effect.Effect<DeskView, OperatorObservationError>;
+    readonly desk: Effect.Effect<DeskView, OperatorObservationError>;
     /**
      * Computes the tasks done in `window`: their count and duration from first Run to merge, the
      * split of that time and of their tokens by Loop, the first-time-right share, and the operator
      * actions per task.
      */
     readonly statistics: (
-      instance: LoadedInstance,
       window: StatisticsWindow,
     ) => Effect.Effect<StatisticsView, OperatorObservationError>;
     /**
@@ -320,9 +338,12 @@ export class OperatorObservation extends Context.Service<
      * time, tokens, and cost, and the throughput, Worker, retry, and Needs attention measures.
      */
     readonly runStatistics: (
-      instance: LoadedInstance,
       window: StatisticsWindow,
     ) => Effect.Effect<RunStatisticsView, OperatorObservationError>;
+    /** Builds the instance's configuration view with runtime state. */
+    readonly configuration: Effect.Effect<ConfigurationView, EnginePersistenceError>;
+    /** Lists the names of the instance's Agents. */
+    readonly agents: Effect.Effect<ReadonlyArray<AgentName>>;
   }
 >()("@usine/orchestrator/operator/operator/OperatorObservation") {
   /**
@@ -334,6 +355,7 @@ export class OperatorObservation extends Context.Service<
       Layer.mergeAll(
         TaskReader.layer,
         OperatorDesk.layer,
+        OperatorConfiguration.layer,
         OverviewReader.layer.pipe(
           Layer.provide(
             Layer.mergeAll(RunUsageReader.layer, LoopMatches.layer, WebhookHealth.layer),
@@ -347,6 +369,25 @@ export class OperatorObservation extends Context.Service<
     ),
   );
 }
+
+/** Returns the project-qualified name of `loop`, which may be a short name while it is unique. */
+const resolveLoop = (instance: LoadedInstance, loop: LoopName) =>
+  Option.match(resolveLoopName(instance.loops, loop), {
+    onNone: () =>
+      Effect.logInfo("Loop name refused; no loaded Loop has it, or it is ambiguous", {
+        loop,
+      }).pipe(
+        Effect.andThen(
+          Effect.fail(
+            LoopNotFoundError.make({
+              loop,
+              message: "Loop is missing or ambiguous. Use project/loop.",
+            }),
+          ),
+        ),
+      ),
+    onSome: Effect.succeed,
+  });
 
 const makeOperator = Effect.gen(function* () {
   const expressions = yield* ExpressionEngine;
@@ -365,12 +406,11 @@ const makeOperator = Effect.gen(function* () {
   const githubChanges = yield* RunGitHubChanges;
   const ci = yield* CiMonitor;
   const pools = yield* BillingPools;
+  const instances = yield* CurrentInstance;
   const scope = yield* Effect.scope;
 
-  const dismissNeed = Effect.fn("Operator.dismissNeed")(function* (
-    instance: LoadedInstance,
-    key: AttentionKey,
-  ) {
+  const dismissNeed = Effect.fn("Operator.dismissNeed")(function* (key: AttentionKey) {
+    const instance = yield* instances.get;
     yield* requirePermission("admin", InstanceScope.make());
     yield* Effect.annotateCurrentSpan({ needId: key.id });
 
@@ -398,7 +438,8 @@ const makeOperator = Effect.gen(function* () {
     yield* requirePermission("operate", repositoryScope(instance, repository));
   });
 
-  const approve = Effect.fn("Operator.approve")(function* (instance: LoadedInstance, runId: RunId) {
+  const approve = Effect.fn("Operator.approve")(function* (runId: RunId) {
+    const instance = yield* instances.get;
     yield* requireRunOperation(instance, runId);
     yield* Effect.annotateCurrentSpan({ runId });
     const current = yield* runs.inspect(runId);
@@ -434,10 +475,10 @@ const makeOperator = Effect.gen(function* () {
   });
 
   const resolveFailure = Effect.fn("Operator.resolveFailure")(function* (
-    instance: LoadedInstance,
     runId: RunId,
     attemptId: AttemptId,
   ) {
+    const instance = yield* instances.get;
     yield* requireRunOperation(instance, runId);
     yield* Effect.annotateCurrentSpan({ runId, attemptId });
     const actor = yield* requestActor(instance.config.operator);
@@ -445,17 +486,18 @@ const makeOperator = Effect.gen(function* () {
   });
 
   const applyCiLabels = Effect.fn("Operator.applyCiLabels")(function* (
-    instance: LoadedInstance,
     runId: RunId,
     attemptId: AttemptId,
   ) {
+    const instance = yield* instances.get;
     yield* requireRunOperation(instance, runId);
     yield* Effect.annotateCurrentSpan({ runId, attemptId });
     const actor = yield* requestActor(instance.config.operator);
     yield* ci.applyLabelsAfterGreen(instance, runId, attemptId, actor);
   });
 
-  const retry = Effect.fn("Operator.retry")(function* (instance: LoadedInstance, runId: RunId) {
+  const retry = Effect.fn("Operator.retry")(function* (runId: RunId) {
+    const instance = yield* instances.get;
     yield* requireRunOperation(instance, runId);
     yield* Effect.annotateCurrentSpan({ runId });
 
@@ -470,10 +512,10 @@ const makeOperator = Effect.gen(function* () {
   });
 
   const editAndRetry = Effect.fn("Operator.editAndRetry")(function* (
-    instance: LoadedInstance,
     runId: RunId,
     edit: EditAndRetry,
   ) {
+    const instance = yield* instances.get;
     yield* requireRunOperation(instance, runId);
     yield* Effect.annotateCurrentSpan({ runId, agent: edit.agent });
     const file = instance.agents.find(({ name }) => name === edit.agent);
@@ -494,11 +536,8 @@ const makeOperator = Effect.gen(function* () {
     yield* Effect.logInfo("Operator amended and retried Run", { runId, agent: agent.name });
   });
 
-  const runAgain = Effect.fn("Operator.runAgain")(function* (
-    instance: LoadedInstance,
-    runId: RunId,
-    edit: EditAndRetry,
-  ) {
+  const runAgain = Effect.fn("Operator.runAgain")(function* (runId: RunId, edit: EditAndRetry) {
+    const instance = yield* instances.get;
     yield* requireRunOperation(instance, runId);
     yield* Effect.annotateCurrentSpan({ runId, agent: edit.agent });
     const current = yield* runs.inspect(runId);
@@ -555,10 +594,10 @@ const makeOperator = Effect.gen(function* () {
   });
 
   const intervene = Effect.fn("Operator.intervene")(function* (
-    instance: LoadedInstance,
     runId: RunId,
     input: SessionIntervention,
   ) {
+    const instance = yield* instances.get;
     yield* requireRunOperation(instance, runId);
     yield* Effect.annotateCurrentSpan({
       runId,
@@ -577,19 +616,24 @@ const makeOperator = Effect.gen(function* () {
     );
   });
 
-  const cancel = Effect.fn("Operator.cancel")(function* (instance: LoadedInstance, runId: RunId) {
+  const cancel = Effect.fn("Operator.cancel")(function* (runId: RunId) {
+    const instance = yield* instances.get;
     yield* requireRunOperation(instance, runId);
     yield* Effect.annotateCurrentSpan({ runId });
     yield* runs.cancel(runId);
     yield* Effect.logInfo("Operator canceled Run", { runId });
   });
 
-  const pause = Effect.fn("Operator.pause")(function* (loop: LoopName) {
+  const pause = Effect.fn("Operator.pause")(function* (requested: LoopName) {
+    const instance = yield* instances.get;
+    const loop = yield* resolveLoop(instance, requested);
     yield* requirePermission("operate", loopScope(loop));
     yield* Effect.annotateCurrentSpan({ loop });
     return yield* controls.pause(loop);
   });
-  const unpause = Effect.fn("Operator.unpause")(function* (loop: LoopName) {
+  const unpause = Effect.fn("Operator.unpause")(function* (requested: LoopName) {
+    const instance = yield* instances.get;
+    const loop = yield* resolveLoop(instance, requested);
     yield* requirePermission("operate", loopScope(loop));
     yield* Effect.annotateCurrentSpan({ loop });
     const state = yield* controls.unpause(loop);
@@ -609,7 +653,8 @@ const makeOperator = Effect.gen(function* () {
   });
 
   const moveBoardItem = Effect.fn("Operator.moveBoardItem")(
-    function* (instance: LoadedInstance, move: BoardMove) {
+    function* (move: BoardMove) {
+      const instance = yield* instances.get;
       yield* requirePermission("operate", repositoryScope(instance, move.repository));
       yield* Effect.annotateCurrentSpan({
         repository: move.repository,
@@ -713,9 +758,9 @@ const makeOperator = Effect.gen(function* () {
   );
 
   const resetCycleBudget = Effect.fn("Operator.resetCycleBudget")(function* (
-    instance: LoadedInstance,
     askId: CycleBudgetAskId,
   ) {
+    const instance = yield* instances.get;
     const ask = (yield* budgets.asks).find((ask) => ask.id === askId);
     yield* requirePermission(
       "operate",
@@ -734,10 +779,8 @@ const makeOperator = Effect.gen(function* () {
     return CycleBudgetResetView.make({ replayedCiFixEventIds: replayed });
   });
 
-  const callScope = Effect.fn("Operator.callScope")(function* (
-    instance: LoadedInstance,
-    target: CallScopeTarget,
-  ) {
+  const callScope = Effect.fn("Operator.callScope")(function* (target: CallScopeTarget) {
+    const instance = yield* instances.get;
     yield* Effect.annotateCurrentSpan({ target: target._tag });
     const resolved = yield* CallScopeTarget.$match(target, {
       Run: ({ runId }) =>
@@ -748,20 +791,10 @@ const makeOperator = Effect.gen(function* () {
       Repository: ({ repository }) =>
         Effect.succeed<ResolvedCall>({ target, scope: repositoryScope(instance, repository) }),
       Loop: ({ loop }) =>
-        Option.match(resolveLoopName(instance.loops, loop), {
-          onNone: () =>
-            Effect.fail(
-              LoopNotFoundError.make({
-                loop,
-                message: "Loop is missing or ambiguous. Use project/loop.",
-              }),
-            ),
-          onSome: (name) =>
-            Effect.succeed<ResolvedCall>({
-              target: CallScopeTarget.Loop({ loop: name }),
-              scope: loopScope(name),
-            }),
-        }),
+        Effect.map(resolveLoop(instance, loop), (name): ResolvedCall => ({
+          target: CallScopeTarget.Loop({ loop: name }),
+          scope: loopScope(name),
+        })),
       CycleBudgetAsk: ({ askId }) =>
         Effect.flatMap(budgets.asks, (asks) => {
           const ask = asks.find(({ id }) => id === askId);
@@ -793,12 +826,14 @@ const makeOperator = Effect.gen(function* () {
         Effect.asVoid,
       ),
     moveBoardItem,
-    githubChanges: (instance: LoadedInstance, runId: RunId) =>
-      reader.inspect(runId).pipe(
-        Effect.flatMap((snapshot) =>
-          requirePermission("read", repositoryScope(instance, snapshot.repository)),
+    githubChanges: (runId: RunId) =>
+      Effect.flatMap(instances.get, (instance) =>
+        reader.inspect(runId).pipe(
+          Effect.flatMap((snapshot) =>
+            requirePermission("read", repositoryScope(instance, snapshot.repository)),
+          ),
+          Effect.andThen(githubChanges.read(instance.config.workers, runId)),
         ),
-        Effect.andThen(githubChanges.read(instance.config.workers, runId)),
       ),
     pause,
     retry,
@@ -821,10 +856,7 @@ export class Operator extends Context.Service<
   Operator,
   OperatorObservation["Service"] & {
     /** Acknowledges only the displayed revision, preserving the run or ask state. */
-    readonly dismissNeed: (
-      instance: LoadedInstance,
-      key: AttentionKey,
-    ) => Effect.Effect<void, OperatorError>;
+    readonly dismissNeed: (key: AttentionKey) => Effect.Effect<void, OperatorError>;
     /** Removes the acknowledgement of this revision. */
     readonly undoDismissNeed: (key: AttentionKey) => Effect.Effect<void, OperatorError>;
     /**
@@ -832,20 +864,15 @@ export class Operator extends Context.Service<
      * events the reset replayed.
      */
     readonly resetCycleBudget: (
-      instance: LoadedInstance,
       askId: CycleBudgetAskId,
     ) => Effect.Effect<CycleBudgetResetView, OperatorError>;
     /**
      * Records the operator's approval of a waiting Run, attributed to the operator login in
      * `usine.yaml` if one is set. Execution still waits for Worker capacity.
      */
-    readonly approve: (
-      instance: LoadedInstance,
-      runId: RunId,
-    ) => Effect.Effect<void, OperatorError>;
+    readonly approve: (runId: RunId) => Effect.Effect<void, OperatorError>;
     /** Resolves attention for the displayed failed Attempt. Rejects stale requests. */
     readonly resolveFailure: (
-      instance: LoadedInstance,
       runId: RunId,
       attemptId: AttemptId,
     ) => Effect.Effect<void, OperatorError>;
@@ -857,7 +884,6 @@ export class Operator extends Context.Service<
      * Run's loop fails.
      */
     readonly applyCiLabels: (
-      instance: LoadedInstance,
       runId: RunId,
       attemptId: AttemptId,
     ) => Effect.Effect<void, OperatorError>;
@@ -867,31 +893,22 @@ export class Operator extends Context.Service<
      * target's repository or loop, or the instance. Fails with `AccessDenied` when the caller
      * can't read that scope.
      */
-    readonly callScope: (
-      instance: LoadedInstance,
-      target: CallScopeTarget,
-    ) => Effect.Effect<ResolvedCall, OperatorError>;
+    readonly callScope: (target: CallScopeTarget) => Effect.Effect<ResolvedCall, OperatorError>;
     /** Requests a new Attempt for a failed Run with its effective task and Agent. */
-    readonly retry: (instance: LoadedInstance, runId: RunId) => Effect.Effect<void, OperatorError>;
+    readonly retry: (runId: RunId) => Effect.Effect<void, OperatorError>;
     /** Amends a failed Run and requests its next Attempt atomically. */
-    readonly editAndRetry: (
-      instance: LoadedInstance,
-      runId: RunId,
-      edit: EditAndRetry,
-    ) => Effect.Effect<void, OperatorError>;
+    readonly editAndRetry: (runId: RunId, edit: EditAndRetry) => Effect.Effect<void, OperatorError>;
     /**
      * Opens a new Run for the Item state of a succeeded or canceled Run, with the edited task and
      * Agent and the Loop file's current settings. Returns the new Run, or the cycle-budget Ask that
      * the Item opened instead.
      */
     readonly runAgain: (
-      instance: LoadedInstance,
       runId: RunId,
       edit: EditAndRetry,
     ) => Effect.Effect<RunAgainResult, OperatorError>;
     /** Sends an attributed action through a live session's Attempt channel. */
     readonly intervene: (
-      instance: LoadedInstance,
       runId: RunId,
       input: SessionIntervention,
     ) => Effect.Effect<void, OperatorError>;
@@ -899,7 +916,7 @@ export class Operator extends Context.Service<
      * Cancels an open Run and interrupts its current Attempt. Does nothing if the Run is already
      * closed.
      */
-    readonly cancel: (instance: LoadedInstance, runId: RunId) => Effect.Effect<void, OperatorError>;
+    readonly cancel: (runId: RunId) => Effect.Effect<void, OperatorError>;
     /** Runs verify-only preflight on one idle worker and returns the stored checks. */
     readonly runWorkerPreflight: (
       worker: WorkerName,
@@ -914,26 +931,29 @@ export class Operator extends Context.Service<
      * Records the move, swaps lane labels on GitHub, and hints a refresh of the Item's Board
      * position and Loop matches. If the move can't be recorded, nothing is sent to GitHub.
      */
-    readonly moveBoardItem: (
-      instance: LoadedInstance,
-      move: BoardMove,
-    ) => Effect.Effect<void, BoardMoveError>;
+    readonly moveBoardItem: (move: BoardMove) => Effect.Effect<void, BoardMoveError>;
     /**
      * Reads the changes on the Run's GitHub Item during each Attempt from the Item's timeline: the
      * Agent's label, comment, and review changes, and the operator's Board moves.
      */
     readonly githubChanges: (
-      instance: LoadedInstance,
       runId: RunId,
     ) => Effect.Effect<RunGitHubChangesView, RunGitHubChangesError | AccessDenied>;
-    /** Pauses new work for a Loop; its existing Runs continue. */
+    /**
+     * Pauses new work for a Loop; its existing Runs continue. `loop` is project-qualified, or a
+     * short name while it is unique. Fails with `LoopNotFoundError` if no loaded Loop has the name,
+     * or if the short name is ambiguous.
+     */
     readonly pause: (
       loop: LoopName,
-    ) => Effect.Effect<LoopRuntimeState, EnginePersistenceError | AccessDenied>;
-    /** Lets the Loop's triggers open new Runs again. */
+    ) => Effect.Effect<LoopRuntimeState, LoopNotFoundError | EnginePersistenceError | AccessDenied>;
+    /**
+     * Lets the Loop's triggers open new Runs again. `loop` is named as for `pause`, and fails the
+     * same way.
+     */
     readonly unpause: (
       loop: LoopName,
-    ) => Effect.Effect<LoopRuntimeState, EnginePersistenceError | AccessDenied>;
+    ) => Effect.Effect<LoopRuntimeState, LoopNotFoundError | EnginePersistenceError | AccessDenied>;
   }
 >()("@usine/orchestrator/operator/operator") {
   /** Provides operator observations and mutations using the run engine and GitHub writers. */

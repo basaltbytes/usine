@@ -116,7 +116,6 @@ import {
   boardRunSummary,
   TaskUsageView,
   ConfigurationView,
-  type OperatorConfiguration,
   SettingsView,
   NeedsAttentionView,
   OutcomeCountsView,
@@ -374,19 +373,6 @@ const runStatisticsOf = (window: StatisticsWindow) =>
       failureWait: null,
     }),
   });
-const observation: OperatorObservation["Service"] = {
-  overview: () => Effect.succeed(overview),
-  desk: () => Effect.succeed(desk),
-  statistics: (_instance, window) => Effect.succeed(statisticsOf(window)),
-  runStatistics: (_instance, window) => Effect.succeed(runStatisticsOf(window)),
-  detail: () => Effect.succeed(detail),
-  brief: () => Effect.die("unused"),
-  runText: () => Effect.die("unused"),
-  transcriptPage: () => Effect.die("unused"),
-  task: () => Effect.succeed(task),
-  item: (_instance, repository, item) =>
-    Effect.fail(BoardItemNotFoundError.make({ repository, item })),
-};
 const configurationView = ConfigurationView.make({
   projects: [
     Project.make({
@@ -433,8 +419,19 @@ const configurationView = ConfigurationView.make({
     tracing: null,
   }),
 });
-const configuration: OperatorConfiguration["Service"] = {
-  view: () => Effect.succeed(configurationView),
+const observation: OperatorObservation["Service"] = {
+  overview: Effect.succeed(overview),
+  desk: Effect.succeed(desk),
+  statistics: (window) => Effect.succeed(statisticsOf(window)),
+  runStatistics: (window) => Effect.succeed(runStatisticsOf(window)),
+  detail: () => Effect.succeed(detail),
+  brief: () => Effect.die("unused"),
+  runText: () => Effect.die("unused"),
+  transcriptPage: () => Effect.die("unused"),
+  task: () => Effect.succeed(task),
+  item: (repository, item) => Effect.fail(BoardItemNotFoundError.make({ repository, item })),
+  configuration: Effect.succeed(configurationView),
+  agents: Effect.succeed([]),
 };
 const dismissed: Array<AttentionAcknowledgement> = [];
 const makeBackend = Effect.gen(function* () {
@@ -443,7 +440,6 @@ const makeBackend = Effect.gen(function* () {
     { get: Effect.succeed(fixtureInstance) },
     "SecretsFileError",
     observation,
-    configuration,
     {
       list: Effect.succeed(dismissed),
       prune: () => Effect.die("unused"),

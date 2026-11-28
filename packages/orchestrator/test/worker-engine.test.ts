@@ -16,7 +16,6 @@ import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Logger, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
-import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { idleTriggersLayer } from "../src/idle-triggers.ts";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { workerEngineLayer } from "../src/worker-engine.ts";
@@ -171,9 +170,7 @@ const assertCredentialIsolation = (variable: string) =>
     assert.strictEqual(unavailable.length, 1);
     assert.strictEqual(unavailable[0]?.worker, failed);
     assert.include(unavailable[0]?.message ?? "", variable);
-    const currentInstance = yield* (yield* CurrentInstance).get;
-
-    const need = (yield* reads.overview(currentInstance)).needsYou.find(
+    const need = (yield* reads.overview).needsYou.find(
       (need) => need._tag === "WorkerPreflightNeed",
     );
     assert(need?._tag === "WorkerPreflightNeed");
@@ -284,12 +281,8 @@ it.effect(
         assert.deepStrictEqual(healthRequests, ["healthy.test", "failed.test"]);
         const currentUnavailable = yield* status.unavailable;
         assert.deepStrictEqual(currentUnavailable, []);
-        const currentInstance = yield* (yield* CurrentInstance).get;
-
         assert.isFalse(
-          (yield* reads.overview(currentInstance)).needsYou.some(
-            (need) => need._tag === "WorkerPreflightNeed",
-          ),
+          (yield* reads.overview).needsYou.some((need) => need._tag === "WorkerPreflightNeed"),
         );
         yield* lease.release;
       }).pipe(

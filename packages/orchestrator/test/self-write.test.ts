@@ -54,7 +54,7 @@ import { PollingTriggers } from "../src/polling-triggers.ts";
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 import { ScheduleTriggers } from "../src/schedule-triggers.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
-import { fixedInstance } from "./support/current-instance.ts";
+import { fixedInstance, fixedInstanceLayer } from "./support/current-instance.ts";
 import {
   alwaysHoldsLayer,
   inertLabelReconcilerLayer,
@@ -242,6 +242,7 @@ describe("Board self-writes", () => {
             Layer.provideMerge(dependencies),
           );
           const layer = Operator.layer.pipe(
+            Layer.provide(fixedInstanceLayer(fixtureInstance)),
             Layer.provide(configurationLayer),
             Layer.provideMerge(pollingLayer),
             Layer.provide(catalogPools),
@@ -260,10 +261,9 @@ describe("Board self-writes", () => {
               toLane: BoardLaneId.make("authored:Ready"),
             });
             const applyMove = Effect.gen(function* () {
-              if (outcome === "success")
-                return yield* operator.moveBoardItem(fixtureInstance, move);
+              if (outcome === "success") return yield* operator.moveBoardItem(move);
 
-              const error = yield* operator.moveBoardItem(fixtureInstance, move).pipe(Effect.flip);
+              const error = yield* operator.moveBoardItem(move).pipe(Effect.flip);
               assert(Option.isSome(writeFailure));
               assert.strictEqual(
                 error,
@@ -288,7 +288,7 @@ describe("Board self-writes", () => {
               "the move is recorded whatever its label write did",
             );
 
-            const overview = yield* awaitCondition(operator.overview(fixtureInstance), (value) =>
+            const overview = yield* awaitCondition(operator.overview, (value) =>
               value.projects.some((project) =>
                 (project.runs ?? []).some((run) => run.state === "Waiting"),
               ),
