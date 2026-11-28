@@ -157,7 +157,7 @@ export interface ContainerSpec {
   readonly checkout: Option.Option<{ readonly path: string; readonly parent: string }>;
   /** Machine directories mounted read-only at their own paths. */
   readonly readOnly: ReadonlyArray<string>;
-  /** Machine directories of the Attempt mounted read-write. */
+  /** Machine directories of the Attempt mounted read-write, each of which must exist. */
   readonly writable: ReadonlyArray<WritableMount>;
   /**
    * The harnesses that authenticate with the SSH user's login, whose login files the container
@@ -390,6 +390,8 @@ export const containersFor = (commands: RemoteCommands) => {
   /**
    * Starts the container of `spec` on the machine of `shell`, replacing one with the same name,
    * and removes it when the caller's scope closes. Returns the shell that runs commands in it.
+   * Fails if a writable directory of `spec` is missing on the machine; skips a missing read-only
+   * path or login file.
    */
   const start = Effect.fn("RemoteExecutor.startContainer")(function* (
     operation: ExecutorOperation,
@@ -418,10 +420,19 @@ export const containersFor = (commands: RemoteCommands) => {
       });
     const found = logins.filter(({ file }) => present.includes(file));
     const readOnly = spec.readOnly.filter((path) => present.includes(path));
-    const writable = spec.writable.filter(({ source }) => present.includes(source));
-    const missing = [...spec.readOnly, ...spec.writable.map(({ source }) => source)].filter(
-      (path) => !present.includes(path),
-    );
+    const missingWritable = spec.writable
+      .map(({ source }) => source)
+      .filter((path) => !present.includes(path));
+    if (missingWritable.length > 0) {
+      const message = `The container can't start without these directories that the Attempt writes, which are missing on the machine: ${missingWritable.join(", ")}`;
+      yield* Effect.logWarning(message, { ...fields, missing: missingWritable.join(",") });
+      return yield* ExecutorOperationError.make({
+        operation,
+        message,
+        cause: new Error(missingWritable.join("\n")),
+      });
+    }
+    const missing = spec.readOnly.filter((path) => !present.includes(path));
     if (missing.length > 0)
       yield* Effect.logWarning("The container doesn't mount these missing machine paths", {
         ...fields,
@@ -461,7 +472,7 @@ export const containersFor = (commands: RemoteCommands) => {
         ],
       }),
       ...readOnly.map((path) => bindMount(path, path, "readonly")),
-      ...writable.map(({ source, destination }) => bindMount(source, destination, "writable")),
+      ...spec.writable.map(({ source, destination }) => bindMount(source, destination, "writable")),
       ...found.map(({ file, mounted }) =>
         mounted
           ? bindMount(`${home}/${file}`, `${CONTAINER_HOME}/${file}`, "writable")

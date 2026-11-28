@@ -1,3 +1,4 @@
+import { catalog } from "@usine/agents/harness";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto } from "@effect/platform-node";
@@ -113,6 +114,14 @@ export const TEST_AGENT = Agent.make({
 });
 
 const NUL = String.fromCharCode(0);
+
+/** Matches an Attempt's harness home in a Worker directory, `<workers>/<worker>/<harness>/<attempt>`. */
+const ATTEMPT_HOME = new RegExp(
+  `/workers/[^/]+/(?:${catalog.descriptors.map(({ id }) => id).join("|")})/[^/]+$`,
+  "u",
+);
+
+const isAttemptHome = (path: string): boolean => ATTEMPT_HOME.test(path);
 /** The temporary directory the fake local file system creates. */
 export const LOCAL_TEMPORARY_DIRECTORY = "/tmp/usine-known-hosts-test";
 const encoder = new TextEncoder();
@@ -212,10 +221,13 @@ interface FakeMachineState {
   /** The Gateway configuration files written on the machine, by path. */
   readonly files: Map<string, string>;
   /**
-   * The Codex homes on the machine, by path, with whether the Attempt of each has a checkout. A
-   * Codex home that the executor writes has none, so only its hold keeps a sweep from removing it.
+   * The harness homes on the machine, by path, with whether the Attempt of each has a checkout. A
+   * harness home that the executor creates has none, so only its hold keeps a sweep from removing
+   * it.
    */
   readonly attemptHomes: Map<string, boolean>;
+  /** Whether `mkdir` creates a harness home, as on a machine; `false` leaves the home missing. */
+  createsAttemptHomes: boolean;
   /** Whether the Gateway accepts the SSH connection of a forward to its admin API. */
   gatewayAcceptsSsh: boolean;
   /** Every forward the executor started, in order. */
@@ -408,6 +420,7 @@ export const fakeMachine = () => {
     refusedHosts: new Set(),
     files: new Map(),
     attemptHomes: new Map(),
+    createsAttemptHomes: true,
     gatewayAcceptsSsh: true,
     forwards: [],
     podmanInfo: undefined,
@@ -629,7 +642,10 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
       // sh -c <script> sh docker <name> <count> <absolute paths...> <home files...>
       const [, , , , , name = "", count = "0", ...rest] = words;
       state.containers.delete(name);
-      const absolute = rest.slice(0, Number(count));
+      // A harness home exists only once the executor creates it or writes a file into it.
+      const absolute = rest
+        .slice(0, Number(count))
+        .filter((path) => !isAttemptHome(path) || state.attemptHomes.has(path));
       const home = rest.slice(Number(count)).filter((file) => state.homeFiles.has(file));
       return oneShotHandle(["/home/usine", ...absolute, ...home, ""].join("\n"), 0);
     }
@@ -844,10 +860,16 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
       for (let index = 0; index + 1 < pairs.length; index += 2) {
         const path = pairs[index] ?? "";
         state.files.set(path, pairs[index + 1] ?? "");
-        const codexHome = /^(.+\/codex\/[^/]+)\/config\.toml$/u.exec(path)?.[1];
-        if (codexHome !== undefined)
-          state.attemptHomes.set(codexHome, state.attemptHomes.get(codexHome) ?? false);
+        const directory = path.slice(0, path.lastIndexOf("/"));
+        if (isAttemptHome(directory))
+          state.attemptHomes.set(directory, state.attemptHomes.get(directory) ?? false);
       }
+      return oneShotHandle("", 0);
+    }
+    if (line.includes('umask 077; mkdir -p "$1"')) {
+      const home = remoteWords(line).at(-1) ?? "";
+      if (state.createsAttemptHomes && isAttemptHome(home))
+        state.attemptHomes.set(home, state.attemptHomes.get(home) ?? false);
       return oneShotHandle("", 0);
     }
     if (line.includes("IFS= read -r token")) {

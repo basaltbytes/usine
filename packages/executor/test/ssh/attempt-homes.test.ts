@@ -93,7 +93,7 @@ it.live.skipIf(process.platform !== "linux")(
       const saved = yield* Effect.scoped(
         Effect.gen(function* () {
           const homes = yield* attemptHomesFor(commands);
-          yield* homes.hold(machine, attemptId, codex);
+          yield* homes.hold(machine, attemptId, codex, "prepare");
           const child = yield* backend.launch(request);
           const started = yield* child.events.pipe(
             Stream.filter((event) => event._tag === "SessionStarted"),
@@ -109,7 +109,7 @@ it.live.skipIf(process.platform !== "linux")(
         Effect.gen(function* () {
           const homes = yield* attemptHomesFor(commands);
           yield* homes.sweep(machine);
-          yield* homes.hold(machine, attemptId, codex);
+          yield* homes.hold(machine, attemptId, codex, "prepare");
           const child = yield* backend.launch(
             ChildRequest.make({ ...request, resume: Option.some(saved) }),
           );

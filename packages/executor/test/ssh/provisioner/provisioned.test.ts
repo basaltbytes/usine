@@ -548,6 +548,52 @@ describe("Provisioned SSH Worker", () => {
     },
   );
 
+  it.live(
+    "creates the OpenCode home of an Attempt on the provisioner's OpenAI key and mounts it in the Attempt's container",
+    () => {
+      const machine = fakeMachine();
+      machine.state.docker = "running";
+      const providers = fakeProviders();
+      const gateway = fakeGateway(machine, GO_PROVIDERS);
+      const home = `${ROOT}/workers/eu-one/opencode/remote-run_execute_1`;
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        const machines = yield* WorkerMachines;
+        yield* executor.preflight(WORKER, [openCodeAgent.brain], 1);
+        const grant = yield* machines.create(WORKER, MACHINE_RUN, request.attemptId, [
+          openCodeAgent.brain,
+        ]);
+        yield* (yield* executor.prepare(openCodeRequest)).launch(sink);
+        const run = machine.state.calls.find(
+          ({ line }) =>
+            line.startsWith("exec 'docker' 'run' ") &&
+            line.includes("'usine-remote-run_execute_1'"),
+        );
+        assert(run !== undefined, "the Attempt ran in a container");
+        assert.include(run.input, `OPENAI_API_KEY=${OPENAI_KEY}`);
+        assert.include(run.input, `USINE_OPENCODE_HOME=${home}\n`);
+        assert.include(run.line, `type=bind,"source=${home}","destination=${home}"`);
+        assert.isFalse(
+          [...machine.state.files.keys()].some((path) => path.startsWith(`${home}/`)),
+          "usine writes no file into the OpenCode home",
+        );
+        yield* machines.release(grant.hold);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          gatewayRuntimeOf(
+            machine,
+            providers,
+            gateway,
+            gatewayHetznerAddress([opencodeGo.slot], { openai: OPENAI_KEY }),
+            completes,
+            openCodeHarnesses,
+          ),
+        ),
+      );
+    },
+  );
+
   it.live("gives the API key to the Attempt's container on docker run's standard input", () => {
     const machine = fakeMachine();
     machine.state.docker = "running";

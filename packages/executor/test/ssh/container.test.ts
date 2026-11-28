@@ -1,4 +1,6 @@
-import { anthropic, openai } from "@usine/core/agent/provider";
+import { anthropic, openai, opencodeGo } from "@usine/core/agent/provider";
+import { catalog } from "@usine/agents/harness";
+import { harnessesLiveFrom } from "@usine/agents/harness/node";
 import { assert, describe, it } from "@effect/vitest";
 import { CHILD_KILL_SCRIPT, HostUnreachable, RemoteShell } from "@usine/agents/child-host";
 import { Agent } from "@usine/core/agent";
@@ -49,6 +51,33 @@ import {
 } from "./support.ts";
 
 const CONTAINER = "usine-remote-run_execute_1";
+
+/** The harnesses, with OpenCode's probe answered by Claude Code's runtime on the fake machine. */
+const openCodeHarnesses = harnessesLiveFrom(catalog, (runtimes) => {
+  const runtime = runtimes.find(({ id }) => id === "claude");
+  assert(runtime !== undefined);
+  return runtimes.map((each) => (each.id === "opencode" ? { ...runtime, id: each.id } : each));
+}).pipe(Layer.orDie);
+
+/** A Gateway that holds an OpenCode Go key. */
+const GO_PROVIDERS = {
+  [opencodeGo.slot]: LlmProvider.make({
+    upstream: Option.none(),
+    credential: ApiKey.make({ key: Redacted.make("sk-go-for-container-tests") }),
+  }),
+};
+
+const openCodeRequest = CheckoutRequest.make({
+  ...request,
+  agent: Agent.make({
+    ...TEST_AGENT,
+    brain: BrainSpec.make({
+      harness: Harness.make("opencode"),
+      model: ModelId.make("opencode-go/glm-5.3"),
+      effort: "low",
+    }),
+  }),
+});
 const CACHE = `${WORKER_ROOT}/repos/acme_demo.git`;
 const MARKER = `${WORKER_ROOT}/container-checkouts/remote-run_execute_1`;
 
@@ -696,6 +725,76 @@ describe("SSH Worker with Docker", () => {
         Effect.provide(
           gatewayRuntime(machine, mintingProvider(), gateway, {
             address: gatewayAddress({ llmProviders: ["openai-responses"] }),
+          }),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "creates the Attempt's OpenCode home, which gets no file, and mounts it read-write before the container starts",
+    () => {
+      const machine = dockerMachine();
+      const gateway = fakeGateway(machine, GO_PROVIDERS);
+      const home = `${WORKER_ROOT}/opencode/remote-run_execute_1`;
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        yield* (yield* executor.prepare(openCodeRequest)).launch(sink);
+
+        const { words, input } = runOf(machine, CONTAINER);
+        assert.include(input, `USINE_OPENCODE_HOME=${home}\n`);
+        assert.include(mountsOf(words), `type=bind,"source=${home}","destination=${home}"`);
+        assert.isFalse(
+          [...machine.state.files.keys()].some((path) => path.startsWith(`${home}/`)),
+          "usine writes no file into the OpenCode home",
+        );
+        const lines = linesOf(machine);
+        const created = lines.findIndex(
+          (line) => line.includes('umask 077; mkdir -p "$1"') && line.includes(home),
+        );
+        const started = lines.findIndex((line) => line.startsWith("exec 'docker' 'run' "));
+        assert(created >= 0 && created < started, "the home exists before the container starts");
+        const containerGone = lines.findIndex((line) =>
+          line.startsWith(`exec 'docker' 'rm' '--force' '--volumes' '${CONTAINER}'`),
+        );
+        const homeGone = lines.findIndex(
+          (line) => line.includes('rm -rf "$1"') && line.includes(home),
+        );
+        assert(homeGone > containerGone && containerGone >= 0, "the home outlives the container");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          gatewayRuntime(machine, mintingProvider(), gateway, {
+            address: gatewayAddress({ llmProviders: [opencodeGo.slot] }),
+            harnesses: openCodeHarnesses,
+          }),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "fails the Attempt, naming the directory, when a home that the container writes is missing on the machine",
+    () => {
+      const machine = dockerMachine();
+      machine.state.createsAttemptHomes = false;
+      const gateway = fakeGateway(machine, GO_PROVIDERS);
+      const home = `${WORKER_ROOT}/opencode/remote-run_execute_1`;
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        const failure = yield* executor.prepare(openCodeRequest).pipe(Effect.flip);
+        assert.strictEqual(failure._tag, "ExecutorOperationError");
+        assert.include(failure.message, home);
+        assert.isFalse(
+          linesOf(machine).some((line) => line.startsWith("exec 'docker' 'run' ")),
+          "the container doesn't start without the home",
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          gatewayRuntime(machine, mintingProvider(), gateway, {
+            address: gatewayAddress({ llmProviders: [opencodeGo.slot] }),
+            harnesses: openCodeHarnesses,
           }),
         ),
       );

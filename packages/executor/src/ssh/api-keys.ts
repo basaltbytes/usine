@@ -111,7 +111,7 @@ export const withApiKeys = Effect.fn("SshExecutor.withApiKeys")(function* (
   const wirings = yield* Effect.forEach(keyed, ({ descriptor, credential, provider }) =>
     Effect.gen(function* () {
       const homes = yield* Effect.forEach(Option.toArray(credential.home), () =>
-        holdAttemptHome(machine, attemptId, descriptor),
+        holdAttemptHome(machine, attemptId, descriptor, operation),
       );
       const wiring = credential.apiKey.render(credential.apiKeyBaseUrl(provider), homes[0] ?? "");
       if (wiring.files.length > 0)
