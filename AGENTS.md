@@ -21,6 +21,15 @@ usine must work with whichever model provider and login the operator has, on mac
 
 `docs/adr/` records the reasons. ADRs never block a change.
 
+## Layout
+
+- The `usine` CLI and the HTTP server are in `apps/server`. The web UI is in `apps/web`, and the docs site is in `apps/docs`.
+- A module is usually a folder: look for `src/<name>/<name>.ts`. `exports` in `package.json` maps each public subpath to a file, and the folder name can differ: `@usine/engine/local-sqlite` is `packages/engine/src/database/local-sqlite.ts`.
+- Tests are in `<package>/test/`. Only `apps/web` keeps them next to the source: `src/**/*.test.tsx` (project `unit`) and `src/**/*.browser.test.tsx` (project `browser`).
+- TypeScript bases are in `tooling/tsconfig/`. pnpm settings and the version catalog are in `pnpm-workspace.yaml`. A package without a `vitest.config.ts` runs on the vitest defaults.
+- Read Effect at `node_modules/effect/dist/<Module>.d.ts` and `node_modules/effect/src/`. Read any other dependency at `packages/<package>/node_modules/<dependency>/`; the root `node_modules/` holds only the root tools.
+- Skills are in `.agents/skills/<name>/SKILL.md`; `.claude/skills/` links to them.
+
 ## Agent skills
 
 ### Issue tracker
@@ -41,7 +50,7 @@ Write all prose in the [Google developer documentation style](https://developers
 
 A pull request that changes behavior visible to users (CLI, configuration, web UI, operator API, or workers) updates the matching guide or reference page under `apps/docs/src/content/docs/` in the same pull request. Describe the resulting behavior in the present tense.
 
-In changesets, release web changes as `@usine/server`; never name `@usine/web` or another private package.
+A changeset is `.changeset/<kebab-case-slug>.md`: frontmatter `"<package name>": patch` or `minor`, then one paragraph. Release web changes as `@usine/server`; never name `@usine/web` or another private package.
 
 ### Coding
 
@@ -59,7 +68,7 @@ Rules:
 - Give a core branded schema, its brand, and its exported type the same name (`RepositoryName`).
 - Comment only what the name and signature don't say, such as a unit, an error case, or a side effect. Put design rationale in the commit, the PR body, or an ADR.
 - Build the web UI from the shadcn registry on Tailwind tokens. Before you change `apps/web`, read "How to add UI" in `apps/web/README.md` and load the `react-app-structure` skill for file placement. The components in `apps/web/src/components/ui/` are our code. Some come from shadcn, but they are meant to be tweaked, changed, and improved (that's the shadcn philosophy) and are never updated from the registry, so the usual code quality, constraints, and conventions apply to them.
-- Use snake_case keys in exported and imported YAML (`usine.yaml`, loop and agent frontmatter) and camelCase in domain fields. Rename keys once, at the parse boundary, with `Schema.encodeKeys`; see `Settings` in `@usine/config`.
+- Use snake_case keys in exported and imported YAML (`usine.yaml`, loop and agent frontmatter) and camelCase in domain fields. Rename keys once, at the parse boundary, with `Schema.encodeKeys`; see `Settings` in `packages/config/src/factory.ts`.
 
 ### Checks
 
@@ -67,5 +76,5 @@ CI is the test gate: it runs the full suite on every pushed head. Before you pus
 
 - Static checks: `pnpm lint && pnpm format:check && pnpm knip && pnpm check`.
 - Affected tests: `git fetch -q origin main && pnpm exec turbo run test --concurrency=1 --filter='[origin/main]' -- --changed origin/main`. In each package you changed, it runs the test files that import a changed file. When you change `scripts/`, `tooling/`, `infra/`, or `apps/docs/`, also run `pnpm test:scripts`.
-- While you work, run single files: `pnpm --filter <package> exec vitest run <files>`.
+- While you work, run single files: `pnpm --filter <package> exec vitest run <files>`. Workspace packages import each other through `dist/`, so in a new worktree, first run `pnpm install && pnpm exec turbo run build --filter='<package>^...'`. To type-check one package, run `pnpm exec turbo run check --filter=<package>`, which builds its dependencies first.
 - Run `pnpm test` or a package's whole suite only to reproduce a CI failure, and then only the failing package.
