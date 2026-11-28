@@ -16,7 +16,6 @@ import {
   RateLimitWindow,
 } from "@usine/core/agent/session";
 import { TestClock } from "effect/testing";
-import { ModelId } from "@usine/core/agent/brain";
 import { RunId } from "@usine/core/run";
 import { StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
@@ -141,7 +140,7 @@ it.effect(
           attemptId: attempt.id,
           sequence: Sequence.make(1),
           sentAt: yield* DateTime.now,
-          payload: Started.make({ parentModel: Option.some(ModelId.make("actual-model")) }),
+          payload: Started.make({}),
         });
         yield* expectWrite(store.appendTranscript("outbound", envelope), [
           { kind: "attempt", id: attempt.id },
