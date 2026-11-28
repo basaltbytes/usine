@@ -103,6 +103,9 @@ it.live("logs in and out through the authenticated provider API using FetchHttpC
         lastRefresh: null,
       }));
       let providers: ReadonlyArray<ProviderTarget["providers"][number]> = connections;
+      let destinations: ReadonlyArray<Pick<ProviderTarget, "target" | "label">> = [
+        { target: "local", label: "Local harnesses" },
+      ];
       const calls: string[] = [];
       let logins: readonly ProviderLoginView[] = [];
       const server = yield* Layer.build(
@@ -112,7 +115,7 @@ it.live("logs in and out through the authenticated provider API using FetchHttpC
             HttpRouter.provideRequest(
               Layer.succeed(ProviderLogins, {
                 status: Effect.sync(() => ({
-                  targets: [{ target: "local", label: "Local harnesses", providers }],
+                  targets: destinations.map((destination) => ({ ...destination, providers })),
                   logins,
                 })),
                 begin: (target, provider) =>
@@ -164,11 +167,8 @@ it.live("logs in and out through the authenticated provider API using FetchHttpC
         provider: string,
         action: "login" | "logout",
         mode: "subscription" | "api-key" = "subscription",
-      ) =>
-        providerCommand(
-          directory,
-          ProviderCommand.make({ provider, action, mode, target: Option.none() }),
-        );
+        target: Option.Option<string> = Option.none(),
+      ) => providerCommand(directory, ProviderCommand.make({ provider, action, mode, target }));
       for (const provider of ["claude", "openai"]) {
         yield* command(provider, "login");
         yield* command(provider, "logout");
@@ -189,6 +189,40 @@ it.live("logs in and out through the authenticated provider API using FetchHttpC
         keyOnly.message,
         "Test plan takes an API key. Run usine login test-plan --api-key.",
       );
+      for (const action of ["login", "logout"] as const) {
+        const unknownTarget = yield* command(
+          "claude",
+          action,
+          "subscription",
+          Option.some("usine-gatewaynvims"),
+        ).pipe(Effect.flip);
+        assert.strictEqual(
+          unknownTarget.message,
+          "This instance has no destination usine-gatewaynvims. Choose local.",
+        );
+      }
+      destinations = [
+        { target: "usine-gateway", label: "usine-gateway" },
+        { target: "backup-gateway", label: "backup-gateway" },
+      ];
+      const missingTarget = yield* command("claude", "login").pipe(Effect.flip);
+      assert.strictEqual(
+        missingTarget.message,
+        "Choose one destination with --target <gateway SSH destination>. Run this command once for each gateway.",
+      );
+      for (const action of ["login", "logout"] as const) {
+        const unknownGateway = yield* command(
+          "claude",
+          action,
+          "subscription",
+          Option.some("usine-gatewaynvims"),
+        ).pipe(Effect.flip);
+        assert.strictEqual(
+          unknownGateway.message,
+          "This instance has no destination usine-gatewaynvims. Choose usine-gateway, backup-gateway.",
+        );
+      }
+      destinations = [{ target: "local", label: "Local harnesses" }];
 
       // The local Codex auth file is unreadable: a key or a logout replaces it, and a sign-in waits.
       const error = "Could not read the Codex auth file.";
