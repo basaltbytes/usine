@@ -63,9 +63,14 @@ interface Sample {
 const entity = (kind: string, identifier: string) =>
   ConfigurationEntityRequest.make({ kind, identifier: ConfigurationEntityId.make(identifier) });
 const draft = { name: LoopName.make("acme-project/implement"), text: loopText };
-const loopWrite = (identifier: string, scope: AccessScope): Sample => ({
+const loopWrite = (identifier: string): Sample => ({
   raw: { params: { kind: "loop", identifier }, body: { expected: 1, text: loopText } },
-  stated: { target: `loop ${identifier}`, scope, permission: "maintain", parameters: {} },
+  stated: {
+    target: "loop acme-project/implement",
+    scope: project,
+    permission: "maintain",
+    parameters: { identifier: "acme-project/implement" },
+  },
   call: Option.some((editor, expected) =>
     editor.replace(entity("loop", identifier), {
       expected,
@@ -88,14 +93,19 @@ const samples: Samples = {
   checkLoop: [
     {
       raw: { params: {}, body: draft },
-      stated: { target: "the instance", scope: instance, permission: "maintain", parameters: {} },
+      stated: {
+        target: "loop acme-project/implement",
+        scope: project,
+        permission: "maintain",
+        parameters: {},
+      },
       call: Option.some((editor) => editor.checkLoop(draft)),
       elsewhere: maintainerOf(other),
     },
   ],
   replaceConfigurationEntity: [
-    loopWrite("implement", instance),
-    loopWrite("acme-project/implement", project),
+    loopWrite("implement"),
+    loopWrite("acme-project/implement"),
     {
       raw: {
         params: { kind: "project", identifier: "acme-project" },
@@ -106,7 +116,7 @@ const samples: Samples = {
         target: "project acme-project",
         scope: project,
         permission: "admin",
-        parameters: {},
+        parameters: { identifier: "acme-project" },
       },
       call: Option.some((editor, expected) =>
         editor.replace(entity("project", "acme-project"), {
@@ -125,7 +135,7 @@ const samples: Samples = {
         target: "agent developer",
         scope: instance,
         permission: "admin",
-        parameters: {},
+        parameters: { identifier: "developer" },
       },
       call: Option.some((editor, expected) =>
         editor.replace(entity("agent", "developer"), {
@@ -155,10 +165,10 @@ const samples: Samples = {
     {
       raw: { params: { kind: "loop", identifier: "implement" }, body: { expected: 1 } },
       stated: {
-        target: "loop implement",
-        scope: instance,
+        target: "loop acme-project/implement",
+        scope: project,
         permission: "maintain",
-        parameters: {},
+        parameters: { identifier: "acme-project/implement" },
       },
       call: Option.some((editor, expected) =>
         editor.remove(entity("loop", "implement"), ConfigurationWrite.make({ expected })),
@@ -260,4 +270,22 @@ describe("configuration write access", () => {
         discard: true,
       }),
     );
+
+  it.effect("finds no target for an ambiguous short loop name", () =>
+    Effect.gen(function* () {
+      const { editor, request } = yield* harness();
+      const created = yield* request("PUT", "/entities/loop/acme-other%2Fimplement", {
+        expected: 1,
+        text: loopText,
+      });
+      assert.strictEqual(created.status, 200);
+      const missing = yield* editor
+        .resolveWrite({
+          operation: "deleteConfigurationEntity",
+          input: entity("loop", "implement"),
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(missing.message, "The loop of the call was not found.");
+    }).pipe(Effect.scoped),
+  );
 });

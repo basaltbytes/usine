@@ -515,7 +515,7 @@ describe("a supervisor turn's calls that need more than read", () => {
       );
       const write = {
         kind: "loop",
-        identifier: "acme-project/implement",
+        identifier: "implement",
         body: { expected: 1, text: loopText },
       };
       const project = ProjectScope.make({ project: ProjectId.make("acme-project") });
@@ -535,6 +535,7 @@ describe("a supervisor turn's calls that need more than read", () => {
           stored.identifier,
         ]),
         [["loop acme-project/implement", project, "maintain", "acme-project/implement"]],
+        "a short loop name is stored as the loop that the request showed",
       );
     }).pipe(Effect.scoped),
   );

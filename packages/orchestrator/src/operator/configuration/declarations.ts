@@ -1,10 +1,9 @@
+import { AccessDenied, type AccessScope, requirePermission } from "@usine/core/access";
 import {
-  AccessDenied,
-  type AccessScope,
-  InstanceScope,
-  requirePermission,
-} from "@usine/core/access";
-import { type ConfigurationEntity, ConfigurationEntityKey } from "@usine/config/configuration";
+  type ConfigurationEntity,
+  ConfigurationEntityKey,
+  resolveConfigurationEntityKey,
+} from "@usine/config/configuration";
 import type { LoopName } from "@usine/core/loop";
 import type { WritePermission } from "@usine/core/permission-request";
 import { Effect, Option, Schema } from "effect";
@@ -17,7 +16,7 @@ import {
   findable,
   readable,
 } from "../operations/resolution.ts";
-import type { ConfigurationEntityRequest } from "./model.ts";
+import { ConfigurationEntityRequest } from "./model.ts";
 
 /**
  * The input that decides the target of each configuration write: the operations of the operator
@@ -114,7 +113,7 @@ const refusedRevert =
 
 const entityWrite: ConfigurationDeclaration<ConfigurationEntityRequest> = {
   permission: "maintain",
-  resolve: Effect.fnUntraced(function* (request) {
+  resolve: Effect.fnUntraced(function* (request, entities) {
     const key = Schema.decodeUnknownOption(ConfigurationEntityKey)(request);
     if (Option.isNone(key))
       return yield* refuse("Pass kind as a configuration entity kind, and identifier.");
@@ -122,11 +121,19 @@ const entityWrite: ConfigurationDeclaration<ConfigurationEntityRequest> = {
     if (kind === "binding") return yield* refuse(refusedBindings);
     if (Option.isNone(entityWriteTarget(key.value)))
       return yield* refuse("Pass identifier as a project ID.");
-    // The entity needn't exist, because a replace also creates entities.
-    const lookup = Effect.map(Effect.fromOption(entityWriteTarget(key.value)), (found) => ({
-      found,
-      input: request,
-    }));
+    // A short loop name resolves in the stored configuration. The entity needn't exist, because a
+    // replace also creates entities.
+    const lookup = Effect.fromOption(resolveConfigurationEntityKey(entities, key.value)).pipe(
+      Effect.flatMap((resolved) =>
+        Effect.map(Effect.fromOption(entityWriteTarget(resolved)), (found) => ({
+          found,
+          input: ConfigurationEntityRequest.make({
+            kind: resolved.kind,
+            identifier: resolved.identifier,
+          }),
+        })),
+      ),
+    );
     // As for a worker, the scope of an instance entity is not read.
     return yield* kind === "loop" || kind === "project"
       ? readable(kind, lookup, ({ found }) => found.scope)
@@ -143,15 +150,11 @@ const configurationDeclarations: ConfigurationDeclarations = {
   checkLoop: {
     permission: "maintain",
     resolve: (loop) =>
-      Effect.succeed({
-        found: {
-          target: "the instance",
-          scope: InstanceScope.make(),
-          permission: "maintain",
-          requested: "maintain",
-        },
-        input: loop,
-      }),
+      readable(
+        "loop",
+        Effect.succeed({ found: loopCheckTarget(loop), input: loop }),
+        ({ found }) => found.scope,
+      ),
   },
   replaceConfigurationEntity: entityWrite,
   deleteConfigurationEntity: entityWrite,

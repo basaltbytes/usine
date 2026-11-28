@@ -228,9 +228,14 @@ type ResolvedParameters = {
   readonly [K in CallOperation]?: (input: CallInputs[K]) => Readonly<Record<string, string>>;
 };
 
+const entityIdentifier = (request: ConfigurationEntityRequest) => ({
+  identifier: request.identifier,
+});
 const resolvedParameters: ResolvedParameters = {
   pause: (loop) => ({ loop }),
   unpause: (loop) => ({ loop }),
+  replaceConfigurationEntity: entityIdentifier,
+  deleteConfigurationEntity: entityIdentifier,
 };
 
 /**
