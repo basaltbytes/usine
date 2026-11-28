@@ -1,4 +1,5 @@
-import { InstanceScope, type PermissionGrant, permits } from "@usine/core/access";
+import type { PermissionGrant } from "@usine/core/access";
+import { permitsSomewhere } from "@usine/orchestrator/operator/http";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { McpSchema } from "effect/ai";
 import { ceilingAdmits, type OperationId } from "../auth/model.ts";
@@ -351,11 +352,7 @@ export const visibleTools = (
 ): ReadonlyArray<OperatorTool> =>
   tools.filter(
     ({ permission, operationId }) =>
-      ceilingAdmits(ceiling, operationId) &&
-      (permission === "public" ||
-        permits(grants, "admin", InstanceScope.make()) ||
-        ((permission === "read" || permission === "operate" || permission === "maintain") &&
-          grants.some((grant) => grant.permission === permission))),
+      ceilingAdmits(ceiling, operationId) && permitsSomewhere(grants, permission),
   );
 
 /** An HTTP request that a tool call makes to the operator API. */

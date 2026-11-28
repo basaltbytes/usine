@@ -56,7 +56,9 @@ import {
   OperatorHttpError,
   OperatorHttpPolicy,
   conversationPermissions,
+  needsMoreThanRead,
   operatorPermissions,
+  permitsSomewhere,
   projectItemMove,
   projectLoopOf,
   repositoryItemMove,
@@ -164,10 +166,9 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
       const project = Schema.decodeUnknownOption(ProjectId)(params.project);
       const allowed =
         requirement !== undefined &&
-        (permits(grants, "admin", InstanceScope.make()) ||
-          (Option.isSome(project)
-            ? permits(grants, requirement, ProjectScope.make({ project: project.value }))
-            : grants.some(({ permission }) => permission === requirement)));
+        (Option.isSome(project)
+          ? permits(grants, requirement, ProjectScope.make({ project: project.value }))
+          : permitsSomewhere(grants, requirement));
       if (!allowed) {
         yield* Effect.logWarning("Operator route permission refused", {
           route: endpoint.identifier,
@@ -185,7 +186,8 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
     if (
       Option.contains(credential, "turn") &&
       (group.identifier === OperatorApi.groups.conversation.identifier ||
-        (requirement !== "read" && requirement !== "public"))
+        requirement === undefined ||
+        needsMoreThanRead(requirement))
     ) {
       yield* Effect.logWarning("Operation refused for a supervisor turn", { operation });
       return yield* OperatorHttpError.make({

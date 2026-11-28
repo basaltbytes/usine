@@ -5,6 +5,7 @@ import {
   callParameters,
   decodeCallRequest,
   isCallOperation,
+  needsMoreThanRead,
 } from "@usine/orchestrator/operator/http";
 import { Effect, Option, Result, Schema } from "effect";
 import { type OperatorTool, operatorRequest, type ToolArguments } from "../mcp/tools.ts";
@@ -41,7 +42,7 @@ export const operationCall = Effect.fn("Supervisor.operationCall")(function* (
   const request = operatorRequest(tool, args);
   if (Result.isFailure(request)) return yield* Effect.fail(request.failure);
   const operation = tool.name;
-  if (!isCallOperation(operation))
+  if (!needsMoreThanRead(tool.permission) || !isCallOperation(operation))
     return yield* Effect.die(new Error(`The ${operation} tool needs no more than read`));
   const call = yield* decodeCallRequest(operation, {
     params: pathParameters(tool, args),

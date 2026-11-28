@@ -146,7 +146,7 @@ type ConfigurationDeclarations = {
   readonly [K in ConfigurationOperation]: ConfigurationDeclaration<ConfigurationInputs[K]>;
 };
 
-const configurationDeclarations: ConfigurationDeclarations = {
+export const configurationDeclarations: ConfigurationDeclarations = {
   checkLoop: {
     permission: "maintain",
     resolve: (loop) =>

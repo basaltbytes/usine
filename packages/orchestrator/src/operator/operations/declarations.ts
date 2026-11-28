@@ -7,19 +7,12 @@ import type { WorkerName } from "@usine/core/worker";
 import type { AttentionKey } from "@usine/engine/attention";
 import { Effect } from "effect";
 import type { BoardMove } from "../board.ts";
-import type { operatorPermissions } from "../http.ts";
-
-type OperatorPermissions = typeof operatorPermissions;
 
 /**
- * The operations of the operator group that need `operate` or `admin`. The configuration editor
- * states the rule of the operations that need `maintain`.
+ * The input that decides the target of each write operation: the operations of the operator group
+ * that need `operate` or `admin`. The configuration editor states the rule of the operations that
+ * need `maintain`.
  */
-export type WriteOperation = {
-  [K in keyof OperatorPermissions]: OperatorPermissions[K] extends "operate" | "admin" ? K : never;
-}[keyof OperatorPermissions];
-
-/** The input that decides the target of each write operation. */
 export interface WriteInputs {
   readonly approve: RunId;
   readonly retry: RunId;
@@ -47,6 +40,8 @@ export interface WriteInputs {
   readonly workers: void;
   readonly configurationRepositories: void;
 }
+
+export type WriteOperation = keyof WriteInputs;
 
 /** A write operation with its input. */
 export type WriteRequest<K extends WriteOperation = WriteOperation> = {

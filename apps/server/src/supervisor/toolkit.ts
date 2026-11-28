@@ -1,4 +1,5 @@
 import type { PermissionRequest } from "@usine/core/permission-request";
+import { needsMoreThanRead } from "@usine/orchestrator/operator/http";
 import { Effect, Option, Redacted, Result, Schema } from "effect";
 import { Tool, Toolkit } from "effect/ai";
 import type { HttpRouter } from "effect/http";
@@ -139,8 +140,7 @@ export const gatedTools = (
 ): ReadonlyArray<OperatorTool> =>
   tools.filter(
     ({ permission, operationId }) =>
-      (permission === "operate" || permission === "maintain" || permission === "admin") &&
-      ceilingAdmits(ceiling, operationId),
+      needsMoreThanRead(permission) && ceilingAdmits(ceiling, operationId),
   );
 
 /** Returns the text that the model reads for a gated call's request, or fails with it. */
