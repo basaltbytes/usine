@@ -45,7 +45,7 @@ import {
   Layer,
   Logger,
   Option,
-  type Path,
+  Path,
   Queue,
   Redacted,
   Schema,
@@ -57,7 +57,7 @@ import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
 import { CloudflareWorkers, type CloudflareWorkerAddress } from "@usine/executor/cloudflare";
 import { cloudflareStepExecutorLayer } from "../src/cloudflare.ts";
 import { sshStepExecutorLayer } from "../src/ssh.ts";
-import { WorkerStatus } from "../src/worker-status.ts";
+import { type WorkerPreflight, WorkerStatus } from "../src/worker-status.ts";
 import { fixedConfigLayer } from "./support/current-instance.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
@@ -1907,83 +1907,270 @@ describe("SSH Workers on reload", () => {
 });
 
 describe("Worker status", () => {
+  for (const { failure, refusal } of [
+    {
+      failure: "a harness login",
+      refusal: (worker: WorkerName) =>
+        WorkerCapabilityError.make({
+          worker,
+          capability: "harness-login",
+          message: "Claude Code is not logged in",
+          cause: HarnessUnavailableError.make({
+            harness: Harness.make("claude"),
+            capability: "login",
+            message: "Claude Code is not logged in",
+          }),
+        }),
+    },
+    {
+      failure: "a prerequisite",
+      refusal: (worker: WorkerName) =>
+        WorkerCapabilityError.make({
+          worker,
+          capability: "toolchain",
+          message: "Claude Code doesn't run",
+          cause: "claude: command not found",
+        }),
+    },
+  ])
+    it.live(
+      `reports slots in use and the last preflight per harness, which a reload refused for ${failure} leaves as it was`,
+      () =>
+        withWorkers(localWorkers([["local", 2]]), (root) =>
+          Effect.gen(function* () {
+            const instances = yield* CurrentInstance;
+            const { config, agents } = yield* instances.get;
+            const executor = Layer.succeed(Executor)({
+              kind: "local",
+              recover: unused,
+              isLive: unused,
+              outcome: unused,
+              prepare: unused,
+              cancel: unused,
+              intervene: unused,
+              sweep: Effect.void,
+              preflight: (worker, brains) =>
+                brains.some(({ harness }) => harness === "claude")
+                  ? Effect.fail(refusal(worker))
+                  : Effect.succeed(fullPreflight),
+            });
+            const context = yield* Layer.build(
+              stepExecutorLayer(
+                config,
+                agents.map(({ agent }) => agent.brain),
+              ).pipe(
+                Layer.provide(MarcbachmannCelLayer),
+                Layer.provide(executor),
+                Layer.provide(testAppLayer),
+              ),
+            );
+            const scheduler = Context.get(context, StepExecutor);
+            const status = Context.get(context, WorkerStatus);
+            const checks = Effect.map(status.preflights, (preflights) =>
+              preflights.flatMap(({ worker, prerequisites, harnesses }) => [
+                `${worker} ${Option.match(prerequisites, { onNone: () => "unchecked", onSome: ({ _tag }) => _tag })}`,
+                ...harnesses.map(({ harness, check }) => `${worker} ${harness} ${check._tag}`),
+              ]),
+            );
+            const preflightChecks = yield* checks;
+            assert.deepStrictEqual(preflightChecks, ["local Passed", "local codex Passed"]);
+            const currentSlots = yield* status.slots;
+            assert.deepStrictEqual(currentSlots, [{ worker: local, capacity: 2, leased: 0 }]);
+
+            const developerAgent = yield* developer;
+            yield* scheduler.reserve(runOf(1), submission(developerAgent, 1), Option.none());
+            const nextSlots = yield* status.slots;
+            assert.deepStrictEqual(nextSlots, [{ worker: local, capacity: 2, leased: 1 }]);
+
+            yield* writeInstanceFiles(root, [
+              [
+                "agents/reviewer.md",
+                "---\nharness: claude\nmodel: claude-opus-4-1\neffort: high\n---\nReview the pull request.\n",
+              ],
+            ]);
+            const refused = yield* Effect.flip(instances.reload);
+            assert(refused._tag === "ReloadPreflightError", refused._tag);
+            const currentPreflightChecks = yield* checks;
+            assert.deepStrictEqual(currentPreflightChecks, ["local Passed", "local codex Passed"]);
+            const second = yield* scheduler.reserve(
+              runOf(2),
+              submission(developerAgent, 2),
+              Option.none(),
+            );
+            assert.strictEqual(second.worker, local, "the refused reload doesn't block the Worker");
+          }).pipe(Effect.scoped),
+        ),
+    );
+
   it.live(
-    "reports slots in use and the last preflight per harness, including a refused reload's",
+    "counts only the harnesses of the running agents, records a save's checks, and an on-demand preflight drops the others",
     () =>
-      withWorkers(localWorkers([["local", 2]]), (root) =>
-        Effect.gen(function* () {
-          const instances = yield* CurrentInstance;
-          const { config, agents } = yield* instances.get;
-          const executor = Layer.succeed(Executor)({
-            kind: "local",
-            recover: unused,
-            isLive: unused,
-            outcome: unused,
-            prepare: unused,
-            cancel: unused,
-            intervene: unused,
-            sweep: Effect.void,
-            preflight: (worker, brains) =>
-              brains.some(({ harness }) => harness === "claude")
-                ? Effect.fail(
-                    WorkerCapabilityError.make({
-                      worker,
-                      capability: "harness-login",
-                      message: "Claude Code is not logged in",
-                      cause: HarnessUnavailableError.make({
-                        harness: Harness.make("claude"),
-                        capability: "login",
-                        message: "Claude Code is not logged in",
-                      }),
-                    }),
-                  )
-                : Effect.succeed(fullPreflight),
-          });
-          const context = yield* Layer.build(
-            stepExecutorLayer(
-              config,
-              agents.map(({ agent }) => agent.brain),
-            ).pipe(
-              Layer.provide(MarcbachmannCelLayer),
-              Layer.provide(executor),
-              Layer.provide(testAppLayer),
+      withInstance(
+        [
+          ...instanceFiles(localWorkers([["local", 1]])),
+          [
+            "agents/reviewer.md",
+            "---\nharness: claude\nmodel: claude-opus-4-1\neffort: high\n---\nReview the pull request.\n",
+          ],
+        ],
+        (root) =>
+          Effect.gen(function* () {
+            const instances = yield* CurrentInstance;
+            const { config, agents } = yield* instances.get;
+            const context = yield* Layer.build(
+              stepExecutorLayer(
+                config,
+                agents.map(({ agent }) => agent.brain),
+              ).pipe(
+                Layer.provide(MarcbachmannCelLayer),
+                Layer.provide(
+                  Layer.mock(Executor)({
+                    kind: "local",
+                    sweep: Effect.void,
+                    preflight: () => Effect.succeed(fullPreflight),
+                  }),
+                ),
+                Layer.provide(testAppLayer),
+              ),
+            );
+            const status = Context.get(context, WorkerStatus);
+            const harnesses = (preflight: WorkerPreflight) =>
+              preflight.harnesses.map(({ harness }) => harness);
+            const recorded = Effect.map(status.preflights, (preflights) =>
+              preflights.map(harnesses),
+            );
+            const atStartup = yield* recorded;
+            assert.deepStrictEqual(atStartup, [["claude", "codex"]]);
+
+            const fileSystem = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            yield* fileSystem.remove(path.join(root, "agents/reviewer.md"));
+            yield* instances.reload;
+            const afterRemoval = yield* recorded;
+            assert.deepStrictEqual(afterRemoval, [["codex"]]);
+
+            const checked = yield* status.runPreflight(local);
+            assert.deepStrictEqual(harnesses(checked), ["codex"]);
+            const afterPreflight = yield* recorded;
+            assert.deepStrictEqual(afterPreflight, [["codex"]]);
+
+            // The save's checks end after the on-demand preflight.
+            yield* Effect.sleep("10 millis");
+            yield* writeInstanceFiles(root, [
+              [
+                "agents/builder.md",
+                "---\nharness: opencode\nmodel: opencode-go/glm-5.3\neffort: low\n---\nBuild.\n",
+              ],
+            ]);
+            yield* instances.reload;
+            const checks = (yield* status.preflights).flatMap((preflight) => preflight.harnesses);
+            assert.deepStrictEqual(
+              checks.map(({ harness, check }) => `${harness} ${check._tag}`),
+              ["codex Passed", "opencode Passed"],
+            );
+            assert.deepStrictEqual(
+              checks[0]?.check,
+              checked.harnesses[0]?.check,
+              "the save checks only the new harness",
+            );
+          }).pipe(Effect.scoped),
+      ),
+  );
+
+  for (const { filed, refusal } of [
+    {
+      filed: "the harness",
+      refusal: (worker: WorkerName) =>
+        WorkerCapabilityError.make({
+          worker,
+          capability: "harness-login",
+          message: "Claude Code is not logged in",
+          cause: HarnessUnavailableError.make({
+            harness: Harness.make("claude"),
+            capability: "login",
+            message: "Claude Code is not logged in",
+          }),
+        }),
+    },
+    {
+      filed: "the prerequisites",
+      refusal: (worker: WorkerName) =>
+        WorkerCapabilityError.make({
+          worker,
+          capability: "harness-login",
+          message: "Claude Code is not logged in",
+          cause: new Error("no anthropic key"),
+        }),
+    },
+  ])
+    it.effect(
+      `checks a blocked worker again at once when a save removes the last agent of the harness that failed on it, with the failure filed under ${filed}`,
+      () =>
+        withInstance(
+          [
+            ...instanceFiles(
+              localWorkers([
+                ["local", 1],
+                ["other", 1],
+              ]),
             ),
-          );
-          const scheduler = Context.get(context, StepExecutor);
-          const status = Context.get(context, WorkerStatus);
-          const checks = Effect.map(status.preflights, (preflights) =>
-            preflights.flatMap(({ worker, prerequisites, harnesses }) => [
-              `${worker} ${Option.match(prerequisites, { onNone: () => "unchecked", onSome: ({ _tag }) => _tag })}`,
-              ...harnesses.map(({ harness, check }) => `${worker} ${harness} ${check._tag}`),
-            ]),
-          );
-          const preflightChecks = yield* checks;
-          assert.deepStrictEqual(preflightChecks, ["local Passed", "local codex Passed"]);
-          const currentSlots = yield* status.slots;
-          assert.deepStrictEqual(currentSlots, [{ worker: local, capacity: 2, leased: 0 }]);
-
-          const developerAgent = yield* developer;
-          yield* scheduler.reserve(runOf(1), submission(developerAgent, 1), Option.none());
-          const nextSlots = yield* status.slots;
-          assert.deepStrictEqual(nextSlots, [{ worker: local, capacity: 2, leased: 1 }]);
-
-          yield* writeInstanceFiles(root, [
             [
               "agents/reviewer.md",
               "---\nharness: claude\nmodel: claude-opus-4-1\neffort: high\n---\nReview the pull request.\n",
             ],
-          ]);
-          const refused = yield* Effect.flip(instances.reload);
-          assert(refused._tag === "ReloadPreflightError", refused._tag);
-          const currentPreflightChecks = yield* checks;
-          assert.deepStrictEqual(currentPreflightChecks, [
-            "local Passed",
-            "local claude Failed",
-            "local codex Passed",
-          ]);
-        }).pipe(Effect.scoped),
-      ),
-  );
+          ],
+          (root) =>
+            Effect.gen(function* () {
+              const instances = yield* CurrentInstance;
+              const { config, agents } = yield* instances.get;
+              const context = yield* Layer.build(
+                stepExecutorLayer(
+                  config,
+                  agents.map(({ agent }) => agent.brain),
+                ).pipe(
+                  Layer.provide(MarcbachmannCelLayer),
+                  Layer.provide(
+                    Layer.mock(Executor)({
+                      kind: "local",
+                      sweep: Effect.void,
+                      preflight: (worker, brains) =>
+                        worker === local && brains.some(({ harness }) => harness === "claude")
+                          ? Effect.fail(refusal(worker))
+                          : Effect.succeed(fullPreflight),
+                    }),
+                  ),
+                  Layer.provide(testAppLayer),
+                ),
+              );
+              const status = Context.get(context, WorkerStatus);
+              const atStartup = yield* status.unavailable;
+              assert.deepStrictEqual(atStartup, [
+                { worker: local, message: "Claude Code is not logged in" },
+              ]);
+
+              const fileSystem = yield* FileSystem.FileSystem;
+              const path = yield* Path.Path;
+              yield* fileSystem.remove(path.join(root, "agents/reviewer.md"));
+              yield* instances.reload;
+              // The test clock never advances, so no retry backoff elapses.
+              yield* status.unavailable.pipe(
+                Effect.repeat({ until: (unavailable) => unavailable.length === 0 }),
+              );
+              const localChecks = (yield* status.preflights)
+                .filter(({ worker }) => worker === local)
+                .flatMap(({ prerequisites, harnesses }) => [
+                  Option.match(prerequisites, {
+                    onNone: () => "unchecked",
+                    onSome: ({ _tag }) => _tag,
+                  }),
+                  ...harnesses.map(({ harness, check }) => `${harness} ${check._tag}`),
+                ]);
+              assert.deepStrictEqual(localChecks, ["Passed", "codex Passed"]);
+              const localSlots = (yield* status.slots).find(({ worker }) => worker === local);
+              assert.strictEqual(localSlots?.capacity, 1);
+            }).pipe(Effect.scoped),
+        ),
+    );
 });
 
 const cloudflareWorker = (name: string, url = "https://worker.example") => `  - name: ${name}
