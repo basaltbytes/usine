@@ -32,6 +32,7 @@ import {
   WorkerName,
   WorkerRoot,
 } from "@usine/core/worker";
+import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
 import {
   completes,
   type StubParent,
@@ -1234,6 +1235,33 @@ export const noGateway = Layer.succeed(
 );
 
 /**
+ * Returns the SSH executor for `address` on the fake machine, over `attemptRuntime`, with tokens
+ * minted by `credentials`. The caller provides the HTTP client for the Gateway's admin API.
+ */
+export const executorOver = (
+  machine: ReturnType<typeof fakeMachine>,
+  credentials: ReturnType<typeof mintingProvider>,
+  address: SshWorkerAddress,
+  attemptRuntime: Layer.Layer<AttemptRuntime>,
+  /** Replaces the executor's own login and binary checks. */
+  probes: Pick<SshExecutorOptions, "harnessReadiness" | "attemptConnections"> = {},
+  harnesses: typeof harnessesLive = harnessesLive,
+) =>
+  sshLayer({
+    workers: [address],
+    instance: INSTANCE,
+    instanceId: INSTANCE_ID,
+    interruptGrace: "2 seconds",
+    ...probes,
+  }).pipe(
+    Layer.provide(harnesses),
+    Layer.provide(machine.layer),
+    Layer.provide(credentials.layer),
+    Layer.provide(attemptRuntime),
+    Layer.provide(hostLoginLockLayer),
+  );
+
+/**
  * Returns the SSH executor for `address` on the fake machine, with parents scripted by
  * `parent` and tokens minted by `credentials`. The caller provides the HTTP client for the
  * Gateway's admin API.
@@ -1249,18 +1277,13 @@ export const executorLayer = (
   probes: Pick<SshExecutorOptions, "harnessReadiness" | "attemptConnections"> = {},
   harnesses: typeof harnessesLive = harnessesLive,
 ) =>
-  sshLayer({
-    workers: [address],
-    instance: INSTANCE,
-    instanceId: INSTANCE_ID,
-    interruptGrace: "2 seconds",
-    ...probes,
-  }).pipe(
-    Layer.provide(harnesses),
-    Layer.provide(machine.layer),
-    Layer.provide(credentials.layer),
-    Layer.provide(stubAttemptRuntime(storage, parent)),
-    Layer.provide(hostLoginLockLayer),
+  executorOver(
+    machine,
+    credentials,
+    address,
+    stubAttemptRuntime(storage, parent),
+    probes,
+    harnesses,
   );
 
 /**

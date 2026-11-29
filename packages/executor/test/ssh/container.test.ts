@@ -13,7 +13,12 @@ import {
 import { type AttemptSalvage, SalvageRef } from "@usine/core/attempt/salvage";
 import { ContainerMemoryMib, SshDestination, WorkerName } from "@usine/core/worker";
 import type { AttemptRequest } from "@usine/durable/attempt-runtime";
-import { completes, type StubParent, StubStorage } from "@usine/durable/testing";
+import {
+  completes,
+  type StubParent,
+  StubStorage,
+  stubAttemptRuntime,
+} from "@usine/durable/testing";
 import { ApiKey, LlmProvider, ChatGptLogin, HostFilePath, UpstreamBase } from "@usine/gateway";
 import { Deferred, Effect, Fiber, Layer, Option, Redacted, References, Schema } from "effect";
 // This Node boundary needs synchronous filesystem operations that FileSystem does not expose.
@@ -22,6 +27,7 @@ import { readFileSync } from "node:fs";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
 import { SHARED_CACHES } from "../../src/remote/container.ts";
 import { ATTEMPT_IMAGE, type SshWorkerAddress, SshWorkers } from "../../src/ssh/ssh.ts";
+import { refusingCancel } from "../checkout/support.ts";
 import {
   fakeGateway,
   gatewayAddress,
@@ -37,6 +43,7 @@ import {
   CREDENTIALS,
   DESTINATION,
   executorLayer,
+  executorOver,
   fails,
   fakeContainerId,
   fakeMachine,
@@ -1811,6 +1818,61 @@ describe("SSH Worker with Docker", () => {
           });
         },
       );
+
+  for (const change of ["docker-installed", "docker-removed"] as const)
+    it.effect(
+      change === "docker-installed"
+        ? "salvages a kept checkout from before Docker as the SSH user once Docker is installed"
+        : "salvages a kept container checkout in a container once the machine has no Docker",
+      () => {
+        const machine = change === "docker-installed" ? fakeMachine() : dockerMachine();
+        const refusing = { value: true };
+        const attemptRuntime = refusingCancel(refusing)(
+          stubAttemptRuntime(new StubStorage(), fails),
+        );
+        return Effect.gen(function* () {
+          const executor = yield* Executor;
+          const failure = yield* (yield* executor.prepare(request)).launch(sink).pipe(Effect.flip);
+          assert.strictEqual(failure.message, "The parent stopped");
+          machine.state.docker = change === "docker-installed" ? "running" : "absent";
+          machine.state.salvage = "dirty";
+          yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
+          const before = machine.state.calls.length;
+          refusing.value = false;
+          yield* executor.cancel(request.attemptId, "cancel");
+          const calls = machine.state.calls.slice(before);
+          const hostGit = hostGitInCheckout(machine, before);
+          const containerGit = calls.filter(
+            ({ line, container }) => container !== undefined && line.includes("'git'"),
+          );
+          if (change === "docker-installed") {
+            assert(
+              hostGit.length > 0,
+              "the salvage's git runs as the SSH user, as the Attempt did",
+            );
+            assert.deepStrictEqual(containerGit, []);
+            assert(
+              !calls.some(({ line }) => line.startsWith("exec 'docker' 'run' ")),
+              "the salvage starts no container for a checkout from before Docker",
+            );
+          } else {
+            assert.deepStrictEqual(
+              hostGit,
+              [],
+              "the SSH user runs no git in a container's checkout",
+            );
+            assert(containerGit.length > 0, "the salvage's git runs in the Attempt's container");
+          }
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            executorOver(machine, mintingProvider(), ADDRESS, attemptRuntime).pipe(
+              Layer.provide(noGateway),
+            ),
+          ),
+        );
+      },
+    );
 
   it.effect("removes a succeeded Attempt's container checkout and its marker in a recovery", () => {
     const machine = dockerMachine();
