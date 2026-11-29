@@ -16,6 +16,7 @@ import { ProjectId } from "@usine/core/project";
 import {
   type ConfigurationEditor,
   type ConfigurationOperation,
+  type ConfigurationRequest,
   isConfigurationOperation,
 } from "@usine/orchestrator/operator";
 import {
@@ -295,7 +296,7 @@ describe("configuration write access", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("finds no target for an ambiguous short loop name", () =>
+  it.effect("names an ambiguous short loop name only to a caller who can read each loop", () =>
     Effect.gen(function* () {
       const { editor, request } = yield* harness();
       const created = yield* request("PUT", "/entities/loop/acme-other%2Fimplement", {
@@ -303,13 +304,37 @@ describe("configuration write access", () => {
         text: loopText,
       });
       assert.strictEqual(created.status, 200);
-      const missing = yield* editor
-        .resolveWrite({
-          operation: "deleteConfigurationEntity",
-          input: entity("loop", "implement"),
-        })
-        .pipe(Effect.flip);
-      assert.strictEqual(missing.message, "The loop of the call was not found.");
+      const refusal = (request: ConfigurationRequest, grants: ReadonlyArray<PermissionGrant>) =>
+        editor.resolveWrite(request).pipe(
+          Effect.provideService(RequestPermissions, grants),
+          Effect.flip,
+          Effect.map(({ message }) => message),
+        );
+      const both = [grant("read", project), grant("read", other)];
+      const one = [grant("read", project)];
+      // `implement` is a loop in both projects; `review` is new, and either project can have it.
+      const requests: ReadonlyArray<readonly [string, ConfigurationRequest]> = [
+        [
+          "implement",
+          { operation: "deleteConfigurationEntity", input: entity("loop", "implement") },
+        ],
+        ["review", { operation: "replaceConfigurationEntity", input: entity("loop", "review") }],
+        ["implement", { operation: "checkLoop", input: LoopName.make("implement") }],
+      ];
+      for (const [name, call] of requests) {
+        const readable = yield* refusal(call, both);
+        const unreadable = yield* refusal(call, one);
+        assert.strictEqual(
+          readable,
+          `Loop ${name} is ambiguous. Use project/loop.`,
+          `${call.operation} of ${name} for a caller who can read both projects`,
+        );
+        assert.strictEqual(
+          unreadable,
+          "The loop of the call was not found.",
+          `${call.operation} of ${name} for a caller who can read one project`,
+        );
+      }
     }).pipe(Effect.scoped),
   );
 });

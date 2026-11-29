@@ -82,6 +82,7 @@ export { commit, replay, validateConfiguration } from "./commit.ts";
 export {
   configurationDiff,
   configurationEntities,
+  loopKeyCandidates,
   resolveConfigurationEntityKey,
   qualifyLoopValue,
 } from "./entities.ts";

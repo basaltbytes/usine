@@ -1,7 +1,15 @@
-import { AccessDenied, type AccessScope, requirePermission } from "@usine/core/access";
+import {
+  AccessDenied,
+  type AccessScope,
+  permits,
+  RequestPermissions,
+  requirePermission,
+} from "@usine/core/access";
 import {
   type ConfigurationEntity,
+  ConfigurationEntityId,
   ConfigurationEntityKey,
+  loopKeyCandidates,
   resolveConfigurationEntityKey,
 } from "@usine/config/configuration";
 import type { LoopName } from "@usine/core/loop";
@@ -11,7 +19,7 @@ import { entityRequirement, loopScope } from "../access.ts";
 import {
   CallRefusedError,
   type CallResolution,
-  type CallTargetNotFoundError,
+  CallTargetNotFoundError,
   callTarget,
   findable,
   readable,
@@ -111,6 +119,30 @@ const refusedBindings =
 const refusedRevert =
   "A revert can change any configuration entity, role bindings included, which a supervisor turn can't request. A member reverts a revision in Configuration > History.";
 
+/**
+ * Fails the call of a short loop name in `key` that names no single loop in `entities`. The
+ * message is the editor's when the caller can read the scope of each loop that the name can name,
+ * and the loop not found otherwise, so that it reveals no loop that the caller can't read.
+ */
+const ambiguousLoop = Effect.fnUntraced(function* (
+  entities: ReadonlyArray<ConfigurationEntity>,
+  key: ConfigurationEntityKey,
+) {
+  const grants = yield* RequestPermissions;
+  const readable = loopKeyCandidates(entities, key).every(({ identifier }) =>
+    permits(grants, "read", loopScope(identifier)),
+  );
+  yield* Effect.logInfo("Supervisor call refused: its loop name is ambiguous", {
+    loop: key.identifier,
+    readable,
+  });
+  return yield* CallTargetNotFoundError.make({
+    message: readable
+      ? `Loop ${key.identifier} is ambiguous. Use project/loop.`
+      : "The loop of the call was not found.",
+  });
+});
+
 const entityWrite: ConfigurationDeclaration<ConfigurationEntityRequest> = {
   permission: "maintain",
   resolve: Effect.fnUntraced(function* (request, entities) {
@@ -123,17 +155,15 @@ const entityWrite: ConfigurationDeclaration<ConfigurationEntityRequest> = {
       return yield* refuse("Pass identifier as a project ID.");
     // A short loop name resolves in the stored configuration. The entity needn't exist, because a
     // replace also creates entities.
-    const lookup = Effect.fromOption(resolveConfigurationEntityKey(entities, key.value)).pipe(
-      Effect.flatMap((resolved) =>
-        Effect.map(Effect.fromOption(entityWriteTarget(resolved)), (found) => ({
-          found,
-          input: ConfigurationEntityRequest.make({
-            kind: resolved.kind,
-            identifier: resolved.identifier,
-          }),
-        })),
-      ),
-    );
+    const resolved = resolveConfigurationEntityKey(entities, key.value);
+    if (Option.isNone(resolved)) return yield* ambiguousLoop(entities, key.value);
+    const lookup = Effect.map(Effect.fromOption(entityWriteTarget(resolved.value)), (found) => ({
+      found,
+      input: ConfigurationEntityRequest.make({
+        kind: resolved.value.kind,
+        identifier: resolved.value.identifier,
+      }),
+    }));
     // As for a worker, the scope of an instance entity is not read.
     return yield* kind === "loop" || kind === "project"
       ? readable(kind, lookup, ({ found }) => found.scope)
@@ -149,12 +179,19 @@ type ConfigurationDeclarations = {
 export const configurationDeclarations: ConfigurationDeclarations = {
   checkLoop: {
     permission: "maintain",
-    resolve: (loop) =>
-      readable(
+    resolve: Effect.fnUntraced(function* (loop, entities) {
+      const key = ConfigurationEntityKey.make({
+        kind: "loop",
+        identifier: ConfigurationEntityId.make(loop),
+      });
+      if (Option.isNone(resolveConfigurationEntityKey(entities, key)))
+        return yield* ambiguousLoop(entities, key);
+      return yield* readable(
         "loop",
         Effect.succeed({ found: loopCheckTarget(loop), input: loop }),
         ({ found }) => found.scope,
-      ),
+      );
+    }),
   },
   replaceConfigurationEntity: entityWrite,
   deleteConfigurationEntity: entityWrite,
