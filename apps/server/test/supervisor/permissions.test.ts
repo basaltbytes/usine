@@ -42,7 +42,11 @@ import {
   ConfigurationEditor,
   Operator,
 } from "@usine/orchestrator/operator";
-import { decodeWriteRequest, OperatorApi } from "@usine/orchestrator/operator/http";
+import {
+  decodeWriteRequest,
+  needsMoreThanRead,
+  OperatorApi,
+} from "@usine/orchestrator/operator/http";
 import { Context, DateTime, Effect, Layer, Option, Redacted, Result, Schema, Stream } from "effect";
 import { HttpRouter } from "effect/http";
 import { AuthApi } from "../../src/auth/api.ts";
@@ -57,9 +61,10 @@ import { operatorOpenApi } from "../../src/openapi.ts";
 import { ProviderApi } from "../../src/providers/api.ts";
 import { SetupApi } from "../../src/setup/api.ts";
 import { actingCallsLayer } from "../../src/supervisor/acting.ts";
+import { gatedTools } from "../../src/supervisor/toolkit.ts";
 import { turnToolkit } from "../../src/supervisor/turns.ts";
 import { alice, authFixture } from "../auth/fixture.ts";
-import { agentText, harness } from "../configuration-http/support.ts";
+import { agentText, harness, loopText } from "../configuration-http/support.ts";
 
 const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
 const beta = ProjectScope.make({ project: ProjectId.make("beta") });
@@ -81,15 +86,34 @@ interface MemberGrants {
 }
 
 /**
+ * A configuration editor that resolves only a check of the loop draft `alpha/review`, in project
+ * alpha.
+ */
+const loopCheckEditor = Layer.mock(ConfigurationEditor)({
+  resolveWrite: (request) =>
+    request.operation === "checkLoop" && request.input === "alpha/review"
+      ? Effect.succeed({
+          target: CallTarget.make("loop alpha/review"),
+          scope: alpha,
+          permission: "maintain" as const,
+          request,
+        })
+      : Effect.fail(
+          CallTargetNotFoundError.make({ message: "The loop of the call was not found." }),
+        ),
+});
+
+/**
  * The operator API with an Operator that records approvals and their actor, alice's role bindings
- * from `grants`, the configuration `editor` if given, and supervisor permissions on in-memory
- * stores. The Operator resolves an approval of run `run-1`, a pause of loop `deploy` as
- * `alpha/deploy`, and a pause of project loop `alpha/review`, all in project alpha; it finds no
- * other target.
+ * from `grants`, the configuration `editor`, and supervisor permissions on in-memory stores. The
+ * Operator resolves an approval of run `run-1`, a pause of loop `deploy` as `alpha/deploy`, and a
+ * pause of project loop `alpha/review`, all in project alpha, and a cancel of the upgrade on the
+ * instance; it finds no other target. Without
+ * `editor`, the configuration editor resolves only a check of the loop draft `alpha/review`.
  */
 const fixture = (
   grants: MemberGrants,
-  editor: Layer.Layer<ConfigurationEditor> | Layer.Layer<never> = Layer.empty,
+  editor: Layer.Layer<ConfigurationEditor> = loopCheckEditor,
 ) =>
   Effect.gen(function* () {
     const approvals: Array<{ readonly runId: RunId; readonly actor: Option.Option<string> }> = [];
@@ -132,6 +156,13 @@ const fixture = (
           );
         if (request.operation === "pauseProjectLoop" && request.input === "alpha/review")
           return found("loop alpha/review");
+        if (request.operation === "cancelUpgrade")
+          return Effect.succeed({
+            target: CallTarget.make("the instance"),
+            scope: InstanceScope.make(),
+            permission: "admin" as const,
+            request,
+          });
         return Effect.fail(
           CallTargetNotFoundError.make({ message: "The run of the call was not found." }),
         );
@@ -181,6 +212,9 @@ const fixture = (
     const operatorService = yield* Layer.build(operator).pipe(
       Effect.map((built) => Context.get(built, Operator)),
     );
+    const editorService = yield* Layer.build(editor).pipe(
+      Effect.map((built) => Context.get(built, ConfigurationEditor)),
+    );
     // A turn's tools in `scope`; each call of a gated tool lands in `calls` as a waiting request.
     const toolsOfTurn = (
       scope: AccessScope,
@@ -194,7 +228,13 @@ const fixture = (
         );
         const calls: Array<OperationCall> = [];
         const toolkit = yield* turnToolkit(
-          { tools, router, authentication: services.authentication, operator: operatorService },
+          {
+            tools,
+            router,
+            authentication: services.authentication,
+            operator: operatorService,
+            editor: editorService,
+          },
           secret,
           ceiling,
           {
@@ -302,7 +342,7 @@ describe("a supervisor turn's calls that need more than read", () => {
       assert.include(stored, "stored permission request r-1");
       yield* handle("pause", { loop: "deploy" });
       yield* handle("pauseProjectLoop", { project: "alpha", loop: "review" });
-      yield* handle("checkLoop", { body: {} });
+      yield* handle("checkLoop", { body: { name: "alpha/review", value: {} } });
       assert.deepStrictEqual<ReadonlyArray<ReadonlyArray<unknown>>>(
         calls.map(({ operation, target, scope, permission }) => [
           operation,
@@ -314,7 +354,7 @@ describe("a supervisor turn's calls that need more than read", () => {
           ["approve", "run run-1", alpha, "operate"],
           ["pause", "loop alpha/deploy", alpha, "operate"],
           ["pauseProjectLoop", "loop alpha/review", alpha, "operate"],
-          ["checkLoop", "the instance", InstanceScope.make(), "maintain"],
+          ["checkLoop", "loop alpha/review", alpha, "maintain"],
         ],
       );
       assert.deepStrictEqual(
@@ -331,21 +371,39 @@ describe("a supervisor turn's calls that need more than read", () => {
       assert.strictEqual(elsewhere, "The run of the call was not found.");
       const invalid = yield* handle("resolveFailure", { runId: "run-1" });
       assert.match(invalid, /^The arguments are invalid:/);
-      const binding = yield* handle("replaceConfigurationEntity", {
-        kind: "binding",
-        identifier: "escalate",
-        body: {
-          expected: 1,
-          value: { name: "escalate", member: 1, role: "admin", scope: { _tag: "Instance" } },
-        },
-      });
-      assert.include(binding, "Role bindings are member access");
-      assert.lengthOf(
-        calls,
-        4,
-        "an unreadable target, invalid arguments, or a role binding makes no request",
-      );
+      const draft = yield* handle("checkLoop", { body: { name: "alpha/review" } });
+      assert.match(draft, /^The arguments are invalid:/);
+      assert.lengthOf(calls, 4, "an unreadable target or invalid arguments make no request");
       assert.isEmpty(approvals, "nothing ran");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("include every operation that needs operate, maintain, or admin", () =>
+    Effect.gen(function* () {
+      const { tools, toolsOfTurn } = yield* fixture({ current: administratorPermissions });
+      assert.deepStrictEqual(
+        (["public", "read", "operate", "maintain", "admin"] as const).map(needsMoreThanRead),
+        [false, false, true, true, true],
+      );
+      const writes = tools
+        .filter(({ permission }) => ["operate", "maintain", "admin"].includes(permission))
+        .map(({ name }) => name);
+      const gated = gatedTools(tools, Option.none()).map(({ name }) => name);
+      assert.deepStrictEqual(gated, writes);
+      assert.includeMembers(gated, ["cancelUpgrade", "dismissNeed", "runWorkerPreflight"]);
+      const { names, handle, calls } = yield* toolsOfTurn(InstanceScope.make());
+      assert.includeMembers(names, gated, "an instance admin's turn offers every gated tool");
+      const stored = yield* handle("cancelUpgrade", {});
+      assert.include(stored, "stored permission request r-1");
+      assert.deepStrictEqual<ReadonlyArray<ReadonlyArray<unknown>>>(
+        calls.map(({ operation, target, scope, permission }) => [
+          operation,
+          target,
+          scope,
+          permission,
+        ]),
+        [["cancelUpgrade", "the instance", InstanceScope.make(), "admin"]],
+      );
     }).pipe(Effect.scoped),
   );
 
@@ -477,6 +535,50 @@ describe("a supervisor turn's calls that need more than read", () => {
         body: Option.none(),
       });
       assert.include(read.text, "Implement carefully.");
+      const binding = yield* handle("replaceConfigurationEntity", {
+        kind: "binding",
+        identifier: "escalate",
+        body: {
+          expected: 2,
+          value: { name: "escalate", member: 1, role: "admin", scope: { _tag: "Instance" } },
+        },
+      });
+      assert.include(binding, "Role bindings are member access");
+      assert.lengthOf(calls, 1, "a role binding write makes no request");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("resolve a configuration write's target with the turn's read access", () =>
+    Effect.gen(function* () {
+      const { editor } = yield* harness();
+      const { toolsOfTurn } = yield* fixture(
+        { current: administratorPermissions },
+        Layer.succeed(ConfigurationEditor, editor),
+      );
+      const write = {
+        kind: "loop",
+        identifier: "implement",
+        body: { expected: 1, text: loopText },
+      };
+      const project = ProjectScope.make({ project: ProjectId.make("acme-project") });
+      const other = yield* toolsOfTurn(
+        ProjectScope.make({ project: ProjectId.make("acme-other") }),
+      );
+      const unreadable = yield* other.handle("replaceConfigurationEntity", write);
+      assert.strictEqual(unreadable, "The loop of the call was not found.");
+      assert.isEmpty(other.calls, "a target that the turn can't read makes no request");
+      const own = yield* toolsOfTurn(project);
+      yield* own.handle("replaceConfigurationEntity", write);
+      assert.deepStrictEqual(
+        own.calls.map(({ target, scope, permission, arguments: stored }) => [
+          target,
+          scope,
+          permission,
+          stored.identifier,
+        ]),
+        [["loop acme-project/implement", project, "maintain", "acme-project/implement"]],
+        "a short loop name is stored as the loop that the request showed",
+      );
     }).pipe(Effect.scoped),
   );
 });

@@ -38,7 +38,7 @@ import { HttpRouter } from "effect/http";
 import { Authentication } from "../../src/auth/authentication.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { OperationId, TokenName } from "../../src/auth/model.ts";
-import { Operator } from "@usine/orchestrator/operator";
+import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import { apiRoutes } from "../../src/http.ts";
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
@@ -167,6 +167,7 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
         Layer.provide(Layer.succeed(HttpRouter.HttpRouter, router)),
         Layer.provide(Layer.succeed(Authentication, services.authentication)),
         Layer.provide(Layer.mock(Operator)({})),
+        Layer.provide(Layer.mock(ConfigurationEditor)({})),
       ),
     ).pipe(Effect.map((context) => Context.get(context, TurnAccess)));
     return {

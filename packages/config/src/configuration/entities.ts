@@ -103,6 +103,33 @@ export const configurationDiff = (
 };
 
 /**
+ * Returns the loop keys that the short loop name of `key` can name in `entities`: each loop whose
+ * name it is, or, when no loop has it, that loop in each project. Returns `key` alone for a key
+ * that isn't a short loop name.
+ */
+export const loopKeyCandidates = (
+  entities: ReadonlyArray<ConfigurationEntity>,
+  key: ConfigurationEntityKey,
+): ReadonlyArray<ConfigurationEntityKey> => {
+  if (key.kind !== "loop" || key.identifier.includes("/")) return [key];
+  const matches = entities.filter(
+    (entry) =>
+      entry.key.kind === "loop" &&
+      (entry.key.identifier === key.identifier ||
+        entry.key.identifier.endsWith(`/${key.identifier}`)),
+  );
+  if (matches.length > 0) return matches.map((entry) => entry.key);
+  return entities
+    .filter((entry) => entry.key.kind === "project")
+    .map((project) =>
+      ConfigurationEntityKey.make({
+        kind: "loop",
+        identifier: ConfigurationEntityId.make(`${project.key.identifier}/${key.identifier}`),
+      }),
+    );
+};
+
+/**
  * Resolves `key` against `entities`. A unique short loop name becomes qualified; a new short name
  * needs exactly one project, or stays unqualified with no projects. Returns `None` for ambiguity
  * and leaves other keys unchanged.
@@ -111,25 +138,9 @@ export const resolveConfigurationEntityKey = (
   entities: ReadonlyArray<ConfigurationEntity>,
   key: ConfigurationEntityKey,
 ): Option.Option<ConfigurationEntityKey> => {
-  if (key.kind !== "loop" || key.identifier.includes("/")) return Option.some(key);
-  const matches = entities.filter(
-    (entry) =>
-      entry.key.kind === "loop" &&
-      (entry.key.identifier === key.identifier ||
-        entry.key.identifier.endsWith(`/${key.identifier}`)),
-  );
-  if (matches.length === 1) return Option.fromUndefinedOr(matches[0]?.key);
-  if (matches.length > 1) return Option.none();
-  const projects = entities.filter((entry) => entry.key.kind === "project");
-  const project = projects[0];
-  if (projects.length === 1 && project !== undefined)
-    return Option.some(
-      ConfigurationEntityKey.make({
-        kind: "loop",
-        identifier: ConfigurationEntityId.make(`${project.key.identifier}/${key.identifier}`),
-      }),
-    );
-  return projects.length === 0 ? Option.some(key) : Option.none();
+  const candidates = loopKeyCandidates(entities, key);
+  if (candidates.length === 0) return Option.some(key);
+  return candidates.length === 1 ? Option.fromUndefinedOr(candidates[0]) : Option.none();
 };
 
 /**

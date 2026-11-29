@@ -2,7 +2,6 @@ import {
   AccessDenied,
   type AccessScope,
   InstanceScope,
-  type Permission,
   ProjectScope,
   RequestPermissions,
   permits,
@@ -90,17 +89,17 @@ export const visibleInstance = (instance: LoadedInstance) =>
  * on the loop's or project's scope, and instance admin for every other kind. `None` for a project
  * identifier that isn't a project ID, which no permission allows.
  */
-export const entityRequirement = (
+export const entityRequirement = <P extends "read" | "maintain">(
   key: ConfigurationEntityKey,
-  permission: "read" | "maintain",
-): Option.Option<{ readonly permission: Permission; readonly scope: AccessScope }> => {
+  permission: P,
+): Option.Option<{ readonly permission: P | "admin"; readonly scope: AccessScope }> => {
   if (key.kind === "loop") return Option.some({ permission, scope: loopScope(key.identifier) });
   if (key.kind === "project")
     return Option.map(Schema.decodeOption(ProjectId)(key.identifier), (project) => ({
       permission,
       scope: ProjectScope.make({ project }),
     }));
-  return Option.some({ permission: "admin", scope: InstanceScope.make() });
+  return Option.some({ permission: "admin" as const, scope: InstanceScope.make() });
 };
 
 export const entityPermission = (key: ConfigurationEntityKey, permission: "read" | "maintain") =>

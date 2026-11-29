@@ -13,6 +13,8 @@ export { ChangeNotice, ChangeTarget } from "./changes.ts";
 import {
   attemptPayload,
   cycleBudgetResetPayload,
+  entityParams,
+  revisionParams,
   laneMovePayload,
   loopParams,
   projectItemMovePayload,
@@ -23,14 +25,25 @@ import {
   workerParams,
 } from "./operations/requests.ts";
 export {
+  callParameters,
+  type CallOperation,
+  type CallRequest,
+  decodeCallRequest,
   decodeWriteRequest,
+  isCallOperation,
+  isWriteRequest,
   projectItemMove,
   projectLoopOf,
   type RawWriteRequest,
   repositoryItemMove,
   repositoryOf,
-  writeParameters,
 } from "./operations/requests.ts";
+export {
+  MinimumPermission,
+  needsMoreThanRead,
+  operatorPermissions,
+  permitsSomewhere,
+} from "./operations/permissions.ts";
 import { WorkerPreflightView } from "./preflight.ts";
 import { ProjectId } from "@usine/core/project";
 import { ProjectView } from "./overview/view.ts";
@@ -62,7 +75,6 @@ import {
   ConfigurationRevisionView,
   ConfigurationWrite,
   ConfigurationRevisionQuery,
-  ConfigurationEntityRequest,
 } from "./configuration/model.ts";
 export {
   ConfigurationEntityView,
@@ -449,10 +461,6 @@ const configurationWriteErrors = [
   ReloadPreflightRefusal,
   FactoryConfigRefusal,
 ];
-const revisionParams = {
-  number: Schema.FiniteFromString.pipe(Schema.decodeTo(ConfigurationRevisionNumber)),
-};
-const entityParams = ConfigurationEntityRequest.fields;
 
 const absent = Schema.optionalKey(Schema.Never);
 // Use the first occurrence of a repeated query key, as `URLSearchParams.get` did.
@@ -1288,67 +1296,4 @@ export const conversationPermissions = {
 } as const satisfies Record<
   keyof typeof OperatorApi.groups.conversation.endpoints,
   "read" | "operate"
->;
-
-/** Minimum route permissions; resource-specific checks run in the operator and configuration editor. */
-export const operatorPermissions = {
-  serverVersion: "public",
-  serverReady: "public",
-  upgradeStatus: "admin",
-  cancelUpgrade: "admin",
-  requestUpgrade: "admin",
-  overview: "read",
-  workers: "admin",
-  changes: "read",
-  project: "read",
-  boardLaneItems: "read",
-  projectTask: "read",
-  pullRequestFiles: "read",
-  task: "read",
-  taskRuns: "read",
-  item: "read",
-  detail: "read",
-  runTranscript: "read",
-  runText: "read",
-  githubChanges: "read",
-  desk: "read",
-  statistics: "read",
-  runStatistics: "read",
-  agents: "read",
-  dismissNeed: "admin",
-  undoDismissNeed: "admin",
-  resetCycleBudget: "operate",
-  editAndRetry: "operate",
-  runAgain: "operate",
-  intervene: "operate",
-  approve: "operate",
-  resolveFailure: "operate",
-  applyCiLabels: "operate",
-  retry: "operate",
-  cancel: "operate",
-  moveProjectItem: "operate",
-  moveBoardItem: "operate",
-  pauseProjectLoop: "operate",
-  unpauseProjectLoop: "operate",
-  pause: "operate",
-  unpause: "operate",
-  runWorkerPreflight: "admin",
-  discardLeftovers: "admin",
-  checkLoop: "maintain",
-  previewLoop: "read",
-  configurationCapabilities: "read",
-  configurationHead: "read",
-  configurationWrites: "read",
-  configurationRepositories: "admin",
-  configurationLabels: "read",
-  configurationRevisions: "read",
-  configurationRevision: "read",
-  configurationEntity: "read",
-  replaceConfigurationEntity: "maintain",
-  deleteConfigurationEntity: "maintain",
-  revertConfigurationRevision: "maintain",
-  configuration: "read",
-} as const satisfies Record<
-  keyof typeof OperatorApi.groups.operator.endpoints,
-  "public" | "read" | "operate" | "maintain" | "admin"
 >;

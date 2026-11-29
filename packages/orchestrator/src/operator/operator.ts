@@ -2,6 +2,8 @@ import { jsonKey } from "@usine/core/json-key";
 import { AccessDenied, InstanceScope, requirePermission } from "@usine/core/access";
 import { filterOverview, loopScope, repositoryScope } from "./access.ts";
 import {
+  type SameTargetErrors,
+  type TargetErrors,
   type WriteInputs,
   type WriteOperation,
   type WriteRequest,
@@ -20,8 +22,18 @@ import {
   resolveWriteRequest,
   type WriteResolution,
 } from "./operations/resolution.ts";
-export { CallTargetNotFoundError, type WriteResolution } from "./operations/resolution.ts";
-export { entityRequirement } from "./access.ts";
+export {
+  type CallResolution,
+  CallRefusedError,
+  CallTargetNotFoundError,
+  type WriteResolution,
+} from "./operations/resolution.ts";
+export {
+  type ConfigurationOperation,
+  type ConfigurationRequest,
+  type ConfigurationResolution,
+  isConfigurationOperation,
+} from "./configuration/declarations.ts";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { approvalFor } from "../approval.ts";
 import { WorkerPreflightView, workerPreflightView } from "./preflight.ts";
@@ -152,8 +164,13 @@ export type OperatorError =
   | RunGitHubChangesError
   | ConfigurationStoreError
   | BackendUnavailableError;
-/** A failure to find the target of a write operation: its run, its loop, or its cycle budget ask. */
-type WriteTargetError = RunStoreError | LoopNotFoundError;
+/** What each lookup of a write member's target fails with. */
+interface ExecutingTargetErrors {
+  readonly run: RunStoreError;
+  readonly repository: never;
+  readonly loop: LoopNotFoundError;
+  readonly cycleBudgetAsk: EnginePersistenceError;
+}
 /** A failure to read stored operator views or locate a requested transcript attempt. */
 export type OperatorObservationError =
   | AccessDenied
@@ -416,7 +433,9 @@ const resolveLoop = (instance: LoadedInstance, loop: LoopName) =>
  * The attention dismissals, which both the running and the setup Operator answer, with the targets
  * of `targetsOf` the instance.
  */
-const makeDismissals = <E>(targetsOf: (instance: LoadedInstance) => WriteTargets<E>) =>
+const makeDismissals = <E extends TargetErrors>(
+  targetsOf: (instance: LoadedInstance) => WriteTargets<E>,
+) =>
   Effect.gen(function* () {
     const acknowledgements = yield* AttentionAcknowledgements;
     const instances = yield* CurrentInstance;
@@ -471,7 +490,7 @@ const makeOperator = Effect.gen(function* () {
       ),
     );
   /** The targets that a write member checks its permission on. */
-  const executingTargets = (instance: LoadedInstance): WriteTargets<WriteTargetError> => ({
+  const executingTargets = (instance: LoadedInstance): WriteTargets<ExecutingTargetErrors> => ({
     run: (runId) =>
       reader.inspect(runId).pipe(
         Effect.tap(({ repository }) => Effect.annotateCurrentSpan({ runId, repository })),
@@ -838,7 +857,11 @@ const makeOperator = Effect.gen(function* () {
     const instance = yield* instances.get;
     yield* Effect.annotateCurrentSpan({ operation: request.operation });
     // An ask that is no longer open can't be requested.
-    const targets: WriteTargets<WriteTargetError | CycleBudgetResetRejectedError> = {
+    const targets: WriteTargets<
+      Omit<ExecutingTargetErrors, "cycleBudgetAsk"> & {
+        readonly cycleBudgetAsk: CycleBudgetResetRejectedError | EnginePersistenceError;
+      }
+    > = {
       ...executingTargets(instance),
       cycleBudgetAsk: (askId) =>
         Effect.flatMap(
@@ -920,7 +943,7 @@ const makeSetupOperator = (errorTag: string) =>
         target,
         errorTag,
       }).pipe(Effect.andThen(Effect.fail(unavailable)));
-    const targets: WriteTargets<BackendUnavailableError> = {
+    const targets: WriteTargets<SameTargetErrors<BackendUnavailableError>> = {
       run: () => unavailableTarget("run"),
       repository: () => unavailableTarget("repository"),
       loop: () => unavailableTarget("loop"),
@@ -1053,7 +1076,7 @@ export class Operator extends Context.Service<
       worker: WorkerName,
     ) => Effect.Effect<
       WorkerPreflightView,
-      WorkerPreflightRejectedError | WriteTargetError | AccessDenied | BackendUnavailableError
+      WorkerPreflightRejectedError | AccessDenied | BackendUnavailableError
     >;
     /**
      * Answers an `UnconfiguredWorkerNeed` so startup stops reconciling the Attempts recorded on
@@ -1065,9 +1088,7 @@ export class Operator extends Context.Service<
      * Records the move, swaps lane labels on GitHub, and hints a refresh of the Item's Board
      * position and Loop matches. If the move can't be recorded, nothing is sent to GitHub.
      */
-    readonly moveBoardItem: (
-      move: BoardMove,
-    ) => Effect.Effect<void, BoardMoveError | WriteTargetError>;
+    readonly moveBoardItem: (move: BoardMove) => Effect.Effect<void, BoardMoveError>;
     /**
      * Reads the changes on the Run's GitHub Item during each Attempt from the Item's timeline: the
      * Agent's label, comment, and review changes, and the operator's Board moves.
@@ -1087,7 +1108,7 @@ export class Operator extends Context.Service<
       loop: LoopName,
     ) => Effect.Effect<
       LoopRuntimeState,
-      WriteTargetError | EnginePersistenceError | AccessDenied | BackendUnavailableError
+      LoopNotFoundError | EnginePersistenceError | AccessDenied | BackendUnavailableError
     >;
     /**
      * Lets the Loop's triggers open new Runs again. `loop` is named as for `pause`, and fails the
@@ -1097,7 +1118,7 @@ export class Operator extends Context.Service<
       loop: LoopName,
     ) => Effect.Effect<
       LoopRuntimeState,
-      WriteTargetError | EnginePersistenceError | AccessDenied | BackendUnavailableError
+      LoopNotFoundError | EnginePersistenceError | AccessDenied | BackendUnavailableError
     >;
   }
 >()("@usine/orchestrator/operator/operator") {

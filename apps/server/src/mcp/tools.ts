@@ -1,4 +1,5 @@
-import { InstanceScope, type PermissionGrant, permits } from "@usine/core/access";
+import type { PermissionGrant } from "@usine/core/access";
+import { MinimumPermission, permitsSomewhere } from "@usine/orchestrator/operator/http";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { McpSchema } from "effect/ai";
 import { ceilingAdmits, type OperationId } from "../auth/model.ts";
@@ -76,7 +77,7 @@ export interface OperatorTool {
   readonly pathParameters: ReadonlyArray<string>;
   readonly queryParameters: ReadonlyArray<string>;
   readonly hasBody: boolean;
-  readonly permission: OperationPermission;
+  readonly permission: MinimumPermission;
   readonly descriptor: McpSchema.Tool;
 }
 
@@ -222,6 +223,7 @@ const tool = (
   path: string,
   method: Method,
   operation: Operation,
+  permission: MinimumPermission,
   components: Readonly<Record<string, JsonSchema>>,
   budget: InlineBudget,
 ): OperatorTool => {
@@ -257,7 +259,7 @@ const tool = (
     pathParameters: pathParameters.map(({ name }) => name),
     queryParameters: queryParameters.map(({ name }) => name),
     hasBody: body !== undefined,
-    permission: operation[PERMISSION_EXTENSION],
+    permission,
     descriptor: McpSchema.Tool.make({
       name,
       title: operation.summary,
@@ -289,6 +291,11 @@ export interface OperatorTools {
    * value.
    */
   readonly complete: boolean;
+  /**
+   * The operation IDs of the operator group that the document gives a permission that isn't an
+   * operator permission, such as `session`. They get no tool, because no grant names it.
+   */
+  readonly unknownPermissions: ReadonlyArray<string>;
 }
 
 /**
@@ -302,25 +309,32 @@ export interface OperatorTools {
 export const operatorTools = (document: PublishedApi): OperatorTools => {
   const budget: InlineBudget = { remaining: MAX_INLINED_LENGTH, exhausted: false };
   const components = document.components.schemas ?? {};
+  const unknownPermissions: Array<string> = [];
   const tools = Object.entries(document.paths)
     .flatMap(([path, item]) =>
       METHODS.flatMap((method) => {
         const operation = item[method];
-        return operation !== undefined &&
-          operation.operationId.startsWith(`${TOOL_GROUP}.`) &&
-          !streams(operation)
-          ? [tool(path, method, operation, components, budget)]
-          : [];
+        if (
+          operation === undefined ||
+          !operation.operationId.startsWith(`${TOOL_GROUP}.`) ||
+          streams(operation)
+        )
+          return [];
+        const permission = operation[PERMISSION_EXTENSION];
+        if (Schema.is(MinimumPermission)(permission))
+          return [tool(path, method, operation, permission, components, budget)];
+        unknownPermissions.push(operation.operationId);
+        return [];
       }),
     )
     .sort((left, right) => left.name.localeCompare(right.name));
-  return { tools, complete: !budget.exhausted };
+  return { tools, complete: !budget.exhausted, unknownPermissions };
 };
 
 /**
  * Returns the tools of `document`, and logs a warning when the inlining budget, the reference
- * depth, or the nesting depth runs out. `source` names the instance that served the document,
- * such as `{ origin }`.
+ * depth, or the nesting depth runs out, and when an operation gets no tool because of its
+ * permission. `source` names the instance that served the document, such as `{ origin }`.
  */
 export const loadOperatorTools = Effect.fn("Mcp.loadOperatorTools")(function* (
   document: PublishedApi,
@@ -337,6 +351,11 @@ export const loadOperatorTools = Effect.fn("Mcp.loadOperatorTools")(function* (
         nesting: MAX_NESTING_DEPTH,
       },
     );
+  if (generated.unknownPermissions.length > 0)
+    yield* Effect.logWarning("Operator operations get no tool: their permission is unknown", {
+      ...source,
+      operations: generated.unknownPermissions,
+    });
   return generated.tools;
 });
 
@@ -351,11 +370,7 @@ export const visibleTools = (
 ): ReadonlyArray<OperatorTool> =>
   tools.filter(
     ({ permission, operationId }) =>
-      ceilingAdmits(ceiling, operationId) &&
-      (permission === "public" ||
-        permits(grants, "admin", InstanceScope.make()) ||
-        ((permission === "read" || permission === "operate" || permission === "maintain") &&
-          grants.some((grant) => grant.permission === permission))),
+      ceilingAdmits(ceiling, operationId) && permitsSomewhere(grants, permission),
   );
 
 /** An HTTP request that a tool call makes to the operator API. */

@@ -166,7 +166,7 @@ import {
   OperatorObservation,
   type WriteInputs,
   type WriteOperation,
-  type WriteResolution,
+  type CallResolution,
 } from "../src/operator/operator.ts";
 import { writeDeclarations } from "../src/operator/operations/declarations.ts";
 import { decodeWriteRequest, type RawWriteRequest } from "../src/operator/operations/requests.ts";
@@ -4079,7 +4079,7 @@ describe("Operator write access", () => {
       const sample = samples[operation];
       const request = yield* decodeWriteRequest(operation, sample.raw);
       assert.deepStrictEqual(request.input, sample.input, `${operation} decodes its arguments`);
-      const stated = (resolution: WriteResolution) => [
+      const stated = (resolution: CallResolution<unknown>) => [
         resolution.target,
         resolution.scope,
         resolution.permission,
@@ -4167,51 +4167,72 @@ describe("Operator write access", () => {
       }),
   );
 
-  it.effect("resolves a run's target in its repository's current project", () =>
-    Effect.gen(function* () {
-      const projectLoops = [LoopFile.make({ ...loop, name: LoopName.make("alpha/review") })];
-      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
-      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
-      const reads = yield* Ref.make(0);
-      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
-      const currentInstance = yield* Effect.flatMap(
-        repositoryOwnedBy("alpha", projectLoops),
-        Ref.make,
-      );
-      yield* Effect.gen(function* () {
-        const operator = yield* Operator;
-        const scopes = { alpha, beta, removed: instanceScope };
-        for (const owner of ["alpha", "beta", "removed"] as const) {
-          yield* Effect.flatMap(repositoryOwnedBy(owner, projectLoops), (current) =>
-            Ref.set(currentInstance, current),
-          );
-          const resolution = yield* operator.resolveWrite({ operation: "cancel", input: runId });
-          assert.deepStrictEqual(resolution.scope, scopes[owner], owner);
-          const outcomes = yield* Effect.forEach(["alpha", "beta"] as const, (project) =>
-            accessCheck(operator.cancel(runId), projectBinding(project)),
-          );
-          assert.deepStrictEqual(
-            outcomes,
-            [
-              owner === "alpha" ? "Passed" : "AccessDenied",
-              owner === "beta" ? "Passed" : "AccessDenied",
-            ],
-            owner,
-          );
-          const viewer = yield* accessCheck(
-            operator.cancel(runId),
-            projectBinding(owner === "beta" ? "beta" : "alpha", "viewer"),
-          );
-          assert.strictEqual(viewer, "AccessDenied", owner);
-        }
-      }).pipe(
-        Effect.provide(
-          testLayer(approved, moved, reads, revision).pipe(
-            Layer.provide(settableInstanceLayer(currentInstance)),
+  it.effect(
+    "resolves a run's target in its repository's current project, and checks it before the run's state",
+    () =>
+      Effect.gen(function* () {
+        const projectLoops = [LoopFile.make({ ...loop, name: LoopName.make("alpha/review") })];
+        const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+        const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+        const reads = yield* Ref.make(0);
+        const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+        const currentInstance = yield* Effect.flatMap(
+          repositoryOwnedBy("alpha", projectLoops),
+          Ref.make,
+        );
+        // A closed run, which a run operation refuses for its state after the access check.
+        const closed = RunSnapshot.make({
+          ...snapshot,
+          run: Run.make({ ...snapshot.run, state: RunState.Succeeded.make() }),
+        });
+        const runOperations = [
+          "approve",
+          "retry",
+          "cancel",
+          "resolveFailure",
+          "applyCiLabels",
+          "editAndRetry",
+          "runAgain",
+          "intervene",
+        ] as const;
+        yield* Effect.gen(function* () {
+          const operator = yield* Operator;
+          const scopes = { alpha, beta, removed: instanceScope };
+          for (const owner of ["alpha", "beta", "removed"] as const) {
+            yield* Effect.flatMap(repositoryOwnedBy(owner, projectLoops), (current) =>
+              Ref.set(currentInstance, current),
+            );
+            for (const operation of runOperations) {
+              const { call } = samples[operation];
+              if (Option.isNone(call)) return assert.fail(`${operation} has no member`);
+              const resolution = yield* operator.resolveWrite({ operation, input: runId });
+              assert.deepStrictEqual(resolution.scope, scopes[owner], `${operation}, ${owner}`);
+              const outcomes = yield* Effect.forEach(["alpha", "beta"] as const, (project) =>
+                accessCheck(call.value(operator, runId), projectBinding(project)),
+              );
+              assert.deepStrictEqual(
+                outcomes,
+                [
+                  owner === "alpha" ? "Passed" : "AccessDenied",
+                  owner === "beta" ? "Passed" : "AccessDenied",
+                ],
+                `${operation}, ${owner}`,
+              );
+              const viewer = yield* accessCheck(
+                call.value(operator, runId),
+                projectBinding(owner === "beta" ? "beta" : "alpha", "viewer"),
+              );
+              assert.strictEqual(viewer, "AccessDenied", `${operation}, ${owner}`);
+            }
+          }
+        }).pipe(
+          Effect.provide(
+            testLayer(approved, moved, reads, revision, closed).pipe(
+              Layer.provide(settableInstanceLayer(currentInstance)),
+            ),
           ),
-        ),
-      );
-    }),
+        );
+      }),
   );
 
   it.effect("finds no target for a request of an answered ask or an ambiguous loop", () =>
