@@ -5,7 +5,7 @@ import {
   HarnessSessionId,
 } from "@usine/core/agent/session";
 import { Steer } from "@usine/core/attempt/channel";
-import { Deferred, Effect, Fiber, type Layer, Option, Stream } from "effect";
+import { Clock, Deferred, Effect, Fiber, type Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { RemoteShell } from "../../src/child-host/child-host.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
@@ -366,6 +366,75 @@ describe("OpenCode restart", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("reopens again when the bridge is lost during the continuation post of a reopen", () =>
+    Effect.gen(function* () {
+      const { server, bridge, running } = yield* launched("OLD", remoteRequest);
+      yield* server.bridges;
+      yield* bridge.lose(lost);
+      const second = yield* server.bridges;
+      const posted = yield* second.request;
+      assertPrompt(posted, CONTINUATION_MESSAGE);
+      yield* second.lose(lost);
+      const third = yield* server.bridges.pipe(Effect.timeoutOption("1 second"));
+      const failure = yield* running.result.pipe(Effect.flip, Effect.timeoutOption("100 millis"));
+      assert(
+        Option.isSome(third),
+        `the session doesn't reopen a second time: ${Option.getOrUndefined(Option.map(failure, (error) => error.message))}`,
+      );
+      assert.strictEqual(third.value.target.transport, "replace");
+      const continued = yield* third.value.request;
+      assertPrompt(continued, CONTINUATION_MESSAGE);
+      yield* third.value.reply(continued, 200, { data: { id: "msg_continue" } });
+      for (const line of [
+        event("session.inbox.enqueued", { inboxID: "msg_continue" }),
+        ...execution("msg_continue", "AFTER"),
+      ])
+        yield* third.value.emit(line);
+      const result = yield* running.result;
+      assert.strictEqual(result.message, "AFTER");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("fails the session with the loss when three reopens in a row lose their bridge", () =>
+    Effect.gen(function* () {
+      const { server, bridge, running } = yield* launched("OLD", remoteRequest);
+      yield* server.bridges;
+      yield* bridge.lose(lost);
+      for (let reopen = 0; reopen < 3; reopen++) {
+        const reopened = yield* server.bridges;
+        const continued = yield* reopened.request;
+        assertPrompt(continued, CONTINUATION_MESSAGE);
+        yield* reopened.lose(lost);
+      }
+      const error = yield* running.result.pipe(Effect.flip);
+      assert.strictEqual(error._tag, "SessionOperationError");
+      assert.strictEqual(error.message, lost.message);
+      const fourth = yield* server.bridges.pipe(Effect.timeoutOption("200 millis"));
+      assert(Option.isNone(fourth), "the session doesn't reopen a fourth time");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "fails the session at the continuation limit when a child restored with three recent continuations loses its bridge",
+    () =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const { server, bridge, running } = yield* launched(
+          "OLD",
+          ChildRequest.make({ ...remoteRequest, continuations: [now, now, now] }),
+        );
+        yield* server.bridges;
+        yield* bridge.lose(lost);
+        yield* server.bridges;
+        const error = yield* running.result.pipe(Effect.flip);
+        assert.strictEqual(error._tag, "ContinuationLimitError");
+        assert.strictEqual(
+          error.message,
+          "The child reached its limit of three continuations within ten minutes",
+        );
+      }).pipe(Effect.scoped),
+  );
+
   it.live("ends the call in flight as interrupted when a remote bridge is lost", () =>
     Effect.gen(function* () {
       const { server, bridge, running, seen } = yield* launched("OLD", remoteRequest);
@@ -558,6 +627,55 @@ describe("OpenCode restart", () => {
       assert.strictEqual(result.message, "AFTER");
     }).pipe(Effect.scoped),
   );
+
+  // Between its last read and its answer, a done check waits only for the conversation's lock,
+  // which no recovery holds across a reopen. The tests answer the last read just before and just
+  // after the loss.
+  for (const order of ["answered before the loss", "lost before the answer"] as const)
+    it.live(`doesn't answer for the reopened session from a done check: ${order}`, () =>
+      Effect.gen(function* () {
+        const reopening = yield* Deferred.make<void>();
+        const reopen = yield* Deferred.make<void>();
+        const { server, bridge, running } = yield* launched("OLD", remoteRequest, {
+          beforeOpen: (index) =>
+            index === 0
+              ? Effect.void
+              : Deferred.succeed(reopening, undefined).pipe(Effect.andThen(Deferred.await(reopen))),
+        });
+        yield* server.bridges;
+        const active = yield* forkedCheck(bridge, running, "active");
+        if (order === "answered before the loss") {
+          yield* bridge.reply(active, 200, { data: {} });
+          yield* bridge.lose(lost);
+          const result = yield* running.result;
+          assert.strictEqual(result.message, "FIRST");
+          const reopened = yield* Deferred.await(reopening).pipe(
+            Effect.timeoutOption("200 millis"),
+          );
+          assert(Option.isNone(reopened), "the ended session doesn't reopen its bridge");
+          return;
+        }
+        yield* bridge.lose(lost);
+        yield* bridge.reply(active, 200, { data: {} });
+        yield* Deferred.await(reopening);
+        const early = yield* running.result.pipe(Effect.exit, Effect.timeoutOption("200 millis"));
+        assert(Option.isNone(early), "the check doesn't answer during the reopen");
+        yield* Deferred.succeed(reopen, undefined);
+        const reopened = yield* server.bridges;
+        const continued = yield* reopened.request;
+        assertPrompt(continued, CONTINUATION_MESSAGE);
+        yield* reopened.reply(continued, 200, { data: { id: "msg_continue" } });
+        const posted = yield* running.result.pipe(Effect.exit, Effect.timeoutOption("200 millis"));
+        assert(Option.isNone(posted), "the check doesn't answer for the reopened session");
+        for (const line of [
+          event("session.inbox.enqueued", { inboxID: "msg_continue" }),
+          ...execution("msg_continue", "AFTER"),
+        ])
+          yield* reopened.emit(line);
+        const result = yield* running.result;
+        assert.strictEqual(result.message, "AFTER");
+      }).pipe(Effect.scoped),
+    );
 
   it.live(
     "fails the session with the bridge's loss when a local bridge stops during a done check that runs in a task",

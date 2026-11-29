@@ -20,6 +20,9 @@ export const isProcessLoss = (
 ): error is SessionOperationError & { readonly cause: ChildProcessLost } =>
   error._tag === "SessionOperationError" && Schema.is(ChildProcessLost)(error.cause);
 
+/** How many times in a row the new process of one recovery can be lost before the session fails. */
+const MAX_CONSECUTIVE_LOSSES = 3;
+
 /** The conversation operations that a recovery runs. */
 type RecoveringConversation = Pick<
   Effect.Success<ReturnType<typeof sessionConversation>>,
@@ -87,7 +90,8 @@ interface SessionRecovery<R> {
  * Makes the recovery of `options`' session. A recovery ends the conversation's wait for background
  * work, releases the lost process, reopens the saved conversation inside `policy.reopen`, reads
  * its history, ends the calls in flight, resets the conversation's inbox, and sends the
- * continuation with `conversation.recover`.
+ * continuation with `conversation.recover`. A remote process that is lost during a recovery is
+ * recovered again, up to three times in a row.
  */
 export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R>(
   options: RecoveryOptions<A, R>,
@@ -110,8 +114,9 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
   const lostProcess = (error: AgentSessionError): Option.Option<ChildProcessLost> =>
     isRemoteHost(options.host) && isProcessLoss(error) ? Option.some(error.cause) : Option.none();
 
-  const recover = Effect.fn("HarnessRecovery.recover")(function* (lost: ChildProcessLost) {
-    yield* Effect.annotateCurrentSpan(fields);
+  /** Recovers the session from the loss `lost` once. */
+  const recoverOnce = Effect.fn("HarnessRecovery.recoverOnce")(function* (lost: ChildProcessLost) {
+    yield* Effect.annotateCurrentSpan({ ...fields, exitCode: lost.exitCode });
     yield* Effect.logWarning(options.lost, { ...fields, exitCode: lost.exitCode });
     yield* conversation.processLost;
     yield* options.release;
@@ -121,6 +126,41 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
     yield* conversation.processRestarted;
     yield* conversation.recover(interrupted, options.send, empty);
     if (options.recovered !== undefined) yield* Effect.logInfo(options.recovered, fields);
+  });
+
+  /**
+   * Recovers the session from the loss `lost`, and again each time that the new process is lost
+   * during the recovery, until a recovery succeeds or fails otherwise. Fails with the loss of the
+   * new process when it is lost `MAX_CONSECUTIVE_LOSSES` times in a row. Stops recovering once the
+   * session needs no more reads.
+   */
+  const recover = Effect.fn("HarnessRecovery.recover")(function* (lost: ChildProcessLost) {
+    yield* Effect.annotateCurrentSpan(fields);
+    let loss = lost;
+    for (let recoveries = 1; ; recoveries++) {
+      const recovered = yield* Effect.result(recoverOnce(loss));
+      if (recovered._tag === "Success") return;
+      const again = lostProcess(recovered.failure);
+      if (Option.isNone(again)) return yield* recovered.failure;
+      const reason = yield* ending;
+      if (Option.isSome(reason))
+        return yield* Effect.logInfo(
+          "The new harness process was lost during the recovery; skipping another recovery",
+          { ...fields, recoveries, reason: reason.value },
+        );
+      if (recoveries >= MAX_CONSECUTIVE_LOSSES) {
+        yield* Effect.logWarning(
+          "The new harness process was lost during three recoveries in a row; failing the session",
+          { ...fields, recoveries, exitCode: again.value.exitCode },
+        );
+        return yield* recovered.failure;
+      }
+      yield* Effect.logWarning(
+        "The new harness process was lost during the recovery; recovering again",
+        { ...fields, recoveries, exitCode: again.value.exitCode },
+      );
+      loss = again.value;
+    }
   });
 
   const loop = Effect.gen(function* () {

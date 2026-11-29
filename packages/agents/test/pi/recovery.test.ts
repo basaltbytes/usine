@@ -2,17 +2,21 @@ import { assert, describe, it } from "@effect/vitest";
 import { ToolFinished } from "@usine/core/agent/session";
 import { Cause, Deferred, Effect, Fiber, Option, Queue, Ref, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { WorkerName } from "@usine/core/worker";
 import { type ChildHost, LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
-import type { ContinuationPolicy } from "../../src/harness/continuation.ts";
+import { AdmissionContext, AdmittedBrain } from "../../src/harness/admission.ts";
+import { type ContinuationPolicy, continuationPolicy } from "../../src/harness/continuation.ts";
+import { SessionSpec } from "../../src/harness/contract.ts";
+import { codingAgent } from "../../src/harness/launch.ts";
 import { sessionRecovery } from "../../src/harness/recovery.ts";
 import {
   type AgentSessionError,
   ChildSessionJournal,
   ChildSessionLifecycle,
   RestartState,
-  SessionInterruptedError,
   SessionOperationError,
+  WorkingDirectory,
 } from "../../src/runtime.ts";
 import { capturedLogs, child, conversation, loggedTimes } from "./conversation/fixture.ts";
 
@@ -46,43 +50,83 @@ const scripted = (
     readonly empty?: boolean;
     /** Whether `fail` waits for `failed` after it signals `failing`. */
     readonly holdFail?: boolean;
+    /** How many of the first sends fail with the loss of the new process. */
+    readonly lostSends?: number;
+    /**
+     * What a send that fails with a loss does first: close the conversation, start the attempt's
+     * stop, or end the session.
+     */
+    readonly onLostSend?: "close" | "stop" | "end";
+    /** Whether the history read of every reopen fails with the loss of the new process. */
+    readonly historyLoses?: boolean;
+    /** The continuation times that the session restores from before an orchestrator restart. */
+    readonly continuations?: ReadonlyArray<number>;
+    /** Whether the session restores a held child, which waits for guidance after a recovery. */
+    readonly held?: boolean;
+    /** Whether the recovery runs the shared policy's own `recover` instead of a stub. */
+    readonly sharedRecover?: boolean;
   },
 ) =>
   Effect.gen(function* () {
     const steps: Array<string> = [];
     const step = (name: string) => Effect.sync(() => steps.push(name));
     const session = child(id);
-    const policy: ContinuationPolicy = {
-      restored: RestartState.make({
-        held: false,
-        idle: Option.none(),
-        idleAnsweredOperator: false,
+    const restored = RestartState.make({
+      held: options.held ?? false,
+      idle: Option.none(),
+      idleAnsweredOperator: false,
+      continuations: options.continuations ?? [],
+    });
+    const shared = yield* continuationPolicy(
+      SessionSpec.make({
+        session,
+        admitted: AdmittedBrain.make({
+          role: codingAgent,
+          brain: session.brain,
+          context: AdmissionContext.make({ placement: "ssh", credential: "gateway" }),
+          pool: Option.none(),
+        }),
+        host: options.host ?? remote,
+        worker: WorkerName.make("worker"),
+        machine: Option.none(),
+        cwd: WorkingDirectory.make("/checkout"),
+        environment: {},
       }),
+      "The task",
+      restored,
+    ).pipe(Effect.provideService(ChildSessionJournal, ChildSessionJournal.noop));
+    // The shared policy's reopen, and its recovery or a stub of it that always continues.
+    const policy: ContinuationPolicy = {
+      restored,
       journal: ChildSessionJournal.noop,
-      reopen: (native) =>
-        step("policy reopens").pipe(
-          Effect.andThen(native),
-          Effect.catchTag("SessionOperationError", (error) =>
-            Effect.fail(
-              SessionInterruptedError.make({
-                sessionId: session.id,
-                message: `The saved native conversation could not be reopened: ${error.message}`,
-                cause: Option.some(error),
-              }),
-            ),
-          ),
-        ),
-      recover: (state, tools, _unread, emit, send) =>
-        Effect.forEach(tools, (tool) =>
-          emit(ToolFinished.make({ session, ...tool, output: "interrupted", isError: true })),
-        ).pipe(Effect.andThen(send(state.empty === true ? "The task" : "Continue the task."))),
+      reopen: (native) => shared.reopen(step("policy reopens").pipe(Effect.andThen(native))),
+      recover:
+        options.sharedRecover !== true
+          ? (state, tools, _unread, emit, send) =>
+              Effect.forEach(tools, (tool) =>
+                emit(ToolFinished.make({ session, ...tool, output: "interrupted", isError: true })),
+              ).pipe(Effect.andThen(send(state.empty === true ? "The task" : "Continue the task.")))
+          : shared.recover,
     };
     const controls = yield* conversation(session, {}, Option.none(), () => policy);
-    const first: Process = yield* Queue.make<Output, SessionOperationError | Cause.Done>();
-    const second: Process = yield* Queue.make<Output, SessionOperationError | Cause.Done>();
+    const process = Queue.make<Output, SessionOperationError | Cause.Done>();
+    const first: Process = yield* process;
+    const second: Process = yield* process;
+    // The processes of the first four reopens; later reopens reuse the last one.
+    const processes: ReadonlyArray<Process> = [
+      first,
+      second,
+      ...(yield* Effect.replicateEffect(process, 3)),
+    ];
     const opened = yield* Ref.make(0);
-    const current = Effect.map(Ref.get(opened), (index) => (index === 0 ? first : second));
+    const current = Effect.map(
+      Ref.get(opened),
+      (index) => processes[Math.min(index, processes.length - 1)] ?? second,
+    );
     const closing = yield* Ref.make(false);
+    const stopping = yield* Ref.make(false);
+    const lifecycle = yield* ChildSessionLifecycle.current;
+    const lostSends = yield* Ref.make(options.lostSends ?? 0);
     const failing = yield* Deferred.make<void>();
     const failed = yield* Deferred.make<void>();
     const recovery = yield* sessionRecovery({
@@ -111,8 +155,22 @@ const scripted = (
         return yield* Ref.updateAndGet(opened, (index) => index + 1);
       }),
       history: (index) =>
-        step(`history of process ${index}`).pipe(Effect.as(options.empty ?? false)),
-      send: (message) => step(`send ${message}`).pipe(Effect.as("read" as const)),
+        step(`history of process ${index}`).pipe(
+          Effect.andThen(
+            options.historyLoses === true ? lost : Effect.succeed(options.empty ?? false),
+          ),
+        ),
+      send: (message) =>
+        Effect.gen(function* () {
+          yield* step(`send ${message}`);
+          const loses = yield* Ref.modify(lostSends, (left) => [left > 0, Math.max(0, left - 1)]);
+          if (!loses) return "read" as const;
+          if (options.onLostSend === "close") yield* Ref.set(closing, true);
+          if (options.onLostSend === "stop") yield* Ref.set(stopping, true);
+          if (options.onLostSend === "end")
+            yield* controls.channel.fail(failure("The operator ended the session", "ended"));
+          return yield* lost;
+        }),
       fail: (error: AgentSessionError) =>
         step(`fail: ${error.message}`).pipe(
           Effect.andThen(
@@ -125,8 +183,25 @@ const scripted = (
       ended: failure("The output ended without a result", new Error("end of output")),
       lost: "The scripted harness process stopped; reopening its saved session",
       recovered: "The scripted harness recovered its session",
-    });
-    return { ...controls, steps, recovery, first, second, closing, failing, failed };
+    }).pipe(
+      Effect.provideService(ChildSessionLifecycle, {
+        isStopping: Effect.flatMap(Ref.get(stopping), (stops) =>
+          stops ? Effect.succeed(true) : lifecycle.isStopping,
+        ),
+      }),
+    );
+    return {
+      ...controls,
+      steps,
+      recovery,
+      first,
+      second,
+      processes,
+      closing,
+      stopping,
+      failing,
+      failed,
+    };
   });
 
 describe("the recovery of a session from a lost harness process", () => {
@@ -161,6 +236,154 @@ describe("the recovery of a session from a lost harness process", () => {
           assert.deepStrictEqual(inFlight, []);
         }),
     );
+
+  it.effect("reopens a remote process again when it is lost during the continuation send", () => {
+    const logs = capturedLogs();
+    return Effect.gen(function* () {
+      const harness = yield* scripted("lost-during-send", { lostSends: 1 });
+      yield* Effect.forkChild(harness.recovery.loop);
+      yield* Queue.fail(harness.first, lost);
+      yield* Queue.offer(harness.processes[2] ?? harness.second, { answer: "Done" });
+      const result = yield* Fiber.join(harness.result);
+      assert.strictEqual(result.message, "Done");
+      const recovery = [
+        "processLost",
+        "release",
+        "policy reopens",
+        "reopen",
+        "history of process 2",
+        "processRestarted",
+        "send Continue the task.",
+      ];
+      assert.deepStrictEqual(harness.steps, [
+        ...recovery.map((step) => step.replace("process 2", "process 1")),
+        ...recovery,
+      ]);
+      assert.strictEqual(
+        loggedTimes(logs, "The new harness process was lost during the recovery; recovering again"),
+        1,
+      );
+    }).pipe(Effect.provide(logs.layer));
+  });
+
+  for (const [onLostSend, reason, when] of [
+    ["close", "conversation closing", "the conversation closes"],
+    ["stop", "attempt stopping", "the attempt starts stopping"],
+    ["end", "session ended", "the session ends"],
+  ] as const)
+    it.effect(`skips another recovery when ${when} during a recovery`, () => {
+      const logs = capturedLogs();
+      return Effect.gen(function* () {
+        const harness = yield* scripted(`skip-${onLostSend}`, { lostSends: 1, onLostSend });
+        const loop = yield* Effect.forkChild(harness.recovery.loop);
+        yield* Queue.fail(harness.first, lost);
+        yield* Queue.end(harness.second);
+        yield* Fiber.join(loop);
+        assert.strictEqual(harness.steps.filter((step) => step === "reopen").length, 1);
+        const skipped = logs.entries.filter(
+          ({ message }) =>
+            Array.isArray(message) &&
+            message[0] ===
+              "The new harness process was lost during the recovery; skipping another recovery",
+        );
+        assert.lengthOf(skipped, 1);
+        const [entry] = skipped;
+        assert.strictEqual(entry?.logLevel, "Info");
+        assert.deepInclude(Array.isArray(entry?.message) ? entry.message[1] : undefined, {
+          reason,
+        });
+      }).pipe(Effect.provide(logs.layer));
+    });
+
+  it.effect(
+    "fails the session with the loss when every reopen of one recovery loses its process during the history read",
+    () => {
+      const logs = capturedLogs();
+      return Effect.gen(function* () {
+        const harness = yield* scripted("lost-during-history", { historyLoses: true });
+        yield* Effect.forkChild(harness.recovery.loop);
+        yield* Queue.fail(harness.first, lost);
+        const error = yield* Effect.flip(Fiber.join(harness.result));
+        assert.strictEqual(error, lost);
+        assert.strictEqual(harness.steps.filter((step) => step === "reopen").length, 3);
+        assert.isFalse(
+          harness.steps.some((step) => step.startsWith("send")),
+          "no recovery reaches the continuation",
+        );
+        assert.strictEqual(
+          loggedTimes(
+            logs,
+            "The new harness process was lost during the recovery; recovering again",
+          ),
+          2,
+        );
+        const failed = logs.entries.filter(
+          ({ message }) =>
+            Array.isArray(message) &&
+            message[0] ===
+              "The new harness process was lost during three recoveries in a row; failing the session",
+        );
+        assert.lengthOf(failed, 1);
+        const [entry] = failed;
+        assert.strictEqual(entry?.logLevel, "Warn");
+        assert.deepInclude(Array.isArray(entry?.message) ? entry.message[1] : undefined, {
+          recoveries: 3,
+        });
+      }).pipe(Effect.provide(logs.layer));
+    },
+  );
+
+  it.effect("reopens a held child each time its process is lost when every recovery succeeds", () =>
+    Effect.gen(function* () {
+      const harness = yield* scripted("held-losses", { held: true, sharedRecover: true });
+      yield* Effect.forkChild(harness.recovery.loop);
+      for (const process of harness.processes.slice(0, 4)) yield* Queue.fail(process, lost);
+      yield* Effect.yieldNow.pipe(
+        Effect.repeat({
+          until: () => harness.steps.filter((step) => step === "processRestarted").length === 4,
+        }),
+      );
+      assert.strictEqual(harness.steps.filter((step) => step === "reopen").length, 4);
+      assert.isFalse(
+        harness.steps.some((step) => step.startsWith("send")),
+        "the held child waits for guidance after each recovery",
+      );
+      assert.isUndefined(harness.result.pollUnsafe(), "the session keeps running");
+    }),
+  );
+
+  it.effect(
+    "fails the session at the continuation limit when a child restored with three recent continuations loses its process",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* scripted("restored-continuations", {
+          continuations: [0, 0, 0],
+          sharedRecover: true,
+        });
+        yield* Effect.forkChild(harness.recovery.loop);
+        yield* Queue.fail(harness.first, lost);
+        const error = yield* Effect.flip(Fiber.join(harness.result));
+        assert.strictEqual(error._tag, "ContinuationLimitError");
+        assert.strictEqual(
+          error.message,
+          "The child reached its limit of three continuations within ten minutes",
+        );
+        assert.strictEqual(harness.steps.filter((step) => step === "reopen").length, 1);
+        assert.isFalse(
+          harness.steps.some((step) => step.startsWith("send")),
+          "the refused recovery sends no continuation",
+        );
+      }),
+  );
+
+  it.effect("recovers again when a reported loss's recovery loses the new process", () =>
+    Effect.gen(function* () {
+      const harness = yield* scripted("reported-lost-during-send", { lostSends: 1 });
+      yield* harness.recovery.report(lost);
+      assert.strictEqual(harness.steps.filter((step) => step === "reopen").length, 2);
+      assert.isUndefined(harness.result.pollUnsafe());
+    }),
+  );
 
   const failures: ReadonlyArray<
     readonly [string, ChildHost, (process: Process) => Effect.Effect<boolean>, string]
