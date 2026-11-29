@@ -11,15 +11,12 @@ import {
 import { OperatorMessageId } from "@usine/core/attempt/channel";
 import { WorkerName } from "@usine/core/worker";
 import { Array as Arr, Deferred, Effect, Option, Result, Stream } from "effect";
-import { TestClock } from "effect/testing";
 import { LocalProcess } from "../../src/child-host/child-host.ts";
 import {
   childContinuation,
   continuationPlan,
-  continuationPolicy,
   CONTINUATION_MESSAGE,
 } from "../../src/harness/continuation.ts";
-import { admitChild, childRestart, childSpec } from "../../src/harness/launch.ts";
 import { catalog } from "../../src/harness/catalog.ts";
 import { claude } from "../../src/harness/claude/descriptor.ts";
 import { CapabilityProfile, Lacking } from "../../src/harness/capability.ts";
@@ -138,30 +135,6 @@ describe("shared continuation policy", () => {
       );
     }
   });
-
-  it.effect(
-    "refuses the fourth reopen within ten minutes without a continuation, and ages out old reopens",
-    () =>
-      Effect.gen(function* () {
-        const admitted = yield* admitChild(catalog, request);
-        const policy = yield* continuationPolicy(
-          childSpec(request, admitted),
-          request.prompt,
-          childRestart(request),
-        );
-        let opened = 0;
-        const native = Effect.sync(() => {
-          opened++;
-        });
-        for (let reopen = 0; reopen < 3; reopen++) yield* policy.reopen(native);
-        const fourth = yield* Effect.flip(policy.reopen(native));
-        assert.strictEqual(fourth._tag, "ContinuationLimitError");
-        assert.strictEqual(opened, 3, "the refused reopen doesn't open a process");
-        yield* TestClock.adjust("10 minutes");
-        yield* policy.reopen(native);
-        assert.strictEqual(opened, 4);
-      }).pipe(Effect.provideService(ChildSessionJournal, ChildSessionJournal.noop)),
-  );
 
   for (const state of [
     "working",

@@ -903,17 +903,13 @@ for (const outcome of [
                 assert(Schema.is(ChildProcessLost)(failure.cause.value.cause));
               } else {
                 const messages = yield* fileWithLines(`${fixture.cwd}/user-messages`, 4);
-                assert.lengthOf(messages, 4, "the refused fourth reopen sends no input");
+                assert.lengthOf(messages, 4, "the fourth continuation sends no input");
               }
               const processes = yield* fileWithLines(
                 `${fixture.cwd}/launches`,
-                outcome === "idle-handshake-exit" ? 2 : 4,
+                outcome === "idle-handshake-exit" ? 2 : 5,
               );
-              assert.lengthOf(
-                processes,
-                outcome === "idle-handshake-exit" ? 2 : 4,
-                "the refused fourth reopen starts no process",
-              );
+              assert.lengthOf(processes, outcome === "idle-handshake-exit" ? 2 : 5);
               return;
             }
             const replacementPid = yield* fs.readFileString(pidFile);

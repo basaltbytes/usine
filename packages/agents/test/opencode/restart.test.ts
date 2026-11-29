@@ -395,7 +395,7 @@ describe("OpenCode restart", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("fails the session at the reopen limit when every reopen loses its bridge", () =>
+  it.live("fails the session with the loss when three reopens in a row lose their bridge", () =>
     Effect.gen(function* () {
       const { server, bridge, running } = yield* launched("OLD", remoteRequest);
       yield* server.bridges;
@@ -407,11 +407,10 @@ describe("OpenCode restart", () => {
         yield* reopened.lose(lost);
       }
       const error = yield* running.result.pipe(Effect.flip);
-      assert.strictEqual(error._tag, "ContinuationLimitError");
-      assert.strictEqual(
-        error.message,
-        "The child reached its limit of three reopens within ten minutes",
-      );
+      assert.strictEqual(error._tag, "SessionOperationError");
+      assert.strictEqual(error.message, lost.message);
+      const fourth = yield* server.bridges.pipe(Effect.timeoutOption("200 millis"));
+      assert(Option.isNone(fourth), "the session doesn't reopen a fourth time");
     }).pipe(Effect.scoped),
   );
 

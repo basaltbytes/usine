@@ -20,6 +20,9 @@ export const isProcessLoss = (
 ): error is SessionOperationError & { readonly cause: ChildProcessLost } =>
   error._tag === "SessionOperationError" && Schema.is(ChildProcessLost)(error.cause);
 
+/** How many times in a row the new process of one recovery can be lost before the session fails. */
+const MAX_CONSECUTIVE_LOSSES = 3;
+
 /** The conversation operations that a recovery runs. */
 type RecoveringConversation = Pick<
   Effect.Success<ReturnType<typeof sessionConversation>>,
@@ -88,7 +91,7 @@ interface SessionRecovery<R> {
  * work, releases the lost process, reopens the saved conversation inside `policy.reopen`, reads
  * its history, ends the calls in flight, resets the conversation's inbox, and sends the
  * continuation with `conversation.recover`. A remote process that is lost during a recovery is
- * recovered again.
+ * recovered again, up to three times in a row.
  */
 export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R>(
   options: RecoveryOptions<A, R>,
@@ -127,9 +130,9 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
 
   /**
    * Recovers the session from the loss `lost`, and again each time that the new process is lost
-   * during the recovery, until a recovery succeeds or fails otherwise. The reopen limit of
-   * `policy.reopen` bounds the recoveries, whatever step loses the new process. Stops recovering
-   * once the session needs no more reads.
+   * during the recovery, until a recovery succeeds or fails otherwise. Fails with the loss of the
+   * new process when it is lost `MAX_CONSECUTIVE_LOSSES` times in a row. Stops recovering once the
+   * session needs no more reads.
    */
   const recover = Effect.fn("HarnessRecovery.recover")(function* (lost: ChildProcessLost) {
     yield* Effect.annotateCurrentSpan(fields);
@@ -145,6 +148,13 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
           "The new harness process was lost during the recovery; skipping another recovery",
           { ...fields, recoveries, reason: reason.value },
         );
+      if (recoveries >= MAX_CONSECUTIVE_LOSSES) {
+        yield* Effect.logWarning(
+          "The new harness process was lost during three recoveries in a row; failing the session",
+          { ...fields, recoveries, exitCode: again.value.exitCode },
+        );
+        return yield* recovered.failure;
+      }
       yield* Effect.logWarning(
         "The new harness process was lost during the recovery; recovering again",
         { ...fields, recoveries, exitCode: again.value.exitCode },
