@@ -46,6 +46,10 @@ const scripted = (
     readonly empty?: boolean;
     /** Whether `fail` waits for `failed` after it signals `failing`. */
     readonly holdFail?: boolean;
+    /** How many of the first sends fail with the loss of the new process. */
+    readonly lostSends?: number;
+    /** Whether a send that fails with a loss closes the conversation first. */
+    readonly closeOnLostSend?: boolean;
   },
 ) =>
   Effect.gen(function* () {
@@ -83,6 +87,7 @@ const scripted = (
     const opened = yield* Ref.make(0);
     const current = Effect.map(Ref.get(opened), (index) => (index === 0 ? first : second));
     const closing = yield* Ref.make(false);
+    const lostSends = yield* Ref.make(options.lostSends ?? 0);
     const failing = yield* Deferred.make<void>();
     const failed = yield* Deferred.make<void>();
     const recovery = yield* sessionRecovery({
@@ -112,7 +117,14 @@ const scripted = (
       }),
       history: (index) =>
         step(`history of process ${index}`).pipe(Effect.as(options.empty ?? false)),
-      send: (message) => step(`send ${message}`).pipe(Effect.as("read" as const)),
+      send: (message) =>
+        Effect.gen(function* () {
+          yield* step(`send ${message}`);
+          const loses = yield* Ref.modify(lostSends, (left) => [left > 0, Math.max(0, left - 1)]);
+          if (!loses) return "read" as const;
+          if (options.closeOnLostSend === true) yield* Ref.set(closing, true);
+          return yield* lost;
+        }),
       fail: (error: AgentSessionError) =>
         step(`fail: ${error.message}`).pipe(
           Effect.andThen(
@@ -161,6 +173,59 @@ describe("the recovery of a session from a lost harness process", () => {
           assert.deepStrictEqual(inFlight, []);
         }),
     );
+
+  it.effect("reopens a remote process again when it is lost during the continuation send", () => {
+    const logs = capturedLogs();
+    return Effect.gen(function* () {
+      const harness = yield* scripted("lost-during-send", { lostSends: 1 });
+      yield* Effect.forkChild(harness.recovery.loop);
+      yield* Queue.fail(harness.first, lost);
+      yield* Queue.offer(harness.second, { answer: "Done" });
+      const result = yield* Fiber.join(harness.result);
+      assert.strictEqual(result.message, "Done");
+      const recovery = [
+        "processLost",
+        "release",
+        "policy reopens",
+        "reopen",
+        "history of process 2",
+        "processRestarted",
+        "send Continue the task.",
+      ];
+      assert.deepStrictEqual(harness.steps, [
+        ...recovery.map((step) => step.replace("process 2", "process 1")),
+        ...recovery,
+      ]);
+      assert.strictEqual(
+        loggedTimes(logs, "The new harness process was lost during the recovery; recovering again"),
+        1,
+      );
+    }).pipe(Effect.provide(logs.layer));
+  });
+
+  it.effect("skips another recovery when the conversation closes during a recovery", () =>
+    Effect.gen(function* () {
+      const harness = yield* scripted("closed-during-send", {
+        lostSends: 1,
+        closeOnLostSend: true,
+      });
+      const loop = yield* Effect.forkChild(harness.recovery.loop);
+      yield* Queue.fail(harness.first, lost);
+      yield* Queue.end(harness.second);
+      yield* Fiber.join(loop);
+      assert.strictEqual(harness.steps.filter((step) => step === "reopen").length, 1);
+      assert.isUndefined(harness.result.pollUnsafe());
+    }),
+  );
+
+  it.effect("recovers again when a reported loss's recovery loses the new process", () =>
+    Effect.gen(function* () {
+      const harness = yield* scripted("reported-lost-during-send", { lostSends: 1 });
+      yield* harness.recovery.report(lost);
+      assert.strictEqual(harness.steps.filter((step) => step === "reopen").length, 2);
+      assert.isUndefined(harness.result.pollUnsafe());
+    }),
+  );
 
   const failures: ReadonlyArray<
     readonly [string, ChildHost, (process: Process) => Effect.Effect<boolean>, string]
