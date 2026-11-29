@@ -42,7 +42,11 @@ import {
   ConfigurationEditor,
   Operator,
 } from "@usine/orchestrator/operator";
-import { decodeWriteRequest, OperatorApi } from "@usine/orchestrator/operator/http";
+import {
+  decodeWriteRequest,
+  needsMoreThanRead,
+  OperatorApi,
+} from "@usine/orchestrator/operator/http";
 import { Context, DateTime, Effect, Layer, Option, Redacted, Result, Schema, Stream } from "effect";
 import { HttpRouter } from "effect/http";
 import { AuthApi } from "../../src/auth/api.ts";
@@ -57,6 +61,7 @@ import { operatorOpenApi } from "../../src/openapi.ts";
 import { ProviderApi } from "../../src/providers/api.ts";
 import { SetupApi } from "../../src/setup/api.ts";
 import { actingCallsLayer } from "../../src/supervisor/acting.ts";
+import { gatedTools } from "../../src/supervisor/toolkit.ts";
 import { turnToolkit } from "../../src/supervisor/turns.ts";
 import { alice, authFixture } from "../auth/fixture.ts";
 import { agentText, harness, loopText } from "../configuration-http/support.ts";
@@ -102,7 +107,8 @@ const loopCheckEditor = Layer.mock(ConfigurationEditor)({
  * The operator API with an Operator that records approvals and their actor, alice's role bindings
  * from `grants`, the configuration `editor`, and supervisor permissions on in-memory stores. The
  * Operator resolves an approval of run `run-1`, a pause of loop `deploy` as `alpha/deploy`, and a
- * pause of project loop `alpha/review`, all in project alpha; it finds no other target. Without
+ * pause of project loop `alpha/review`, all in project alpha, and a cancel of the upgrade on the
+ * instance; it finds no other target. Without
  * `editor`, the configuration editor resolves only a check of the loop draft `alpha/review`.
  */
 const fixture = (
@@ -150,6 +156,13 @@ const fixture = (
           );
         if (request.operation === "pauseProjectLoop" && request.input === "alpha/review")
           return found("loop alpha/review");
+        if (request.operation === "cancelUpgrade")
+          return Effect.succeed({
+            target: CallTarget.make("the instance"),
+            scope: InstanceScope.make(),
+            permission: "admin" as const,
+            request,
+          });
         return Effect.fail(
           CallTargetNotFoundError.make({ message: "The run of the call was not found." }),
         );
@@ -362,6 +375,35 @@ describe("a supervisor turn's calls that need more than read", () => {
       assert.match(draft, /^The arguments are invalid:/);
       assert.lengthOf(calls, 4, "an unreadable target or invalid arguments make no request");
       assert.isEmpty(approvals, "nothing ran");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("include every operation that needs operate, maintain, or admin", () =>
+    Effect.gen(function* () {
+      const { tools, toolsOfTurn } = yield* fixture({ current: administratorPermissions });
+      assert.deepStrictEqual(
+        (["public", "read", "operate", "maintain", "admin"] as const).map(needsMoreThanRead),
+        [false, false, true, true, true],
+      );
+      const writes = tools
+        .filter(({ permission }) => ["operate", "maintain", "admin"].includes(permission))
+        .map(({ name }) => name);
+      const gated = gatedTools(tools, Option.none()).map(({ name }) => name);
+      assert.deepStrictEqual(gated, writes);
+      assert.includeMembers(gated, ["cancelUpgrade", "dismissNeed", "runWorkerPreflight"]);
+      const { names, handle, calls } = yield* toolsOfTurn(InstanceScope.make());
+      assert.includeMembers(names, gated, "an instance admin's turn offers every gated tool");
+      const stored = yield* handle("cancelUpgrade", {});
+      assert.include(stored, "stored permission request r-1");
+      assert.deepStrictEqual<ReadonlyArray<ReadonlyArray<unknown>>>(
+        calls.map(({ operation, target, scope, permission }) => [
+          operation,
+          target,
+          scope,
+          permission,
+        ]),
+        [["cancelUpgrade", "the instance", InstanceScope.make(), "admin"]],
+      );
     }).pipe(Effect.scoped),
   );
 

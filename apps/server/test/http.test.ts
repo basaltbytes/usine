@@ -4,6 +4,7 @@ import { webRequest } from "../../../tooling/test/http.mts";
 import { RunSummaryView, AttemptSummaryView } from "@usine/orchestrator/operator";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import {
+  administratorPermissions,
   RequestPermissions,
   RoleBinding,
   InstanceScope,
@@ -20,7 +21,7 @@ import { registerSchema, unregisterSchema, validate } from "@hyperjump/json-sche
 import { DocumentationApi, operationPermission, operatorOpenApi } from "../src/openapi.ts";
 import { ProjectId } from "@usine/core/project";
 import { Project } from "@usine/config/project";
-import { authenticatedRoutes } from "../src/auth/http.ts";
+import { authenticatedRoutes, RequestCredentialKind } from "../src/auth/http.ts";
 import { authFixture, localSecret } from "./auth/fixture.ts";
 import { UpgradeView } from "@usine/orchestrator/operator/http";
 import { ServerUpgrades } from "../src/upgrade/control.ts";
@@ -1827,6 +1828,60 @@ it.live("checks the declared permission for every operator route and each role",
       } finally {
         yield* Effect.promise(() => secured.dispose());
       }
+    }
+  }),
+);
+
+it.live("refuses a supervisor turn every operator route that needs more than read", () =>
+  Effect.gen(function* () {
+    // An instance admin's grants pass the route's permission check, so only the turn rule refuses.
+    const secured = HttpRouter.toWebHandler(
+      operatorRoutes.pipe(
+        HttpRouter.provideRequest(
+          Layer.mergeAll(
+            backend,
+            Layer.succeed(RequestPermissions, administratorPermissions),
+            Layer.succeed(RequestCredentialKind, Option.some("turn" as const)),
+          ),
+        ),
+      ),
+      { disableLogger: true },
+    );
+    try {
+      const endpoints = Object.values(OperatorApi.groups.operator.endpoints);
+      const refused: Array<string> = [];
+      for (const endpoint of endpoints) {
+        const path = endpoint.path.replace(/:project\b/g, "alpha").replace(/:[A-Za-z]+/g, "sample");
+        const request: RequestInit = { method: endpoint.method };
+        if (endpoint.method !== "GET") {
+          request.body = "{}";
+          request.headers = { "content-type": "application/json" };
+        }
+        const response = yield* Effect.promise(() =>
+          secured.handler(new Request(`http://localhost${path}`, request)),
+        );
+        // A read can stream, so only a refusal's body is read.
+        if (response.status !== 403) {
+          yield* Effect.promise(() => response.body?.cancel() ?? Promise.resolve());
+          continue;
+        }
+        const text = yield* Effect.promise(() => response.text());
+        if (
+          text.includes(
+            `A supervisor turn can only read; it cannot call operator.${endpoint.identifier}.`,
+          )
+        )
+          refused.push(endpoint.identifier);
+      }
+      const writes = endpoints
+        .map(({ identifier }) => identifier)
+        .filter((identifier) =>
+          ["operate", "maintain", "admin"].includes(operatorPermissions[identifier]),
+        );
+      assert.deepStrictEqual(refused, writes);
+      assert.includeMembers(refused, ["approve", "checkLoop", "cancelUpgrade"]);
+    } finally {
+      yield* Effect.promise(() => secured.dispose());
     }
   }),
 );
