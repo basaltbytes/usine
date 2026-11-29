@@ -48,10 +48,10 @@ interface PreflightRecords {
   readonly beforeMachineFailures: ReadonlyMap<WorkerName, WorkerPreflight>;
 }
 
-/** A passed preflight of `worker` for `roster` that ended at `checkedAt`. */
+/** A passed preflight of `worker` for `brains` that ended at `checkedAt`. */
 export interface PassedCheck {
   readonly worker: WorkerName;
-  readonly roster: ReadonlyArray<BrainSpec>;
+  readonly brains: ReadonlyArray<BrainSpec>;
   readonly checkedAt: DateTime.Utc;
   readonly report: PreflightReport;
 }
@@ -238,15 +238,15 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   });
 
   /**
-   * Preflights `worker` for `roster`, and records the result before the Worker leaves `checking`
-   * if `recorded` is set. With `image` `defer`, as a configuration save runs it, an SSH Worker
-   * pulls no Attempt image.
+   * Preflights `worker` for `roster`, and runs `onExit` with the result before the Worker leaves
+   * `checking`. With `image` `defer`, as a configuration save runs it, an SSH Worker pulls no
+   * Attempt image.
    */
   const preflightWorker = (
     worker: Worker,
     roster: ReadonlyArray<BrainSpec>,
     image: PreflightImage,
-    recorded: boolean,
+    onExit: (exit: Exit.Exit<PassedCheck, ExecutorError>) => Effect.Effect<void>,
   ) =>
     Effect.acquireUseRelease(
       TxRef.update(checking, (current) => new Set([...current, worker.name])).pipe(
@@ -269,20 +269,12 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
           Effect.flatMap((report) =>
             Effect.map(DateTime.now, (checkedAt): PassedCheck => ({
               worker: worker.name,
-              roster,
+              brains: roster,
               checkedAt,
               report,
             })),
           ),
-          Effect.onExit((exit) =>
-            recorded
-              ? recordExit(
-                  worker.name,
-                  roster,
-                  Exit.map(exit, ({ report }) => report),
-                )
-              : Effect.void,
-          ),
+          Effect.onExit(onExit),
         ),
       () =>
         TxRef.update(
@@ -298,7 +290,14 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     image: PreflightImage,
   ) {
     yield* Effect.annotateCurrentSpan({ worker: worker.name, image });
-    return (yield* preflightWorker(worker, roster, image, true)).report;
+    const passed = yield* preflightWorker(worker, roster, image, (exit) =>
+      recordExit(
+        worker.name,
+        roster,
+        Exit.map(exit, ({ report }) => report),
+      ),
+    );
+    return passed.report;
   });
 
   /**
@@ -311,7 +310,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     image: PreflightImage,
   ) {
     yield* Effect.annotateCurrentSpan({ worker: worker.name, image });
-    return yield* preflightWorker(worker, roster, image, false);
+    return yield* preflightWorker(worker, roster, image, () => Effect.void);
   });
 
   /**
@@ -550,7 +549,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     yield* Ref.set(configuration, { workers: declared, roster });
     yield* Effect.forEach(
       passed,
-      (check) => record(check.worker, check.roster, check.checkedAt, Result.succeed(check.report)),
+      (check) => record(check.worker, check.brains, check.checkedAt, Result.succeed(check.report)),
       { discard: true },
     );
     const checked = new Set(passed.map(({ worker }) => worker));

@@ -559,8 +559,7 @@ export const stepExecutorLayer = (
           });
           // Add the Worker to the executor first, so its preflight can connect to its machine.
           // A configuration save waits for this preflight, so it leaves image pulls to a
-          // preflight that runs after the save applies. Only an applied save records these checks,
-          // so a refused one leaves each Worker's last preflight as it was.
+          // preflight that runs after the save applies.
           const passed = yield* Effect.forEach(
             checks,
             ({ worker, brains }) => preflight.probe(worker, brains, "defer"),
