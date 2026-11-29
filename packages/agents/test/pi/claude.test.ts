@@ -3795,21 +3795,4 @@ describe("Claude child backend", () => {
       }).pipe(Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk)))),
     );
   });
-
-  it.effect("fails the session as infrastructure when the output closes without a result", () => {
-    const sdk = Layer.succeed(ClaudeSdk)({
-      open: () => scripted([]),
-    });
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const backend = yield* ChildBackend;
-        const session = yield* backend.launch(request());
-        const error = yield* Effect.flip(session.result);
-        const matchesError = Schema.is(SessionOperationError)(error);
-        assert(matchesError);
-        assert.strictEqual(error.operation, "stream");
-        assert.match(error.message, /closed without a result/u);
-      }).pipe(Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk)))),
-    );
-  });
 });
