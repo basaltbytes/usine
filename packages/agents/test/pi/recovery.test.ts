@@ -260,27 +260,33 @@ describe("the recovery of a session from a lost harness process", () => {
     }),
   );
 
-  it.effect("recovers a loss reported before the loop reads, and returns other failures", () =>
-    Effect.gen(function* () {
-      const harness = yield* scripted("reported-first", {});
-      const other = failure("The turn didn't start", new Error("refused"));
-      const returned = yield* Effect.flip(harness.recovery.report(other));
-      assert.strictEqual(returned, other);
-      yield* harness.recovery.report(lost);
-      yield* Effect.forkChild(harness.recovery.loop);
-      yield* Queue.offer(harness.second, { answer: "Done" });
-      const result = yield* Fiber.join(harness.result);
-      assert.strictEqual(result.message, "Done");
-      assert.deepStrictEqual(harness.steps, [
-        "processLost",
-        "release",
-        "policy reopens",
-        "reopen",
-        "history of process 1",
-        "processRestarted",
-        "send Continue the task.",
-      ]);
-    }),
+  it.effect(
+    "recovers a loss reported before the loop reads, and returns other failures and a local loss",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* scripted("reported-first", {});
+        const other = failure("The turn didn't start", new Error("refused"));
+        const returned = yield* Effect.flip(harness.recovery.report(other));
+        assert.strictEqual(returned, other);
+        yield* harness.recovery.report(lost);
+        yield* Effect.forkChild(harness.recovery.loop);
+        yield* Queue.offer(harness.second, { answer: "Done" });
+        const result = yield* Fiber.join(harness.result);
+        assert.strictEqual(result.message, "Done");
+        assert.deepStrictEqual(harness.steps, [
+          "processLost",
+          "release",
+          "policy reopens",
+          "reopen",
+          "history of process 1",
+          "processRestarted",
+          "send Continue the task.",
+        ]);
+        const onLocal = yield* scripted("reported-first-local", { host: local });
+        const returnedLoss = yield* Effect.flip(onLocal.recovery.report(lost));
+        assert.strictEqual(returnedLoss, lost);
+        assert.deepStrictEqual(onLocal.steps, []);
+      }),
   );
 
   it.effect("returns a failure after the session ended, and skips a lost process", () =>

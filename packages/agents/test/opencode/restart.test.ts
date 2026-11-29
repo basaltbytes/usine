@@ -520,4 +520,18 @@ describe("OpenCode restart", () => {
       assert.strictEqual(result.message, "AFTER");
     }).pipe(Effect.scoped),
   );
+
+  it.live(
+    "fails the session with the bridge's loss when a local bridge stops during a done check that runs in a task",
+    () =>
+      Effect.gen(function* () {
+        const { bridge, running } = yield* launched("OLD");
+        yield* forkedCheck(bridge, running, "jobs");
+        yield* bridge.lose(lost);
+        const failure = yield* running.result.pipe(Effect.flip, Effect.timeoutOption("500 millis"));
+        assert(Option.isSome(failure), "the session fails");
+        assert(failure.value._tag === "SessionOperationError");
+        assert.strictEqual(failure.value.message, lost.message);
+      }).pipe(Effect.scoped),
+  );
 });
