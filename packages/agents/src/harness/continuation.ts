@@ -193,7 +193,7 @@ export const continuationPolicy = Effect.fn("HarnessContinuation.make")(function
       ),
     );
     yield* Ref.set(reopens, plan);
-    yield* Effect.logDebug("Reopening the native child conversation", {
+    yield* Effect.logInfo("Reopening the native child conversation", {
       sessionId: session.id,
       reopens: plan.length,
     });

@@ -5,7 +5,7 @@ import {
   HarnessSessionId,
 } from "@usine/core/agent/session";
 import { Steer } from "@usine/core/attempt/channel";
-import { Deferred, Effect, Fiber, type Layer, Option, Stream } from "effect";
+import { Clock, Deferred, Effect, Fiber, type Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { RemoteShell } from "../../src/child-host/child-host.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
@@ -395,7 +395,7 @@ describe("OpenCode restart", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("fails the session at the continuation limit when every reopen loses its bridge", () =>
+  it.live("fails the session at the reopen limit when every reopen loses its bridge", () =>
     Effect.gen(function* () {
       const { server, bridge, running } = yield* launched("OLD", remoteRequest);
       yield* server.bridges;
@@ -408,7 +408,32 @@ describe("OpenCode restart", () => {
       }
       const error = yield* running.result.pipe(Effect.flip);
       assert.strictEqual(error._tag, "ContinuationLimitError");
+      assert.strictEqual(
+        error.message,
+        "The child reached its limit of three reopens within ten minutes",
+      );
     }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "fails the session at the continuation limit when a child restored with three recent continuations loses its bridge",
+    () =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const { server, bridge, running } = yield* launched(
+          "OLD",
+          ChildRequest.make({ ...remoteRequest, continuations: [now, now, now] }),
+        );
+        yield* server.bridges;
+        yield* bridge.lose(lost);
+        yield* server.bridges;
+        const error = yield* running.result.pipe(Effect.flip);
+        assert.strictEqual(error._tag, "ContinuationLimitError");
+        assert.strictEqual(
+          error.message,
+          "The child reached its limit of three continuations within ten minutes",
+        );
+      }).pipe(Effect.scoped),
   );
 
   it.live("ends the call in flight as interrupted when a remote bridge is lost", () =>

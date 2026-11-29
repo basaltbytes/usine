@@ -59,6 +59,11 @@ const scripted = (
     readonly onLostSend?: "close" | "stop" | "end";
     /** Whether the history read of every reopen fails with the loss of the new process. */
     readonly historyLoses?: boolean;
+    /**
+     * The continuation times that the session restores from before an orchestrator restart. With
+     * them, the recovery runs the shared policy's own `recover` instead of the stub.
+     */
+    readonly continuations?: ReadonlyArray<number>;
   },
 ) =>
   Effect.gen(function* () {
@@ -69,6 +74,7 @@ const scripted = (
       held: false,
       idle: Option.none(),
       idleAnsweredOperator: false,
+      continuations: options.continuations ?? [],
     });
     const shared = yield* continuationPolicy(
       SessionSpec.make({
@@ -93,10 +99,13 @@ const scripted = (
       restored,
       journal: ChildSessionJournal.noop,
       reopen: (native) => shared.reopen(step("policy reopens").pipe(Effect.andThen(native))),
-      recover: (state, tools, _unread, emit, send) =>
-        Effect.forEach(tools, (tool) =>
-          emit(ToolFinished.make({ session, ...tool, output: "interrupted", isError: true })),
-        ).pipe(Effect.andThen(send(state.empty === true ? "The task" : "Continue the task."))),
+      recover:
+        options.continuations === undefined
+          ? (state, tools, _unread, emit, send) =>
+              Effect.forEach(tools, (tool) =>
+                emit(ToolFinished.make({ session, ...tool, output: "interrupted", isError: true })),
+              ).pipe(Effect.andThen(send(state.empty === true ? "The task" : "Continue the task.")))
+          : shared.recover,
     };
     const controls = yield* conversation(session, {}, Option.none(), () => policy);
     const first: Process = yield* Queue.make<Output, SessionOperationError | Cause.Done>();
@@ -277,6 +286,27 @@ describe("the recovery of a session from a lost harness process", () => {
         assert.isFalse(
           harness.steps.some((step) => step.startsWith("send")),
           "no recovery reaches the continuation",
+        );
+      }),
+  );
+
+  it.effect(
+    "fails the session at the continuation limit when a child restored with three recent continuations loses its process",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* scripted("restored-continuations", { continuations: [0, 0, 0] });
+        yield* Effect.forkChild(harness.recovery.loop);
+        yield* Queue.fail(harness.first, lost);
+        const error = yield* Effect.flip(Fiber.join(harness.result));
+        assert.strictEqual(error._tag, "ContinuationLimitError");
+        assert.strictEqual(
+          error.message,
+          "The child reached its limit of three continuations within ten minutes",
+        );
+        assert.strictEqual(harness.steps.filter((step) => step === "reopen").length, 1);
+        assert.isFalse(
+          harness.steps.some((step) => step.startsWith("send")),
+          "the refused recovery sends no continuation",
         );
       }),
   );
