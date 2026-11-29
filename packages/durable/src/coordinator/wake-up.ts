@@ -7,11 +7,7 @@ import type * as AttemptChannel from "@usine/core/attempt/channel";
 import { type Brand, Context, Effect, Layer, Option, Schema } from "effect";
 
 import type { AttemptRequest } from "../attempt-runtime.ts";
-import {
-  type AttemptContext,
-  type CoordinatorEvent,
-  Decision,
-} from "../attempt/coordinator/rules.ts";
+import { type AttemptContext, type CoordinatorEvent, Decision } from "./rules.ts";
 import type { EventSequence } from "./journal.ts";
 
 /**

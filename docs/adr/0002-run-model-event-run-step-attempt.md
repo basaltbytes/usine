@@ -6,14 +6,14 @@ A loop has at most one open run per item. A newer event supersedes it only befor
 
 Automatic retry resumes salvaged work and covers only failures outside the agent. Infrastructure failures get three attempts. A capacity refusal never fails the run, as usage limits last hours: it waits for the reset or a growing backoff while one attempt at a time tests the refused capacity group. Every other failure waits for the operator, including an escaped executor defect, so a bug doesn't repeat agent work.
 
-Each open run is one engine fiber over usine's own run tables. It reserves a worker, opens or reattaches an attempt, and records its outcome until the run closes. A run waiting for approval or for CI ([ADR 0033](./0033-durable-ci-waits.md)) has no fiber.
+Each open run is one engine fiber over usine's run tables. It reserves a worker, opens or reattaches an attempt, and records its outcome until the run closes. A run waiting for approval or CI ([ADR 0033](./0033-durable-ci-waits.md)) has no fiber.
 
-Built: the event-driven coordinator runs every attempt. A run doesn't reattach an open attempt that a Pi parent ran: as for a lost parent task, it fails the attempt and resumes from salvage, so no Pi runtime stays for one upgrade.
+Built: the event-driven coordinator runs every attempt. An open attempt that a Pi parent ran fails like a lost parent task and resumes from salvage, so no Pi runtime stays for one upgrade.
 
 ## Considered options
 
 - **n8n's shape**, a run per trigger firing and a linked run per retry: splits one piece of work's history.
 - **Temporal's shape**: replay determinism and a server cluster; usine takes only its business-key uniqueness.
 - **Inngest, as-is or self-hosted**: its 24-hour idempotency window breaks permanent dedup, and its server needs Redis beside SQL.
-- **Effect workflow and cluster as the durable store**: a second store over state that usine's tables already hold, with drift to repair.
+- **Effect workflow and cluster as the durable store** (removed in #176): a second store over state that usine's tables already hold, with drift to repair.
 - **A timestamp in event identity**, to see a quick label round trip: polling could act twice on unchanged content.

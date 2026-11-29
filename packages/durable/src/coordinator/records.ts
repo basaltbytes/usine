@@ -1,7 +1,7 @@
 import { AttemptId } from "@usine/core/attempt";
 import { type Brand, Effect, Schema } from "effect";
 
-import { CoordinatorEvent, CoordinatorState } from "../attempt/coordinator/rules.ts";
+import { CoordinatorEvent, CoordinatorState } from "./rules.ts";
 import { EncodedDecision, EncodedEvent, EncodedState } from "./journal.ts";
 import { RecordedDecision } from "./wake-up.ts";
 

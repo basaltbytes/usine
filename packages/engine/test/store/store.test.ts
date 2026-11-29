@@ -1,10 +1,16 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
+import { ModelId } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
-import { Effect, FileSystem, Layer } from "effect";
+import { RunId } from "@usine/core/run";
+import { WorkerName } from "@usine/core/worker";
+import { Effect, FileSystem, Layer, Option } from "effect";
+import { SqlClient } from "effect/sql";
 
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { localSqliteLayer } from "../../src/database/local-sqlite.ts";
+import { RunStore } from "../../src/store/store.ts";
+import { lifecycleSubmission, withRunStore } from "./support.ts";
 
 describe("run store", () => {
   it.live(
@@ -24,5 +30,32 @@ describe("run store", () => {
         assert.strictEqual(failure._tag, "EnginePersistenceError");
         assert.strictEqual(failure.operation, "open local database");
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("reads the parent model of an attempt row that an earlier version stored", () =>
+    withRunStore(
+      Effect.gen(function* () {
+        const store = yield* RunStore;
+        const sql = yield* SqlClient.SqlClient;
+        const runId = RunId.make("parent-model-row");
+        yield* store.recordAndClaim(lifecycleSubmission, runId);
+        const started = yield* store.beginAttempt(
+          runId,
+          WorkerName.make("local"),
+          "local",
+          Option.none(),
+        );
+        assert(started._tag === "AttemptStarted");
+        const attemptId = started.execution.attempt.id;
+        // Versions with a Pi parent wrote its model to the row when the attempt's `Started` arrived.
+        yield* sql`UPDATE usine_attempts SET parent_model = 'anthropic/claude-sonnet-4-6' WHERE attempt_id = ${attemptId}`;
+        const snapshot = yield* store.snapshot(runId);
+
+        assert.deepStrictEqual(
+          snapshot.attempts.map(({ parentModel }) => parentModel),
+          [Option.some(ModelId.make("anthropic/claude-sonnet-4-6"))],
+        );
+      }),
+    ),
   );
 });

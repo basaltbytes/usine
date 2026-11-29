@@ -50,7 +50,7 @@ import {
   ResultRecorded,
   StoredRequest,
 } from "./attempt-runtime.ts";
-import { keepNotice } from "./attempt/notices.ts";
+import { keepNotice } from "./coordinator/notices.ts";
 import type { AttemptJournal } from "./coordinator/journal.ts";
 import { memoryAttemptJournalLayer } from "./coordinator/memory.ts";
 import { layer as coordinatorLayer } from "./coordinator/runtime.ts";

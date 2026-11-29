@@ -8,14 +8,16 @@ import {
   SessionInterruptedError,
   SessionOperationError,
 } from "@usine/agents/runtime";
-import { SessionTokensUpdated, TokenCount, UsdAmount } from "@usine/core/agent/session";
+import { SessionTokensUpdated, TextOutput, TokenCount, UsdAmount } from "@usine/core/agent/session";
 import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { GatewayCredentialKind, WorkerName } from "@usine/core/worker";
-import { Clock, Context, Effect, Fiber, Layer, Option, Schema } from "effect";
+import { GatewayCredentialKind, MachineId, WorkerName } from "@usine/core/worker";
+import { SqliteClient } from "@effect/sql-sqlite-node";
+import { Clock, Context, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { AttemptRequest } from "../src/attempt-runtime.ts";
-import { REPLACEMENT_ASSIGNMENT } from "../src/attempt/coordinator/rules.ts";
-import { SavedChild } from "../src/attempt/delegation/journal.ts";
+import { REPLACEMENT_ASSIGNMENT } from "../src/coordinator/rules.ts";
+import { SavedChild } from "../src/coordinator/delegation/child.ts";
 import { AttemptJournal, SessionSaved } from "../src/coordinator/journal.ts";
 import { type StubChild, stubChildBackendLayer, type StubChildren } from "../src/testing.ts";
 import {
@@ -327,6 +329,8 @@ describe("event-driven coordinator child recovery on SQLite", () => {
 
   const unresumable = {
     worker: "the original worker, machine, or checkout is unavailable",
+    machine: "the original worker, machine, or checkout is unavailable",
+    checkout: "the original worker, machine, or checkout is unavailable",
     harness: "harness mismatch (saved codex, current claude)",
     "harness-stop-fails":
       "the saved child may still be running because stopping it before the harness change failed: SSH connection unavailable",
@@ -375,7 +379,7 @@ describe("event-driven coordinator child recovery on SQLite", () => {
         );
         const supervised = yield* stored(database, attemptId);
         yield* first.stop;
-        if (change !== "worker")
+        if (change === "harness" || change === "harness-stop-fails" || change === "undecodable")
           yield* rewriteSaved(
             database,
             attemptId,
@@ -384,10 +388,13 @@ describe("event-driven coordinator child recovery on SQLite", () => {
         const beforeRestart = recording.outbound().length;
 
         const second = yield* orchestrator(sqliteJournal(database).pipe(coordinatorOver(backend)));
-        const attached =
-          change === "worker"
-            ? AttemptRequest.make({ ...request, worker: WorkerName.make("replacement") })
-            : request;
+        const attached = AttemptRequest.make({
+          ...request,
+          worker: change === "worker" ? WorkerName.make("replacement") : request.worker,
+          machine:
+            change === "machine" ? Option.some(MachineId.make("replacement")) : request.machine,
+          cwd: change === "checkout" ? "/workspace/replacement" : request.cwd,
+        });
         const failure = yield* second.attempts.execute(attached, recording.sink).pipe(Effect.flip);
         const after = yield* stored(database, attemptId);
         yield* second.stop;
@@ -431,6 +438,91 @@ describe("event-driven coordinator child recovery on SQLite", () => {
         assertAdmitted(attemptId, recording.outbound());
       }).pipe(Effect.scoped),
     );
+
+  it.live("interrupts a resumed child whose restored operator input no longer decodes", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("recovery/undecodable-input", 1);
+      const attemptId = request.spec.attemptId;
+      const recording = recordingSink();
+      const first = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      yield* first.execute(request, recording.sink);
+      const working = yield* first.nextChild;
+      yield* saveSession(working, request);
+      yield* sessionsStarted(recording, 2);
+      yield* first.attempts.intervene(
+        attemptId,
+        toChild(working.request.session.id, AttemptChannel.Steer.make({ message: "Rebase." })),
+      );
+      yield* first.stop;
+      // As a version whose operator actions changed leaves the queued input.
+      const rewritten = yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE usine_attempt_inputs SET intervention = ${'{"action":{"_tag":"Retired"}}'} WHERE attempt_id = ${attemptId}`;
+        return yield* sql<{ readonly count: number }>`SELECT changes() AS count`;
+      }).pipe(Effect.provide(SqliteClient.layer({ filename: database })), Effect.orDie);
+      const beforeRestart = recording.outbound().length;
+
+      const second = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const ended = yield* second.attempts
+        .execute(request, recording.sink)
+        .pipe(Effect.exit, Effect.timeoutOption("3 seconds"));
+      const after = yield* stored(database, attemptId);
+      yield* second.stop;
+
+      assert.deepStrictEqual(rewritten, [{ count: 1 }]);
+      assert(Option.isSome(ended), "the resumed child ran without its restored input");
+      assert(Exit.isFailure(ended.value));
+      const failure = yield* Effect.flip(ended.value);
+      assert.strictEqual(failure._tag, "InfraFailure");
+      assert.strictEqual(
+        failure.message,
+        "Child 1 was interrupted and couldn't resume, and the 1-child budget has no room for a replacement: the saved operator messages no longer decode",
+      );
+      assert.deepStrictEqual(
+        Option.map(after, ({ inputs }) => inputs),
+        Option.some([]),
+      );
+      const outbound = recording.outbound().slice(beforeRestart);
+      assert.deepStrictEqual(receipts(outbound), []);
+      assert.strictEqual(trace(outbound).at(-1), "Failed");
+      assertAdmitted(attemptId, recording.outbound());
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("keeps the output of a resumed child from before the restart", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("recovery/output");
+      const attemptId = request.spec.attemptId;
+      const recording = recordingSink();
+      const first = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      yield* first.execute(request, recording.sink);
+      const working = yield* first.nextChild;
+      yield* saveSession(working, request);
+      yield* working.emit(TextOutput.make({ session: working.request.session, text: "Read it." }));
+      yield* until(() => trace(recording.outbound()).includes("child.TextOutput"));
+      yield* first.stop;
+
+      const second = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const execution = yield* second.execute(request, recording.sink);
+      const resumed = yield* second.nextChild;
+      yield* resumed.reply("Fixed it.");
+      const report = yield* Fiber.join(execution);
+      const after = yield* stored(database, attemptId);
+      yield* second.stop;
+
+      assert.strictEqual(report.message, "Fixed it.");
+      assert.deepStrictEqual(
+        Option.flatMap(after, ({ delegations }) =>
+          Option.flatMap(Option.fromUndefinedOr(delegations[0]), ({ progress }) =>
+            Option.map(progress, ({ output }) => output),
+          ),
+        ),
+        Option.some("Read it.\nFixed it.\n"),
+      );
+    }).pipe(Effect.scoped),
+  );
 
   for (const failure of ["reopen", "crash"] as const)
     it.live(`replaces a resumed child that fails (${failure}), without its restored input`, () =>

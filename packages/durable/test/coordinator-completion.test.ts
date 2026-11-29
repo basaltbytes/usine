@@ -57,8 +57,8 @@ import {
   type ModelDecision,
   ReservedReport,
   RetryChild,
-} from "../src/attempt/coordinator/rules.ts";
-import { childSessionId } from "../src/attempt/sessions.ts";
+} from "../src/coordinator/rules.ts";
+import { childSessionId } from "../src/coordinator/sessions.ts";
 import { CompletionAnswer, completionWakeUp } from "../src/coordinator/completion.ts";
 import { EventSequence } from "../src/coordinator/journal.ts";
 import {

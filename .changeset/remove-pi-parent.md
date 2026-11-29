@@ -1,5 +1,5 @@
 ---
-"@usine/agents": patch
+"@usine/agents": minor
 "@usine/core": minor
 "@usine/durable": minor
 "@usine/engine": patch

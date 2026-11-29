@@ -4,7 +4,9 @@ import {
   HarnessSession,
   HarnessSessionId,
   SessionStarted,
+  SessionTokensUpdated,
   TextOutput,
+  TokenCount,
   ToolFinished,
   ToolStarted,
 } from "@usine/core/agent/session";
@@ -30,29 +32,26 @@ import {
   Logger,
   Option,
   Ref,
+  Scheduler,
   Schema,
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { ChildBackend, ChildSessionJournal, SessionInterruptedError } from "@usine/agents/runtime";
-import { childSessionId } from "../src/attempt/sessions.ts";
+import { childSessionId } from "../src/coordinator/sessions.ts";
 import { layer as coordinatorLayer } from "../src/coordinator/runtime.ts";
 import { stubChildBackendLayer, StubChildren } from "../src/testing.ts";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { ReportRecorded, ResultRecorded } from "../src/attempt-runtime.ts";
-import {
-  Complete,
-  FIRST_ASSIGNMENT,
-  REPLACEMENT_ASSIGNMENT,
-} from "../src/attempt/coordinator/rules.ts";
+import { Complete, FIRST_ASSIGNMENT, REPLACEMENT_ASSIGNMENT } from "../src/coordinator/rules.ts";
 import {
   AttemptJournal,
   EventSequence,
   JournalError,
+  type ProgressChange,
   Settled,
 } from "../src/coordinator/journal.ts";
-import { outboxFor } from "../src/coordinator/outbox.ts";
-import { RecordedDecision, WakeUp } from "../src/coordinator/wake-up.ts";
+import { RecordedDecision, WakeUp, type WakeUpAttempt } from "../src/coordinator/wake-up.ts";
 import {
   coordinated,
   coordinator,
@@ -61,6 +60,7 @@ import {
   interruptingTransition,
   orchestrator,
   stored,
+  toParent,
   until,
 } from "./coordinator-support.ts";
 import {
@@ -90,6 +90,31 @@ const holdingStartDelegation =
         });
       }),
     ).pipe(Layer.provide(journal));
+
+/**
+ * Fails every `saveProgress` of a change tagged `tag` with `JournalError`, as a storage failure
+ * during that write does.
+ */
+const failingProgress = (tag: ProgressChange["_tag"]) => (journal: Layer.Layer<AttemptJournal>) =>
+  Layer.effect(
+    AttemptJournal,
+    Effect.gen(function* () {
+      const inner = yield* AttemptJournal;
+      return AttemptJournal.of({
+        ...inner,
+        saveProgress: (attemptId, number, change) =>
+          change._tag === tag
+            ? Effect.fail(
+                JournalError.make({
+                  operation: `save the child's ${tag} progress`,
+                  attemptId,
+                  cause: new Error("disk I/O error"),
+                }),
+              )
+            : inner.saveProgress(attemptId, number, change),
+      });
+    }),
+  ).pipe(Layer.provide(journal));
 
 /**
  * Stops a launch before it returns, optionally after the harness saves its session reference.
@@ -417,6 +442,62 @@ describe("event-driven coordinator runtime", () => {
       const [started] = outbound;
       assert.isTrue(
         started?.payload._tag === "Started" && Option.isNone(started.payload.parentModel),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("completes with the child's report when a progress checkpoint fails", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("coordinator/checkpoint-fails");
+      const attemptId = request.spec.attemptId;
+      const recording = recordingSink();
+      const process = yield* orchestrator(
+        sqliteJournal(database).pipe(failingProgress("OutputSaved"), coordinator),
+      );
+      const execution = yield* process.execute(request, recording.sink);
+      const child = yield* process.nextChild;
+      yield* child.emit(TextOutput.make({ session: child.request.session, text: "Working" }));
+      yield* child.reply("Opened #12.");
+      const report = yield* Fiber.join(execution);
+      yield* process.stop;
+      const snapshot = yield* stored(database, attemptId);
+
+      assert.strictEqual(report.message, "Opened #12.");
+      assert.deepStrictEqual(
+        Option.map(snapshot, ({ delegations }) =>
+          delegations.map(({ progress }) => Option.map(progress, ({ output }) => output)),
+        ),
+        Option.some([Option.some("")]),
+      );
+      assert.deepStrictEqual(trace(recording.outbound()), [
+        "Started",
+        "child.SessionStarted",
+        "child.TextOutput",
+        "child.TextOutput",
+        "child.SessionFinished",
+        "Final",
+      ]);
+      assertAdmitted(attemptId, recording.outbound());
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("fails as infrastructure when the journal fails outside a progress checkpoint", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("coordinator/journal-fails");
+      const process = yield* orchestrator(
+        sqliteJournal(database).pipe(failingProgress("Launched"), coordinator),
+      );
+      const failure = yield* process.attempts
+        .execute(request, recordingSink().sink)
+        .pipe(Effect.flip, Effect.timeout("5 seconds"));
+      yield* process.stop;
+
+      assert.strictEqual(failure._tag, "InfraFailure");
+      assert.strictEqual(
+        failure.message,
+        "Could not save the child's Launched progress: disk I/O error",
       );
     }).pipe(Effect.scoped),
   );
@@ -1392,39 +1473,127 @@ describe("event-driven coordinator runtime", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("refuses envelopes after the terminal envelope while an execute call is attached", () =>
+  it.live("refuses operator input while a second execute call resends the terminal envelope", () =>
     Effect.gen(function* () {
       const database = yield* temporaryDatabase;
-      const request = coordinated("coordinator/emit-after-end");
+      const request = coordinated("coordinator/input-after-end");
       const attemptId = request.spec.attemptId;
       const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
-      const execution = yield* process.execute(request, recordingSink().sink);
+      const first = recordingSink();
+      const failing = yield* process.execute(
+        request,
+        failingWhere(first.sink, (payload) => payload._tag === "Final"),
+      );
       yield* (yield* process.nextChild).reply("Done.");
-      yield* Fiber.join(execution);
+      yield* Fiber.await(failing);
+
+      // The second call's sink holds the resent `Final`, so the call stays attached.
+      const recording = recordingSink();
+      const resending = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const holding: AttemptChannel.Sink = {
+        ...recording.sink,
+        append: (direction, envelope) =>
+          envelope._tag === "OutboundEnvelope" && envelope.payload._tag === "Final"
+            ? Deferred.succeed(resending, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(recording.sink.append(direction, envelope)),
+              )
+            : recording.sink.append(direction, envelope),
+      };
+      const execution = yield* process.execute(request, holding);
+      yield* Deferred.await(resending);
+      const refused = yield* process.attempts
+        .intervene(attemptId, toParent(AttemptChannel.Steer.make({ message: "Late." })))
+        .pipe(Effect.flip, Effect.timeoutOption("2 seconds"));
+      yield* Deferred.succeed(release, undefined);
+      const report = yield* Fiber.join(execution);
+      const after = yield* stored(database, attemptId);
       yield* process.stop;
 
-      // A second `execute` call's outbox, between its attach and its detach.
-      const recording = recordingSink();
-      const { refused, after } = yield* Effect.gen(function* () {
-        const journal = yield* AttemptJournal;
-        const snapshot = yield* journal.load(attemptId);
-        if (Option.isNone(snapshot)) return yield* Effect.die(new Error("no journal"));
-        const outbox = yield* outboxFor(journal, attemptId);
-        const refused = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const attached = yield* outbox.attach(recording.sink, snapshot.value);
-            assert.isTrue(attached);
-            return yield* outbox.emit([unresponsive("after the end")]).pipe(Effect.flip);
-          }),
-        );
-        return { refused, after: yield* journal.load(attemptId) };
-      }).pipe(Effect.provide(sqliteJournal(database)));
-
-      assert.strictEqual(refused._tag, "AgentFailure");
-      assert.deepStrictEqual(recording.outbound(), []);
+      assert(Option.isSome(refused), "the input waited for the resent Final");
+      assert.strictEqual(refused.value._tag, "AgentFailure");
+      assert.strictEqual(report.message, "Done.");
+      assert.deepStrictEqual(recording.inbound(), []);
+      assert.deepStrictEqual(trace(recording.outbound()), ["Final"]);
       assert.deepStrictEqual(
-        Option.map(after, ({ outbox }) => outbox),
-        Option.some([]),
+        Option.map(after, ({ outbox, nextInbound }) => ({ outbox, nextInbound })),
+        Option.some({ outbox: [], nextInbound: AttemptChannel.Sequence.make(1) }),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("refuses an outbound envelope after the terminal envelope while a call is attached", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("coordinator/outbound-after-end");
+      const attemptId = request.spec.attemptId;
+      // A model handler that reports its usage after it decided, too late for the Attempt.
+      let recordUsage = Option.none<WakeUpAttempt["recordUsage"]>();
+      const lateUsage = Layer.succeed(
+        WakeUp,
+        WakeUp.of({
+          handle: (_event, _context, attempt) =>
+            Effect.sync(() => {
+              recordUsage = Option.some(attempt.recordUsage);
+            }).pipe(Effect.as(Option.none())),
+        }),
+      );
+      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinatorWith(lateUsage)));
+      const first = recordingSink();
+      const failing = yield* process.execute(
+        request,
+        failingWhere(first.sink, (payload) => payload._tag === "Final"),
+      );
+      const child = yield* process.nextChild;
+      yield* child.reply("Done.");
+      yield* Fiber.await(failing);
+      const before = yield* stored(database, attemptId);
+
+      // The second call's sink holds the resent `Final`, and the late usage waits for the outbox.
+      const recording = recordingSink();
+      const resending = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const holding: AttemptChannel.Sink = {
+        ...recording.sink,
+        append: (direction, envelope) =>
+          envelope._tag === "OutboundEnvelope" && envelope.payload._tag === "Final"
+            ? Deferred.succeed(resending, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(recording.sink.append(direction, envelope)),
+              )
+            : recording.sink.append(direction, envelope),
+      };
+      const execution = yield* Effect.forkChild(
+        process.attempts.execute(request, holding).pipe(
+          // Yields every few operations, as a fiber does once it spends its operation budget, so
+          // the late usage reaches the outbox before the call detaches.
+          Effect.provideService(Scheduler.MaxOpsBeforeYield, 4),
+        ),
+      );
+      yield* Deferred.await(resending);
+      assert(Option.isSome(recordUsage), "the handler ran");
+      const late = yield* Effect.forkChild(
+        recordUsage.value(
+          SessionTokensUpdated.make({
+            session: child.request.session,
+            totalTokens: TokenCount.make(800),
+            costUsd: Option.none(),
+          }),
+        ),
+        { startImmediately: true },
+      );
+      yield* Deferred.succeed(release, undefined);
+      const report = yield* Fiber.join(execution);
+      yield* Fiber.join(late);
+      const after = yield* stored(database, attemptId);
+      yield* process.stop;
+
+      assert.strictEqual(report.message, "Done.");
+      assert.deepStrictEqual(trace(recording.outbound()), ["Final"]);
+      assert.deepStrictEqual(
+        Option.map(after, ({ outbox, nextOutbound }) => ({ outbox, nextOutbound })),
+        Option.map(before, ({ nextOutbound }) => ({ outbox: [], nextOutbound })),
       );
     }).pipe(Effect.scoped),
   );
@@ -1732,6 +1901,42 @@ describe("event-driven coordinator restarts on SQLite", () => {
         );
       }).pipe(Effect.scoped),
     );
+
+  it.live("resumes a child whose launch saved its conversation and didn't return", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("restart/saved-during-launch", 1);
+      const attemptId = request.spec.attemptId;
+      const recording = recordingSink();
+      const launching = yield* Deferred.make<void>();
+      const first = yield* orchestrator(
+        coordinatorLayer.pipe(
+          Layer.provide(Layer.mergeAll(sqliteJournal(database), WakeUp.rules)),
+          Layer.provideMerge(hangingLaunches(launching, "after-save")),
+        ),
+      );
+      yield* first.execute(request, recording.sink);
+      yield* Deferred.await(launching);
+      yield* first.stop;
+
+      const second = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const execution = yield* second.execute(request, recording.sink);
+      const resumed = yield* second.nextChild;
+      yield* resumed.reply("Opened #12.");
+      const report = yield* Fiber.join(execution);
+      yield* second.stop;
+
+      assert.strictEqual(report.message, "Opened #12.");
+      assert.strictEqual(resumed.request.session.id, childSessionId(attemptId, 1));
+      assert.deepStrictEqual(
+        resumed.request.resume,
+        Option.some(
+          HarnessSession.make({ id: HarnessSessionId.make("not-created-yet"), cwd: request.cwd }),
+        ),
+      );
+      assertAdmitted(attemptId, recording.outbound());
+    }).pipe(Effect.scoped),
+  );
 
   it.live("fails a relaunched child as new without starting a replacement after a crash", () =>
     Effect.gen(function* () {

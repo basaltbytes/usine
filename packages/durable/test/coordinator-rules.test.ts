@@ -31,7 +31,7 @@ import {
   ReservedReport,
   RetryChild,
   ruleFor,
-} from "../src/attempt/coordinator/rules.ts";
+} from "../src/coordinator/rules.ts";
 
 const child = ChildSessionCount.make;
 

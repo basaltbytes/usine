@@ -38,7 +38,7 @@ export type ReservedKind = typeof ReservedKind.Type;
 /** A final report that starts with a reserved marker. */
 export class ReservedReport extends Schema.Class<
   ReservedReport,
-  Brand.Brand<"@usine/durable/attempt/coordinator/rules/ReservedReport">
+  Brand.Brand<"@usine/durable/coordinator/rules/ReservedReport">
 >("@usine/durable/coordinator/ReservedReport")({
   kind: ReservedKind,
   /** The report text after the marker. */
@@ -48,13 +48,13 @@ export class ReservedReport extends Schema.Class<
 /** The Attempt started and has no child yet. */
 export class AttemptStarted extends Schema.TaggedClass<
   AttemptStarted,
-  Brand.Brand<"@usine/durable/attempt/coordinator/rules/AttemptStarted">
+  Brand.Brand<"@usine/durable/coordinator/rules/AttemptStarted">
 >("@usine/durable/coordinator/AttemptStarted")("AttemptStarted", {}) {}
 
 /** Child `child` finished its work with a final report. */
 export class ChildReported extends Schema.TaggedClass<
   ChildReported,
-  Brand.Brand<"@usine/durable/attempt/coordinator/rules/ChildReported">
+  Brand.Brand<"@usine/durable/coordinator/rules/ChildReported">
 >("@usine/durable/coordinator/ChildReported")("ChildReported", {
   child: ChildSessionCount,
   report: Schema.String,
@@ -67,7 +67,7 @@ export class ChildReported extends Schema.TaggedClass<
 /** Child `child` stopped and can't resume: no saved session, worker or checkout gone, or resume refused. */
 export class ChildInterrupted extends Schema.TaggedClass<
   ChildInterrupted,
-  Brand.Brand<"@usine/durable/attempt/coordinator/rules/ChildInterrupted">
+  Brand.Brand<"@usine/durable/coordinator/rules/ChildInterrupted">
 >("@usine/durable/coordinator/ChildInterrupted")("ChildInterrupted", {
   child: ChildSessionCount,
   reason: Schema.NonEmptyString,
@@ -76,7 +76,7 @@ export class ChildInterrupted extends Schema.TaggedClass<
 /** The model provider of child `child` refused it for lack of capacity. */
 export class ChildAtCapacity extends Schema.TaggedClass<
   ChildAtCapacity,
-  Brand.Brand<"@usine/durable/attempt/coordinator/rules/ChildAtCapacity">
+  Brand.Brand<"@usine/durable/coordinator/rules/ChildAtCapacity">
 >("@usine/durable/coordinator/ChildAtCapacity")("ChildAtCapacity", {
   child: ChildSessionCount,
   message: Schema.NonEmptyString,
@@ -87,7 +87,7 @@ export class ChildAtCapacity extends Schema.TaggedClass<
 /** Child `child` failed to launch or lost its transport. */
 export class ChildFailed extends Schema.TaggedClass<
   ChildFailed,
-  Brand.Brand<"@usine/durable/attempt/coordinator/rules/ChildFailed">
+  Brand.Brand<"@usine/durable/coordinator/rules/ChildFailed">
 >("@usine/durable/coordinator/ChildFailed")("ChildFailed", {
   child: ChildSessionCount,
   message: Schema.NonEmptyString,
@@ -120,7 +120,7 @@ export type DelegationEnd = typeof DelegationEnd.Type;
 /** One delegation of the Attempt as a handler sees it. */
 export class DelegationSummary extends Schema.Class<
   DelegationSummary,
-  Brand.Brand<"@usine/durable/attempt/coordinator/rules/DelegationSummary">
+  Brand.Brand<"@usine/durable/coordinator/rules/DelegationSummary">
 >("@usine/durable/coordinator/DelegationSummary")({
   child: ChildSessionCount,
   status: Schema.Literals(["intended", "running", "ended"]),
@@ -135,7 +135,7 @@ export class DelegationSummary extends Schema.Class<
  */
 export class AttemptContext extends Schema.Class<
   AttemptContext,
-  Brand.Brand<"@usine/durable/attempt/coordinator/rules/AttemptContext">
+  Brand.Brand<"@usine/durable/coordinator/rules/AttemptContext">
 >("@usine/durable/coordinator/AttemptContext")({
   /** The event being handled, always about the Attempt's latest child. */
   event: CoordinatorEvent,
@@ -282,12 +282,12 @@ export type EffectIntent = typeof EffectIntent.Type;
 /** The Attempt hasn't started its first child. */
 export class AwaitingStart extends Schema.TaggedClass<
   AwaitingStart,
-  Brand.Brand<"@usine/durable/attempt/coordinator/rules/AwaitingStart">
+  Brand.Brand<"@usine/durable/coordinator/rules/AwaitingStart">
 >("@usine/durable/coordinator/AwaitingStart")("AwaitingStart", {}) {}
 
 class Delegating extends Schema.TaggedClass<
   Delegating,
-  Brand.Brand<"@usine/durable/attempt/coordinator/rules/Delegating">
+  Brand.Brand<"@usine/durable/coordinator/rules/Delegating">
 >("@usine/durable/coordinator/Delegating")("Delegating", {
   /** The latest child, whose events the coordinator handles. */
   child: ChildSessionCount,
@@ -295,7 +295,7 @@ class Delegating extends Schema.TaggedClass<
 
 class Settled extends Schema.TaggedClass<
   Settled,
-  Brand.Brand<"@usine/durable/attempt/coordinator/rules/Settled">
+  Brand.Brand<"@usine/durable/coordinator/rules/Settled">
 >("@usine/durable/coordinator/Settled")("Settled", { outcome: TerminalOutcome }) {}
 
 /** The coordinator's state, committed with each transition. */

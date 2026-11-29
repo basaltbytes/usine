@@ -347,7 +347,7 @@ export class AgentQuestionError extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
-/** An error for a Pi parent that requested more children than the attempt's budget allows. */
+/** An error for a child launch past the attempt's child-session budget. */
 export class ChildSessionBudgetExceededError extends Schema.TaggedError<
   ChildSessionBudgetExceededError,
   Brand.Brand<"@usine/agents/runtime/ChildSessionBudgetExceededError">

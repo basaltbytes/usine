@@ -7,7 +7,18 @@ import {
 } from "@usine/agents/runtime";
 import { AgentSessionId, ToolStarted } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Result } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Logger,
+  Option,
+  Result,
+  Scheduler,
+} from "effect";
 import { harvestedResult } from "../src/attempt-runtime.ts";
 import {
   AttemptJournal,
@@ -17,11 +28,6 @@ import {
   Supervision,
 } from "../src/coordinator/journal.ts";
 import { stubChildBackendLayer, type StubChildren } from "../src/testing.ts";
-import { StoredRequest } from "../src/attempt-runtime.ts";
-import { interventionsFor } from "../src/coordinator/interventions.ts";
-import { memoryAttemptJournalLayer } from "../src/coordinator/memory.ts";
-import { outboxFor, startedWithoutParent } from "../src/coordinator/outbox.ts";
-import { supervisorFor } from "../src/coordinator/supervision.ts";
 import {
   coordinated,
   coordinator,
@@ -68,11 +74,48 @@ const holdingStart =
       }),
     ).pipe(Layer.provide(journal));
 
+/** Holds each `recordInbound`, after completing `reached`, until `release` completes. */
+const holdingInbound =
+  (reached: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>
+  (journal: Layer.Layer<AttemptJournal>) =>
+    Layer.effect(
+      AttemptJournal,
+      Effect.gen(function* () {
+        const inner = yield* AttemptJournal;
+        return AttemptJournal.of({
+          ...inner,
+          recordInbound: (id, sequence) =>
+            Deferred.succeed(reached, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(inner.recordInbound(id, sequence)),
+            ),
+        });
+      }),
+    ).pipe(Layer.provide(journal));
+
+/** Completes `ended` after each delegation records the event that ended it. */
+const signalingSettlement =
+  (ended: Deferred.Deferred<void>) => (journal: Layer.Layer<AttemptJournal>) =>
+    Layer.effect(
+      AttemptJournal,
+      Effect.gen(function* () {
+        const inner = yield* AttemptJournal;
+        return AttemptJournal.of({
+          ...inner,
+          settleDelegation: (id, number, event) =>
+            inner
+              .settleDelegation(id, number, event)
+              .pipe(Effect.tap(() => Deferred.succeed(ended, undefined))),
+        });
+      }),
+    ).pipe(Layer.provide(journal));
+
 /** A stub backend whose children's `intervene` runs `after` once the child applied the input. */
 const afterApplying = (
   after: (
     applied: AttemptChannel.InterventionState,
     session: AgentSessionId,
+    action: AttemptChannel.OperatorAction,
   ) => Effect.Effect<AttemptChannel.InterventionState, AgentSessionError>,
 ) =>
   Layer.effectContext(
@@ -91,7 +134,7 @@ const afterApplying = (
               ) =>
                 running
                   .intervene(action, onDelivery)
-                  .pipe(Effect.flatMap((applied) => after(applied, running.session.id))),
+                  .pipe(Effect.flatMap((applied) => after(applied, running.session.id, action))),
             })),
           ),
       });
@@ -535,6 +578,75 @@ describe("event-driven coordinator operator input", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("sends the first receipt of input received before the outcome's transition commits", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("input/before-final");
+      const attemptId = request.spec.attemptId;
+      const recording = recordingSink();
+      const deciding = yield* Deferred.make<void>();
+      const decide = yield* Deferred.make<void>();
+      const receiving = yield* Deferred.make<void>();
+      const receive = yield* Deferred.make<void>();
+      const logged: Array<string> = [];
+      const logger = Logger.layer([Logger.make(({ message }) => logged.push(String(message)))]);
+      const process = yield* orchestrator(
+        sqliteJournal(database).pipe(
+          holdingInbound(receiving, receive),
+          coordinatorWith(holdingWakeUp("ChildReported", deciding, decide)),
+        ),
+      );
+      const execution = yield* Effect.forkChild(
+        process.attempts.execute(request, recording.sink).pipe(Effect.provide(logger)),
+      );
+      yield* (yield* process.nextChild).reply("Done.");
+      // The child's delegation has ended, and the transition that reserves `Final` waits for its
+      // decision.
+      yield* Deferred.await(deciding);
+      const input = yield* Effect.forkChild(
+        process.attempts
+          .intervene(attemptId, toParent(AttemptChannel.Steer.make({ message: "Late." })))
+          .pipe(
+            // Yields every few operations, as a fiber does once it spends its operation budget,
+            // so a transition that waits for the outbox can run before the input's first receipt.
+            Effect.provideService(Scheduler.MaxOpsBeforeYield, 4),
+            Effect.exit,
+          ),
+      );
+      // The input passed its channel check and holds the outbox while it records its sequence.
+      yield* Deferred.await(receiving);
+      yield* Deferred.succeed(decide, undefined);
+      yield* until(
+        () =>
+          logged.filter((entry) => entry.includes("The coordinator decided the event")).length ===
+          2,
+      );
+      yield* Deferred.succeed(receive, undefined);
+      const applied = yield* Fiber.join(input);
+      const report = yield* Fiber.join(execution);
+      yield* process.stop;
+
+      assert(Exit.isSuccess(applied), "the input ended without its first receipt");
+      assert.strictEqual(report.message, "Done.");
+      assert.deepStrictEqual(
+        recording.inbound().map(({ sequence }) => Number(sequence)),
+        [1],
+      );
+      assert.deepStrictEqual(receipts(recording.outbound()).map(summary), [
+        {
+          input: 1,
+          applied: false,
+          message: "This attempt has no live child session to receive the input",
+        },
+      ]);
+      assert.deepStrictEqual(trace(recording.outbound()).slice(-2), [
+        "InterventionRejected",
+        "Final",
+      ]);
+      assertAdmitted(attemptId, recording.outbound());
+    }).pipe(Effect.scoped),
+  );
+
   it.live("fails input addressed to the parent that waits for a child when execute detaches", () =>
     Effect.gen(function* () {
       const database = yield* temporaryDatabase;
@@ -606,71 +718,61 @@ describe("event-driven coordinator operator input", () => {
       assertAdmitted(attemptId, recording.outbound());
     }).pipe(Effect.scoped),
   );
+});
 
-  it.live("waits for a read receipt before it rejects the unread inputs of ended children", () =>
+describe("event-driven coordinator operator input while a delegation ends", () => {
+  it.live("sends a read input's receipt before the ended child's rejections, in input order", () =>
     Effect.gen(function* () {
-      const request = coordinated("input/settle");
+      const database = yield* temporaryDatabase;
+      const request = coordinated("input/read-while-routing");
       const attemptId = request.spec.attemptId;
-      const sessionId = AgentSessionId.make(`${attemptId}/child/1`);
       const recording = recordingSink();
-      const steer = toParent(AttemptChannel.Steer.make({ message: "Run the tests." }));
-      const encoded = yield* encodeIntervention(steer);
-      const receipt = yield* Effect.gen(function* () {
-        const journal = yield* AttemptJournal;
-        const snapshot = yield* journal.open(
-          StoredRequest.make({ spec: request.spec, worker: request.worker, cwd: request.cwd }),
-        );
-        const outbox = yield* outboxFor(journal, attemptId);
-        yield* outbox.attach(recording.sink, snapshot);
-        yield* outbox.emit([startedWithoutParent(request.spec)]);
-        const inputSequence = AttemptChannel.Sequence.make(1);
-        yield* journal.queueInput(
-          attemptId,
-          QueuedInput.make({
-            inputSequence,
-            sessionId,
-            intervention: encoded,
-          }),
-        );
-        const scope = yield* Effect.scope;
-        const interventions = yield* interventionsFor(
-          journal,
-          {
-            attemptId,
-            outbox,
-            // The child ended after it read the input.
-            children: new Map(),
-            childInputs: new Set([inputSequence]),
-            supervisor: supervisorFor(journal, attemptId),
-          },
-          scope,
-        );
-        // The read's receipt waits for the routing permit.
-        yield* interventions.routing.take(1);
-        yield* interventions.delivery({
-          _tag: "Delivery",
-          inputSequence,
-          intervention: steer,
-          delivered: Option.some(
-            AttemptChannel.InterventionState.make({ held: false, paused: false }),
-          ),
-        });
-        // `settle` gets the permit first, as the coordinator's fiber can after a release.
-        yield* interventions.routing.release(1);
-        yield* interventions.settle;
-        return receipts(recording.outbound()).map(summary);
-      }).pipe(Effect.provide(memoryAttemptJournalLayer));
+      const ended = yield* Deferred.make<void>();
+      const applying = yield* Deferred.make<void>();
+      const answer = yield* Deferred.make<void>();
+      // The child applies a Release, and its harness answers only once `answer` completes.
+      const holding = afterApplying((applied, _sessionId, action) =>
+        action._tag === "Release"
+          ? Deferred.succeed(applying, undefined).pipe(
+              Effect.andThen(Deferred.await(answer)),
+              Effect.as(applied),
+            )
+          : Effect.succeed(applied),
+      );
+      const process = yield* orchestrator(
+        sqliteJournal(database).pipe(signalingSettlement(ended), coordinatorOver(holding)),
+      );
+      const execution = yield* process.execute(request, recording.sink);
+      const child = yield* process.nextChild;
+      const sessionId = child.request.session.id;
+      yield* process.attempts.intervene(
+        attemptId,
+        toParent(AttemptChannel.Steer.make({ message: "Run the tests." })),
+      );
+      const releasing = yield* Effect.forkChild(
+        process.attempts.intervene(attemptId, toParent(AttemptChannel.Release.make())),
+      );
+      yield* Deferred.await(applying);
+      // While the Release holds the order, the child reads the steer and its delegation ends.
+      yield* child.reply("Ran the tests.");
+      yield* Deferred.await(ended);
+      yield* Deferred.succeed(answer, undefined);
+      yield* Fiber.join(releasing);
+      yield* Fiber.join(execution);
+      const after = yield* stored(database, attemptId);
+      yield* process.stop;
 
-      assert.deepStrictEqual(receipt, [
-        {
-          input: 1,
-          applied: true,
-          held: false,
-          paused: false,
-          queued: false,
-          forwardedTo: undefined,
-        },
+      const state = { held: false, paused: false, forwardedTo: sessionId };
+      assert.deepStrictEqual(receipts(recording.outbound()).map(summary), [
+        { input: 1, applied: true, queued: true, ...state },
+        { input: 2, applied: true, queued: false, ...state },
+        { input: 1, applied: true, queued: false, ...state },
       ]);
+      assert.deepStrictEqual(
+        Option.map(after, ({ inputs }) => inputs),
+        Option.some([]),
+      );
+      assertAdmitted(attemptId, recording.outbound());
     }).pipe(Effect.scoped),
   );
 });
@@ -743,6 +845,79 @@ describe("event-driven coordinator operator input across restarts", () => {
       );
       assertAdmitted(attemptId, recording.outbound());
     }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "sends one receipt for a restored input that the child reads as its delegation ends",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* temporaryDatabase;
+        const request = coordinated("input/restart/read-at-end");
+        const attemptId = request.spec.attemptId;
+        const recording = recordingSink();
+        const first = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+        yield* first.execute(request, recording.sink);
+        const working = yield* first.nextChild;
+        yield* saveSession(working, request);
+        yield* sessionsStarted(recording, 2);
+        yield* first.attempts.intervene(
+          attemptId,
+          toParent(AttemptChannel.Steer.make({ message: "Fix the third finding." })),
+        );
+        yield* first.stop;
+        const beforeRestart = recording.outbound().length;
+
+        const saving = yield* Deferred.make<ChildSessionJournal["Service"]>();
+        const capturing = Layer.effectContext(
+          Effect.gen(function* () {
+            const services = yield* Effect.context<ChildBackend | StubChildren>();
+            const backend = Context.get(services, ChildBackend);
+            return Context.add(services, ChildBackend, {
+              ...backend,
+              launch: (child) =>
+                ChildSessionJournal.pipe(
+                  Effect.tap((journal) => Deferred.succeed(saving, journal)),
+                  Effect.andThen(backend.launch(child)),
+                ),
+            });
+          }),
+        ).pipe(Layer.provide(stubChildBackendLayer));
+        const second = yield* orchestrator(
+          sqliteJournal(database).pipe(coordinatorOver(capturing)),
+        );
+        const execution = yield* second.execute(request, recording.sink);
+        const resumed = yield* second.nextChild;
+        const journal = yield* Deferred.await(saving);
+        const unread = resumed.request.unread.map(({ id }) => id);
+        yield* resumed.reply("Fixed the third finding.");
+        // The child reports its read while its delegation ends, and again after it ended.
+        for (const id of [...unread, ...unread])
+          yield* journal.delivered(
+            id,
+            Option.some(AttemptChannel.InterventionState.make({ held: false, paused: false })),
+          );
+        yield* Fiber.join(execution);
+        for (const id of unread)
+          yield* journal.delivered(
+            id,
+            Option.some(AttemptChannel.InterventionState.make({ held: false, paused: false })),
+          );
+        const after = yield* stored(database, attemptId);
+        yield* second.stop;
+
+        assert.lengthOf(unread, 1);
+        assert.deepStrictEqual(
+          receipts(recording.outbound().slice(beforeRestart)).map(({ inputSequence }) =>
+            Number(inputSequence),
+          ),
+          [1],
+        );
+        assert.deepStrictEqual(
+          Option.map(after, ({ inputs }) => inputs),
+          Option.some([]),
+        );
+        assertAdmitted(attemptId, recording.outbound());
+      }).pipe(Effect.scoped),
   );
 
   it.live("restores the native user-message items that the child observed after a restart", () =>

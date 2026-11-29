@@ -563,6 +563,24 @@ describe("run transcript", () => {
     assert.notInclude(markup, "Parent model");
   });
 
+  it("shows the parent model of a stored Attempt whose transcript has no parent session", () => {
+    const events = [
+      record(1, AttemptChannel.Started.make({ parentModel: Option.some(brain.model) })),
+      sessionEvent(2, TextOutput.make({ session: child, text: "Child explanation" })),
+    ];
+    const document = readerDocument(
+      projectTranscript(events, [liveAttempt], [], new Set()),
+      [liveAttempt],
+      events,
+    );
+    assert.deepStrictEqual(document.chapters[0]?.parent, { _tag: "Model", model: brain.model });
+    const markup = reader(events);
+    assert.include(markup, "Parent model");
+    assert.include(markup, brain.model);
+    assert.include(markup, "Child reviewer on Codex,");
+    assert.notInclude(markup, "Parent on");
+  });
+
   it("names the Attempt's models in its metadata line instead of a start row, and keeps every session's prose", () => {
     const events = [
       record(1, AttemptChannel.Started.make({ parentModel: Option.some(brain.model) })),

@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Option, Schema } from "effect";
 
-import { Complete, RetryChild } from "../src/attempt/coordinator/rules.ts";
+import { Complete, RetryChild } from "../src/coordinator/rules.ts";
 import { RecordedDecision } from "../src/coordinator/wake-up.ts";
 import { handlerSession } from "./support.ts";
 
