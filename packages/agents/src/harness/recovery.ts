@@ -2,10 +2,23 @@ import type { AgentSessionId, OperatorMessageId } from "@usine/core/agent/sessio
 import { Effect, Option, Ref, Schema } from "effect";
 import { type ChildHost, isRemoteHost } from "../child-host/child-host.ts";
 import { ChildProcessLost } from "../child-host/process.ts";
-import { type AgentSessionError, ChildSessionLifecycle } from "../runtime.ts";
+import {
+  type AgentSessionError,
+  ChildSessionLifecycle,
+  type SessionOperationError,
+} from "../runtime.ts";
 import type { ContinuationPolicy } from "./continuation.ts";
 import type { MessageTaken, sessionConversation } from "./conversation/conversation.ts";
 import type { SessionChannel } from "./session.ts";
+
+/**
+ * Whether `error` reports a lost harness process, on any host. The recovery reopens only a remote
+ * host's lost process.
+ */
+export const isProcessLoss = (
+  error: AgentSessionError,
+): error is SessionOperationError & { readonly cause: ChildProcessLost } =>
+  error._tag === "SessionOperationError" && Schema.is(ChildProcessLost)(error.cause);
 
 /** The conversation operations that a recovery runs. */
 type RecoveringConversation = Pick<
@@ -46,6 +59,8 @@ export interface RecoveryOptions<A, R> {
   readonly ended: AgentSessionError;
   /** The warning for a lost process. */
   readonly lost: string;
+  /** The line logged at Info after a recovery sent the continuation, if any. */
+  readonly recovered?: string;
   /** Fields for the module's log lines and spans, besides the session ID. */
   readonly annotations?: Readonly<Record<string, string>>;
 }
@@ -61,8 +76,9 @@ interface SessionRecovery<R> {
   /**
    * Reports the failure `error` of an operation outside the loop. Fails with `error` unless it is
    * a remote host's lost process. Leaves a lost process to the loop while the loop reads, because
-   * the loop's read fails with the same loss, and recovers it otherwise. While the attempt stops,
-   * it never returns, so the caller doesn't continue.
+   * the loop's read fails with the same loss, skips it once the session ended or the conversation
+   * closes, and recovers it otherwise. While the attempt stops, it never returns, so the caller
+   * doesn't continue.
    */
   readonly report: (error: AgentSessionError) => Effect.Effect<void, AgentSessionError, R>;
 }
@@ -92,11 +108,7 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
 
   /** Returns the loss of a remote harness process that `error` reports, or `None`. */
   const lostProcess = (error: AgentSessionError): Option.Option<ChildProcessLost> =>
-    isRemoteHost(options.host) &&
-    error._tag === "SessionOperationError" &&
-    Schema.is(ChildProcessLost)(error.cause)
-      ? Option.some(error.cause)
-      : Option.none();
+    isRemoteHost(options.host) && isProcessLoss(error) ? Option.some(error.cause) : Option.none();
 
   const recover = Effect.fn("HarnessRecovery.recover")(function* (lost: ChildProcessLost) {
     yield* Effect.annotateCurrentSpan(fields);
@@ -108,6 +120,7 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
     const interrupted = yield* channel.endToolsInFlight;
     yield* conversation.processRestarted;
     yield* conversation.recover(interrupted, options.send, empty);
+    if (options.recovered !== undefined) yield* Effect.logInfo(options.recovered, fields);
   });
 
   const loop = Effect.gen(function* () {
@@ -125,22 +138,26 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
       if (Option.isNone(lost)) return yield* options.fail(read.failure);
       yield* recover(lost.value);
     }
-  }).pipe(Effect.catch(options.fail));
+  }).pipe(Effect.ensuring(Ref.set(reading, false)), Effect.catch(options.fail));
 
   const report = Effect.fn("HarnessRecovery.report")(function* (error: AgentSessionError) {
     yield* Effect.annotateCurrentSpan({ ...fields, errorTag: error._tag });
     const reason = yield* ending;
-    if (Option.isSome(reason)) {
+    if (Option.isSome(reason) && reason.value === "attempt stopping") {
       yield* Effect.logInfo("Skipping the report of a failed operation", {
         ...fields,
         errorTag: error._tag,
         reason: reason.value,
       });
-      if (reason.value === "attempt stopping") return yield* Effect.never;
-      return;
+      return yield* Effect.never;
     }
     const lost = lostProcess(error);
     if (Option.isNone(lost)) return yield* error;
+    if (Option.isSome(reason))
+      return yield* Effect.logInfo("Skipping the report of a lost harness process", {
+        ...fields,
+        reason: reason.value,
+      });
     if (yield* Ref.get(reading))
       return yield* Effect.logInfo(
         "An operation failed with the lost harness process; the read loop recovers the session",

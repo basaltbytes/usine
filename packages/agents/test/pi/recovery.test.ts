@@ -14,7 +14,7 @@ import {
   SessionInterruptedError,
   SessionOperationError,
 } from "../../src/runtime.ts";
-import { capturedLogs, child, conversation } from "./conversation/fixture.ts";
+import { capturedLogs, child, conversation, loggedTimes } from "./conversation/fixture.ts";
 
 const remote = RemoteShell.make({
   ssh: { command: "ssh", args: [] },
@@ -40,7 +40,11 @@ const lost = failure(
  */
 const scripted = (
   id: string,
-  options: { readonly host?: ChildHost; readonly reopenFails?: boolean; readonly empty?: boolean },
+  options: {
+    readonly host?: ChildHost;
+    readonly reopenFails?: boolean;
+    readonly empty?: boolean;
+  },
 ) =>
   Effect.gen(function* () {
     const steps: Array<string> = [];
@@ -109,6 +113,7 @@ const scripted = (
         step(`fail: ${error.message}`).pipe(Effect.andThen(controls.channel.fail(error))),
       ended: failure("The output ended without a result", new Error("end of output")),
       lost: "The scripted harness process stopped; reopening its saved session",
+      recovered: "The scripted harness recovered its session",
     });
     return { ...controls, steps, recovery, first, second, closing };
   });
@@ -277,4 +282,28 @@ describe("the recovery of a session from a lost harness process", () => {
       ]);
     }),
   );
+
+  it.effect("returns a failure after the session ended, and skips a lost process", () =>
+    Effect.gen(function* () {
+      const harness = yield* scripted("reported-after-end", {});
+      const outside = failure("The operator's operation failed", new Error("refused"));
+      yield* harness.channel.fail(outside);
+      const returned = yield* Effect.flip(harness.recovery.report(outside));
+      assert.strictEqual(returned, outside);
+      yield* harness.recovery.report(lost);
+      assert.deepStrictEqual(harness.steps, []);
+    }),
+  );
+
+  it.effect("recovers a loss reported after an interrupted loop, and logs the recovery", () => {
+    const logs = capturedLogs();
+    return Effect.gen(function* () {
+      const harness = yield* scripted("reported-after-loop", {});
+      const loop = yield* Effect.forkChild(harness.recovery.loop, { startImmediately: true });
+      yield* Fiber.interrupt(loop);
+      yield* harness.recovery.report(lost);
+      assert.strictEqual(harness.steps.filter((step) => step === "reopen").length, 1);
+      assert.strictEqual(loggedTimes(logs, "The scripted harness recovered its session"), 1);
+    }).pipe(Effect.provide(logs.layer));
+  });
 });
