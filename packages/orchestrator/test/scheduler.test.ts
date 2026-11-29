@@ -2076,6 +2076,86 @@ describe("Worker status", () => {
           }).pipe(Effect.scoped),
       ),
   );
+
+  it.effect(
+    "checks a blocked worker again at once when a save removes the last agent of the harness that failed on it",
+    () =>
+      withInstance(
+        [
+          ...instanceFiles(
+            localWorkers([
+              ["local", 1],
+              ["other", 1],
+            ]),
+          ),
+          [
+            "agents/reviewer.md",
+            "---\nharness: claude\nmodel: claude-opus-4-1\neffort: high\n---\nReview the pull request.\n",
+          ],
+        ],
+        (root) =>
+          Effect.gen(function* () {
+            const instances = yield* CurrentInstance;
+            const { config, agents } = yield* instances.get;
+            const context = yield* Layer.build(
+              stepExecutorLayer(
+                config,
+                agents.map(({ agent }) => agent.brain),
+              ).pipe(
+                Layer.provide(MarcbachmannCelLayer),
+                Layer.provide(
+                  Layer.mock(Executor)({
+                    kind: "local",
+                    sweep: Effect.void,
+                    preflight: (worker, brains) =>
+                      worker === local && brains.some(({ harness }) => harness === "claude")
+                        ? Effect.fail(
+                            WorkerCapabilityError.make({
+                              worker,
+                              capability: "harness-login",
+                              message: "Claude Code is not logged in",
+                              cause: HarnessUnavailableError.make({
+                                harness: Harness.make("claude"),
+                                capability: "login",
+                                message: "Claude Code is not logged in",
+                              }),
+                            }),
+                          )
+                        : Effect.succeed(fullPreflight),
+                  }),
+                ),
+                Layer.provide(testAppLayer),
+              ),
+            );
+            const status = Context.get(context, WorkerStatus);
+            const atStartup = yield* status.unavailable;
+            assert.deepStrictEqual(atStartup, [
+              { worker: local, message: "Claude Code is not logged in" },
+            ]);
+
+            const fileSystem = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            yield* fileSystem.remove(path.join(root, "agents/reviewer.md"));
+            yield* instances.reload;
+            // The test clock never advances, so no retry backoff elapses.
+            yield* status.unavailable.pipe(
+              Effect.repeat({ until: (unavailable) => unavailable.length === 0 }),
+            );
+            const localChecks = (yield* status.preflights)
+              .filter(({ worker }) => worker === local)
+              .flatMap(({ prerequisites, harnesses }) => [
+                Option.match(prerequisites, {
+                  onNone: () => "unchecked",
+                  onSome: ({ _tag }) => _tag,
+                }),
+                ...harnesses.map(({ harness, check }) => `${harness} ${check._tag}`),
+              ]);
+            assert.deepStrictEqual(localChecks, ["Passed", "codex Passed"]);
+            const localSlots = (yield* status.slots).find(({ worker }) => worker === local);
+            assert.strictEqual(localSlots?.capacity, 1);
+          }).pipe(Effect.scoped),
+      ),
+  );
 });
 
 const cloudflareWorker = (name: string, url = "https://worker.example") => `  - name: ${name}
