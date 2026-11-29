@@ -306,13 +306,16 @@ export class WorkerStatus extends Context.Service<
     /** The Runs that wait for a Worker slot, in the order they take one (`leaseOrder`). */
     readonly queue: Effect.Effect<ReadonlyArray<QueuedRun>>;
     /**
-     * The last preflight of each Worker checked since startup, including a refused reload's
-     * preflight.
+     * The last preflight of each Worker checked since startup, with the harnesses of the running
+     * configuration's brains only. A refused reload's preflight leaves it unchanged.
      */
     readonly preflights: Effect.Effect<ReadonlyArray<WorkerPreflight>>;
     /** Workers with a queued or running preflight. */
     readonly checking: Effect.Effect<ReadonlySet<WorkerName>>;
-    /** Checks one idle worker and replaces its last preflight result. */
+    /**
+     * Checks one idle worker and replaces its last preflight result. Drops the result of each
+     * harness that no brain of the running configuration uses.
+     */
     readonly runPreflight: (
       worker: WorkerName,
     ) => Effect.Effect<WorkerPreflight, WorkerPreflightRejectedError>;

@@ -11,7 +11,7 @@ import { salvageRefFor } from "@usine/core/attempt/salvage";
 import type { ItemKey } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
 import type { RunId } from "@usine/core/run";
-import { type ContainerImage, WorkerName } from "@usine/core/worker";
+import { WorkerName } from "@usine/core/worker";
 import {
   CheckoutRequest,
   Executor,
@@ -57,7 +57,7 @@ import { credentialHolderOf } from "../credential-holders.ts";
 import { type LeaseCandidate, aheadCount, leaseOrder, passedCount } from "../lease-order.ts";
 import { type ProvisioningPause, type QueuedRun, WorkerStatus } from "../worker-status.ts";
 
-import { preflightFor } from "./preflight.ts";
+import { type PassedCheck, preflightFor } from "./preflight.ts";
 import { provisioningPausesFor, type WorkerPause } from "./provisioning.ts";
 
 /** A worker kind for which the scheduler has no configured executor. */
@@ -431,10 +431,9 @@ export const stepExecutorLayer = (
         change: WorkersChange,
         declared: ReadonlyArray<ConfigWorker>,
         roster: ReadonlyArray<BrainSpec>,
-        checked: ReadonlySet<WorkerName>,
-        missing: ReadonlyMap<WorkerName, ContainerImage>,
+        passed: ReadonlyArray<PassedCheck>,
       ) {
-        yield* preflight.accept(declared, roster, checked, missing);
+        yield* preflight.accept(declared, roster, passed);
         yield* preflight.refresh(change.updated);
         yield* Ref.set(declaredWorkers, declared);
         for (const worker of change.updated) {
@@ -530,15 +529,9 @@ export const stepExecutorLayer = (
                 ? [{ worker, brains: blocked.has(worker.name) ? roster : newBrains }]
                 : [],
           );
-          const apply = (missing: ReadonlyMap<WorkerName, ContainerImage>) =>
+          const apply = (passed: ReadonlyArray<PassedCheck>) =>
             preflight.exclusive.withPermit(
-              applyWorkers(
-                change,
-                loaded.config.workers,
-                roster,
-                new Set(checks.map(({ worker }) => worker.name)),
-                missing,
-              ),
+              applyWorkers(change, loaded.config.workers, roster, passed),
             );
           yield* Effect.annotateCurrentSpan({ agents: agentNames, workers: [...wholeRoster] });
           if (checks.length === 0) {
@@ -547,7 +540,7 @@ export const stepExecutorLayer = (
             );
             // The caller applies this worker reload after preflight succeeds.
             // @effect-diagnostics-next-line returnEffectInGen:off
-            return apply(new Map());
+            return apply([]);
           }
           const added = new Set(change.added.map(({ name }) => name));
           yield* Effect.acquireRelease(
@@ -566,25 +559,24 @@ export const stepExecutorLayer = (
           });
           // Add the Worker to the executor first, so its preflight can connect to its machine.
           // A configuration save waits for this preflight, so it leaves image pulls to a
-          // preflight that runs after the save applies.
-          const reports = yield* Effect.forEach(
+          // preflight that runs after the save applies. Only an applied save records these checks,
+          // so a refused one leaves each Worker's last preflight as it was.
+          const passed = yield* Effect.forEach(
             checks,
-            ({ worker, brains }) =>
-              preflight
-                .check(worker, brains, "defer")
-                .pipe(Effect.map(({ missingImage }) => [worker.name, missingImage] as const)),
+            ({ worker, brains }) => preflight.probe(worker, brains, "defer"),
             { concurrency: "unbounded" },
           ).pipe(
-            Effect.mapError((cause) => reloadPreflightFailed(agentNames, [...wholeRoster], cause)),
-          );
-          const missing = new Map(
-            reports.flatMap(([worker, image]) =>
-              Option.isSome(image) ? [[worker, image.value] as const] : [],
+            Effect.tapError((cause) =>
+              Effect.logInfo(
+                "The reload's worker preflight failed; each Worker keeps its last recorded preflight",
+                { agents: agentNames, errorTag: cause._tag, message: cause.message },
+              ),
             ),
+            Effect.mapError((cause) => reloadPreflightFailed(agentNames, [...wholeRoster], cause)),
           );
           // The caller applies this worker reload after preflight succeeds.
           // @effect-diagnostics-next-line returnEffectInGen:off
-          return apply(missing);
+          return apply(passed);
         },
         (effect) => preflight.exclusive.withPermit(effect),
       );

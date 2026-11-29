@@ -45,7 +45,7 @@ import {
   Layer,
   Logger,
   Option,
-  type Path,
+  Path,
   Queue,
   Redacted,
   Schema,
@@ -57,7 +57,7 @@ import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
 import { CloudflareWorkers, type CloudflareWorkerAddress } from "@usine/executor/cloudflare";
 import { cloudflareStepExecutorLayer } from "../src/cloudflare.ts";
 import { sshStepExecutorLayer } from "../src/ssh.ts";
-import { WorkerStatus } from "../src/worker-status.ts";
+import { type WorkerPreflight, WorkerStatus } from "../src/worker-status.ts";
 import { fixedConfigLayer } from "./support/current-instance.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
@@ -1908,7 +1908,7 @@ describe("SSH Workers on reload", () => {
 
 describe("Worker status", () => {
   it.live(
-    "reports slots in use and the last preflight per harness, including a refused reload's",
+    "reports slots in use and the last preflight per harness, which a refused reload leaves as it was",
     () =>
       withWorkers(localWorkers([["local", 2]]), (root) =>
         Effect.gen(function* () {
@@ -1976,12 +1976,69 @@ describe("Worker status", () => {
           const refused = yield* Effect.flip(instances.reload);
           assert(refused._tag === "ReloadPreflightError", refused._tag);
           const currentPreflightChecks = yield* checks;
-          assert.deepStrictEqual(currentPreflightChecks, [
-            "local Passed",
-            "local claude Failed",
-            "local codex Passed",
-          ]);
+          assert.deepStrictEqual(currentPreflightChecks, ["local Passed", "local codex Passed"]);
+          const second = yield* scheduler.reserve(
+            runOf(2),
+            submission(developerAgent, 2),
+            Option.none(),
+          );
+          assert.strictEqual(second.worker, local, "the refused reload doesn't block the Worker");
         }).pipe(Effect.scoped),
+      ),
+  );
+
+  it.live(
+    "counts only the harnesses of the running agents, and an on-demand preflight drops the others",
+    () =>
+      withInstance(
+        [
+          ...instanceFiles(localWorkers([["local", 1]])),
+          [
+            "agents/reviewer.md",
+            "---\nharness: claude\nmodel: claude-opus-4-1\neffort: high\n---\nReview the pull request.\n",
+          ],
+        ],
+        (root) =>
+          Effect.gen(function* () {
+            const instances = yield* CurrentInstance;
+            const { config, agents } = yield* instances.get;
+            const context = yield* Layer.build(
+              stepExecutorLayer(
+                config,
+                agents.map(({ agent }) => agent.brain),
+              ).pipe(
+                Layer.provide(MarcbachmannCelLayer),
+                Layer.provide(
+                  Layer.mock(Executor)({
+                    kind: "local",
+                    sweep: Effect.void,
+                    preflight: () => Effect.succeed(fullPreflight),
+                  }),
+                ),
+                Layer.provide(testAppLayer),
+              ),
+            );
+            const status = Context.get(context, WorkerStatus);
+            const harnesses = (preflight: WorkerPreflight) =>
+              preflight.harnesses.map(({ harness }) => harness);
+            const recorded = Effect.map(status.preflights, (preflights) =>
+              preflights.map(harnesses),
+            );
+            const atStartup = yield* recorded;
+            assert.deepStrictEqual(atStartup, [["claude", "codex"]]);
+
+            const fileSystem = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            yield* fileSystem.remove(path.join(root, "agents/reviewer.md"));
+            yield* instances.reload;
+            const afterRemoval = yield* recorded;
+            assert.deepStrictEqual(afterRemoval, [["codex"]]);
+
+            const checked = yield* status.runPreflight(local);
+            assert.deepStrictEqual(harnesses(checked), ["codex"]);
+            const afterPreflight = yield* recorded;
+            assert.deepStrictEqual(afterPreflight, [["codex"]]);
+          }).pipe(Effect.scoped),
       ),
   );
 });
