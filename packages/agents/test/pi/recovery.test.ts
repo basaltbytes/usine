@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ToolFinished } from "@usine/core/agent/session";
-import { Cause, Effect, Fiber, Option, Queue, Ref, Stream } from "effect";
+import { Cause, Deferred, Effect, Fiber, Option, Queue, Ref, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { type ChildHost, LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
@@ -44,6 +44,8 @@ const scripted = (
     readonly host?: ChildHost;
     readonly reopenFails?: boolean;
     readonly empty?: boolean;
+    /** Whether `fail` waits for `failed` after it signals `failing`. */
+    readonly holdFail?: boolean;
   },
 ) =>
   Effect.gen(function* () {
@@ -81,6 +83,8 @@ const scripted = (
     const opened = yield* Ref.make(0);
     const current = Effect.map(Ref.get(opened), (index) => (index === 0 ? first : second));
     const closing = yield* Ref.make(false);
+    const failing = yield* Deferred.make<void>();
+    const failed = yield* Deferred.make<void>();
     const recovery = yield* sessionRecovery({
       sessionId: session.id,
       host: options.host ?? remote,
@@ -110,12 +114,19 @@ const scripted = (
         step(`history of process ${index}`).pipe(Effect.as(options.empty ?? false)),
       send: (message) => step(`send ${message}`).pipe(Effect.as("read" as const)),
       fail: (error: AgentSessionError) =>
-        step(`fail: ${error.message}`).pipe(Effect.andThen(controls.channel.fail(error))),
+        step(`fail: ${error.message}`).pipe(
+          Effect.andThen(
+            options.holdFail === true
+              ? Deferred.succeed(failing, undefined).pipe(Effect.andThen(Deferred.await(failed)))
+              : Effect.void,
+          ),
+          Effect.andThen(controls.channel.fail(error)),
+        ),
       ended: failure("The output ended without a result", new Error("end of output")),
       lost: "The scripted harness process stopped; reopening its saved session",
       recovered: "The scripted harness recovered its session",
     });
-    return { ...controls, steps, recovery, first, second, closing };
+    return { ...controls, steps, recovery, first, second, closing, failing, failed };
   });
 
 describe("the recovery of a session from a lost harness process", () => {
@@ -260,6 +271,29 @@ describe("the recovery of a session from a lost harness process", () => {
     }),
   );
 
+  it.effect("leaves a loss reported while the loop fails the session to the loop", () =>
+    Effect.gen(function* () {
+      const harness = yield* scripted("reported-while-failing", {
+        reopenFails: true,
+        holdFail: true,
+      });
+      yield* Effect.forkChild(harness.recovery.loop, { startImmediately: true });
+      yield* Queue.fail(harness.first, lost);
+      yield* Deferred.await(harness.failing);
+      yield* harness.recovery.report(lost);
+      yield* Deferred.succeed(harness.failed, undefined);
+      const error = yield* Effect.flip(Fiber.join(harness.result));
+      assert.strictEqual(error._tag, "SessionInterruptedError");
+      assert.deepStrictEqual(harness.steps, [
+        "processLost",
+        "release",
+        "policy reopens",
+        "reopen",
+        `fail: ${error.message}`,
+      ]);
+    }),
+  );
+
   it.effect(
     "recovers a loss reported before the loop reads, and returns other failures and a local loss",
     () =>
@@ -301,15 +335,20 @@ describe("the recovery of a session from a lost harness process", () => {
     }),
   );
 
-  it.effect("recovers a loss reported after an interrupted loop, and logs the recovery", () => {
-    const logs = capturedLogs();
-    return Effect.gen(function* () {
-      const harness = yield* scripted("reported-after-loop", {});
-      const loop = yield* Effect.forkChild(harness.recovery.loop, { startImmediately: true });
-      yield* Fiber.interrupt(loop);
-      yield* harness.recovery.report(lost);
-      assert.strictEqual(harness.steps.filter((step) => step === "reopen").length, 1);
-      assert.strictEqual(loggedTimes(logs, "The scripted harness recovered its session"), 1);
-    }).pipe(Effect.provide(logs.layer));
-  });
+  // Only the close of the session's scope interrupts the loop. The test holds the reset of the read
+  // flag when the loop ends: `report` doesn't leave a loss to a loop that no longer reads.
+  it.effect(
+    "recovers a loss reported after the loop was interrupted, and logs the recovery",
+    () => {
+      const logs = capturedLogs();
+      return Effect.gen(function* () {
+        const harness = yield* scripted("reported-after-loop", {});
+        const loop = yield* Effect.forkChild(harness.recovery.loop, { startImmediately: true });
+        yield* Fiber.interrupt(loop);
+        yield* harness.recovery.report(lost);
+        assert.strictEqual(harness.steps.filter((step) => step === "reopen").length, 1);
+        assert.strictEqual(loggedTimes(logs, "The scripted harness recovered its session"), 1);
+      }).pipe(Effect.provide(logs.layer));
+    },
+  );
 });

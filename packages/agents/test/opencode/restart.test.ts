@@ -5,7 +5,7 @@ import {
   HarnessSessionId,
 } from "@usine/core/agent/session";
 import { Steer } from "@usine/core/attempt/channel";
-import { Effect, Fiber, type Layer, Option, Stream } from "effect";
+import { Deferred, Effect, Fiber, type Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { RemoteShell } from "../../src/child-host/child-host.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
@@ -418,6 +418,44 @@ describe("OpenCode restart", () => {
         const result = yield* running.result;
         assert.strictEqual(result.message, "AFTER");
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("ends the wait for the lost bridge's background work before the reopen", () =>
+    Effect.gen(function* () {
+      const request = ChildRequest.make({
+        ...remoteRequest,
+        maxBackgroundWaitMinutes: Option.some(1),
+      });
+      const reopening = yield* Deferred.make<void>();
+      const reopen = yield* Deferred.make<void>();
+      const { server, bridge, running, until } = yield* launched("OLD", request, {
+        beforeOpen: (index) =>
+          index === 0
+            ? Effect.void
+            : Deferred.succeed(reopening, undefined).pipe(Effect.andThen(Deferred.await(reopen))),
+      });
+      for (const line of answeredWithBackground) yield* bridge.emit(line);
+      yield* until("BackgroundWorkUpdated");
+      yield* server.bridges;
+      yield* bridge.lose(lost);
+      yield* Deferred.await(reopening);
+      // The wait limit of the lost bridge's answer passes while the new bridge opens.
+      yield* TestClock.adjust("2 minutes");
+      const result = yield* Effect.forkChild(running.result);
+      yield* Effect.yieldNow;
+      assert.isUndefined(result.pollUnsafe(), "the lost bridge's answer isn't returned");
+      yield* Deferred.succeed(reopen, undefined);
+      const reopened = yield* server.bridges;
+      const continued = yield* reopened.request;
+      assertPrompt(continued, CONTINUATION_MESSAGE);
+      yield* reopened.reply(continued, 200, { data: { id: "msg_continue" } });
+      for (const line of [
+        event("session.inbox.enqueued", { inboxID: "msg_continue" }),
+        ...execution("msg_continue", "AFTER"),
+      ])
+        yield* reopened.emit(line);
+      assert.strictEqual((yield* Fiber.join(result)).message, "AFTER");
+    }).pipe(Effect.scoped),
   );
 
   it.live(

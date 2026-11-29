@@ -106,6 +106,8 @@ export interface ScriptedOptions {
   readonly active?: ReadonlyArray<string>;
   /** The items that inbox queries list until the test sets them. */
   readonly inbox?: ReadonlyArray<Schema.Json>;
+  /** Runs before the runtime opens bridge `index`, counted from 0. */
+  readonly beforeOpen?: (index: number) => Effect.Effect<void>;
 }
 
 /**
@@ -118,10 +120,13 @@ export const scriptedServerWith = Effect.fn("ScriptedServer.make")(function* (
 ) {
   const bridge = yield* Deferred.make<ScriptedBridge>();
   const bridges = yield* Queue.unbounded<ScriptedBridge>();
+  const opened = yield* Ref.make(0);
   const layer = Layer.succeed(OpenCodeServer)({
     stop: () => Effect.void,
     open: (target) =>
       Effect.gen(function* () {
+        const index = yield* Ref.getAndUpdate(opened, (count) => count + 1);
+        if (options.beforeOpen !== undefined) yield* options.beforeOpen(index);
         const input = yield* Queue.make<Uint8Array, Cause.Done>();
         const output = yield* Queue.make<Uint8Array, SessionOperationError | Cause.Done>();
         const client = yield* bridgeClient({
@@ -279,13 +284,17 @@ export const tokens = (input: number, output: number) => ({
 });
 
 /**
- * Launches the scripted child of `request` and runs its first execution up to a running tool
- * call after the text `before`. Returns the bridge, the running session, and its events as they
+ * Launches the scripted child of `request` over a server with `options`, and runs its first
+ * execution up to a running tool call after the text `before`. Returns the bridge, the running session, and its events as they
  * arrive.
  */
-export const launched = (before: string, request: ChildRequest = childRequest) =>
+export const launched = (
+  before: string,
+  request: ChildRequest = childRequest,
+  options: ScriptedOptions = {},
+) =>
   Effect.gen(function* () {
-    const server = yield* scriptedServer;
+    const server = yield* scriptedServerWith(options);
     const fiber = yield* Effect.gen(function* () {
       const backend = yield* ChildBackend;
       return yield* backend.launch(request);

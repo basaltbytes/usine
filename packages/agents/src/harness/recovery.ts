@@ -75,8 +75,8 @@ interface SessionRecovery<R> {
   readonly loop: Effect.Effect<void, never, R>;
   /**
    * Reports the failure `error` of an operation outside the loop. Fails with `error` unless it is
-   * a remote host's lost process. Leaves a lost process to the loop while the loop reads, because
-   * the loop's read fails with the same loss, skips it once the session ended or the conversation
+   * a remote host's lost process. Leaves a lost process to the loop while the loop reads or fails
+   * the session, because the loop's read fails with the same loss, skips it once the session ended or the conversation
    * closes, and recovers it otherwise. While the attempt stops, it never returns, so the caller
    * doesn't continue.
    */
@@ -138,7 +138,7 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
       if (Option.isNone(lost)) return yield* options.fail(read.failure);
       yield* recover(lost.value);
     }
-  }).pipe(Effect.ensuring(Ref.set(reading, false)), Effect.catch(options.fail));
+  }).pipe(Effect.catch(options.fail), Effect.ensuring(Ref.set(reading, false)));
 
   const report = Effect.fn("HarnessRecovery.report")(function* (error: AgentSessionError) {
     yield* Effect.annotateCurrentSpan({ ...fields, errorTag: error._tag });
