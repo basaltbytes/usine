@@ -52,15 +52,15 @@ import {
   type AgentCapacityError,
   HostLoginLock,
   ChildBackend,
-  ChildSessionLifecycle,
   type InterruptedTool,
   type RunningSession,
   SessionOperationError,
   UnknownModelError,
 } from "../../runtime.ts";
 import { isRemoteHost } from "../../child-host/child-host.ts";
-import { ChildProcessLost, stopChildProcess } from "../../child-host/process.ts";
+import { stopChildProcess } from "../../child-host/process.ts";
 import { sdkProcessSpawner } from "../../child-host/sdk.ts";
+import { sessionRecovery } from "../recovery.ts";
 import { sessionChannel } from "../session.ts";
 import { sessionConversation } from "../conversation/conversation.ts";
 import { claudeSessionMeter, claudeTokenMeter, type RestoredUsage } from "../usage.ts";
@@ -567,7 +567,6 @@ const makeClaudeSessions = Effect.gen(function* () {
         PostToolUse: [{ hooks: [pauseAtBoundary], timeout: 86_400 }],
       },
     };
-    const lifecycle = yield* ChildSessionLifecycle.current;
     yield* checkContinuationHome(spec, start, home, defaultHome);
     yield* policy.journal.started(reference);
     // Login-lock retries finish before the session starts.
@@ -903,43 +902,37 @@ const makeClaudeSessions = Effect.gen(function* () {
         ),
       );
 
-    const resume = Effect.fn("ClaudeRuntime.resume")(function* (error: SessionOperationError) {
-      yield* Effect.annotateCurrentSpan({ sessionId: session.id, worker: spec.worker });
-      if (!isRemoteHost(spec.host) || !Schema.is(ChildProcessLost)(error.cause))
-        return yield* error;
-      yield* Effect.logWarning("Remote Claude process stopped; resuming its saved session", {
-        sessionId: session.id,
-        harnessSessionId: reference.id,
-        exitCode: error.cause.exitCode,
-      });
+    /** Releases the lost launch: closes its scope and starts the next process's turn state. */
+    const release = Effect.gen(function* () {
       const { current: lost } = yield* Ref.get(state);
       const prompted = yield* lost.prompted;
       yield* Scope.close(lost.scope, Exit.void);
-      if ((yield* lifecycle.isStopping) || (yield* channel.isTerminal)) return;
-      const empty = !(yield* Ref.modify(state, (current) => {
-        const taskSaved = current.taskSaved || prompted;
-        return [taskSaved, { ...current, taskSaved }];
-      }));
-      yield* channel.emit(SessionTokensUpdated.make({ session, ...usage.restart() }));
-      yield* conversation.processLost;
-      yield* conversation.processRestarted;
-      provider.clear();
       yield* Ref.update(state, (current) => ({
         ...current,
+        taskSaved: current.taskSaved || prompted,
         completedTurn: Option.none(),
         reportsSessionState: false,
         retries: 0,
         retrying: false,
         answered: false,
       }));
+      yield* channel.emit(SessionTokensUpdated.make({ session, ...usage.restart() }));
+      provider.clear();
+    });
+
+    /**
+     * Launches a new process on the saved session after the remote one was lost. Succeeds with
+     * whether the session has no saved task, which the new process then gets as a new session.
+     */
+    const resume = Effect.fn("ClaudeRuntime.resume")(function* () {
+      yield* Effect.annotateCurrentSpan({ sessionId: session.id, worker: spec.worker });
+      const empty = !(yield* Ref.get(state)).taskSaved;
       const { sessionId: _assignedId, resume: _resumedId, ...resumeOptions } = options;
-      const relaunched = yield* policy.reopen(
-        launchWithRetries(
-          spec,
-          { ...resumeOptions, ...(empty ? { sessionId: reference.id } : { resume: reference.id }) },
-          { tools: server, messages: [], prompted: policy.journal.prompted, transport: "replace" },
-          scope,
-        ),
+      const relaunched = yield* launchWithRetries(
+        spec,
+        { ...resumeOptions, ...(empty ? { sessionId: reference.id } : { resume: reference.id }) },
+        { tools: server, messages: [], prompted: policy.journal.prompted, transport: "replace" },
+        scope,
       );
       // The new process runs no turn until recovery sends one.
       yield* Ref.update(state, (current) => ({
@@ -947,31 +940,35 @@ const makeClaudeSessions = Effect.gen(function* () {
         current: relaunched,
         betweenTurns: true,
       }));
-      const interrupted = yield* channel.endToolsInFlight;
-      yield* conversation.recover(interrupted, send, empty);
-      yield* Effect.logInfo("Resumed the Claude child's session", {
-        sessionId: session.id,
-        harnessSessionId: reference.id,
-      });
+      return empty;
     });
 
-    const consume = Effect.gen(function* () {
-      for (;;) {
-        const { current } = yield* Ref.get(state);
-        const broken = yield* drain(current);
-        if ((yield* lifecycle.isStopping) || (yield* channel.isTerminal)) return;
-        const error = Option.getOrElse(broken, () =>
-          operationError(
-            "stream",
-            spec,
-            "Claude output closed without a result",
-            new Error("unexpected end of output"),
-          ),
-        );
-        yield* resume(error);
-      }
-    }).pipe(Effect.catch((error) => channel.fail(error)));
-    yield* Effect.forkScoped(consume);
+    const recovery = yield* sessionRecovery({
+      sessionId: session.id,
+      host: spec.host,
+      channel,
+      conversation,
+      policy,
+      read: Ref.get(state).pipe(
+        Effect.flatMap(({ current }) => drain(current)),
+        Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: Effect.fail })),
+      ),
+      release,
+      reopen: resume(),
+      history: Effect.succeed,
+      send,
+      fail: channel.fail,
+      ended: operationError(
+        "stream",
+        spec,
+        "Claude output closed without a result",
+        new Error("unexpected end of output"),
+      ),
+      lost: "Remote Claude process stopped; resuming its saved session",
+      recovered: "Resumed the Claude child's session",
+      annotations: { harnessSessionId: reference.id },
+    });
+    yield* Effect.forkScoped(recovery.loop);
 
     const steer = Effect.fn("ClaudeRuntime.steer")((message: string) =>
       Effect.logDebug("Steering Claude child session", {

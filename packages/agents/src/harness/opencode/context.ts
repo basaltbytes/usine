@@ -60,6 +60,11 @@ export interface OpenCodeContext {
   readonly tasks: FiberSet.FiberSet<void>;
   /** Closes the bridge and fails the session with `error`, unless the session is stopping. */
   readonly fail: (error: AgentSessionError) => Effect.Effect<void>;
+  /**
+   * Reports the failure `error` of an operation outside the event loop to the session's recovery:
+   * fails with `error` unless the recovery handles it as a lost remote bridge.
+   */
+  readonly report: (error: AgentSessionError) => Effect.Effect<void, AgentSessionError>;
   /** The name that session events carry for OpenCode's tool `name`: a usine tool's toolkit name. */
   readonly toolName: (name: string) => string;
 }

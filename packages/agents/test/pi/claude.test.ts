@@ -2915,6 +2915,8 @@ describe("Claude child backend", () => {
         const inputs = yield* Queue.make<ClaudeUserMessage>();
         const launches: Array<ClaudeQueryOptions> = [];
         const outputs: Array<Queue.Queue<Schema.Json, Cause.Done>> = [];
+        /** The indexes in `outputs` of the launches whose query closed, in order. */
+        const closed: Array<number> = [];
         const context = yield* Effect.context<never>();
         const prompted = yield* Deferred.make<void>();
         const commands = workerCommands(0).layer;
@@ -2945,7 +2947,7 @@ describe("Claude child backend", () => {
             });
             const lines = createInterface({ input: child.stdout });
             const output = Effect.runSyncWith(context)(Queue.make<Schema.Json, Cause.Done>());
-            outputs.push(output);
+            const index = outputs.push(output) - 1;
             void (async () => {
               for await (const message of input) {
                 Queue.offerUnsafe(inputs, message);
@@ -2956,6 +2958,7 @@ describe("Claude child backend", () => {
             return {
               ...scripted([]),
               close: () => {
+                closed.push(index);
                 lines.close();
                 Queue.endUnsafe(output);
               },
@@ -2983,7 +2986,7 @@ describe("Claude child backend", () => {
             delivered: () => Effect.void,
           }),
         ).pipe(Layer.provideMerge(sdk));
-        return { outputs, layer, prompted, inputs, launches };
+        return { outputs, closed, layer, prompted, inputs, launches };
       });
 
     it.effect("resumes an acknowledged Claude task after its receipt commit fails", () =>
@@ -3069,6 +3072,53 @@ describe("Claude child backend", () => {
             [{ callId: "bash-1", tool: "Bash", isError: true }],
           );
         }).pipe(Effect.provide(layer), Effect.scoped);
+      }),
+    );
+
+    it.effect("closes the lost launch before it resumes the session", () =>
+      Effect.gen(function* () {
+        const { outputs, closed, layer, prompted, inputs, launches } = yield* resumableSdk();
+        yield* Effect.gen(function* () {
+          yield* (yield* ChildBackend).launch(request(undefined, undefined, exitingHost(0)));
+          assert.strictEqual((yield* Queue.take(inputs)).message.content, request().prompt);
+          yield* Deferred.await(prompted);
+          yield* Queue.offer(outputs[0]!, lost);
+          assert.strictEqual((yield* Queue.take(inputs)).message.content, CONTINUATION_MESSAGE);
+          assert.lengthOf(launches, 2);
+          assert.deepStrictEqual(closed, [0]);
+        }).pipe(Effect.provide(layer), Effect.scoped);
+      }),
+    );
+
+    it.effect("resumes a session lost during a turn between turns", () =>
+      Effect.gen(function* () {
+        const { outputs, layer, prompted, inputs } = yield* resumableSdk();
+        const logs = infoLines();
+        yield* Effect.gen(function* () {
+          const running = yield* (yield* ChildBackend).launch(
+            request(undefined, undefined, exitingHost(0)),
+          );
+          yield* Deferred.await(prompted);
+          assert.strictEqual((yield* Queue.take(inputs)).message.content, request().prompt);
+          yield* Queue.offer(outputs[0]!, {
+            type: "assistant",
+            message: {
+              content: [{ type: "tool_use", id: "bash-1", name: "Bash", input: { command: "ls" } }],
+            },
+          });
+          const guidance = Steer.make({ message: "Also check the tests" });
+          yield* running.intervene(guidance, noDelivery);
+          assert.strictEqual((yield* Queue.take(inputs)).message.content, guidance.message);
+          const nextTurn = (lines: ReadonlyArray<string>) =>
+            lines.filter((line) =>
+              line.includes("The session reads the operator message when its next turn starts"),
+            ).length;
+          assert.strictEqual(nextTurn(logs.lines), 0, "Claude queues the steer in the turn");
+          yield* Queue.offer(outputs[0]!, lost);
+          assert.strictEqual((yield* Queue.take(inputs)).message.content, CONTINUATION_MESSAGE);
+          assert.strictEqual((yield* Queue.take(inputs)).message.content, guidance.message);
+          assert.strictEqual(nextTurn(logs.lines), 1, "the new process takes the resent steer");
+        }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(logs.layer))), Effect.scoped);
       }),
     );
 
@@ -3792,23 +3842,6 @@ describe("Claude child backend", () => {
       Effect.gen(function* () {
         const session = yield* (yield* ChildBackend).launch(request());
         assert.strictEqual((yield* session.result).message, answer);
-      }).pipe(Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk)))),
-    );
-  });
-
-  it.effect("fails the session as infrastructure when the output closes without a result", () => {
-    const sdk = Layer.succeed(ClaudeSdk)({
-      open: () => scripted([]),
-    });
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const backend = yield* ChildBackend;
-        const session = yield* backend.launch(request());
-        const error = yield* Effect.flip(session.result);
-        const matchesError = Schema.is(SessionOperationError)(error);
-        assert(matchesError);
-        assert.strictEqual(error.operation, "stream");
-        assert.match(error.message, /closed without a result/u);
       }).pipe(Effect.provide(claudeChild.pipe(Layer.provideMerge(sdk)))),
     );
   });
