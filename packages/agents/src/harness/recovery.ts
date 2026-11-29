@@ -127,9 +127,9 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
 
   /**
    * Recovers the session from the loss `lost`, and again each time that the new process is lost
-   * during the recovery, until a recovery succeeds or fails otherwise. The continuation limit of
-   * `policy` bounds the recoveries that send a continuation. Stops recovering once the session
-   * needs no more reads.
+   * during the recovery, until a recovery succeeds or fails otherwise. The reopen limit of
+   * `policy.reopen` bounds the recoveries, whatever step loses the new process. Stops recovering
+   * once the session needs no more reads.
    */
   const recover = Effect.fn("HarnessRecovery.recover")(function* (lost: ChildProcessLost) {
     yield* Effect.annotateCurrentSpan(fields);

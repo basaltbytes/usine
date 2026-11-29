@@ -119,6 +119,27 @@ export const continuationPlan = (
 };
 
 /**
+ * Decides whether recovery may reopen the native conversation, and returns the reopen times within
+ * the window, `now` included. Every reopen counts, whatever the recovery does after it, so a new
+ * process that is lost before its continuation still ends at the limit.
+ */
+export const reopenPlan = (
+  session: AgentSession,
+  history: ReadonlyArray<number>,
+  now: number,
+): Result.Result<ReadonlyArray<number>, ContinuationLimitError> => {
+  const recent = history.filter((at) => now - at < CONTINUATION_WINDOW);
+  if (recent.length >= MAX_CONTINUATIONS)
+    return Result.fail(
+      ContinuationLimitError.make({
+        sessionId: session.id,
+        message: "The child reached its limit of three reopens within ten minutes",
+      }),
+    );
+  return Result.succeed([...recent, now]);
+};
+
+/**
  * The continuation decorator's part of an open session: the state restored from before a restart,
  * and the decisions for reopening and recovering the native conversation.
  */
@@ -126,6 +147,10 @@ export interface ContinuationPolicy {
   readonly restored: RestartState;
   /** Where the session saves the checkpoints that a restart restores. */
   readonly journal: ChildSessionJournal["Service"];
+  /**
+   * Runs the reopen `native` of a lost process. Fails with `ContinuationLimitError`, without
+   * running `native`, at the fourth reopen within ten minutes.
+   */
   readonly reopen: <A, R>(
     native: Effect.Effect<A, AgentSessionError, R>,
   ) => Effect.Effect<A, AgentSessionError, R>;
@@ -153,11 +178,32 @@ export const continuationPolicy = Effect.fn("HarnessContinuation.make")(function
   const session = spec.session;
   /** The times of the continuation turns within the window, in epoch milliseconds. */
   const history = yield* Ref.make(restored.continuations);
+  /** The times of the reopens within the window, in epoch milliseconds. */
+  const reopens = yield* Ref.make<ReadonlyArray<number>>([]);
+  /** Counts a reopen against the limit, or fails with `ContinuationLimitError`. */
+  const countReopen = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const before = yield* Ref.get(reopens);
+    const plan = yield* Effect.fromResult(reopenPlan(session, before, now)).pipe(
+      Effect.tapError((error) =>
+        Effect.logWarning("Child reopen refused", {
+          sessionId: error.sessionId,
+          message: error.message,
+        }),
+      ),
+    );
+    yield* Ref.set(reopens, plan);
+    yield* Effect.logDebug("Reopening the native child conversation", {
+      sessionId: session.id,
+      reopens: plan.length,
+    });
+  });
   return {
     restored,
     journal,
     reopen: <A, R>(native: Effect.Effect<A, AgentSessionError, R>) =>
-      native.pipe(
+      countReopen.pipe(
+        Effect.andThen(native),
         Effect.catchTag("SessionOperationError", (error) =>
           Effect.logWarning("Native child resume failed", {
             sessionId: session.id,
