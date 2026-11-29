@@ -3,12 +3,57 @@ import { AttemptId } from "@usine/core/attempt";
 import type { AttemptRecovery } from "@usine/core/attempt/salvage";
 import { WorkerRoot } from "@usine/core/worker";
 import { Effect, Option, DateTime } from "effect";
-import { Executor, ExecutorOperationError, WorkerMachines } from "../../../src/executor.ts";
+import {
+  type AttemptConnections,
+  Executor,
+  ExecutorOperationError,
+  WorkerMachines,
+} from "../../../src/executor.ts";
 import { attemptTag } from "../../../src/ssh/provisioner/model.ts";
+import type { SshWorkerAddress } from "../../../src/ssh/model.ts";
 import { SshWorkers } from "../../../src/ssh/ssh.ts";
 import { ADDRESS, fakeMachine, INSTANCE, request, WORKER } from "../support.ts";
 import { hetznerAddress, RUN, runtimeOf, sink, pinnedEarlier } from "./fixtures.ts";
 import { fakeProviders } from "./fake-providers.ts";
+
+/** A failed Attempt of an earlier process, which ran on the retained server 21. */
+const attempt: AttemptRecovery = {
+  attemptId: request.attemptId,
+  worker: WORKER,
+  repository: request.repository,
+  ref: request.salvageRef,
+  permissions: "write",
+  succeeded: false,
+  open: false,
+  rejected: Option.none(),
+};
+
+/** Lists server 21 as the retained machine of `attempt` from an earlier process. */
+const retainEarlierServer = (providers: ReturnType<typeof fakeProviders>) =>
+  providers.hetzner.servers.set(21, {
+    id: 21,
+    name: "usine-eu-one-21",
+    status: "running",
+    created: DateTime.formatIso(DateTime.nowUnsafe()),
+    labels: {
+      "usine-instance": INSTANCE,
+      "usine-worker": WORKER,
+      "usine-run": RUN,
+      "usine-process": "earlier00000",
+      "usine-attempt": attemptTag(request.attemptId),
+    },
+    privateIp: undefined,
+    publicIp: "203.0.113.91",
+    startingReads: 0,
+  });
+
+/** Records that `attempt` connected to the retained server. */
+const earlierConnection: AttemptConnections<SshWorkerAddress> = {
+  read: (attemptId) =>
+    Effect.succeed(attemptId === request.attemptId ? Option.some(hetznerAddress) : Option.none()),
+  write: () => Effect.void,
+  remove: () => Effect.void,
+};
 
 // An unreadable record also covers an unchanged connection once it reads again.
 for (const connection of ["replaced", "restarted", "unreadable"] as const) {
@@ -22,22 +67,7 @@ for (const connection of ["replaced", "restarted", "unreadable"] as const) {
       return Effect.gen(function* () {
         const executor = yield* Executor;
         pinnedEarlier(machine, 21);
-        providers.hetzner.servers.set(21, {
-          id: 21,
-          name: "usine-eu-one-21",
-          status: "running",
-          created: DateTime.formatIso(DateTime.nowUnsafe()),
-          labels: {
-            "usine-instance": INSTANCE,
-            "usine-worker": WORKER,
-            "usine-run": RUN,
-            "usine-process": "earlier00000",
-            "usine-attempt": attemptTag(request.attemptId),
-          },
-          privateIp: undefined,
-          publicIp: "203.0.113.91",
-          startingReads: 0,
-        });
+        retainEarlierServer(providers);
         const machines = yield* WorkerMachines;
         if (unreadable) {
           const adoptedMachine = yield* machines.adopt(WORKER, request.attemptId);
@@ -62,16 +92,6 @@ for (const connection of ["replaced", "restarted", "unreadable"] as const) {
         }
         machine.state.salvage = "dirty";
         let salvages = 0;
-        const attempt: AttemptRecovery = {
-          attemptId: request.attemptId,
-          worker: WORKER,
-          repository: request.repository,
-          ref: request.salvageRef,
-          permissions: "write",
-          succeeded: false,
-          open: false,
-          rejected: Option.none(),
-        };
         const found = yield* executor.recover(
           attempt,
           {
@@ -151,49 +171,59 @@ it.live(
     return Effect.gen(function* () {
       const executor = yield* Executor;
       pinnedEarlier(machine, 21);
-      providers.hetzner.servers.set(21, {
-        id: 21,
-        name: "usine-eu-one-21",
-        status: "running",
-        created: DateTime.formatIso(DateTime.nowUnsafe()),
-        labels: {
-          "usine-instance": INSTANCE,
-          "usine-worker": WORKER,
-          "usine-run": RUN,
-          "usine-process": "earlier00000",
-          "usine-attempt": attemptTag(request.attemptId),
-        },
-        privateIp: undefined,
-        publicIp: "203.0.113.91",
-        startingReads: 0,
-      });
-      const attempt: AttemptRecovery = {
-        attemptId: request.attemptId,
-        worker: WORKER,
-        repository: request.repository,
-        ref: request.salvageRef,
-        permissions: "write",
-        succeeded: false,
-        open: false,
-        rejected: Option.none(),
-      };
+      retainEarlierServer(providers);
       const found = yield* executor.recover(attempt, sink, Effect.succeed(request.commitAuthor));
       assert.strictEqual(found, "found");
       assert.strictEqual(providers.hetzner.servers.size, 0, "the machine is deleted after");
     }).pipe(
       Effect.scoped,
       Effect.provide(
-        runtimeOf(machine, providers, hetznerAddress, {
-          attemptConnections: {
-            read: (attemptId) =>
-              Effect.succeed(
-                attemptId === request.attemptId ? Option.some(hetznerAddress) : Option.none(),
-              ),
-            write: () => Effect.void,
-            remove: () => Effect.void,
-          },
-        }),
+        runtimeOf(machine, providers, hetznerAddress, { attemptConnections: earlierConnection }),
       ),
     );
   },
 );
+
+// The checkout's existence check decides whether the machine is deleted: without an answer, the
+// recovery fails, and the machine keeps the checkout for the next process.
+it.live("keeps the machine of an Attempt whose checkout the recovery can't inspect", () => {
+  const machine = fakeMachine();
+  machine.state.cacheExists = true;
+  machine.state.testDisconnects = true;
+  const providers = fakeProviders();
+  return Effect.gen(function* () {
+    const executor = yield* Executor;
+    pinnedEarlier(machine, 21);
+    retainEarlierServer(providers);
+    let salvages = 0;
+    const error = yield* executor
+      .recover(
+        attempt,
+        {
+          ...sink,
+          salvage: () =>
+            Effect.sync(() => {
+              salvages += 1;
+            }),
+        },
+        Effect.succeed(request.commitAuthor),
+      )
+      .pipe(Effect.flip);
+    assert.include(error.message, "Can't reach");
+    assert.strictEqual(salvages, 0);
+    assert.isFalse(
+      machine.state.calls.some(
+        ({ command }) =>
+          command.args.some((arg) => arg.includes("'rm'")) ||
+          command.args.some((arg) => arg.includes("'worktree' 'remove'")),
+      ),
+      "nothing removes the checkout",
+    );
+    assert.isTrue(providers.hetzner.servers.has(21), "the machine stays for the next process");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      runtimeOf(machine, providers, hetznerAddress, { attemptConnections: earlierConnection }),
+    ),
+  );
+});

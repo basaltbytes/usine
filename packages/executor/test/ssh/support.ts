@@ -188,6 +188,8 @@ interface FakeMachineState {
   /** Whether the SSH connection drops while the machine's resources are read, so `ssh` exits 255. */
   resourcesDisconnect: boolean;
   cacheExists: boolean;
+  /** Whether the SSH connection drops on `test`, so `ssh` exits 255 for an existence check. */
+  testDisconnects: boolean;
   /** Paths that `find` lists under the Worker's `attempts` directory besides the existing checkout. */
   readonly attemptPaths: Array<string>;
   /** Whether a clone fails with git's token in its stderr. */
@@ -405,6 +407,7 @@ export const fakeMachine = () => {
     threadsMax: 62_000,
     pidMax: 4_194_304,
     cacheExists: false,
+    testDisconnects: false,
     attemptPaths: [],
     cloneEchoesToken: false,
     cloneError: undefined,
@@ -954,7 +957,10 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
     }
     if (line.startsWith("exec 'find' ") && line.includes("/repos'"))
       return oneShotHandle(`${WORKER_ROOT}/repos/acme_demo.git${NUL}`, 0);
-    if (line.startsWith("exec 'test' ")) return oneShotHandle("", state.cacheExists ? 0 : 1);
+    if (line.startsWith("exec 'test' "))
+      return state.testDisconnects
+        ? oneShotHandle("", 255, "Connection to 203.0.113.91 closed by remote host.\n")
+        : oneShotHandle("", state.cacheExists ? 0 : 1);
     if (line.includes("&& exec 'git' 'clone'") && state.cloneError !== undefined)
       return oneShotHandle("", 128, state.cloneError);
     if (line.includes("&& exec 'git' 'clone'") && state.cloneEchoesToken) {
