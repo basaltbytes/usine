@@ -1,9 +1,9 @@
 import { BackgroundWork } from "@usine/core/agent/session";
 import { retryTransient } from "@usine/core/retry";
 import { Duration, Effect, FiberSet, Option, Ref, Schema } from "effect";
-import { ChildProcessLost } from "../../child-host/process.ts";
 import { RequestTimedOut } from "../../child-host/requests.ts";
 import { type AgentSessionError, SessionOperationError } from "../../runtime.ts";
+import { isProcessLoss } from "../recovery.ts";
 import { query } from "./api.ts";
 import { BridgeAnswer } from "./bridge/lines.ts";
 import { ActiveSessions, Inbox, type Job, Jobs } from "./codec.ts";
@@ -50,7 +50,7 @@ type ListedInput = "awaited" | "superseded" | "cancelled";
 
 /** Returns the done check of the session that `context` describes. */
 export const doneCheck = (context: OpenCodeContext): DoneCheck => {
-  const { sessionId, root, state, api, conversation, channel, tasks, fail } = context;
+  const { sessionId, root, state, api, conversation, channel, tasks, fail, report } = context;
   const sessionPath = `/api/session/${encodeURIComponent(root)}`;
 
   /**
@@ -90,17 +90,10 @@ export const doneCheck = (context: OpenCodeContext): DoneCheck => {
     );
 
   /**
-   * Fails the session with `error` from a done check that runs in a task, unless the bridge was
-   * lost: the event stream fails with that loss too, and its consumer reopens a remote session or
-   * fails a local one.
+   * Reports `error` from a done check that runs in a task to the session's recovery, and fails the
+   * session with any error that the recovery doesn't handle.
    */
-  const failTask = (error: AgentSessionError) =>
-    error._tag === "SessionOperationError" && Schema.is(ChildProcessLost)(error.cause)
-      ? Effect.logWarning(
-          "The OpenCode bridge was lost during the done check; stopping the check",
-          { sessionId, message: error.message },
-        )
-      : fail(error);
+  const failTask = (error: AgentSessionError) => report(error).pipe(Effect.catch(fail));
 
   const answerIfDue = Effect.gen(function* () {
     const due = yield* Ref.modify(state, (latest) => {
@@ -116,8 +109,8 @@ export const doneCheck = (context: OpenCodeContext): DoneCheck => {
 
   /**
    * Runs `read`, a lookup of OpenCode's `name`, and retries it twice after a 5xx answer or a
-   * request timeout. A failure that remains names the lookup, unless it is the bridge's loss,
-   * which a restart handles.
+   * request timeout. A failure that remains names the lookup, unless the session's recovery
+   * classifies it as a lost bridge, which keeps the loss's own message.
    */
   const lookup = <A>(name: string, read: Effect.Effect<A, SessionOperationError>) =>
     read.pipe(
@@ -131,7 +124,7 @@ export const doneCheck = (context: OpenCodeContext): DoneCheck => {
         }),
       ),
       Effect.mapError((error) =>
-        Schema.is(ChildProcessLost)(error.cause)
+        isProcessLoss(error)
           ? error
           : SessionOperationError.make({
               operation: error.operation,

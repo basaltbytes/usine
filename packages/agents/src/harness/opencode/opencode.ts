@@ -13,12 +13,10 @@ import {
   Layer,
   Option,
   Ref,
-  Schema,
+  Scope,
   Semaphore,
   Stream,
 } from "effect";
-import { isRemoteHost } from "../../child-host/child-host.ts";
-import { ChildProcessLost } from "../../child-host/process.ts";
 import {
   AgentResultError,
   type AgentSessionError,
@@ -39,6 +37,7 @@ import { type MessageTaken, sessionConversation } from "../conversation/conversa
 import { HarnessCatalog } from "../harness.ts";
 import { apiKeys } from "../pool.ts";
 import { type HarnessRuntime, openWithTools } from "../runtime.ts";
+import { sessionRecovery } from "../recovery.ts";
 import { sessionChannel } from "../session.ts";
 import type { HostToolSet } from "../tools.ts";
 import { openCodeApi } from "./api.ts";
@@ -249,6 +248,8 @@ const makeOpenCodeSessions = Effect.gen(function* () {
     const current = Effect.map(Ref.get(state), ({ api: currentApi }) => currentApi);
     /** The work that runs outside the operation or event that started it. */
     const tasks = yield* FiberSet.make<void>();
+    /** The session's scope, which owns a bridge that a recovery opens. */
+    const scope = yield* Effect.scope;
 
     /**
      * Posts `message` to the session. OpenCode reads it at the running execution's next step
@@ -346,6 +347,8 @@ const makeOpenCodeSessions = Effect.gen(function* () {
       channel,
       tasks,
       fail,
+      // `recovery` is made below, because its read runs the handlers that use this done check.
+      report: (error) => Effect.suspend(() => recovery.report(error)).pipe(Scope.provide(scope)),
       toolName: Option.match(toolServer, {
         onNone: () => (name: string) => name,
         onSome: (served) => served.toolName,
@@ -525,61 +528,47 @@ const makeOpenCodeSessions = Effect.gen(function* () {
       return "read" as const;
     });
 
-    /** Reopens the session on a new bridge after the remote process was lost. */
-    const restart = Effect.fn("OpenCodeRuntime.restart")(function* (error: AgentSessionError) {
+    /** Reopens the session on a new bridge after the remote bridge was lost. */
+    const restart = Effect.fn("OpenCodeRuntime.restart")(function* () {
       yield* Effect.annotateCurrentSpan({ sessionId, harnessSessionId: id });
-      if (yield* lifecycle.isStopping) return yield* Effect.never;
-      if (
-        !isRemoteHost(spec.host) ||
-        error._tag !== "SessionOperationError" ||
-        !Schema.is(ChildProcessLost)(error.cause)
-      )
-        return yield* error;
-      yield* Effect.logWarning("The remote OpenCode bridge stopped; reopening its saved session", {
-        sessionId,
-        harnessSessionId: id,
-      });
-      yield* policy.reopen(
-        Effect.gen(function* () {
-          const reopened = yield* server.open({ ...target, transport: "replace" });
-          const reopenedApi = openCodeApi(reopened, Option.some(sessionId));
-          yield* reopenedApi.read(SessionInfo, "launch", "GET", sessionPath);
-          yield* reopenedApi.setToolEnvironment("launch", id);
-          yield* attachTools(reopened, id);
-          yield* Ref.update(state, (latest): OpenCodeState => ({
-            ...latest,
-            connection: reopened,
-            api: reopenedApi,
-            execution: Execution.Idle(),
-            pending: restarted(latest.pending),
-            answered: false,
-          }));
-        }),
-      );
-      const interrupted = yield* channel.endToolsInFlight;
-      yield* Ref.update(state, (latest) => ({ ...latest, toolNames: new Map() }));
-      yield* conversation.processLost;
-      yield* conversation.processRestarted;
-      yield* conversation.recover(interrupted, recoverInput);
+      const reopened = yield* server.open({ ...target, transport: "replace" });
+      const reopenedApi = openCodeApi(reopened, Option.some(sessionId));
+      yield* reopenedApi.read(SessionInfo, "launch", "GET", sessionPath);
+      yield* reopenedApi.setToolEnvironment("launch", id);
+      yield* attachTools(reopened, id);
+      yield* Ref.update(state, (latest): OpenCodeState => ({
+        ...latest,
+        connection: reopened,
+        api: reopenedApi,
+        execution: Execution.Idle(),
+        pending: restarted(latest.pending),
+        toolNames: new Map(),
+        answered: false,
+      }));
     });
 
-    const consume = Effect.gen(function* () {
-      for (;;) {
-        const consumed = yield* Effect.result(consumeEvents);
-        if ((yield* channel.isTerminal) || (yield* conversation.isClosing)) return;
-        if (consumed._tag === "Success")
-          return yield* fail(
-            SessionOperationError.make({
-              operation: "stream",
-              sessionId: Option.some(sessionId),
-              message: "OpenCode's events ended without a result",
-              cause: new Error("unexpected end of events"),
-            }),
-          );
-        yield* restart(consumed.failure);
-      }
-    }).pipe(Effect.catch(fail));
-    yield* Effect.forkScoped(consume);
+    const recovery = yield* sessionRecovery({
+      sessionId,
+      host: spec.host,
+      channel,
+      conversation,
+      policy,
+      read: consumeEvents,
+      release: Effect.void,
+      reopen: restart(),
+      history: () => Effect.succeed(false),
+      send: recoverInput,
+      fail,
+      ended: SessionOperationError.make({
+        operation: "stream",
+        sessionId: Option.some(sessionId),
+        message: "OpenCode's events ended without a result",
+        cause: new Error("unexpected end of events"),
+      }),
+      lost: "The remote OpenCode bridge stopped; reopening its saved session",
+      annotations: { harnessSessionId: id },
+    });
+    yield* Effect.forkScoped(recovery.loop);
     for (const messageId of restoredInputs.delivered) yield* conversation.observe(messageId);
     for (const message of resent) {
       yield* Effect.logInfo("Resending an operator message that the running session never got", {
