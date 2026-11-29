@@ -539,8 +539,8 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
   /**
    * Applies the preflights of a configuration save: records each of `passed`, and resumes
    * scheduling on its Worker, unless the preflight found the Worker's Attempt image missing.
-   * That Worker waits for a preflight that pulls the image. A blocked Worker with a failed check
-   * of a harness that `roster` drops is preflighted again at once.
+   * That Worker waits for a preflight that pulls the image. When `roster` drops a harness, each
+   * other blocked Worker is preflighted again at once.
    */
   const accept = Effect.fn("WorkerScheduler.acceptPreflight")(function* (
     declared: ReadonlyArray<Worker>,
@@ -548,7 +548,7 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     passed: ReadonlyArray<PassedCheck>,
   ) {
     const kept = new Set(roster.map(({ harness }) => harness));
-    const dropped = new Set(
+    const droppedHarnesses = new Set(
       (yield* Ref.get(configuration)).roster.flatMap(({ harness }) =>
         kept.has(harness) ? [] : [harness],
       ),
@@ -575,24 +575,16 @@ export const preflightFor = Effect.fn("WorkerScheduler.preflightFor")(function* 
     yield* Effect.forEach(missing, ([worker, image]) => pullLater(worker, image), {
       discard: true,
     });
-    const { current } = yield* Ref.get(records);
-    const failedDropped = (worker: WorkerName) =>
-      (current.get(worker)?.harnesses ?? []).flatMap(({ harness, check }) =>
-        check._tag === "Failed" && dropped.has(harness) ? [harness] : [],
+    if (droppedHarnesses.size > 0)
+      yield* Effect.forEach(
+        [...next.keys()].filter((worker) => !missing.has(worker)),
+        (worker) =>
+          Effect.logInfo(
+            "The save removed the last agent of a harness; the blocked worker is preflighted again now",
+            { worker, harnesses: [...droppedHarnesses] },
+          ).pipe(Effect.andThen(FiberMap.run(retries, worker, retry(worker, "now")))),
+        { discard: true },
       );
-    yield* Effect.forEach(
-      [...next.keys()].filter((worker) => !missing.has(worker)),
-      (worker) => {
-        const harnesses = failedDropped(worker);
-        return harnesses.length === 0
-          ? Effect.void
-          : Effect.logInfo(
-              "The save removed the last agent of a harness that failed on the blocked worker; the worker is preflighted again now",
-              { worker, harnesses },
-            ).pipe(Effect.andThen(FiberMap.run(retries, worker, retry(worker, "now"))));
-      },
-      { discard: true },
-    );
     yield* Effect.forEach(
       [...previous.keys()].filter((worker) => !next.has(worker)),
       (worker) =>
