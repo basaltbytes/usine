@@ -7,7 +7,18 @@ import {
 } from "@usine/agents/runtime";
 import { AgentSessionId, ToolStarted } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Result } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Logger,
+  Option,
+  Result,
+  Scheduler,
+} from "effect";
 import { harvestedResult } from "../src/attempt-runtime.ts";
 import {
   AttemptJournal,
@@ -58,6 +69,25 @@ const holdingStart =
             Deferred.succeed(reached, undefined).pipe(
               Effect.andThen(Deferred.await(release)),
               Effect.andThen(inner.startDelegation(id, number)),
+            ),
+        });
+      }),
+    ).pipe(Layer.provide(journal));
+
+/** Holds each `recordInbound`, after completing `reached`, until `release` completes. */
+const holdingInbound =
+  (reached: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>
+  (journal: Layer.Layer<AttemptJournal>) =>
+    Layer.effect(
+      AttemptJournal,
+      Effect.gen(function* () {
+        const inner = yield* AttemptJournal;
+        return AttemptJournal.of({
+          ...inner,
+          recordInbound: (id, sequence) =>
+            Deferred.succeed(reached, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(inner.recordInbound(id, sequence)),
             ),
         });
       }),
@@ -545,6 +575,75 @@ describe("event-driven coordinator operator input", () => {
       assert.strictEqual(refused._tag, "AgentFailure");
       assert.deepStrictEqual(recording.inbound(), []);
       assert.strictEqual(trace(recording.outbound()).at(-1), "Final");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("sends the first receipt of input received before the outcome's transition commits", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("input/before-final");
+      const attemptId = request.spec.attemptId;
+      const recording = recordingSink();
+      const deciding = yield* Deferred.make<void>();
+      const decide = yield* Deferred.make<void>();
+      const receiving = yield* Deferred.make<void>();
+      const receive = yield* Deferred.make<void>();
+      const logged: Array<string> = [];
+      const logger = Logger.layer([Logger.make(({ message }) => logged.push(String(message)))]);
+      const process = yield* orchestrator(
+        sqliteJournal(database).pipe(
+          holdingInbound(receiving, receive),
+          coordinatorWith(holdingWakeUp("ChildReported", deciding, decide)),
+        ),
+      );
+      const execution = yield* Effect.forkChild(
+        process.attempts.execute(request, recording.sink).pipe(Effect.provide(logger)),
+      );
+      yield* (yield* process.nextChild).reply("Done.");
+      // The child's delegation has ended, and the transition that reserves `Final` waits for its
+      // decision.
+      yield* Deferred.await(deciding);
+      const input = yield* Effect.forkChild(
+        process.attempts
+          .intervene(attemptId, toParent(AttemptChannel.Steer.make({ message: "Late." })))
+          .pipe(
+            // Yields every few operations, as a fiber does once it spends its operation budget,
+            // so a transition that waits for the outbox can run before the input's first receipt.
+            Effect.provideService(Scheduler.MaxOpsBeforeYield, 4),
+            Effect.exit,
+          ),
+      );
+      // The input passed its channel check and holds the outbox while it records its sequence.
+      yield* Deferred.await(receiving);
+      yield* Deferred.succeed(decide, undefined);
+      yield* until(
+        () =>
+          logged.filter((entry) => entry.includes("The coordinator decided the event")).length ===
+          2,
+      );
+      yield* Deferred.succeed(receive, undefined);
+      const applied = yield* Fiber.join(input);
+      const report = yield* Fiber.join(execution);
+      yield* process.stop;
+
+      assert(Exit.isSuccess(applied), "the input ended without its first receipt");
+      assert.strictEqual(report.message, "Done.");
+      assert.deepStrictEqual(
+        recording.inbound().map(({ sequence }) => Number(sequence)),
+        [1],
+      );
+      assert.deepStrictEqual(receipts(recording.outbound()).map(summary), [
+        {
+          input: 1,
+          applied: false,
+          message: "This attempt has no live child session to receive the input",
+        },
+      ]);
+      assert.deepStrictEqual(trace(recording.outbound()).slice(-2), [
+        "InterventionRejected",
+        "Final",
+      ]);
+      assertAdmitted(attemptId, recording.outbound());
     }).pipe(Effect.scoped),
   );
 

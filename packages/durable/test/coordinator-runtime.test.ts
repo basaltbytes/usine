@@ -4,7 +4,9 @@ import {
   HarnessSession,
   HarnessSessionId,
   SessionStarted,
+  SessionTokensUpdated,
   TextOutput,
+  TokenCount,
   ToolFinished,
   ToolStarted,
 } from "@usine/core/agent/session";
@@ -30,6 +32,7 @@ import {
   Logger,
   Option,
   Ref,
+  Scheduler,
   Schema,
 } from "effect";
 import { SqlClient } from "effect/sql";
@@ -48,7 +51,7 @@ import {
   type ProgressChange,
   Settled,
 } from "../src/coordinator/journal.ts";
-import { RecordedDecision, WakeUp } from "../src/coordinator/wake-up.ts";
+import { RecordedDecision, WakeUp, type WakeUpAttempt } from "../src/coordinator/wake-up.ts";
 import {
   coordinated,
   coordinator,
@@ -1516,6 +1519,81 @@ describe("event-driven coordinator runtime", () => {
       assert.deepStrictEqual(
         Option.map(after, ({ outbox, nextInbound }) => ({ outbox, nextInbound })),
         Option.some({ outbox: [], nextInbound: AttemptChannel.Sequence.make(1) }),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("refuses an outbound envelope after the terminal envelope while a call is attached", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const request = coordinated("coordinator/outbound-after-end");
+      const attemptId = request.spec.attemptId;
+      // A model handler that reports its usage after it decided, too late for the Attempt.
+      let recordUsage = Option.none<WakeUpAttempt["recordUsage"]>();
+      const lateUsage = Layer.succeed(
+        WakeUp,
+        WakeUp.of({
+          handle: (_event, _context, attempt) =>
+            Effect.sync(() => {
+              recordUsage = Option.some(attempt.recordUsage);
+            }).pipe(Effect.as(Option.none())),
+        }),
+      );
+      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinatorWith(lateUsage)));
+      const first = recordingSink();
+      const failing = yield* process.execute(
+        request,
+        failingWhere(first.sink, (payload) => payload._tag === "Final"),
+      );
+      const child = yield* process.nextChild;
+      yield* child.reply("Done.");
+      yield* Fiber.await(failing);
+      const before = yield* stored(database, attemptId);
+
+      // The second call's sink holds the resent `Final`, and the late usage waits for the outbox.
+      const recording = recordingSink();
+      const resending = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const holding: AttemptChannel.Sink = {
+        ...recording.sink,
+        append: (direction, envelope) =>
+          envelope._tag === "OutboundEnvelope" && envelope.payload._tag === "Final"
+            ? Deferred.succeed(resending, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(recording.sink.append(direction, envelope)),
+              )
+            : recording.sink.append(direction, envelope),
+      };
+      const execution = yield* Effect.forkChild(
+        process.attempts.execute(request, holding).pipe(
+          // Yields every few operations, as a fiber does once it spends its operation budget, so
+          // the late usage reaches the outbox before the call detaches.
+          Effect.provideService(Scheduler.MaxOpsBeforeYield, 4),
+        ),
+      );
+      yield* Deferred.await(resending);
+      assert(Option.isSome(recordUsage), "the handler ran");
+      const late = yield* Effect.forkChild(
+        recordUsage.value(
+          SessionTokensUpdated.make({
+            session: child.request.session,
+            totalTokens: TokenCount.make(800),
+            costUsd: Option.none(),
+          }),
+        ),
+        { startImmediately: true },
+      );
+      yield* Deferred.succeed(release, undefined);
+      const report = yield* Fiber.join(execution);
+      yield* Fiber.join(late);
+      const after = yield* stored(database, attemptId);
+      yield* process.stop;
+
+      assert.strictEqual(report.message, "Done.");
+      assert.deepStrictEqual(trace(recording.outbound()), ["Final"]);
+      assert.deepStrictEqual(
+        Option.map(after, ({ outbox, nextOutbound }) => ({ outbox, nextOutbound })),
+        Option.map(before, ({ nextOutbound }) => ({ outbox: [], nextOutbound })),
       );
     }).pipe(Effect.scoped),
   );
