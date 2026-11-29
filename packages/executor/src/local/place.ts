@@ -9,6 +9,7 @@ import { collectCommand, requireSuccess } from "../child-command.ts";
 import { commitIdentity } from "../child-environment.ts";
 import {
   type AttemptPlace,
+  linkedWorktreeCheckout,
   linkedWorktreeForm,
   type PlaceCommands,
   type PreparationAccess,
@@ -100,13 +101,18 @@ export const localPlacesFor = Effect.fn("LocalExecutor.places")(function* (
   });
 
   /** Runs `command` on this host with `baseEnvironment`, without an Attempt's credential. */
-  const onHost = (operation: ExecutorOperation, command: string, args: ReadonlyArray<string>) =>
-    execute(operation, command, args, {
+  const onHost = Effect.fn("LocalExecutor.run")(function* (
+    operation: ExecutorOperation,
+    command: string,
+    args: ReadonlyArray<string>,
+  ) {
+    return yield* execute(operation, command, args, {
       environment: baseEnvironment,
       cwd: Option.none(),
       limit: Option.none(),
       scrub: (text) => text,
     });
+  });
 
   const commands: PlaceCommands = {
     git: (operation, args) => onHost(operation, "git", args),
@@ -145,6 +151,12 @@ export const localPlacesFor = Effect.fn("LocalExecutor.places")(function* (
     const workerRoot = path.join(options.workersRoot, attempt.worker);
     const cache = path.join(workerRoot, "repos", cacheDirectoryName(attempt.repository));
     const worktree = path.join(workerRoot, "attempts", safeSegment(attempt.attemptId));
+    const layout = {
+      cache,
+      staging: `${cache}.cloning`,
+      worktree,
+      roots: [path.dirname(cache), path.dirname(worktree)],
+    };
     const access = Effect.gen(function* () {
       const credential = yield* credentials(
         attempt.repository,
@@ -186,6 +198,10 @@ export const localPlacesFor = Effect.fn("LocalExecutor.places")(function* (
             cwd: Option.none(),
             limit: Option.none(),
           }),
+        checkout: (author) =>
+          linkedWorktreeCheckout(commands, layout, (operation, args) =>
+            preparation.git(operation, args, author),
+          ),
         children: () =>
           Effect.succeed({
             host: LocalProcess.make(),
@@ -210,12 +226,7 @@ export const localPlacesFor = Effect.fn("LocalExecutor.places")(function* (
       // The children are child processes of this orchestrator, which stops them itself.
       stop: () => Effect.void,
       form: linkedWorktreeForm(commands, {
-        layout: {
-          cache,
-          staging: `${cache}.cloning`,
-          worktree,
-          roots: [path.dirname(cache), path.dirname(worktree)],
-        },
+        layout,
         url: options.repositoryUrl(attempt.repository),
         sharesCache: true,
       }),

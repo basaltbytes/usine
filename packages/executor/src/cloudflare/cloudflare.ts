@@ -12,46 +12,44 @@ import {
 import { harnessEnvironment, SANDBOX_HOME } from "@usine/cloudflare/harness";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { AttemptId } from "@usine/core/attempt";
-import type * as AttemptChannel from "@usine/core/attempt/channel";
-import { type AttemptFailure, InfraFailure } from "@usine/core/attempt/failure";
-import type {
-  AttemptRecovery,
-  AttemptSalvage,
-  RecoveredLeftovers,
-  RecoverySink,
-} from "@usine/core/attempt/salvage";
+import type { AttemptRecovery } from "@usine/core/attempt/salvage";
 import type { LoopPermissions } from "@usine/core/loop";
 import { type RepositoryName, safeSegment } from "@usine/core/repository";
-import { harvestFacts, harvestPostedComments } from "@usine/core/step/harvest";
 import type { BotAccount, GatewayCredentialKind, WorkerName } from "@usine/core/worker";
-import { AttemptRuntime, type StoredRequest } from "@usine/durable/attempt-runtime";
+import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
 import {
   Array as Arr,
   Cache,
   Context,
   Crypto,
   DateTime,
-  Deferred,
   Effect,
-  Exit,
   Layer,
   Option,
   Redacted,
   Ref,
   Result,
-  Schema,
-  Scope,
 } from "effect";
 import type { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import { fileURLToPath } from "node:url";
-import { childEnvironment, commitIdentity } from "../child-environment.ts";
-import { durableSessionFor, type PostedCommentsHarvest } from "../durable-session.ts";
+import {
+  type AttemptPlace,
+  checkoutLifecycleFor,
+  type CheckoutAccess,
+  linkedWorktreeCheckout,
+  linkedWorktreeForm,
+  type PlaceCommands,
+  type PreparationAccess,
+  type RecoveredPlace,
+} from "../checkout/checkout.ts";
+import { type CommandResult, unreachableHost } from "../child-command.ts";
+import { commitIdentity } from "../child-environment.ts";
 import {
   type CheckoutRequest,
   CredentialProvider,
   Executor,
-  ExecutorError,
+  type ExecutorError,
   type ExecutorOperation,
   ExecutorOperationError,
   fullPreflight,
@@ -59,19 +57,7 @@ import {
   WorkerCapabilityError,
 } from "../executor.ts";
 import { agentsHarnessProbe, verifyHarnessReadiness } from "../harness-preflight.ts";
-import { prepareOutputs, readOutputs } from "../outputs.ts";
-import {
-  cacheDirectoryName,
-  type CheckoutDisposition,
-  keptCheckoutRecovery,
-  linkedWorktree,
-  type ProvisionedWorktree,
-  provisionWorktree,
-  reattachWorktree,
-  recoverWorktree,
-  recoveryFields,
-  type WorkspaceOps,
-} from "../provision.ts";
+import { cacheDirectoryName, CheckoutDisposition } from "../provision.ts";
 import { remoteCommandsFor } from "../remote/commands.ts";
 import { renewableCredential } from "../renewable-credential.ts";
 import type { SandboxRequestError } from "./client.ts";
@@ -108,7 +94,13 @@ const layoutFor = (repository: RepositoryName, attemptId: AttemptId) => {
   } as const;
 };
 
-const isExecutorError = Schema.is(ExecutorError);
+/** The Attempt that a sandbox is for. */
+interface SandboxAttempt {
+  readonly attemptId: AttemptId;
+  readonly worker: WorkerName;
+  readonly repository: RepositoryName;
+  readonly permissions: LoopPermissions;
+}
 
 const operationError =
   (operation: ExecutorOperation) =>
@@ -191,11 +183,12 @@ const DRAIN_MESSAGE =
 
 const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
   Effect.gen(function* () {
-    const crypto = yield* Crypto.Crypto;
     const commands = yield* remoteCommandsFor;
     const credentialProvider = yield* CredentialProvider;
     const harnesses = yield* Harnesses;
-    const session = yield* durableSessionFor({
+    const lifecycle = yield* checkoutLifecycleFor({
+      spanPrefix: "CloudflareExecutor",
+      label: "cloudflare",
       interruptGrace: options.interruptGrace ?? "10 seconds",
     });
     const shell = options.shell ?? DEFAULT_SHELL;
@@ -319,7 +312,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
       Effect.sleep(drainPollInterval).pipe(
         Effect.andThen(isDraining(worker, name)),
         Effect.repeat({ until: (draining) => draining }),
-        Effect.andThen(session.drain(attemptId, DRAIN_MESSAGE)),
+        Effect.andThen(lifecycle.drain(attemptId, DRAIN_MESSAGE)),
         Effect.tapError((error) =>
           Effect.logError("Could not drain the Attempt whose sandbox the platform stops", {
             attemptId,
@@ -348,25 +341,45 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
       });
     });
 
-    /** Returns whether `path` exists in the sandbox. */
+    /**
+     * Returns whether `path` exists in the sandbox; it doesn't if the sandbox no longer runs. If
+     * the sandbox shell can't reach the sandbox, asks the Worker whether it runs.
+     */
     const exists = Effect.fn("CloudflareExecutor.exists")(function* (
       operation: ExecutorOperation,
       worker: CloudflareWorker,
       name: SandboxName,
       path: string,
     ) {
-      const inspected = yield* commands.inspect(operation, worker.shellFor(name), "test", [
-        "-e",
-        path,
-      ]);
-      if (inspected.exitCode === 0) return true;
-      if (inspected.exitCode === 1) return false;
+      yield* Effect.annotateCurrentSpan({ worker: worker.address.name, sandbox: name, path });
+      const inspected = yield* commands
+        .inspect(operation, worker.shellFor(name), "test", ["-e", path])
+        .pipe(
+          Effect.asSome,
+          Effect.catchIf(unreachableHost, (error) =>
+            Effect.gen(function* () {
+              const summary = yield* worker.client
+                .get(name)
+                .pipe(Effect.mapError(operationError(operation)));
+              if (Option.exists(summary, ({ running }) => running)) return yield* error;
+              // A sandbox that no longer runs has lost its disk, and its shell can't reach it.
+              yield* Effect.logInfo("The sandbox no longer runs, so its files are gone", {
+                worker: worker.address.name,
+                sandbox: name,
+                path,
+              });
+              return Option.none<CommandResult>();
+            }),
+          ),
+        );
+      if (Option.isNone(inspected)) return false;
+      const { exitCode, stderr } = inspected.value;
+      if (exitCode === 0) return true;
+      if (exitCode === 1) return false;
       return yield* ExecutorOperationError.make({
         operation,
         message: `Can't inspect sandbox ${name}`,
-        cause: new Error(
-          inspected.stderr.trim() || `test exited with ${String(inspected.exitCode)}`,
-        ),
+        cause: new Error(stderr.trim() || `test exited with ${String(exitCode)}`),
       });
     });
 
@@ -477,106 +490,6 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
           ),
         );
 
-    const checkoutCommand =
-      (
-        operation: ExecutorOperation,
-        worker: CloudflareWorker,
-        name: SandboxName,
-        worktree: string,
-        access: SandboxAccess,
-      ) =>
-      (command: string, args: ReadonlyArray<string>, maxOutputBytes?: number) =>
-        access.refresh.pipe(
-          Effect.andThen(
-            commands.run(operation, worker.shellFor(name), command, args, {
-              maxOutputBytes,
-              cwd: worktree,
-              environment: sandboxEnvironment(worker),
-              scrub: access.scrub,
-            }),
-          ),
-        );
-
-    const harvestCommand =
-      (
-        operation: ExecutorOperation,
-        worker: CloudflareWorker,
-        name: SandboxName,
-        worktree: string,
-        access: SandboxAccess,
-      ) =>
-      (command: "git" | "gh", args: ReadonlyArray<string>) =>
-        checkoutCommand(
-          operation,
-          worker,
-          name,
-          worktree,
-          access,
-        )(command, args).pipe(
-          Effect.map((stdout) => (stdout === "" ? [] : stdout.replace(/\n$/u, "").split("\n"))),
-        );
-
-    /**
-     * Stops the commands in `attempt`'s sandbox, salvages its checkout with a new credential,
-     * records the salvage, and removes the checkout once its work is pushed. Returns whether the
-     * salvage kept unpushed work in the sandbox.
-     */
-    const reconcileCheckout = Effect.fn("CloudflareExecutor.reconcileCheckout")(function* <E, A>(
-      attempt: AttemptRecovery,
-      worker: CloudflareWorker,
-      name: SandboxName,
-      record: RecoverySink<E>["salvage"],
-      commitAuthor: Effect.Effect<BotAccount, A>,
-    ) {
-      yield* Effect.annotateCurrentSpan({
-        attemptId: attempt.attemptId,
-        worker: attempt.worker,
-        sandbox: name,
-      });
-      const layout = layoutFor(attempt.repository, attempt.attemptId);
-      const retained = yield* Ref.make(false);
-      const recordSalvage = (salvage: AttemptSalvage) =>
-        Ref.set(retained, salvage._tag !== "Pushed").pipe(Effect.andThen(record(salvage)));
-      const reconcile = (
-        git: (args: ReadonlyArray<string>) => Effect.Effect<string, ExecutorError>,
-      ) =>
-        recoverWorktree(
-          {
-            attempt,
-            host: name,
-            worktree: layout.worktree,
-            git,
-            removeCheckout: Effect.asVoid(
-              git(["--git-dir", layout.cache, "worktree", "remove", "--force", layout.worktree]),
-            ),
-          },
-          recordSalvage,
-        );
-      if (attempt.succeeded || attempt.permissions === "read") {
-        yield* stopCommands("cleanup", worker, name);
-        yield* reconcile(sandboxGit("cleanup", worker, name, Option.none(), Option.none()));
-        return false;
-      }
-      const author = yield* commitAuthor;
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const access = yield* acquireSandbox(
-            worker,
-            name,
-            attempt.attemptId,
-            attempt.repository,
-            attempt.permissions,
-            "cleanup",
-          );
-          yield* stopCommands("cleanup", worker, name);
-          yield* reconcile(
-            sandboxGit("cleanup", worker, name, Option.some(access), Option.some(author)),
-          );
-        }),
-      );
-      return yield* Ref.get(retained);
-    });
-
     /**
      * Destroys every sandbox of `worker` that this process doesn't use and that holds no
      * checkout: one whose container stopped, which lost its disk, or one without an Attempt
@@ -661,91 +574,6 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
         ),
     });
 
-    const recoveryComments =
-      (
-        attempt: AttemptRecovery,
-        worker: CloudflareWorker,
-        name: SandboxName,
-        worktree: string,
-      ): PostedCommentsHarvest =>
-      (spec, windows) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const access = yield* acquireSandbox(
-              worker,
-              name,
-              attempt.attemptId,
-              attempt.repository,
-              attempt.permissions,
-              "cleanup",
-            );
-            return yield* harvestPostedComments(
-              spec,
-              harvestCommand("cleanup", worker, name, worktree, access),
-              windows,
-            );
-          }),
-        );
-
-    const recover = Effect.fn("CloudflareExecutor.recover")(function* <E, A>(
-      attempt: AttemptRecovery,
-      record: RecoverySink<E>,
-      commitAuthor: Effect.Effect<BotAccount, A>,
-    ) {
-      yield* Effect.annotateCurrentSpan(recoveryFields(attempt));
-      yield* session.stopForRecovery(attempt);
-      const worker = yield* attemptWorkerFor("cleanup", attempt.worker, attempt.attemptId);
-      const name = sandboxName(worker.owner, attempt.attemptId);
-      return yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* claim(name);
-          yield* Cache.get(orphansReconciled, worker);
-          const summary = yield* worker.client
-            .get(name)
-            .pipe(Effect.mapError(operationError("cleanup")));
-          const layout = layoutFor(attempt.repository, attempt.attemptId);
-          const present =
-            Option.exists(summary, ({ running }) => running) &&
-            (yield* exists("cleanup", worker, name, layout.worktree));
-          yield* session.recoverPostedComments(
-            attempt,
-            present
-              ? Option.some<PostedCommentsHarvest>(
-                  recoveryComments(attempt, worker, name, layout.worktree),
-                )
-              : Option.none(),
-            record,
-          );
-          if (Option.isNone(summary)) {
-            yield* Effect.logDebug("The Attempt's sandbox is gone; nothing to reconcile", {
-              attemptId: attempt.attemptId,
-              sandbox: name,
-            });
-            return "gone" satisfies RecoveredLeftovers;
-          }
-          if (!present) {
-            yield* destroySandbox(worker, name, "its checkout is gone");
-            return "found" satisfies RecoveredLeftovers;
-          }
-          const retained = yield* reconcileCheckout(
-            attempt,
-            worker,
-            name,
-            record.salvage,
-            commitAuthor,
-          );
-          if (retained) {
-            yield* Effect.logWarning("Keeping the sandbox, whose checkout holds unpushed work", {
-              attemptId: attempt.attemptId,
-              sandbox: name,
-            });
-            yield* holdSandbox(worker, name, "its checkout holds unpushed work");
-          } else yield* destroySandbox(worker, name, "its checkout was reconciled");
-          return "found" satisfies RecoveredLeftovers;
-        }),
-      );
-    });
-
     const preflight = Effect.fn("CloudflareExecutor.preflight")(function* (
       workerName: WorkerName,
       brains: ReadonlyArray<BrainSpec>,
@@ -818,39 +646,140 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
       return fullPreflight;
     }, logPreflightFailure);
 
-    const prepare = Effect.fn("CloudflareExecutor.prepare")(function* (request: CheckoutRequest) {
-      const fields = {
-        attemptId: request.attemptId,
-        worker: request.worker,
-        repository: request.repository,
-        loop: request.loop,
-        permissions: request.permissions,
-        reattach: request.reattach,
+    /**
+     * Returns the place of `attempt` in its sandbox `name`: its checkout, a linked worktree of
+     * the sandbox's own cached clone. A preparation runs `create` before it grants credentials.
+     */
+    const sandboxPlace = (
+      worker: CloudflareWorker,
+      name: SandboxName,
+      attempt: SandboxAttempt,
+      options: {
+        readonly create: Effect.Effect<void, ExecutorError>;
+        readonly dispose: AttemptPlace["dispose"];
+      },
+    ): AttemptPlace => {
+      const shell = worker.shellFor(name);
+      const layout = {
+        ...layoutFor(attempt.repository, attempt.attemptId),
+        roots: [`${WORKSPACE}/repos`, `${WORKSPACE}/attempts`],
       };
-      yield* Effect.annotateCurrentSpan(fields);
+      const run = (operation: ExecutorOperation, command: string, args: ReadonlyArray<string>) =>
+        Effect.asVoid(commands.run(operation, shell, command, args));
+      const placeCommands: PlaceCommands = {
+        git: (operation, args) =>
+          sandboxGit(operation, worker, name, Option.none(), Option.none())(args),
+        exists: (operation, path) => exists(operation, worker, name, path),
+        makeDirectories: (paths) => run("prepare", "mkdir", ["-p", ...paths]),
+        remove: (operation, path) => run(operation, "rm", ["-rf", path]),
+        rename: (from, to) => run("prepare", "mv", [from, to]),
+        writeExecutable: (path, content) =>
+          run("prepare", "sh", ["-c", WRITE_EXECUTABLE_SCRIPT, "sh", path, content]),
+      };
+      const accessFor = Effect.fnUntraced(function* (operation: "prepare" | "cleanup") {
+        const access = yield* acquireSandbox(
+          worker,
+          name,
+          attempt.attemptId,
+          attempt.repository,
+          attempt.permissions,
+          operation,
+        );
+        const granted: CheckoutAccess = {
+          inCheckout: (command, program, args, limit) =>
+            access.refresh.pipe(
+              Effect.andThen(
+                commands.run(command, shell, program, args, {
+                  maxOutputBytes: Option.getOrUndefined(limit),
+                  cwd: layout.worktree,
+                  environment: sandboxEnvironment(worker),
+                  scrub: access.scrub,
+                }),
+              ),
+            ),
+          git: (command, args, author) =>
+            sandboxGit(command, worker, name, Option.some(access), Option.some(author))(args),
+        };
+        return granted;
+      });
+      return {
+        host: name,
+        commands: placeCommands,
+        access: {
+          prepare: () =>
+            Effect.gen(function* () {
+              yield* options.create;
+              const granted = yield* accessFor("prepare");
+              const preparation: PreparationAccess = {
+                ...granted,
+                checkout: (author) =>
+                  linkedWorktreeCheckout(placeCommands, layout, (operation, args) =>
+                    granted.git(operation, args, author),
+                  ),
+                children: (spec) =>
+                  Effect.gen(function* () {
+                    yield* watchDrain(worker, name, attempt.attemptId).pipe(Effect.forkScoped);
+                    const { harness } = spec.agent.brain;
+                    return {
+                      host: shell,
+                      machine: Option.none(),
+                      environment: sandboxEnvironment(worker, Option.some(harness)),
+                      gatewayCredential: Effect.succeed(gatewayCredential(worker, harness)),
+                    };
+                  }),
+              };
+              return preparation;
+            }),
+          cleanup: accessFor("cleanup"),
+        },
+        stop: (operation) => stopCommands(operation, worker, name),
+        form: linkedWorktreeForm(placeCommands, {
+          layout,
+          url: `https://github.com/${attempt.repository}.git`,
+          // Each sandbox has its own cached clone.
+          sharesCache: false,
+        }),
+        dispose: options.dispose,
+      };
+    };
+
+    /** Destroys the sandbox `name`, and logs a failure, after which the next start reconciles it. */
+    const destroyOrLog = (worker: CloudflareWorker, name: SandboxName, reason: string) =>
+      destroySandbox(worker, name, reason).pipe(
+        Effect.tapError((error) =>
+          Effect.logError("Could not destroy the Attempt's sandbox; the next start reconciles it", {
+            worker: worker.address.name,
+            host: name,
+            message: error.message,
+          }),
+        ),
+        Effect.ignore,
+      );
+
+    /**
+     * Refuses a brain that the sandbox can't run, claims the Attempt's sandbox, and returns its
+     * place. A reattachment fails if the sandbox no longer runs. A new Attempt's sandbox is
+     * created, and its harness checked, before any credential is granted; a reattached sandbox
+     * is the container that was checked when it was created.
+     */
+    const admit = Effect.fnUntraced(function* (request: CheckoutRequest) {
       const worker = yield* attemptWorkerFor("prepare", request.worker, request.attemptId);
       const gap = brainGap(worker.address, request.agent.brain);
       if (Option.isSome(gap)) {
         yield* Effect.logWarning("Refused an Attempt whose brain the sandbox can't run", {
-          ...fields,
+          attemptId: request.attemptId,
+          worker: request.worker,
+          repository: request.repository,
+          loop: request.loop,
+          permissions: request.permissions,
+          reattach: request.reattach,
           message: gap.value.message,
         });
         return yield* gap.value;
       }
       const name = sandboxName(worker.owner, request.attemptId);
-      const layout = layoutFor(request.repository, request.attemptId);
-      const shell = worker.shellFor(name);
       yield* claim(name);
       yield* Cache.get(orphansReconciled, worker);
-      yield* Effect.logInfo(
-        request.reattach
-          ? "Reattaching the Attempt to its cloudflare sandbox"
-          : "Preparing cloudflare Attempt sandbox",
-        { ...fields, sandbox: name, worktree: layout.worktree },
-      );
-
-      // A reattachment reuses its sandbox and checkout before any credential is granted.
-      let reattached = Option.none<StoredRequest["spec"]>();
       if (request.reattach) {
         const summary = yield* worker.client
           .get(name)
@@ -861,312 +790,95 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
             message: "The reattached attempt's sandbox no longer runs, so its checkout is gone",
             cause: new Error(name),
           });
-        const { cwd, spec } = yield* session.storedRequest(request.attemptId);
-        if (cwd !== layout.worktree)
-          return yield* ExecutorOperationError.make({
-            operation: "prepare",
-            message: "The reattached attempt's checkout isn't in its cloudflare sandbox",
-            cause: new Error(cwd),
-          });
-        if (!(yield* exists("prepare", worker, name, layout.worktree)))
-          return yield* ExecutorOperationError.make({
-            operation: "prepare",
-            message: "The reattached attempt's checkout no longer exists",
-            cause: new Error(layout.worktree),
-          });
-        yield* stopCommands("prepare", worker, name);
-        reattached = Option.some(spec);
       }
-
-      /** Set when the sandbox must stay: its checkout is kept, or its work isn't all pushed. */
-      const keep = yield* Ref.make(false);
-      const salvaged = yield* Deferred.make<Option.Option<AttemptSalvage>, AttemptFailure>();
-
-      // Added before `acquire`, so it runs last: after the checkout's release, and after
-      // `acquireSandbox` revoked the credentials, so a sandbox that stays holds none.
-      yield* Effect.addFinalizer(() =>
-        Effect.gen(function* () {
-          const salvage = (yield* Deferred.isDone(salvaged))
-            ? yield* Effect.exit(Deferred.await(salvaged)).pipe(Effect.asSome)
-            : Option.none();
-          const retained =
-            (yield* Ref.get(keep)) ||
-            Option.match(salvage, {
-              // Preparation failed before it acquired the checkout. A reattachment's checkout
-              // existed before, with the Attempt's work, and the engine's recovery salvages it.
-              onNone: () => request.reattach,
-              onSome: (exit) =>
-                Exit.isFailure(exit) || Option.exists(exit.value, ({ _tag }) => _tag !== "Pushed"),
-            });
-          if (retained) {
-            yield* Effect.logInfo("Keeping the Attempt's sandbox with its checkout", {
-              ...fields,
-              sandbox: name,
-              salvaged: Option.isSome(salvage),
-            });
-            yield* holdSandbox(worker, name, "the Attempt's checkout stays");
-            return;
-          }
-          yield* destroySandbox(worker, name, "the Attempt's resources were released").pipe(
-            Effect.tapError((error) =>
-              Effect.logError(
-                "Could not destroy the Attempt's sandbox; the next start reconciles it",
-                { ...fields, sandbox: name, message: error.message },
+      const fields = { attemptId: request.attemptId, worker: request.worker, host: name };
+      return sandboxPlace(worker, name, request, {
+        create: request.reattach
+          ? Effect.void
+          : createSandbox("prepare", worker, name, request.attemptId).pipe(
+              Effect.andThen(
+                verifyHarnessReadiness(
+                  request.worker,
+                  Option.none(),
+                  [request.agent.brain],
+                  agentsHarnessProbe(harnesses, worker.shellFor(name), {}, "api-key", "sandbox"),
+                ),
               ),
             ),
-            Effect.ignore,
-          );
-        }).pipe(Effect.orDie),
-      );
+        // Runs after `acquireSandbox` revoked the credentials, so a sandbox that stays holds none.
+        dispose: (checkout) =>
+          CheckoutDisposition.$match(checkout, {
+            Kept: ({ reason }) =>
+              Effect.logInfo("Keeping the Attempt's sandbox with its checkout", {
+                ...fields,
+                reason,
+              }).pipe(Effect.andThen(holdSandbox(worker, name, reason))),
+            Removed: () => destroyOrLog(worker, name, "the Attempt's resources were released"),
+          }),
+      });
+    });
 
-      const acquire = Effect.gen(function* () {
-        // A new sandbox's harness is checked before any credential is granted; a reattached
-        // sandbox is the container that was checked when it was created.
-        if (!request.reattach) {
-          yield* createSandbox("prepare", worker, name, request.attemptId);
-          yield* verifyHarnessReadiness(
-            request.worker,
-            Option.none(),
-            [request.agent.brain],
-            agentsHarnessProbe(harnesses, shell, {}, "api-key", "sandbox"),
-          );
-        }
-        const access = yield* acquireSandbox(
-          worker,
-          name,
-          request.attemptId,
-          request.repository,
-          request.permissions,
-          "prepare",
-        );
-        const host = {
-          removePath: (operation: ExecutorOperation, target: string) =>
-            Effect.asVoid(commands.run(operation, shell, "rm", ["-rf", target])),
-          cacheExists: exists("prepare", worker, name, layout.cache),
-          git: (operation: "prepare" | "cleanup", args: ReadonlyArray<string>) =>
-            sandboxGit(
-              operation,
-              worker,
-              name,
-              Option.some(access),
-              Option.some(request.commitAuthor),
-            )(args),
-        };
-        const ops: WorkspaceOps<ExecutorError> = {
-          ...host,
-          ensureRoots: Effect.asVoid(
-            commands.run("prepare", shell, "mkdir", [
-              "-p",
-              `${WORKSPACE}/repos`,
-              `${WORKSPACE}/attempts`,
-            ]),
-          ),
-          promoteStaging: Effect.asVoid(
-            commands.run("prepare", shell, "mv", [layout.staging, layout.cache]),
-          ),
-          checkout: linkedWorktree(host, layout, (target, content) =>
-            Effect.asVoid(
-              commands.run("prepare", shell, "sh", [
-                "-c",
-                WRITE_EXECUTABLE_SCRIPT,
-                "sh",
-                target,
-                content,
-              ]),
-            ),
-          ),
-        };
-        // The release reports whether the checkout stays; this kind doesn't need it.
-        const disposition = yield* Deferred.make<CheckoutDisposition>();
-        const checkout = Option.match(reattached, {
-          onNone: () =>
-            provisionWorktree({
-              request,
-              url: `https://github.com/${request.repository}.git`,
-              host: name,
-              layout,
-              ops,
-              disposition,
-            }),
-          onSome: (spec) =>
-            reattachWorktree({
-              request,
-              host: name,
-              layout: { worktree: layout.worktree },
-              ops,
-              spec,
-              disposition,
-              confirmStop: session
-                .stopForRecovery(keptCheckoutRecovery(request))
-                .pipe(Effect.tapError(() => Ref.set(keep, true))),
-            }),
+    /** Returns the place of `attempt` in its sandbox, or `None` if the sandbox is gone. */
+    const locate = Effect.fnUntraced(function* (attempt: AttemptRecovery) {
+      const worker = yield* attemptWorkerFor("cleanup", attempt.worker, attempt.attemptId);
+      const name = sandboxName(worker.owner, attempt.attemptId);
+      yield* claim(name);
+      yield* Cache.get(orphansReconciled, worker);
+      const summary = yield* worker.client
+        .get(name)
+        .pipe(Effect.mapError(operationError("cleanup")));
+      if (Option.isNone(summary)) {
+        yield* Effect.logInfo("The Attempt's sandbox is gone; nothing is left to reconcile", {
+          attemptId: attempt.attemptId,
+          worker: attempt.worker,
+          host: name,
         });
-        const releaseWorkspace = Effect.fn("CloudflareExecutor.releaseWorkspace")(
-          function* (
-            resource: {
-              readonly provisioned: ProvisionedWorktree;
-              readonly scope: Scope.Closeable;
-            },
-            exit: Exit.Exit<unknown, unknown>,
-          ) {
-            yield* Effect.annotateCurrentSpan({ ...fields, sandbox: name });
-            // Closes the checkout scope only if stopping the sandbox's commands succeeds.
-            yield* stopCommands("cleanup", worker, name);
-            yield* Scope.close(resource.scope, exit);
-            const salvageExit = yield* Effect.exit(resource.provisioned.salvaged);
-            yield* Deferred.done(salvaged, salvageExit);
-          },
-          (effect) =>
-            effect.pipe(
-              Effect.tapError((error) =>
-                Effect.logError(
-                  "Stopping the sandbox's commands failed; its checkout stays for recovery",
-                  {
-                    ...fields,
-                    sandbox: name,
-                    message: error.message,
-                  },
-                ).pipe(Effect.andThen(Ref.set(keep, true))),
-              ),
-              Effect.ignore,
-              // Completes the salvage result if the stop failed before the checkout scope closed.
-              Effect.andThen(Deferred.succeed(salvaged, Option.none())),
-            ),
-        );
-        const { provisioned } = yield* Effect.acquireRelease(
-          Effect.uninterruptibleMask((restore) =>
-            Effect.gen(function* () {
-              const scope = yield* Scope.make();
-              const provisioned = yield* restore(checkout).pipe(
-                Scope.provide(scope),
-                Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
-              );
-              return { provisioned, scope };
-            }),
-          ),
-          releaseWorkspace,
-          { interruptible: true },
-        );
-        return { provisioned, access };
-      });
-      const { provisioned, access } = yield* acquire.pipe(
-        Effect.mapError((cause) =>
-          isExecutorError(cause)
-            ? cause
-            : ExecutorOperationError.make({
-                operation: "prepare",
-                message: "Can't prepare the cloudflare attempt sandbox",
-                cause,
-              }),
-        ),
-      );
-      const prepared = provisioned.workspace;
-      yield* prepareOutputs(checkoutCommand("prepare", worker, name, prepared.worktree, access));
-      yield* Effect.logInfo("Cloudflare Attempt sandbox ready", {
-        ...fields,
-        sandbox: name,
-        baseCommit: prepared.spec.baseCommit,
-        worktree: layout.worktree,
-      });
-      const keptWith = (kept: Effect.Effect<void>) =>
-        Ref.set(keep, true).pipe(Effect.andThen(kept));
-      const launchIn = (io: AttemptChannel.Sink) =>
-        session.launch(prepared, io, {
-          host: shell,
-          machine: Option.none(),
-          environment: childEnvironment(
-            sandboxEnvironment(worker, Option.some(prepared.spec.agent.brain.harness)),
-            request.commitAuthor,
-            provisioned.gitHooks,
-          ),
-          gatewayCredential: Effect.succeed(
-            gatewayCredential(worker, prepared.spec.agent.brain.harness),
-          ),
-          readOutputs: readOutputs(
-            prepared.spec,
-            checkoutCommand("launch", worker, name, prepared.worktree, access),
-            crypto,
-          ),
-          harvest: (windows, handoff) =>
-            harvestFacts(
-              prepared.spec,
-              harvestCommand("launch", worker, name, prepared.worktree, access),
-              windows,
-              handoff,
-            ).pipe(
-              Effect.mapError((error) =>
-                InfraFailure.make({
-                  message: `Can't harvest the attempt's checkout: ${error.message}`,
-                  cause: error,
-                }),
-              ),
-            ),
-          harvestComments: (windows) =>
-            harvestPostedComments(
-              prepared.spec,
-              harvestCommand("launch", worker, name, prepared.worktree, access),
-              windows,
-            ),
-          harvestKeptComments: (windows) =>
-            recoveryComments(
-              keptCheckoutRecovery(request),
-              worker,
-              name,
-              prepared.worktree,
-            )(prepared.spec, windows),
-          keepForReattach: keptWith(provisioned.keepForReattach),
-          keepUntilStopped: keptWith(provisioned.keepUntilStopped),
-          reconcileKept: (record) =>
-            Effect.gen(function* () {
-              const summary = yield* worker.client
-                .get(name)
-                .pipe(Effect.mapError(operationError("cleanup")));
-              if (!Option.exists(summary, ({ running }) => running)) {
-                yield* Effect.logInfo("The kept sandbox is gone or stopped; nothing to reconcile", {
-                  ...fields,
-                  sandbox: name,
-                });
-                if (Option.isSome(summary))
-                  yield* destroySandbox(worker, name, "its container stopped");
-                return;
-              }
-              const retained = yield* reconcileCheckout(
-                keptCheckoutRecovery(request),
+        return Option.none<RecoveredPlace>();
+      }
+      const present = yield* Ref.make(false);
+      const place = sandboxPlace(worker, name, attempt, {
+        // A recovery prepares no checkout.
+        create: Effect.void,
+        dispose: (checkout) =>
+          Effect.gen(function* () {
+            if (checkout._tag === "Removed")
+              return yield* destroyOrLog(
                 worker,
                 name,
-                record,
-                Effect.succeed(request.commitAuthor),
+                (yield* Ref.get(present)) ? "its checkout was reconciled" : "its checkout is gone",
               );
-              if (retained)
-                yield* holdSandbox(worker, name, "its kept checkout holds unpushed work");
-              else yield* destroySandbox(worker, name, "its kept checkout was reconciled");
-            }),
-        });
-      return {
-        workspace: prepared,
-        launch: (io: AttemptChannel.Sink) =>
-          Effect.scoped(
-            Effect.gen(function* () {
-              yield* watchDrain(worker, name, request.attemptId).pipe(Effect.forkScoped);
-              return yield* launchIn(io);
-            }),
-          ),
-        salvaged: Deferred.await(salvaged),
-        recordSalvage: provisioned.recordSalvage,
-      };
-    }, session.prepare);
-
+            // A failed recovery leaves the sandbox for the next one.
+            if (checkout.reason === "recovery") return;
+            yield* Effect.logWarning("Keeping the sandbox, whose checkout holds unpushed work", {
+              attemptId: attempt.attemptId,
+              host: name,
+              reason: checkout.reason,
+            });
+            yield* holdSandbox(worker, name, "its checkout holds unpushed work");
+          }),
+      });
+      return Option.some<RecoveredPlace>({
+        place,
+        checkout: (summary.value.running
+          ? place.commands.exists("cleanup", place.form.layout.worktree)
+          : Effect.succeed(false)
+        ).pipe(Effect.tap((held) => Ref.set(present, held))),
+        // A sandbox without the checkout is destroyed.
+        leftover: true,
+      });
+    });
     return Context.make(
       Executor,
       Executor.of({
         kind: "cloudflare",
-        recover,
-        cancel: session.cancel,
-        intervene: session.intervene,
-        isLive: session.isLive,
-        outcome: session.outcome,
+        recover: (attempt, record, commitAuthor) =>
+          lifecycle.recover(attempt, record, commitAuthor, locate(attempt)),
+        cancel: lifecycle.cancel,
+        intervene: lifecycle.intervene,
+        isLive: lifecycle.isLive,
+        outcome: lifecycle.outcome,
         preflight,
-        prepare,
+        prepare: (request) => lifecycle.prepare(request, admit(request)),
         sweep: Effect.void,
       }),
     ).pipe(Context.add(CloudflareWorkers, membership));

@@ -11,6 +11,7 @@ import {
   git,
   inProcess,
   LATER_COMMENT,
+  located,
   observe,
   parentFailed,
   postSignedComments,
@@ -78,7 +79,7 @@ describe("checkout lifecycle", () => {
                 recovery(),
                 sink,
                 Effect.succeed(COMMIT_AUTHOR),
-                Effect.succeed({ place: observed.place, listed: true }),
+                located(observed.place),
               );
               assert.strictEqual(recovered, "found");
               assert.deepStrictEqual(
@@ -126,7 +127,7 @@ describe("checkout lifecycle", () => {
                 attempt,
                 sink,
                 Effect.die("an Attempt without salvage needs no commit author"),
-                Effect.succeed({ place: observed.place, listed: true }),
+                located(observed.place),
               );
               assert.strictEqual(recovered, "found");
               assert.deepStrictEqual(salvaged, []);
@@ -154,7 +155,7 @@ describe("checkout lifecycle", () => {
                 recovery(),
                 sink,
                 Effect.succeed(COMMIT_AUTHOR),
-                Effect.succeed({ place: observed.place, listed: true }),
+                located(observed.place),
               );
               assert.deepStrictEqual(
                 salvaged.map(({ _tag }) => _tag),
@@ -189,7 +190,7 @@ describe("checkout lifecycle", () => {
                       ),
                   },
                   Effect.succeed(COMMIT_AUTHOR),
-                  Effect.succeed({ place: observed.place, listed: true }),
+                  located(observed.place),
                 )
                 .pipe(Effect.exit);
               assert(Exit.isFailure(exit));
@@ -214,7 +215,7 @@ describe("checkout lifecycle", () => {
                 recovery(),
                 sink,
                 Effect.succeed(COMMIT_AUTHOR),
-                Effect.succeed({ place: placeFor(request), listed: true }),
+                located(placeFor(request)),
               );
               assert.deepStrictEqual(comments, [
                 `issue-comment ${COMMENT}`,
@@ -239,7 +240,7 @@ describe("checkout lifecycle", () => {
               recovery(),
               sink,
               Effect.die("a recovery without a checkout has nothing to salvage"),
-              Effect.succeed({ place: observed.place, listed: false }),
+              located(observed.place, false),
             );
             assert.strictEqual(recovered, "gone");
             assert.deepStrictEqual(salvaged, []);
@@ -263,7 +264,7 @@ describe("checkout lifecycle", () => {
                 recovery(),
                 sink,
                 Effect.die("a recovery without a checkout has nothing to salvage"),
-                Effect.succeed({ place: observed.place, listed: true }),
+                located(observed.place),
               );
               assert.strictEqual(recovered, "gone");
               assert.deepStrictEqual(salvaged, []);

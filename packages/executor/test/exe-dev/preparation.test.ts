@@ -1,4 +1,3 @@
-import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 
 import { AttemptId } from "@usine/core/attempt";
@@ -6,26 +5,21 @@ import { AttemptId } from "@usine/core/attempt";
 import {
   type AttemptSalvage,
   type RecoveredLeftovers,
-  SalvagePushed,
   SalvageRef,
 } from "@usine/core/attempt/salvage";
-import { InfraFailure } from "@usine/core/attempt/failure";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopName } from "@usine/core/loop";
 import { WorkerName } from "@usine/core/worker";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
 
 import { TestClock } from "effect/testing";
-import { Cause, Effect, Exit, Fiber, Logger, Option, Scope, Layer } from "effect";
+import { Cause, Effect, Exit, Fiber, Option, Scope } from "effect";
 
 import {
   aloneOnItem,
   ATTEMPT_ID,
-  COMMIT_AUTHOR,
   WORKER,
-  SALVAGE_COMMIT,
   TEST_AGENT,
-  fails,
   fakeSsh,
   remoteLine,
   request,
@@ -33,67 +27,6 @@ import {
 } from "./support.ts";
 
 describe("exe.dev preparation", () => {
-  it.effect.each(["dirty", "push-fails"] as const)(
-    "salvages an unsuccessful Attempt's worktree before cleanup (%s)",
-    (salvage) => {
-      const ssh = fakeSsh();
-      ssh.state.salvage = salvage;
-      const recorded: Array<AttemptSalvage> = [];
-      return Effect.gen(function* () {
-        const executor = yield* Executor;
-        yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
-        const prepared = yield* executor.prepare(request);
-        const failure = yield* prepared
-          .launch({
-            append: () => Effect.void,
-            comments: () => Effect.void,
-            outOfMemory: () => Effect.void,
-            transcript: Effect.succeed([]),
-            windows: aloneOnItem(),
-            salvage: (value) =>
-              Effect.sync(() => {
-                assert(
-                  !ssh.state.commands.some((command) =>
-                    remoteLine(command).includes("'worktree' 'remove'"),
-                  ),
-                  "salvage must be recorded before checkout removal",
-                );
-                recorded.push(value);
-              }),
-          })
-          .pipe(Effect.flip);
-        assert.strictEqual(failure._tag, "InfraFailure");
-        const lines = ssh.state.commands.map(remoteLine);
-        const push = lines.findIndex((line) => line.includes("'push' '--force'"));
-        assert(push >= 0, "the salvage push never ran");
-        // Preparation first removes any stale directory; only a removal after the push counts as
-        // cleanup.
-        const removal = lines.findIndex(
-          (line, index) =>
-            index > push &&
-            line.startsWith("exec 'rm' '-rf'") &&
-            line.includes("/attempts/remote-run_execute_1'"),
-        );
-        assert(lines[push]?.includes(`'${SALVAGE_COMMIT}:refs/heads/${request.salvageRef}'`));
-        assert(
-          lines.some((line) => line.includes("'wip(usine): salvage attempt remote-run/execute/1'")),
-        );
-        if (salvage === "dirty") {
-          assert(removal > push, "the worktree was removed before the salvage push");
-          assert.deepStrictEqual(recorded, [
-            SalvagePushed.make({ ref: request.salvageRef, commit: SALVAGE_COMMIT }),
-          ]);
-        } else {
-          assert.strictEqual(removal, -1, "a worktree whose push failed must stay on disk");
-          assert.strictEqual(recorded.length, 1);
-          assert(recorded[0]?._tag === "Retained");
-          assert(recorded[0].path.endsWith("/attempts/remote-run_execute_1"));
-          assert.deepStrictEqual(recorded[0].commit, Option.some(SALVAGE_COMMIT));
-        }
-      }).pipe(Effect.scoped, Effect.provide(runtime(ssh.layer, fails)));
-    },
-  );
-
   it.effect(
     "refuses a read Loop's Attempt before attaching the integration, which cannot grant read-only access",
     () => {
@@ -121,92 +54,6 @@ describe("exe.dev preparation", () => {
       }).pipe(Effect.scoped, Effect.provide(runtime(ssh.layer)));
     },
   );
-
-  it.effect("retains pushed work when durable salvage recording fails", () => {
-    const ssh = fakeSsh();
-    ssh.state.salvage = "dirty";
-    const recordFailure = InfraFailure.make({ message: "database unavailable", cause: "outage" });
-    return Effect.gen(function* () {
-      const executor = yield* Executor;
-      const prepared = yield* executor.prepare(request);
-      const cleanupStart = ssh.state.commands.length;
-      const exit = yield* Effect.exit(
-        prepared.launch({
-          append: () => Effect.void,
-          comments: () => Effect.void,
-          outOfMemory: () => Effect.void,
-          transcript: Effect.succeed([]),
-          windows: aloneOnItem(),
-          salvage: () => Effect.fail(recordFailure),
-        }),
-      );
-      assert(Exit.isFailure(exit));
-      assert(Cause.pretty(exit.cause).includes("database unavailable"));
-      const lines = ssh.state.commands.slice(cleanupStart).map(remoteLine);
-      assert(lines.some((line) => line.includes("'push' '--force'")));
-      assert(
-        !lines.some(
-          (line) => line.includes("'worktree' 'remove'") || line.startsWith("exec 'rm' '-rf'"),
-        ),
-      );
-    }).pipe(Effect.scoped, Effect.provide(runtime(ssh.layer, fails)));
-  });
-
-  it.effect("rejects retry preparation when the salvage lookup fails", () => {
-    const ssh = fakeSsh();
-    ssh.state.resumeFailure = "lookup";
-    return Effect.gen(function* () {
-      const executor = yield* Executor;
-      const error = yield* executor
-        .prepare(
-          CheckoutRequest.make({
-            ...request,
-            resume: Option.some(
-              SalvagePushed.make({
-                ref: SalvageRef.make("usine/salvage/r/1"),
-                commit: SALVAGE_COMMIT,
-              }),
-            ),
-          }),
-        )
-        .pipe(Effect.flip);
-      assert.strictEqual(error._tag, "ExecutorOperationError");
-      assert(
-        !ssh.state.commands.some((command) => remoteLine(command).includes("'worktree' 'add'")),
-      );
-    }).pipe(Effect.scoped, Effect.provide(runtime(ssh.layer)));
-  });
-
-  it.effect("preserves the checkout through scope cleanup when its salvage commit fails", () => {
-    const ssh = fakeSsh();
-    ssh.state.salvage = "commit-fails";
-    return Effect.gen(function* () {
-      const executor = yield* Executor;
-      const prepared = yield* executor.prepare(request);
-      const cleanupStart = ssh.state.commands.length;
-      const recorded: Array<AttemptSalvage> = [];
-      yield* prepared
-        .launch({
-          append: () => Effect.void,
-          comments: () => Effect.void,
-          outOfMemory: () => Effect.void,
-          transcript: Effect.succeed([]),
-          windows: aloneOnItem(),
-          salvage: (value) =>
-            Effect.sync(() => {
-              recorded.push(value);
-            }),
-        })
-        .pipe(Effect.flip);
-      assert(recorded[0]?._tag === "Retained");
-      const lines = ssh.state.commands.slice(cleanupStart).map(remoteLine);
-      assert(
-        !lines.some(
-          (line) => line.includes("'worktree' 'remove'") || line.startsWith("exec 'rm' '-rf'"),
-        ),
-      );
-    }).pipe(Effect.scoped, Effect.provide(runtime(ssh.layer, fails)));
-  });
 
   it.effect("renews grants beyond their original lifetime and stops renewal after release", () => {
     const ssh = fakeSsh();
@@ -251,102 +98,6 @@ describe("exe.dev preparation", () => {
       assert(attaches() > failed, "a failed renewal must be retried within minutes");
     }).pipe(Effect.scoped, Effect.provide(runtime(ssh.layer)));
   });
-
-  it.effect(
-    "reconciles a remote crash checkout and records the pushed salvage before removal",
-    () => {
-      const ssh = fakeSsh();
-      ssh.state.cacheExists = true;
-      ssh.state.salvage = "dirty";
-      return Effect.gen(function* () {
-        const executor = yield* Executor;
-        yield* executor.recover(
-          {
-            attemptId: request.attemptId,
-            repository: request.repository,
-            worker: WORKER,
-            ref: request.salvageRef,
-            permissions: "write",
-            succeeded: false,
-            open: false,
-            rejected: Option.none(),
-          },
-          {
-            salvage: (salvage) =>
-              Effect.sync(() => {
-                assert.strictEqual(salvage._tag, "Pushed");
-                assert(
-                  !ssh.state.commands.some((command) =>
-                    remoteLine(command).includes("'worktree' 'remove'"),
-                  ),
-                );
-              }),
-            comments: () => Effect.die("A closed Attempt records no comment at recovery"),
-            windows: aloneOnItem(),
-          },
-          Effect.succeed(COMMIT_AUTHOR),
-        );
-        const lines = ssh.state.commands.map(remoteLine);
-        const stop = lines.findIndex((line) => line.startsWith("exec 'sh' '-c'"));
-        assert(stop >= 0, "recovery must stop the Attempt's remote children");
-        assert(lines.some((line, index) => index > stop && line.includes("'worktree' 'remove'")));
-      }).pipe(Effect.scoped, Effect.provide(runtime(ssh.layer)));
-    },
-  );
-
-  it.effect(
-    "removes the checkout retained by a failed remote stop on a succeeded Attempt without salvage",
-    () => {
-      const ssh = fakeSsh();
-      ssh.state.salvage = "dirty";
-      return Effect.gen(function* () {
-        const executor = yield* Executor;
-        yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
-        const owner = yield* Scope.make();
-        const prepared = yield* executor.prepare(request).pipe(Scope.provide(owner));
-        ssh.state.failStop = true;
-        const result = yield* prepared.launch({
-          append: () => Effect.void,
-          salvage: () => Effect.void,
-          comments: () => Effect.void,
-          outOfMemory: () => Effect.void,
-          transcript: Effect.succeed([]),
-          windows: aloneOnItem(),
-        });
-        assert.strictEqual(result.result.message, `Completed: ${request.task}`);
-        yield* Scope.close(owner, Exit.void);
-        ssh.state.failStop = false;
-        const reconciled = ssh.state.commands.length;
-        const recorded: Array<AttemptSalvage> = [];
-        yield* executor.recover(
-          {
-            attemptId: request.attemptId,
-            repository: request.repository,
-            worker: WORKER,
-            ref: request.salvageRef,
-            permissions: "write",
-            succeeded: true,
-            open: false,
-            rejected: Option.none(),
-          },
-          {
-            salvage: (salvage) => Effect.sync(() => void recorded.push(salvage)),
-            comments: () => Effect.void,
-            windows: aloneOnItem(),
-          },
-          Effect.die("A succeeded Attempt has no salvage to commit"),
-        );
-        const remote = ssh.state.commands.slice(reconciled).map(remoteLine);
-        assert.strictEqual(recorded.length, 0);
-        assert(remote.some((line) => line.startsWith("exec 'sh' '-c'")));
-        assert(remote.some((line) => line.includes("'worktree' 'remove' '--force'")));
-        assert(!remote.some((line) => line.includes("'status'")));
-        assert(!remote.some((line) => line.includes("'commit'")));
-        assert(!remote.some((line) => line.includes("'push'")));
-        assert(!ssh.state.commands.slice(reconciled).some(({ args }) => args.includes("attach")));
-      }).pipe(Effect.scoped, Effect.provide(runtime(ssh.layer)));
-    },
-  );
 
   it.effect("reconciles Attempts that left no checkout from one listing of their Worker", () => {
     const ssh = fakeSsh();
@@ -454,12 +205,8 @@ describe("exe.dev preparation", () => {
     }).pipe(Effect.scoped, Effect.provide(runtime(ssh.layer)));
   });
 
-  it.effect("preserves success and a sibling's credentials when worktree cleanup fails", () => {
+  it.effect("keeps a sibling's grant when worktree cleanup fails", () => {
     const ssh = fakeSsh();
-    const errors: Array<unknown> = [];
-    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
-      if (logLevel === "Error") errors.push(message);
-    });
     return Effect.gen(function* () {
       const executor = yield* Executor;
       yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
@@ -475,7 +222,7 @@ describe("exe.dev preparation", () => {
         )
         .pipe(Scope.provide(secondScope));
       ssh.state.failWorktreeRm = true;
-      const result = yield* prepared.launch({
+      yield* prepared.launch({
         append: () => Effect.void,
         salvage: () => Effect.void,
         comments: () => Effect.void,
@@ -483,170 +230,11 @@ describe("exe.dev preparation", () => {
         transcript: Effect.succeed([]),
         windows: aloneOnItem(),
       });
-      assert.strictEqual(result.result.message, `Completed: ${request.task}`);
-      const json1 = jsonKey(errors);
-      assert(json1.includes("worktree-directory"));
-      assert(
-        ssh.state.commands.some((command) => remoteLine(command).includes("'worktree' 'prune'")),
-      );
       const detaches = () =>
         ssh.state.commands.filter(({ args }) => args.includes("detach")).length;
+      yield* Scope.close(firstScope, Exit.void);
       assert.strictEqual(detaches(), 0);
-      const issued = ssh.state.commands.length;
-      yield* Scope.close(firstScope, Exit.void);
-      yield* Scope.close(firstScope, Exit.void);
-      assert.strictEqual(ssh.state.commands.length, issued);
       yield* Scope.close(secondScope, Exit.void);
-      assert.strictEqual(detaches(), 1);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(runtime(ssh.layer).pipe(Layer.provideMerge(Logger.layer([logger])))),
-    );
-  });
-
-  it.effect(
-    "retains the checkout when stopping its remote children fails without changing success or leaking the grant",
-    () => {
-      const ssh = fakeSsh();
-      const errors: Array<unknown> = [];
-      const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
-        if (logLevel === "Error") errors.push(message);
-      });
-      return Effect.gen(function* () {
-        const executor = yield* Executor;
-        yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
-        const owner = yield* Scope.make();
-        const prepared = yield* executor.prepare(request).pipe(Scope.provide(owner));
-        ssh.state.failStop = true;
-        const beforeLaunch = ssh.state.commands.length;
-        const result = yield* prepared.launch({
-          append: () => Effect.void,
-          salvage: () => Effect.void,
-          comments: () => Effect.void,
-          outOfMemory: () => Effect.void,
-          transcript: Effect.succeed([]),
-          windows: aloneOnItem(),
-        });
-        assert.strictEqual(result.result.message, `Completed: ${request.task}`);
-        const issued = ssh.state.commands.slice(beforeLaunch);
-        const remote = issued.map(remoteLine);
-        assert(remote.some((line) => line.startsWith("exec 'sh' '-c'")));
-        assert(!remote.some((line) => line.includes("'worktree' 'remove'")));
-        assert(!remote.some((line) => line.includes("'worktree' 'prune'")));
-        assert(!remote.some((line) => line.startsWith("exec 'rm'")));
-        assert.strictEqual(issued.filter(({ args }) => args.includes("detach")).length, 1);
-        const json2 = jsonKey(errors);
-        assert(json2.includes("retained for recovery"));
-        const json3 = jsonKey(errors);
-        assert(json3.includes(prepared.workspace.worktree));
-        const completed = ssh.state.commands.length;
-        yield* Scope.close(owner, Exit.void);
-        yield* Scope.close(owner, Exit.void);
-        assert.strictEqual(ssh.state.commands.length, completed);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(runtime(ssh.layer).pipe(Layer.provideMerge(Logger.layer([logger])))),
-      );
-    },
-  );
-
-  for (const phase of ["clone", "checkout"] as const) {
-    it.effect(
-      `cancels preparation during ${phase} before launching and releases acquired resources`,
-      () => {
-        const ssh = fakeSsh();
-        // Partial preparation never started a child, so rollback must not need a working remote stop.
-        ssh.state.failStop = true;
-        return Effect.gen(function* () {
-          const executor = yield* Executor;
-          yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
-          ssh.state.hangPreparation = phase;
-          const fiber = yield* Effect.forkChild(executor.prepare(request));
-          while (!ssh.state.parked) yield* Effect.yieldNow;
-          yield* executor.cancel(ATTEMPT_ID, "cancel");
-          const exit = yield* Fiber.await(fiber);
-          assert(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause));
-          yield* executor.cancel(ATTEMPT_ID, "cancel");
-          assert.strictEqual(
-            ssh.state.commands.filter(({ args }) => args.includes("detach")).length,
-            1,
-          );
-          if (phase === "checkout") {
-            const commands = ssh.state.commands.map(remoteLine);
-            const add = commands.findIndex((line) => line.includes("'worktree' 'add'"));
-            assert(
-              commands.some((line, index) => index > add && line.includes("'worktree' 'remove'")),
-            );
-            assert(
-              commands.some((line, index) => index > add && line.includes("'worktree' 'prune'")),
-            );
-          }
-          if (phase === "clone") {
-            const commands = ssh.state.commands.map(remoteLine);
-            const clone = commands.findIndex((line) => line.includes("'clone'"));
-            assert(
-              commands.some(
-                (line, index) =>
-                  index > clone && line.startsWith("exec 'rm' '-rf'") && line.includes(".cloning"),
-              ),
-            );
-          }
-        }).pipe(Effect.scoped, Effect.provide(runtime(ssh.layer)));
-      },
-    );
-  }
-
-  it.effect("canceling a prepared Attempt prevents a later launch and releases its grant", () => {
-    const ssh = fakeSsh();
-    return Effect.gen(function* () {
-      const executor = yield* Executor;
-      const prepared = yield* executor.prepare(request);
-      yield* executor.cancel(ATTEMPT_ID, "cancel");
-      yield* executor.cancel(ATTEMPT_ID, "cancel");
-      const error = yield* prepared
-        .launch({
-          append: () => Effect.void,
-          salvage: () => Effect.void,
-          comments: () => Effect.void,
-          outOfMemory: () => Effect.void,
-          transcript: Effect.succeed([]),
-          windows: aloneOnItem(),
-        })
-        .pipe(Effect.flip);
-      assert.strictEqual(error._tag, "InfraFailure");
-      assert.strictEqual(
-        ssh.state.commands.filter(({ args }) => args.includes("detach")).length,
-        1,
-      );
-    }).pipe(Effect.scoped, Effect.provide(runtime(ssh.layer)));
-  });
-
-  it.effect("a cancel during checkout holds the Attempt until its resources are released", () => {
-    const ssh = fakeSsh();
-    const detaches = () => ssh.state.commands.filter(({ args }) => args.includes("detach")).length;
-    return Effect.gen(function* () {
-      const executor = yield* Executor;
-      yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
-      ssh.state.hangPreparation = "checkout";
-      const attempt = Effect.gen(function* () {
-        const prepared = yield* executor.prepare(request);
-        return yield* prepared.launch({
-          append: () => Effect.void,
-          salvage: () => Effect.void,
-          comments: () => Effect.void,
-          outOfMemory: () => Effect.void,
-          transcript: Effect.succeed([]),
-          windows: aloneOnItem(),
-        });
-      }).pipe(Effect.scoped);
-      // The grant detaches last, so its count at the owner's exit shows whether the owner returned
-      // before the canceling fiber finished cleanup.
-      const released = yield* attempt.pipe(Effect.exit, Effect.map(detaches), Effect.forkChild);
-      while (!ssh.state.parked) yield* Effect.yieldNow;
-      const canceling = yield* Effect.forkChild(executor.cancel(ATTEMPT_ID, "cancel"));
-      const releasedResult = yield* Fiber.join(released);
-      assert.strictEqual(releasedResult, 1);
-      yield* Fiber.join(canceling);
       assert.strictEqual(detaches(), 1);
     }).pipe(Effect.scoped, Effect.provide(runtime(ssh.layer)));
   });

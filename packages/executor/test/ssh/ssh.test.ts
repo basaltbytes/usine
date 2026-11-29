@@ -2,13 +2,8 @@ import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import { RemoteShell } from "@usine/agents/child-host";
 import { AttemptId } from "@usine/core/attempt";
-import { AgentName } from "@usine/core/agent";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
-import { AgentSessionId, ChildSession, SessionFinished } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { InfraFailure } from "@usine/core/attempt/failure";
-import { type AttemptSalvage, SalvageRef } from "@usine/core/attempt/salvage";
-import { LoopName } from "@usine/core/loop";
+import { SalvageRef } from "@usine/core/attempt/salvage";
 import { WorkerName } from "@usine/core/worker";
 import type { AttemptRequest } from "@usine/durable/attempt-runtime";
 import { completes, type StubParent, StubStorage } from "@usine/durable/testing";
@@ -22,7 +17,6 @@ import {
   COMMIT_AUTHOR,
   CREDENTIALS,
   DESTINATION,
-  GIT_DIRECTORY,
   KILL_CHILDREN,
   TEST_AGENT,
   TOKEN_PREFIX,
@@ -30,7 +24,6 @@ import {
   WORKER_ROOT,
   WORKTREE,
   capturedLogs,
-  fails,
   fakeMachine,
   mintingProvider,
   request,
@@ -279,263 +272,11 @@ describe("SSH Worker", () => {
     }).pipe(Effect.scoped, Effect.provide(runtime(machine, credentials)));
   });
 
-  it.effect("salvages a failed Attempt with its credential, then removes the credential", () => {
-    const machine = fakeMachine();
-    const credentials = mintingProvider();
-    return Effect.gen(function* () {
-      const executor = yield* Executor;
-      machine.state.salvage = "dirty";
-      const prepared = yield* executor.prepare(request);
-      const recorded: Array<AttemptSalvage> = [];
-      const failure = yield* prepared
-        .launch({
-          append: () => Effect.void,
-          comments: () => Effect.void,
-          outOfMemory: () => Effect.void,
-          transcript: Effect.succeed([]),
-          windows: aloneOnItem(),
-          salvage: (salvage) => Effect.sync(() => void recorded.push(salvage)),
-        })
-        .pipe(Effect.flip);
-      assert.strictEqual(failure._tag, "InfraFailure");
-      assert.strictEqual(recorded[0]?._tag, "Pushed");
-      const lines = machine.state.calls.map(({ line }) => line);
-      assert.include(lines.find((line) => line.includes("'commit' '--quiet'")) ?? "", BOT_COMMITS);
-      const push = lines.findIndex((line) => line.includes("'push' '--force'"));
-      assert(lines[push]?.includes(`USINE_GITHUB_TOKEN_FILE='${CREDENTIALS}/token'`));
-      assert(lines.indexOf(`exec 'rm' '-rf' '${CREDENTIALS}'`) > push);
-    }).pipe(Effect.scoped, Effect.provide(runtime(machine, credentials, fails)));
-  });
-
-  it.effect.each([
-    {
-      case: "a child answered at the wait limit",
-      limit: Option.some(10),
-      passed: true,
-      kept: 1,
-      decision: "A session's answer returned at its background wait limit; salvaging",
-    },
-    {
-      case: "its transcript can't be read with a wait limit",
-      limit: Option.some(10),
-      passed: false,
-      kept: 1,
-      unreadable: true,
-      decision: "Could not read the transcript of a successful Attempt",
-    },
-    {
-      case: "no child answered at the wait limit",
-      limit: Option.some(10),
-      passed: false,
-      kept: 0,
-      decision: "No session's answer returned at the Attempt's background wait limit",
-    },
-  ])(
-    "salvages a successful Attempt's checkout only if $case",
-    ({ limit, passed, kept, unreadable, decision }) => {
-      const machine = fakeMachine();
-      const credentials = mintingProvider();
-      const logs = capturedLogs();
-      return Effect.gen(function* () {
-        const executor = yield* Executor;
-        machine.state.salvage = "dirty";
-        const prepared = yield* executor.prepare(
-          CheckoutRequest.make({
-            ...request,
-            maxBackgroundWaitMinutes: limit,
-          }),
-        );
-        const finished = AttemptChannel.OutboundEnvelope.make({
-          version: AttemptChannel.PROTOCOL_VERSION,
-          attemptId: request.attemptId,
-          sequence: AttemptChannel.Sequence.make(1),
-          sentAt: yield* DateTime.now,
-          payload: AttemptChannel.SessionEvent.make({
-            event: SessionFinished.make({
-              session: ChildSession.make({
-                id: AgentSessionId.make("child"),
-                parentId: AgentSessionId.make("parent"),
-                agent: AgentName.make("developer"),
-                brain: BrainSpec.make({
-                  harness: Harness.make("claude"),
-                  model: ModelId.make("claude-sonnet-4-6"),
-                  effort: "high",
-                }),
-              }),
-              backgroundWaitLimitPassed: passed,
-            }),
-          }),
-        });
-        const recorded: Array<AttemptSalvage> = [];
-        yield* prepared.launch({
-          append: () => Effect.void,
-          comments: () => Effect.void,
-          outOfMemory: () => Effect.void,
-          transcript:
-            unreadable === true
-              ? Effect.fail(
-                  InfraFailure.make({
-                    message: "The transcript store is unavailable",
-                    cause: new Error("unavailable"),
-                  }),
-                )
-              : Effect.succeed([finished]),
-          windows: aloneOnItem(),
-          salvage: (salvage) => Effect.sync(() => void recorded.push(salvage)),
-        });
-        assert.deepStrictEqual(
-          recorded.map(({ _tag }) => _tag),
-          kept === 1 ? ["Pushed"] : [],
-        );
-        const lines = machine.state.calls.map(({ line }) => line);
-        assert.strictEqual(
-          lines.filter((line) => line.includes("'push' '--force'")).length,
-          kept,
-          "only a salvage pushes the checkout's work",
-        );
-        assert(
-          lines.some((line) => line.includes("'worktree' 'remove'")),
-          "the checkout is removed",
-        );
-        assert(
-          logs.lines.some((line) => line.includes(decision)),
-          "cleanup logs why it salvages the checkout or removes it without salvage",
-        );
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(runtime(machine, credentials).pipe(Layer.provideMerge(logs.layer))),
-      );
-    },
-  );
-
   // A salvage command that timed out crashed the release, so the Run failed with a step executor
   // defect instead of the Attempt's failure, and the machine kept the checkout (#602).
-  it.effect(
-    "retains a failed Attempt's checkout when a salvage command doesn't finish, and keeps the Attempt's failure",
-    () => {
-      const machine = fakeMachine();
-      const credentials = mintingProvider();
-      const inspecting = () =>
-        machine.state.calls.some(({ line }) => line.includes("'status' '--porcelain'"));
-      return Effect.gen(function* () {
-        const executor = yield* Executor;
-        machine.state.salvage = "stalls";
-        const prepared = yield* executor.prepare(request);
-        const recorded: Array<AttemptSalvage> = [];
-        const launch = yield* prepared
-          .launch({
-            append: () => Effect.void,
-            comments: () => Effect.void,
-            outOfMemory: () => Effect.void,
-            transcript: Effect.succeed([]),
-            windows: aloneOnItem(),
-            salvage: (salvage) => Effect.sync(() => void recorded.push(salvage)),
-          })
-          .pipe(Effect.forkChild);
-        while (!inspecting()) yield* Effect.yieldNow;
-        yield* TestClock.adjust("10 minutes");
-        const exit = yield* Fiber.await(launch);
-        assert(Exit.isFailure(exit));
-        assert.isFalse(Cause.hasDies(exit.cause), Cause.pretty(exit.cause));
-        const failure = Cause.findErrorOption(exit.cause);
-        assert(Option.isSome(failure) && failure.value._tag === "InfraFailure");
-        assert.strictEqual(failure.value.message, "The parent stopped");
-        const salvage = recorded[0];
-        assert(salvage?._tag === "Retained");
-        assert.strictEqual(salvage.path, WORKTREE);
-        assert.include(salvage.message, "didn't finish within 10 minutes");
-      }).pipe(Effect.scoped, Effect.provide(runtime(machine, credentials, fails)));
-    },
-  );
 
   it.effect(
-    "gives a read Loop's Attempt a read token and a pre-push hook that explains a refused push, and pushes no salvage",
-    () => {
-      const machine = fakeMachine();
-      const credentials = mintingProvider();
-      let given: AttemptRequest | undefined;
-      const parent: StubParent = (context) => {
-        given = context.request;
-        return fails(context);
-      };
-      return Effect.gen(function* () {
-        const executor = yield* Executor;
-        machine.state.salvage = "dirty";
-        const prepared = yield* executor.prepare(
-          CheckoutRequest.make({
-            ...request,
-            loop: LoopName.make("review-pr"),
-            permissions: "read",
-          }),
-        );
-        const recorded: Array<AttemptSalvage> = [];
-        yield* prepared
-          .launch({
-            append: () => Effect.void,
-            comments: () => Effect.void,
-            outOfMemory: () => Effect.void,
-            transcript: Effect.succeed([]),
-            windows: aloneOnItem(),
-            salvage: (salvage) => Effect.sync(() => void recorded.push(salvage)),
-          })
-          .pipe(Effect.flip);
-        assert.deepStrictEqual(credentials.permissions, ["read"]);
-
-        const hooks = `${GIT_DIRECTORY}/usine-hooks`;
-        const hook = machine.state.calls.find(({ line }) => line.includes(`'${hooks}/pre-push'`));
-        assert(hook !== undefined, "the hook is written into the checkout's own git directory");
-        assert.include(hook.line, "#!/bin/sh");
-        assert.include(hook.line, "the Loop review-pr has permissions: read");
-        assert.include(hook.line, "exit 1");
-        assert(given !== undefined);
-        assert.strictEqual(given.environment.GIT_CONFIG_COUNT, "3");
-        assert.strictEqual(given.environment.GIT_CONFIG_KEY_2, "core.hooksPath");
-        assert.strictEqual(given.environment.GIT_CONFIG_VALUE_2, hooks);
-
-        const lines = machine.state.calls.map(({ line }) => line);
-        assert(!lines.some((line) => line.includes("'push'")), "no salvage is pushed");
-        assert(lines.some((line) => line.includes("'worktree' 'remove'")));
-        assert.deepStrictEqual(recorded, []);
-      }).pipe(Effect.scoped, Effect.provide(runtime(machine, credentials, parent)));
-    },
-  );
-
-  it.effect("removes a read Loop's leftover checkout without a credential or salvage", () => {
-    const machine = fakeMachine();
-    const credentials = mintingProvider();
-    machine.state.cacheExists = true;
-    machine.state.salvage = "dirty";
-    return Effect.gen(function* () {
-      const executor = yield* Executor;
-      const recorded: Array<AttemptSalvage> = [];
-      yield* executor.recover(
-        {
-          attemptId: request.attemptId,
-          repository: request.repository,
-          worker: WORKER,
-          ref: request.salvageRef,
-          permissions: "read",
-          succeeded: false,
-          open: false,
-          rejected: Option.none(),
-        },
-        {
-          salvage: (salvage) => Effect.sync(() => void recorded.push(salvage)),
-          comments: () => Effect.void,
-          windows: aloneOnItem(),
-        },
-        Effect.die("A read Loop's Attempt has no salvage to commit"),
-      );
-      const lines = machine.state.calls.map(({ line }) => line);
-      assert(lines.some((line) => line.includes("'worktree' 'remove'")));
-      assert(!lines.some((line) => line.includes("'push'")));
-      assert.deepStrictEqual(recorded, []);
-      assert.deepStrictEqual(credentials.minted, []);
-    }).pipe(Effect.scoped, Effect.provide(runtime(machine, credentials)));
-  });
-
-  it.effect(
-    "recovers a crashed Attempt's checkout with a fresh credential and removes stale ones first",
+    "removes stale credentials when it lists a crashed Attempt's leftovers, before it writes a fresh one",
     () => {
       const machine = fakeMachine();
       const credentials = mintingProvider();
@@ -545,7 +286,6 @@ describe("SSH Worker", () => {
       machine.state.credentials.set(CREDENTIALS, "ghs_left-by-a-crash");
       return Effect.gen(function* () {
         const executor = yield* Executor;
-        const recorded: Array<AttemptSalvage> = [];
         yield* executor.recover(
           {
             attemptId: request.attemptId,
@@ -558,84 +298,26 @@ describe("SSH Worker", () => {
             rejected: Option.none(),
           },
           {
-            salvage: (salvage) => Effect.sync(() => void recorded.push(salvage)),
+            salvage: () => Effect.void,
             comments: () => Effect.void,
             windows: aloneOnItem(),
           },
           Effect.succeed(COMMIT_AUTHOR),
         );
-        assert.strictEqual(recorded[0]?._tag, "Pushed");
         const lines = machine.state.calls.map(({ line }) => line);
+        const stale = lines.findIndex((line) => line.includes('for directory in "$root"/*'));
+        const listing = lines.findIndex((line) => line.startsWith("exec 'find' "));
+        const write = lines.findIndex(writesCredential);
+        assert(stale >= 0 && stale < listing, "stale credentials go when leftovers are listed");
+        assert(write > stale, "the salvage writes a fresh credential after the stale ones go");
+        // The salvage commit on the machine has the App's bot as its author.
         assert.include(
           lines.find((line) => line.includes("'commit' '--quiet'")) ?? "",
           BOT_COMMITS,
         );
-        const stale = lines.findIndex((line) => line.includes('for directory in "$root"/*'));
-        const listing = lines.findIndex((line) => line.startsWith("exec 'find' "));
-        const write = lines.findIndex(writesCredential);
-        const push = lines.findIndex((line) => line.includes("'push' '--force'"));
-        const remove = lines.findIndex((line) => line.includes("'worktree' 'remove'"));
-        assert(stale >= 0 && stale < listing, "stale credentials go when leftovers are listed");
-        assert(write > stale && write < push, "salvage pushes with a fresh credential");
-        assert(lines[push]?.includes(`USINE_GITHUB_TOKEN_FILE='${CREDENTIALS}/token'`));
-        assert(lines.indexOf(`exec 'rm' '-rf' '${CREDENTIALS}'`) > remove);
         assert.strictEqual(machine.state.credentials.size, 0);
         assert.strictEqual(credentials.minted.length, 1);
       }).pipe(Effect.scoped, Effect.provide(runtime(machine, credentials)));
-    },
-  );
-
-  it.effect(
-    "keeps a closed Attempt's checkout whose salvage is retained, and finds it again at the next start",
-    () => {
-      const machine = fakeMachine();
-      const credentials = mintingProvider();
-      machine.state.cacheExists = true;
-      machine.state.salvage = "stalls";
-      const inspections = () =>
-        machine.state.calls.filter(({ line }) => line.includes("'status' '--porcelain'")).length;
-      const start = Effect.gen(function* () {
-        const executor = yield* Executor;
-        const recorded: Array<AttemptSalvage> = [];
-        const before = inspections();
-        const recovery = yield* executor
-          .recover(
-            {
-              attemptId: request.attemptId,
-              repository: request.repository,
-              worker: WORKER,
-              ref: request.salvageRef,
-              permissions: "write",
-              succeeded: false,
-              open: false,
-              rejected: Option.none(),
-            },
-            {
-              salvage: (salvage) => Effect.sync(() => void recorded.push(salvage)),
-              comments: () => Effect.void,
-              windows: aloneOnItem(),
-            },
-            Effect.succeed(COMMIT_AUTHOR),
-          )
-          .pipe(Effect.forkChild);
-        while (inspections() === before) yield* Effect.yieldNow;
-        yield* TestClock.adjust("10 minutes");
-        const found = yield* Fiber.join(recovery);
-        return { found, salvage: recorded[0] };
-      }).pipe(Effect.scoped);
-      return Effect.gen(function* () {
-        for (const _ of [1, 2]) {
-          const { found, salvage } = yield* start.pipe(
-            Effect.provide(runtime(machine, credentials)),
-          );
-          assert.strictEqual(found, "found");
-          assert(salvage?._tag === "Retained");
-          assert.strictEqual(salvage.path, WORKTREE);
-        }
-        const lines = machine.state.calls.map(({ line }) => line);
-        assert(!lines.some((line) => line.includes("'worktree' 'remove'")));
-        assert(!lines.some((line) => line.includes('rm -rf "$1"') && line.includes(WORKTREE)));
-      });
     },
   );
 

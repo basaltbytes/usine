@@ -13,15 +13,21 @@ import {
 import { type AttemptSalvage, SalvageRef } from "@usine/core/attempt/salvage";
 import { ContainerMemoryMib, SshDestination, WorkerName } from "@usine/core/worker";
 import type { AttemptRequest } from "@usine/durable/attempt-runtime";
-import { completes, type StubParent, StubStorage } from "@usine/durable/testing";
+import {
+  completes,
+  type StubParent,
+  StubStorage,
+  stubAttemptRuntime,
+} from "@usine/durable/testing";
 import { ApiKey, LlmProvider, ChatGptLogin, HostFilePath, UpstreamBase } from "@usine/gateway";
 import { Deferred, Effect, Fiber, Layer, Option, Redacted, References, Schema } from "effect";
 // This Node boundary needs synchronous filesystem operations that FileSystem does not expose.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { readFileSync } from "node:fs";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
-import { SHARED_CACHES } from "../../src/remote/container.ts";
+import { SHARED_CACHES, STOP_CHILDREN_SCRIPT } from "../../src/remote/container.ts";
 import { ATTEMPT_IMAGE, type SshWorkerAddress, SshWorkers } from "../../src/ssh/ssh.ts";
+import { refusingCancel } from "../checkout/support.ts";
 import {
   fakeGateway,
   gatewayAddress,
@@ -37,13 +43,16 @@ import {
   CREDENTIALS,
   DESTINATION,
   executorLayer,
+  executorOver,
   fails,
   fakeContainerId,
   fakeMachine,
   INSTANCE,
   INSTANCE_ID,
+  KILL_CHILDREN,
   mintingProvider,
   noGateway,
+  remoteWords,
   request,
   runtime,
   TEST_AGENT,
@@ -1752,6 +1761,171 @@ describe("SSH Worker with Docker", () => {
         });
       },
     );
+
+  /** The recovery of `request`'s Attempt after a restart. */
+  const recoveryOf = (succeeded: boolean) =>
+    ({
+      attemptId: request.attemptId,
+      repository: request.repository,
+      worker: WORKER,
+      ref: request.salvageRef,
+      permissions: "write",
+      succeeded,
+      open: false,
+      rejected: Option.none(),
+    }) as const;
+
+  const recoverySink = {
+    salvage: () => Effect.void,
+    comments: () => Effect.void,
+    windows: aloneOnItem(),
+  };
+
+  for (const change of ["docker-installed", "docker-removed"] as const)
+    for (const succeeded of [true, false])
+      it.effect(
+        `refuses to recover ${succeeded ? "a succeeded" : "a failed"} Attempt's checkout ${
+          change === "docker-installed"
+            ? "from before Docker, since the SSH user can now use Docker"
+            : "of a container as the SSH user once the machine has no Docker"
+        }`,
+        () => {
+          const machine = change === "docker-installed" ? fakeMachine() : dockerMachine();
+          const credentials = mintingProvider();
+          const storage = new StubStorage();
+          return Effect.gen(function* () {
+            yield* stopWhileRunning(machine, credentials, storage);
+            machine.state.docker = change === "docker-installed" ? "running" : "absent";
+            machine.state.salvage = "dirty";
+            const before = machine.state.calls.length;
+            const failure = yield* Effect.gen(function* () {
+              const executor = yield* Executor;
+              return yield* executor.recover(
+                recoveryOf(succeeded),
+                recoverySink,
+                Effect.succeed(request.commitAuthor),
+              );
+            }).pipe(
+              Effect.flip,
+              Effect.scoped,
+              Effect.provide(runtime(machine, credentials, completes, storage)),
+            );
+            assert.include(
+              failure.message,
+              change === "docker-installed"
+                ? "is from before the machine used containers"
+                : "no longer has a container runtime",
+            );
+            assert.deepStrictEqual(hostGitInCheckout(machine, before), []);
+          });
+        },
+      );
+
+  for (const change of ["docker-installed", "docker-removed"] as const)
+    it.effect(
+      change === "docker-installed"
+        ? "salvages a kept checkout from before Docker as the SSH user once Docker is installed"
+        : "salvages a kept container checkout in a container once the machine has no Docker",
+      () => {
+        const machine = change === "docker-installed" ? fakeMachine() : dockerMachine();
+        const refusing = { value: true };
+        const attemptRuntime = refusingCancel(refusing)(
+          stubAttemptRuntime(new StubStorage(), fails),
+        );
+        return Effect.gen(function* () {
+          const executor = yield* Executor;
+          const failure = yield* (yield* executor.prepare(request)).launch(sink).pipe(Effect.flip);
+          assert.strictEqual(failure.message, "The parent stopped");
+          machine.state.docker = change === "docker-installed" ? "running" : "absent";
+          machine.state.salvage = "dirty";
+          yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
+          const before = machine.state.calls.length;
+          refusing.value = false;
+          yield* executor.cancel(request.attemptId, "cancel");
+          const calls = machine.state.calls.slice(before);
+          const hostGit = hostGitInCheckout(machine, before);
+          const containerGit = calls.filter(
+            ({ line, container }) => container !== undefined && line.includes("'git'"),
+          );
+          const hostStop = calls.findIndex(({ line }) => line === KILL_CHILDREN);
+          const containerStop = calls.findIndex(({ line, container }) => {
+            const words = remoteWords(line);
+            return (
+              container === undefined &&
+              words[2] === STOP_CHILDREN_SCRIPT &&
+              words[5] === CONTAINER &&
+              words.at(-1) === WORKTREE
+            );
+          });
+          const stop = change === "docker-installed" ? hostStop : containerStop;
+          assert(stop >= 0, "the cancel stops the Attempt's children where they ran");
+          assert.strictEqual(
+            change === "docker-installed" ? containerStop : hostStop,
+            -1,
+            "the cancel doesn't stop the children where they didn't run",
+          );
+          const firstGit = calls.findIndex(
+            (call) => hostGit.includes(call) || containerGit.includes(call),
+          );
+          assert(stop < firstGit, "the cancel stops the children before the salvage's first git");
+          if (change === "docker-installed") {
+            assert(
+              hostGit.length > 0,
+              "the salvage's git runs as the SSH user, as the Attempt did",
+            );
+            assert.deepStrictEqual(containerGit, []);
+            assert(
+              !calls.some(({ line }) => line.startsWith("exec 'docker' 'run' ")),
+              "the salvage starts no container for a checkout from before Docker",
+            );
+          } else {
+            assert.deepStrictEqual(
+              hostGit,
+              [],
+              "the SSH user runs no git in a container's checkout",
+            );
+            assert(containerGit.length > 0, "the salvage's git runs in the Attempt's container");
+          }
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            executorOver(machine, mintingProvider(), ADDRESS, attemptRuntime).pipe(
+              Layer.provide(noGateway),
+            ),
+          ),
+        );
+      },
+    );
+
+  it.effect("removes a succeeded Attempt's container checkout and its marker in a recovery", () => {
+    const machine = dockerMachine();
+    const credentials = mintingProvider();
+    const storage = new StubStorage();
+    return Effect.gen(function* () {
+      yield* stopWhileRunning(machine, credentials, storage);
+      assert.deepStrictEqual([...machine.state.markers], [MARKER]);
+      const before = machine.state.calls.length;
+      const recovered = yield* Effect.gen(function* () {
+        const executor = yield* Executor;
+        return yield* executor.recover(
+          recoveryOf(true),
+          recoverySink,
+          Effect.succeed(request.commitAuthor),
+        );
+      }).pipe(Effect.scoped, Effect.provide(runtime(machine, credentials, completes, storage)));
+      assert.strictEqual(recovered, "found");
+      const calls = machine.state.calls.slice(before);
+      assert(
+        calls.some(
+          ({ line, container }) =>
+            container === undefined && line.includes('rm -rf "$1"') && line.includes(WORKTREE),
+        ),
+        "the standalone checkout is removed",
+      );
+      assert.deepStrictEqual([...machine.state.markers], [], "the marker goes with the checkout");
+      assert.deepStrictEqual(hostGitInCheckout(machine, before), []);
+    });
+  });
 
   it.effect(
     "fails preflight when the SSH user is in the docker group but has no docker CLI",

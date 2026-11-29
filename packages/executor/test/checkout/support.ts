@@ -41,6 +41,7 @@ import {
   type CheckoutAccess,
   checkoutLifecycleFor,
   type PreparationAccess,
+  type RecoveredPlace,
 } from "../../src/checkout/checkout.ts";
 import {
   CheckoutRequest,
@@ -399,7 +400,8 @@ const withPreparation = (
 
 /**
  * Returns `place` with its stop, access, and disposal recorded in `events`, in order, and each
- * git command at the place and each command with its access in `commands`, as `command args…`.
+ * git command at the place, each command with its access, and each git command in the checkout
+ * that a preparation creates in `commands`, as `command args…`.
  */
 export const observe = (place: AttemptPlace) => {
   const events: Array<string> = [];
@@ -429,7 +431,20 @@ export const observe = (place: AttemptPlace) => {
     },
     stop: (operation) => note(`stop ${operation}`).pipe(Effect.andThen(place.stop(operation))),
     access: {
-      prepare: (brain) => held("access", place.access.prepare(brain)),
+      prepare: (brain) =>
+        held("access", place.access.prepare(brain)).pipe(
+          Effect.map((access) => ({
+            ...access,
+            checkout: (author) => {
+              const operations = access.checkout(author);
+              return {
+                ...operations,
+                git: (operation, args) =>
+                  ran("git", args).pipe(Effect.andThen(operations.git(operation, args))),
+              };
+            },
+          })),
+        ),
       cleanup: held("cleanup access", place.access.cleanup),
     },
     dispose: (checkout) => note(disposed(checkout)).pipe(Effect.andThen(place.dispose(checkout))),
@@ -456,20 +471,17 @@ export const blockedAt = (
           ? access.git(operation, args, author).pipe(Effect.andThen(block))
           : access.git(operation, args, author),
     }));
-  return {
-    ...place,
-    form: {
-      ...place.form,
-      operations: (git) => {
-        const operations = place.form.operations(git);
-        return {
-          ...operations,
-          git: (operation, args) =>
-            args.includes("update-ref") ? block : operations.git(operation, args),
-        };
-      },
+  return withPreparation(place, (access) => ({
+    ...access,
+    checkout: (author) => {
+      const operations = access.checkout(author);
+      return {
+        ...operations,
+        git: (operation, args) =>
+          args.includes("update-ref") ? block : operations.git(operation, args),
+      };
     },
-  };
+  }));
 };
 
 /** Returns `place` whose access fails the script that prepares the step output directory. */
@@ -497,6 +509,19 @@ export const originRef = (stand: Stand, ref: string) =>
     "--format=%(objectname)",
     `refs/heads/${ref}`,
   ]).pipe(Effect.map((output) => Option.fromNullishOr(output.trim() || undefined)));
+
+/**
+ * Returns the `locate` of a recovery that finds `place`, like the local kind: the checkout is
+ * there if the listing has it (`listed`) and it exists.
+ */
+export const located = (place: AttemptPlace, listed = true) =>
+  Effect.succeedSome<RecoveredPlace>({
+    place,
+    checkout: listed
+      ? place.commands.exists("cleanup", place.form.layout.worktree)
+      : Effect.succeed(false),
+    leftover: false,
+  });
 
 /** Removes the checkout at `layout.worktree` outside the lifecycle. */
 export const removeCheckout = (layout: AttemptPlace["form"]["layout"]) =>

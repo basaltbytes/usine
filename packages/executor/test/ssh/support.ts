@@ -32,6 +32,7 @@ import {
   WorkerName,
   WorkerRoot,
 } from "@usine/core/worker";
+import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
 import {
   completes,
   type StubParent,
@@ -188,6 +189,8 @@ interface FakeMachineState {
   /** Whether the SSH connection drops while the machine's resources are read, so `ssh` exits 255. */
   resourcesDisconnect: boolean;
   cacheExists: boolean;
+  /** Whether the SSH connection drops on `test`, so `ssh` exits 255 for an existence check. */
+  testDisconnects: boolean;
   /** Paths that `find` lists under the Worker's `attempts` directory besides the existing checkout. */
   readonly attemptPaths: Array<string>;
   /** Whether a clone fails with git's token in its stderr. */
@@ -405,6 +408,7 @@ export const fakeMachine = () => {
     threadsMax: 62_000,
     pidMax: 4_194_304,
     cacheExists: false,
+    testDisconnects: false,
     attemptPaths: [],
     cloneEchoesToken: false,
     cloneError: undefined,
@@ -954,7 +958,10 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
     }
     if (line.startsWith("exec 'find' ") && line.includes("/repos'"))
       return oneShotHandle(`${WORKER_ROOT}/repos/acme_demo.git${NUL}`, 0);
-    if (line.startsWith("exec 'test' ")) return oneShotHandle("", state.cacheExists ? 0 : 1);
+    if (line.startsWith("exec 'test' "))
+      return state.testDisconnects
+        ? oneShotHandle("", 255, "Connection to 203.0.113.91 closed by remote host.\n")
+        : oneShotHandle("", state.cacheExists ? 0 : 1);
     if (line.includes("&& exec 'git' 'clone'") && state.cloneError !== undefined)
       return oneShotHandle("", 128, state.cloneError);
     if (line.includes("&& exec 'git' 'clone'") && state.cloneEchoesToken) {
@@ -1228,6 +1235,33 @@ export const noGateway = Layer.succeed(
 );
 
 /**
+ * Returns the SSH executor for `address` on the fake machine, over `attemptRuntime`, with tokens
+ * minted by `credentials`. The caller provides the HTTP client for the Gateway's admin API.
+ */
+export const executorOver = (
+  machine: ReturnType<typeof fakeMachine>,
+  credentials: ReturnType<typeof mintingProvider>,
+  address: SshWorkerAddress,
+  attemptRuntime: Layer.Layer<AttemptRuntime>,
+  /** Replaces the executor's own login and binary checks. */
+  probes: Pick<SshExecutorOptions, "harnessReadiness" | "attemptConnections"> = {},
+  harnesses: typeof harnessesLive = harnessesLive,
+) =>
+  sshLayer({
+    workers: [address],
+    instance: INSTANCE,
+    instanceId: INSTANCE_ID,
+    interruptGrace: "2 seconds",
+    ...probes,
+  }).pipe(
+    Layer.provide(harnesses),
+    Layer.provide(machine.layer),
+    Layer.provide(credentials.layer),
+    Layer.provide(attemptRuntime),
+    Layer.provide(hostLoginLockLayer),
+  );
+
+/**
  * Returns the SSH executor for `address` on the fake machine, with parents scripted by
  * `parent` and tokens minted by `credentials`. The caller provides the HTTP client for the
  * Gateway's admin API.
@@ -1243,18 +1277,13 @@ export const executorLayer = (
   probes: Pick<SshExecutorOptions, "harnessReadiness" | "attemptConnections"> = {},
   harnesses: typeof harnessesLive = harnessesLive,
 ) =>
-  sshLayer({
-    workers: [address],
-    instance: INSTANCE,
-    instanceId: INSTANCE_ID,
-    interruptGrace: "2 seconds",
-    ...probes,
-  }).pipe(
-    Layer.provide(harnesses),
-    Layer.provide(machine.layer),
-    Layer.provide(credentials.layer),
-    Layer.provide(stubAttemptRuntime(storage, parent)),
-    Layer.provide(hostLoginLockLayer),
+  executorOver(
+    machine,
+    credentials,
+    address,
+    stubAttemptRuntime(storage, parent),
+    probes,
+    harnesses,
   );
 
 /**
