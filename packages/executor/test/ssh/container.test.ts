@@ -25,7 +25,7 @@ import { Deferred, Effect, Fiber, Layer, Option, Redacted, References, Schema } 
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { readFileSync } from "node:fs";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
-import { SHARED_CACHES } from "../../src/remote/container.ts";
+import { SHARED_CACHES, STOP_CHILDREN_SCRIPT } from "../../src/remote/container.ts";
 import { ATTEMPT_IMAGE, type SshWorkerAddress, SshWorkers } from "../../src/ssh/ssh.ts";
 import { refusingCancel } from "../checkout/support.ts";
 import {
@@ -49,8 +49,10 @@ import {
   fakeMachine,
   INSTANCE,
   INSTANCE_ID,
+  KILL_CHILDREN,
   mintingProvider,
   noGateway,
+  remoteWords,
   request,
   runtime,
   TEST_AGENT,
@@ -1845,6 +1847,27 @@ describe("SSH Worker with Docker", () => {
           const containerGit = calls.filter(
             ({ line, container }) => container !== undefined && line.includes("'git'"),
           );
+          const hostStop = calls.findIndex(({ line }) => line === KILL_CHILDREN);
+          const containerStop = calls.findIndex(({ line, container }) => {
+            const words = remoteWords(line);
+            return (
+              container === undefined &&
+              words[2] === STOP_CHILDREN_SCRIPT &&
+              words[5] === CONTAINER &&
+              words.at(-1) === WORKTREE
+            );
+          });
+          const stop = change === "docker-installed" ? hostStop : containerStop;
+          assert(stop >= 0, "the cancel stops the Attempt's children where they ran");
+          assert.strictEqual(
+            change === "docker-installed" ? containerStop : hostStop,
+            -1,
+            "the cancel doesn't stop the children where they didn't run",
+          );
+          const firstGit = calls.findIndex(
+            (call) => hostGit.includes(call) || containerGit.includes(call),
+          );
+          assert(stop < firstGit, "the cancel stops the children before the salvage's first git");
           if (change === "docker-installed") {
             assert(
               hostGit.length > 0,
