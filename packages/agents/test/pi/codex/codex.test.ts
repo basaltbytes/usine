@@ -3,6 +3,7 @@ import { CONTINUATION_MESSAGE } from "../../../src/harness/continuation.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  type AgentSessionEvent,
   AgentSessionId,
   ChildSession,
   EndpointName,
@@ -37,7 +38,6 @@ import {
   AgentResultError,
   ChildRequest,
   ChildBackend,
-  ChildSessionLifecycle,
   ChildSessionJournal,
   type OnDelivery,
   PoolUnavailableError,
@@ -1017,6 +1017,140 @@ describe("Codex child backend", () => {
         }).pipe(Effect.scoped),
     );
 
+  /**
+   * A Codex app-server whose notifications are a queue, whose `turn/start` returns `turn-<n>`, and
+   * whose `thread/resume` returns `resumed`. Records the requests' methods in `methods`.
+   */
+  const scriptedServer = (resumed?: Schema.Json) =>
+    Effect.gen(function* () {
+      const notifications = yield* Queue.make<CodexNotification, Cause.Done>();
+      const methods: Array<string> = [];
+      const responses = new Map(
+        Object.entries(successfulResponses([{ id: "gpt-5.6-terra", model: "gpt-5.6-terra" }])),
+      );
+      let turns = 0;
+      const server = Layer.succeed(CodexAppServer)({
+        stop: () => Effect.void,
+        open: () =>
+          Effect.succeed({
+            notifications: Stream.fromQueue(notifications),
+            notify: () => Effect.void,
+            close: Queue.end(notifications).pipe(Effect.asVoid),
+            request: (_operation, method) =>
+              Effect.sync(() => {
+                methods.push(method);
+                if (method === "thread/resume" && resumed !== undefined) return resumed;
+                if (method !== "turn/start") return responses.get(method) ?? {};
+                turns += 1;
+                return { turn: { id: `turn-${turns}` } };
+              }),
+          }),
+      });
+      return { notifications, methods, server };
+    });
+
+  /** Collects the events of `running` in the session's scope. */
+  const collected = (running: { readonly events: Stream.Stream<AgentSessionEvent, unknown> }) =>
+    Effect.gen(function* () {
+      const events: Array<AgentSessionEvent> = [];
+      yield* Effect.forkScoped(
+        running.events.pipe(
+          Stream.runForEach((event) => Effect.sync(() => events.push(event))),
+          Effect.ignore,
+        ),
+      );
+      /** Waits until `predicate` holds for a collected event. */
+      const until = (predicate: (event: AgentSessionEvent) => boolean) =>
+        Effect.gen(function* () {
+          while (!events.some(predicate)) yield* Effect.yieldNow;
+          // Lets the notification fiber finish handling the notification that emitted the event.
+          for (let step = 0; step < 10; step += 1) yield* Effect.yieldNow;
+        });
+      return { events, until };
+    });
+
+  const commandItem = (turnId: string, id: string, status: "inProgress" | "completed") => ({
+    method: status === "inProgress" ? "item/started" : "item/completed",
+    params: { threadId: "thread-1", turnId, item: { type: "commandExecution", id, status } },
+  });
+
+  it.effect("interrupts a paused turn after an earlier turn ended with a tool call running", () =>
+    Effect.gen(function* () {
+      const { notifications, methods, server } = yield* scriptedServer();
+      yield* Effect.gen(function* () {
+        const running = yield* (yield* ChildBackend).launch(
+          ChildRequest.make({ ...request(), held: true }),
+        );
+        const { until } = yield* collected(running);
+        yield* Queue.offerAll(notifications, [
+          commandItem("turn-1", "tool-1", "inProgress"),
+          {
+            method: "item/completed",
+            params: {
+              threadId: "thread-1",
+              turnId: "turn-1",
+              item: { type: "agentMessage", id: "answer", text: "First answer" },
+            },
+          },
+          {
+            method: "turn/completed",
+            params: { turn: { id: "turn-1", status: "completed", error: null } },
+          },
+        ]);
+        yield* until(
+          (event) => event._tag === "SessionIdle" && Option.contains(event.message, "First answer"),
+        );
+        yield* running.intervene(OperatorMessage.make({ message: "Check the tests" }), noDelivery);
+        assert.strictEqual(methods.filter((method) => method === "turn/start").length, 2);
+        yield* running.intervene(Interrupt.make(), noDelivery);
+        assert.include(
+          methods,
+          "turn/interrupt",
+          "the call that the earlier turn left running doesn't hold the pause",
+        );
+      }).pipe(Effect.provide(codexChild.pipe(Layer.provide(server))));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("interrupts a reattached paused turn once its restored tool calls finish", () =>
+    Effect.gen(function* () {
+      const saved = HarnessSession.make({
+        id: HarnessSessionId.make("thread-1"),
+        cwd: request().cwd,
+      });
+      const { notifications, methods, server } = yield* scriptedServer({
+        modelProvider: "openai",
+        thread: {
+          id: "thread-1",
+          turns: [
+            {
+              id: "active-turn",
+              status: "inProgress",
+              items: [
+                { type: "commandExecution", id: "tool-1", status: "inProgress" },
+                { type: "commandExecution", id: "tool-2", status: "inProgress" },
+              ],
+            },
+          ],
+        },
+      });
+      yield* Effect.gen(function* () {
+        const running = yield* (yield* ChildBackend).launch(
+          ChildRequest.make({ ...request(), resume: Option.some(saved), paused: true }),
+        );
+        const { until } = yield* collected(running);
+        const interrupts = () => methods.filter((method) => method === "turn/interrupt").length;
+        assert.strictEqual(interrupts(), 0, "the restored calls run when the turn reattaches");
+        yield* Queue.offer(notifications, commandItem("active-turn", "tool-1", "completed"));
+        yield* until((event) => event._tag === "ToolFinished" && event.callId === "tool-1");
+        assert.strictEqual(interrupts(), 0, "a restored call still runs");
+        yield* Queue.offer(notifications, commandItem("active-turn", "tool-2", "completed"));
+        yield* until((event) => event._tag === "ToolFinished" && event.callId === "tool-2");
+        assert.strictEqual(interrupts(), 1);
+      }).pipe(Effect.provide(codexChild.pipe(Layer.provide(server))));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect(
     "pauses without closing Codex and resumes a held conversation on its existing thread",
     () =>
@@ -1106,76 +1240,6 @@ describe("Codex child backend", () => {
         }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server))));
       }).pipe(Effect.scoped),
   );
-  it.effect(
-    "does not resume or report an infrastructure failure after its attempt is released",
-    () =>
-      Effect.gen(function* () {
-        const notifications = yield* Queue.make<
-          CodexNotification,
-          SessionOperationError | Cause.Done
-        >();
-        const stopping = yield* Deferred.make<void>();
-        const errors: unknown[] = [];
-        const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
-          if (logLevel.toUpperCase() === "ERROR" || logLevel.toUpperCase() === "WARN")
-            errors.push(message);
-        });
-        let opens = 0;
-        let closes = 0;
-        const responses: Record<string, Schema.Json> = successfulResponses([
-          { id: "gpt-5.6-terra", model: "gpt-5.6-terra" },
-        ]);
-        const server = Layer.succeed(CodexAppServer)({
-          stop: () => Effect.void,
-          open: () =>
-            Effect.sync(() => {
-              opens += 1;
-              return {
-                notifications: Stream.fromQueue(notifications),
-                notify: () => Effect.void,
-                close: Effect.sync(() => {
-                  closes += 1;
-                }),
-                request: (_operation, method) => Effect.succeed(responses[method] ?? {}),
-              } satisfies CodexConnection;
-            }),
-        });
-        yield* Effect.gen(function* () {
-          const running = yield* (yield* ChildBackend).launch(
-            request(
-              undefined,
-              undefined,
-              RemoteShell.make({
-                ssh: { command: "ssh", args: [] },
-                sshEnvironment: {},
-                destination: "worker",
-              }),
-            ),
-          );
-          yield* Deferred.succeed(stopping, undefined);
-          yield* Queue.fail(
-            notifications,
-            SessionOperationError.make({
-              operation: "stream",
-              sessionId: Option.some(running.session.id),
-              message: "The transport closed during shutdown",
-              cause: ChildProcessLost.make({ exitCode: 143, stderrTail: "" }),
-            }),
-          );
-          yield* TestClock.adjust(0);
-          yield* running.interrupt;
-          assert.strictEqual(opens, 1);
-          assert.strictEqual(closes, 0);
-          assert.deepStrictEqual(errors, []);
-        }).pipe(
-          Effect.provide(codexChild.pipe(Layer.provide(server))),
-          Effect.provideService(ChildSessionLifecycle, { isStopping: Deferred.isDone(stopping) }),
-          Effect.provide(Logger.layer([logger])),
-          Effect.scoped,
-        );
-      }),
-  );
-
   for (const ending of ["completed", "guidance-during-interrupt", "retained"] as const) {
     it.effect(`resends unconsumed guidance before the next Codex turn (${ending})`, () =>
       Effect.gen(function* () {

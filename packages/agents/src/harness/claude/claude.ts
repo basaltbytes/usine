@@ -221,8 +221,6 @@ interface ClaudeState {
    * then starts the next turn instead of joining a running one.
    */
   readonly betweenTurns: boolean;
-  /** The tool names of the calls that started and haven't finished, by call ID. */
-  readonly tools: ReadonlyMap<string, string>;
   /** Whether Claude reports its session state, so that its idle state ends a turn. */
   readonly reportsSessionState: boolean;
   /** The answer of the last turn, until Claude reports that the session is idle. */
@@ -610,7 +608,6 @@ const makeClaudeSessions = Effect.gen(function* () {
       current: launched,
       taskSaved: start._tag === "StartResume" && !unprompted,
       betweenTurns: launched.retained ? unprompted || startsIdle : prompts.length === 0,
-      tools: new Map(),
       reportsSessionState: false,
       completedTurn: Option.none(),
       retries: 0,
@@ -818,10 +815,8 @@ const makeClaudeSessions = Effect.gen(function* () {
           if (Option.isSome(used.value.restored)) yield* logRestored(used.value.restored.value);
           yield* channel.emit(SessionTokensUpdated.make({ session, ...used.value.usage }));
         }
-        const events = yield* Ref.modify(state, (current) => {
-          const read = sessionEventsFrom(message, session, current.tools, toolName);
-          return [read.events, { ...current, tools: read.tools }];
-        });
+        const inFlight = yield* channel.toolsInFlight;
+        const events = sessionEventsFrom(message, session, inFlight, toolName);
         for (const event of events) yield* channel.emit(event);
         if (!Schema.is(ClaudeResultMessage)(message)) return;
         yield* conversation.turnStarted;
@@ -926,6 +921,7 @@ const makeClaudeSessions = Effect.gen(function* () {
         return [taskSaved, { ...current, taskSaved }];
       }));
       yield* channel.emit(SessionTokensUpdated.make({ session, ...usage.restart() }));
+      yield* conversation.processLost;
       yield* conversation.processRestarted;
       provider.clear();
       yield* Ref.update(state, (current) => ({
@@ -946,17 +942,13 @@ const makeClaudeSessions = Effect.gen(function* () {
         ),
       );
       // The new process runs no turn until recovery sends one.
-      const { tools } = yield* Ref.getAndUpdate(state, (current) => ({
+      yield* Ref.update(state, (current) => ({
         ...current,
         current: relaunched,
         betweenTurns: true,
-        tools: new Map(),
       }));
-      yield* conversation.recover(
-        [...tools].map(([callId, tool]) => ({ callId, tool })),
-        send,
-        empty,
-      );
+      const interrupted = yield* channel.endToolsInFlight;
+      yield* conversation.recover(interrupted, send, empty);
       yield* Effect.logInfo("Resumed the Claude child's session", {
         sessionId: session.id,
         harnessSessionId: reference.id,

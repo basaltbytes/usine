@@ -10,7 +10,12 @@ import {
   ToolStarted,
 } from "@usine/core/agent/session";
 import { Option, Schema } from "effect";
-import { AgentCapacityError, AgentResultError, harnessFailure } from "../../runtime.ts";
+import {
+  AgentCapacityError,
+  AgentResultError,
+  harnessFailure,
+  type InterruptedTool,
+} from "../../runtime.ts";
 import { Receipt } from "../receipts.ts";
 
 const ClaudeTextBlock = Schema.Struct({
@@ -244,18 +249,18 @@ export const loginCheck = (message: Schema.Json, spentTokens: boolean): LoginChe
 };
 
 /**
- * Returns the transcript events in `message`, and the open tool calls by ID after it. `tools` names
- * the open tool calls by ID before it, and `toolName` maps the name that Claude Code reports to the
+ * Returns the transcript events in `message`. `tools` are the tool calls in flight before it, which
+ * name the calls that it finishes, and `toolName` maps the name that Claude Code reports to the
  * name that events carry.
  */
 export const sessionEventsFrom = (
   message: Schema.Json,
   session: AgentSession,
-  tools: ReadonlyMap<string, string>,
+  tools: ReadonlyArray<InterruptedTool>,
   toolName: (reported: string) => string = (reported) => reported,
-) => {
+): ReadonlyArray<AgentSessionEvent> => {
   const events: Array<AgentSessionEvent> = [];
-  const open = new Map(tools);
+  const open = new Map(tools.map(({ callId, tool }) => [callId, tool]));
   if (Schema.is(ClaudeContentMessage)(message))
     for (const block of message.message.content) {
       // Emits only text blocks of completed assistant messages; streaming deltas are not recorded.
@@ -285,7 +290,7 @@ export const sessionEventsFrom = (
         open.delete(block.tool_use_id);
       }
     }
-  return { events, tools: open };
+  return events;
 };
 
 /** The HTTP status of a rate-limited request, including a request over the usage limit. */

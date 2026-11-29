@@ -1,0 +1,280 @@
+import { assert, describe, it } from "@effect/vitest";
+import { ToolFinished } from "@usine/core/agent/session";
+import { Cause, Effect, Fiber, Option, Queue, Ref, Stream } from "effect";
+import { TestClock } from "effect/testing";
+import { type ChildHost, LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
+import { ChildProcessLost } from "../../src/child-host/process.ts";
+import type { ContinuationPolicy } from "../../src/harness/continuation.ts";
+import { sessionRecovery } from "../../src/harness/recovery.ts";
+import {
+  type AgentSessionError,
+  ChildSessionJournal,
+  ChildSessionLifecycle,
+  RestartState,
+  SessionInterruptedError,
+  SessionOperationError,
+} from "../../src/runtime.ts";
+import { capturedLogs, child, conversation } from "./conversation/fixture.ts";
+
+const remote = RemoteShell.make({
+  ssh: { command: "ssh", args: [] },
+  sshEnvironment: {},
+  destination: "worker",
+});
+const local = LocalProcess.make();
+
+/** An output line of the scripted harness: a tool call that starts, or the turn's answer. */
+type Output = { readonly tool: string } | { readonly answer: string };
+type Process = Queue.Queue<Output, SessionOperationError | Cause.Done>;
+
+const failure = (message: string, cause: unknown) =>
+  SessionOperationError.make({ operation: "stream", sessionId: Option.none(), message, cause });
+const lost = failure(
+  "The harness process stopped",
+  ChildProcessLost.make({ exitCode: 255, stderrTail: "" }),
+);
+
+/**
+ * Makes a session over a scripted native transport: each process is a queue of output lines, and
+ * every step that the recovery runs is recorded in `steps`.
+ */
+const scripted = (
+  id: string,
+  options: { readonly host?: ChildHost; readonly reopenFails?: boolean; readonly empty?: boolean },
+) =>
+  Effect.gen(function* () {
+    const steps: Array<string> = [];
+    const step = (name: string) => Effect.sync(() => steps.push(name));
+    const session = child(id);
+    const policy: ContinuationPolicy = {
+      restored: RestartState.make({
+        held: false,
+        idle: Option.none(),
+        idleAnsweredOperator: false,
+      }),
+      journal: ChildSessionJournal.noop,
+      reopen: (native) =>
+        step("policy reopens").pipe(
+          Effect.andThen(native),
+          Effect.catchTag("SessionOperationError", (error) =>
+            Effect.fail(
+              SessionInterruptedError.make({
+                sessionId: session.id,
+                message: `The saved native conversation could not be reopened: ${error.message}`,
+                cause: Option.some(error),
+              }),
+            ),
+          ),
+        ),
+      recover: (state, tools, _unread, emit, send) =>
+        Effect.forEach(tools, (tool) =>
+          emit(ToolFinished.make({ session, ...tool, output: "interrupted", isError: true })),
+        ).pipe(Effect.andThen(send(state.empty === true ? "The task" : "Continue the task."))),
+    };
+    const controls = yield* conversation(session, {}, Option.none(), () => policy);
+    const first: Process = yield* Queue.make<Output, SessionOperationError | Cause.Done>();
+    const second: Process = yield* Queue.make<Output, SessionOperationError | Cause.Done>();
+    const opened = yield* Ref.make(0);
+    const current = Effect.map(Ref.get(opened), (index) => (index === 0 ? first : second));
+    const closing = yield* Ref.make(false);
+    const recovery = yield* sessionRecovery({
+      sessionId: session.id,
+      host: options.host ?? remote,
+      channel: controls.channel,
+      conversation: {
+        processLost: step("processLost").pipe(Effect.andThen(controls.processLost)),
+        processRestarted: step("processRestarted").pipe(Effect.andThen(controls.processRestarted)),
+        recover: controls.recover,
+        isClosing: Effect.flatMap(Ref.get(closing), (closed) =>
+          closed ? Effect.succeed(true) : controls.isClosing,
+        ),
+      },
+      policy,
+      read: Stream.unwrap(Effect.map(current, Stream.fromQueue)).pipe(
+        Stream.runForEach((output) =>
+          "tool" in output ? controls.runTool(output.tool) : controls.finish(output.answer),
+        ),
+      ),
+      release: step("release"),
+      reopen: Effect.gen(function* () {
+        yield* step("reopen");
+        if (options.reopenFails === true)
+          return yield* failure("The new process didn't start", new Error("refused"));
+        return yield* Ref.updateAndGet(opened, (index) => index + 1);
+      }),
+      history: (index) =>
+        step(`history of process ${index}`).pipe(Effect.as(options.empty ?? false)),
+      send: (message) => step(`send ${message}`).pipe(Effect.as("read" as const)),
+      fail: (error: AgentSessionError) =>
+        step(`fail: ${error.message}`).pipe(Effect.andThen(controls.channel.fail(error))),
+      ended: failure("The output ended without a result", new Error("end of output")),
+      lost: "The scripted harness process stopped; reopening its saved session",
+    });
+    return { ...controls, steps, recovery, first, second, closing };
+  });
+
+describe("the recovery of a session from a lost harness process", () => {
+  for (const empty of [false, true])
+    it.effect(
+      `reopens a remote process lost during a tool call and ${empty ? "sends the task to an empty history" : "continues the task"}`,
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* scripted(`lost-${empty}`, { empty });
+          yield* Effect.forkChild(harness.recovery.loop);
+          yield* Queue.offer(harness.first, { tool: "call-1" });
+          yield* Queue.fail(harness.first, lost);
+          yield* Queue.offer(harness.second, { answer: "Done" });
+          const result = yield* Fiber.join(harness.result);
+          const events = yield* harness.events;
+          const inFlight = yield* harness.channel.toolsInFlight;
+          assert.strictEqual(result.message, "Done");
+          assert.deepStrictEqual(harness.steps, [
+            "processLost",
+            "release",
+            "policy reopens",
+            "reopen",
+            "history of process 1",
+            "processRestarted",
+            `send ${empty ? "The task" : "Continue the task."}`,
+          ]);
+          const finished = events.filter((event) => event._tag === "ToolFinished");
+          assert.deepStrictEqual(
+            finished.map(({ callId, isError }) => ({ callId, isError })),
+            [{ callId: "call-1", isError: true }],
+          );
+          assert.deepStrictEqual(inFlight, []);
+        }),
+    );
+
+  const failures: ReadonlyArray<
+    readonly [string, ChildHost, (process: Process) => Effect.Effect<boolean>, string]
+  > = [
+    ["a lost local process", local, Queue.fail(lost), "The harness process stopped"],
+    [
+      "a remote failure that isn't a lost process",
+      remote,
+      Queue.fail(failure("The request failed", new Error("refused"))),
+      "The request failed",
+    ],
+    [
+      "an output that ends without a result",
+      remote,
+      Queue.end,
+      "The output ended without a result",
+    ],
+  ];
+  for (const [name, host, end, message] of failures)
+    it.effect(`fails the session on ${name}`, () =>
+      Effect.gen(function* () {
+        const harness = yield* scripted(name, { host });
+        yield* Effect.forkChild(harness.recovery.loop);
+        yield* end(harness.first);
+        const error = yield* Effect.flip(Fiber.join(harness.result));
+        assert.strictEqual(error.message, message);
+        assert.deepStrictEqual(harness.steps, [`fail: ${message}`]);
+      }),
+    );
+
+  it.effect("ends the loop without a failure when the output of a closing session ends", () =>
+    Effect.gen(function* () {
+      const harness = yield* scripted("closing", {});
+      const loop = yield* Effect.forkChild(harness.recovery.loop);
+      yield* Ref.set(harness.closing, true);
+      yield* Queue.end(harness.first);
+      yield* Fiber.join(loop);
+      assert.deepStrictEqual(harness.steps, []);
+      assert.isUndefined(harness.result.pollUnsafe());
+    }),
+  );
+
+  it.effect("neither reopens nor fails again when the process of an ended session is lost", () =>
+    Effect.gen(function* () {
+      const harness = yield* scripted("ended", {});
+      const loop = yield* Effect.forkChild(harness.recovery.loop);
+      const outside = failure("The operator's operation failed", new Error("refused"));
+      yield* harness.channel.fail(outside);
+      yield* Queue.fail(harness.first, lost);
+      yield* Queue.end(harness.second);
+      yield* Fiber.join(loop);
+      const error = yield* Effect.flip(Fiber.join(harness.result));
+      assert.strictEqual(error, outside);
+      assert.deepStrictEqual(harness.steps, []);
+    }),
+  );
+
+  it.effect("neither reopens nor fails nor warns while the attempt stops", () => {
+    const logs = capturedLogs();
+    return Effect.gen(function* () {
+      const harness = yield* scripted("stopping", {});
+      const loop = yield* Effect.forkChild(harness.recovery.loop);
+      yield* Queue.fail(harness.first, lost);
+      yield* Fiber.join(loop);
+      const report = yield* Effect.forkChild(harness.recovery.report(lost));
+      yield* TestClock.adjust("1 hour");
+      assert.isUndefined(report.pollUnsafe(), "the report never returns to its caller");
+      assert.deepStrictEqual(harness.steps, []);
+      assert.isUndefined(harness.result.pollUnsafe());
+      assert.deepStrictEqual(
+        logs.entries.filter(({ logLevel }) => ["WARN", "ERROR"].includes(logLevel.toUpperCase())),
+        [],
+      );
+    }).pipe(
+      Effect.provideService(ChildSessionLifecycle, { isStopping: Effect.succeed(true) }),
+      Effect.provide(logs.layer),
+    );
+  });
+
+  it.effect("fails the session as interrupted without a reset when the reopen fails", () =>
+    Effect.gen(function* () {
+      const harness = yield* scripted("reopen-fails", { reopenFails: true });
+      yield* Effect.forkChild(harness.recovery.loop);
+      yield* Queue.fail(harness.first, lost);
+      const error = yield* Effect.flip(Fiber.join(harness.result));
+      assert.strictEqual(error._tag, "SessionInterruptedError");
+      assert.deepStrictEqual(harness.steps, [
+        "processLost",
+        "release",
+        "policy reopens",
+        "reopen",
+        `fail: ${error.message}`,
+      ]);
+    }),
+  );
+
+  it.effect("reopens once when the read and an operation outside it report the same loss", () =>
+    Effect.gen(function* () {
+      const harness = yield* scripted("reported-twice", {});
+      yield* Effect.forkChild(harness.recovery.loop, { startImmediately: true });
+      yield* harness.recovery.report(lost);
+      assert.deepStrictEqual(harness.steps, [], "the loop's read recovers the loss");
+      yield* Queue.fail(harness.first, lost);
+      yield* Queue.offer(harness.second, { answer: "Done" });
+      const result = yield* Fiber.join(harness.result);
+      assert.strictEqual(result.message, "Done");
+      assert.strictEqual(harness.steps.filter((step) => step === "reopen").length, 1);
+    }),
+  );
+
+  it.effect("recovers a loss reported before the loop reads, and returns other failures", () =>
+    Effect.gen(function* () {
+      const harness = yield* scripted("reported-first", {});
+      const other = failure("The turn didn't start", new Error("refused"));
+      const returned = yield* Effect.flip(harness.recovery.report(other));
+      assert.strictEqual(returned, other);
+      yield* harness.recovery.report(lost);
+      yield* Effect.forkChild(harness.recovery.loop);
+      yield* Queue.offer(harness.second, { answer: "Done" });
+      const result = yield* Fiber.join(harness.result);
+      assert.strictEqual(result.message, "Done");
+      assert.deepStrictEqual(harness.steps, [
+        "processLost",
+        "release",
+        "policy reopens",
+        "reopen",
+        "history of process 1",
+        "processRestarted",
+        "send Continue the task.",
+      ]);
+    }),
+  );
+});

@@ -27,8 +27,6 @@ export interface OpenCodeState {
   readonly pending: Pending;
   /** Tool names by call ID, from `session.tool.input.started`. */
   readonly toolNames: ReadonlyMap<string, string>;
-  /** The tool calls that started and haven't finished, by call ID. */
-  readonly toolsInFlight: ReadonlyMap<string, string>;
   /** The text of the latest execution's last text part. */
   readonly lastText: Option.Option<string>;
   readonly retries: number;

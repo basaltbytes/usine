@@ -6,6 +6,7 @@ import {
 } from "@usine/core/agent/session";
 import { Steer } from "@usine/core/attempt/channel";
 import { Effect, Fiber, type Layer, Option, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { RemoteShell } from "../../src/child-host/child-host.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
 import { CONTINUATION_MESSAGE } from "../../src/harness/continuation.ts";
@@ -363,6 +364,60 @@ describe("OpenCode restart", () => {
         "the restart reports the earlier process's background work as unknown",
       );
     }).pipe(Effect.scoped),
+  );
+
+  it.live("ends the call in flight as interrupted when a remote bridge is lost", () =>
+    Effect.gen(function* () {
+      const { server, bridge, running, seen } = yield* launched("OLD", remoteRequest);
+      yield* server.bridges;
+      yield* bridge.lose(lost);
+      const reopened = yield* server.bridges;
+      const continued = yield* reopened.request;
+      assertPrompt(continued, CONTINUATION_MESSAGE);
+      yield* reopened.reply(continued, 200, { data: { id: "msg_continue" } });
+      for (const line of [
+        event("session.inbox.enqueued", { inboxID: "msg_continue" }),
+        ...execution("msg_continue", "AFTER"),
+      ])
+        yield* reopened.emit(line);
+      const result = yield* running.result;
+      assert.strictEqual(result.message, "AFTER");
+      const finished = seen.flatMap((value) =>
+        value._tag === "ToolFinished"
+          ? [{ callId: value.callId, tool: value.tool, isError: value.isError }]
+          : [],
+      );
+      assert.deepStrictEqual(finished, [{ callId: "call_1", tool: "shell", isError: true }]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "ends the wait for the lost bridge's background work before its limit returns the answer",
+    () =>
+      Effect.gen(function* () {
+        const request = ChildRequest.make({
+          ...remoteRequest,
+          maxBackgroundWaitMinutes: Option.some(1),
+        });
+        const { server, bridge, running, until } = yield* launched("OLD", request);
+        for (const line of answeredWithBackground) yield* bridge.emit(line);
+        yield* until("BackgroundWorkUpdated");
+        yield* server.bridges;
+        yield* bridge.lose(lost);
+        const reopened = yield* server.bridges;
+        const continued = yield* reopened.request;
+        assertPrompt(continued, CONTINUATION_MESSAGE);
+        yield* reopened.reply(continued, 200, { data: { id: "msg_continue" } });
+        // The wait limit of the lost bridge's answer passes before the continuation's turn starts.
+        yield* TestClock.adjust("2 minutes");
+        for (const line of [
+          event("session.inbox.enqueued", { inboxID: "msg_continue" }),
+          ...execution("msg_continue", "AFTER"),
+        ])
+          yield* reopened.emit(line);
+        const result = yield* running.result;
+        assert.strictEqual(result.message, "AFTER");
+      }).pipe(Effect.scoped),
   );
 
   it.live(

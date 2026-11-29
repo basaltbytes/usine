@@ -265,10 +265,6 @@ export const openCodeEvents = (context: OpenCodeContext, actions: EventActions) 
       case "session.tool.called": {
         const callId = event.data.id;
         const tool = (yield* Ref.get(state)).toolNames.get(callId) ?? "unknown";
-        yield* Ref.update(state, (latest) => ({
-          ...latest,
-          toolsInFlight: new Map(latest.toolsInFlight).set(callId, tool),
-        }));
         return yield* channel.emit(
           ToolStarted.make({ session, callId, tool, input: event.data.input }),
         );
@@ -276,13 +272,15 @@ export const openCodeEvents = (context: OpenCodeContext, actions: EventActions) 
       case "session.tool.success":
       case "session.tool.failed": {
         const callId = event.data.id;
+        const inFlight = yield* channel.toolsInFlight;
         const tool = yield* Ref.modify(state, (latest) => {
-          const toolsInFlight = new Map(latest.toolsInFlight);
-          const name = toolsInFlight.get(callId) ?? latest.toolNames.get(callId) ?? "unknown";
-          toolsInFlight.delete(callId);
+          const name =
+            inFlight.find((call) => call.callId === callId)?.tool ??
+            latest.toolNames.get(callId) ??
+            "unknown";
           const toolNames = new Map(latest.toolNames);
           toolNames.delete(callId);
-          return [name, { ...latest, toolsInFlight, toolNames }];
+          return [name, { ...latest, toolNames }];
         });
         return yield* channel.emit(
           ToolFinished.make({
