@@ -3840,12 +3840,13 @@ describe("Codex child backend", () => {
   );
 
   it.effect(
-    "names the offered models and the CLI version for a model absent from the catalog",
+    "names the visible offered models and the CLI version for a model absent from the catalog",
     () => {
       const server = connectionLayer({
         ...successfulResponses([
           { id: "gpt-6-astra", model: "gpt-6-astra" },
-          { id: "gpt-5.6-sol", model: "gpt-5.6-sol" },
+          { id: "codex-auto-review", model: "codex-auto-review", hidden: true },
+          { id: "gpt-5.6-sol", model: "gpt-5.6-sol", hidden: false },
         ]),
         initialize: {
           codexHome: "/home/usine/.codex",
@@ -3874,6 +3875,7 @@ describe("Codex child backend", () => {
                 {
                   model: "gpt-6.2-astra",
                   offered: ["gpt-6-astra", "gpt-5.6-sol"],
+                  hidden: ["codex-auto-review"],
                   cliVersion: "0.164.0",
                 },
               ],
@@ -3921,6 +3923,7 @@ describe("Codex child backend", () => {
                     {
                       model: "gpt-never-existed",
                       offered: offeredModels,
+                      hidden: [],
                       cliVersion: cliVersion ?? null,
                     },
                   ],

@@ -9,7 +9,8 @@ import { decodeResponse } from "./codec.ts";
 /**
  * Checks the brain of `spec` against the app server's model catalog. Returns the reasoning effort
  * to send for the model, and fails for a model or effort that Codex doesn't offer. `cliVersion` is
- * the version that `initializeCodex` returned; the unknown-model error names it.
+ * the version that `initializeCodex` returned; the unknown-model error names it. That error lists the
+ * models that Codex shows, and its log entry also lists the hidden ones.
  */
 export const checkCodexModel = Effect.fn("Codex.checkModel")(function* (
   connection: CodexConnection,
@@ -34,10 +35,11 @@ export const checkCodexModel = Effect.fn("Codex.checkModel")(function* (
     (model) => model.id === requestedModel || model.model === requestedModel,
   );
   if (catalogModel === undefined) {
-    const offered = models.map(({ id }) => id);
+    const offered = models.filter(({ hidden }) => hidden !== true).map(({ id }) => id);
     yield* Effect.logError("Codex rejected an unknown model", {
       model: requestedModel,
       offered,
+      hidden: models.filter(({ hidden }) => hidden === true).map(({ id }) => id),
       cliVersion: Option.getOrNull(cliVersion),
     });
     const release = Option.match(cliVersion, {

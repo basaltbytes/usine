@@ -246,9 +246,10 @@ export const AccountUpdated = AccountUpdatedNotification.mapFields(({ authMode }
 export const ModelListResponse = GeneratedModelListResponse.mapFields(({ nextCursor, data }) => ({
   nextCursor,
   data: Schema.Array(
-    data.value.mapFields(({ id, model, supportedReasoningEfforts }) => ({
+    data.value.mapFields(({ id, model, hidden, supportedReasoningEfforts }) => ({
       id,
       model,
+      hidden: Schema.optionalKey(hidden),
       supportedReasoningEfforts: Schema.optionalKey(
         Schema.Array(
           supportedReasoningEfforts.value.mapFields(({ reasoningEffort }) => ({ reasoningEffort })),
