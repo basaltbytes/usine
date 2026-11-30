@@ -77,7 +77,8 @@ import {
   declaredWorkers,
   workerAccesses,
 } from "../projection.ts";
-import { RunUsageReader, type RunUsageView, taskHistoryUsage } from "../usage.ts";
+import { RunUsageReader } from "../usage/usage.ts";
+import { type RunUsageView, taskHistoryUsage } from "../usage/view.ts";
 import { quotaWaits } from "../machines.ts";
 import { type ProvisioningPause, WorkerStatus } from "../../worker-status.ts";
 import { workerAttentionFor } from "../worker-attention.ts";

@@ -9,7 +9,7 @@ import { type Brand, Schema } from "effect";
 import { MachineView } from "../machines.ts";
 import { fillText, jsonBytes, PAGE_BYTES, textStart } from "../page.ts";
 import { RunDurationView, RunSummaryView, UnconfirmedStopView } from "../run.ts";
-import { PoolUsageView } from "../usage.ts";
+import { PoolUsageView } from "../usage/view.ts";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 

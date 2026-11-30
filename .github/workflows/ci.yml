@@ -55,6 +55,7 @@ jobs:
       - run: pnpm format:check
       - run: pnpm knip
       - run: pnpm build
+      - run: node scripts/ci/web-bundle.mjs
       - run: pnpm check
       - run: node scripts/ci/turbo-cache.mjs verify
       - run: pnpm test:scripts

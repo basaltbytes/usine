@@ -24,7 +24,8 @@ import {
 import { type ProjectedItem, projectedItem } from "../../board/items.ts";
 import { taskCards } from "../../board/tasks.ts";
 import { declaredWorkers, runSummaryView } from "../projection.ts";
-import { RunUsageReader, runUsageSource } from "../usage.ts";
+import { RunUsageReader } from "../usage/usage.ts";
+import { runUsageSource } from "../usage/view.ts";
 import { cacheStatistics } from "./cache.ts";
 import { readWorkerCapacity } from "./workers.ts";
 import { runStatisticsView } from "./runs.ts";

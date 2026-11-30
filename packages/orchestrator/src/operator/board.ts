@@ -5,7 +5,7 @@ import { GitHubLabelName } from "@usine/core/label";
 import { isSettledItemState, LaneItemState, LaneName, LaneSource } from "@usine/config/board";
 import { type Brand, Effect, Schema } from "effect";
 import { RunStateTag, RunSummaryView } from "./run.ts";
-import { TaskUsageView } from "./usage.ts";
+import { TaskUsageView } from "./usage/view.ts";
 
 /** The ID of a lane on a Project's Board. */
 export const BoardLaneId = Schema.NonEmptyString.pipe(Schema.brand("BoardLaneId"));
