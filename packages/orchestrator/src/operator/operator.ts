@@ -506,9 +506,12 @@ const makeOperator = Effect.gen(function* () {
         Option.match({
           onNone: () =>
             Effect.as(
-              Effect.logInfo("Cycle budget ask is neither open nor answered; checking the instance", {
-                askId,
-              }),
+              Effect.logInfo(
+                "Cycle budget ask is neither open nor answered; checking the instance",
+                {
+                  askId,
+                },
+              ),
               InstanceScope.make(),
             ),
           onSome: (repository) => Effect.succeed(repositoryScope(instance, repository)),
