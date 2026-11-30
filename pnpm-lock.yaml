@@ -62,9 +62,10 @@ catalogs:
       version: 5.0.5
 
 overrides:
-  '@types/node': 26.6.5
   undici@7: ^7.30.1
   undici@8: ^8.12.2
+  '@types/node': 26.6.5
+  cn@^0.2.4: 0.4.0
 
 patchedDependencies:
   lucode-starlight@1.0.0: 11fdd96b911d376fde182ee54f6992acbf03310714a24e6e0b4a0d351af65500
@@ -4285,11 +4286,6 @@ packages:
     peerDependencies:
       react: ^18 || ^19 || ^19.0.0-rc
       react-dom: ^18 || ^19 || ^19.0.0-rc
-
-  cn@0.2.6:
-    resolution: {integrity: sha512-+i4L0zUGgRcEnhsxueVrP7iBGxBx5iD0WOTYg1MwFEu2ZyCmH5Ov2V1cul2Ht5UchRQQgftCf4be/RxspuW6QQ==}
-    engines: {node: '>=20'}
-    hasBin: true
 
   cn@0.4.0:
     resolution: {integrity: sha512-qOAeUhPwPzBxx6jaeQdo646XIKliKHc2j1ZF7Ngb1o0pJZKH5gq8FkA0aVdUdPFUDXNXyUCXpCtoJISo6dhizg==}
@@ -9861,7 +9857,7 @@ snapshots:
       '@babel/plugin-transform-typescript': 7.29.9(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
       '@babel/preset-typescript': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
       '@dotenvx/dotenvx': 1.75.1
-      cn: 0.2.6
+      cn: 0.4.0
       code-block-writer: 13.0.3
       deepmerge: 4.3.1
       execa: 9.6.1
@@ -10865,8 +10861,6 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
       - '@types/react-dom'
-
-  cn@0.2.6: {}
 
   cn@0.4.0: {}
 
@@ -13891,7 +13885,7 @@ snapshots:
       '@shadcn/registry': 0.2.0(supports-color@10.2.2)
       '@types/validate-npm-package-name': 4.0.2
       browserslist: 4.29.4
-      cn: 0.2.6
+      cn: 0.4.0
       commander: 14.0.3
       dedent: 1.7.2
       deepmerge: 4.3.1
