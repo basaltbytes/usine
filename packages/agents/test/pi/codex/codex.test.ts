@@ -1246,7 +1246,9 @@ describe("Codex child backend", () => {
       const idle = yield* Queue.make<void>();
       const firstInterruptSent = yield* Deferred.make<void>();
       const failFirstInterrupt = yield* Deferred.make<void>();
-      const responses = successfulResponses([{ id: "gpt-5.6-terra", model: "gpt-5.6-terra" }]);
+      const responses: Readonly<Record<string, Schema.Json>> = successfulResponses([
+        { id: "gpt-5.6-terra", model: "gpt-5.6-terra" },
+      ]);
       let turns = 0;
       let interrupts = 0;
       const server = Layer.succeed(CodexAppServer)({
