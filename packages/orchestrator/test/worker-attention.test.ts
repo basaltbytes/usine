@@ -25,7 +25,7 @@ it.effect("asks for a gateway upgrade once for each declared worker whose gatewa
       },
     );
     const { needsYou } = yield* refresh(
-      ReadyOverview.make({ projects: [], loops: [], needsYou: [] }),
+      ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
       [],
       [
         { name: behind, paused: false },

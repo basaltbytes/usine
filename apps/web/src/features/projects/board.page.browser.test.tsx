@@ -102,7 +102,7 @@ beforeEach(() => {
   );
   queryClient.setQueryData(
     overviewQuery().queryKey,
-    ReadyOverview.make({ projects: [project], loops: [], needsYou: [] }),
+    ReadyOverview.make({ projects: [project], loops: [], needsYou: [], webPages: "all" }),
   );
 });
 
@@ -257,7 +257,7 @@ it("loads every Done card as the virtual lane scrolls", async () => {
   });
   queryClient.setQueryData(
     overviewQuery().queryKey,
-    ReadyOverview.make({ projects: [view], loops: [], needsYou: [] }),
+    ReadyOverview.make({ projects: [view], loops: [], needsYou: [], webPages: "all" }),
   );
   const offsets: number[] = [];
   const originalFetch = respond;

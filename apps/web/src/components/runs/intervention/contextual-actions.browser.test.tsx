@@ -344,7 +344,9 @@ it("offers the run's overflow actions in the palette and retains cancellation co
   mount(
     <WithRouter>
       <PageCommandsProvider>
-        <CommandPalette overview={ReadyOverview.make({ projects: [], loops: [], needsYou: [] })} />
+        <CommandPalette
+          overview={ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" })}
+        />
         <ContextualActions
           detail={{ run, agentDefinitionChanged: false }}
           onEdit={() => {}}

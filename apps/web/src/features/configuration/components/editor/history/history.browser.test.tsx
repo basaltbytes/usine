@@ -54,7 +54,7 @@ beforeEach(() => {
   root = createRoot(host);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(configurationQuery().queryKey, configuration);
-  const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [] });
+  const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" });
   client.setQueryData(overviewQuery().queryKey, overview);
   client.setQueryData(attentionQuery().queryKey, overview);
 });

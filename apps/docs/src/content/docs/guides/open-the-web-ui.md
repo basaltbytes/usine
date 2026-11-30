@@ -26,6 +26,15 @@ The UI lists only projects you can read. A project board combines its repositori
 
 For a shared address, [expose the instance over HTTPS](/guides/expose-an-instance/). Authentication is required on loopback as well as through a proxy.
 
+## Show only the essential pages
+
+For an instance that teaches the factory model, or a first trial, the web UI can show only the pages that members need to follow the work: Overview without statistics, each project's board and Tasks list, task pages, and run pages.
+
+1. In the instance folder, run `usine config edit settings instance`. For a new instance, edit `settings` in the bootstrap `usine.yaml` instead, before the first start.
+2. Under `settings`, add `web_pages: essential`, then save.
+
+Open pages switch without a reload, for every member. Configuration, members, tokens, the supervisor inbox, and statistics are hidden, and their URLs show **Page not shown**. To show every page again, run the same command and set `web_pages: all`. See [Web pages](/reference/configuration/settings/#web-pages).
+
 ## Live updates
 
 An open screen receives change notices over one server-sent events connection and reads only the affected data. The refresh indicator reports when live updates disconnect. During disconnection, the screen checks for changes every minute and resumes live updates when the connection recovers.

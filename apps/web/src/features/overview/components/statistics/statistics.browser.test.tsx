@@ -6,6 +6,7 @@ import {
   DeskView,
   FactoryOverview,
   NeedsSetupOverview,
+  ReadyOverview,
   RunStatisticsView,
   StatisticsView,
 } from "@usine/orchestrator/operator";
@@ -248,6 +249,7 @@ it("leads the Overview with the tasks done and reads the run statistics only beh
 
 it("keeps setup mode usable when statistics fail and recovers on refetch", async () => {
   const state = NeedsSetupOverview.make({
+    webPages: "all",
     errorTag: "GitHubAppNotConfigured",
     projects: [],
     loops: [],
@@ -276,4 +278,12 @@ it("keeps setup mode usable when statistics fail and recovers on refetch", async
   await expect
     .element(statistics.getByText("Could not load the statistics", { exact: true }))
     .not.toBeInTheDocument();
+});
+
+it("requests neither statistics endpoint with the essential pages", async () => {
+  const unused = { "7d": "{}", "30d": "{}", all: "{}" };
+  await renderOverview(unused, unused, ReadyOverview.make({ ...overview, webPages: "essential" }));
+  await expect.element(page.getByRole("heading", { name: "Recent runs" })).toBeVisible();
+  await expect.element(statistics).not.toBeInTheDocument();
+  expect(await commands.statisticsRequests()).toEqual({ tasks: [], runs: [] });
 });

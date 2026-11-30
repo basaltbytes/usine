@@ -63,7 +63,7 @@ beforeEach(() => {
   client.setQueryData(configurationQuery().queryKey, configurationFixture());
   client.setQueryData(
     overviewQuery().queryKey,
-    ReadyOverview.make({ projects: [], loops: [], needsYou: [] }),
+    ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
   );
 });
 afterEach(() => {

@@ -39,7 +39,7 @@ The top-level YAML document uses snake_case keys. Each collection entry has the 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `version` | `2` | required | Project configuration format version. |
-| `settings` | [settings](/reference/configuration/settings/) | `{}` | Polling, attempt limits, parent defaults, and upgrade policy. |
+| `settings` | [settings](/reference/configuration/settings/) | `{}` | Polling, attempt limits, parent defaults, upgrade policy, and the pages of the web UI. |
 | `operator` | GitHub login | omitted | Login used for initial enrollment. |
 | `webhooks` | webhook settings | `{ mode: off }` | Optional source of early repository refreshes. |
 | `auth` | browser origin and proxy settings | `{ origins: [], trusted_proxies: [] }` | Extra trusted browser origins and reverse proxies. |

@@ -422,6 +422,7 @@ const loop = (name: string, paused: boolean) =>
 
 export const boardOverview = () =>
   ReadyOverview.make({
+    webPages: "all",
     projects: [boardProject()],
     loops: [loop("implement", false), loop("review", true), loop("rebase", false)],
     needsYou: [],

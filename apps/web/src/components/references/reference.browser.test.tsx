@@ -283,6 +283,22 @@ it("shows runs, labels, and configuration names in code spans", async () => {
   expect(page.getByText("ready-for-review").element().closest("a")).toBeNull();
 });
 
+it("keeps configuration names as code without a link when the web UI hides configuration", async () => {
+  queryClient.setQueryData(overviewQuery().queryKey, {
+    ...taskOverview(),
+    webPages: "essential" as const,
+  });
+  render("`run-again` on `review-pr` with `developer` on `eu-1`.");
+  await expect
+    .element(link(/fix-ci/u))
+    .toHaveAttribute("href", "/projects/basaltbytes-usine/runs/run-again");
+  for (const name of ["review-pr", "developer", "eu-1"]) {
+    const code = page.getByText(name, { exact: true }).element();
+    expect(code.tagName).toBe("CODE");
+    expect(code.closest("a")).toBeNull();
+  }
+});
+
 it("links a source line under a mounted repository, and keeps one outside as code", async () => {
   render(
     "Read `basaltbytes/usine/packages/core/src/conversation.ts:36` and not `acme/app/src/a.ts:3`.",

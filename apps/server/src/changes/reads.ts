@@ -40,6 +40,7 @@ export const shellOverview = (overview: FactoryOverview): FactoryOverview => {
         labels: [],
       }),
     ),
+    webPages: overview.webPages,
   };
   return overview._tag === "Ready"
     ? ReadyOverview.make(values)
@@ -70,6 +71,7 @@ export const attentionOverview = (overview: FactoryOverview): FactoryOverview =>
     loops: [],
     needsYou: overview.needsYou,
     dismissedNeeds: overview.dismissedNeeds,
+    webPages: overview.webPages,
   };
   return overview._tag === "Ready"
     ? ReadyOverview.make(values)
@@ -94,6 +96,7 @@ export const summaryOverview = (overview: FactoryOverview): FactoryOverview => {
     loops: overview.loops,
     needsYou: overview.needsYou,
     dismissedNeeds: overview.dismissedNeeds,
+    webPages: overview.webPages,
   };
   return overview._tag === "Ready"
     ? ReadyOverview.make(values)

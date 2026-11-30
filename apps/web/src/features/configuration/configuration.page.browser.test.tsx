@@ -35,7 +35,7 @@ beforeEach(() => {
   queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   queryClient.setQueryData(
     overviewQuery().queryKey,
-    ReadyOverview.make({ projects: [], loops: [], needsYou: [] }),
+    ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
   );
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
   queryClient.setQueryData(workersQuery().queryKey, configurationFixture());

@@ -21,18 +21,24 @@ import { RunningNow } from "~/features/overview/components/running-now";
 import { DeskSection, EmptyLine } from "~/components/overview/section";
 import { Statistics } from "~/features/overview/components/statistics/statistics";
 import { WorkersLine } from "~/features/overview/components/workers-line";
+import { showsStatistics, useShowsView } from "~/hooks/use-web-pages";
 
-const NoProjects = () => (
-  <section className="flex flex-col items-start gap-3">
-    <div className="flex max-w-prose flex-col gap-1">
-      <h2 className="text-md font-medium">{noProjectsCopy.title}</h2>
-      <p className="text-muted-foreground">{noProjectsCopy.description}</p>
-    </div>
-    <Button variant="outline" render={<Link to="/configuration/projects" />}>
-      {noProjectsCopy.action}
-    </Button>
-  </section>
-);
+const NoProjects = () => {
+  const linked = useShowsView("configuration");
+  return (
+    <section className="flex flex-col items-start gap-3">
+      <div className="flex max-w-prose flex-col gap-1">
+        <h2 className="text-md font-medium">{noProjectsCopy.title}</h2>
+        <p className="text-muted-foreground">{noProjectsCopy.description}</p>
+      </div>
+      {linked && (
+        <Button variant="outline" render={<Link to="/configuration/projects" />}>
+          {noProjectsCopy.action}
+        </Button>
+      )}
+    </section>
+  );
+};
 
 type DeskNeedsYouProps = {
   readonly needs: ReadonlyArray<NeedView>;
@@ -59,8 +65,9 @@ export const DeskNeedsYou = ({ needs, dismissedNeeds = [], polls, now }: DeskNee
 );
 
 /**
- * Renders the Overview page at `/`, with Statistics first. Needs attention reads the overview
- * query, Statistics its own queries, and the other sections the desk query.
+ * Renders the Overview page at `/`, with Statistics first unless `settings.web_pages` is
+ * `essential`. Needs attention reads the overview query, Statistics its own queries, and the other
+ * sections the desk query.
  */
 export const Desk = () => {
   const { data: overview } = useSuspenseQuery(overviewQuery());
@@ -73,7 +80,7 @@ export const Desk = () => {
       <div className="flex flex-col gap-9 pb-2">
         <PageHeading title="Overview" counts={deskCounts(desk.data)} />
         {overview.projects.length === 0 && <NoProjects />}
-        <Statistics />
+        {showsStatistics(overview.webPages) && <Statistics />}
         <DeskNeedsYou
           dismissedNeeds={attention.dismissedNeeds}
           needs={attention.needsYou}

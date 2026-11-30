@@ -325,6 +325,7 @@ const boardOverview = (
   done: ReadonlyArray<TaskView>,
 ) =>
   ReadyOverview.make({
+    webPages: "all",
     loops: [],
     needsYou: [],
     projects: [

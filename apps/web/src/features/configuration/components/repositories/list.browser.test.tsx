@@ -34,7 +34,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
     );
     client.setQueryData(
       overviewQuery().queryKey,
-      ReadyOverview.make({ projects: [], loops: [], needsYou: [] }),
+      ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
     );
     client.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
     const router = createRouter({

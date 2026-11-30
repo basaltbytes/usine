@@ -131,6 +131,7 @@ const overview = (needsYou: ReadonlyArray<NeedView>, runs: ReadonlyArray<RunView
   JSON.stringify(
     Schema.encodeSync(FactoryOverview)(
       ReadyOverview.make({
+        webPages: "all",
         projects: [
           ProjectView.make({
             repository,
