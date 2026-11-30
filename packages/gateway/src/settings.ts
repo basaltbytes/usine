@@ -1,9 +1,13 @@
-import type { GatewaySlot, ModelProviderCatalog } from "@usine/core/agent/provider";
+import type {
+  CredentialUpstream,
+  GatewaySlot,
+  ModelProviderCatalog,
+} from "@usine/core/agent/provider";
 import type { GatewayDomain } from "@usine/core/worker";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 import type { EgressAllowlist } from "./egress/egress.ts";
 import type { GitHubOrigins } from "./github/github.ts";
-import type { CredentialUpstream, LlmProviders } from "./llm/llm.ts";
+import type { LlmProviders } from "./llm/llm.ts";
 
 /** The HMAC key that signs caller tokens, at least 32 characters, known only to the gateway. */
 export const CallerKey = Schema.RedactedFromValue(

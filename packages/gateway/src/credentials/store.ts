@@ -1,5 +1,6 @@
 import {
   anthropic,
+  CredentialUpstream,
   GatewaySlot,
   type ModelProvider,
   type ModelProviderCatalog,
@@ -26,7 +27,6 @@ import {
   ApiKey,
   CHATGPT_UPSTREAM,
   ChatGptLogin,
-  CredentialUpstream,
   credentialKind,
   HostFilePath,
   LlmProvider,
@@ -127,13 +127,13 @@ const storedKey = (
   isBuiltIn(provider, anthropic)
     ? Option.some({
         _tag: "AnthropicProvider",
-        upstream: CredentialUpstream.make(anthropic.protocols[0].upstream),
+        upstream: anthropic.protocols[0].upstream,
         credential: { _tag: "AnthropicApiKey", key },
       })
     : isBuiltIn(provider, openai)
       ? Option.some({
           _tag: "OpenAiProvider",
-          upstream: CredentialUpstream.make(openai.protocols[0].upstream),
+          upstream: openai.protocols[0].upstream,
           credential: { _tag: "OpenAiApiKey", key },
         })
       : Option.none();
@@ -381,7 +381,7 @@ export class ProviderCredentials extends Context.Service<
               case "claude":
                 return {
                   _tag: "AnthropicProvider",
-                  upstream: CredentialUpstream.make(anthropic.protocols[0].upstream),
+                  upstream: anthropic.protocols[0].upstream,
                   credential: AnthropicSubscriptionToken.make({ token: secret }),
                 } satisfies Stored;
               case "chatgpt": {

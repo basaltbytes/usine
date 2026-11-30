@@ -1,4 +1,4 @@
-import { anthropic, openai } from "@usine/core/agent/provider";
+import { anthropic, CredentialUpstream, openai } from "@usine/core/agent/provider";
 import { catalog } from "@usine/agents/harness";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
@@ -24,7 +24,6 @@ import {
   HostFilePath,
   InstallationCredential,
   SettingsInForce,
-  CredentialUpstream,
 } from "@usine/gateway";
 import { DateTime, Deferred, Effect, Fiber, Option, Redacted, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";

@@ -1,4 +1,4 @@
-import { openai } from "@usine/core/agent/provider";
+import { CredentialUpstream, openai } from "@usine/core/agent/provider";
 import { assert, it } from "@effect/vitest";
 import { RemoteShell } from "@usine/agents/child-host";
 import { Agent } from "@usine/core/agent";
@@ -6,7 +6,7 @@ import { BrainSpec } from "@usine/core/agent/brain";
 import { jsonKey } from "@usine/core/json-key";
 import type { AttemptRequest } from "@usine/durable/attempt-runtime";
 import { completes, type StubParent } from "@usine/durable/testing";
-import { ApiKey, LlmProvider, CredentialUpstream } from "@usine/gateway";
+import { ApiKey, LlmProvider } from "@usine/gateway";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { CheckoutRequest, Executor } from "../../../src/executor.ts";
 import { sharedHarness, sharedHarnesses } from "../harnesses.ts";

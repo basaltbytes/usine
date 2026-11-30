@@ -1,10 +1,10 @@
-import { openai } from "@usine/core/agent/provider";
+import { CredentialUpstream, openai } from "@usine/core/agent/provider";
 import { assert, it } from "@effect/vitest";
 import { Agent } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptId } from "@usine/core/attempt";
 import { completes, type StubParent } from "@usine/durable/testing";
-import { ApiKey, LlmProvider, CredentialUpstream } from "@usine/gateway";
+import { ApiKey, LlmProvider } from "@usine/gateway";
 import { Effect, Layer, Option, Redacted } from "effect";
 import { CheckoutRequest, Executor } from "../../../src/executor.ts";
 import {

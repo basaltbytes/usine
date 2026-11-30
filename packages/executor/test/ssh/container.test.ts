@@ -1,4 +1,4 @@
-import { anthropic, openai, opencodeGo } from "@usine/core/agent/provider";
+import { anthropic, CredentialUpstream, openai, opencodeGo } from "@usine/core/agent/provider";
 import { assert, describe, it } from "@effect/vitest";
 import { CHILD_KILL_SCRIPT, HostUnreachable, RemoteShell } from "@usine/agents/child-host";
 import { Agent } from "@usine/core/agent";
@@ -19,13 +19,7 @@ import {
   StubStorage,
   stubAttemptRuntime,
 } from "@usine/durable/testing";
-import {
-  ApiKey,
-  LlmProvider,
-  ChatGptLogin,
-  HostFilePath,
-  CredentialUpstream,
-} from "@usine/gateway";
+import { ApiKey, LlmProvider, ChatGptLogin, HostFilePath } from "@usine/gateway";
 import { Deferred, Effect, Fiber, Layer, Option, Redacted, References, Schema } from "effect";
 // This Node boundary needs synchronous filesystem operations that FileSystem does not expose.
 // @effect-diagnostics-next-line nodeBuiltinImport:off

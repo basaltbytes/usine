@@ -48,7 +48,6 @@ export {
   ApiKey,
   type ChatGptAccess,
   ChatGptLogin,
-  CredentialUpstream,
   HostFilePath,
   LlmCredential,
   LlmProvider,
@@ -65,7 +64,7 @@ export {
   type ReloadableSettings,
   SettingsInForce,
 } from "./settings.ts";
-export { UpstreamBase } from "@usine/core/agent/provider";
+export { CredentialUpstream, UpstreamBase } from "@usine/core/agent/provider";
 
 /**
  * The Gateway's shared state for one process: the attachment store, the caller token signer,

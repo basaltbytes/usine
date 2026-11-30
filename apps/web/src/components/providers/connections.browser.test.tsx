@@ -1,6 +1,7 @@
 import {
   anthropic,
   ApiKeyCredential,
+  CredentialUpstream,
   GatewaySlot,
   GatewayVariable,
   HeaderName,
@@ -10,7 +11,6 @@ import {
   openai,
   ProviderProtocol,
   RoutePattern,
-  UpstreamBase,
   WireProtocol,
 } from "@usine/core/agent/provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -240,7 +240,7 @@ it("connects the API key of a provider without a subscription login, with no sig
     protocols: [
       ProviderProtocol.make({
         protocol: WireProtocol.make("openai-chat-completions"),
-        upstream: UpstreamBase.make("https://plan.test/v1"),
+        upstream: CredentialUpstream.make("https://plan.test/v1"),
         routes: [RoutePattern.make("/chat/completions")],
         key: KeyHeader.make({ header: HeaderName.make("authorization"), scheme: "bearer" }),
       }),

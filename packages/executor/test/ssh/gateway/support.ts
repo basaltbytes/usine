@@ -2,10 +2,11 @@ import type { harnessesLive } from "@usine/agents/harness/node";
 import { NodeCrypto } from "@effect/platform-node";
 import {
   anthropic,
+  CredentialUpstream,
   GatewaySlot,
-  opencodeGo,
   type ModelProviderCatalog,
   modelProviders,
+  opencodeGo,
 } from "@usine/core/agent/provider";
 import {
   GatewayAdminPort,
@@ -27,7 +28,6 @@ import {
   GITHUB_ORIGINS,
   type LlmProviders,
   parseEgressAllowlist,
-  CredentialUpstream,
 } from "@usine/gateway";
 import { LlmProviderList } from "@usine/gateway/admin";
 import {

@@ -37,16 +37,10 @@ import { Attachments } from "../src/attachment/store.ts";
 import { CallerClaims, CallerTokens } from "../src/caller/caller.ts";
 import { ChatGptLogins } from "../src/chatgpt/logins.ts";
 import { gatewayServices } from "../src/gateway.ts";
-import {
-  ChatGptLogin,
-  CredentialUpstream,
-  HostFilePath,
-  LlmProvider,
-  type LlmProviders,
-} from "../src/llm/llm.ts";
+import { ChatGptLogin, HostFilePath, LlmProvider, type LlmProviders } from "../src/llm/llm.ts";
 import { GatewayAddresses, gatewayLayer } from "../src/node/node.ts";
 import { GatewayProxy, REFUSAL_HEADER } from "../src/proxy/proxy.ts";
-import { openai } from "@usine/core/agent/provider";
+import { CredentialUpstream, openai } from "@usine/core/agent/provider";
 import {
   ATTACHMENT,
   CHATGPT_ACCOUNT,

@@ -33,7 +33,6 @@ import { CallerClaims, CallerTokens } from "../src/caller/caller.ts";
 import { gatewayServices } from "../src/gateway.ts";
 import {
   ApiKey,
-  CredentialUpstream,
   LlmProvider,
   AnthropicSubscriptionToken,
   type LlmProviders,
@@ -43,6 +42,7 @@ import { llmProviders } from "../src/node/environment.ts";
 import {
   anthropic,
   ApiKeyCredential,
+  CredentialUpstream,
   GatewaySlot,
   GatewayVariable,
   HeaderName,
@@ -55,7 +55,6 @@ import {
   opencodeGo,
   ProviderProtocol,
   RoutePattern,
-  UpstreamBase,
   WireProtocol,
 } from "@usine/core/agent/provider";
 import {
@@ -88,13 +87,13 @@ const plan = ModelProvider.make({
   protocols: [
     ProviderProtocol.make({
       protocol: WireProtocol.make("openai-chat-completions"),
-      upstream: UpstreamBase.make("https://plan.test/openai/v1"),
+      upstream: CredentialUpstream.make("https://plan.test/openai/v1"),
       routes: [RoutePattern.make("/chat/completions")],
       key: KeyHeader.make({ header: HeaderName.make("authorization"), scheme: "bearer" }),
     }),
     ProviderProtocol.make({
       protocol: WireProtocol.make("google-generate-content"),
-      upstream: UpstreamBase.make("https://plan.test/google/v1beta"),
+      upstream: CredentialUpstream.make("https://plan.test/google/v1beta"),
       routes: [RoutePattern.make("/models/{model}:streamGenerateContent")],
       key: KeyHeader.make({ header: HeaderName.make("x-goog-api-key"), scheme: "none" }),
     }),

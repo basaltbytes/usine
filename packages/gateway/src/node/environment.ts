@@ -1,5 +1,6 @@
 import {
   type AcceptedCredential,
+  CredentialUpstream,
   GatewaySlot,
   type ModelProvider,
   type ModelProviderCatalog,
@@ -26,7 +27,6 @@ import {
   CHATGPT_UPSTREAM,
   CHATGPT_UPSTREAM_VARIABLE,
   ChatGptLogin,
-  CredentialUpstream,
   HostFilePath,
   type LlmCredential,
   LlmProvider,

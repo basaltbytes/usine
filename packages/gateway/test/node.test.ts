@@ -26,8 +26,8 @@ import { AnonymousCredential } from "../src/attachment/attachment.ts";
 import { CallerTokens } from "../src/caller/caller.ts";
 import { serveEgressProxy } from "../src/node/egress-proxy.ts";
 import { GatewayAddresses, gatewayLayer, type Listener } from "../src/node/node.ts";
-import { anthropic, UpstreamBase } from "@usine/core/agent/provider";
-import { ApiKey, CredentialUpstream, LlmProvider } from "../src/llm/llm.ts";
+import { anthropic, CredentialUpstream } from "@usine/core/agent/provider";
+import { ApiKey, LlmProvider } from "../src/llm/llm.ts";
 import { ADMIN_TOKEN_VALUE, NO_PROVIDERS, REPOSITORY, WORKER, settingsLayer } from "./fixtures.ts";
 import { rawThroughTunnel, silentTunnel, tlsThroughTunnel } from "./tunnel.ts";
 
@@ -242,7 +242,7 @@ describe("the Node gateway", () => {
       );
       const address = upstream.address();
       assert(address !== null && !Predicate.isString(address));
-      const origin = UpstreamBase.make(`http://127.0.0.1:${address.port}`);
+      const origin = CredentialUpstream.make(`http://127.0.0.1:${address.port}`);
       const localGateway = gatewayLayer({
         proxy: LOOPBACK,
         egress: LOOPBACK,

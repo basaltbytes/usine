@@ -1,3 +1,4 @@
+import { CredentialUpstream } from "@usine/core/agent/provider";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
 import { MACHINE_RUN } from "./fixtures.ts";
@@ -22,7 +23,6 @@ import {
   AnthropicSubscriptionToken,
   ChatGptLogin,
   HostFilePath,
-  CredentialUpstream,
 } from "@usine/gateway";
 import { Deferred, Duration, Effect, Fiber, Layer, Logger, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";

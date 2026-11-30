@@ -1,4 +1,4 @@
-import { anthropic, openai, opencodeGo } from "@usine/core/agent/provider";
+import { anthropic, CredentialUpstream, openai, opencodeGo } from "@usine/core/agent/provider";
 import { assert, describe, it } from "@effect/vitest";
 import { RemoteShell } from "@usine/agents/child-host";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
@@ -22,7 +22,6 @@ import {
   AnthropicSubscriptionToken,
   ChatGptLogin,
   HostFilePath,
-  CredentialUpstream,
 } from "@usine/gateway";
 import { TestClock } from "effect/testing";
 import {

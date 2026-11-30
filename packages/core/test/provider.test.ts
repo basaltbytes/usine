@@ -3,6 +3,7 @@ import { Option, Schema } from "effect";
 import {
   anthropic,
   ApiKeyCredential,
+  CredentialUpstream,
   GatewaySlot,
   GatewayVariable,
   HeaderName,
@@ -16,7 +17,6 @@ import {
   ProviderProtocol,
   RoutePattern,
   selectProvider,
-  UpstreamBase,
   upstreamSearch,
   WireProtocol,
 } from "../src/agent/provider/catalog.ts";
@@ -25,7 +25,7 @@ import {
 const serving = (protocol: string, route: string, ...others: ReadonlyArray<string>) =>
   ProviderProtocol.make({
     protocol: WireProtocol.make(protocol),
-    upstream: UpstreamBase.make("https://plan.test"),
+    upstream: CredentialUpstream.make("https://plan.test"),
     routes: [RoutePattern.make(route), ...others.map((other) => RoutePattern.make(other))],
     key: KeyHeader.make({ header: HeaderName.make("x-api-key"), scheme: "none" }),
   });
@@ -51,6 +51,8 @@ describe("model providers", () => {
         "?KEY=ugw1.token&alt=sse",
         "?alt=sse&access_token=ugw1.token",
         "?Access%5FToken=ugw1.token&alt=sse",
+        "?$key=ugw1.token&alt=sse",
+        "?alt=sse&%24KEY=ugw1.token",
         "?alt=sse&keys=kept&q=a%20b+c",
         "?bad=%zz",
         "",
@@ -58,6 +60,8 @@ describe("model providers", () => {
       [
         "?alt=sse",
         "",
+        "?alt=sse",
+        "?alt=sse",
         "?alt=sse",
         "?alt=sse",
         "?alt=sse",
@@ -133,6 +137,45 @@ describe("model providers", () => {
       Option.isSome(
         KeyHeader.makeOption({ header: HeaderName.make("x-goog-api-key"), scheme: "none" }),
       ),
+    );
+  });
+
+  it.each([
+    "http://plan.example.net/openai/v1",
+    "http://0.0.0.0:8080",
+    "http://[::ffff:127.0.0.1]",
+    "http://localhost.",
+  ])(
+    "refuses %s as the upstream of a protocol, so a key never goes there in cleartext",
+    (upstream) => {
+      const decoded = Schema.decodeOption(ProviderProtocol)({
+        protocol: "plan-chat",
+        upstream,
+        routes: ["/chat/completions"],
+        key: { header: "authorization", scheme: "bearer" },
+        methods: Option.none(),
+      });
+      assert.isTrue(Option.isNone(decoded));
+      assert.isTrue(Option.isNone(CredentialUpstream.makeOption(upstream)));
+    },
+  );
+
+  it.each([
+    "https://plan.example.net/openai/v1",
+    "http://localhost:8080",
+    "http://127.0.0.1:9000/v1",
+    "http://[::1]:9000",
+  ])("accepts %s as the upstream of a protocol", (upstream) => {
+    const decoded = Schema.decodeOption(ProviderProtocol)({
+      protocol: "plan-chat",
+      upstream,
+      routes: ["/chat/completions"],
+      key: { header: "authorization", scheme: "bearer" },
+      methods: Option.none(),
+    });
+    assert.deepStrictEqual(
+      Option.map(decoded, (protocol) => protocol.upstream),
+      Option.some(CredentialUpstream.make(upstream)),
     );
   });
 

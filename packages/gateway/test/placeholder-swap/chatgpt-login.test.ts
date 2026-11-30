@@ -29,9 +29,9 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { AttachRequest, GatewayAdminApi } from "../../src/admin/api.ts";
 import { AnonymousCredential } from "../../src/attachment/attachment.ts";
-import { ChatGptLogin, CredentialUpstream, HostFilePath, LlmProvider } from "../../src/llm/llm.ts";
+import { ChatGptLogin, HostFilePath, LlmProvider } from "../../src/llm/llm.ts";
 import { GatewayAddresses, gatewayLayer } from "../../src/node/node.ts";
-import { openai } from "@usine/core/agent/provider";
+import { CredentialUpstream, openai } from "@usine/core/agent/provider";
 import {
   ADMIN_TOKEN_VALUE,
   CHATGPT_ACCOUNT,
