@@ -145,6 +145,19 @@ export class SuppressedForOperatorView extends Schema.TaggedClass<
 }) {}
 
 /**
+ * `run`, the Loop's newest Run on the Item, failed on its Agent's configuration. The Loop opens no
+ * Run of the same Agent definition for the Item until the operator retries or resolves `run`, or
+ * the Agent changes. Dismissing its Needs attention entry doesn't end the hold.
+ */
+export class ConfigurationHeldView extends Schema.TaggedClass<
+  ConfigurationHeldView,
+  Brand.Brand<"@usine/orchestrator/operator/desk/ConfigurationHeldView">
+>("@usine/orchestrator/ConfigurationHeldView")("ConfigurationHeld", {
+  /** The failed run that holds the Item. */
+  run: RunSummaryView,
+}) {}
+
+/**
  * `run` succeeded or was canceled on the Item's current state, so the Loop opens no other Run until
  * the state changes (ADR 0007).
  */
@@ -244,6 +257,7 @@ export const StallReasonView = Schema.Union([
   WaitingForUpgradeView,
   AwaitingApprovalView,
   SuppressedForOperatorView,
+  ConfigurationHeldView,
   CycleBudgetUsedUpView,
   RunFailedView,
   ClosedUnchangedView,
@@ -378,6 +392,20 @@ interface StallFacts {
 }
 
 /**
+ * Whether `run`, the Loop's newest Run on an Item, holds the Item: it failed on its Agent's
+ * configuration, and the operator hasn't resolved the failure.
+ */
+const holdsForConfiguration = (run: RunSummaryView): boolean => {
+  const outcome = run.attempts.at(-1)?.outcome;
+  return (
+    run.state === "Failed" &&
+    run.canResolveFailure &&
+    outcome?._tag === "Failed" &&
+    outcome.failure._tag === "ConfigurationFailure"
+  );
+};
+
+/**
  * Returns why a Loop's matched Item isn't moving, checking the engine's rules in order, or `None`
  * while an Attempt runs on the Item.
  */
@@ -425,6 +453,10 @@ const stallReason = ({
   if (Option.isSome(suppressing)) {
     return Option.some(SuppressedForOperatorView.make({ run: suppressing.value }));
   }
+  const newest = runs[0];
+  if (newest !== undefined && holdsForConfiguration(newest)) {
+    return Option.some(ConfigurationHeldView.make({ run: newest }));
+  }
   if (Option.isSome(ask)) return Option.some(CycleBudgetUsedUpView.make({ ask: ask.value }));
   const owner = Option.flatMap(
     Option.flatMap(sighting, ({ run }) => run),
@@ -447,6 +479,7 @@ const stallReason = ({
 const REASON_ORDER: ReadonlyArray<StallReasonView["_tag"]> = [
   "AwaitingApproval",
   "SuppressedForOperator",
+  "ConfigurationHeld",
   "CycleBudgetUsedUp",
   "RunFailed",
   "ClosedUnchanged",
@@ -729,6 +762,7 @@ const makeDesk = Effect.gen(function* () {
         ...Match.valueTags(reason.value, {
           AwaitingApproval: ({ run }) => ({ runId: run.id }),
           SuppressedForOperator: ({ run }) => ({ runId: run.id }),
+          ConfigurationHeld: ({ run }) => ({ runId: run.id, agent: run.agent }),
           CycleBudgetUsedUp: ({ ask }) => ({ askId: ask.id }),
           RunFailed: ({ run }) => ({ runId: run.id }),
           ClosedUnchanged: ({ run }) => ({ runId: run.id, state: run.state }),

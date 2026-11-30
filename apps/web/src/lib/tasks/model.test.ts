@@ -6,6 +6,7 @@ import {
   AwaitingPollView,
   BoardTaskView,
   ClosedUnchangedView,
+  ConfigurationHeldView,
   LoopPausedView,
   QueuedForWorkerView,
   RunFailedView,
@@ -186,6 +187,7 @@ describe("Tasks list model", () => {
     const pinned = lastRunOf(taskOf(28));
     assert.strictEqual(statusOf(28, RunFailedView.make({ run: pinned })), "Stalled");
     assert.strictEqual(statusOf(28, SuppressedForOperatorView.make({ run: pinned })), "Stalled");
+    assert.strictEqual(statusOf(28, ConfigurationHeldView.make({ run: pinned })), "Stalled");
     const resolved = boardOverviewResolved();
     const failure = RunFailedView.make({ run: lastRunOf(taskOf(28, resolved)) });
     assert.strictEqual(statusOf(28, failure, resolved), "Idle");

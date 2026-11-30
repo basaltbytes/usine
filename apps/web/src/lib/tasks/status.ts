@@ -9,6 +9,7 @@ const stallTone = ({ reason }: StalledItemView): string =>
   Match.valueTags(reason, {
     AwaitingApproval: () => "Waiting",
     SuppressedForOperator: () => "needs-you",
+    ConfigurationHeld: () => "needs-you",
     CycleBudgetUsedUp: () => "needs-you",
     RunFailed: () => "Failed",
     ClosedUnchanged: ({ run }) => run.state,

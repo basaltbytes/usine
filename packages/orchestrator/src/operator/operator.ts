@@ -1355,6 +1355,7 @@ export {
   ConnectivityWarningView,
   RunningAttemptView,
   SuppressedForOperatorView,
+  ConfigurationHeldView,
   ClosedUnchangedView,
   RunFailedView,
   LoopPausedView,

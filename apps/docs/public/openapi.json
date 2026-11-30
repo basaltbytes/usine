@@ -65589,6 +65589,9 @@
                 "$ref": "#/components/schemas/_usine_orchestrator_SuppressedForOperatorViewEncoded"
               },
               {
+                "$ref": "#/components/schemas/_usine_orchestrator_ConfigurationHeldViewEncoded"
+              },
+              {
                 "$ref": "#/components/schemas/_usine_orchestrator_CycleBudgetUsedUpViewEncoded"
               },
               {
@@ -65946,6 +65949,25 @@
             }
           ]
         },
+        "additionalProperties": false
+      },
+      "_usine_orchestrator_ConfigurationHeldViewEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "ConfigurationHeld"
+            ]
+          },
+          "run": {
+            "$ref": "#/components/schemas/_usine_orchestrator_RunSummaryViewEncoded"
+          }
+        },
+        "required": [
+          "_tag",
+          "run"
+        ],
         "additionalProperties": false
       },
       "_usine_orchestrator_SuppressedForOperatorViewEncoded": {

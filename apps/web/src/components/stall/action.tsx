@@ -88,7 +88,10 @@ type RunActionProps = {
   readonly label: string;
 };
 
-/** Renders Approve, Retry, Mark resolved, or Mark answered for the Run that blocks the Item. */
+/**
+ * Renders Approve, Retry, Retry with current agent, Mark resolved, or Mark answered for the Run that
+ * blocks the Item.
+ */
 const RunAction = ({ appearance, run, request, label }: RunActionProps) => {
   const action = useRunAction();
   return (
@@ -204,6 +207,15 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
         />
       );
     }
+    case "ConfigurationHeld":
+      return reason.run.canRetry ? (
+        <RunAction
+          appearance={appearance}
+          run={reason.run}
+          request={{ action: "retryWithCurrentAgent" }}
+          label={runActionLabel.retryWithCurrentAgent}
+        />
+      ) : null;
     case "CycleBudgetUsedUp":
       return <ResetBudgetAction appearance={appearance} reason={reason} />;
     case "RunFailed":

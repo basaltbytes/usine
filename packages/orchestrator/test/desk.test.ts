@@ -25,7 +25,7 @@ import {
 } from "@usine/core/agent/session";
 import { Attempt, AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { AgentFailure, BlockedFailure } from "@usine/core/attempt/failure";
+import { AgentFailure, BlockedFailure, ConfigurationFailure } from "@usine/core/attempt/failure";
 import {
   AttemptCanceled,
   AttemptFailed,
@@ -236,6 +236,7 @@ const items = [
   issue(10, ["review"]),
   issue(11, ["done"]),
   issue(12, ["ready"], true),
+  issue(13, ["ready"]),
 ];
 const runs = [
   summary("canceled-1", 1, canceledByOperator, "08:00:00", [
@@ -259,6 +260,23 @@ const runs = [
       "09:21:00",
       Option.some(AttemptFailed.make({ failure: AgentFailure.make({ message: "No login." }) })),
       Option.some("09:40:00"),
+    ),
+  ]),
+  summary("misconfigured-13", 13, RunState.Failed.make(), "09:50:00", [
+    attempt(
+      "misconfigured-13",
+      "09:51:00",
+      Option.some(
+        AttemptFailed.make({
+          failure: ConfigurationFailure.make({
+            agent: agent.name,
+            harness: agent.brain.harness,
+            model: agent.brain.model,
+            message: `Claude has no model "${agent.brain.model}"`,
+          }),
+        }),
+      ),
+      Option.some("09:52:00"),
     ),
   ]),
   summary("running-8", 8, RunState.Running.make(), "11:00:00", [
@@ -293,6 +311,8 @@ const sightings = [
   sighting(6, "failed-6"),
   sighting(8, "running-8"),
   sighting(9, "canceled-9"),
+  // The held Event has no Run.
+  sighting(13, null),
 ];
 const ask = CycleBudgetAsk.make({
   id: CycleBudgetAskId.make("event-budget-5"),
@@ -536,6 +556,7 @@ describe("Operator desk", () => {
         [
           [3, "start-dev", "AwaitingApproval"],
           [2, "start-dev", "SuppressedForOperator"],
+          [13, "start-dev", "ConfigurationHeld"],
           [5, "start-dev", "CycleBudgetUsedUp"],
           [6, "start-dev", "RunFailed"],
           [1, "start-dev", "ClosedUnchanged"],
@@ -551,6 +572,7 @@ describe("Operator desk", () => {
       assert.strictEqual(runOf(1), RunId.make("canceled-1"));
       assert.strictEqual(runOf(2), RunId.make("blocked-2"));
       assert.strictEqual(runOf(3), RunId.make("waiting-3"));
+      assert.strictEqual(runOf(13), RunId.make("misconfigured-13"));
       const queuedReason = desk.notMoving.find(({ item }) => item.number === 4)?.reason;
       assert(queuedReason?._tag === "QueuedForWorker");
       assert.strictEqual(queuedReason.ahead, 2, "two queued Runs take a slot first");
