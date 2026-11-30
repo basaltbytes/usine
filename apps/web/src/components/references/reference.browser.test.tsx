@@ -181,7 +181,7 @@ const stalledBoard = () => {
     repository: failed.repository,
     loop: failed.loop,
     item,
-    reason: RunFailedView.make({ run: failed }),
+    reason: RunFailedView.make({ run: failed, agentChangedSinceConfigurationFailure: false }),
   });
   return { view, desk: DeskView.make({ ...emptyDesk, notMoving: [stall] }) };
 };

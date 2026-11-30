@@ -120,6 +120,11 @@ export class RunFailedView extends Schema.TaggedClass<
 >("@usine/orchestrator/RunFailedView")("RunFailed", {
   /** The run whose lifecycle state explains this entry. */
   run: RunSummaryView,
+  /**
+   * Whether `run` failed on its configuration and its Agent's loaded definition differs from the
+   * run's, so that Retry with current agent can fix it.
+   */
+  agentChangedSinceConfigurationFailure: Schema.Boolean,
 }) {}
 
 /** The Loop is paused, so its trigger opens no Run. */

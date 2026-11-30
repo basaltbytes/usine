@@ -208,17 +208,7 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
       );
     }
     case "ConfigurationHeld":
-      return reason.run.canRetry ? (
-        <RunAction
-          appearance={appearance}
-          run={reason.run}
-          request={{ action: "retryWithCurrentAgent" }}
-          label={runActionLabel.retryWithCurrentAgent}
-        />
-      ) : null;
-    case "CycleBudgetUsedUp":
-      return <ResetBudgetAction appearance={appearance} reason={reason} />;
-    case "RunFailed":
+      // The Agent is unchanged, so only a harness update on the worker makes Retry succeed.
       return reason.run.canRetry ? (
         <RunAction
           appearance={appearance}
@@ -227,6 +217,25 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
           label={runActionLabel.retry}
         />
       ) : null;
+    case "CycleBudgetUsedUp":
+      return <ResetBudgetAction appearance={appearance} reason={reason} />;
+    case "RunFailed":
+      if (!reason.run.canRetry) return null;
+      return reason.agentChangedSinceConfigurationFailure ? (
+        <RunAction
+          appearance={appearance}
+          run={reason.run}
+          request={{ action: "retryWithCurrentAgent" }}
+          label={runActionLabel.retryWithCurrentAgent}
+        />
+      ) : (
+        <RunAction
+          appearance={appearance}
+          run={reason.run}
+          request={{ action: "retry" }}
+          label={runActionLabel.retry}
+        />
+      );
     case "ClosedUnchanged":
       return reason.run.canRunAgain ? (
         <RunAgainAction appearance={appearance} run={reason.run} />

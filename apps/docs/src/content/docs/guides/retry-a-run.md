@@ -24,12 +24,12 @@ The engine automatically retries infrastructure failures up to three attempts pe
 
 ## A model that the harness doesn't offer
 
-When the agent's harness doesn't offer its model or reasoning effort, the run fails after one attempt with **Agent configuration**. Its **Needs attention** entry names the agent, the harness, the model, and the harness's message, such as the models that the installed Codex CLI offers. While the agent's definition stays unchanged, the loop opens no new run for the item, including for an event that arrived while the failed run ran, and the item's board card says that the run holds it. Dismissing the **Needs attention** entry doesn't end the hold.
+When the agent's harness doesn't offer its model or reasoning effort, the run fails after one attempt with **Agent configuration**. Its **Needs attention** entry names the agent, the harness, the model, and the harness's message, such as the models that the installed Codex CLI offers. While the agent's definition stays unchanged, the loop opens no new run for the item, including for an event that arrived while the failed run ran, and the item's board card says that the run holds it, names the agent to edit, and offers **Retry**. Dismissing the **Needs attention** entry doesn't end the hold.
 
 The fix is either the agent or the worker:
 
-- Edit the agent, then select **Retry with current agent** on the run or on the board card. An event that waits in the item's queue opens its run with the edited agent at the next reconcile, and a later sighting of the item opens a run with it too.
-- If the worker's harness is older than the model, as when the Codex or Claude Code CLI on the worker doesn't list it yet, update the harness on the worker, then select **Retry** with the agent unchanged.
+- Edit the agent, then select **Retry with current agent** on the run or on the board card, which offers it in place of **Retry** once the agent changed. An event that waits in the item's queue doesn't need the retry: it opens its run with the edited agent at the next reconcile, and a later sighting of the item opens a run with it too.
+- If the worker's harness is older than the model, as when the Codex or Claude Code CLI on the worker doesn't list it yet, update the harness on the worker, then select **Retry** on the run or on the held item's board card, with the agent unchanged.
 
 **Mark resolved** also ends the hold, and the loop's next event on the item opens a run.
 

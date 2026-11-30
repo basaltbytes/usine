@@ -14,6 +14,7 @@ import {
   ConfigurationHeldView,
   FailedAttemptView,
   LocalWorkerAccess,
+  RunFailedView,
   RunSummaryView,
   StalledItemView,
 } from "@usine/orchestrator/operator";
@@ -22,7 +23,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { StallAction } from "~/components/stall/action";
 import { PermissionsContext } from "~/lib/permissions";
@@ -85,9 +86,10 @@ const run = RunSummaryView.make({
   canRunAgain: false,
 });
 
-it("retries a held Item's Run with the current agent from its stall action", async () => {
-  const requests: Array<string> = [];
-  const browserFetch = globalThis.fetch;
+// The HTTP client keeps the first `fetch` it reads, so one stub serves every test in the file.
+const requests: Array<string> = [];
+const browserFetch = globalThis.fetch;
+beforeAll(() => {
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
     requests.push(`${request.method} ${new URL(request.url).pathname}`);
@@ -95,6 +97,18 @@ it("retries a held Item's Run with the current agent from its stall action", asy
       headers: { "content-type": "application/json" },
     });
   };
+});
+afterAll(() => {
+  globalThis.fetch = browserFetch;
+});
+
+/** Clicks the stall action named `button` for `reason`, and expects it to send `expected`. */
+const clickStallAction = async (
+  reason: StalledItemView["reason"],
+  button: string,
+  expected: string,
+) => {
+  requests.length = 0;
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -104,12 +118,7 @@ it("retries a held Item's Run with the current agent from its stall action", asy
         <PermissionsContext.Provider value={administratorPermissions}>
           <QueryClientProvider client={new QueryClient()}>
             <StallAction
-              stalled={StalledItemView.make({
-                repository,
-                loop: run.loop,
-                item,
-                reason: ConfigurationHeldView.make({ run }),
-              })}
+              stalled={StalledItemView.make({ repository, loop: run.loop, item, reason })}
               readOnly={false}
               appearance="card"
             />
@@ -117,11 +126,20 @@ it("retries a held Item's Run with the current agent from its stall action", asy
         </PermissionsContext.Provider>,
       ),
     );
-    await page.getByRole("button", { name: "Retry with current agent" }).click();
-    await expect.poll(() => requests).toContain("POST /api/runs/run-20/retry-with-current-agent");
+    await page.getByRole("button", { name: button, exact: true }).click();
+    await expect.poll(() => requests).toContain(expected);
   } finally {
     flushSync(() => root.unmount());
     host.remove();
-    globalThis.fetch = browserFetch;
   }
-});
+};
+
+it("retries a held Item's Run with its unchanged agent from its stall action", () =>
+  clickStallAction(ConfigurationHeldView.make({ run }), "Retry", "POST /api/runs/run-20/retry"));
+
+it("retries a failed Run with the current agent once the agent changed after a configuration failure", () =>
+  clickStallAction(
+    RunFailedView.make({ run, agentChangedSinceConfigurationFailure: true }),
+    "Retry with current agent",
+    "POST /api/runs/run-20/retry-with-current-agent",
+  ));

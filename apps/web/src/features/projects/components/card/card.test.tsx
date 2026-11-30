@@ -39,6 +39,7 @@ import {
   FailedAttemptView,
   ProjectView,
   ReadOnlyBoardLaneView,
+  RunFailedView,
   RunSummaryView,
   SucceededAttemptView,
   WritableBoardLaneView,
@@ -514,21 +515,44 @@ describe("Board card stall note", () => {
     assert.notInclude(markup, "review-fix </span>");
   });
 
-  it("says that a configuration failure holds an Item, and offers Retry with current agent", () => {
+  const heldStall = (reason: StalledItemView["reason"]) => [
+    StalledItemView.make({
+      repository,
+      loop: LoopName.make("start-dev"),
+      item: heldLink,
+      reason,
+    }),
+  ];
+
+  it("says that a configuration failure holds an Item, names the agent to edit, and offers Retry once", () => {
+    const markup = render(false, [held], heldStall(ConfigurationHeldView.make({ run: heldRun })));
+    assert.match(
+      markup,
+      />Held: codex refused agent developer \d+d ago\. Edit agent developer, or update codex on the worker and retry</u,
+    );
+    // The unchanged Agent would fail again, so the card offers no Retry with current agent.
+    assert.notInclude(markup, ">Retry with current agent<");
+    assert.strictEqual(markup.split(">Retry<").length - 1, 1);
+  });
+
+  it("offers Retry with current agent, not Retry, once the agent changed after a configuration failure", () => {
     const markup = render(
       false,
       [held],
-      [
-        StalledItemView.make({
-          repository,
-          loop: LoopName.make("start-dev"),
-          item: heldLink,
-          reason: ConfigurationHeldView.make({ run: heldRun }),
-        }),
-      ],
+      heldStall(RunFailedView.make({ run: heldRun, agentChangedSinceConfigurationFailure: true })),
     );
-    assert.match(markup, />Held: codex refused agent developer \d+d ago</u);
     assert.include(markup, ">Retry with current agent<");
+    assert.notInclude(markup, ">Retry<");
+  });
+
+  it("offers Retry on a failed Run whose agent didn't change", () => {
+    const markup = render(
+      false,
+      [held],
+      heldStall(RunFailedView.make({ run: heldRun, agentChangedSinceConfigurationFailure: false })),
+    );
+    assert.include(markup, ">Retry<");
+    assert.notInclude(markup, ">Retry with current agent<");
   });
 });
 

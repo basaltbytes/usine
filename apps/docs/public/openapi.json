@@ -65786,11 +65786,15 @@
           },
           "run": {
             "$ref": "#/components/schemas/_usine_orchestrator_RunSummaryViewEncoded"
+          },
+          "agentChangedSinceConfigurationFailure": {
+            "type": "boolean"
           }
         },
         "required": [
           "_tag",
-          "run"
+          "run",
+          "agentChangedSinceConfigurationFailure"
         ],
         "additionalProperties": false
       },

@@ -307,6 +307,7 @@ const items = [
   issue(14, ["ready"]),
   issue(15, ["ready"]),
   issue(16, ["ready"]),
+  issue(17, ["ready"]),
 ];
 const runs = [
   summary("canceled-1", 1, canceledByOperator, "08:00:00", [
@@ -352,6 +353,13 @@ const runs = [
       brain: BrainSpec.make({ ...brain, model: ModelId.make("claude-old") }),
     }),
   }),
+  // The operator edited the Agent since the Run failed, and no Event waits behind it.
+  misconfigured("edited-17", 17, "09:50:00", {
+    runAgent: Agent.make({
+      ...agent,
+      brain: BrainSpec.make({ ...brain, model: ModelId.make("claude-old") }),
+    }),
+  }),
   summary("running-8", 8, RunState.Running.make(), "11:00:00", [
     attempt("running-8", "11:01:00", Option.none()),
   ]),
@@ -389,6 +397,7 @@ const sightings = [
   sighting(14, null),
   sighting(15, null),
   sighting(16, null),
+  sighting(17, "edited-17"),
 ];
 const ask = CycleBudgetAsk.make({
   id: CycleBudgetAskId.make("event-budget-5"),
@@ -639,6 +648,7 @@ describe("Operator desk", () => {
           [2, "start-dev", "SuppressedForOperator"],
           [13, "start-dev", "ConfigurationHeld"],
           [5, "start-dev", "CycleBudgetUsedUp"],
+          [17, "start-dev", "RunFailed"],
           [6, "start-dev", "RunFailed"],
           [1, "start-dev", "ClosedUnchanged"],
           [10, "review", "LoopPaused"],
@@ -657,6 +667,13 @@ describe("Operator desk", () => {
       assert.strictEqual(runOf(2), RunId.make("blocked-2"));
       assert.strictEqual(runOf(3), RunId.make("waiting-3"));
       assert.strictEqual(runOf(13), RunId.make("misconfigured-13"));
+      const retriedWithCurrentAgent = (number: number) => {
+        const reason = desk.notMoving.find(({ item }) => item.number === number)?.reason;
+        assert(reason?._tag === "RunFailed");
+        return reason.agentChangedSinceConfigurationFailure;
+      };
+      assert.isTrue(retriedWithCurrentAgent(17), "the Agent changed after a configuration failure");
+      assert.isFalse(retriedWithCurrentAgent(6), "the Run failed on the Agent's work");
       const queuedReason = desk.notMoving.find(({ item }) => item.number === 4)?.reason;
       assert(queuedReason?._tag === "QueuedForWorker");
       assert.strictEqual(queuedReason.ahead, 2, "two queued Runs take a slot first");
