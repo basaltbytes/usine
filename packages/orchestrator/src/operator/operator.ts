@@ -124,11 +124,8 @@ import {
 } from "./run.ts";
 import { readRunningEvents, runSummaryView, declaredWorkers } from "./projection.ts";
 import { RunUsageReader } from "./usage/usage.ts";
-import {
-  RunGitHubChanges,
-  type RunGitHubChangesError,
-  type RunGitHubChangesView,
-} from "./github-changes.ts";
+import { RunGitHubChanges, type RunGitHubChangesError } from "./github-changes/github-changes.ts";
+import type { RunGitHubChangesView } from "./github-changes/view.ts";
 import { TaskReader } from "./task/task.ts";
 import { type TaskReadDepth, type TaskReadError, TaskView } from "./task/view.ts";
 import { type DeskView, OperatorDesk } from "./desk.ts";
@@ -1160,7 +1157,7 @@ export {
   GitHubChangeView,
   AttemptGitHubChangesView,
   RunGitHubChangesView,
-} from "./github-changes.ts";
+} from "./github-changes/view.ts";
 export {
   ApprovalView,
   RunStateTag,
