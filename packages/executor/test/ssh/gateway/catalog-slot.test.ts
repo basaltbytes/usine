@@ -18,6 +18,7 @@ import { harnessesLiveFrom } from "@usine/agents/harness/node";
 import { Agent } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
+  anthropic,
   ApiKeyCredential,
   CredentialUpstream,
   GatewaySlot,
@@ -141,6 +142,13 @@ const keyed: LlmProviders = {
   [plan.slot]: LlmProvider.make({
     upstream: Option.none(),
     credential: ApiKey.make({ key: Redacted.make(PLAN_KEY) }),
+  }),
+};
+
+const anthropicKeyed: LlmProviders = {
+  [anthropic.slot]: LlmProvider.make({
+    upstream: Option.none(),
+    credential: ApiKey.make({ key: Redacted.make("sk-ant-api03-for-catalog-slot-tests") }),
   }),
 };
 
@@ -353,21 +361,47 @@ describe("a provider slot that only the test's catalog declares", () => {
     "reads a report with a credential kind that a later gateway adds, and refuses only a listed slot that holds one",
     () => {
       const machine = fakeMachine();
-      const gateway = fakeGateway(machine, keyed, servingAlso(plan));
-      gateway.switches.laterKinds.set("anthropic-messages", "workload-identity");
+      const gateway = fakeGateway(machine, { ...anthropicKeyed, ...keyed }, servingAlso(plan));
+      // The Gateway lists anthropic-messages in `providers` too, so the read decodes the new kind there.
+      gateway.switches.laterKinds.set(anthropic.slot, "workload-identity");
       return Effect.gen(function* () {
         const executor = yield* Executor;
         const report = yield* executor.preflight(WORKER, [PLAN_BRAIN], 1);
         assert.deepStrictEqual(report.gatewayUpgrade, Option.none());
 
-        gateway.switches.laterKinds.set(plan.slot, "workload-identity");
+        gateway.switches.laterKinds.set(plan.slot, "federated-token");
         const refused = yield* executor.preflight(WORKER, [PLAN_BRAIN], 1).pipe(Effect.flip);
         assert(refused._tag === "WorkerCapabilityError");
         assert.strictEqual(
           refused.message,
-          'Gateway usine-gateway holds a workload-identity credential for the Test plan slot test-plan, which the llm_providers of SSH worker "eu-one" lists, and this orchestrator can\'t use that kind of credential. Upgrade the orchestrator to the release that matches @usine/gateway on the gateway, or give the gateway a credential of kind api-key for test-plan.',
+          'Gateway usine-gateway holds a federated-token credential for the Test plan slot test-plan, which the llm_providers of SSH worker "eu-one" lists, and this orchestrator can\'t use that kind of credential. Upgrade the orchestrator to the release that matches @usine/gateway on the gateway, or give the gateway a credential of kind api-key for test-plan.',
         );
         assert.notInclude(refused.message, PLAN_KEY);
+      }).pipe(
+        Effect.provide(
+          gatewayRuntime(machine, mintingProvider(), gateway, {
+            address: gatewayAddress({ llmProviders: ["test-plan"] }),
+            harnesses: planHarnesses,
+          }),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "refuses a listed slot without a credential as missing while an unlisted slot holds a kind that a later gateway adds",
+    () => {
+      const machine = fakeMachine();
+      const gateway = fakeGateway(machine, anthropicKeyed, servingAlso(plan));
+      gateway.switches.laterKinds.set(anthropic.slot, "workload-identity");
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        const refused = yield* executor.preflight(WORKER, [PLAN_BRAIN], 1).pipe(Effect.flip);
+        assert(refused._tag === "WorkerCapabilityError");
+        assert.strictEqual(
+          refused.message,
+          'The gateway of SSH worker "eu-one" has no Test plan credential, but the worker\'s llm_providers includes test-plan. Set TEST_PLAN_API_KEY on the gateway, or remove test-plan from llm_providers.',
+        );
       }).pipe(
         Effect.provide(
           gatewayRuntime(machine, mintingProvider(), gateway, {

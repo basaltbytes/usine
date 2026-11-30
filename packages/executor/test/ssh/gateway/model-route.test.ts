@@ -286,6 +286,45 @@ it.effect("requires credential reporting from older gateways", () => {
   }).pipe(Effect.provide(transport.pipe(Layer.provideMerge(machine.layer))), Effect.scoped);
 });
 
+it.effect(
+  "treats a slot whose credential has a kind that a later gateway adds as holding none, and warns",
+  () => {
+    const { machine, gateway, transport } = fixture();
+    gateway.switches.laterKinds.set(ANTHROPIC, "workload-identity");
+    const warnings: Array<unknown> = [];
+    return Effect.gen(function* () {
+      const settings = gatewayAddress().gateway;
+      assert(Option.isSome(settings));
+      const route = yield* gatewayModelRouteFor(
+        WorkerName.make("coordinator-later-kind"),
+        RepositoryName.make("usine/coordinator"),
+        settings.value,
+      );
+      const credential = yield* route.credential(ANTHROPIC);
+      assert.deepStrictEqual(credential, Option.none());
+      assert.deepInclude(warnings, [
+        "The gateway holds a credential of a kind this orchestrator can't use; the model route treats the slot as holding none",
+        {
+          worker: "coordinator-later-kind",
+          gateway: "usine-gateway",
+          slot: ANTHROPIC,
+          credential: "workload-identity",
+        },
+      ]);
+    }).pipe(
+      Effect.provide([
+        Logger.layer([
+          Logger.make(({ logLevel, message }) => {
+            if (logLevel === "Warn") warnings.push(message);
+          }),
+        ]),
+        transport.pipe(Layer.provideMerge(machine.layer)),
+      ]),
+      Effect.scoped,
+    );
+  },
+);
+
 it.effect("warns after a failed renewal and restores the attachment on the next cycle", () => {
   const { machine, gateway, transport } = fixture();
   const warnings: Array<unknown> = [];

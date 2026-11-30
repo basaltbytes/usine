@@ -1247,3 +1247,66 @@ it.live(
       }),
     ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
 );
+
+/** A provider-credentials file read as JSON, so a test can copy one slot's record to another slot. */
+const CredentialsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
+
+it.live.each([
+  { case: "only under its own slot", sharedWith: Option.none<GatewaySlot>() },
+  { case: "also under an ignored slot", sharedWith: Option.some(anthropic.slot) },
+])(
+  "keeps the auth file of a connected ChatGPT login stored $case when another provider's key is saved",
+  ({ sharedWith }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped();
+        const file = `${directory}/provider-credentials.json`;
+        const authFiles = Effect.map(fs.readDirectory(directory), (names) =>
+          names.filter((name) => name.startsWith("codex-")),
+        );
+        const first = yield* Scope.make();
+        const connected = yield* Layer.buildWithScope(
+          gatewayOver(directory, modelProviders),
+          first,
+        );
+        const now = yield* DateTime.now;
+        const auth = authFileText({
+          access: chatGptAccessToken(DateTime.add(now, { hours: 1 })),
+          refresh: "refresh-connected-login-fixture",
+        });
+        yield* Effect.flatMap(credentialStoreOf(connected), ({ replace }) =>
+          replace(LoginSecret.make({ login: "chatgpt", secret: Redacted.make(auth) })),
+        );
+        yield* Scope.close(first, Exit.void);
+        const saved = yield* authFiles;
+        assert.lengthOf(saved, 1);
+        // A hand-edited file can name the same auth file under a slot whose provider ignores it.
+        if (Option.isSome(sharedWith)) {
+          const stored = yield* Effect.flatMap(
+            fs.readFileString(file),
+            Schema.decodeEffect(CredentialsJson),
+          );
+          const text = yield* Schema.encodeEffect(CredentialsJson)({
+            ...stored,
+            [sharedWith.value]: stored[openai.slot],
+          });
+          yield* fs.writeFileString(file, text);
+        }
+
+        const restarted = yield* Layer.build(gatewayOver(directory, modelProviders));
+        const atRestart = yield* slotsOf(restarted);
+        assert.deepStrictEqual(atRestart, [[openai.slot, "ChatGptLogin"]]);
+        yield* Effect.flatMap(credentialStoreOf(restarted), ({ replace }) =>
+          replace(StaticKey.make({ provider: anthropic.id, secret: Redacted.make(ANTHROPIC_KEY) })),
+        );
+        const kept = yield* authFiles;
+        const slots = yield* slotsOf(restarted);
+        assert.deepStrictEqual(kept, saved);
+        assert.sameDeepMembers(slots, [
+          [anthropic.slot, "ApiKey"],
+          [openai.slot, "ChatGptLogin"],
+        ]);
+      }),
+    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+);
