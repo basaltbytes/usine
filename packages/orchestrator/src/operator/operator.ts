@@ -129,7 +129,8 @@ import {
   type RunGitHubChangesError,
   type RunGitHubChangesView,
 } from "./github-changes.ts";
-import { TaskReader, type TaskReadDepth, type TaskReadError, TaskView } from "./task.ts";
+import { TaskReader } from "./task/task.ts";
+import { type TaskReadDepth, type TaskReadError, TaskView } from "./task/view.ts";
 import { type DeskView, OperatorDesk } from "./desk.ts";
 import { OperatorStatistics } from "./statistics/statistics.ts";
 import type { RunStatisticsView, StatisticsView, StatisticsWindow } from "./statistics/view.ts";
@@ -1254,7 +1255,7 @@ export {
   TaskView,
   type TaskReadDepth,
   type TaskReadError,
-} from "./task.ts";
+} from "./task/view.ts";
 export {
   ApprovalNeed,
   CycleBudgetNeed,

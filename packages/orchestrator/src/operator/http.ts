@@ -130,7 +130,7 @@ import {
   RunTranscriptPageView,
 } from "./run-pages/view.ts";
 import { RunGitHubChangesView } from "./github-changes.ts";
-import { TaskView } from "./task.ts";
+import { TaskView } from "./task/view.ts";
 import { ItemView } from "./item.ts";
 import { ConfigurationView } from "./configuration/view.ts";
 import { ConfigurationSummaryView } from "./configuration/summary.ts";
