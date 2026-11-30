@@ -474,7 +474,7 @@ describe.skipIf(process.platform !== "linux")("worker process owner", () => {
               },
               Stream.never,
             );
-            yield* eventually(() => existsSync(seen));
+            yield* eventually(() => existsSync(seen) && readFileSync(seen, "utf8") !== "");
             assert.strictEqual(readFileSync(seen, "utf8"), encodeOwnerFrame([token, value]));
             assert.notInclude(execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }), token);
             yield* owner.kill();
