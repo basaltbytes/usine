@@ -13,14 +13,18 @@ A failed run and project operator access or a higher role. Inspect its failure a
 
 1. Open the failed run from **Needs attention** or its task’s run list.
 2. Read the attempt outcome. Fix infrastructure, harness, or credential failures before continuing. A question or blocker needs [an operator answer](/guides/answer-an-agent/).
-3. Select **Retry** to retain the effective task and agent. To change either, select **Edit and retry**, edit the task or choose a rostered agent, and select **Save and retry**. Selecting the same agent uses its current definition.
+3. Select **Retry** to retain the effective task and agent. To change either, select **Edit and retry**, edit the task or choose a rostered agent, and select **Save and retry**. Selecting the same agent uses its current definition. When the agent's definition changed after the run was created, the run page leads with **Retry with current agent**, which keeps the effective task and uses the agent's current definition; **Retry** moves to the menu.
 4. If **Cycle budget exhausted** prevents new work on the item, inspect the admitted rounds in **Needs attention** before selecting **Reset cycle budget**.
 
 ## Check the result
 
 A new attempt appears in the same run. The event stays unchanged. Edited task and agent definitions apply to all later attempts until another edit. A salvage branch, when available, supplies the prior attempt’s work.
 
-The engine automatically retries infrastructure failures up to three attempts per run; attempts that a provider refused for capacity don't count. A CI wait that times out or ends with partly run CI also records an infrastructure failure, but isn't retried automatically: rerun or fix the CI, then retry the run. When CI didn't finish and a rerun on the same head passes, select **Apply CI labels** in **Needs attention** to apply the wait's completion labels without another attempt; see [Review and fix loops](/guides/review-fix-loops/#apply-the-completion-labels-after-a-rerun). Agent failures, internal encoding defects, runaway limits, child-session budget failures, questions, and blockers require operator action. A retry uses the existing run’s cycle-budget reservation.
+The engine automatically retries infrastructure failures up to three attempts per run; attempts that a provider refused for capacity don't count. A CI wait that times out or ends with partly run CI also records an infrastructure failure, but isn't retried automatically: rerun or fix the CI, then retry the run. When CI didn't finish and a rerun on the same head passes, select **Apply CI labels** in **Needs attention** to apply the wait's completion labels without another attempt; see [Review and fix loops](/guides/review-fix-loops/#apply-the-completion-labels-after-a-rerun). Agent failures, agent configuration failures, internal encoding defects, runaway limits, child-session budget failures, questions, and blockers require operator action. A retry uses the existing run’s cycle-budget reservation.
+
+## A model that the harness doesn't offer
+
+When the agent's harness doesn't offer its model or reasoning effort, the run fails after one attempt with **Agent configuration**. Its **Needs attention** entry names the agent to edit, the harness, the model, and the harness's message, such as the models that the installed Codex CLI offers. While the agent's definition stays unchanged, the loop opens no new run for the item, including for an event that arrived while the failed run ran. Edit the agent, then select **Retry with current agent** on the run. A later sighting of the item with the changed agent also opens a run, and so does a new event after you select **Mark resolved**.
 
 If the parent task cannot be confirmed stopped, its checkout and worker slot remain reserved. Wait for reconciliation or restore access to the worker; starting duplicate work does not release that slot.
 
