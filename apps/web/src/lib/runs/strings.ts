@@ -127,6 +127,7 @@ export const failureReason = (failure: FailureView): string =>
     ProviderCapacityFailure: () => "Provider at capacity",
     DefectFailure: () => "Executor defect",
     AgentFailure: () => "Agent failure",
+    ConfigurationFailure: () => "Agent configuration",
     BlockedFailure: () => "Agent blocked",
     QuestionFailure: () => "Question from the agent",
     RunawayFailure: () => "Runaway guard",
@@ -156,6 +157,8 @@ export const failureMessage = (failure: FailureView): string =>
     ProviderCapacityFailure: ({ message }) => message,
     DefectFailure: ({ message }) => message,
     AgentFailure: ({ message }) => message,
+    ConfigurationFailure: ({ agent, harness, model, message }) =>
+      `Agent ${agent} (${harness} · ${model}): ${message}`,
     BlockedFailure: ({ message }) => message,
     QuestionFailure: ({ question }) => question,
     RunawayFailure: ({ ceiling }) =>

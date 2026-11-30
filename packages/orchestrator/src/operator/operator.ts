@@ -1187,6 +1187,7 @@ export {
   GitHubPushFailureView,
   DefectFailureView,
   AgentFailureView,
+  ConfigurationFailureView,
   BlockedFailureView,
   QuestionFailureView,
   RunawayFailureView,

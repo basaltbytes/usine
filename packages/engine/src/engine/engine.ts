@@ -240,6 +240,7 @@ const makeRunEngine = Effect.gen(function* () {
             ProviderCapacityFailure: ({ message }) => message,
             DefectFailure: ({ message }) => message,
             AgentFailure: ({ message }) => message,
+            ConfigurationFailure: ({ message }) => message,
           }),
         }),
       ),

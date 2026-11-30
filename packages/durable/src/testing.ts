@@ -13,6 +13,8 @@ import {
   type RunningSession,
   SessionOperationError,
   SessionResult,
+  type UnknownModelError,
+  type UnsupportedEffortError,
 } from "@usine/agents/runtime";
 import {
   type AgentSessionEvent,
@@ -89,6 +91,8 @@ export interface StubChild {
    * a `stream` `SessionOperationError` whose message is `message`.
    */
   readonly crash: (message: string) => Effect.Effect<void>;
+  /** Ends without a result because the harness doesn't offer the Agent's model or effort. */
+  readonly refuseBrain: (error: UnknownModelError | UnsupportedEffortError) => Effect.Effect<void>;
   /** Completes when the coordinator interrupts the child (abort, cancel, or shutdown). */
   readonly interrupted: Effect.Effect<void>;
   /** Makes later turn interrupts never return, as a harness that doesn't answer them. */
@@ -206,6 +210,8 @@ const launchStub = Effect.fn("StubChildBackend.launch")(function* (request: Chil
       yield* Deferred.fail(result, error);
       yield* Queue.fail(events, error);
     });
+  const refuseBrain = (error: UnknownModelError | UnsupportedEffortError) =>
+    Deferred.fail(result, error).pipe(Effect.andThen(Queue.fail(events, error)));
   // A message to an idle or paused child starts its next turn; a working child queues it.
   const intervene = (action: AttemptChannel.OperatorAction, onDelivery: OnDelivery) =>
     Effect.gen(function* () {
@@ -252,6 +258,7 @@ const launchStub = Effect.fn("StubChildBackend.launch")(function* (request: Chil
     fail,
     limit,
     crash,
+    refuseBrain,
     interrupted: Deferred.await(interrupted),
     stall: Effect.sync(() => {
       stalled = true;

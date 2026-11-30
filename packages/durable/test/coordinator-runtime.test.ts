@@ -1,5 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import { BLOCKED_MARKER, FAILED_MARKER, QUESTION_MARKER } from "@usine/agents/runtime";
+import {
+  BLOCKED_MARKER,
+  FAILED_MARKER,
+  QUESTION_MARKER,
+  UnknownModelError,
+} from "@usine/agents/runtime";
+import { Harness, ModelId } from "@usine/core/agent/brain";
 import {
   HarnessSession,
   HarnessSessionId,
@@ -15,6 +21,7 @@ import * as AttemptChannel from "@usine/core/attempt/channel";
 import {
   AgentFailure,
   BlockedFailure,
+  ConfigurationFailure,
   InfraFailure,
   ProviderCapacityFailure,
   QuestionFailure,
@@ -571,6 +578,37 @@ describe("event-driven coordinator runtime", () => {
           "reserveWithProgress ToolFinished ToolFinished",
         ],
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("fails with a configuration failure, naming the Agent, when the harness has no such model", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const request = coordinated("coordinator/fails/unknown-model");
+      const recording = recordingSink();
+      const execution = yield* process.execute(request, recording.sink);
+      const child = yield* process.nextChild;
+      yield* child.refuseBrain(
+        UnknownModelError.make({
+          harness: Harness.make("codex"),
+          model: ModelId.make("gpt-6.2-astra"),
+          message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
+        }),
+      );
+      const failure = yield* Fiber.join(execution).pipe(Effect.flip);
+
+      assert.deepStrictEqual(
+        failure,
+        ConfigurationFailure.make({
+          agent: request.spec.agent.name,
+          harness: Harness.make("codex"),
+          model: ModelId.make("gpt-6.2-astra"),
+          message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
+        }),
+      );
+      assert.strictEqual(trace(recording.outbound()).at(-1), "Failed");
+      yield* process.stop;
     }).pipe(Effect.scoped),
   );
 
