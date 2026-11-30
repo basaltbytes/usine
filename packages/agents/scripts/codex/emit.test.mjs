@@ -30,6 +30,54 @@ describe("emitDeclarations", () => {
     );
   });
 
+  it("keeps the variants of a variant inline, so their titles may repeat", () => {
+    const source = (title, type) => ({
+      title,
+      type: "object",
+      properties: { type: tag(type) },
+      required: ["type"],
+      anyOf: [
+        {
+          title: "UrlInput",
+          type: "object",
+          properties: { url: { type: "string" } },
+          required: ["url"],
+        },
+        {
+          title: "FileInput",
+          type: "object",
+          properties: { fileId: { type: "string" } },
+          required: ["fileId"],
+        },
+      ],
+    });
+    const declarations = emitDeclarations(
+      { Input: { oneOf: [source("ImageInput", "image"), source("AudioInput", "audio")] } },
+      ["Input"],
+    );
+    expect([...declarations.keys()]).toEqual(["ImageInput", "AudioInput", "Input"]);
+    expect(declarations.get("AudioInput")).toBe(
+      'Schema.Union([Schema.Struct({"type": Schema.Literal("audio"),\n"url": Schema.String}), Schema.Struct({"type": Schema.Literal("audio"),\n"fileId": Schema.String})])',
+    );
+  });
+
+  it("emits numeric enums as open numbers", () => {
+    const declarations = emitDeclarations(
+      {
+        Display: {
+          type: "object",
+          properties: { version: { enum: [1], type: "integer" } },
+          required: ["version"],
+        },
+      },
+      ["Display"],
+    );
+    expect(declarations.get("Display")).toBe('Schema.Struct({"version": Schema.Finite})');
+    expect(() =>
+      emitDeclarations({ Version: { enum: ["1"], type: "integer" } }, ["Version"]),
+    ).toThrow("Expected a numeric enum");
+  });
+
   it("rejects variant type tags that are not inline single-value enums", () => {
     const wrapped = (type) => ({
       oneOf: [

@@ -3,6 +3,7 @@ import { Schema } from "effect";
 
 const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
 const isStringArray = Schema.is(Schema.Array(Schema.String));
+const isNumberArray = Schema.is(Schema.Array(Schema.Finite));
 const ANNOTATIONS = ["$schema", "title", "description", "default"];
 
 /**
@@ -145,14 +146,19 @@ export function emitDeclarations(definitions, roots) {
     return alternatives.flatMap((branch) => leaves(mergeCommon(target, branch), path));
   }
 
-  function emit(schema) {
+  /**
+   * Returns the expression for `schema`. A titled object variant of a union is declared under its
+   * title, unless the union is itself a variant (`inVariant`): titles below a variant repeat across
+   * unions, as `ImageUserInput` and `AudioUserInput` each have a `UrlUserInput` variant.
+   */
+  function emit(schema, inVariant = false) {
     if (schema === true) return "Schema.Json";
     if (schema === false) return "Schema.Never";
     assert(isJsonObject(schema), "Expected a JSON schema object");
     assert(!("const" in schema), "const schemas need explicit support");
     const inner = unwrap(schema);
     if (schema.$ref) return reference(schema.$ref);
-    if (inner !== undefined) return emit(inner);
+    if (inner !== undefined) return emit(inner, inVariant);
     if (schema.oneOf || schema.anyOf) {
       assert(!(schema.oneOf && schema.anyOf), "Simultaneous oneOf and anyOf need explicit support");
       const keyword = schema.oneOf ? "oneOf" : "anyOf";
@@ -169,25 +175,29 @@ export function emitDeclarations(definitions, roots) {
       assertDistinguishable(members);
       return union(
         members.map((member) => {
-          if (member.title && member.type === "object") {
-            declare(member.title, emit(member));
+          if (member.title && member.type === "object" && !inVariant) {
+            declare(member.title, emit(member, true));
             return member.title;
           }
-          return emit(member);
+          return emit(member, inVariant);
         }),
       );
     }
     if (schema.enum) {
+      // Enums are open, so values such as statuses, phases, and versions accept new upstream members.
+      if (schema.type === "integer" || schema.type === "number") {
+        assert(isNumberArray(schema.enum), "Expected a numeric enum");
+        return "Schema.Finite";
+      }
       assert(isStringArray(schema.enum), "Expected a string enum");
       assert(
         schema.type === undefined || schema.type === "string",
         `Enums of type ${JSON.stringify(schema.type)} need explicit support`,
       );
-      // String enums are open, so values such as statuses and phases accept new upstream members.
       return "Schema.String";
     }
     if (Array.isArray(schema.type)) {
-      return union(schema.type.map((type) => emit({ ...schema, type })));
+      return union(schema.type.map((type) => emit({ ...schema, type }, inVariant)));
     }
     switch (schema.type) {
       case "string":
