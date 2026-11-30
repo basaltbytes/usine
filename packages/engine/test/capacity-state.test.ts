@@ -192,21 +192,24 @@ describe("capacity state", () => {
     },
   );
 
-  it("lets another waiting Run test the group after the testing Attempt fails on infrastructure", () => {
-    const marked = refusedAll(refusal(run("a"), 0, 0), refusal(run("b"), 0, 0));
-    const [, elected] = turn(marked, run("a"), at(5));
-    const [, probing] = claimAt(elected, run("a"), 5);
-    const [outcome, after] = settled(probing, {
-      runId: run("a"),
-      group: claude,
-      startedAt: at(5),
-      end: "InfraFailure",
-      now: at(6),
-    });
-    assert.strictEqual(outcome._tag, "Left");
-    const [next] = turn(after, run("b"), at(6));
-    assert.deepStrictEqual(next, { _tag: "Due", elected: true, group: claude });
-  });
+  it.each(["InfraFailure", "ConfigurationFailure"] as const)(
+    "lets another waiting Run test the group after the testing Attempt ends with %s",
+    (end) => {
+      const marked = refusedAll(refusal(run("a"), 0, 0), refusal(run("b"), 0, 0));
+      const [, elected] = turn(marked, run("a"), at(5));
+      const [, probing] = claimAt(elected, run("a"), 5);
+      const [outcome, after] = settled(probing, {
+        runId: run("a"),
+        group: claude,
+        startedAt: at(5),
+        end,
+        now: at(6),
+      });
+      assert.strictEqual(outcome._tag, "Left");
+      const [next] = turn(after, run("b"), at(6));
+      assert.deepStrictEqual(next, { _tag: "Due", elected: true, group: claude });
+    },
+  );
 
   it("keeps the group at capacity when the testing Attempt is refused", () => {
     const marked = refusedAll(refusal(run("a"), 0, 0), refusal(run("b"), 0, 0));
