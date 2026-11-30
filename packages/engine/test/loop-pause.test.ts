@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import type { AttemptId } from "@usine/core/attempt";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import { StepCompletion } from "@usine/core/step/result";
+import { LoopName } from "@usine/core/loop";
 import { WorkerName } from "@usine/core/worker";
 import {
   Context,
@@ -16,7 +17,7 @@ import {
   Scope,
   TxRef,
 } from "effect";
-import { RunEngine } from "../src/engine/engine.ts";
+import { RunEngine, Submission } from "../src/engine/engine.ts";
 import { LoopControl } from "../src/loop-control/loop-control.ts";
 import { StepExecutor } from "../src/step-executor.ts";
 import {
@@ -28,6 +29,8 @@ import {
   waitFor,
   withInstance,
 } from "./support.ts";
+
+const otherLoop = LoopName.make("other");
 
 /** Returns a one-slot executor over `plans` that counts its `reserve` calls in `reserves`. */
 const countingExecutor = Effect.fn("test.countingExecutor")(function* (
@@ -129,11 +132,12 @@ describe("loop pause", () => {
   );
 
   it.live(
-    "holds a Run of a paused Loop before it reserves a slot, and starts it after the unpause",
+    "holds a Run of a paused Loop before it reserves a slot, starts a Run of another Loop meanwhile, and starts the held Run after the unpause",
     () =>
       withInstance((directory) =>
         Effect.gen(function* () {
           const worker = yield* countingExecutor([
+            Effect.succeed(stepResult("runs while the other Loop is paused")),
             Effect.succeed(stepResult("held until the unpause")),
           ]);
           yield* Effect.gen(function* () {
@@ -143,17 +147,28 @@ describe("loop pause", () => {
             yield* controls.pause(held.loop);
             const accepted = yield* engine.submit(held);
             assert(accepted._tag === "Claimed");
+            const other = yield* engine.submit(
+              Submission.make({ ...submission({ number: 4, item: "other" }), loop: otherLoop }),
+            );
+            assert(other._tag === "Claimed");
 
+            // Only the Run of the paused Loop is held.
+            const ran = yield* waitFor(
+              engine,
+              other.runId,
+              ({ run }) => run.state._tag === "Succeeded",
+            );
+            assert.lengthOf(ran.attempts, 1);
             yield* Effect.sleep("100 millis");
             const waiting = yield* engine.inspect(accepted.runId);
             const reserves = yield* Ref.get(worker.reserves);
             assert.isEmpty(waiting.attempts);
-            assert.strictEqual(reserves, 0);
+            assert.strictEqual(reserves, 1, "only the Run of the unpaused Loop reserves a slot");
 
             yield* controls.unpause(held.loop);
             yield* waitFor(engine, accepted.runId, ({ run }) => run.state._tag === "Succeeded");
             const after = yield* Ref.get(worker.reserves);
-            assert.strictEqual(after, 1);
+            assert.strictEqual(after, 2);
           }).pipe(Effect.provide(engineLayer(directory, worker.executor)));
         }),
       ),

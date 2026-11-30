@@ -2,35 +2,48 @@ import type { RunId } from "@usine/core/run";
 import type { WorkerName } from "@usine/core/worker";
 import { Effect } from "effect";
 import type { LoopControl } from "../loop-control/loop-control.ts";
+import type { ProviderCapacity } from "./capacity/capacity.ts";
 import { retryingStore } from "./store-retry.ts";
 import type { Submission } from "./submission.ts";
 
 /**
  * Creates the steps that keep a Run from starting a new Attempt while its Loop is paused (#1414).
- * An Attempt that already runs isn't held.
+ * An Attempt that already runs isn't held. A held Run leaves the capacity group it waits for or
+ * tests, so Runs of other Loops in that group don't wait for the unpause.
  */
-export const loopPauseHoldFor = (controls: LoopControl["Service"]) => {
+export const loopPauseHoldFor = (
+  controls: LoopControl["Service"],
+  capacity: Pick<ProviderCapacity["Service"], "leave">,
+) => {
   const isPaused = (runId: RunId, submission: Submission) =>
     controls
       .isPaused(submission.loop)
       .pipe(retryingStore(runId, "read whether the loop is paused"));
 
-  /** Waits, before the Run reserves a slot for a new Attempt, until its Loop isn't paused. */
+  /**
+   * Waits, before the Run reserves a slot for a new Attempt, until its Loop isn't paused. Returns
+   * whether the Run waited, in which case it left its capacity group and waits for its turn again.
+   */
   const awaitUnpaused = Effect.fn("LoopPause.awaitUnpaused")(function* (
     runId: RunId,
     submission: Submission,
   ) {
     const fields = { runId, loop: submission.loop, itemKey: submission.itemKey };
     yield* Effect.annotateCurrentSpan(fields);
-    if (!(yield* isPaused(runId, submission))) return;
+    if (!(yield* isPaused(runId, submission))) return false;
     yield* Effect.logInfo(
-      "The Run starts no Attempt while its Loop is paused; it holds until the Loop is unpaused",
+      "The Run starts no Attempt while its Loop is paused; it leaves its capacity group and holds until the Loop is unpaused",
       fields,
     );
+    yield* capacity.leave(runId);
     yield* controls
       .awaitUnpaused(submission.loop)
       .pipe(retryingStore(runId, "wait until the loop is unpaused"));
-    yield* Effect.logInfo("The Run's Loop was unpaused; the Run reserves a worker slot", fields);
+    yield* Effect.logInfo(
+      "The Run's Loop was unpaused; the Run waits for its capacity turn, then reserves a worker slot",
+      fields,
+    );
+    return true;
   });
 
   /**
