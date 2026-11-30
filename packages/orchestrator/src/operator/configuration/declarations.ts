@@ -16,6 +16,7 @@ import type { LoopName } from "@usine/core/loop";
 import type { WritePermission } from "@usine/core/permission-request";
 import { Effect, Option, Schema } from "effect";
 import { entityRequirement, loopScope } from "../access.ts";
+import type { GrantStatement } from "../operations/declarations.ts";
 import {
   CallRefusedError,
   type CallResolution,
@@ -100,11 +101,11 @@ interface FoundConfigurationTarget<Input> {
 }
 
 /**
- * The minimum permission of a configuration write, and how a supervisor turn's request of it finds
- * its target in `entities`, the stored configuration. Fails with `CallRefusedError` when a turn
- * can't request the write.
+ * The minimum permission of a configuration write, how a supervisor turn's request of it finds its
+ * target in `entities`, the stored configuration, and whether a standing grant can cover its calls.
+ * Fails with `CallRefusedError` when a turn can't request the write.
  */
-interface ConfigurationDeclaration<Input> {
+interface ConfigurationDeclaration<Input> extends GrantStatement {
   readonly permission: "maintain";
   readonly resolve: (
     input: Input,
@@ -143,7 +144,7 @@ const ambiguousLoop = Effect.fnUntraced(function* (
   });
 });
 
-const entityWrite: ConfigurationDeclaration<ConfigurationEntityRequest> = {
+const entityWrite: Omit<ConfigurationDeclaration<ConfigurationEntityRequest>, "grantable"> = {
   permission: "maintain",
   resolve: Effect.fnUntraced(function* (request, entities) {
     const key = Schema.decodeUnknownOption(ConfigurationEntityKey)(request);
@@ -179,6 +180,7 @@ type ConfigurationDeclarations = {
 export const configurationDeclarations: ConfigurationDeclarations = {
   checkLoop: {
     permission: "maintain",
+    grantable: true,
     resolve: Effect.fnUntraced(function* (loop, entities) {
       const key = ConfigurationEntityKey.make({
         kind: "loop",
@@ -193,9 +195,13 @@ export const configurationDeclarations: ConfigurationDeclarations = {
       );
     }),
   },
-  replaceConfigurationEntity: entityWrite,
-  deleteConfigurationEntity: entityWrite,
-  revertConfigurationRevision: { permission: "maintain", resolve: () => refuse(refusedRevert) },
+  replaceConfigurationEntity: { ...entityWrite, grantable: false },
+  deleteConfigurationEntity: { ...entityWrite, grantable: false },
+  revertConfigurationRevision: {
+    permission: "maintain",
+    grantable: false,
+    resolve: () => refuse(refusedRevert),
+  },
 };
 
 /** Whether `name` is a configuration write. */

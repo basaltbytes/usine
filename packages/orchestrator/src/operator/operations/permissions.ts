@@ -1,6 +1,10 @@
 import { InstanceScope, Permission, type PermissionGrant, permits } from "@usine/core/access";
-import { WritePermission } from "@usine/core/permission-request";
-import { Record, Schema } from "effect";
+import {
+  type OperationRequirement,
+  type StandingGrant,
+  WritePermission,
+} from "@usine/core/permission-request";
+import { Option, Record, Schema } from "effect";
 import { configurationDeclarations } from "../configuration/declarations.ts";
 import type { OperatorApi } from "../http.ts";
 import { writeDeclarations } from "./declarations.ts";
@@ -104,3 +108,29 @@ export const permitsSomewhere = (
  */
 export const needsMoreThanRead = (permission: MinimumPermission): permission is WritePermission =>
   Schema.is(WritePermission)(permission);
+
+/** The operations that need more than `read` and whose declaration allows a standing grant. */
+const grantableOperations: ReadonlySet<string> = new Set(
+  Object.entries({ ...writeDeclarations, ...configurationDeclarations }).flatMap(
+    ([operation, { grantable }]) => (grantable ? [operation] : []),
+  ),
+);
+
+/**
+ * Whether a standing grant can cover `call`: a call in a project of an operation whose declaration
+ * allows a grant. A stored call of an operation that no longer exists is never grantable.
+ */
+export const isGrantable = (call: OperationRequirement): boolean =>
+  call.scope._tag === "Project" && grantableOperations.has(call.operation);
+
+/**
+ * Whether `grant` covers `call`: a standing grant can cover the call, and the grant isn't revoked
+ * and has the call's operation, permission, and project.
+ */
+export const covers = (grant: StandingGrant, call: OperationRequirement): boolean =>
+  isGrantable(call) &&
+  Option.isNone(grant.revoked) &&
+  grant.operation === call.operation &&
+  grant.permission === call.permission &&
+  call.scope._tag === "Project" &&
+  call.scope.project === grant.project;

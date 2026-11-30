@@ -328,6 +328,29 @@ describe("supervisor permissions", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("asks again for a call at a permission that the grant doesn't state", () =>
+    Effect.gen(function* () {
+      const { access, ran, open } = yield* fixture();
+      yield* Ref.update(access, (grants) =>
+        new Map(grants).set(ada.id, [
+          ...operatorOn(InstanceScope.make()),
+          PermissionGrant.make({ permission: "admin", scope: InstanceScope.make() }),
+        ]),
+      );
+      yield* Effect.gen(function* () {
+        const permissions = yield* Permissions;
+        const { conversation, turn } = yield* running("c1", factory);
+        const first = yield* permissions.gate(conversation, turn, retry(factory), Option.none());
+        yield* permissions.answer(conversation.id, first.id, "always", as(ada), noWake);
+        // The same operation once its declared permission is raised, with an `operate` grant stored.
+        const raised = OperationCall.make({ ...retry(factory), permission: "admin" });
+        const again = yield* permissions.gate(conversation, turn, raised, Option.none());
+        assert.strictEqual(again.state._tag, "Waiting");
+        assert.lengthOf(ran, 1);
+      }).pipe(Effect.provide(open));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("never lets a grant cover a configuration write", () =>
     Effect.gen(function* () {
       const { access, ran, open } = yield* fixture();
