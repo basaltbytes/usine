@@ -340,6 +340,14 @@ export class SessionTokensUpdated extends Schema.TaggedClass<
   breakdown: Schema.OptionFromOptionalKey(TokenBreakdown).pipe(
     Schema.withConstructorDefault(Effect.succeed(Option.none<TokenBreakdown>())),
   ),
+  /**
+   * The part of `breakdown` that model requests above the harness's long-context input threshold
+   * used, which a price table can charge at its long-context rates. `None` when no request crossed
+   * the threshold or the harness doesn't report it.
+   */
+  longContext: Schema.OptionFromOptionalKey(TokenBreakdown).pipe(
+    Schema.withConstructorDefault(Effect.succeed(Option.none<TokenBreakdown>())),
+  ),
   /** The current Claude process's cumulative usage, used when reattaching that process. */
   processUsage: Schema.OptionFromOptionalKey(
     Schema.Struct({

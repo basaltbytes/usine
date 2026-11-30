@@ -40,7 +40,7 @@ import {
   rateLimitsSnapshot,
 } from "./codec.ts";
 import { checkCodexModel } from "./model.ts";
-import { codexThreadTokens, codexTokenBreakdown } from "../usage.ts";
+import { codexTokenMeter, logCodexLongRequest } from "../usage.ts";
 
 /**
  * Runs a structured completion on an app server from `appServer`: an ephemeral, read-only thread
@@ -121,6 +121,7 @@ export const codexCompletion = (appServer: CodexAppServer["Service"]) =>
       turnResponse,
     );
     yield* spent(SessionTokensUpdated.make({ session, totalTokens: TokenCount.make(0) }));
+    const meter = codexTokenMeter();
     let lastText = Option.none<string>();
     let finalText = Option.none<string>();
     let completion = Option.none<typeof TurnCompleted.Type>();
@@ -142,17 +143,13 @@ export const codexCompletion = (appServer: CodexAppServer["Service"]) =>
               session.id,
               params,
             );
-            if (Option.isSome(tokens) && tokens.value.threadId === thread.thread.id) {
-              const total = tokens.value.tokenUsage.total;
-              yield* spent(
-                SessionTokensUpdated.make({
-                  session,
-                  totalTokens: codexThreadTokens(total),
-                  breakdown: Option.some(codexTokenBreakdown(total)),
-                }),
-              );
-            }
-            return;
+            if (Option.isNone(tokens) || tokens.value.threadId !== thread.thread.id) return;
+            const reading = meter.read(tokens.value.tokenUsage);
+            yield* logCodexLongRequest(reading, tokens.value.tokenUsage, {
+              sessionId: session.id,
+              threadId: thread.thread.id,
+            });
+            return yield* spent(SessionTokensUpdated.make({ session, ...reading.usage }));
           }
           if (method === "account/rateLimits/updated") {
             const notification = yield* decodeNotification(

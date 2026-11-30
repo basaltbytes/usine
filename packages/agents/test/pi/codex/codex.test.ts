@@ -9,9 +9,16 @@ import {
   EndpointName,
   HarnessSession,
   HarnessSessionId,
+  RoleName,
+  RoleSession,
   TokenBreakdown,
+  TokenCount,
+  type SessionTokensUpdated,
   sessionPool,
 } from "@usine/core/agent/session";
+import { AgentName } from "@usine/core/agent";
+import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { WorkerName } from "@usine/core/worker";
 import {
   Cause,
   Deferred,
@@ -45,7 +52,14 @@ import {
   SessionOperationError,
   UnknownModelError,
   UnsupportedEffortError,
+  WorkingDirectory,
 } from "../../../src/runtime.ts";
+import { AdmissionContext, AdmittedBrain } from "../../../src/harness/admission.ts";
+import { initializeCodex } from "../../../src/harness/codex/account.ts";
+import { codexCompletion } from "../../../src/harness/codex/completion.ts";
+import { CompletionReply } from "../../../src/harness/completion.ts";
+import { SessionSpec } from "../../../src/harness/contract.ts";
+import { RolePlacements, RoleSpec } from "../../../src/harness/role.ts";
 import {
   CodexAppServer,
   type CodexClient,
@@ -3577,37 +3591,44 @@ describe("Codex child backend", () => {
     );
   });
 
-  it.effect("reports the thread's tokens with their split per billing rate", () => {
+  const counts = (
+    inputTokens: number,
+    cachedInputTokens: number,
+    cacheWriteInputTokens: number,
+    outputTokens: number,
+  ) => ({
+    totalTokens: inputTokens + outputTokens,
+    inputTokens,
+    cachedInputTokens,
+    cacheWriteInputTokens,
+    outputTokens,
+    reasoningOutputTokens: 0,
+  });
+  const usage = (total: Schema.Json, last: Schema.Json): CodexNotification => ({
+    method: "thread/tokenUsage/updated",
+    params: { threadId: "thread-1", turnId: "turn-1", tokenUsage: { total, last } },
+  });
+  const finishedTurn: ReadonlyArray<CodexNotification> = [
+    {
+      method: "item/completed",
+      params: {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        item: { type: "agentMessage", id: "m-1", text: "Done." },
+      },
+    },
+    {
+      method: "turn/completed",
+      params: { turn: { id: "turn-1", status: "completed", error: null } },
+    },
+  ];
+
+  it.effect("reports the thread's tokens per billing rate and the requests above 272K", () => {
+    const first = counts(130_000, 100_000, 20_000, 400);
     const notifications: ReadonlyArray<CodexNotification> = [
-      {
-        method: "thread/tokenUsage/updated",
-        params: {
-          threadId: "thread-1",
-          turnId: "turn-1",
-          tokenUsage: {
-            total: {
-              totalTokens: 130_400,
-              inputTokens: 130_000,
-              cachedInputTokens: 100_000,
-              cacheWriteInputTokens: 20_000,
-              outputTokens: 400,
-              reasoningOutputTokens: 100,
-            },
-          },
-        },
-      },
-      {
-        method: "item/completed",
-        params: {
-          threadId: "thread-1",
-          turnId: "turn-1",
-          item: { type: "agentMessage", id: "m-1", text: "Done." },
-        },
-      },
-      {
-        method: "turn/completed",
-        params: { turn: { id: "turn-1", status: "completed", error: null } },
-      },
+      usage(first, first),
+      usage(counts(430_000, 380_000, 30_000, 1_000), counts(300_000, 280_000, 10_000, 600)),
+      ...finishedTurn,
     ];
     const server = connectionLayer(
       successfulResponses([{ id: "gpt-5.6-terra", model: "gpt-5.6-terra" }]),
@@ -3618,20 +3639,93 @@ describe("Codex child backend", () => {
         const backend = yield* ChildBackend;
         const running = yield* backend.launch(request());
         const [events] = yield* Effect.all([Stream.runCollect(running.events), running.result]);
-        const report = events.find((event) => event._tag === "SessionTokensUpdated");
+        const reports = events.filter((event) => event._tag === "SessionTokensUpdated");
+        assert.deepStrictEqual(
+          reports.map(({ longContext }) => longContext),
+          [
+            Option.none(),
+            Option.some(
+              TokenBreakdown.make({
+                input: 10_000,
+                cachedInput: 280_000,
+                cacheWrite: 10_000,
+                output: 600,
+              }),
+            ),
+          ],
+        );
+        const report = reports.at(-1);
         assert(report !== undefined);
-        assert.strictEqual(report.totalTokens, 30_400);
+        assert.strictEqual(report.totalTokens, 51_000);
         assert(Option.isNone(report.costUsd));
         assert.deepStrictEqual(
           report.breakdown,
           Option.some(
             TokenBreakdown.make({
-              input: 10000,
-              cachedInput: 100000,
-              cacheWrite: 20000,
-              output: 400,
+              input: 20_000,
+              cachedInput: 380_000,
+              cacheWrite: 30_000,
+              output: 1_000,
             }),
           ),
+        );
+      }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server)))),
+    );
+  });
+
+  it.effect("continues the committed long-context tally of a reopened session", () => {
+    const saved = counts(900_000, 820_000, 20_000, 3_000);
+    const lastRequest = counts(300_000, 280_000, 10_000, 600);
+    const later = counts(1_200_000, 1_100_000, 30_000, 3_600);
+    const earlier = TokenBreakdown.make({
+      input: 20_000,
+      cachedInput: 560_000,
+      cacheWrite: 20_000,
+      output: 1_200,
+    });
+    const server = connectionLayer(
+      successfulResponses([{ id: "gpt-5.6-terra", model: "gpt-5.6-terra" }]),
+      // The reopened thread repeats its saved total before it reports a new request.
+      [usage(saved, lastRequest), usage(later, lastRequest), ...finishedTurn],
+    );
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const backend = yield* ChildBackend;
+        const running = yield* backend.launch(
+          ChildRequest.make({
+            ...request(),
+            usage: Option.some({
+              totalTokens: TokenCount.make(103_000),
+              costUsd: Option.none(),
+              breakdown: Option.some(
+                TokenBreakdown.make({
+                  input: 60_000,
+                  cachedInput: 820_000,
+                  cacheWrite: 20_000,
+                  output: 3_000,
+                }),
+              ),
+              longContext: Option.some(earlier),
+            }),
+          }),
+        );
+        const [events] = yield* Effect.all([Stream.runCollect(running.events), running.result]);
+        assert.deepStrictEqual(
+          events.flatMap((event) =>
+            event._tag === "SessionTokensUpdated" ? [event.longContext] : [],
+          ),
+          [
+            Option.some(earlier),
+            Option.some(
+              TokenBreakdown.make({
+                input: 30_000,
+                cachedInput: 840_000,
+                cacheWrite: 30_000,
+                output: 1_800,
+              }),
+            ),
+          ],
+          "the repeated total adds nothing, and the new request adds to the committed tally",
         );
       }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server)))),
     );
@@ -3822,12 +3916,13 @@ describe("Codex child backend", () => {
   );
 
   it.effect(
-    "names the offered models and the CLI version for a model absent from the catalog",
+    "names the visible offered models and the CLI version for a model absent from the catalog",
     () => {
       const server = connectionLayer({
         ...successfulResponses([
           { id: "gpt-6-astra", model: "gpt-6-astra" },
-          { id: "gpt-5.6-sol", model: "gpt-5.6-sol" },
+          { id: "codex-auto-review", model: "codex-auto-review", hidden: true },
+          { id: "gpt-5.6-sol", model: "gpt-5.6-sol", hidden: false },
         ]),
         initialize: {
           codexHome: "/home/usine/.codex",
@@ -3856,6 +3951,7 @@ describe("Codex child backend", () => {
                 {
                   model: "gpt-6.2-astra",
                   offered: ["gpt-6-astra", "gpt-5.6-sol"],
+                  hidden: ["codex-auto-review"],
                   cliVersion: "0.164.0",
                 },
               ],
@@ -3903,6 +3999,7 @@ describe("Codex child backend", () => {
                     {
                       model: "gpt-never-existed",
                       offered: offeredModels,
+                      hidden: [],
                       cliVersion: cliVersion ?? null,
                     },
                   ],
@@ -3918,6 +4015,133 @@ describe("Codex child backend", () => {
       );
     }
   }
+
+  /** A structured completion session on `model`. */
+  const completionSpec = (model: string) => {
+    const brain = BrainSpec.make({
+      harness: Harness.make("codex"),
+      model: ModelId.make(model),
+      effort: "low",
+    });
+    const role = RoleSpec.make({
+      name: RoleName.make("decision"),
+      placement: RolePlacements.make({ placements: ["local"], reason: "The test runs locally" }),
+      credential: Option.none(),
+      nativeTools: "all",
+      hostTools: false,
+      persistence: "ephemeral",
+      interventions: false,
+      output: "structured",
+    });
+    return SessionSpec.make({
+      session: RoleSession.make({
+        id: AgentSessionId.make("codex-completion-1"),
+        role: role.name,
+        agent: AgentName.make("developer"),
+        brain,
+      }),
+      admitted: AdmittedBrain.make({
+        role,
+        brain,
+        context: AdmissionContext.make({ placement: "local", credential: "host-login" }),
+        pool: Option.none(),
+      }),
+      host: LocalProcess.make(),
+      worker: WorkerName.make("local"),
+      machine: Option.none(),
+      cwd: WorkingDirectory.make("/workspace/repo"),
+      environment: { HOME: "/home/worker" },
+    });
+  };
+
+  it.effect("reports a structured completion's requests above 272K", () => {
+    const first = counts(130_000, 100_000, 20_000, 400);
+    const server = connectionLayer(
+      successfulResponses([{ id: "gpt-5.6-terra", model: "gpt-5.6-terra" }]),
+      [
+        usage(first, first),
+        usage(counts(430_000, 380_000, 30_000, 1_000), counts(300_000, 280_000, 10_000, 600)),
+        ...finishedTurn,
+      ],
+    );
+    return Effect.gen(function* () {
+      const reports: Array<SessionTokensUpdated> = [];
+      const appServer = yield* CodexAppServer;
+      const reply = yield* codexCompletion(appServer)({
+        spec: completionSpec("gpt-5.6-terra"),
+        prompt: "Approve?",
+        schema: { type: "object" },
+        spent: (report) => Effect.sync(() => reports.push(report)),
+      }).pipe(Effect.scoped);
+      assert.deepStrictEqual(reply, CompletionReply.Answer({ text: "Done." }));
+      assert.deepStrictEqual(
+        reports.map(({ longContext }) => longContext),
+        [
+          Option.none(),
+          Option.none(),
+          Option.some(
+            TokenBreakdown.make({
+              input: 10_000,
+              cachedInput: 280_000,
+              cacheWrite: 10_000,
+              output: 600,
+            }),
+          ),
+        ],
+        "the completion reports no tokens before its turn, then each notification",
+      );
+    }).pipe(Effect.provide(server));
+  });
+
+  it.effect("names the CLI version in a structured completion's unknown-model error", () =>
+    Effect.gen(function* () {
+      const spec = completionSpec("gpt-never-existed");
+      const appServer = yield* CodexAppServer;
+      const error = yield* codexCompletion(appServer)({
+        spec,
+        prompt: "Approve?",
+        schema: { type: "object" },
+        spent: () => Effect.void,
+      }).pipe(Effect.scoped, Effect.flip);
+      const matchesError = Schema.is(UnknownModelError)(error);
+      assert(matchesError);
+      assert.strictEqual(
+        error.message,
+        'Codex CLI 0.172.0 has no model "gpt-never-existed". Offered models: gpt-5.6-sol.',
+      );
+    }).pipe(
+      Effect.provide(
+        connectionLayer({
+          ...successfulResponses([{ id: "gpt-5.6-sol", model: "gpt-5.6-sol" }]),
+          initialize: { userAgent: "usine/0.172.0 (Linux; x86_64) (usine; 0.0.1)" },
+        }),
+      ),
+    ),
+  );
+
+  it.effect("reports no CLI version when the app server was already initialized", () =>
+    Effect.gen(function* () {
+      const calls: Array<string> = [];
+      const connection: CodexConnection = {
+        close: Effect.void,
+        notifications: Stream.empty,
+        notify: (_operation, method) => Effect.sync(() => calls.push(method)),
+        request: (_operation, method) =>
+          Effect.gen(function* () {
+            calls.push(method);
+            return yield* SessionOperationError.make({
+              operation: "launch",
+              sessionId: Option.none(),
+              message: "Already initialized",
+              cause: { code: -32600, message: "Already initialized" },
+            });
+          }),
+      };
+      const cliVersion = yield* initializeCodex(connection);
+      assert.deepStrictEqual(cliVersion, Option.none());
+      assert.deepStrictEqual(calls, ["initialize", "initialized"]);
+    }),
+  );
 
   it.effect("rejects an effort the selected model does not support", () => {
     const server = connectionLayer(

@@ -29,6 +29,7 @@ import {
   ThreadResumeResponse as GeneratedThreadResumeResponse,
   ThreadStartResponse as GeneratedThreadStartResponse,
   ThreadTokenUsageUpdatedNotification,
+  TokenUsageBreakdown,
   TurnCompletedNotification,
   TurnError,
   TurnStartResponse as GeneratedTurnStartResponse,
@@ -245,9 +246,10 @@ export const AccountUpdated = AccountUpdatedNotification.mapFields(({ authMode }
 export const ModelListResponse = GeneratedModelListResponse.mapFields(({ nextCursor, data }) => ({
   nextCursor,
   data: Schema.Array(
-    data.value.mapFields(({ id, model, supportedReasoningEfforts }) => ({
+    data.value.mapFields(({ id, model, hidden, supportedReasoningEfforts }) => ({
       id,
       model,
+      hidden: Schema.optionalKey(hidden),
       supportedReasoningEfforts: Schema.optionalKey(
         Schema.Array(
           supportedReasoningEfforts.value.mapFields(({ reasoningEffort }) => ({ reasoningEffort })),
@@ -380,20 +382,22 @@ export const RateLimitsUpdated = AccountRateLimitsUpdatedNotification.mapFields(
     })),
   }),
 );
-/** Cumulative usage includes cache reads and writes in inputTokens. */
+const TokenCounts = TokenUsageBreakdown.mapFields(
+  ({ inputTokens, cachedInputTokens, cacheWriteInputTokens, outputTokens }) => ({
+    inputTokens: replaces(inputTokens, UsageCount),
+    cachedInputTokens: replaces(cachedInputTokens, UsageCount),
+    cacheWriteInputTokens: replaces(cacheWriteInputTokens, Schema.optionalKey(UsageCount)),
+    outputTokens: replaces(outputTokens, UsageCount),
+  }),
+);
+/**
+ * A thread's cumulative usage, `total`, and the usage of its latest model request, `last`. Both
+ * include cache reads and writes in inputTokens.
+ */
 export const CodexTokenUsage = ThreadTokenUsageUpdatedNotification.mapFields(
   ({ threadId, tokenUsage }) => ({
     threadId: replaces(threadId, Schema.NonEmptyString),
-    tokenUsage: tokenUsage.mapFields(({ total }) => ({
-      total: total.mapFields(
-        ({ inputTokens, cachedInputTokens, cacheWriteInputTokens, outputTokens }) => ({
-          inputTokens: replaces(inputTokens, UsageCount),
-          cachedInputTokens: replaces(cachedInputTokens, UsageCount),
-          cacheWriteInputTokens: replaces(cacheWriteInputTokens, Schema.optionalKey(UsageCount)),
-          outputTokens: replaces(outputTokens, UsageCount),
-        }),
-      ),
-    })),
+    tokenUsage: tokenUsage.mapFields(() => ({ total: TokenCounts, last: TokenCounts })),
   }),
 );
 export type CodexTokenUsage = typeof CodexTokenUsage.Type;

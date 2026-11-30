@@ -35,6 +35,7 @@ export const successfulResponses = (
   models: ReadonlyArray<{
     readonly id: string;
     readonly model: string;
+    readonly hidden?: boolean;
     readonly supportedReasoningEfforts?: ReadonlyArray<{ readonly reasoningEffort: string }>;
   }>,
 ) =>
