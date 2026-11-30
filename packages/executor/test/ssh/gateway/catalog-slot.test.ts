@@ -19,6 +19,7 @@ import { Agent } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   ApiKeyCredential,
+  CredentialUpstream,
   GatewaySlot,
   GatewayVariable,
   HeaderName,
@@ -31,7 +32,6 @@ import {
   opencodeGo,
   ProviderProtocol,
   RoutePattern,
-  UpstreamBase,
   WireProtocol,
 } from "@usine/core/agent/provider";
 import { jsonKey } from "@usine/core/json-key";
@@ -65,14 +65,14 @@ const PLAN_KEY = "plan-key-for-executor-tests-0123456789";
 
 const chat = ProviderProtocol.make({
   protocol: WireProtocol.make("openai-chat-completions"),
-  upstream: UpstreamBase.make("https://plan.test/openai/v1"),
+  upstream: CredentialUpstream.make("https://plan.test/openai/v1"),
   routes: [RoutePattern.make("/chat/completions")],
   key: KeyHeader.make({ header: HeaderName.make("authorization"), scheme: "bearer" }),
 });
 
 const messages = ProviderProtocol.make({
   protocol: WireProtocol.make("anthropic-messages"),
-  upstream: UpstreamBase.make("https://plan.test/anthropic/v1"),
+  upstream: CredentialUpstream.make("https://plan.test/anthropic/v1"),
   routes: [RoutePattern.make("/messages")],
   key: KeyHeader.make({ header: HeaderName.make("x-api-key"), scheme: "none" }),
 });
@@ -516,10 +516,10 @@ describe("the OpenCode Go slot", () => {
       const machine = fakeMachine();
       const gateway = fakeGateway(machine, {
         [openai.slot]: LlmProvider.make({
-          upstream: Option.some(UpstreamBase.make("https://chatgpt.com/backend-api/codex")),
+          upstream: Option.some(CredentialUpstream.make("https://chatgpt.com/backend-api/codex")),
           credential: ChatGptLogin.make({
             authFile: HostFilePath.make("/var/lib/usine-gateway/chatgpt/auth.json"),
-            tokenUrl: UpstreamBase.make("https://auth.openai.com/oauth/token"),
+            tokenUrl: CredentialUpstream.make("https://auth.openai.com/oauth/token"),
           }),
         }),
         ...openCodeGoProviders(GO_KEY),

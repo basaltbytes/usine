@@ -13,6 +13,7 @@ import { Harness } from "@usine/core/agent/brain";
 import {
   anthropic,
   ApiKeyCredential as KeyCredential,
+  CredentialUpstream,
   GatewaySlot,
   GatewayVariable,
   HeaderName,
@@ -25,7 +26,6 @@ import {
   ProviderProtocol,
   RoutePattern,
   SubscriptionCredential,
-  UpstreamBase,
   WireProtocol,
 } from "@usine/core/agent/provider";
 import { harnessEnvironment, SANDBOX_HOME, sandboxHost } from "../src/api/harness.ts";
@@ -67,13 +67,13 @@ const plan = ModelProvider.make({
   protocols: [
     ProviderProtocol.make({
       protocol: WireProtocol.make("openai-chat-completions"),
-      upstream: UpstreamBase.make("https://plan.test/openai/v1"),
+      upstream: CredentialUpstream.make("https://plan.test/openai/v1"),
       routes: [RoutePattern.make("/chat/completions")],
       key: KeyHeader.make({ header: HeaderName.make("authorization"), scheme: "bearer" }),
     }),
     ProviderProtocol.make({
       protocol: WireProtocol.make("google-generate-content"),
-      upstream: UpstreamBase.make("https://plan.test/google/v1beta"),
+      upstream: CredentialUpstream.make("https://plan.test/google/v1beta"),
       routes: [RoutePattern.make("/models/{model}:streamGenerateContent")],
       key: KeyHeader.make({ header: HeaderName.make("x-goog-api-key"), scheme: "none" }),
     }),
@@ -95,7 +95,7 @@ const responses = ModelProvider.make({
   protocols: [
     ProviderProtocol.make({
       protocol: WireProtocol.make("openai-responses"),
-      upstream: UpstreamBase.make("https://responses.test"),
+      upstream: CredentialUpstream.make("https://responses.test"),
       routes: [RoutePattern.make("/v1/responses"), RoutePattern.make("/v1/models")],
       key: KeyHeader.make({ header: HeaderName.make("authorization"), scheme: "bearer" }),
     }),
@@ -544,7 +544,7 @@ describe("sandbox outbound handlers", () => {
           protocols: [
             ProviderProtocol.make({
               ...chat,
-              upstream: UpstreamBase.make("https://moved.test/openai/v1"),
+              upstream: CredentialUpstream.make("https://moved.test/openai/v1"),
             }),
             generate,
           ],
@@ -624,7 +624,7 @@ describe("sandbox outbound handlers", () => {
         chat,
         ProviderProtocol.make({
           ...generate,
-          upstream: UpstreamBase.make("http://plan.test/google"),
+          upstream: CredentialUpstream.make("http://127.0.0.1:8080/google"),
         }),
       ],
     });

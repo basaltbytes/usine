@@ -95,6 +95,26 @@ export const UpstreamBase = Schema.String.check(
 ).pipe(Schema.brand("UpstreamBase"));
 export type UpstreamBase = typeof UpstreamBase.Type;
 
+/** Returns whether `upstream` reaches the gateway's own host: `localhost`, `127.0.0.0/8`, or `::1`. */
+const isLoopback = (upstream: URL): boolean =>
+  upstream.hostname === "localhost" ||
+  upstream.hostname === "[::1]" ||
+  /^127(?:\.\d{1,3}){3}$/u.test(upstream.hostname);
+
+/**
+ * The base URL of an upstream to which the gateway sends a credential: HTTPS, or plain HTTP to a
+ * loopback host only, so the credential never crosses a network in cleartext.
+ */
+export const CredentialUpstream = UpstreamBase.check(
+  Schema.makeFilter(
+    (upstream) =>
+      upstream.startsWith("https://") ||
+      (URL.canParse(upstream) && isLoopback(new URL(upstream))) ||
+      "Expected an https:// base URL, or http:// to a loopback host, because the gateway sends a credential to it",
+  ),
+).pipe(Schema.brand("CredentialUpstream"));
+export type CredentialUpstream = typeof CredentialUpstream.Type;
+
 const PLACEHOLDER = /\{[a-z][A-Za-z0-9]*\}/gu;
 
 const ALPHANUMERIC = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -224,8 +244,8 @@ export class ProviderProtocol extends Schema.Class<
 >("Agent/ProviderProtocol")(
   Schema.Struct({
     protocol: WireProtocol,
-    /** The base URL to which the gateway appends a route's path. */
-    upstream: UpstreamBase,
+    /** The base URL to which the gateway appends a route's path and sends the provider's key. */
+    upstream: CredentialUpstream,
     /** The paths under the provider's slot that the protocol serves; other paths are refused. */
     routes: Schema.NonEmptyArray(RoutePattern).check(Schema.isUnique()),
     key: KeyHeader,
@@ -271,8 +291,12 @@ export class ProviderProtocol extends Schema.Class<
   }
 }
 
-/** The query parameters that can carry a key, such as Google's `?key=`, which never reach an upstream. */
-const KEY_PARAMETERS: ReadonlyArray<string> = ["key"];
+/**
+ * The query parameters, in lowercase, that a catalog provider reads a credential from, which never
+ * reach an upstream: the Google API's `key`, `$key`, and `access_token`. The other protocols read a
+ * credential only from a header.
+ */
+const KEY_PARAMETERS: ReadonlyArray<string> = ["key", "$key", "access_token"];
 
 /** Returns the name of `pair`, one `name=value` of a query, decoded, or as written if it can't be. */
 const parameterName = (pair: string): string => {
@@ -284,15 +308,15 @@ const parameterName = (pair: string): string => {
 };
 
 /**
- * Returns `search`, a query with its `?` or empty, without the parameters that can carry a key, so
- * a caller token sent as `?key=` never reaches an upstream. The other parameters keep their order
- * and encoding.
+ * Returns `search`, a query with its `?` or empty, without the parameters that can carry a key in
+ * any case, so a caller token sent as `?key=`, `?$key=`, or `?Access_Token=` never reaches an
+ * upstream. The other parameters keep their order and encoding.
  */
 export const upstreamSearch = (search: string): string => {
   const kept = search
     .replace(/^\?/u, "")
     .split("&")
-    .filter((pair) => pair !== "" && !KEY_PARAMETERS.includes(parameterName(pair)));
+    .filter((pair) => pair !== "" && !KEY_PARAMETERS.includes(parameterName(pair).toLowerCase()));
   return kept.length === 0 ? "" : `?${kept.join("&")}`;
 };
 
@@ -357,7 +381,7 @@ export class ModelProvider extends Schema.Class<
     credentials: Schema.NonEmptyArray(AcceptedCredential),
     /**
      * The request headers that pass to the upstream besides the content headers, or `None` to pass
-     * every header except hop-by-hop and credential headers.
+     * every header except hop-by-hop and credential headers. `cookie` never passes.
      */
     passThrough: Schema.Option(Schema.Array(HeaderName)).pipe(
       Schema.withConstructorDefault(Effect.succeedNone),
@@ -415,9 +439,10 @@ export class ModelProvider extends Schema.Class<
 
   /**
    * Returns whether the request header `name`, in lowercase, passes to the provider's upstreams:
-   * every header, or the content headers and the ones that `passThrough` lists.
+   * every header but `cookie`, or the content headers and the ones that `passThrough` lists.
    */
   passes(name: string): boolean {
+    if (name === "cookie") return false;
     return Option.match(this.passThrough, {
       onNone: () => true,
       onSome: (listed) =>
@@ -436,7 +461,7 @@ export class ModelProvider extends Schema.Class<
   }
 
   /** The upstream that every protocol of the provider has, if they have the same one. */
-  get sharedUpstream(): Option.Option<UpstreamBase> {
+  get sharedUpstream(): Option.Option<CredentialUpstream> {
     const [first, ...rest] = this.protocols;
     return rest.every(({ upstream }) => upstream === first.upstream)
       ? Option.some(first.upstream)

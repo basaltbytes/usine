@@ -26,7 +26,8 @@ import { AnonymousCredential } from "../src/attachment/attachment.ts";
 import { CallerTokens } from "../src/caller/caller.ts";
 import { serveEgressProxy } from "../src/node/egress-proxy.ts";
 import { GatewayAddresses, gatewayLayer, type Listener } from "../src/node/node.ts";
-import { UpstreamBase } from "@usine/core/agent/provider";
+import { anthropic, CredentialUpstream } from "@usine/core/agent/provider";
+import { ApiKey, LlmProvider } from "../src/llm/llm.ts";
 import { ADMIN_TOKEN_VALUE, NO_PROVIDERS, REPOSITORY, WORKER, settingsLayer } from "./fixtures.ts";
 import { rawThroughTunnel, silentTunnel, tlsThroughTunnel } from "./tunnel.ts";
 
@@ -99,6 +100,27 @@ const relayToUpstream = (handler: RequestListener) =>
     );
     return { proxy, messages };
   });
+
+/** Starts a loopback HTTP server that responds with `handler` for the scope, and returns its port. */
+const listening = (handler: RequestListener) =>
+  Effect.gen(function* () {
+    const server = createServer(handler);
+    yield* Effect.acquireRelease(
+      Effect.callback<void>((resume) => {
+        server.listen(0, "127.0.0.1", () => resume(Effect.void));
+      }),
+      () =>
+        Effect.sync(() => {
+          server.closeAllConnections();
+          server.close();
+        }),
+    );
+    const address = server.address();
+    assert(address !== null && !Predicate.isString(address));
+    return address.port;
+  });
+
+const PROVIDER_KEY = "sk-ant-api03-keyForRedirectTests";
 
 /** A body chunk an upstream sends repeatedly until its connection is destroyed. */
 const CHUNK = Buffer.alloc(64 * 1024);
@@ -220,7 +242,7 @@ describe("the Node gateway", () => {
       );
       const address = upstream.address();
       assert(address !== null && !Predicate.isString(address));
-      const origin = UpstreamBase.make(`http://127.0.0.1:${address.port}`);
+      const origin = CredentialUpstream.make(`http://127.0.0.1:${address.port}`);
       const localGateway = gatewayLayer({
         proxy: LOOPBACK,
         egress: LOOPBACK,
@@ -261,6 +283,80 @@ describe("the Node gateway", () => {
         assert.notInclude(messages.join("\n"), token);
         assert.include(messages.join("\n"), '"host":"git.gw.test"');
       }).pipe(Effect.provide(localGateway));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("returns a provider's redirect to the worker without sending the key to its target", () =>
+    Effect.gen(function* () {
+      const targetRequests: Array<string> = [];
+      const target = yield* listening((incoming, response) => {
+        targetRequests.push(incoming.url ?? "");
+        response.end("target body");
+      });
+      const upstreamKeys: Array<string | undefined> = [];
+      const upstream = yield* listening((incoming, response) => {
+        upstreamKeys.push(incoming.headers["x-api-key"]?.toString());
+        incoming.resume();
+        response.writeHead(302, { location: `http://127.0.0.1:${target}/v1/messages` });
+        response.end();
+      });
+      const localGateway = gatewayLayer({
+        proxy: LOOPBACK,
+        egress: LOOPBACK,
+        admin: LOOPBACK,
+      }).pipe(
+        Layer.provide(
+          settingsLayer({
+            [anthropic.slot]: LlmProvider.make({
+              upstream: Option.some(CredentialUpstream.make(`http://127.0.0.1:${upstream}`)),
+              credential: ApiKey.make({ key: Redacted.make(PROVIDER_KEY) }),
+            }),
+          }),
+        ),
+        Layer.provideMerge(FetchHttpClient.layer),
+      );
+      yield* Effect.gen(function* () {
+        const client = yield* admin(ADMIN_TOKEN_VALUE);
+        const attached = yield* client.attachments.attach({ payload: yield* attachment(60) });
+        const { proxy } = yield* GatewayAddresses;
+        const answered = yield* Effect.callback<{
+          status: number | undefined;
+          location: string | undefined;
+        }>((resume) => {
+          const outgoing = request(
+            {
+              host: proxy.host,
+              port: proxy.port,
+              method: "POST",
+              path: "/anthropic-messages/v1/messages",
+              headers: {
+                host: "llm.gw.test",
+                "x-api-key": Redacted.value(attached.callerToken),
+              },
+            },
+            (response) => {
+              response.resume();
+              response.once("end", () =>
+                resume(
+                  Effect.succeed({
+                    status: response.statusCode,
+                    location: response.headers.location,
+                  }),
+                ),
+              );
+            },
+          );
+          outgoing.once("error", (error) => resume(Effect.die(error)));
+          outgoing.end("{}");
+          return Effect.sync(() => outgoing.destroy());
+        });
+        assert.deepStrictEqual(answered, {
+          status: 302,
+          location: `http://127.0.0.1:${target}/v1/messages`,
+        });
+      }).pipe(Effect.provide(localGateway));
+      assert.deepStrictEqual(upstreamKeys, [PROVIDER_KEY]);
+      assert.deepStrictEqual(targetRequests, []);
     }).pipe(Effect.scoped),
   );
 

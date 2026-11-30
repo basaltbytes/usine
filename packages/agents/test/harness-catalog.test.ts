@@ -4,6 +4,7 @@ import { BillingPool, PoolDescriptor } from "@usine/core/agent/pool";
 import {
   anthropic,
   ApiKeyCredential,
+  CredentialUpstream,
   GatewaySlot,
   GatewayVariable,
   HeaderName,
@@ -15,7 +16,6 @@ import {
   opencodeGo,
   ProviderProtocol,
   RoutePattern,
-  UpstreamBase,
   WireProtocol,
 } from "@usine/core/agent/provider";
 import { Array as Arr, Effect, Option, Result, Schema, SchemaIssue } from "effect";
@@ -213,7 +213,7 @@ describe("harness catalog", () => {
         const protocol = (name: string, upstream: string, route: string) =>
           ProviderProtocol.make({
             protocol: WireProtocol.make(name),
-            upstream: UpstreamBase.make(upstream),
+            upstream: CredentialUpstream.make(upstream),
             routes: [RoutePattern.make(route)],
             key: KeyHeader.make({ header: HeaderName.make("authorization"), scheme: "bearer" }),
           });
@@ -271,13 +271,13 @@ describe("harness catalog", () => {
           protocols: [
             ProviderProtocol.make({
               protocol: WireProtocol.make("openai-chat-completions"),
-              upstream: UpstreamBase.make("https://plan.test/openai/v1"),
+              upstream: CredentialUpstream.make("https://plan.test/openai/v1"),
               routes: [RoutePattern.make("/chat/completions")],
               key: KeyHeader.make({ header: HeaderName.make("authorization"), scheme: "bearer" }),
             }),
             ProviderProtocol.make({
               protocol: WireProtocol.make("anthropic-messages"),
-              upstream: UpstreamBase.make("https://plan.test/anthropic/v1"),
+              upstream: CredentialUpstream.make("https://plan.test/anthropic/v1"),
               routes: [RoutePattern.make("/messages")],
               key: KeyHeader.make({ header: HeaderName.make("x-api-key"), scheme: "none" }),
             }),

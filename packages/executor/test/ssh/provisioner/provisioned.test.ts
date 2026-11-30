@@ -1,4 +1,4 @@
-import { anthropic, openai, opencodeGo } from "@usine/core/agent/provider";
+import { anthropic, CredentialUpstream, openai, opencodeGo } from "@usine/core/agent/provider";
 import { assert, describe, it } from "@effect/vitest";
 import { RemoteShell } from "@usine/agents/child-host";
 import { Agent, AgentName, AgentPersona } from "@usine/core/agent";
@@ -22,7 +22,6 @@ import {
   AnthropicSubscriptionToken,
   ChatGptLogin,
   HostFilePath,
-  UpstreamBase,
 } from "@usine/gateway";
 import { TestClock } from "effect/testing";
 import {
@@ -104,16 +103,16 @@ const CODEX_HOME = `${ROOT}/workers/eu-one/codex/remote-run_execute_1`;
 /** A Gateway with a Claude subscription token and a ChatGPT login. */
 const SUBSCRIPTION_PROVIDERS = {
   "anthropic-messages": LlmProvider.make({
-    upstream: Option.some(UpstreamBase.make("https://api.anthropic.com")),
+    upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
     credential: AnthropicSubscriptionToken.make({
       token: Redacted.make("sk-ant-oat01-for-provisioned-tests"),
     }),
   }),
   "openai-responses": LlmProvider.make({
-    upstream: Option.some(UpstreamBase.make("https://chatgpt.com/backend-api/codex")),
+    upstream: Option.some(CredentialUpstream.make("https://chatgpt.com/backend-api/codex")),
     credential: ChatGptLogin.make({
       authFile: HostFilePath.make("/var/lib/usine-gateway/chatgpt/auth.json"),
-      tokenUrl: UpstreamBase.make("https://auth.openai.com/oauth/token"),
+      tokenUrl: CredentialUpstream.make("https://auth.openai.com/oauth/token"),
     }),
   }),
 };

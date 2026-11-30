@@ -1,10 +1,10 @@
 import {
+  CredentialUpstream,
   type GatewaySlot,
   type GatewayVariable,
   type KeyHeader,
   type ModelProvider,
   type ProviderProtocol,
-  UpstreamBase,
 } from "@usine/core/agent/provider";
 import type { GatewayCredentialKind } from "@usine/core/worker";
 import { type Brand, Option, Redacted, Schema } from "effect";
@@ -53,11 +53,11 @@ export class ChatGptLogin extends Schema.TaggedClass<
   /** The absolute path to a Codex ChatGPT auth file. Refreshes require write access to its directory. */
   authFile: HostFilePath,
   /** The OAuth token endpoint used to refresh this login. */
-  tokenUrl: UpstreamBase,
+  tokenUrl: CredentialUpstream,
 }) {}
 
 /** The ChatGPT backend that serves Codex's routes with a ChatGPT login. */
-export const CHATGPT_UPSTREAM = UpstreamBase.make("https://chatgpt.com/backend-api/codex");
+export const CHATGPT_UPSTREAM = CredentialUpstream.make("https://chatgpt.com/backend-api/codex");
 
 /** The gateway variable that replaces `CHATGPT_UPSTREAM`. */
 export const CHATGPT_UPSTREAM_VARIABLE = "USINE_GATEWAY_CHATGPT_UPSTREAM";
@@ -75,7 +75,7 @@ export class LlmProvider extends Schema.TaggedClass<
   Brand.Brand<"@usine/gateway/llm/llm/LlmProvider">
 >()("LlmProvider", {
   /** The upstream base for every protocol, such as a ChatGPT login's backend; `None` for the catalog's. */
-  upstream: Schema.Option(UpstreamBase),
+  upstream: Schema.Option(CredentialUpstream),
   /** The API key or subscription login that replaces the caller token upstream. */
   credential: LlmCredential,
 }) {}

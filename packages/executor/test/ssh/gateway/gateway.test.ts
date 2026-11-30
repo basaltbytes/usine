@@ -1,4 +1,4 @@
-import { anthropic, openai } from "@usine/core/agent/provider";
+import { anthropic, CredentialUpstream, openai } from "@usine/core/agent/provider";
 import { catalog } from "@usine/agents/harness";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
@@ -24,7 +24,6 @@ import {
   HostFilePath,
   InstallationCredential,
   SettingsInForce,
-  UpstreamBase,
 } from "@usine/gateway";
 import { DateTime, Deferred, Effect, Fiber, Option, Redacted, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -90,10 +89,10 @@ const codexRequest = CheckoutRequest.make({
 /** A Gateway whose OpenAI credential is a ChatGPT login. */
 const CHATGPT_PROVIDERS = {
   [openai.slot]: LlmProvider.make({
-    upstream: Option.some(UpstreamBase.make("https://chatgpt.com/backend-api/codex")),
+    upstream: Option.some(CredentialUpstream.make("https://chatgpt.com/backend-api/codex")),
     credential: ChatGptLogin.make({
       authFile: HostFilePath.make("/var/lib/usine-gateway/chatgpt/auth.json"),
-      tokenUrl: UpstreamBase.make("https://auth.openai.com/oauth/token"),
+      tokenUrl: CredentialUpstream.make("https://auth.openai.com/oauth/token"),
     }),
   }),
 };
@@ -896,7 +895,7 @@ describe("SSH Worker behind a Gateway", () => {
           ...(yield* inForce.current),
           providers: {
             [anthropic.slot]: LlmProvider.make({
-              upstream: Option.some(UpstreamBase.make("https://api.anthropic.com")),
+              upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
               credential: AnthropicSubscriptionToken.make({
                 token: Redacted.make("sk-ant-oat01-for-executor-tests"),
               }),

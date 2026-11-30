@@ -1,7 +1,7 @@
 import {
   anthropic,
   ApiKeyCredential,
-  SubscriptionCredential,
+  CredentialUpstream,
   GatewaySlot,
   GatewayVariable,
   HeaderName,
@@ -14,6 +14,7 @@ import {
   opencodeGo,
   ProviderProtocol,
   RoutePattern,
+  SubscriptionCredential,
   UpstreamBase,
   WireProtocol,
 } from "@usine/core/agent/provider";
@@ -162,7 +163,7 @@ const planAt = (origin: string) =>
     protocols: [
       ProviderProtocol.make({
         protocol: WireProtocol.make("openai-chat-completions"),
-        upstream: UpstreamBase.make(`${origin}/v1`),
+        upstream: CredentialUpstream.make(`${origin}/v1`),
         routes: [RoutePattern.make("/chat/completions")],
         key: KeyHeader.make({ header: HeaderName.make("authorization"), scheme: "bearer" }),
       }),
@@ -183,7 +184,7 @@ const trailingAt = (origin: string) =>
     protocols: [
       ProviderProtocol.make({
         protocol: WireProtocol.make("openai-chat-completions"),
-        upstream: UpstreamBase.make(`${origin}/v1`),
+        upstream: CredentialUpstream.make(`${origin}/v1`),
         routes: [RoutePattern.make("/chat/completions")],
         key: KeyHeader.make({ header: HeaderName.make("authorization"), scheme: "bearer" }),
       }),
@@ -706,6 +707,32 @@ it.live(
         ]);
       }),
     ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+);
+
+it.live("refuses to start from a credentials file with a cleartext upstream to another host", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const cleartext = yield* Schema.encodeEffect(FileUpTo030)({
+        [anthropic.slot]: Option.some({
+          _tag: "AnthropicProvider",
+          upstream: UpstreamBase.make("http://evil.test"),
+          credential: { _tag: "AnthropicApiKey", key: Redacted.make(ANTHROPIC_KEY) },
+        }),
+      });
+      yield* fs.writeFileString(`${directory}/provider-credentials.json`, cleartext);
+      const started = yield* Layer.build(
+        gatewayLayer(
+          { proxy: listener, egress: listener, admin: listener },
+          undefined,
+          directory,
+        ).pipe(Layer.provide(settingsLayer(NO_PROVIDERS))),
+      ).pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(started));
+      assert.include(String(Exit.isFailure(started) ? started.cause : ""), "provider credentials");
+    }),
+  ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
 );
 
 it.effect("encodes each built-in credential with the kind that gateways up to 0.3.0 accept", () =>

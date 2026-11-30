@@ -1,4 +1,8 @@
-import type { GatewaySlot, ModelProviderCatalog, UpstreamBase } from "@usine/core/agent/provider";
+import type {
+  CredentialUpstream,
+  GatewaySlot,
+  ModelProviderCatalog,
+} from "@usine/core/agent/provider";
 import type { GatewayDomain } from "@usine/core/worker";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 import type { EgressAllowlist } from "./egress/egress.ts";
@@ -55,7 +59,7 @@ export class GatewaySettings extends Context.Service<
  * The base URL that the upstream variable of a slot's provider sets, by slot. It replaces the
  * catalog's upstreams for an API key or a Claude subscription token in the slot.
  */
-export type UpstreamOverrides = Readonly<Record<GatewaySlot, UpstreamBase>>;
+export type UpstreamOverrides = Readonly<Record<GatewaySlot, CredentialUpstream>>;
 
 /** The settings a reload replaces: the egress allowlist, LLM providers, and upstream overrides. */
 export interface ReloadableSettings {

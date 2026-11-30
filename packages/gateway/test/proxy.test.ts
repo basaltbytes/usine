@@ -42,6 +42,7 @@ import { llmProviders } from "../src/node/environment.ts";
 import {
   anthropic,
   ApiKeyCredential,
+  CredentialUpstream,
   GatewaySlot,
   GatewayVariable,
   HeaderName,
@@ -54,7 +55,6 @@ import {
   opencodeGo,
   ProviderProtocol,
   RoutePattern,
-  UpstreamBase,
   WireProtocol,
 } from "@usine/core/agent/provider";
 import {
@@ -87,13 +87,13 @@ const plan = ModelProvider.make({
   protocols: [
     ProviderProtocol.make({
       protocol: WireProtocol.make("openai-chat-completions"),
-      upstream: UpstreamBase.make("https://plan.test/openai/v1"),
+      upstream: CredentialUpstream.make("https://plan.test/openai/v1"),
       routes: [RoutePattern.make("/chat/completions")],
       key: KeyHeader.make({ header: HeaderName.make("authorization"), scheme: "bearer" }),
     }),
     ProviderProtocol.make({
       protocol: WireProtocol.make("google-generate-content"),
-      upstream: UpstreamBase.make("https://plan.test/google/v1beta"),
+      upstream: CredentialUpstream.make("https://plan.test/google/v1beta"),
       routes: [RoutePattern.make("/models/{model}:streamGenerateContent")],
       key: KeyHeader.make({ header: HeaderName.make("x-goog-api-key"), scheme: "none" }),
     }),
@@ -433,7 +433,7 @@ describe("GatewayProxy", () => {
         Effect.provide(
           gateway({
             [anthropic.slot]: LlmProvider.make({
-              upstream: Option.some(UpstreamBase.make("https://api.anthropic.com")),
+              upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
               credential: ApiKey.make({ key: secret(ANTHROPIC_KEY) }),
             }),
           }),
@@ -468,7 +468,7 @@ describe("GatewayProxy", () => {
         Effect.provide(
           gateway({
             [anthropic.slot]: LlmProvider.make({
-              upstream: Option.some(UpstreamBase.make("https://api.anthropic.com")),
+              upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
               credential: AnthropicSubscriptionToken.make({ token: secret(SUBSCRIPTION_TOKEN) }),
             }),
           }),
@@ -516,7 +516,7 @@ describe("GatewayProxy", () => {
         Effect.provide(
           gateway({
             [openai.slot]: LlmProvider.make({
-              upstream: Option.some(UpstreamBase.make("https://api.openai.com")),
+              upstream: Option.some(CredentialUpstream.make("https://api.openai.com")),
               credential: ApiKey.make({ key: secret(OPENAI_KEY) }),
             }),
           }),
@@ -600,11 +600,11 @@ describe("GatewayProxy", () => {
         Effect.provide(
           gateway({
             [anthropic.slot]: LlmProvider.make({
-              upstream: Option.some(UpstreamBase.make("https://api.anthropic.com")),
+              upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
               credential: ApiKey.make({ key: secret(ANTHROPIC_KEY) }),
             }),
             [openai.slot]: LlmProvider.make({
-              upstream: Option.some(UpstreamBase.make("https://api.openai.com")),
+              upstream: Option.some(CredentialUpstream.make("https://api.openai.com")),
               credential: ApiKey.make({ key: secret(OPENAI_KEY) }),
             }),
           }),
@@ -915,7 +915,7 @@ describe("a provider slot that the catalog declares", () => {
   );
 
   it.effect(
-    "removes a caller token from each protocol's key header for an entry without a pass-through list",
+    "removes a caller token from each protocol's key header, and the cookie, for an entry without a pass-through list",
     () => {
       const open = ModelProvider.make({ ...plan, passThrough: Option.none() });
       const withOpenPlan = ModelProviderCatalog.make({
@@ -929,6 +929,7 @@ describe("a provider slot that the catalog declares", () => {
             authorization: `Bearer ${caller}`,
             "x-goog-api-key": caller,
             "x-plan-session": "session-1",
+            cookie: "session=worker",
           },
           { method: "POST", body: '{"model":"plan-model"}' },
         );
@@ -940,8 +941,14 @@ describe("a provider slot that the catalog declares", () => {
             Headers.get(toChat.headers, "authorization"),
             Headers.get(toChat.headers, "x-goog-api-key"),
             Headers.get(toChat.headers, "x-plan-session"),
+            Headers.get(toChat.headers, "cookie"),
           ],
-          [Option.some(`Bearer ${PLAN_KEY}`), Option.none(), Option.some("session-1")],
+          [
+            Option.some(`Bearer ${PLAN_KEY}`),
+            Option.none(),
+            Option.some("session-1"),
+            Option.none(),
+          ],
         );
       }).pipe(
         Effect.provide(

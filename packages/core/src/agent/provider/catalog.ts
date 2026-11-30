@@ -1,6 +1,7 @@
 import { Array as Arr, Option } from "effect";
 import {
   ApiKeyCredential,
+  CredentialUpstream,
   GatewaySlot,
   GatewayVariable,
   HeaderName,
@@ -11,7 +12,6 @@ import {
   ProviderProtocol,
   RoutePattern,
   SubscriptionCredential,
-  UpstreamBase,
   WireProtocol,
 } from "./provider.ts";
 
@@ -23,7 +23,7 @@ export const anthropic = ModelProvider.make({
   protocols: [
     ProviderProtocol.make({
       protocol: WireProtocol.make("anthropic-messages"),
-      upstream: UpstreamBase.make("https://api.anthropic.com"),
+      upstream: CredentialUpstream.make("https://api.anthropic.com"),
       routes: Arr.map(
         ["/v1/messages", "/v1/messages/count_tokens", "/v1/models", "/v1/models/{model}"] as const,
         (route) => RoutePattern.make(route),
@@ -58,7 +58,7 @@ export const openai = ModelProvider.make({
   protocols: [
     ProviderProtocol.make({
       protocol: WireProtocol.make("openai-responses"),
-      upstream: UpstreamBase.make("https://api.openai.com"),
+      upstream: CredentialUpstream.make("https://api.openai.com"),
       routes: Arr.map(["/v1/responses", "/v1/responses/compact", "/v1/models"] as const, (route) =>
         RoutePattern.make(route),
       ),
@@ -95,7 +95,7 @@ export const opencodeGo = ModelProvider.make({
   protocols: [
     ProviderProtocol.make({
       protocol: WireProtocol.make("openai-compatible"),
-      upstream: UpstreamBase.make("https://opencode.ai/inference/go/openai/v1"),
+      upstream: CredentialUpstream.make("https://opencode.ai/inference/go/openai/v1"),
       routes: Arr.map(["/chat/completions", "/responses"] as const, (route) =>
         RoutePattern.make(route),
       ),
@@ -107,14 +107,14 @@ export const opencodeGo = ModelProvider.make({
     }),
     ProviderProtocol.make({
       protocol: WireProtocol.make("anthropic-messages"),
-      upstream: UpstreamBase.make("https://opencode.ai/inference/go/anthropic/v1"),
+      upstream: CredentialUpstream.make("https://opencode.ai/inference/go/anthropic/v1"),
       routes: [RoutePattern.make("/messages")],
       key: KeyHeader.make({ header: HeaderName.make("x-api-key"), scheme: "none" }),
       methods: Option.some({ [RoutePattern.make("/messages")]: ["POST"] }),
     }),
     ProviderProtocol.make({
       protocol: WireProtocol.make("google-generate-content"),
-      upstream: UpstreamBase.make("https://opencode.ai/inference/go/google/v1beta"),
+      upstream: CredentialUpstream.make("https://opencode.ai/inference/go/google/v1beta"),
       routes: [STREAM_GENERATE_CONTENT],
       key: KeyHeader.make({ header: HeaderName.make("x-goog-api-key"), scheme: "none" }),
       methods: Option.some({ [STREAM_GENERATE_CONTENT]: ["POST"] }),
@@ -151,6 +151,7 @@ export const modelProviders = ModelProviderCatalog.make({
 export {
   AcceptedCredential,
   ApiKeyCredential,
+  CredentialUpstream,
   GatewaySlot,
   GatewayVariable,
   HeaderName,

@@ -2,10 +2,11 @@ import type { harnessesLive } from "@usine/agents/harness/node";
 import { NodeCrypto } from "@effect/platform-node";
 import {
   anthropic,
+  CredentialUpstream,
   GatewaySlot,
-  opencodeGo,
   type ModelProviderCatalog,
   modelProviders,
+  opencodeGo,
 } from "@usine/core/agent/provider";
 import {
   GatewayAdminPort,
@@ -27,7 +28,6 @@ import {
   GITHUB_ORIGINS,
   type LlmProviders,
   parseEgressAllowlist,
-  UpstreamBase,
 } from "@usine/gateway";
 import { LlmProviderList } from "@usine/gateway/admin";
 import {
@@ -118,7 +118,7 @@ const bodyOf = (body: { readonly _tag: string }): AdminCall["body"] =>
 /** The default Gateway LLM providers: an Anthropic API key, matching `gatewayAddress`. */
 const GATEWAY_PROVIDERS: LlmProviders = {
   [anthropic.slot]: LlmProvider.make({
-    upstream: Option.some(UpstreamBase.make("https://api.anthropic.com")),
+    upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
     credential: ApiKey.make({ key: Redacted.make("sk-ant-api03-for-executor-tests") }),
   }),
 };

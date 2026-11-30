@@ -1,4 +1,4 @@
-import { anthropic, openai, opencodeGo } from "@usine/core/agent/provider";
+import { anthropic, CredentialUpstream, openai, opencodeGo } from "@usine/core/agent/provider";
 import { assert, describe, it } from "@effect/vitest";
 import { CHILD_KILL_SCRIPT, HostUnreachable, RemoteShell } from "@usine/agents/child-host";
 import { Agent } from "@usine/core/agent";
@@ -19,7 +19,7 @@ import {
   StubStorage,
   stubAttemptRuntime,
 } from "@usine/durable/testing";
-import { ApiKey, LlmProvider, ChatGptLogin, HostFilePath, UpstreamBase } from "@usine/gateway";
+import { ApiKey, LlmProvider, ChatGptLogin, HostFilePath } from "@usine/gateway";
 import { Deferred, Effect, Fiber, Layer, Option, Redacted, References, Schema } from "effect";
 // This Node boundary needs synchronous filesystem operations that FileSystem does not expose.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -147,14 +147,14 @@ const LOGINS = [
 /** A Gateway that holds an Anthropic API key and a ChatGPT login. */
 const BOTH_PROVIDERS = {
   [anthropic.slot]: LlmProvider.make({
-    upstream: Option.some(UpstreamBase.make("https://api.anthropic.com")),
+    upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
     credential: ApiKey.make({ key: Redacted.make("sk-ant-api03-for-executor-tests") }),
   }),
   [openai.slot]: LlmProvider.make({
-    upstream: Option.some(UpstreamBase.make("https://chatgpt.com/backend-api/codex")),
+    upstream: Option.some(CredentialUpstream.make("https://chatgpt.com/backend-api/codex")),
     credential: ChatGptLogin.make({
       authFile: HostFilePath.make("/var/lib/usine-gateway/codex-auth.json"),
-      tokenUrl: UpstreamBase.make("https://auth.openai.com/oauth/token"),
+      tokenUrl: CredentialUpstream.make("https://auth.openai.com/oauth/token"),
     }),
   }),
 };
@@ -678,10 +678,10 @@ describe("SSH Worker with Docker", () => {
       const machine = dockerMachine();
       const gateway = fakeGateway(machine, {
         [openai.slot]: LlmProvider.make({
-          upstream: Option.some(UpstreamBase.make("https://chatgpt.com/backend-api/codex")),
+          upstream: Option.some(CredentialUpstream.make("https://chatgpt.com/backend-api/codex")),
           credential: ChatGptLogin.make({
             authFile: HostFilePath.make("/var/lib/usine-gateway/codex-auth.json"),
-            tokenUrl: UpstreamBase.make("https://auth.openai.com/oauth/token"),
+            tokenUrl: CredentialUpstream.make("https://auth.openai.com/oauth/token"),
           }),
         }),
       });

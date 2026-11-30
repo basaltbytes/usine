@@ -843,6 +843,7 @@ for (const outcome of [
         Effect.gen(function* () {
           const fixture = yield* openFixture("claude", "transport-loss", "replay");
           const fs = yield* FileSystem.FileSystem;
+          const held = outcome === "idle" || outcome === "idle-handshake-exit";
           const recoveries = yield* Queue.unbounded<void>();
           const logger = Logger.make<unknown, void>(({ message }) => {
             if (Array.isArray(message) && message.includes("Resumed the Claude child's session"))
@@ -852,7 +853,7 @@ for (const outcome of [
             const running = yield* (yield* ChildBackend).launch(
               ChildRequest.make({
                 ...fixture.request,
-                held: outcome === "idle" || outcome === "idle-handshake-exit",
+                held,
               }),
             );
             const events = yield* Queue.unbounded<AgentSessionEvent>();
@@ -971,7 +972,7 @@ for (const outcome of [
               assert.notStrictEqual(recoveredPid, replacementPid);
             }
             yield* fixture.controls.releaseCommand;
-            yield* running.intervene(Release.make(), () => Effect.void);
+            if (held) yield* running.intervene(Release.make(), () => Effect.void);
             assert.include((yield* running.result).message, "REPLAY_DONE");
           }).pipe(
             Effect.provide([fixture.backend, Logger.layer([logger], { mergeWithExisting: true })]),
