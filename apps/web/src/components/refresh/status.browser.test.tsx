@@ -86,12 +86,14 @@ it("keeps the last successful time, warns after a minute of failures despite hea
   expect(status.element().querySelector("time")?.dateTime).toBe(
     new Date(start.getTime() + 71_001).toISOString(),
   );
+  // The browser provider advances fake timers while `expect.element` waits, so pin the recovery time.
+  vi.setSystemTime(new Date(start.getTime() + 75_000));
   failing = false;
   await client.refetchQueries(primary());
   await expect.element(page.getByRole("status")).not.toBeInTheDocument();
   await expect
     .poll(() => status.element().querySelector("time")?.dateTime)
-    .toBe(new Date(start.getTime() + 71_001).toISOString());
+    .toBe(new Date(start.getTime() + 75_000).toISOString());
 });
 
 it("excludes cached queries from pages that are no longer mounted", async () => {
