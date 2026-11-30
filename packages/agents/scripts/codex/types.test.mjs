@@ -80,6 +80,7 @@ cp -R "${template}/." "$5"
 
 const check = `import type { A } from "./codex/A";
 import type { B } from "./codex/v2/B";
+import type * as Ours from "../src/protocol/codex/codex.ts";
 `;
 const generated = {
   "A.ts": 'import type { C } from "./v2/C";\nexport type A = C;\n',
@@ -124,6 +125,22 @@ describe("codex types", () => {
     expect(result.stderr).toContain(
       `Install Codex CLI ${CODEX_PROTOCOL.version}, the release in src/protocol/codex/version.ts`,
     );
+    expect(listFiles(fixture.output)).toEqual(["Stale.ts"]);
+    expect(readFileSync(join(fixture.output, "Stale.ts"), "utf8")).toBe(existing["Stale.ts"]);
+  }, 60_000);
+
+  it("refuses a check.ts that imports nothing from ./codex/ and keeps the checked-in types", ({
+    onTestFinished,
+  }) => {
+    const fixture = copyPackage(onTestFinished, {
+      version: CODEX_PROTOCOL.version,
+      check: `import type { A } from './codex/A';\nimport type * as Ours from "../src/protocol/codex/codex.ts";\n`,
+      generated,
+      existing,
+    });
+    const result = fixture.run();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("protocol-conformance/check.ts imports nothing from ./codex/");
     expect(listFiles(fixture.output)).toEqual(["Stale.ts"]);
     expect(readFileSync(join(fixture.output, "Stale.ts"), "utf8")).toBe(existing["Stale.ts"]);
   }, 60_000);
