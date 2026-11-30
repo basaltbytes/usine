@@ -64,9 +64,10 @@ On Linux, to store backups outside the instance folder or change the retention c
 [Service]
 Environment="USINE_UPGRADE_BACKUP_DIR=/var/backups/usine/factory"
 Environment="USINE_UPGRADE_BACKUP_KEEP=3"
+Environment="USINE_UPGRADE_BACKUP_HOOK=/usr/local/bin/archive-usine-backup"
 ```
 
-Use an absolute directory dedicated to this instance. The helper service user must be able to create and write the directory. `USINE_UPGRADE_BACKUP_KEEP` accepts integers from 1 to 999999999. These variables belong to the helper service environment; adding them to the instance’s `.env` does not configure the helper. Run `sudo systemctl daemon-reload` after saving the drop-in. The next upgrade uses the new values.
+Use an absolute directory dedicated to this instance. The helper service user must be able to create and write the directory. `USINE_UPGRADE_BACKUP_KEEP` accepts integers from 1 to 999999999. Optionally set `USINE_UPGRADE_BACKUP_HOOK` to the absolute path of an executable to archive each backup off-host after the upgraded server becomes ready; the helper invokes it with the backup directory path, previous version, and target version, times it out after 15 minutes, and logs hook failures without rolling back the healthy upgrade. These variables belong to the helper service environment; adding them to the instance’s `.env` does not configure the helper. Run `sudo systemctl daemon-reload` after saving the drop-in. The next upgrade uses the new values.
 
 Changing the backup directory leaves backups in the previous directory available for manual removal. Keep any backups you need for longer-term recovery in separate storage.
 

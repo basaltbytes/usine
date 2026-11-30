@@ -351,7 +351,10 @@ test("every test leg hashes its builds as the static job does, so the build cach
   const run = workflow.jobs.test.steps.find(({ name }) => name === "Run tests").run;
   // Arguments after `--` change the hash of every task in the run, builds included.
   for (const command of run.match(/pnpm turbo run test[^\n]*/gu)) {
-    assert.match(command, /^pnpm turbo run test --concurrency=1 \$\{\{ matrix\.filters \}\}$/u);
+    assert.match(
+      command,
+      /^pnpm turbo run test --concurrency=(?:1|"\$TURBO_CONCURRENCY") \$\{\{ matrix\.filters \}\}$/u,
+    );
   }
   const plan = (args) =>
     JSON.parse(
@@ -359,7 +362,9 @@ test("every test leg hashes its builds as the static job does, so the build cach
     );
   const builds = new Map(plan("build").tasks.map(({ taskId, hash }) => [taskId, hash]));
   for (const leg of workflow.jobs.test.strategy.matrix.include) {
-    for (const { taskId, task, hash } of plan(`test --concurrency=1 ${leg.filters}`).tasks) {
+    const concurrency = leg.gcp_concurrency ?? "1";
+    for (const { taskId, task, hash } of plan(`test --concurrency=${concurrency} ${leg.filters}`)
+      .tasks) {
       if (task === "build") assert.equal(hash, builds.get(taskId), `${leg.leg}: ${taskId}`);
     }
   }
@@ -392,7 +397,7 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
   for (const name of ["static", "test"]) {
     const jobSteps = workflow.jobs[name].steps;
     const lastTurbo = jobSteps.findLastIndex(({ run }) =>
-      /pnpm (build|check)$|turbo run test/u.test(run ?? ""),
+      /pnpm (build|check)$|turbo run (build|check|test)/u.test(run ?? ""),
     );
     const verify = jobSteps.findIndex(
       ({ run }) => run === "node scripts/ci/turbo-cache.mjs verify",
@@ -403,13 +408,66 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
 
 test("the static job checks the built web bundle for operator services", () => {
   const steps = workflow.jobs.static.steps;
-  const build = steps.findIndex(({ run }) => run === "pnpm build");
+  const build = steps.findIndex(({ run }) => /^pnpm (?:build|turbo run build\b)/u.test(run ?? ""));
   const bundleCheck = steps.findIndex(({ run }) => run === "node scripts/ci/web-bundle.mjs");
   assert.ok(build >= 0, "the static job builds the workspace");
-  assert.ok(bundleCheck > build, "the static job checks the web bundle after pnpm build");
+  assert.ok(bundleCheck > build, "the static job checks the web bundle after build");
   assert.equal(steps[bundleCheck].if, undefined, "the bundle check runs on every event");
 });
 
+test("ephemeral GCP runners are scoped to same-repo runs, isolated, and bounded", () => {
+  const prepare = workflow.jobs.prepare;
+  const trustStep = prepare.steps.find(({ id }) => id === "trust");
+  assert.match(
+    trustStep.env.IS_SAME_REPO_EVENT,
+    /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/u,
+  );
+  assert.equal(trustStep.env.IS_DEPENDABOT, "${{ github.actor == 'dependabot[bot]' }}");
+  assert.equal(trustStep.env.HAS_JIT_TOKEN, "${{ secrets.RUNNER_JIT_TOKEN != '' }}");
+  assert.equal(trustStep.env.GCP_PROJECT, "${{ vars.GCP_PROJECT }}");
+  assert.equal(trustStep.env.GCP_WIF_PROVIDER, "${{ vars.GCP_WIF_PROVIDER }}");
+  assert.equal(trustStep.env.GCP_LAUNCHER_SA, "${{ vars.GCP_LAUNCHER_SA }}");
+  assert.equal(trustStep.env.GCP_RUNNER_IMAGE, "${{ vars.GCP_RUNNER_IMAGE }}");
+  const provisionStep = prepare.steps.find(({ id }) => id === "provision");
+  assert.equal(provisionStep["continue-on-error"], true);
+  assert.ok(provisionStep.if.includes("steps.trust.outputs.enabled == 'true'"));
+  for (const flag of [
+    '--image="$GCP_RUNNER_IMAGE"',
+    "--network=ci-runners",
+    "--subnet=ci-runners-eu-west1",
+    "--provisioning-model=SPOT",
+    "--max-run-duration=20m",
+    "--instance-termination-action=DELETE",
+    "--no-service-account",
+    "--no-scopes",
+    "block-project-ssh-keys=true",
+    "ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/actions-runner/hooks/job-started.sh",
+  ]) {
+    assert.ok(provisionStep.run.includes(flag), `provision step must include ${flag}`);
+  }
+  assert.ok(
+    workflow.jobs.static["runs-on"].includes("needs.prepare.outputs.attempt == github.run_attempt"),
+    "static falls back to ubuntu-latest on partial re-runs",
+  );
+  assert.ok(
+    workflow.jobs.test["runs-on"].includes("needs.prepare.outputs.attempt == github.run_attempt"),
+    "test falls back to ubuntu-latest on partial re-runs",
+  );
+  const watchdog = workflow.jobs.watchdog;
+  assert.ok(watchdog, "watchdog job exists to bound queued runs");
+  assert.ok(watchdog.if.includes("needs.prepare.outputs.any_gcp == 'true'"));
+  const cleanup = workflow.jobs.cleanup;
+  assert.match(cleanup.if, /^always\(\)/u);
+  assert.match(
+    cleanup.if,
+    /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/u,
+  );
+  const workerImage = parse(
+    readFileSync(new URL("../../.github/workflows/worker-image.yml", import.meta.url), "utf8"),
+  );
+  const pushStep = workerImage.jobs.build.steps.find(({ id }) => id === "push");
+  assert.equal(pushStep.env.UPDATE_CACHE, "${{ github.ref == 'refs/heads/main' }}");
+});
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {
   const gate = workflow.jobs.ci;
   for (const dependency of gate.needs) {

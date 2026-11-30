@@ -79,7 +79,14 @@ const run = (
     | "migrated-startup-wait"
     | "migrated-startup-deadline"
     | "bad-backup"
-    | "missing-backup",
+    | "missing-backup"
+    | "backup-hook"
+    | "failed-backup-hook"
+    | "hung-backup-hook"
+    | "rollback-backup-hook"
+    | "invalid-backup-hook"
+    | "missing-backup-hook"
+    | "non-executable-backup-hook",
   shutdown: "normal" | "exit-term" | "exit-kill" | "stuck" = "normal",
   manager: "systemd" | "launchd" = "systemd",
 ) => {
@@ -305,7 +312,7 @@ read -r authorization
 [ "$authorization" = "Authorization: Bearer $(< "$folder/../admin-token")" ] || exit 1
 if [ "$scenario" = unchanged-unhealthy ]; then exit 1; fi
 if [ "$installed" = @usine/server@2.0.0 ]; then
-  case "$scenario" in bad-api|failed-retention|*-rollback|migrated-api|migrated-external|missing-backup) exit 1;; esac
+  case "$scenario" in bad-api|failed-retention|rollback-backup-hook|*-rollback|migrated-api|migrated-external|missing-backup) exit 1;; esac
 else
   node "$folder/database.cjs" read || exit 1
 fi
@@ -354,6 +361,44 @@ ${helper}`,
       environment.USINE_UPGRADE_BACKUP_KEEP = "2";
     }
     if (scenario === "invalid-retention") environment.USINE_UPGRADE_BACKUP_KEEP = "0";
+    if (
+      scenario === "backup-hook" ||
+      scenario === "failed-backup-hook" ||
+      scenario === "hung-backup-hook" ||
+      scenario === "rollback-backup-hook"
+    ) {
+      const hook = join(executables, "backup-hook.sh");
+      writeFileSync(
+        hook,
+        scenario === "backup-hook" || scenario === "rollback-backup-hook"
+          ? '#!/bin/bash\nprintf "%s|%s|%s|%s|%s\\n" "$1" "$2" "$3" "$(cat "$folder/running")" "$(cat "$folder/result.json")" >> "$folder/hook.log"\n'
+          : scenario === "hung-backup-hook"
+            ? "#!/bin/bash\ntrap '' TERM\ncommand -p sleep 60\n"
+            : "#!/bin/bash\necho 'remote upload failed' >&2\nexit 1\n",
+      );
+      chmodSync(hook, 0o700);
+      environment.USINE_UPGRADE_BACKUP_HOOK = hook;
+      environment.USINE_UPGRADE_BACKUP_KEEP = "1";
+      mkdirSync(join(backupRoot, "backup.old00001"));
+      if (scenario === "hung-backup-hook") {
+        command(
+          "timeout",
+          `echo "timeout $*" >> "$folder/commands"\nreal_timeout=$(command -p -v timeout)\nif [ "$1" = -k ] && [ "$2" = 30s ] && [ "$3" = 15m ]; then\n  shift 3\n  exec "$real_timeout" -k 0.2s 0.2s "$@"\nfi\nexec "$real_timeout" "$@"`,
+        );
+      }
+    }
+    if (scenario === "invalid-backup-hook") {
+      environment.USINE_UPGRADE_BACKUP_HOOK = "relative/hook.sh";
+    }
+    if (scenario === "missing-backup-hook") {
+      environment.USINE_UPGRADE_BACKUP_HOOK = join(executables, "does-not-exist.sh");
+    }
+    if (scenario === "non-executable-backup-hook") {
+      const hook = join(executables, "non-exec-hook.sh");
+      writeFileSync(hook, "#!/bin/bash\nexit 0\n");
+      chmodSync(hook, 0o600);
+      environment.USINE_UPGRADE_BACKUP_HOOK = hook;
+    }
     const execute = () => {
       const result = spawnSync("bash", [script], {
         cwd: root,
@@ -418,6 +463,9 @@ ${helper}`,
         readFileSync(join(folder, "result.json"), "utf8"),
       ),
       commands: readFileSync(join(folder, "commands"), "utf8"),
+      hookLog: existsSync(join(folder, "hook.log"))
+        ? readFileSync(join(folder, "hook.log"), "utf8").trim()
+        : undefined,
     };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -496,6 +544,61 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     expect(result.retained).toContain(result.current);
     expect(result.output).toContain("status=failed; check the upgrade service output");
   });
+
+  it(
+    "invokes USINE_UPGRADE_BACKUP_HOOK after readiness, before recording good, and prunes older local backups",
+    slowCli,
+    () => {
+      const result = run("backup-hook");
+      expect(result.failed, result.output).toBe(false);
+      expect(result.record.status).toBe("good");
+      expect(result.hookLog).toBe(
+        `${result.current}|1.0.0|2.0.0|@usine/server@2.0.0|{"previous":"1.0.0","target":"2.0.0","status":"installing"}`,
+      );
+      expect(result.commands).toContain("curl http://127.0.0.1:7331/api/ready");
+      expect(result.output).toContain("upgrade backup-hook ");
+      expect(result.output).toContain("status=complete");
+      expect(result.retained).toEqual([result.current]);
+    },
+  );
+
+  it.each(["failed-backup-hook", "hung-backup-hook"] as const)(
+    "keeps a healthy upgrade when USINE_UPGRADE_BACKUP_HOOK fails or hangs: %s",
+    slowCli,
+    (scenario) => {
+      const result = run(scenario);
+      expect(result.failed, result.output).toBe(false);
+      expect(result.record.status).toBe("good");
+      expect(result.running).toBe("@usine/server@2.0.0");
+      expect(result.output).toContain("upgrade backup-hook ");
+      expect(result.output).toContain("status=failed; check the upgrade service output");
+      expect(result.retained).toEqual([result.current]);
+      if (scenario === "hung-backup-hook") {
+        expect(result.commands).toContain("timeout -k 30s 15m ");
+      }
+    },
+  );
+
+  it("does not invoke USINE_UPGRADE_BACKUP_HOOK when an upgrade rolls back", slowCli, () => {
+    const result = run("rollback-backup-hook");
+    expect(result.failed, result.output).toBe(false);
+    expect(result.record.status).toBe("rolled-back");
+    expect(result.hookLog).toBeUndefined();
+    expect(result.running).toBe("@usine/server@1.0.0");
+  });
+
+  it.each(["invalid-backup-hook", "missing-backup-hook", "non-executable-backup-hook"] as const)(
+    "rejects a misconfigured USINE_UPGRADE_BACKUP_HOOK before stopping the server: %s",
+    slowCli,
+    (scenario) => {
+      const result = run(scenario);
+      expect(result.failed).toBe(true);
+      assert(result.record.status === "failed");
+      expect(result.record.reason).toContain("USINE_UPGRADE_BACKUP_HOOK");
+      expect(result.running).toBe("@usine/server@1.0.0");
+      expect(result.commands).not.toContain("stop");
+    },
+  );
 
   it("retains every backup when an upgrade rolls back", slowCli, () => {
     const result = run("failed-retention");

@@ -28,6 +28,7 @@ users:
 package_update: true
 package_upgrade: true
 packages:
+  - age
   - ca-certificates
   - chrony
   - curl
@@ -39,6 +40,7 @@ packages:
   - nftables
   - polkitd
   - rsync
+  - zstd
 
 write_files:
   - path: /etc/ssh/sshd_config.d/10-usine-orchestrator.conf
