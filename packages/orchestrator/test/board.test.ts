@@ -41,7 +41,7 @@ import {
   SessionUsageView,
   taskUsage,
   UsageCostView,
-} from "../src/operator/usage.ts";
+} from "../src/operator/usage/view.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const itemKey = ItemKey.make("github:basaltbytes/usine:33");

@@ -46,7 +46,7 @@ import { DateTime, Effect, FileSystem, Layer, Option, Path, Ref, Schema } from "
 import { harvestedAttemptChanges } from "../src/operator/task-changes.ts";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { ItemEntryCursor } from "../src/operator/item.ts";
-import type { TaskReadDepth } from "../src/operator/task.ts";
+import type { TaskReadDepth } from "../src/operator/task/view.ts";
 import { PollingTriggers } from "../src/polling-triggers.ts";
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 import { ScheduleTriggers } from "../src/schedule-triggers.ts";

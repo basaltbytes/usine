@@ -1,0 +1,375 @@
+import { RequestPermissions, InstanceScope, ProjectScope, permits } from "@usine/core/access";
+import { visibleRepository, visibleLoop } from "../access.ts";
+import { LoopName } from "@usine/core/loop";
+import { type ManagedRepo, type Worker } from "@usine/config/factory";
+import { InstancePath } from "@usine/config/file";
+import type { LoadedInstance } from "@usine/config/instance";
+import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
+import { loopPath } from "@usine/config/loop";
+import { boardRepositories, matchesLoop } from "@usine/config/project";
+import type { EnginePersistenceError } from "@usine/engine/engine";
+import { LoopControl } from "@usine/engine/loop-control";
+import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
+import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
+import { admitSupervisor, catalog } from "@usine/agents/harness";
+import { SupervisorSandbox } from "@usine/agents/supervisor";
+import { LabelPreflightFinding } from "../../label-reconciler.ts";
+import { PollingTriggers } from "../../polling-triggers.ts";
+import { WorkerStatus } from "../../worker-status.ts";
+import { machineView, provisioningPauseView, provisionerView } from "../machines.ts";
+import {
+  AgentFileView,
+  ConfigurationView,
+  ContainerView,
+  GatewayView,
+  HarnessPreflightView,
+  InvalidAgentView,
+  LabelLaneSourceView,
+  LabelStateView,
+  LaneConfigurationView,
+  LoopFileView,
+  LoopSelectorView,
+  QuarantinedLoopView,
+  RemovedWorkerView,
+  RepositoryConfigurationView,
+  SettingsView,
+  StateLaneSourceView,
+  WorkerConfigurationView,
+  WorkerSlotsView,
+  checkView,
+} from "./view.ts";
+
+const fileStem = (file: InstancePath): string => {
+  const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.md$/u, "");
+  return name === "" ? file : name;
+};
+
+const workerConnection = (worker: Worker) =>
+  worker.kind === "ssh"
+    ? {
+        destination: Option.getOrNull(worker.destination),
+        provisioner: provisionerView(worker),
+        port: Option.getOrNull(worker.port),
+        identityFile: Option.getOrNull(worker.identityFile),
+        root: worker.root,
+        gateway: Option.match(worker.gateway, {
+          onNone: () => null,
+          onSome: (gateway) =>
+            GatewayView.make({
+              domain: gateway.domain,
+              destination: gateway.destination,
+              adminPort: gateway.adminPort,
+              adminTokenEnv: gateway.adminTokenEnv,
+              llmProviders: gateway.llmProviders,
+            }),
+        }),
+        container: ContainerView.make({
+          image: Option.getOrNull(worker.container.image),
+          cpus: Option.getOrNull(worker.container.cpus),
+          memoryMib: Option.getOrNull(worker.container.memoryMib),
+          pids: Option.getOrNull(worker.container.pids),
+          shmSizeMib: Option.getOrNull(worker.container.shmSizeMib),
+          tmpfsSizeMib: Option.getOrNull(worker.container.tmpfsSizeMib),
+        }),
+      }
+    : {
+        destination: null,
+        provisioner: null,
+        port: null,
+        identityFile: null,
+        root: null,
+        gateway: null,
+        container: null,
+      };
+
+const makeOperatorConfiguration = Effect.gen(function* () {
+  const controls = yield* LoopControl;
+  const sandbox = yield* SupervisorSandbox;
+  const repositoryLabels = yield* RepositoryLabelProjectionReader;
+  const polling = yield* PollingTriggers;
+  const workerStatus = yield* WorkerStatus;
+
+  const repositoryView = Effect.fn("OperatorConfiguration.repository")(function* (
+    instance: LoadedInstance,
+    repository: ManagedRepo,
+    findings: ReadonlyArray<LabelPreflightFinding>,
+  ) {
+    const projection = yield* repositoryLabels.get(repository.name);
+    const catalog = Option.map(
+      projection,
+      ({ labels }) => new Map(labels.map((label) => [canonicalLabelName(label.name), label])),
+    );
+    const declared = new Map(
+      instance.config.labels.map((label) => [canonicalLabelName(label.name), label]),
+    );
+    const labelState = (name: GitHubLabelName) => {
+      const key = canonicalLabelName(name);
+      const found = Option.flatMap(catalog, (labels) => Option.fromNullishOr(labels.get(key)));
+      const authored = declared.get(key);
+      return LabelStateView.make({
+        name,
+        onGitHub: Option.match(catalog, { onNone: () => null, onSome: () => Option.isSome(found) }),
+        color: Option.getOrNull(
+          Option.orElse(
+            Option.flatMap(found, ({ color }) => color),
+            () => Option.flatMap(Option.fromNullishOr(authored), ({ color }) => color),
+          ),
+        ),
+        description: Option.getOrNull(
+          Option.orElse(
+            Option.flatMap(found, ({ description }) => description),
+            () => Option.flatMap(Option.fromNullishOr(authored), ({ description }) => description),
+          ),
+        ),
+        declared: authored !== undefined,
+        failure:
+          findings.find(
+            (finding) =>
+              finding.repository === repository.name && canonicalLabelName(finding.label) === key,
+          ) ?? null,
+      });
+    };
+    return RepositoryConfigurationView.make({
+      name: repository.name,
+      tags: repository.tags,
+      lanes: (
+        boardRepositories(instance.config).find(({ name }) => name === repository.name)?.lanes ?? []
+      ).map((lane) =>
+        LaneConfigurationView.make({
+          name: lane.name,
+          sources: lane.sources.map((source) =>
+            "label" in source
+              ? LabelLaneSourceView.make({ label: labelState(source.label) })
+              : StateLaneSourceView.make({ state: source.state }),
+          ),
+        }),
+      ),
+      declaredLabels: instance.config.labels.map(({ name }) => labelState(name)),
+      loops: instance.loops
+        .filter((loop) => matchesLoop(instance.config, loop, repository))
+        .map(({ name }) => name),
+    });
+  });
+
+  const view = Effect.fn("OperatorConfiguration.view")(function* (instance: LoadedInstance) {
+    const { config } = instance;
+    const [states, latestPoll, slots, preflights, inFlight, pauses, checking] = yield* Effect.all(
+      [
+        controls.states,
+        polling.latest,
+        workerStatus.slots,
+        workerStatus.preflights,
+        workerStatus.machines,
+        workerStatus.provisioning,
+        workerStatus.checking,
+      ] as const,
+      { concurrency: "unbounded" },
+    );
+    const paused = new Set(states.filter((state) => state.paused).map((state) => state.loop));
+    const findings = Option.match(latestPoll, {
+      onNone: () => [],
+      onSome: ({ preflightFindings }) => preflightFindings,
+    });
+    const repositories = yield* Effect.forEach(
+      config.repos,
+      (repository) => repositoryView(instance, repository, findings),
+      { concurrency: 4 },
+    );
+    const undeclared = (
+      loop: LoopName,
+      tag: "UndeclaredTriggerLabelWarning" | "UndeclaredOutcomeLabelWarning",
+    ) =>
+      instance.warnings.flatMap((warning) =>
+        warning._tag === tag && warning.loop === loop ? [warning.label] : [],
+      );
+    const loops = instance.loops.map((loop) =>
+      LoopFileView.make({
+        name: loop.name,
+        file: loopPath(loop.name),
+        stream: loop.trigger.on,
+        condition: loop.trigger.if,
+        cron: loop.trigger.on === "schedule" ? loop.trigger.cron : null,
+        timeZone: loop.trigger.on === "schedule" ? loop.trigger.tz : null,
+        selector: Option.match(loop.selector, {
+          onNone: () => null,
+          onSome: ({ repos, tags }) =>
+            LoopSelectorView.make({
+              repos: Option.getOrNull(repos),
+              tags: Option.getOrNull(tags),
+            }),
+        }),
+        repositories: config.repos
+          .filter((repository) => matchesLoop(instance.config, loop, repository))
+          .map(({ name }) => name),
+        approval: loop.approval,
+        maxCycles: loop.maxCycles,
+        permissions: loop.permissions,
+        priority: Option.getOrNull(loop.priority),
+        step: loop.step,
+        agent: loop.agent,
+        prompt: loop.body,
+        paused: paused.has(loop.name),
+        undeclaredLabels: undeclared(loop.name, "UndeclaredTriggerLabelWarning"),
+        outcomeLabels: loop.outcomeLabels,
+        undeclaredOutcomeLabels: undeclared(loop.name, "UndeclaredOutcomeLabelWarning"),
+      }),
+    );
+    const agents = instance.agents.map((file) =>
+      AgentFileView.make({
+        name: file.name,
+        file: InstancePath.make(`agents/${file.name}.md`),
+        harness: file.harness,
+        model: file.model,
+        effort: file.effort,
+        persona: file.persona,
+        loops: instance.loops.filter(({ agent }) => agent === file.name).map(({ name }) => name),
+      }),
+    );
+    const slotsBy = new Map(slots.map((slot) => [slot.worker, slot]));
+    const preflightBy = new Map(preflights.map((preflight) => [preflight.worker, preflight]));
+    const declaredWorkers = new Set(config.workers.map(({ name }) => name));
+    const workers = config.workers.map((worker) => {
+      const slot = slotsBy.get(worker.name);
+      const preflight = preflightBy.get(worker.name);
+      return WorkerConfigurationView.make({
+        name: worker.name,
+        preflightRunning: checking.has(worker.name),
+        kind: worker.kind,
+        maxConcurrentAttempts: worker.maxConcurrentAttempts,
+        paused: worker.paused,
+        ...workerConnection(worker),
+        slots:
+          slot === undefined
+            ? null
+            : WorkerSlotsView.make({ capacity: slot.capacity, leased: slot.leased }),
+        prerequisites:
+          preflight === undefined
+            ? null
+            : Option.getOrNull(Option.map(preflight.prerequisites, checkView)),
+        harnesses: (preflight?.harnesses ?? []).map(({ harness, check }) =>
+          HarnessPreflightView.make({ harness, check: checkView(check) }),
+        ),
+        containerLimits:
+          preflight === undefined ? null : Option.getOrNull(preflight.containerLimits),
+        findings: preflight?.findings ?? [],
+        machines: inFlight.filter((machine) => machine.worker === worker.name).map(machineView),
+        provisioning: Option.getOrNull(
+          Option.map(
+            Option.fromNullishOr(pauses.find((pause) => pause.worker === worker.name)),
+            provisioningPauseView,
+          ),
+        ),
+      });
+    });
+    const { settings, webhooks, tracing } = config;
+    const lastHint = yield* polling.lastHint;
+    const supervisorUnavailable = yield* sandbox.unavailable;
+    const configuration = ConfigurationView.make({
+      bindings: config.bindings,
+      projects: config.projects,
+      labels: instance.config.labels,
+      loops,
+      quarantinedLoops: instance.quarantinedLoops.map(({ file, error }) =>
+        QuarantinedLoopView.make({ name: fileStem(file), file, error }),
+      ),
+      agents,
+      invalidAgents: instance.invalidAgents.map(({ file, error }) =>
+        InvalidAgentView.make({ name: fileStem(file), file, error }),
+      ),
+      workers,
+      removedWorkers: slots
+        .filter(({ worker, leased }) => !declaredWorkers.has(worker) && leased > 0)
+        .map(({ worker, leased }) => RemovedWorkerView.make({ name: worker, running: leased })),
+      repositories,
+      settings: SettingsView.make({
+        pollInterval: settings.pollInterval,
+        maxChildren: settings.maxChildren,
+        maxAttemptMinutes: Option.getOrNull(settings.maxAttemptMinutes),
+        maxAttemptTokens: Option.getOrNull(settings.maxAttemptTokens),
+        maxBackgroundWaitMinutes: Option.getOrNull(settings.maxBackgroundWaitMinutes),
+        allowUsageCredits: settings.allowUsageCredits,
+        supervisor: Option.match(settings.supervisor, {
+          onNone: () => null,
+          onSome: (brain) => ({
+            harness: brain.harness,
+            model: brain.model,
+            effort: brain.effort,
+            ownTools: Result.match(admitSupervisor(catalog, brain, "gateway"), {
+              onFailure: () => null,
+              onSuccess: ({ ownToolsKept }) => Option.getOrNull(ownToolsKept),
+            }),
+            unavailable: Option.getOrNull(
+              Option.map(supervisorUnavailable, ({ message }) => message),
+            ),
+          }),
+        }),
+        operator: Option.getOrNull(config.operator),
+        webhooks: webhooks.mode,
+        lastHintAt: Option.getOrNull(Option.map(lastHint, DateTime.formatIso)),
+        webhooksPublicUrl: webhooks.mode === "endpoint" ? webhooks.publicUrl.href : null,
+        tracing: Option.match(tracing, {
+          onNone: () => null,
+          onSome: ({ otlpUrl, serviceName }) => ({ otlpUrl: otlpUrl.href, serviceName }),
+        }),
+      }),
+    });
+    yield* Effect.logDebug("Read the configuration view", {
+      loops: loops.length,
+      quarantinedLoops: configuration.quarantinedLoops.length,
+      agents: agents.length,
+      invalidAgents: configuration.invalidAgents.length,
+      workers: workers.length,
+      runningWorkers: slots.length,
+      repositories: repositories.length,
+    });
+    const grants = yield* RequestPermissions;
+    if (permits(grants, "admin", InstanceScope.make())) return configuration;
+    return ConfigurationView.make({
+      ...configuration,
+      bindings: [],
+      workers: [],
+      removedWorkers: [],
+      invalidAgents: [],
+      quarantinedLoops: [],
+      labels: [],
+      projects: configuration.projects.filter(({ id }) =>
+        permits(grants, "read", ProjectScope.make({ project: id })),
+      ),
+      repositories: configuration.repositories.filter(({ name }) =>
+        visibleRepository(instance, grants, name),
+      ),
+      loops: configuration.loops.filter(({ name }) => visibleLoop(grants, name)),
+      agents: configuration.agents.map((agent) =>
+        AgentFileView.make({
+          ...agent,
+          loops: agent.loops.filter((name) => visibleLoop(grants, name)),
+        }),
+      ),
+    });
+  });
+
+  return { view } as const;
+});
+
+/**
+ * The operator's view of the parsed instance folder and its runtime state. Reads only memory and
+ * the runtime store, never the files.
+ */
+export class OperatorConfiguration extends Context.Service<
+  OperatorConfiguration,
+  {
+    /**
+     * Returns the instance's configuration view with runtime state. Contains no secrets: a
+     * Gateway's admin token appears only as its environment variable name.
+     */
+    readonly view: (
+      instance: LoadedInstance,
+    ) => Effect.Effect<ConfigurationView, EnginePersistenceError>;
+  }
+>()("@usine/orchestrator/operator/configuration/configuration/OperatorConfiguration") {
+  /**
+   * Provides configuration views using worker status, stored labels, loop control, and trigger
+   * status.
+   */
+  static readonly layer = Layer.effect(OperatorConfiguration, makeOperatorConfiguration);
+}

@@ -56,7 +56,8 @@ import { Intervention } from "@usine/core/attempt/channel";
 import type { LoadedInstance } from "@usine/config/instance";
 import { AgentName } from "@usine/core/agent";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
-import { type ConfigurationView, OperatorConfiguration } from "./configuration/view.ts";
+import { OperatorConfiguration } from "./configuration/configuration.ts";
+import type { ConfigurationView } from "./configuration/view.ts";
 import { loopCiPolicy } from "@usine/config/loop";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
@@ -123,14 +124,13 @@ import {
   RosterAgentNotFoundError,
 } from "./run.ts";
 import { readRunningEvents, runSummaryView, declaredWorkers } from "./projection.ts";
-import { RunUsageReader } from "./usage.ts";
-import {
-  RunGitHubChanges,
-  type RunGitHubChangesError,
-  type RunGitHubChangesView,
-} from "./github-changes.ts";
-import { TaskReader, type TaskReadDepth, type TaskReadError, TaskView } from "./task.ts";
-import { type DeskView, OperatorDesk } from "./desk.ts";
+import { RunUsageReader } from "./usage/usage.ts";
+import { RunGitHubChanges, type RunGitHubChangesError } from "./github-changes/github-changes.ts";
+import type { RunGitHubChangesView } from "./github-changes/view.ts";
+import { TaskReader } from "./task/task.ts";
+import { type TaskReadDepth, type TaskReadError, TaskView } from "./task/view.ts";
+import { OperatorDesk } from "./desk/desk.ts";
+import type { DeskView } from "./desk/view.ts";
 import { OperatorStatistics } from "./statistics/statistics.ts";
 import type { RunStatisticsView, StatisticsView, StatisticsWindow } from "./statistics/view.ts";
 import { WorkerStatus, type WorkerPreflightRejectedError } from "../worker-status.ts";
@@ -1194,7 +1194,7 @@ export {
   GitHubChangeView,
   AttemptGitHubChangesView,
   RunGitHubChangesView,
-} from "./github-changes.ts";
+} from "./github-changes/view.ts";
 export {
   ApprovalView,
   RunStateTag,
@@ -1215,7 +1215,7 @@ export {
   RunUsageView,
   TaskPoolUsageView,
   TaskUsageView,
-} from "./usage.ts";
+} from "./usage/view.ts";
 export {
   InfraFailureView,
   ProviderCapacityFailureView,
@@ -1290,7 +1290,7 @@ export {
   TaskView,
   type TaskReadDepth,
   type TaskReadError,
-} from "./task.ts";
+} from "./task/view.ts";
 export {
   ApprovalNeed,
   CycleBudgetNeed,
@@ -1339,8 +1339,8 @@ export {
   RepositoryConfigurationView,
   SettingsView,
   ConfigurationView,
-  OperatorConfiguration,
 } from "./configuration/view.ts";
+export { OperatorConfiguration } from "./configuration/configuration.ts";
 export {
   AgentSummaryView,
   ConfigurationSummaryView,
@@ -1371,7 +1371,7 @@ export {
   WorkerView,
   RepositoryPollView,
   DeskView,
-} from "./desk.ts";
+} from "./desk/view.ts";
 export {
   StatisticsWindow,
   StatisticsBucket,

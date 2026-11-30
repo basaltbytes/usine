@@ -65,6 +65,7 @@ export const conversation = (
   Effect.gen(function* () {
     const channel = yield* sessionChannel({ sessionId: session.id, label: "Conversation test" });
     const turns: Array<{ message: string; activity: "idle" | "running" }> = [];
+    let pauses = 0;
     const controls = yield* sessionConversation({
       session,
       channel,
@@ -82,7 +83,9 @@ export const conversation = (
           turns.push({ message, activity });
           return activity === "idle" ? ("read" as const) : ("queued" as const);
         }),
-      pause: Effect.void,
+      pause: Effect.sync(() => {
+        pauses += 1;
+      }),
       beforeFinish: Effect.void,
       maxBackgroundWaitMinutes,
     });
@@ -118,6 +121,8 @@ export const conversation = (
       read,
       result,
       turns,
+      /** How many pause requests the conversation sent to the harness. */
+      pauseRequests: Effect.sync(() => pauses),
       emitted,
       events,
       runTool,

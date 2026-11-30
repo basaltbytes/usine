@@ -29,7 +29,8 @@ import {
 import { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "@usine/github/polling";
 import { DateTime, Effect, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
-import { RunGitHubChanges, type RunGitHubChangesView } from "../src/operator/github-changes.ts";
+import { RunGitHubChanges } from "../src/operator/github-changes/github-changes.ts";
+import type { RunGitHubChangesView } from "../src/operator/github-changes/view.ts";
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 
 const appActor = BotLogin.make("usine-test[bot]");

@@ -4,14 +4,14 @@ import {
   HarnessSession,
   HarnessSessionId,
 } from "@usine/core/agent/session";
-import { Steer } from "@usine/core/attempt/channel";
-import { Clock, Deferred, Effect, Fiber, type Layer, Option, Stream } from "effect";
+import { OperatorMessage, Steer } from "@usine/core/attempt/channel";
+import { Clock, Deferred, Effect, Fiber, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { RemoteShell } from "../../src/child-host/child-host.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
 import { CONTINUATION_MESSAGE } from "../../src/harness/continuation.ts";
 import { openCodeMessageId } from "../../src/harness/opencode/codec.ts";
-import type { OpenCodeServer } from "../../src/harness/opencode/server.ts";
+import { OpenCodeServer } from "../../src/harness/opencode/server.ts";
 import { ChildBackend, ChildRequest, SessionOperationError } from "../../src/runtime.ts";
 import {
   assertPrompt,
@@ -412,6 +412,73 @@ describe("OpenCode restart", () => {
       const fourth = yield* server.bridges.pipe(Effect.timeoutOption("200 millis"));
       assert(Option.isNone(fourth), "the session doesn't reopen a fourth time");
     }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "sends no operator message while it fails a session whose recovery failed, and reports it unread when the session's scope closes",
+    () =>
+      Effect.gen(function* () {
+        const message = OperatorMessage.make({ message: "Reply LATE instead." });
+        const deliveries: Array<boolean> = [];
+        yield* Effect.gen(function* () {
+          const server = yield* scriptedServer;
+          const closing = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          // The reopened bridge's close waits, which holds OpenCode's `fail` before it fails the
+          // session.
+          const held = Layer.effect(
+            OpenCodeServer,
+            Effect.map(OpenCodeServer, (inner) =>
+              OpenCodeServer.of({
+                ...inner,
+                open: (target) =>
+                  Effect.map(inner.open(target), (connection) =>
+                    target.transport === "replace"
+                      ? {
+                          ...connection,
+                          close: Deferred.succeed(closing, undefined).pipe(
+                            Effect.andThen(Deferred.await(release)),
+                            Effect.andThen(connection.close),
+                          ),
+                        }
+                      : connection,
+                  ),
+              }),
+            ),
+          ).pipe(Layer.provide(server.layer));
+          const launching = yield* Effect.gen(function* () {
+            const backend = yield* ChildBackend;
+            return yield* backend.launch(remoteRequest);
+          }).pipe(Effect.provide(scriptedBackend(held)), Effect.forkScoped);
+          const bridge = yield* server.bridges;
+          const prompt = yield* bridge.request;
+          assertPrompt(prompt, remoteRequest.prompt);
+          yield* bridge.reply(prompt, 200, { data: { id: "msg_prompt" } });
+          const running = yield* Fiber.join(launching);
+          yield* bridge.lose(lost);
+          const reopened = yield* server.bridges;
+          const continued = yield* reopened.request;
+          assertPrompt(continued, CONTINUATION_MESSAGE);
+          yield* reopened.reply(continued, 500, { message: "The session can't take input" });
+          yield* Deferred.await(closing);
+          const intervening = yield* Effect.forkScoped(
+            running.intervene(message, (receipt) =>
+              Effect.sync(() => deliveries.push(Option.isSome(receipt))),
+            ),
+          );
+          const during = yield* reopened.request.pipe(Effect.timeoutOption("200 millis"));
+          assert(Option.isNone(during), "the failing session sends no operator message");
+          assert.isTrue((yield* Fiber.join(intervening)).queued);
+          yield* Deferred.succeed(release, undefined);
+          const error = yield* running.result.pipe(Effect.flip);
+          assert.strictEqual(error._tag, "SessionOperationError");
+          assert.include(error.message, "status 500");
+          const after = yield* reopened.request.pipe(Effect.timeoutOption("200 millis"));
+          assert(Option.isNone(after), "the failed session sends no operator message");
+          assert.deepStrictEqual(deliveries, []);
+        }).pipe(Effect.scoped);
+        assert.deepStrictEqual(deliveries, [false]);
+      }),
   );
 
   it.live(

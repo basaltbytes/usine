@@ -118,7 +118,7 @@ Podman containers and helpers use `--userns=keep-id`; preflight requires matchin
 For each attempt, `@usine/executor/local`:
 
 - checks Git and the assigned harness before accepting work;
-- updates a per-repo bare cache, then creates a detached worktree at the resolved revision;
+- updates a per-repo bare cache with the standard fetch refspec, so `git fetch origin <branch>` in the worktree updates `origin/<branch>`, then creates a detached worktree at the resolved revision;
 - renews repo credentials before expiry. Git reads an attempt token file and `gh` its private `GH_CONFIG_DIR` on each call, so a salvage push after hours uses the latest credential; startup reconciliation issues a fresh one;
 - runs the attempt's coordinator here through `AttemptRuntime` (`@usine/durable`), which starts each child with the attempt's environment: allowlisted variables, credential settings, `TURBO_CACHE_DIR`, and the request's `commitAuthor` as `GIT_AUTHOR_*` and `GIT_COMMITTER_*`, never the orchestrator's environment;
 - harvests commits and pull requests from the worktree, and the attempt's comments and reviews on the item, with `@usine/core/step/harvest`, running `git` and `gh` in that environment. A failed or canceled attempt (unless this process stopped) gets only its comments harvested, after its parent task stops, through `Sink.comments`. `Sink.windows` reads the attempt windows after GitHub lists the comments, and the harvest keeps comments by the window rule of `@usine/core` (#429). If the windows can't be read, a finished attempt's harvest fails and a failed attempt records no comment;

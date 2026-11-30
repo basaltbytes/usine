@@ -2701,6 +2701,91 @@ describe("Codex child backend", () => {
   );
 
   it.effect(
+    "sends no operator message to the new app-server while a failed recovery closes it",
+    () =>
+      Effect.gen(function* () {
+        const original = yield* Queue.make<CodexNotification, SessionOperationError | Cause.Done>();
+        const closing = yield* Deferred.make<void>();
+        const closed = yield* Deferred.make<void>();
+        const guidance = OperatorMessage.make({ message: "Wait for my review." });
+        const requests: Array<{ method: string; params: Schema.Json }> = [];
+        const reads: Array<Option.Option<InterventionState>> = [];
+        const responses: Readonly<Record<string, Schema.Json>> = successfulResponses([
+          { id: "gpt-5.6-terra", model: "gpt-5.6-terra" },
+        ]);
+        let opens = 0;
+        const server = Layer.succeed(CodexAppServer)({
+          stop: () => Effect.void,
+          open: () =>
+            Effect.sync(() => {
+              const first = opens++ === 0;
+              return {
+                notifications: first ? Stream.fromQueue(original) : Stream.never,
+                notify: () => Effect.void,
+                // Codex's `fail` closes the new app-server before it fails the session.
+                close: first
+                  ? Effect.void
+                  : Deferred.succeed(closing, undefined).pipe(
+                      Effect.andThen(Deferred.await(closed)),
+                    ),
+                request: (_operation, method, params) =>
+                  Effect.suspend((): Effect.Effect<Schema.Json, SessionOperationError> => {
+                    requests.push({ method, params });
+                    if (method === "turn/start") return Effect.succeed({ turn: { id: "turn-1" } });
+                    if (method !== "thread/resume") return Effect.succeed(responses[method] ?? {});
+                    return SessionOperationError.make({
+                      operation: "launch",
+                      sessionId: Option.none(),
+                      message: "Thread not found",
+                      cause: new Error("thread/resume"),
+                    });
+                  }),
+              } satisfies CodexConnection;
+            }),
+        });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const running = yield* (yield* ChildBackend).launch(remoteRequest());
+            const before = requests.length;
+            yield* Queue.fail(
+              original,
+              SessionOperationError.make({
+                operation: "stream",
+                sessionId: Option.some(running.session.id),
+                message: "App-server exited",
+                cause: ChildProcessLost.make({ exitCode: 1, stderrTail: "App-server exited" }),
+              }),
+            );
+            yield* Deferred.await(closing);
+            const taken = yield* running.intervene(guidance, (delivered) =>
+              Effect.sync(() => {
+                reads.push(delivered);
+              }),
+            );
+            assert.isTrue(taken.queued);
+            const inputs = () =>
+              requests
+                .slice(before)
+                .filter(
+                  ({ method, params }) =>
+                    method === "turn/start" ||
+                    method === "turn/steer" ||
+                    jsonKey(params).includes(guidance.message),
+                );
+            assert.deepStrictEqual(inputs(), []);
+            yield* Deferred.succeed(closed, undefined);
+            const error = yield* Effect.flip(running.result);
+            assert.strictEqual(error._tag, "SessionInterruptedError");
+            assert.deepStrictEqual(inputs(), []);
+            assert.strictEqual(opens, 2);
+            assert.deepStrictEqual(reads, []);
+          }),
+        ).pipe(Effect.provide(codexChild.pipe(Layer.provide(server))));
+        assert.deepStrictEqual(reads, [Option.none()]);
+      }),
+  );
+
+  it.effect(
     "reads a message that repeats the task at its own record after an app-server loss",
     () =>
       Effect.gen(function* () {

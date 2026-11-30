@@ -401,6 +401,15 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
   }
 });
 
+test("the static job checks the built web bundle for operator services", () => {
+  const steps = workflow.jobs.static.steps;
+  const build = steps.findIndex(({ run }) => run === "pnpm build");
+  const bundleCheck = steps.findIndex(({ run }) => run === "node scripts/ci/web-bundle.mjs");
+  assert.ok(build >= 0, "the static job builds the workspace");
+  assert.ok(bundleCheck > build, "the static job checks the web bundle after pnpm build");
+  assert.equal(steps[bundleCheck].if, undefined, "the bundle check runs on every event");
+});
+
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {
   const gate = workflow.jobs.ci;
   for (const dependency of gate.needs) {

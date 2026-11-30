@@ -18,7 +18,7 @@ import { type Brand, Effect, Schema, Struct } from "effect";
 import { AttemptSummaryView, AttemptView } from "./attempt.ts";
 import { MachineView, MachineQuotaWait } from "./machines.ts";
 import { TranscriptEventView, TranscriptPageCursor } from "./transcript.ts";
-import { RunUsageView } from "./usage.ts";
+import { RunUsageView } from "./usage/view.ts";
 
 /** The stored Run lifecycle state as shown in operator views. */
 export const RunStateTag = Schema.Literals(RunState.STATE_TAGS);
