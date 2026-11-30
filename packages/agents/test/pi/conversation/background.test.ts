@@ -428,6 +428,24 @@ describe("background work", () => {
     }),
   );
 
+  it.effect("sends a second operator message during a wait as running before its turn starts", () =>
+    Effect.gen(function* () {
+      const session = yield* conversation(child("messages-during-wait"));
+      yield* session.reportBackground(Option.some([ciWatch]));
+      yield* session.finish("Watching CI");
+      yield* session.intervene(OperatorMessage.make({ message: "One" }), noDelivery);
+      yield* session.intervene(OperatorMessage.make({ message: "Two" }), noDelivery);
+      assert.deepStrictEqual(
+        session.turns,
+        [
+          { message: "One", activity: "idle" },
+          { message: "Two", activity: "running" },
+        ],
+        "the first message asked for a turn",
+      );
+    }),
+  );
+
   /**
    * Starts a conversation whose harness takes a steer only after `unlock`. `lock` sends a steer,
    * which holds the conversation's lock until then.

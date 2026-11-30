@@ -383,7 +383,8 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
    * Applies `f` to the conversation state and returns the state before it. Every change of the
    * answer goes through here, except a change of a waiting answer's timers: a `Waiting` answer that
    * `f` replaces or drops stops its timers, except `running`, the timer that ends that wait and
-   * calls this. The caller holds the mutex.
+   * calls this. A `Waiting` answer with the same timers continues the same wait. The caller holds
+   * the mutex.
    */
   const transition = (f: (current: ConversationState) => ConversationState, running?: WaitTimer) =>
     Effect.gen(function* () {
@@ -393,7 +394,11 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
       });
       const replaced = Option.filter(
         Option.filter(previous.answer, Answer.$is("Waiting")),
-        (waiting) => !Option.exists(next.answer, (answer) => answer === waiting),
+        (waiting) =>
+          !Option.exists(
+            next.answer,
+            (answer) => Answer.$is("Waiting")(answer) && answer.timers === waiting.timers,
+          ),
       );
       if (Option.isNone(replaced)) return previous;
       const { timers } = replaced.value;
@@ -525,8 +530,12 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
   ) {
     const before = yield* Ref.get(state);
     const stopped = Option.exists(before.answer, Answer.$is("Idle")) || before.paused;
-    // No turn runs after an answer, even one that waits for background work.
-    const answered = Option.isSome(before.answer);
+    // No turn runs after an answer, even one that waits for background work, until operator input
+    // during that wait asks for a turn.
+    const answered = Option.exists(
+      before.answer,
+      (answer) => !(Answer.$is("Waiting")(answer) && answer.turnRequested),
+    );
     const sendNow = Effect.gen(function* () {
       const replayed = stopped
         ? before.inbox.unread.filter(({ delivery }) => delivery === "unsent")
@@ -559,8 +568,12 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
       ...current,
       held: action._tag === "OperatorMessage" || current.held,
       paused: false,
-      // The turn replaces an idle report or a kept answer; an answer that waits keeps its timers.
-      answer: Option.filter(current.answer, Answer.$is("Waiting")),
+      // The turn replaces an idle report or a kept answer; an answer that waits keeps its timers
+      // until the turn starts.
+      answer: Option.map(
+        Option.filter(current.answer, Answer.$is("Waiting")),
+        ({ message, timers }) => Answer.Waiting({ message, timers, turnRequested: true }),
+      ),
       idleReported: false,
       resume: next,
       recovery: Option.map(current.recovery, () => ({ guided: true })),
