@@ -2,6 +2,7 @@ import { ChangeBus } from "@usine/core/changes";
 import { changeTransaction } from "../store/changes.ts";
 import { CycleBudgetAsk, CycleBudgetAskId, CycleGeneration } from "@usine/core/cycle-budget";
 import { ItemKey } from "@usine/core/item";
+import type { RepositoryName } from "@usine/core/repository";
 import { Event, type EventId } from "@usine/core/event";
 import * as RunState from "@usine/core/run/state";
 import { and, eq, inArray, isNotNull, notExists } from "drizzle-orm";
@@ -46,6 +47,10 @@ export class CycleBudgets extends Context.Service<
     ) => Effect.Effect<CycleGeneration, EnginePersistenceError>;
     /** Returns all unanswered cycle-budget Asks, including those for Items whose labels no longer match. */
     readonly asks: Effect.Effect<ReadonlyArray<CycleBudgetAsk>, EnginePersistenceError>;
+    /** Returns the repository of an open or answered Ask, or `None` for any other ID. */
+    readonly askRepository: (
+      askId: CycleBudgetAskId,
+    ) => Effect.Effect<Option.Option<RepositoryName>, EnginePersistenceError>;
     /**
      * Records the answer to the Ask and requests fresh trigger evaluation. Returns the blocked CI
      * fix Events that the reset moved into the new cycle generation. Repeated calls are idempotent
@@ -109,6 +114,25 @@ export class CycleBudgets extends Context.Service<
             ),
           ),
       ).pipe(Effect.withSpan("CycleBudgets.asks"));
+      const askRepository = Effect.fn("CycleBudgets.askRepository")(function* (
+        askId: CycleBudgetAskId,
+      ) {
+        yield* Effect.annotateCurrentSpan({ askId });
+        const open = (yield* asks).find(({ id }) => id === askId);
+        if (open !== undefined) return Option.some(open.repository);
+        const answered = yield* database
+          .select({ repository: itemCycleBudgets.repository })
+          .from(cycleResets)
+          .innerJoin(itemCycleBudgets, eq(itemCycleBudgets.itemKey, cycleResets.itemKey))
+          .where(eq(cycleResets.askId, askId))
+          .execute()
+          .pipe(
+            Effect.mapError((cause) =>
+              EnginePersistenceError.make({ operation: "read answered cycle ask", cause }),
+            ),
+          );
+        return Option.fromUndefinedOr(answered[0]?.repository);
+      });
       const reset = Effect.fn("CycleBudgets.reset")(function* (
         askId: CycleBudgetAskId,
         answer: Event,
@@ -324,7 +348,15 @@ export class CycleBudgets extends Context.Service<
           generation: reset.generation,
         });
       });
-      return { generation, asks, reset, close, pendingResets, acknowledgeReset };
+      return {
+        generation,
+        asks,
+        askRepository,
+        reset,
+        close,
+        pendingResets,
+        acknowledgeReset,
+      };
     }),
   );
 }
