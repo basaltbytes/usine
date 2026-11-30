@@ -2,11 +2,13 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   BLOCKED_MARKER,
   FAILED_MARKER,
+  PoolUnavailableError,
   QUESTION_MARKER,
   UnknownModelError,
   UnsupportedEffortError,
 } from "@usine/agents/runtime";
 import { Harness, ModelId } from "@usine/core/agent/brain";
+import { BillingPool } from "@usine/core/agent/pool";
 import {
   HarnessSession,
   HarnessSessionId,
@@ -606,7 +608,7 @@ describe("event-driven coordinator runtime", () => {
           const recording = recordingSink();
           const execution = yield* process.execute(request, recording.sink);
           const child = yield* process.nextChild;
-          yield* child.refuseBrain(refusal);
+          yield* child.refuse(refusal);
           const failure = yield* Fiber.join(execution).pipe(Effect.flip);
 
           assert.deepStrictEqual(
@@ -622,6 +624,28 @@ describe("event-driven coordinator runtime", () => {
           yield* process.stop;
         }).pipe(Effect.scoped),
     );
+
+  it.live("fails as infrastructure when the Worker has no credential for the model's pool", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const request = coordinated("coordinator/fails/PoolUnavailableError");
+      const execution = yield* process.execute(request, recordingSink().sink);
+      const child = yield* process.nextChild;
+      const refusal = PoolUnavailableError.make({
+        harness: Harness.make("opencode"),
+        model: ModelId.make("anthropic/claude-opus-4-6"),
+        pool: BillingPool.make("apiKeys"),
+        message: 'The gateway holds no credential for slot "anthropic" on this worker.',
+      });
+      yield* child.refuse(refusal);
+      const failure = yield* Fiber.join(execution).pipe(Effect.flip);
+
+      assert.strictEqual(failure._tag, "InfraFailure");
+      assert.include(failure.message, refusal.message);
+      yield* process.stop;
+    }).pipe(Effect.scoped),
+  );
 
   it.live("fails with each reserved report, a capacity refusal, and a transport loss", () =>
     Effect.gen(function* () {
