@@ -364,10 +364,12 @@ export const serveOpenCodeTools = Effect.fn("OpenCodeRuntime.serveTools")(functi
         yield* Ref.set(ping, Option.some({ id, answered }));
         // OpenCode reads its socket in order, so its answer to the ping comes after it registered
         // the tools that it listed.
-        yield* connection
-          .sendMcp(TOOL_SERVER, { jsonrpc: "2.0", id, method: "ping" })
-          // A ping always fits in a line.
-          .pipe(Effect.catchTag("BridgeLineTooLong", (error) => Effect.die(error)));
+        yield* (
+          connection
+            .sendMcp(TOOL_SERVER, { jsonrpc: "2.0", id, method: "ping" })
+            // A ping always fits in a line.
+            .pipe(Effect.catchTag("BridgeLineTooLong", (error) => Effect.die(error)))
+        );
         yield* Deferred.await(answered);
       }).pipe(Effect.ensuring(Ref.set(ping, Option.none())));
       const reconnected = yield* Effect.raceFirst(
