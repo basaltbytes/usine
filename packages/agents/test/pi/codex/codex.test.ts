@@ -1254,6 +1254,87 @@ describe("Codex child backend", () => {
         }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server))));
       }).pipe(Effect.scoped),
   );
+  it.effect("pauses the next turn when the interrupt of an ended turn fails late", () =>
+    Effect.gen(function* () {
+      const notifications = yield* Queue.make<CodexNotification, Cause.Done>();
+      const idle = yield* Queue.make<void>();
+      const firstInterruptSent = yield* Deferred.make<void>();
+      const failFirstInterrupt = yield* Deferred.make<void>();
+      const responses: Readonly<Record<string, Schema.Json>> = successfulResponses([
+        { id: "gpt-5.6-terra", model: "gpt-5.6-terra" },
+      ]);
+      let turns = 0;
+      let interrupts = 0;
+      const server = Layer.succeed(CodexAppServer)({
+        stop: () => Effect.void,
+        open: () =>
+          Effect.succeed({
+            notifications: Stream.fromQueue(notifications),
+            notify: () => Effect.void,
+            close: Queue.end(notifications).pipe(Effect.asVoid),
+            request: (_operation, method) =>
+              Effect.gen(function* () {
+                if (method === "turn/interrupt") {
+                  interrupts += 1;
+                  if (interrupts > 1) return {};
+                  yield* Deferred.succeed(firstInterruptSent, undefined);
+                  yield* Deferred.await(failFirstInterrupt);
+                  return yield* SessionOperationError.make({
+                    operation: "interrupt",
+                    sessionId: Option.none(),
+                    message: "No turn to interrupt",
+                    cause: new Error("turn completed"),
+                  });
+                }
+                if (method === "turn/start") {
+                  turns += 1;
+                  return { turn: { id: `turn-${turns}` } };
+                }
+                return responses[method] ?? {};
+              }),
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const running = yield* (yield* ChildBackend).launch(request());
+        const result = yield* Effect.forkScoped(running.result);
+        yield* Effect.forkScoped(
+          running.events.pipe(
+            Stream.runForEach((event) =>
+              event._tag === "SessionIdle" ? Queue.offer(idle, undefined) : Effect.void,
+            ),
+          ),
+        );
+        /** Waits for the next idle report, or fails if the session returns or fails first. */
+        const nextIdle = Effect.raceFirst(
+          Queue.take(idle),
+          Fiber.join(result).pipe(Effect.andThen(Effect.die("the session returned"))),
+        );
+        // The operator's message holds the session, so turn 1's answer doesn't return it.
+        yield* running.intervene(OperatorMessage.make({ message: "Wait for me" }), noDelivery);
+        const lateInterrupt = yield* Effect.forkScoped(Effect.flip(running.interrupt));
+        yield* Deferred.await(firstInterruptSent);
+        // Turn 1 completes before Codex answers its interrupt.
+        yield* Queue.offer(notifications, {
+          method: "turn/completed",
+          params: { turn: { id: "turn-1", status: "completed", error: null } },
+        });
+        yield* nextIdle;
+        yield* running.intervene(OperatorMessage.make({ message: "Start over" }), noDelivery);
+        assert.strictEqual(turns, 2);
+        yield* running.intervene(Interrupt.make(), noDelivery);
+        assert.strictEqual(interrupts, 2, "the operator's Interrupt asks Codex to stop turn 2");
+        yield* Deferred.succeed(failFirstInterrupt, undefined);
+        const refused = yield* Fiber.join(lateInterrupt);
+        assert.strictEqual(refused._tag, "SessionOperationError");
+        yield* Queue.offer(notifications, {
+          method: "turn/completed",
+          params: { turn: { id: "turn-2", status: "interrupted", error: null } },
+        });
+        yield* nextIdle;
+        assert.strictEqual(result.pollUnsafe(), undefined, "the interrupted turn 2 paused");
+      }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server))));
+    }).pipe(Effect.scoped),
+  );
   for (const ending of ["completed", "guidance-during-interrupt", "retained"] as const) {
     it.effect(`resends unconsumed guidance before the next Codex turn (${ending})`, () =>
       Effect.gen(function* () {

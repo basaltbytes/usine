@@ -24,6 +24,7 @@ import {
   advanceTurn,
   type Inbox,
   match,
+  type MessageDelivery,
   Receipt,
   type ReadPoint,
   resetProcess,
@@ -40,6 +41,10 @@ import { Answer, backgroundWait, type WaitState, type WaitTimer, waitEnded } fro
  * harness holds the input until `turnEnded` before sending it to the next turn.
  */
 export type MessageTaken = "read" | "queued" | "next-turn" | "after-turn";
+
+/** How this process delivered an operator message that the harness took, or `unsent` if none. */
+const deliveryOf = (taken: MessageTaken | "unsent"): MessageDelivery =>
+  taken === "after-turn" || taken === "unsent" ? taken : "sent";
 
 /** The native records of input that a restored session counted; see `Inbox`. */
 export interface RestoredItems {
@@ -283,7 +288,7 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
           message.id === id
             ? {
                 ...message,
-                delivery: taken === "after-turn" ? ("after-turn" as const) : ("sent" as const),
+                delivery: deliveryOf(taken),
                 turnStart: taken === "next-turn" ? Option.some(calls) : Option.none(),
               }
             : message,
@@ -311,11 +316,12 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
    * The harness's record of it in that turn then reads no operator message with the same text, and
    * an `after-turn` input stays separate until `turnEnded` so a delayed receipt of the ending turn
    * never consumes it. If `send` fails, `message` stays an own input until a turn ends or a
-   * process restart clears the own inputs. The caller holds the mutex.
+   * process restart clears the own inputs, unless `failed` is `forget`. The caller holds the mutex.
    */
   const sendOwn = <A extends MessageTaken | void, E>(
     message: string,
     send: (message: string) => Effect.Effect<A, E>,
+    failed: "keep" | "forget" = "keep",
   ) =>
     send(message).pipe(
       Effect.tap((taken) =>
@@ -325,7 +331,14 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
             : { ...inbox, own: [...inbox.own, message] },
         ),
       ),
-      Effect.onError(() => updateInbox((inbox) => ({ ...inbox, own: [...inbox.own, message] }))),
+      Effect.onError(() =>
+        failed === "keep"
+          ? updateInbox((inbox) => ({ ...inbox, own: [...inbox.own, message] }))
+          : Effect.logInfo(
+              "The session's steer failed; it leaves no own input for the harness's record",
+              { sessionId: session.id },
+            ),
+      ),
     );
 
   const turnEnded = Effect.fn("SessionConversation.turnEnded")(function* () {
@@ -378,7 +391,8 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
    * Applies `f` to the conversation state and returns the state before it. Every change of the
    * answer goes through here, except a change of a waiting answer's timers: a `Waiting` answer that
    * `f` replaces or drops stops its timers, except `running`, the timer that ends that wait and
-   * calls this. The caller holds the mutex.
+   * calls this. A `Waiting` answer with the same timers continues the same wait. The caller holds
+   * the mutex.
    */
   const transition = (f: (current: ConversationState) => ConversationState, running?: WaitTimer) =>
     Effect.gen(function* () {
@@ -388,7 +402,11 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
       });
       const replaced = Option.filter(
         Option.filter(previous.answer, Answer.$is("Waiting")),
-        (waiting) => !Option.exists(next.answer, (answer) => answer === waiting),
+        (waiting) =>
+          !Option.exists(
+            next.answer,
+            (answer) => Answer.$is("Waiting")(answer) && answer.timers === waiting.timers,
+          ),
       );
       if (Option.isNone(replaced)) return previous;
       const { timers } = replaced.value;
@@ -519,22 +537,30 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
     onDelivery: OnDelivery,
   ) {
     const before = yield* Ref.get(state);
-    const idle = Option.exists(before.answer, Answer.$is("Idle"));
-    const stopped = idle || before.paused;
+    const stopped = Option.exists(before.answer, Answer.$is("Idle")) || before.paused;
+    // No turn runs after an answer, even one that waits for background work, until operator input
+    // during that wait asks for a turn.
+    const answered = Option.exists(
+      before.answer,
+      (answer) => !(Answer.$is("Waiting")(answer) && answer.turnRequested),
+    );
     const sendNow = Effect.gen(function* () {
       const replayed = stopped
         ? before.inbox.unread.filter(({ delivery }) => delivery === "unsent")
         : [];
       for (const [index, unsent] of replayed.entries()) {
-        const activity = index === 0 && idle ? "idle" : "running";
+        const activity = index === 0 && answered ? "idle" : "running";
         const replayTaken = yield* options.send(unsent.message, activity, unsent.id);
         yield* took(unsent.id, replayTaken);
       }
-      return yield* options.send(
-        action.message,
-        replayed.length === 0 && idle ? "idle" : "running",
-        action.id,
+      const activity = replayed.length === 0 && answered ? "idle" : "running";
+      yield* Effect.logInfo(
+        activity === "idle"
+          ? "The operator's input starts a turn"
+          : "The operator's input joins the turn that runs or starts",
+        { sessionId: session.id, action: action._tag, activity, replayed: replayed.length },
       );
+      return yield* options.send(action.message, activity, action.id);
     });
     // Completion takes the same lock, so an accepted message sets the Hold before a running turn
     // can return; a rejected message changes no state.
@@ -553,8 +579,12 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
       ...current,
       held: action._tag === "OperatorMessage" || current.held,
       paused: false,
-      // The turn replaces an idle report or a kept answer; an answer that waits keeps its timers.
-      answer: Option.filter(current.answer, Answer.$is("Waiting")),
+      // The turn replaces an idle report or a kept answer; an answer that waits keeps its timers
+      // until the turn starts.
+      answer: Option.map(
+        Option.filter(current.answer, Answer.$is("Waiting")),
+        ({ message, timers }) => Answer.Waiting({ message, timers, turnRequested: true }),
+      ),
       idleReported: false,
       resume: next,
       recovery: Option.map(current.recovery, () => ({ guided: true })),
@@ -577,7 +607,7 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
             message: action.message,
             onDelivery,
             queuedAfter,
-            delivery: taken === "after-turn" || taken === "unsent" ? taken : ("sent" as const),
+            delivery: deliveryOf(taken),
             turnStart: Option.none(),
           },
         ],
@@ -725,6 +755,15 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
       message: string,
       send: (message: string) => Effect.Effect<A, E>,
     ) => mutex.withPermits(1)(sendOwn(message, send)),
+    /**
+     * Sends a steer without an operator message ID as the session's own input, as `sendOwn` does.
+     * If `send` fails, the steer leaves no own input, so a later operator message with the same
+     * text is read at its record.
+     */
+    steer: <A extends MessageTaken | void, E>(
+      message: string,
+      send: (message: string) => Effect.Effect<A, E>,
+    ) => mutex.withPermits(1)(sendOwn(message, send, "forget")),
     recover: Effect.fn("SessionConversation.recover")(function* (
       tools: ReadonlyArray<InterruptedTool>,
       send: (

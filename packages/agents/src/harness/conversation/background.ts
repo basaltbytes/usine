@@ -36,13 +36,18 @@ type WaitTimers = Readonly<Record<WaitTimer, Option.Option<Fiber.Fiber<void, unk
 /**
  * The answer of the session's last turn, before the session returns it. `Waiting` waits for the
  * session's background work; `timers` holds the running timers that end that wait, which stop when
- * another answer replaces it or a turn drops it. `Kept` is an answer whose wait ended while the
+ * another answer replaces it or a turn drops it, and `turnRequested` is true once operator input
+ * during the wait asked the harness to start a turn. `Kept` is an answer whose wait ended while the
  * operator supervised the session, kept without an idle report. `Idle` is the idle report under
  * operator supervision. A Release returns a kept answer or an idle report. `limitPassed` marks an
  * answer whose wait for background work ended at its limit, rather than when the work ended.
  */
 export type Answer = Data.TaggedEnum<{
-  Waiting: { readonly message: string; readonly timers: WaitTimers };
+  Waiting: {
+    readonly message: string;
+    readonly timers: WaitTimers;
+    readonly turnRequested: boolean;
+  };
   Kept: { readonly message: string; readonly limitPassed: boolean };
   Idle: { readonly message: string; readonly limitPassed: boolean };
 }>;
@@ -183,7 +188,11 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
     yield* transition((current) => ({
       ...current,
       answer: Option.some(
-        Answer.Waiting({ message: answer, timers: { limit, grace: Option.none() } }),
+        Answer.Waiting({
+          message: answer,
+          timers: { limit, grace: Option.none() },
+          turnRequested: false,
+        }),
       ),
     }));
     yield* Effect.flatMap(backgroundFields, (fields) =>
@@ -256,12 +265,14 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
     if (changed) yield* channel.emit(BackgroundWorkUpdated.make({ session, work }));
     const waiting = Option.filter(previous.answer, Answer.$is("Waiting"));
     if (Option.isNone(waiting)) return;
-    const { message, timers } = waiting.value;
+    const { message, timers, turnRequested } = waiting.value;
     /** Replaces the waiting answer's grace timer with `grace`; the wait stays the same. */
     const setGrace = (grace: WaitTimers["grace"]) =>
       Ref.update(state, (current) => ({
         ...current,
-        answer: Option.some(Answer.Waiting({ message, timers: { ...timers, grace } })),
+        answer: Option.some(
+          Answer.Waiting({ message, timers: { ...timers, grace }, turnRequested }),
+        ),
       }));
     if (Option.exists(work, Arr.isReadonlyArrayEmpty)) {
       if (Option.isSome(timers.grace)) return;

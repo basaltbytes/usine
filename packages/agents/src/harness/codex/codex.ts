@@ -110,11 +110,13 @@ import {
 
 export { CodexAppServer, codexAppServerLive, type CodexConnection } from "./app-server.ts";
 
-/** An input that the session sent to a Codex turn, or holds for the next one. */
+/**
+ * An input that the session sent to a Codex turn, or holds for the next one: an operator message,
+ * or the session's own input, such as its task, a continuation, or a steer without an ID.
+ */
 type TurnInput =
   | { readonly kind: "operator"; readonly message: string; readonly id: OperatorMessageId }
-  | { readonly kind: "own"; readonly message: string }
-  | { readonly kind: "steer"; readonly message: string };
+  | { readonly kind: "own"; readonly message: string };
 
 /** What a Codex child session tracks about its app-server and turns. */
 interface CodexState {
@@ -425,19 +427,28 @@ const makeCodexSessions = Effect.gen(function* () {
           : [Option.none<CodexState>(), current],
       );
       if (Option.isNone(running)) return;
+      const { turnId, connection } = running.value;
+      yield* Effect.annotateCurrentSpan({ turnId });
       const encodedTurnInterruptParams = yield* Schema.encodeEffect(
         Schema.toCodecJson(TurnInterruptParams),
-      )({
-        threadId: thread.id,
-        turnId: running.value.turnId,
-      }).pipe(Effect.orDie);
-      yield* running.value.connection
-        .request("interrupt", "turn/interrupt", encodedTurnInterruptParams)
-        .pipe(
-          Effect.onError(() =>
-            Ref.update(state, (current) => ({ ...current, interrupting: false })),
-          ),
-        );
+      )({ threadId: thread.id, turnId }).pipe(Effect.orDie);
+      yield* connection.request("interrupt", "turn/interrupt", encodedTurnInterruptParams).pipe(
+        Effect.onError(() =>
+          Effect.gen(function* () {
+            // A later turn may have started, and an interrupt of its own may be in flight.
+            const later = yield* Ref.modify(state, (current) =>
+              current.turnId === turnId
+                ? [Option.none<string>(), { ...current, interrupting: false }]
+                : [Option.some(current.turnId), current],
+            );
+            if (Option.isSome(later))
+              yield* Effect.logInfo(
+                "The interrupt of an ended Codex turn failed; keeping the interrupt state of the running turn",
+                { sessionId: session.id, turnId, runningTurnId: later.value },
+              );
+          }),
+        ),
+      );
     });
     const submit: (input: TurnInput) => Effect.Effect<MessageTaken, AgentSessionError> = Effect.fn(
       "CodexRuntime.submit",
@@ -750,27 +761,27 @@ const makeCodexSessions = Effect.gen(function* () {
             if (isTurnStatus(completed.turn.status, "completed")) yield* reportModelOutput();
             // The turn's unrecorded own inputs leave `submitted` below, and the conversation drops
             // them too while activating any inputs held for the next turn, atomically with
-            // clearing `interrupting` so no concurrent input is stranded in `after-turn`.
+            // clearing `interrupting` so no concurrent input is stranded in `after-turn`. Every
+            // input reaches `submit` under the conversation's lock or from this fiber, so that
+            // lock is all that the reset needs.
             const { wasInterrupted, hasNewGuidance, unread } = yield* conversation.turnEnded(
-              inputs.withPermits(1)(
-                Ref.modify(state, (current) => {
-                  const unread = current.submitted.filter((input) => input.kind === "operator");
-                  return [
-                    {
-                      wasInterrupted: current.interrupting,
-                      hasNewGuidance: current.pending.length > 0,
-                      unread,
-                    },
-                    {
-                      ...current,
-                      turnActive: false,
-                      interrupting: false,
-                      submitted: [],
-                      pending: [...unread, ...current.pending],
-                    },
-                  ];
-                }).pipe(Effect.tap(() => channel.endToolsInFlight)),
-              ),
+              Ref.modify(state, (current) => {
+                const unread = current.submitted.filter((input) => input.kind === "operator");
+                return [
+                  {
+                    wasInterrupted: current.interrupting,
+                    hasNewGuidance: current.pending.length > 0,
+                    unread,
+                  },
+                  {
+                    ...current,
+                    turnActive: false,
+                    interrupting: false,
+                    submitted: [],
+                    pending: [...unread, ...current.pending],
+                  },
+                ];
+              }).pipe(Effect.tap(() => channel.endToolsInFlight)),
             );
             yield* tools.cancelAll;
             if (unread.length > 0)
@@ -786,11 +797,22 @@ const makeCodexSessions = Effect.gen(function* () {
                 ((yield* conversation.isPaused) || hasNewGuidance))
             ) {
               if (hasNewGuidance) {
+                // `submit` sends the inputs still pending before the last one, oldest first.
                 const nextMessage = yield* Ref.modify(state, (current) => [
-                  Arr.last(current.pending),
+                  Option.map(Arr.last(current.pending), (last) => ({
+                    last,
+                    inputs: current.pending.length,
+                  })),
                   { ...current, pending: current.pending.slice(0, -1) },
                 ]);
-                if (Option.isSome(nextMessage)) yield* steer(nextMessage.value);
+                if (Option.isNone(nextMessage)) return;
+                const taken = yield* steer(nextMessage.value.last);
+                yield* Effect.logInfo(
+                  taken === "after-turn"
+                    ? "An interrupt started while Codex sent the inputs held for the next turn; the rest wait for that turn to end"
+                    : "Codex sent the inputs held for the next turn",
+                  { sessionId: session.id, turnId, inputs: nextMessage.value.inputs, taken },
+                );
                 return;
               }
               const { finalText, lastText } = yield* Ref.get(state);
@@ -873,7 +895,10 @@ const makeCodexSessions = Effect.gen(function* () {
       events: Stream.fromQueue(channel.events),
       interrupt,
       result: Deferred.await(channel.result),
-      steer: (message: string) => steer({ kind: "steer", message }).pipe(Effect.asVoid),
+      steer: (message: string) =>
+        conversation
+          .steer(message, (own) => steer({ kind: "own", message: own }))
+          .pipe(Effect.asVoid),
       intervene: conversation.intervene,
     } satisfies RunningSession;
     const { turnActive } = yield* Ref.get(state);
