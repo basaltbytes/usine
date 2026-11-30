@@ -50,8 +50,9 @@ export const event = (type: string, data: Record<string, Schema.Json> = {}): Sch
 
 /**
  * The bridge lines of one scripted OpenCode session. The bridge answers the requests that every
- * session sends: the model list, the new or saved session, the command environments, the inbox, the
- * jobs, and the active sessions, which are empty unless the test sets them.
+ * session sends: the model list, the new or saved session, the command environments, the user
+ * messages of the history, which hold the task unless the test sets them, and the inbox, the jobs,
+ * and the active sessions, which are empty unless the test sets them.
  */
 export interface ScriptedBridge {
   /** Where the runtime started the bridge. */
@@ -72,6 +73,8 @@ export interface ScriptedBridge {
   readonly setJobs: (jobs: ReadonlyArray<Schema.Json>) => Effect.Effect<void>;
   /** Sends the next query of `lookup` to `request` for the test to answer. */
   readonly holdNext: (lookup: Lookup) => Effect.Effect<void>;
+  /** Sets the messages that history queries list from now on. */
+  readonly setMessages: (messages: ReadonlyArray<Schema.Json>) => Effect.Effect<void>;
   /** Sets the items that inbox queries list from now on. */
   readonly setInbox: (items: ReadonlyArray<Schema.Json>) => Effect.Effect<void>;
   /** Sets the sessions that active-session queries list from now on. */
@@ -104,6 +107,8 @@ export interface ScriptedOptions {
   readonly retained?: boolean;
   /** The sessions that active-session queries list until the test sets them. */
   readonly active?: ReadonlyArray<string>;
+  /** The messages that history queries list until the test sets them; the task by default. */
+  readonly messages?: ReadonlyArray<Schema.Json>;
   /** The items that inbox queries list until the test sets them. */
   readonly inbox?: ReadonlyArray<Schema.Json>;
   /** Runs before the runtime opens bridge `index`, counted from 0. */
@@ -160,6 +165,9 @@ export const scriptedServerWith = Effect.fn("ScriptedServer.make")(function* (
             const listed = yield* body;
             return yield* answer(sent, listed);
           });
+        const messages = yield* Ref.make<ReadonlyArray<Schema.Json>>(
+          options.messages ?? [{ id: "msg_prompt", type: "user" }],
+        );
         const inbox = yield* Ref.make<ReadonlyArray<Schema.Json>>(options.inbox ?? []);
         const active = yield* Ref.make<ReadonlyArray<string>>(options.active ?? []);
         const environments = yield* Ref.make<ReadonlyArray<string>>([]);
@@ -186,6 +194,10 @@ export const scriptedServerWith = Effect.fn("ScriptedServer.make")(function* (
               return answer(sent, session);
             if (sent.method === "GET" && sent.path === `/api/session/${SESSION}`)
               return answer(sent, session);
+            if (sent.method === "GET" && sent.path.startsWith(`/api/session/${SESSION}/message?`))
+              return Effect.flatMap(Ref.get(messages), (listed) =>
+                answer(sent, { data: [...listed], cursor: {} }),
+              );
             if (sent.path.endsWith("/inbox"))
               return lookup(
                 sent,
@@ -221,6 +233,7 @@ export const scriptedServerWith = Effect.fn("ScriptedServer.make")(function* (
           reply,
           setJobs: (running) => Ref.set(jobs, running),
           holdNext: (name) => Ref.update(held, (names) => new Set(names).add(name)),
+          setMessages: (listed) => Ref.set(messages, listed),
           setInbox: (items) => Ref.set(inbox, items),
           setActive: (ids) => Ref.set(active, ids),
           environments: Ref.get(environments),
