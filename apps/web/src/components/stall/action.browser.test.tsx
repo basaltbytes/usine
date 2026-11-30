@@ -118,9 +118,7 @@ it("retries a held Item's Run with the current agent from its stall action", asy
       ),
     );
     await page.getByRole("button", { name: "Retry with current agent" }).click();
-    await expect
-      .poll(() => requests)
-      .toContain("POST /api/runs/run-20/retry-with-current-agent");
+    await expect.poll(() => requests).toContain("POST /api/runs/run-20/retry-with-current-agent");
   } finally {
     flushSync(() => root.unmount());
     host.remove();

@@ -308,7 +308,10 @@ const runs = [
     "edited-16",
     16,
     "09:50:00",
-    Agent.make({ ...agent, brain: BrainSpec.make({ ...brain, model: ModelId.make("claude-old") }) }),
+    Agent.make({
+      ...agent,
+      brain: BrainSpec.make({ ...brain, model: ModelId.make("claude-old") }),
+    }),
   ),
   summary("running-8", 8, RunState.Running.make(), "11:00:00", [
     attempt("running-8", "11:01:00", Option.none()),
