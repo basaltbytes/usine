@@ -102,6 +102,7 @@ describe("the gateway's upstream variables", () => {
       else {
         assert.include(upstream, "refused: ");
         assert.include(upstream, "USINE_GATEWAY_ANTHROPIC_UPSTREAM");
+        assert.notInclude(upstream, value);
       }
     }),
   );
@@ -131,6 +132,7 @@ describe("the gateway's upstream variables", () => {
         else {
           assert.include(upstream, "refused: ");
           assert.include(upstream, "USINE_GATEWAY_CHATGPT_UPSTREAM");
+          assert.notInclude(upstream, value);
         }
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

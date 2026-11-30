@@ -146,6 +146,9 @@ export const openCodeGoProviders = (key: string): LlmProviders => ({
  *   lists every slot that holds one in `providers`, as a Gateway from before slot credentials did.
  * - While `beforeProtocolSlots` is true, the provider list names providers by ID and omits the
  *   slots, as a Gateway from before slots did, and the provider-credentials routes return 404.
+ * - `laterKinds` maps a slot to a credential kind that this orchestrator doesn't know, which the
+ *   provider list reports for the slot in `slots`, and in `providers` if it lists the slot, as a
+ *   later Gateway could.
  * - The Gateway serves the slots of `catalog`.
  * - `settled` waits until no admin request is in flight.
  */
@@ -161,6 +164,7 @@ export const fakeGateway = (
     reportsSlots: true,
     reportsSlotCredentials: true,
     beforeProtocolSlots: false,
+    laterKinds: new Map<string, string>(),
   };
   let inFlight = 0;
   const idle = Latch.makeUnsafe(true);
@@ -272,6 +276,26 @@ export const fakeGateway = (
             );
             return HttpServerResponse.toClientResponse(
               HttpServerResponse.jsonUnsafe({ providers: reported }),
+              { request },
+            );
+          }
+          if (path === "/v1/providers" && switches.laterKinds.size > 0) {
+            const { providers } = yield* (yield* SettingsInForce).current;
+            const list = LlmProviderList.fromProviders(catalog, providers);
+            const kindOf = (slot: string, credential: string | undefined) =>
+              switches.laterKinds.get(slot) ?? credential;
+            return HttpServerResponse.toClientResponse(
+              HttpServerResponse.jsonUnsafe({
+                providers: list.providers.map(({ provider, credential }) => ({
+                  provider,
+                  credential: kindOf(provider, credential),
+                })),
+                slots: (list.slots ?? []).map(({ slot, routes, credential }) => ({
+                  slot,
+                  routes,
+                  credential: kindOf(slot, credential),
+                })),
+              }),
               { request },
             );
           }
