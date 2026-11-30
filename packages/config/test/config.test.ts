@@ -85,6 +85,7 @@ describe("ConfigParser", () => {
       expect(config.settings.upgradeMode).toBe("propose");
       expect(config.settings.pollInterval).toBe(60);
       expect(config.settings.maxChildren).toBe(4);
+      expect(config.settings.webPages).toBe("all");
       expect(config.workers).toHaveLength(1);
       expect(config.workers[0]?.name).toBe("local");
       expect(config.repos).toEqual([]);
@@ -119,6 +120,20 @@ describe("ConfigParser", () => {
         )
         .pipe(Effect.flip);
       expect(badChannel.stage).toBe("schema");
+      const essential = yield* parser.parseUsineYaml(
+        InstancePath.make("usine.yaml"),
+        "version: 1\nrepos: []\nsettings:\n  web_pages: essential\n",
+      );
+      expect(essential.settings.webPages).toBe("essential");
+      const exported = yield* Schema.encodeEffect(UsineConfig)(essential);
+      expect(exported.settings?.web_pages).toBe("essential");
+      const badPages = yield* parser
+        .parseUsineYaml(
+          InstancePath.make("usine.yaml"),
+          "version: 1\nrepos: []\nsettings:\n  web_pages: minimal\n",
+        )
+        .pipe(Effect.flip);
+      expect(badPages.stage).toBe("schema");
       expect(configuredWorker.settings.pollInterval).toBe(30);
       expect(configuredWorker.settings.maxChildren).toBe(2);
       expect(configuredWorker.workers[0]?.maxConcurrentAttempts).toBe(1);
