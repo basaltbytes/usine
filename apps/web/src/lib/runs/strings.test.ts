@@ -34,6 +34,7 @@ describe("run state while a parent task isn't confirmed stopped", () => {
     state: "Running",
     attempts: [],
     upgradeWait: null,
+    loopPaused: false,
     providerRetry: null,
     machineWait: null,
   } as const;
@@ -60,6 +61,7 @@ it("shows the provider refusal and the scheduled attempt in the run header", () 
     state: "Running",
     attempts: [],
     upgradeWait: null,
+    loopPaused: false,
     machineWait: null,
     providerRetry: ProviderRetry.make({
       message,
@@ -77,6 +79,7 @@ it("shows that another run's attempt tests the provider in place of a past next 
     state: "Pending",
     attempts: [],
     upgradeWait: null,
+    loopPaused: false,
     machineWait: null,
     providerRetry: ProviderRetry.make({
       message: "You've hit your limit",
@@ -97,6 +100,7 @@ it("shows the assigned worker quota refusal while a persisted attempt waits for 
     state: "Running",
     attempts: [],
     upgradeWait: null,
+    loopPaused: false,
     providerRetry: null,
     machineWait: MachineQuotaWait.make({
       worker: WorkerName.make("hetzner-pool"),
@@ -104,4 +108,27 @@ it("shows the assigned worker quota refusal while a persisted attempt waits for 
     }),
   });
   assert.strictEqual(line, "Waiting for hetzner-pool: shared core limit exceeded");
+});
+
+describe("run state while its loop is paused", () => {
+  const held = {
+    id: RunId.make("held"),
+    state: "Queued",
+    attempts: [],
+    upgradeWait: null,
+    loopPaused: true,
+    providerRetry: null,
+    machineWait: null,
+  } as const;
+
+  it("says that the paused loop holds a queued run", () => {
+    assert.strictEqual(runStateLine(held), "Held while the loop is paused");
+  });
+
+  it("keeps the attempt line of a run whose attempt still runs", () => {
+    assert.strictEqual(
+      runStateLine({ ...held, state: "Running", attempts: [{ number: 1, outcome: null }] }),
+      "Running, attempt 1",
+    );
+  });
 });
