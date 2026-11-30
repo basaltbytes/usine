@@ -8,7 +8,12 @@ import * as RunState from "@usine/core/run/state";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl } from "@usine/engine/loop-control";
-import { type RunStoreError, RunEngine, UnconfirmedStops } from "@usine/engine/engine";
+import {
+  holdsForConfiguration,
+  type RunStoreError,
+  RunEngine,
+  UnconfirmedStops,
+} from "@usine/engine/engine";
 import { type LoopSighting, RunReader, type RunSummary } from "@usine/engine/run-reader";
 import {
   type TranscriptEntry,
@@ -83,21 +88,12 @@ interface StallFacts {
   readonly creating: ReadonlyMap<RunSummaryView["id"], MachineView>;
   /** The Attempt on the Item whose parent task isn't confirmed stopped, for the Loop's open Run. */
   readonly stop: Option.Option<UnconfirmedStopView>;
+  /**
+   * The Loop's newest Run on the Item if the engine's configuration hold keeps it from opening a
+   * Run of the Loop's loaded Agent.
+   */
+  readonly configurationHold: Option.Option<RunSummaryView>;
 }
-
-/**
- * Whether `run`, the Loop's newest Run on an Item, holds the Item: it failed on its Agent's
- * configuration, and the operator hasn't resolved the failure.
- */
-const holdsForConfiguration = (run: RunSummaryView): boolean => {
-  const outcome = run.attempts.at(-1)?.outcome;
-  return (
-    run.state === "Failed" &&
-    run.canResolveFailure &&
-    outcome?._tag === "Failed" &&
-    outcome.failure._tag === "ConfigurationFailure"
-  );
-};
 
 /**
  * Returns why a Loop's matched Item isn't moving, checking the engine's rules in order, or `None`
@@ -111,6 +107,7 @@ const stallReason = ({
   queue,
   creating,
   stop,
+  configurationHold,
 }: StallFacts): Option.Option<StallReasonView> => {
   const open = runs.find(({ state }) => RunState.OPEN_STATE_TAGS.some((tag) => tag === state));
   if (open !== undefined) {
@@ -147,9 +144,8 @@ const stallReason = ({
   if (Option.isSome(suppressing)) {
     return Option.some(SuppressedForOperatorView.make({ run: suppressing.value }));
   }
-  const newest = runs[0];
-  if (newest !== undefined && holdsForConfiguration(newest)) {
-    return Option.some(ConfigurationHeldView.make({ run: newest }));
+  if (Option.isSome(configurationHold)) {
+    return Option.some(ConfigurationHeldView.make({ run: configurationHold.value }));
   }
   if (Option.isSome(ask)) return Option.some(CycleBudgetUsedUpView.make({ ask: ask.value }));
   const owner = Option.flatMap(
@@ -408,6 +404,10 @@ const makeDesk = Effect.gen(function* () {
         runSummaryView(summary, paused, runWorkers, waits, engineWaits),
       ]),
     );
+    const snapshots = new Map(
+      [...summaries, ...history].map((summary) => [summary.run.id, summary]),
+    );
+    const loadedAgents = new Map(instance.agents.map(({ name, agent }) => [name, agent]));
     const newestFirst = [...runs.values()].sort(
       (left, right) =>
         right.openedAt.localeCompare(left.openedAt) || right.id.localeCompare(left.id),
@@ -434,8 +434,12 @@ const makeDesk = Effect.gen(function* () {
     for (const { loop, item } of matches) {
       const link = links.get(item.itemKey);
       if (link === undefined) continue;
+      const loopRuns = newestFirst.filter(
+        (run) => run.loop === loop.name && run.itemKey === item.itemKey,
+      );
+      const loadedAgent = loadedAgents.get(loop.agent);
       const reason = stallReason({
-        runs: newestFirst.filter((run) => run.loop === loop.name && run.itemKey === item.itemKey),
+        runs: loopRuns,
         sighting: Option.fromNullishOr(
           sightings.find(
             (sighting) => sighting.loop === loop.name && sighting.itemKey === item.itemKey,
@@ -446,6 +450,14 @@ const makeDesk = Effect.gen(function* () {
         queue: queued,
         creating,
         stop: stopOn(item.itemKey),
+        configurationHold: Option.filter(Option.fromNullishOr(loopRuns[0]), (newest) => {
+          const snapshot = snapshots.get(newest.id);
+          return (
+            snapshot !== undefined &&
+            loadedAgent !== undefined &&
+            holdsForConfiguration(snapshot, loadedAgent)
+          );
+        }),
       });
       if (Option.isNone(reason)) continue;
       yield* Effect.logDebug("Matched Item is not moving", {

@@ -223,6 +223,28 @@ const sighting = (
   });
 
 const canceledByOperator = RunState.Canceled.make({ reason: RunState.OperatorCanceled.make() });
+/** A failed Run of `item` whose only Attempt failed on the configuration of `runAgent`. */
+const misconfigured = (id: string, item: number, openedAt: string, runAgent: Agent = agent) =>
+  RunSummary.make({
+    ...summary(id, item, RunState.Failed.make(), openedAt, [
+      attempt(
+        id,
+        openedAt,
+        Option.some(
+          AttemptFailed.make({
+            failure: ConfigurationFailure.make({
+              agent: runAgent.name,
+              harness: runAgent.brain.harness,
+              model: runAgent.brain.model,
+              message: `Claude has no model "${runAgent.brain.model}"`,
+            }),
+          }),
+        ),
+        Option.some(openedAt),
+      ),
+    ]),
+    agent: runAgent,
+  });
 const items = [
   issue(1, ["ready"]),
   issue(2, ["ready"]),
@@ -237,6 +259,9 @@ const items = [
   issue(11, ["done"]),
   issue(12, ["ready"], true),
   issue(13, ["ready"]),
+  issue(14, ["ready"]),
+  issue(15, ["ready"]),
+  issue(16, ["ready"]),
 ];
 const runs = [
   summary("canceled-1", 1, canceledByOperator, "08:00:00", [
@@ -262,23 +287,29 @@ const runs = [
       Option.some("09:40:00"),
     ),
   ]),
-  summary("misconfigured-13", 13, RunState.Failed.make(), "09:50:00", [
+  misconfigured("misconfigured-13", 13, "09:50:00"),
+  // The operator marked the configuration failure resolved.
+  RunSummary.make({
+    ...misconfigured("resolved-14", 14, "09:50:00"),
+    resolvedFailureAttemptId: Option.some(AttemptId.make("resolved-14-attempt")),
+  }),
+  // A newer Run of the Loop on the Item succeeded.
+  misconfigured("misconfigured-15", 15, "09:50:00"),
+  summary("succeeded-15", 15, RunState.Succeeded.make(), "09:55:00", [
     attempt(
-      "misconfigured-13",
-      "09:51:00",
-      Option.some(
-        AttemptFailed.make({
-          failure: ConfigurationFailure.make({
-            agent: agent.name,
-            harness: agent.brain.harness,
-            model: agent.brain.model,
-            message: `Claude has no model "${agent.brain.model}"`,
-          }),
-        }),
-      ),
-      Option.some("09:52:00"),
+      "succeeded-15",
+      "09:56:00",
+      Option.some(AttemptSucceeded.make()),
+      Option.some("09:58:00"),
     ),
   ]),
+  // The operator edited the Agent since the Run failed.
+  misconfigured(
+    "edited-16",
+    16,
+    "09:50:00",
+    Agent.make({ ...agent, brain: BrainSpec.make({ ...brain, model: ModelId.make("claude-old") }) }),
+  ),
   summary("running-8", 8, RunState.Running.make(), "11:00:00", [
     attempt("running-8", "11:01:00", Option.none()),
   ]),
@@ -313,6 +344,9 @@ const sightings = [
   sighting(9, "canceled-9"),
   // The held Event has no Run.
   sighting(13, null),
+  sighting(14, null),
+  sighting(15, null),
+  sighting(16, null),
 ];
 const ask = CycleBudgetAsk.make({
   id: CycleBudgetAskId.make("event-budget-5"),
@@ -562,6 +596,9 @@ describe("Operator desk", () => {
           [1, "start-dev", "ClosedUnchanged"],
           [10, "review", "LoopPaused"],
           [4, "start-dev", "QueuedForWorker"],
+          [16, "start-dev", "AwaitingPoll"],
+          [15, "start-dev", "AwaitingPoll"],
+          [14, "start-dev", "AwaitingPoll"],
           [7, "start-dev", "AwaitingPoll"],
         ],
       );
@@ -600,7 +637,9 @@ describe("Operator desk", () => {
           }),
         );
         assert.deepStrictEqual(
-          desk.notMoving.map(({ item, reason: { _tag } }) => [item.number, _tag]).slice(-2),
+          desk.notMoving
+            .filter(({ item }) => item.number === 4 || item.number === 7)
+            .map(({ item, reason: { _tag } }) => [item.number, _tag]),
           [
             [4, "WaitingForStop"],
             [7, "AwaitingPoll"],

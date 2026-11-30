@@ -490,12 +490,20 @@ export const operatorStop = (
   }
 };
 
+/** The parts of a Run that decide whether it holds its Item for a configuration failure. */
+export interface ConfigurationHoldFacts {
+  readonly run: Pick<RunSnapshot["run"], "state">;
+  readonly attempts: ReadonlyArray<Pick<RunSnapshot["attempts"][number], "id" | "outcome">>;
+  readonly resolvedFailureAttemptId: RunSnapshot["resolvedFailureAttemptId"];
+  readonly agent: Agent;
+}
+
 /**
  * Whether `newest`, the Loop's newest Run on an Item, keeps a Run of `agent` from opening: its
  * last Attempt failed with a configuration failure that the operator hasn't resolved, and its
  * Agent definition equals `agent`, so a new Run would fail the same way.
  */
-export const holdsForConfiguration = (newest: RunSnapshot, agent: Agent): boolean => {
+export const holdsForConfiguration = (newest: ConfigurationHoldFacts, agent: Agent): boolean => {
   const last = newest.attempts.at(-1);
   return (
     newest.run.state._tag === "Failed" &&
