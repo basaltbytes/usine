@@ -3,7 +3,7 @@ import { Effect, Option, Schema } from "effect";
 import { type SessionOperation, SessionOperationError } from "../../runtime.ts";
 import type { BridgeClient } from "./bridge/client.ts";
 import { BridgeAnswer, type OpenCodeMethod, OpenCodePath } from "./bridge/lines.ts";
-import { ApiError, DeliveredMessage } from "./codec.ts";
+import { ApiError, DeliveredMessage, Inbox, SessionMessages } from "./codec.ts";
 
 /** OpenCode's API through one bridge, for one session or for none, as in preflight. */
 export interface OpenCodeApi {
@@ -39,6 +39,11 @@ export interface OpenCodeApi {
     session: string,
     message: string,
   ) => Effect.Effect<boolean, SessionOperationError>;
+  /**
+   * Whether the saved session holds any input: a user message in its history, or an item in its
+   * inbox, which OpenCode delivers at the next execution.
+   */
+  readonly hasInput: (session: string) => Effect.Effect<boolean, SessionOperationError>;
 }
 
 /** Returns the API of the bridge that `client` talks to, with errors naming `sessionId`. */
@@ -117,6 +122,22 @@ export const openCodeApi = (
             : Effect.fail(error),
         ),
       );
+    }),
+    hasInput: Effect.fn("OpenCodeApi.hasInput")(function* (session) {
+      yield* Effect.annotateCurrentSpan({
+        openCodeSessionId: session,
+        sessionId: Option.getOrUndefined(sessionId),
+      });
+      const sessionPath = `/api/session/${encodeURIComponent(session)}`;
+      const history = yield* read(
+        SessionMessages,
+        "launch",
+        "GET",
+        `${sessionPath}/message?${query("type", "user")}&${query("limit", "1")}`,
+      );
+      if (history.data.length > 0) return true;
+      const inbox = yield* read(Inbox, "launch", "GET", `${sessionPath}/inbox`);
+      return inbox.data.length > 0;
     }),
   };
 };
