@@ -128,7 +128,8 @@ import { RunGitHubChanges, type RunGitHubChangesError } from "./github-changes/g
 import type { RunGitHubChangesView } from "./github-changes/view.ts";
 import { TaskReader } from "./task/task.ts";
 import { type TaskReadDepth, type TaskReadError, TaskView } from "./task/view.ts";
-import { type DeskView, OperatorDesk } from "./desk.ts";
+import { OperatorDesk } from "./desk/desk.ts";
+import type { DeskView } from "./desk/view.ts";
 import { OperatorStatistics } from "./statistics/statistics.ts";
 import type { RunStatisticsView, StatisticsView, StatisticsWindow } from "./statistics/view.ts";
 import { WorkerStatus, type WorkerPreflightRejectedError } from "../worker-status.ts";
@@ -1332,7 +1333,7 @@ export {
   WorkerView,
   RepositoryPollView,
   DeskView,
-} from "./desk.ts";
+} from "./desk/view.ts";
 export {
   StatisticsWindow,
   StatisticsBucket,

@@ -134,7 +134,7 @@ import { TaskView } from "./task/view.ts";
 import { ItemView } from "./item.ts";
 import { ConfigurationView } from "./configuration/view.ts";
 import { ConfigurationSummaryView } from "./configuration/summary.ts";
-import { DeskView } from "./desk.ts";
+import { DeskView } from "./desk/view.ts";
 import { RunStatisticsView, StatisticsView, StatisticsWindow } from "./statistics/view.ts";
 import { AnchorKey, ConversationId, EventSequence, TurnId } from "@usine/core/conversation";
 import { PermissionRequestId, StandingGrantId } from "@usine/core/permission-request";
