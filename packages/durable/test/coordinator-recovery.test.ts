@@ -8,7 +8,13 @@ import {
   SessionInterruptedError,
   SessionOperationError,
 } from "@usine/agents/runtime";
-import { SessionTokensUpdated, TextOutput, TokenCount, UsdAmount } from "@usine/core/agent/session";
+import {
+  SessionTokensUpdated,
+  TextOutput,
+  TokenBreakdown,
+  TokenCount,
+  UsdAmount,
+} from "@usine/core/agent/session";
 import type { AttemptId } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { GatewayCredentialKind, MachineId, WorkerName } from "@usine/core/worker";
@@ -126,12 +132,21 @@ describe("event-driven coordinator child recovery on SQLite", () => {
           });
         const request = withCredential("subscription");
         const recording = recordingSink();
+        const tokens = (totalTokens: number) =>
+          TokenBreakdown.make({
+            input: (totalTokens * 3) / 5,
+            cachedInput: totalTokens / 5,
+            cacheWrite: 0,
+            output: totalTokens / 5,
+          });
         const usage = (child: StubChild, totalTokens: number, costUsd: number) =>
           child.emit(
             SessionTokensUpdated.make({
               session: child.request.session,
               totalTokens: TokenCount.make(totalTokens),
               costUsd: Option.some(UsdAmount.make(costUsd)),
+              breakdown: Option.some(tokens(totalTokens)),
+              longContext: Option.some(tokens(totalTokens / 2)),
               processUsage: Option.some({
                 totalTokens: TokenCount.make(totalTokens / 2),
                 costUsd: Option.some(UsdAmount.make(costUsd / 2)),
@@ -180,6 +195,8 @@ describe("event-driven coordinator child recovery on SQLite", () => {
               totalTokens: TokenCount.make(totalTokens / 2),
               costUsd: Option.some(UsdAmount.make(costUsd / 2)),
             }),
+            breakdown: Option.some(tokens(totalTokens)),
+            longContext: Option.some(tokens(totalTokens / 2)),
           });
         assert.deepStrictEqual(working.request.usage, Option.none());
         assert.deepStrictEqual(resumed.request.usage, committed(1000, 0.25));
