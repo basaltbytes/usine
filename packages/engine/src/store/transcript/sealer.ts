@@ -130,7 +130,9 @@ export const transcriptSealerLayer = Layer.effect(
           const sealed = yield* database.transaction((transaction) =>
             Effect.gen(function* () {
               const positions = yield* transaction
-                .select({ sequence: sql<number | null>`max(${attemptTranscripts.sequence})` })
+                .select({
+                  sequence: sql<number | null>`max(${attemptTranscripts.sequence})`.mapWith(Number),
+                })
                 .from(attemptTranscripts)
                 .where(eq(attemptTranscripts.attemptId, attemptId))
                 .execute();

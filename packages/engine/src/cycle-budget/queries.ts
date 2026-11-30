@@ -70,8 +70,11 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
     const rows = yield* database
       .select({
         loop: cycleReservations.loop,
-        admitted: sql<number>`count(*)`,
-        completed: sql<number>`sum(case when ${notInArray(state, [...RunState.OPEN_STATE_TAGS])} and ${started} then 1 else 0 end)`,
+        admitted: sql<number>`count(*)`.mapWith(Number),
+        completed:
+          sql<number>`sum(case when ${notInArray(state, [...RunState.OPEN_STATE_TAGS])} and ${started} then 1 else 0 end)`.mapWith(
+            Number,
+          ),
       })
       .from(cycleReservations)
       .innerJoin(runs, eq(runs.runId, cycleReservations.runId))

@@ -130,9 +130,9 @@ export const summaryQueries = (database: RunDatabaseClient) => {
             >`(select ${attempts.attemptId} from ${attempts} where ${attempts.runId} = ${runs.runId} order by ${attempts.attemptNumber} desc limit 1)`.as(
               "latest_attempt",
             ),
-            rank: sql<number>`row_number() over (partition by ${triggerEvents.itemKey} order by ${runs.openedAt} desc, ${runs.runId} desc)`.as(
-              "rank",
-            ),
+            rank: sql<number>`row_number() over (partition by ${triggerEvents.itemKey} order by ${runs.openedAt} desc, ${runs.runId} desc)`
+              .mapWith(Number)
+              .as("rank"),
           })
           .from(runs)
           .innerJoin(triggerEvents, eq(triggerEvents.eventId, runs.eventId))

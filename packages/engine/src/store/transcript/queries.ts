@@ -195,7 +195,9 @@ export const transcriptQueries = (
               attemptTranscripts.sequence,
               database
                 .select({
-                  sequence: sql<number>`max(${attemptTranscripts.sequence})`.as("sequence"),
+                  sequence: sql<number>`max(${attemptTranscripts.sequence})`
+                    .mapWith(Number)
+                    .as("sequence"),
                 })
                 .from(attemptTranscripts)
                 .where(
@@ -214,7 +216,11 @@ export const transcriptQueries = (
           .execute(),
       TranscriptSessionsQuery: () => {
         const latestSessions = database
-          .select({ sequence: sql<number>`max(${attemptTranscripts.sequence})`.as("sequence") })
+          .select({
+            sequence: sql<number>`max(${attemptTranscripts.sequence})`
+              .mapWith(Number)
+              .as("sequence"),
+          })
           .from(attemptTranscripts)
           .where(
             and(
@@ -234,7 +240,11 @@ export const transcriptQueries = (
             sql`${attemptTranscripts.eventTag} = 'SessionStarted'`,
           );
         const latestInterventions = database
-          .select({ sequence: sql<number>`max(${attemptTranscripts.sequence})`.as("sequence") })
+          .select({
+            sequence: sql<number>`max(${attemptTranscripts.sequence})`
+              .mapWith(Number)
+              .as("sequence"),
+          })
           .from(attemptTranscripts)
           .where(
             and(
