@@ -211,8 +211,15 @@ const decodeGrepResult = Schema.decodePromise(GrepResult);
 /** The most characters of a line that grep shows, as Pi's grep shows. */
 const GREP_MAX_LINE_LENGTH = 500;
 
-/** A `find -printf` line: the entry type, a space, and the entry name. */
-const ENTRY_FORMAT = "%y %f\\0";
+/**
+ * Lists the entries of a directory, each as `d` for a directory or `-` for anything else, a space,
+ * the entry name, and a NUL byte. Runs with the host's Node.js.
+ */
+const LIST_SCRIPT = String.raw`
+const fs = require("node:fs");
+const entries = fs.readdirSync(process.argv[1], { withFileTypes: true });
+process.stdout.write(entries.map((entry) => (entry.isDirectory() ? "d " : "- ") + entry.name + "\0").join(""));
+`;
 
 /**
  * Pi's read, grep, find, and ls tools, with every file operation run on the session's host
@@ -243,15 +250,7 @@ export const hostReadTools = (cwd: string, run: PiHostCommand): ReadonlyArray<To
       },
       readdir: async (path) => {
         const listing = decoder.decode(
-          await succeeded(run, "find", [
-            path,
-            "-mindepth",
-            "1",
-            "-maxdepth",
-            "1",
-            "-printf",
-            ENTRY_FORMAT,
-          ]),
+          await succeeded(run, "node", ["-e", LIST_SCRIPT, "--", path]),
         );
         return listing
           .split("\0")
