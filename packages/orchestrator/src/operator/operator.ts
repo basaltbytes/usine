@@ -516,6 +516,29 @@ const makeOperator = Effect.gen(function* () {
     input: WriteInputs[K],
   ) => authorizeWrite(executingTargets(instance), operation, input);
 
+  /**
+   * Returns the loaded definition of Agent `name` for `operation` on Run `runId`. Fails with
+   * `RosterAgentNotFoundError` if the roster has no such Agent.
+   */
+  const rosterAgent = Effect.fn("Operator.rosterAgent")(function* (
+    instance: LoadedInstance,
+    operation: WriteOperation,
+    runId: RunId,
+    name: AgentName,
+  ) {
+    const file = instance.agents.find((agent) => agent.name === name);
+    if (file !== undefined) return file.agent;
+    yield* Effect.logInfo("Operator request rejected; the Agent is not in the roster", {
+      operation,
+      runId,
+      agent: name,
+    });
+    return yield* RosterAgentNotFoundError.make({
+      agent: name,
+      message: `Agent "${name}" is not in the roster`,
+    });
+  });
+
   const approve = Effect.fn("Operator.approve")(function* (runId: RunId) {
     const instance = yield* instances.get;
     yield* authorize(instance, "approve", runId);
@@ -596,13 +619,7 @@ const makeOperator = Effect.gen(function* () {
     const instance = yield* instances.get;
     yield* authorize(instance, "editAndRetry", runId);
     yield* Effect.annotateCurrentSpan({ runId, agent: edit.agent });
-    const file = instance.agents.find(({ name }) => name === edit.agent);
-    if (file === undefined)
-      return yield* RosterAgentNotFoundError.make({
-        agent: edit.agent,
-        message: `Agent "${edit.agent}" is not in the roster`,
-      });
-    const agent = file.agent;
+    const agent = yield* rosterAgent(instance, "editAndRetry", runId, edit.agent);
 
     yield* runs.retry(
       runId,
@@ -621,29 +638,18 @@ const makeOperator = Effect.gen(function* () {
     yield* authorize(instance, "retryWithCurrentAgent", runId);
     yield* Effect.annotateCurrentSpan({ runId });
     const current = yield* runs.inspect(runId);
-    const name = current.agent.name;
-    const file = instance.agents.find((agent) => agent.name === name);
-    if (file === undefined) {
-      yield* Effect.logInfo("Retry with the current Agent rejected; the Agent is not loaded", {
-        runId,
-        agent: name,
-      });
-      return yield* RosterAgentNotFoundError.make({
-        agent: name,
-        message: `Agent "${name}" is not in the roster`,
-      });
-    }
+    const agent = yield* rosterAgent(instance, "retryWithCurrentAgent", runId, current.agent.name);
     yield* runs.retry(
       runId,
       RetryRequest.make({
         requestedBy: yield* requestActor(instance.config.operator),
-        amendment: Option.some(AttemptContext.make({ task: current.task, agent: file.agent })),
+        amendment: Option.some(AttemptContext.make({ task: current.task, agent })),
       }),
     );
     yield* Effect.logInfo("Operator retried Run with the current Agent", {
       runId,
-      agent: name,
-      model: file.agent.brain.model,
+      agent: agent.name,
+      model: agent.brain.model,
     });
   });
 
@@ -663,18 +669,7 @@ const makeOperator = Effect.gen(function* () {
         message: `Run ${runId} cannot run again: loop "${current.run.loop}" is not loaded.`,
       });
     }
-    const file = instance.agents.find(({ name }) => name === edit.agent);
-    if (file === undefined) {
-      yield* Effect.logInfo("Run again rejected; the Agent is not in the roster", {
-        runId,
-        agent: edit.agent,
-      });
-      return yield* RosterAgentNotFoundError.make({
-        agent: edit.agent,
-        message: `Agent "${edit.agent}" is not in the roster`,
-      });
-    }
-    const agent = file.agent;
+    const agent = yield* rosterAgent(instance, "runAgain", runId, edit.agent);
 
     const result = yield* runs.runAgain(
       runId,

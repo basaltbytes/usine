@@ -1,4 +1,4 @@
-import type { Agent } from "@usine/core/agent";
+import { type Agent, sameAgent } from "@usine/core/agent";
 import { ChangeBus } from "@usine/core/changes";
 import { EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
@@ -28,7 +28,6 @@ import {
   claimRun,
   holdsForConfiguration,
   resightEvent,
-  sameAgent,
   suppressionDecision,
   type Settlement,
 } from "../engine/lifecycle.ts";

@@ -1,6 +1,6 @@
 import { jsonKey } from "@usine/core/json-key";
 import { type AccessDenied, requirePermission } from "@usine/core/access";
-import { Agent } from "@usine/core/agent";
+import { sameAgent } from "@usine/core/agent";
 import { type AttemptId } from "@usine/core/attempt";
 import type { LoadedInstance } from "@usine/config/instance";
 import { type RunId } from "@usine/core/run";
@@ -60,8 +60,6 @@ import {
 
 /** The transcript rows that one read of a transcript page loads. */
 const TRANSCRIPT_PAGE_ROWS = 20;
-
-const sameAgent = Schema.toEquivalence(Agent);
 
 const makeRunPages = Effect.gen(function* () {
   const reader = yield* RunReader;

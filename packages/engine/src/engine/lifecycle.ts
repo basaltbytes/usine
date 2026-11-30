@@ -1,4 +1,4 @@
-import { Agent } from "@usine/core/agent";
+import { type Agent, sameAgent } from "@usine/core/agent";
 import type { CommitSha } from "@usine/core/repository";
 import { ItemNumber } from "@usine/core/item";
 import type { OperatorActor } from "@usine/core/operator";
@@ -37,7 +37,7 @@ import { EventId } from "@usine/core/event";
 import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { StepResult } from "@usine/core/step/result";
-import { Array as EffectArray, Data, Match, Option, Result, Schema } from "effect";
+import { Array as EffectArray, Data, Match, Option, Result } from "effect";
 import type { RunSnapshot } from "../run-reader/model.ts";
 import type { CapacityWait } from "./capacity/state.ts";
 import type { IgnoreReason } from "./submission.ts";
@@ -489,9 +489,6 @@ export const operatorStop = (
       return Option.none();
   }
 };
-
-/** Whether two Agent definitions are equal, persona and brain included. */
-export const sameAgent = Schema.toEquivalence(Agent);
 
 /**
  * Whether `newest`, the Loop's newest Run on an Item, keeps a Run of `agent` from opening: its
