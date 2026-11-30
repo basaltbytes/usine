@@ -31,7 +31,6 @@ import {
   GrantRevocation,
   grantRequirement,
   interrupt,
-  isGrantable,
   isWaiting,
   needsReport,
   outcomeLine,
@@ -43,6 +42,7 @@ import {
   StandingGrant,
   StandingGrantId,
 } from "@usine/core/permission-request";
+import { isGrantable } from "../../operator/operations/permissions.ts";
 import {
   type Brand,
   Clock,

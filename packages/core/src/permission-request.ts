@@ -55,28 +55,6 @@ export interface OperationRequirement {
 }
 
 /**
- * The operations that a member allows only once, whatever their scope. An operator message, and
- * the task of an edit-and-retry or a run-again, send free text to a coding agent that can push, so
- * under a grant, text from a pull request or an issue would reach it with no member reading it.
- * A configuration write or revert can rewrite a loop's prompt, which agents run, or an agent's.
- */
-const ONCE_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
-  "intervene",
-  "editAndRetry",
-  "runAgain",
-  "replaceConfigurationEntity",
-  "deleteConfigurationEntity",
-  "revertConfigurationRevision",
-]);
-
-/**
- * Whether a standing grant can cover `call`: a call in a project of an operation that a member
- * can allow more than once.
- */
-export const isGrantable = (call: OperationRequirement): boolean =>
-  call.scope._tag === "Project" && !ONCE_ONLY_OPERATIONS.has(call.operation);
-
-/**
  * Returns the grants that a credential limited to `requirement` has, within a member's grants:
  * `read` and the operation's permission on its scope, or instance admin for an admin operation.
  */
@@ -453,12 +431,11 @@ export const grantRequirement = (grant: StandingGrant): OperationRequirement => 
 });
 
 /**
- * Whether `grant` covers `call`: it isn't revoked, the call is grantable, and the grant has the
- * call's operation, permission, and project.
+ * Whether `grant` covers `call`: it isn't revoked and has the call's operation, permission, and
+ * project. The caller checks first that a standing grant can cover the call's operation at all.
  */
 export const covers = (grant: StandingGrant, call: OperationCall): boolean =>
   Option.isNone(grant.revoked) &&
-  isGrantable(call) &&
   grant.operation === call.operation &&
   grant.permission === call.permission &&
   call.scope._tag === "Project" &&

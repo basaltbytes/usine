@@ -22,13 +22,13 @@ import {
   Answer,
   CallTarget,
   GrantRevocation,
-  isGrantable,
   OperationName,
   PermissionRequestId,
   RequestState,
   StandingGrantId,
   WritePermission,
 } from "@usine/core/permission-request";
+import { isGrantable } from "../operator/operations/permissions.ts";
 import { ProjectId } from "@usine/core/project";
 import { Effect, Option, Schema } from "effect";
 import type { GrantEntry, RequestEntry } from "./permissions/permissions.ts";
