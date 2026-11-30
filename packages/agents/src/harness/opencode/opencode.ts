@@ -40,7 +40,7 @@ import { type HarnessRuntime, openWithTools } from "../runtime.ts";
 import { sessionRecovery } from "../recovery.ts";
 import { sessionChannel } from "../session.ts";
 import type { HostToolSet } from "../tools.ts";
-import { openCodeApi } from "./api.ts";
+import { type OpenCodeApi, openCodeApi } from "./api.ts";
 import {
   ActiveSessions,
   decodeEvent,
@@ -528,7 +528,25 @@ const makeOpenCodeSessions = Effect.gen(function* () {
       return "read" as const;
     });
 
-    /** Reopens the session on a new bridge after the remote bridge was lost. */
+    /**
+     * Returns whether the saved session holds no input through `api`, so that the recovery sends
+     * the task instead of the continuation.
+     */
+    const savedEmpty = Effect.fn("OpenCodeRuntime.savedEmpty")(function* (api: OpenCodeApi) {
+      yield* Effect.annotateCurrentSpan({ sessionId, harnessSessionId: id });
+      const empty = !(yield* api.hasInput(id));
+      if (empty)
+        yield* Effect.logInfo("The reopened OpenCode session holds no task; recovery sends it", {
+          sessionId,
+          harnessSessionId: id,
+        });
+      return empty;
+    });
+
+    /**
+     * Reopens the session on a new bridge after the remote bridge was lost. Succeeds with whether
+     * the session holds no input.
+     */
     const restart = Effect.fn("OpenCodeRuntime.restart")(function* () {
       yield* Effect.annotateCurrentSpan({ sessionId, harnessSessionId: id });
       const reopened = yield* server.open({ ...target, transport: "replace" });
@@ -536,6 +554,7 @@ const makeOpenCodeSessions = Effect.gen(function* () {
       yield* reopenedApi.read(SessionInfo, "launch", "GET", sessionPath);
       yield* reopenedApi.setToolEnvironment("launch", id);
       yield* attachTools(reopened, id);
+      const empty = yield* savedEmpty(reopenedApi);
       yield* Ref.update(state, (latest): OpenCodeState => ({
         ...latest,
         connection: reopened,
@@ -545,6 +564,7 @@ const makeOpenCodeSessions = Effect.gen(function* () {
         toolNames: new Map(),
         answered: false,
       }));
+      return empty;
     });
 
     const recovery = yield* sessionRecovery({
@@ -556,7 +576,7 @@ const makeOpenCodeSessions = Effect.gen(function* () {
       read: consumeEvents,
       release: Effect.void,
       reopen: restart(),
-      history: () => Effect.succeed(false),
+      history: Effect.succeed,
       send: recoverInput,
       fail,
       ended: SessionOperationError.make({
@@ -602,7 +622,10 @@ const makeOpenCodeSessions = Effect.gen(function* () {
     return {
       running,
       active,
-      recover: (tools: ReadonlyArray<InterruptedTool>) => conversation.recover(tools, recoverInput),
+      recover: (tools: ReadonlyArray<InterruptedTool>) =>
+        Effect.flatMap(Effect.flatMap(current, savedEmpty), (empty) =>
+          conversation.recover(tools, recoverInput, empty),
+        ),
     };
   });
 

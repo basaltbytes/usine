@@ -178,6 +178,11 @@ export const DeliveredMessage = Schema.Struct({
   data: Schema.Struct({ id: Schema.String, type: Schema.Literal("user") }),
 });
 
+/** The body of `GET /api/session/:id/message`: a page of the session's message history. */
+export const SessionMessages = Schema.Struct({
+  data: Schema.Array(Schema.Struct({ id: Schema.String })),
+});
+
 /** The body of `GET /api/session/:id/inbox`: the input that the session hasn't read. */
 export const Inbox = Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) });
 

@@ -366,6 +366,100 @@ describe("OpenCode restart", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("sends the task to a reopened session whose history holds no input", () =>
+    Effect.gen(function* () {
+      const server = yield* scriptedServerWith({ messages: [] });
+      const launching = yield* Effect.gen(function* () {
+        const backend = yield* ChildBackend;
+        return yield* backend.launch(remoteRequest);
+      }).pipe(Effect.provide(scriptedBackend(server.layer)), Effect.forkScoped);
+      const bridge = yield* server.bridges;
+      const prompt = yield* bridge.request;
+      assertPrompt(prompt, remoteRequest.prompt);
+      yield* bridge.reply(prompt, 200, { data: { id: "msg_prompt" } });
+      const running = yield* Fiber.join(launching);
+      yield* bridge.lose(lost);
+      const reopened = yield* server.bridges;
+      const task = yield* reopened.request;
+      assertPrompt(task, remoteRequest.prompt);
+      yield* reopened.reply(task, 200, { data: { id: "msg_task" } });
+      for (const line of execution("msg_task", "DONE")) yield* reopened.emit(line);
+      const result = yield* running.result;
+      assert.strictEqual(result.message, "DONE");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("continues a reopened session whose inbox still holds the task", () =>
+    Effect.gen(function* () {
+      const { server, bridge, running } = yield* launched("OLD", remoteRequest, {
+        messages: [],
+        inbox: [{ id: "msg_prompt" }],
+      });
+      yield* server.bridges;
+      yield* bridge.lose(lost);
+      const reopened = yield* server.bridges;
+      const continued = yield* reopened.request;
+      assertPrompt(continued, CONTINUATION_MESSAGE);
+      yield* reopened.setInbox([]);
+      yield* reopened.reply(continued, 200, { data: { id: "msg_continue" } });
+      for (const line of execution("msg_continue", "AFTER")) yield* reopened.emit(line);
+      const result = yield* running.result;
+      assert.strictEqual(result.message, "AFTER");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("continues a reopened session that delivers the task while recovery reads it", () =>
+    Effect.gen(function* () {
+      const { server, bridge, running } = yield* launched("OLD", remoteRequest, {
+        messages: [],
+        inbox: [{ id: "msg_prompt" }],
+        hold: (index) => (index === 1 ? ["inbox"] : []),
+      });
+      yield* server.bridges;
+      yield* bridge.lose(lost);
+      const reopened = yield* server.bridges;
+      const inbox = yield* reopened.request;
+      assert.strictEqual(inbox.path, `/api/session/${SESSION}/inbox`);
+      yield* reopened.setMessages([{ id: "msg_prompt", type: "user" }]);
+      yield* reopened.setInbox([]);
+      yield* reopened.reply(inbox, 200, { data: [] });
+      const continued = yield* reopened.request;
+      assertPrompt(continued, CONTINUATION_MESSAGE);
+      yield* reopened.reply(continued, 200, { data: { id: "msg_continue" } });
+      for (const line of execution("msg_continue", "AFTER")) yield* reopened.emit(line);
+      const result = yield* running.result;
+      assert.strictEqual(result.message, "AFTER");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("sends the task to a saved session that holds no input when it resumes", () =>
+    Effect.gen(function* () {
+      const server = yield* scriptedServerWith({ messages: [] });
+      const request = ChildRequest.make({
+        ...remoteRequest,
+        resume: Option.some(
+          HarnessSession.make({
+            id: HarnessSessionId.make(SESSION),
+            cwd: remoteRequest.cwd,
+            home: Option.some("/work/opencode"),
+          }),
+        ),
+      });
+      const launching = yield* Effect.gen(function* () {
+        const backend = yield* ChildBackend;
+        return yield* backend.launch(request);
+      }).pipe(Effect.provide(scriptedBackend(server.layer)), Effect.forkScoped);
+      const bridge = yield* server.bridge;
+      const task = yield* bridge.request;
+      assertPrompt(task, request.prompt);
+      yield* bridge.reply(task, 200, { data: { id: "msg_task" } });
+      const running = yield* Fiber.join(launching);
+      for (const line of execution("msg_task", "DONE")) yield* bridge.emit(line);
+      const result = yield* running.result;
+      assert.strictEqual(result.message, "DONE");
+    }).pipe(Effect.scoped),
+  );
+
   it.live("reopens again when the bridge is lost during the continuation post of a reopen", () =>
     Effect.gen(function* () {
       const { server, bridge, running } = yield* launched("OLD", remoteRequest);
