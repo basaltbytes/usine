@@ -430,17 +430,6 @@ export const grantRequirement = (grant: StandingGrant): OperationRequirement => 
   scope: ProjectScope.make({ project: grant.project }),
 });
 
-/**
- * Whether `grant` covers `call`: it isn't revoked and has the call's operation, permission, and
- * project. The caller checks first that a standing grant can cover the call's operation at all.
- */
-export const covers = (grant: StandingGrant, call: OperationCall): boolean =>
-  Option.isNone(grant.revoked) &&
-  grant.operation === call.operation &&
-  grant.permission === call.permission &&
-  call.scope._tag === "Project" &&
-  call.scope.project === grant.project;
-
 /** Returns `grant` revoked by `revocation`; a revoked grant keeps its first revocation. */
 export const revokeGrant = (grant: StandingGrant, revocation: GrantRevocation): StandingGrant =>
   Option.isSome(grant.revoked)

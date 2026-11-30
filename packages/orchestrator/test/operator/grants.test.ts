@@ -1,8 +1,18 @@
 import { assert, describe, it } from "@effect/vitest";
-import { type AccessScope, InstanceScope, ProjectScope } from "@usine/core/access";
-import { OperationName } from "@usine/core/permission-request";
+import { type AccessScope, GitHubUserId, InstanceScope, ProjectScope } from "@usine/core/access";
+import { PostedWithSession, TurnMember } from "@usine/core/conversation";
+import { OperatorLogin } from "@usine/core/operator";
+import {
+  GrantRevocation,
+  OperationName,
+  PermissionRequestId,
+  revokeGrant,
+  StandingGrant,
+  StandingGrantId,
+} from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
-import { isGrantable } from "../../src/operator/operations/permissions.ts";
+import { DateTime, Option } from "effect";
+import { covers, isGrantable } from "../../src/operator/operations/permissions.ts";
 
 const factory = ProjectScope.make({ project: ProjectId.make("factory") });
 const call = (operation: string, scope: AccessScope = factory) => ({
@@ -10,6 +20,22 @@ const call = (operation: string, scope: AccessScope = factory) => ({
   permission: "operate" as const,
   scope,
 });
+const at = DateTime.makeUnsafe(Date.UTC(2026, 10, 19, 9));
+const ada = TurnMember.make({ id: GitHubUserId.make(7), login: OperatorLogin.make("ada") });
+const grantOf = (operation: string) =>
+  StandingGrant.make({
+    id: StandingGrantId.make(`g-${operation}`),
+    operation: OperationName.make(operation),
+    summary: `Run ${operation}`,
+    permission: "operate",
+    project: factory.project,
+    member: ada,
+    credential: PostedWithSession.make({}),
+    request: PermissionRequestId.make("r1"),
+    createdAt: at,
+    lastUsedAt: Option.none(),
+    revoked: Option.none(),
+  });
 
 describe("standing grants", () => {
   it("allows a grant of an operation that its declaration states grantable, in a project", () => {
@@ -32,5 +58,16 @@ describe("standing grants", () => {
 
   it("refuses a grant of an operation that no declaration states", () => {
     assert.isFalse(isGrantable(call("removedOperation")));
+  });
+
+  it("covers a call only with an unrevoked grant of a grantable operation in its project", () => {
+    assert.isTrue(covers(grantOf("retry"), call("retry")));
+    assert.isFalse(covers(grantOf("retry"), call("checkLoop")), "another operation");
+    const other = ProjectScope.make({ project: ProjectId.make("other") });
+    assert.isFalse(covers(grantOf("retry"), call("retry", other)), "another project");
+    const revoked = revokeGrant(grantOf("retry"), GrantRevocation.make({ by: ada.login, at }));
+    assert.isFalse(covers(revoked, call("retry")), "revoked");
+    // A grant stored for an operation that isn't grantable, as an earlier version could have.
+    assert.isFalse(covers(grantOf("intervene"), call("intervene")), "not grantable");
   });
 });

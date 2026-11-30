@@ -26,7 +26,6 @@ import {
   answeredByMember,
   covered,
   CoveredByGrant,
-  covers,
   deny,
   GrantRevocation,
   grantRequirement,
@@ -42,7 +41,6 @@ import {
   StandingGrant,
   StandingGrantId,
 } from "@usine/core/permission-request";
-import { isGrantable } from "../../operator/operations/permissions.ts";
 import {
   type Brand,
   Clock,
@@ -55,6 +53,7 @@ import {
   Option,
   Schema,
 } from "effect";
+import { covers, isGrantable } from "../../operator/operations/permissions.ts";
 import { ConversationNotFound, ConversationStore, type ConversationStoreError } from "../store.ts";
 import { ActingCalls, type ActorAccess, type Actor } from "./acting.ts";
 import { type ActionAudience, PermissionStore, type PermissionStoreError } from "./store.ts";
