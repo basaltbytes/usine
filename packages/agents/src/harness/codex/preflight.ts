@@ -10,7 +10,10 @@ import { WorkingDirectory } from "../../runtime.ts";
 import { CodexAppServer, codexConfigArgs } from "./app-server.ts";
 import { initializeCodex, verifyCodexAccount } from "./account.ts";
 import { codex } from "./descriptor.ts";
-/** The accepted Codex CLI versions, with the installed release first and the previous release second. */
+/**
+ * The accepted Codex CLI versions: the installed release, then the release that recorded the Codex
+ * replay fixtures.
+ */
 export const supportedCodexVersions = codex.worker.versions;
 
 /** Returns the error for `codex --version` output that names no supported Codex CLI version. */

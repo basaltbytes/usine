@@ -28,10 +28,10 @@ export const chatgptPlan = PoolDescriptor.make({
 export const CODEX_CLI_VERSION = CODEX_PROTOCOL.version;
 
 /**
- * The release before {@link CODEX_CLI_VERSION}, which recorded the Codex replay fixtures. Preflight
- * accepts it until those fixtures are recorded again on the installed release.
+ * The Codex CLI release that recorded the Codex replay fixtures. Preflight accepts it until those
+ * fixtures are recorded again on {@link CODEX_CLI_VERSION}.
  */
-const CODEX_PREVIOUS_VERSION = "0.164.0";
+const CODEX_FIXTURE_VERSION = "0.164.0";
 
 /**
  * Model requests with more input tokens than this, cache reads and writes included, are priced at
@@ -117,7 +117,7 @@ export const codex = HarnessDescriptor.make({
   label: "Codex",
   worker: WorkerRequirements.make({
     install: [{ name: "@openai/codex", version: CODEX_CLI_VERSION }],
-    versions: [CODEX_CLI_VERSION, CODEX_PREVIOUS_VERSION],
+    versions: [CODEX_CLI_VERSION, CODEX_FIXTURE_VERSION],
     login: {
       environment: ["CODEX_HOME"],
       mounted: [".codex/auth.json"],

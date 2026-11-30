@@ -218,7 +218,7 @@ describe("generated Codex protocol selections", () => {
     }),
   );
 
-  it("installs the protocol release, accepts the previous release, and refuses other releases", () => {
+  it("installs the protocol release, accepts the fixture release, and refuses other releases", () => {
     expect(CODEX_CLI_VERSION).toBe(CODEX_PROTOCOL.version);
     expect(codex.worker.install).toEqual([
       { name: "@openai/codex", version: CODEX_CLI_VERSION, method: "global" },
