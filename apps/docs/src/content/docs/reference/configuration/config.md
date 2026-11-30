@@ -99,7 +99,7 @@ These settings require a restart:
 
 For example, after changing browser origins with the CLI, run `usine restart` when no attempt is running.
 
-When the orchestrator saves a revision through the operator API or reloads the store, each step logs `Configuration step finished` with its `step`, `durationMillis`, and `outcome` (`passed`, `failed`, or `interrupted`). A reload skips `parse` and `store`:
+When the orchestrator saves a revision through the operator API or reloads the store, each step logs `Configuration step finished` with its `step`, `durationMillis`, and `outcome` (`passed`, `failed`, or `interrupted`). A reload skips `parse` and `store`. When `usine up`, or a `usine config` command other than `import`, opens the store, reading it is a `read` step. When the store is empty, the import of the instance folder adds a `parse` and a `store` step, and the stored configuration is read again:
 
 | Step | Type | Default | Description |
 | --- | --- | --- | --- |

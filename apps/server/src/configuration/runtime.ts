@@ -15,6 +15,7 @@ import { sqliteConfigurationLayer } from "@usine/config/sqlite";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { LoopControl } from "@usine/engine/loop-control";
+import { timedStep } from "@usine/orchestrator/current-instance";
 import { SqlClient } from "effect/sql";
 import { configurationLoopControlLayer } from "./store.ts";
 import { Effect, FileSystem, Layer, Option } from "effect";
@@ -66,13 +67,17 @@ export const configurationLayer = Layer.mergeAll(
   ConfigurationFolder.layer,
 ).pipe(Layer.provideMerge(parser), Layer.provide(NodeServices.layer));
 
-/** Imports files only while the configuration tables are empty. */
+/**
+ * Imports files only while the configuration tables are empty. Each `read`, `parse`, and `store`
+ * step logs `Configuration step finished` with its duration and outcome.
+ */
 export const initializeConfiguration = Effect.fn("Server.initializeConfiguration")(function* (
   directory: InstanceDirectory,
 ) {
   yield* Effect.annotateCurrentSpan({ directory });
   const store = yield* ConfigurationStore;
-  const current = yield* store.read;
+  const read = timedStep("read", store.read);
+  const current = yield* read;
   if (Option.isSome(current.instance) && current.instance.value.config.version === 1) {
     const migrated = yield* Effect.fromResult(migrateProjects(current.instance.value)).pipe(
       Effect.tapError(({ problems }) =>
@@ -90,19 +95,20 @@ export const initializeConfiguration = Effect.fn("Server.initializeConfiguration
     );
     const currentEntities = configurationEntities(current.instance.value);
     const migratedEntities = configurationEntities(migrated);
-    yield* store
-      .commit({
+    yield* timedStep(
+      "store",
+      store.commit({
         expected: current.number,
         actor: Option.some(localActor),
         message: Option.some("Migrated repositories and loops to projects"),
         changes: configurationDiff(currentEntities, migratedEntities),
-      })
-      .pipe(
-        Effect.catchTag("StaleRevision", () =>
-          Effect.logInfo("Another process migrated projects first"),
-        ),
-      );
-    const saved = yield* store.read;
+      }),
+    ).pipe(
+      Effect.catchTag("StaleRevision", () =>
+        Effect.logInfo("Another process migrated projects first"),
+      ),
+    );
+    const saved = yield* read;
     if (Option.isSome(saved.instance))
       return { instance: saved.instance.value, number: saved.number };
   }
@@ -118,9 +124,11 @@ export const initializeConfiguration = Effect.fn("Server.initializeConfiguration
       ConfigurationStoreError.make({ operation: "inspect initial configuration", cause }),
     ),
   );
-  const imported = hasFiles
-    ? yield* folder.load(directory)
-    : LoadedInstance.make({
+  const imported = yield* timedStep(
+    "parse",
+    Effect.gen(function* () {
+      if (hasFiles) return yield* folder.load(directory);
+      return LoadedInstance.make({
         config: yield* (yield* ConfigParser)
           .parseUsineYaml(InstancePath.make("usine.yaml"), "version: 2\nrepos: []\n")
           .pipe(
@@ -134,22 +142,25 @@ export const initializeConfiguration = Effect.fn("Server.initializeConfiguration
         invalidAgents: [],
         quarantinedLoops: [],
       });
+    }),
+  );
   const importedEntities = configurationEntities(imported);
-  yield* store
-    .commit({
+  yield* timedStep(
+    "store",
+    store.commit({
       expected: current.number,
       actor: Option.some(localActor),
       message: Option.some(
         hasFiles ? "Imported from the instance folder" : "Initialized empty configuration",
       ),
       changes: configurationDiff([], importedEntities),
-    })
-    .pipe(
-      Effect.catchTag("StaleRevision", () =>
-        Effect.logInfo("Another process imported the configuration first"),
-      ),
-    );
-  const initialized = yield* store.read;
+    }),
+  ).pipe(
+    Effect.catchTag("StaleRevision", () =>
+      Effect.logInfo("Another process imported the configuration first"),
+    ),
+  );
+  const initialized = yield* read;
   if (Option.isNone(initialized.instance))
     return yield* ConfigurationStoreError.make({
       operation: "initialize configuration",
