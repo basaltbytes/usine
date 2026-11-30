@@ -54,6 +54,8 @@ describe("own inputs", () => {
         );
       return { ...controls, record, sent };
     });
+  /** The entry points that send an own input under the conversation's lock. */
+  const ownSends = ["sendOwn", "steer"] as const;
   /** Blocks each save until `saved` completes; `saving` completes when the first one starts. */
   const blockedSaves = Effect.gen(function* () {
     const saving = yield* Deferred.make<void>();
@@ -102,32 +104,37 @@ describe("own inputs", () => {
     }),
   );
 
-  it.effect("applies a turn end that arrives during an own input's send after the send", () =>
-    Effect.gen(function* () {
-      const session = yield* ownInputs("turn-end-during-send");
-      const sending = yield* Deferred.make<void>();
-      const sent = yield* Deferred.make<void>();
-      const send = yield* session
-        .sendOwn("Continue the task.", () =>
+  it.effect.each(ownSends)(
+    "applies a turn end that arrives during an own input's send after the send (%s)",
+    (method) =>
+      Effect.gen(function* () {
+        const session = yield* ownInputs("turn-end-during-send");
+        const sending = yield* Deferred.make<void>();
+        const sent = yield* Deferred.make<void>();
+        const send = yield* session[method]("Continue the task.", () =>
           Deferred.succeed(sending, undefined).pipe(
             Effect.andThen(Deferred.await(sent)),
             Effect.as("after-turn" as const),
           ),
-        )
-        .pipe(Effect.forkChild);
-      yield* Deferred.await(sending);
-      const turnEnd = yield* session.turnEnded().pipe(Effect.forkChild({ startImmediately: true }));
-      yield* Deferred.succeed(sent, undefined);
-      yield* Fiber.join(send);
-      yield* Fiber.join(turnEnd);
-      yield* session.intervene(OperatorMessage.make({ message: "Continue the task." }), noDelivery);
-      const { read } = yield* session.record("Continue the task.", "continuation");
-      assert.deepStrictEqual(
-        read,
-        [],
-        "the turn end activated the continuation that the harness held for its next turn",
-      );
-    }),
+        ).pipe(Effect.forkChild);
+        yield* Deferred.await(sending);
+        const turnEnd = yield* session
+          .turnEnded()
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.succeed(sent, undefined);
+        yield* Fiber.join(send);
+        yield* Fiber.join(turnEnd);
+        yield* session.intervene(
+          OperatorMessage.make({ message: "Continue the task." }),
+          noDelivery,
+        );
+        const { read } = yield* session.record("Continue the task.", "continuation");
+        assert.deepStrictEqual(
+          read,
+          [],
+          "the turn end activated the continuation that the harness held for its next turn",
+        );
+      }),
   );
 
   it.effect(
@@ -176,15 +183,15 @@ describe("own inputs", () => {
       }),
   );
 
-  it.effect("keeps an own input that is sent while a receipt saves", () =>
+  it.effect.each(ownSends)("keeps an own input that is sent while a receipt saves (%s)", (method) =>
     Effect.gen(function* () {
       const { saving, saved, received } = yield* blockedSaves;
       const session = yield* ownInputs("send-during-save", { received });
       const other = yield* session.record("Look around first.", "item-1").pipe(Effect.forkChild);
       yield* Deferred.await(saving);
-      const send = yield* session
-        .sendOwn("Do the task", () => Effect.void)
-        .pipe(Effect.forkChild({ startImmediately: true }));
+      const send = yield* session[method]("Do the task", () => Effect.void).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
       yield* Deferred.succeed(saved, undefined);
       yield* Fiber.join(other);
       yield* Fiber.join(send);
