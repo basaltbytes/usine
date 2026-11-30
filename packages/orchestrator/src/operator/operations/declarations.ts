@@ -118,9 +118,9 @@ export interface FoundTarget<Input> {
 export interface GrantStatement {
   /**
    * Whether a standing grant can cover a call of the operation in a project. `false` for an
-   * operation that a member allows only once: an operation outside a project, one that sends free
-   * text to a coding agent that can push, and a configuration write, which can rewrite a prompt
-   * that agents run.
+   * operation that a member allows only once: one that sends free text to a coding agent that can
+   * push, and a configuration write, which can rewrite a prompt that agents run. A call outside a
+   * project is never grantable, whatever this states.
    */
   readonly grantable: boolean;
 }

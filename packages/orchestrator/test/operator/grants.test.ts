@@ -40,6 +40,7 @@ const grantOf = (operation: string) =>
 describe("standing grants", () => {
   it("allows a grant of an operation that its declaration states grantable, in a project", () => {
     assert.isTrue(isGrantable(call("retry")));
+    assert.isTrue(isGrantable(call("retryWithCurrentAgent")));
     assert.isTrue(isGrantable(call("checkLoop")));
     assert.isFalse(isGrantable(call("retry", InstanceScope.make())), "outside a project");
   });
@@ -63,6 +64,10 @@ describe("standing grants", () => {
   it("covers a call only with an unrevoked grant of a grantable operation in its project", () => {
     assert.isTrue(covers(grantOf("retry"), call("retry")));
     assert.isFalse(covers(grantOf("retry"), call("checkLoop")), "another operation");
+    assert.isFalse(
+      covers(grantOf("retry"), { ...call("retry"), permission: "admin" }),
+      "another permission",
+    );
     const other = ProjectScope.make({ project: ProjectId.make("other") });
     assert.isFalse(covers(grantOf("retry"), call("retry", other)), "another project");
     const revoked = revokeGrant(grantOf("retry"), GrantRevocation.make({ by: ada.login, at }));
