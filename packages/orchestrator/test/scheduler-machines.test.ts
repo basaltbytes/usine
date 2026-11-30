@@ -785,7 +785,12 @@ describe("Worker scheduler on a provisioned Worker", () => {
           { list: Effect.succeed([]) },
           status,
         );
-        const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [] });
+        const overview = ReadyOverview.make({
+          projects: [],
+          loops: [],
+          needsYou: [],
+          webPages: "all",
+        });
         const runId = RunId.make("run-1");
         const lease = yield* steps.reserve(runId, submission(1), Option.none());
         const waiting = yield* Effect.forkChild(

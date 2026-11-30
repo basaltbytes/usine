@@ -528,6 +528,7 @@ const makeOverviewReader = Effect.gen(function* () {
       loops,
       needsYou: visible,
       dismissedNeeds,
+      webPages: instance.config.settings.webPages,
     });
     yield* Effect.logDebug("Refreshed operator overview", {
       revision,
@@ -610,6 +611,7 @@ const makeOverviewReader = Effect.gen(function* () {
             value,
             instance.config.repos,
             instance.config.projects,
+            instance.config.settings.webPages,
             [...workerAccesses(instance.config.workers)],
             instance.loops.map(({ name, agent, trigger, selector }) => [
               name,

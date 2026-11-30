@@ -61,6 +61,7 @@ export const filterOverview = (instance: LoadedInstance, view: ReadyOverview) =>
       loops: view.loops.filter((loop) => visibleLoop(grants, loop.name)),
       needsYou: view.needsYou.filter((need) => visibleNeed(instance, grants, need)),
       dismissedNeeds: view.dismissedNeeds.filter((need) => visibleNeed(instance, grants, need)),
+      webPages: view.webPages,
     };
     return ReadyOverview.make(fields);
   });

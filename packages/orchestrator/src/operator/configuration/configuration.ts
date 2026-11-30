@@ -288,6 +288,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         maxAttemptTokens: Option.getOrNull(settings.maxAttemptTokens),
         maxBackgroundWaitMinutes: Option.getOrNull(settings.maxBackgroundWaitMinutes),
         allowUsageCredits: settings.allowUsageCredits,
+        webPages: settings.webPages,
         supervisor: Option.match(settings.supervisor, {
           onNone: () => null,
           onSome: (brain) => ({

@@ -72,7 +72,7 @@ import { IssueTrigger } from "@usine/config/trigger";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { LoopName } from "@usine/core/loop";
-import { LocalWorker, UsineConfig } from "@usine/config/factory";
+import { LocalWorker, Settings, UsineConfig } from "@usine/config/factory";
 import { ActingMember, OperatorLogin, type OperatorActor } from "@usine/core/operator";
 import {
   AgentSessionId,
@@ -3088,7 +3088,7 @@ describe("Operator", () => {
           [["unconfigured-worker:local", "local", 3, 1]],
         );
         const encoded = yield* Schema.encodeUnknownEffect(ReadyOverview)(
-          ReadyOverview.make({ projects: [], loops: [], needsYou: needs }),
+          ReadyOverview.make({ projects: [], loops: [], needsYou: needs, webPages: "all" }),
         );
         const decodedValue34 = yield* Schema.decodeEffect(ReadyOverview)(encoded);
         assert.deepStrictEqual(decodedValue34.needsYou, needs);
@@ -3150,7 +3150,7 @@ describe("Operator", () => {
             [[`unconfirmed-stop:${attemptId}`, repository, runId, loopName, 1, local]],
           );
           const encoded = yield* Schema.encodeUnknownEffect(ReadyOverview)(
-            ReadyOverview.make({ projects: [], loops: [], needsYou: needs }),
+            ReadyOverview.make({ projects: [], loops: [], needsYou: needs, webPages: "all" }),
           );
           const decodedValue35 = yield* Schema.decodeEffect(ReadyOverview)(encoded);
           assert.deepStrictEqual(decodedValue35.needsYou, needs);
@@ -3878,6 +3878,55 @@ const projectBinding = (project: "alpha" | "beta", role: "operator" | "viewer" =
     scope: ProjectScope.make({ project: ProjectId.make(project) }),
   }).permissions;
 
+it.effect(
+  "carries settings.web_pages on the overview for every member and refreshes it after a settings change",
+  () =>
+    Effect.gen(function* () {
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const withPages = (webPages: "all" | "essential") =>
+        Effect.gen(function* () {
+          const owned = yield* repositoryOwnedBy("alpha", [
+            LoopFile.make({ ...loop, name: LoopName.make("alpha/review") }),
+          ]);
+          return LoadedInstance.make({
+            ...owned,
+            config: UsineConfig.make({
+              ...owned.config,
+              settings: Settings.make({ ...owned.config.settings, webPages }),
+            }),
+          });
+        });
+      const currentInstance = yield* Effect.flatMap(withPages("essential"), Ref.make);
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        const pages = Effect.forEach(
+          [administratorPermissions, projectBinding("alpha", "viewer")],
+          (grants) =>
+            operator.overview.pipe(
+              Effect.provideService(RequestPermissions, grants),
+              Effect.map(({ webPages }) => webPages),
+            ),
+        );
+        const essential = yield* pages;
+        assert.deepStrictEqual(essential, ["essential", "essential"]);
+        // A settings-only revision leaves the projection revision as it is.
+        const all = yield* withPages("all");
+        yield* Ref.set(currentInstance, all);
+        const refreshed = yield* pages;
+        assert.deepStrictEqual(refreshed, ["all", "all"]);
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision).pipe(
+            Layer.provide(settableInstanceLayer(currentInstance)),
+          ),
+        ),
+      );
+    }),
+);
+
 it.effect("authorizes historical run reads by current repository ownership", () =>
   Effect.gen(function* () {
     const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
@@ -4413,7 +4462,9 @@ describe("Operator.setup", () => {
       Layer.provide(
         Layer.mergeAll(
           Layer.mock(OperatorObservation)({
-            overview: Effect.succeed(ReadyOverview.make({ projects: [], loops: [], needsYou: [] })),
+            overview: Effect.succeed(
+              ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
+            ),
           }),
           Layer.mock(AttentionAcknowledgements)({
             dismiss: (acknowledgement) =>
