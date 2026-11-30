@@ -145,6 +145,8 @@ describe("model providers", () => {
     "http://0.0.0.0:8080",
     "http://[::ffff:127.0.0.1]",
     "http://localhost.",
+    "http://evillocalhost",
+    "http://notlocalhost:8080",
   ])(
     "refuses %s as the upstream of a protocol, so a key never goes there in cleartext",
     (upstream) => {

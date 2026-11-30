@@ -12,6 +12,8 @@ const REJECTED = [
   "http://127.0.0.1.evil.test",
   "http://localhost@evil.test",
   "http://localhost:99999",
+  "http://evillocalhost",
+  "http://notlocalhost:8080",
   "http://127.0.0.999",
 ];
 
