@@ -147,18 +147,18 @@ export function emitDeclarations(definitions, roots) {
   }
 
   /**
-   * Returns the expression for `schema`. A titled object variant of a union is declared under its
-   * title, unless the union is itself a variant (`inVariant`): titles below a variant repeat across
-   * unions, as `ImageUserInput` and `AudioUserInput` each have a `UrlUserInput` variant.
+   * Returns the expression for `schema`. With `titledVariants: "export"`, each titled object variant
+   * of a union is declared under its title and referenced by name; with `"inline"`, its expression
+   * stays in the union.
    */
-  function emit(schema, inVariant = false) {
+  function emit(schema, { titledVariants } = { titledVariants: "export" }) {
     if (schema === true) return "Schema.Json";
     if (schema === false) return "Schema.Never";
     assert(isJsonObject(schema), "Expected a JSON schema object");
     assert(!("const" in schema), "const schemas need explicit support");
     const inner = unwrap(schema);
     if (schema.$ref) return reference(schema.$ref);
-    if (inner !== undefined) return emit(inner, inVariant);
+    if (inner !== undefined) return emit(inner);
     if (schema.oneOf || schema.anyOf) {
       assert(!(schema.oneOf && schema.anyOf), "Simultaneous oneOf and anyOf need explicit support");
       const keyword = schema.oneOf ? "oneOf" : "anyOf";
@@ -175,11 +175,11 @@ export function emitDeclarations(definitions, roots) {
       assertDistinguishable(members);
       return union(
         members.map((member) => {
-          if (member.title && member.type === "object" && !inVariant) {
-            declare(member.title, emit(member, true));
+          if (member.title && member.type === "object" && titledVariants === "export") {
+            declare(member.title, emit(member, { titledVariants: "inline" }));
             return member.title;
           }
-          return emit(member, inVariant);
+          return emit(member, { titledVariants });
         }),
       );
     }
@@ -197,7 +197,7 @@ export function emitDeclarations(definitions, roots) {
       return "Schema.String";
     }
     if (Array.isArray(schema.type)) {
-      return union(schema.type.map((type) => emit({ ...schema, type }, inVariant)));
+      return union(schema.type.map((type) => emit({ ...schema, type })));
     }
     switch (schema.type) {
       case "string":

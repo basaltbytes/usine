@@ -61,6 +61,35 @@ describe("emitDeclarations", () => {
     );
   });
 
+  it("keeps inline the titled variants of an untitled union inside a variant", () => {
+    const source = (title, type) => ({
+      title,
+      type: "object",
+      properties: { type: tag(type) },
+      required: ["type"],
+      anyOf: [
+        {
+          anyOf: [
+            {
+              title: "UrlInput",
+              type: "object",
+              properties: { url: { type: "string" } },
+              required: ["url"],
+            },
+          ],
+        },
+      ],
+    });
+    const declarations = emitDeclarations(
+      { Input: { oneOf: [source("ImageInput", "image"), source("AudioInput", "audio")] } },
+      ["Input"],
+    );
+    expect([...declarations.keys()]).toEqual(["ImageInput", "AudioInput", "Input"]);
+    expect(declarations.get("AudioInput")).toBe(
+      'Schema.Struct({"type": Schema.Literal("audio"),\n"url": Schema.String})',
+    );
+  });
+
   it("emits numeric enums as open numbers", () => {
     const declarations = emitDeclarations(
       {
