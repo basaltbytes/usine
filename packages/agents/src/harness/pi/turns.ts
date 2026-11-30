@@ -182,7 +182,7 @@ export const piTurns = Effect.fn("PiTurns.start")(function* (options: {
     Effect.flatMap(Ref.get(launched), (started) =>
       started ? queueSteer(message) : startTurn(message).pipe(Effect.as("read" as const)),
     );
-  const steer = (message: string) => conversation.sendOwn(message, send).pipe(Effect.asVoid);
+  const steer = (message: string) => conversation.steer(message, send).pipe(Effect.asVoid);
   return {
     recover: (tools: ReadonlyArray<InterruptedTool>) => conversation.recover(tools, send),
     intervene: conversation.intervene,

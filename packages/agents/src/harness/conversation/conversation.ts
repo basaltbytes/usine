@@ -316,11 +316,12 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
    * The harness's record of it in that turn then reads no operator message with the same text, and
    * an `after-turn` input stays separate until `turnEnded` so a delayed receipt of the ending turn
    * never consumes it. If `send` fails, `message` stays an own input until a turn ends or a
-   * process restart clears the own inputs. The caller holds the mutex.
+   * process restart clears the own inputs, unless `failed` is `forget`. The caller holds the mutex.
    */
   const sendOwn = <A extends MessageTaken | void, E>(
     message: string,
     send: (message: string) => Effect.Effect<A, E>,
+    failed: "keep" | "forget" = "keep",
   ) =>
     send(message).pipe(
       Effect.tap((taken) =>
@@ -330,7 +331,14 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
             : { ...inbox, own: [...inbox.own, message] },
         ),
       ),
-      Effect.onError(() => updateInbox((inbox) => ({ ...inbox, own: [...inbox.own, message] }))),
+      Effect.onError(() =>
+        failed === "keep"
+          ? updateInbox((inbox) => ({ ...inbox, own: [...inbox.own, message] }))
+          : Effect.logInfo(
+              "The session's steer failed; it leaves no own input for the harness's record",
+              { sessionId: session.id },
+            ),
+      ),
     );
 
   const turnEnded = Effect.fn("SessionConversation.turnEnded")(function* () {
@@ -747,6 +755,15 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
       message: string,
       send: (message: string) => Effect.Effect<A, E>,
     ) => mutex.withPermits(1)(sendOwn(message, send)),
+    /**
+     * Sends a steer without an operator message ID as the session's own input, as `sendOwn` does.
+     * If `send` fails, the steer leaves no own input, so a later operator message with the same
+     * text is read at its record.
+     */
+    steer: <A extends MessageTaken | void, E>(
+      message: string,
+      send: (message: string) => Effect.Effect<A, E>,
+    ) => mutex.withPermits(1)(sendOwn(message, send, "forget")),
     recover: Effect.fn("SessionConversation.recover")(function* (
       tools: ReadonlyArray<InterruptedTool>,
       send: (

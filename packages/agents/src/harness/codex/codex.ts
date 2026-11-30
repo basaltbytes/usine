@@ -900,7 +900,7 @@ const makeCodexSessions = Effect.gen(function* () {
       result: Deferred.await(channel.result),
       steer: (message: string) =>
         conversation
-          .sendOwn(message, (own) => steer({ kind: "own", message: own }))
+          .steer(message, (own) => steer({ kind: "own", message: own }))
           .pipe(Effect.asVoid),
       intervene: conversation.intervene,
     } satisfies RunningSession;

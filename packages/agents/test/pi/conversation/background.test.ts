@@ -446,6 +446,28 @@ describe("background work", () => {
     }),
   );
 
+  it.effect(
+    "sends an operator message to a session that kept its answer after a wait as idle",
+    () => {
+      const logs = capturedLogs();
+      return Effect.gen(function* () {
+        const session = yield* conversation(child("message-after-kept-answer"), { held: true });
+        yield* session.reportBackground(Option.some([ciWatch]));
+        yield* session.finish("Watching CI");
+        yield* session.reportBackground(nothingRuns);
+        yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
+        while (!logged(logs, "the operator's Hold or pause keeps its answer until a Release"))
+          yield* Effect.yieldNow;
+        yield* session.intervene(OperatorMessage.make({ message: "Is CI green?" }), noDelivery);
+        assert.deepStrictEqual(
+          session.turns,
+          [{ message: "Is CI green?", activity: "idle" }],
+          "no turn runs after the kept answer",
+        );
+      }).pipe(Effect.provide(logs.layer));
+    },
+  );
+
   it.effect("keeps a requested turn when the background work ends before the turn starts", () =>
     Effect.gen(function* () {
       const session = yield* conversation(child("work-ends-during-wait"));
