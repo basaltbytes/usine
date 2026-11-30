@@ -4,6 +4,7 @@ import {
   FAILED_MARKER,
   QUESTION_MARKER,
   UnknownModelError,
+  UnsupportedEffortError,
 } from "@usine/agents/runtime";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import {
@@ -581,38 +582,46 @@ describe("event-driven coordinator runtime", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
-    "fails with a configuration failure, naming the Agent, when the harness has no such model",
-    () =>
-      Effect.gen(function* () {
-        const database = yield* temporaryDatabase;
-        const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
-        const request = coordinated("coordinator/fails/unknown-model");
-        const recording = recordingSink();
-        const execution = yield* process.execute(request, recording.sink);
-        const child = yield* process.nextChild;
-        yield* child.refuseBrain(
-          UnknownModelError.make({
-            harness: Harness.make("codex"),
-            model: ModelId.make("gpt-6.2-astra"),
-            message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
-          }),
-        );
-        const failure = yield* Fiber.join(execution).pipe(Effect.flip);
+  for (const refusal of [
+    UnknownModelError.make({
+      harness: Harness.make("codex"),
+      model: ModelId.make("gpt-6.2-astra"),
+      message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
+    }),
+    UnsupportedEffortError.make({
+      harness: Harness.make("codex"),
+      model: ModelId.make("gpt-6-astra"),
+      effort: "max",
+      message:
+        'Codex model "gpt-6-astra" doesn\'t support effort max. Supported efforts: low, medium.',
+    }),
+  ])
+    it.live(
+      `fails with a configuration failure, naming the Agent, after the harness's ${refusal._tag}`,
+      () =>
+        Effect.gen(function* () {
+          const database = yield* temporaryDatabase;
+          const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+          const request = coordinated(`coordinator/fails/${refusal._tag}`);
+          const recording = recordingSink();
+          const execution = yield* process.execute(request, recording.sink);
+          const child = yield* process.nextChild;
+          yield* child.refuseBrain(refusal);
+          const failure = yield* Fiber.join(execution).pipe(Effect.flip);
 
-        assert.deepStrictEqual(
-          failure,
-          ConfigurationFailure.make({
-            agent: request.spec.agent.name,
-            harness: Harness.make("codex"),
-            model: ModelId.make("gpt-6.2-astra"),
-            message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
-          }),
-        );
-        assert.strictEqual(trace(recording.outbound()).at(-1), "Failed");
-        yield* process.stop;
-      }).pipe(Effect.scoped),
-  );
+          assert.deepStrictEqual(
+            failure,
+            ConfigurationFailure.make({
+              agent: request.spec.agent.name,
+              harness: refusal.harness,
+              model: refusal.model,
+              message: refusal.message,
+            }),
+          );
+          assert.strictEqual(trace(recording.outbound()).at(-1), "Failed");
+          yield* process.stop;
+        }).pipe(Effect.scoped),
+    );
 
   it.live("fails with each reserved report, a capacity refusal, and a transport loss", () =>
     Effect.gen(function* () {
