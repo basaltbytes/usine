@@ -37,14 +37,15 @@ const correctedAgent = Agent.make({
 });
 
 /**
- * Returns a recheck that matches each queued Event with the Agent definition that `loaded` holds,
- * as the orchestrator's recheck does with the roster.
+ * Returns a recheck that gives each queued Event the Agent definition that `loaded` holds, as the
+ * orchestrator's recheck does with the roster. `outcome` is `Matches` when the recheck read the
+ * Item, or `Undetermined` when it couldn't.
  */
-const withLoadedAgent = (loaded: Ref.Ref<Agent>) =>
+const withLoadedAgent = (loaded: Ref.Ref<Agent>, outcome: "Matches" | "Undetermined" = "Matches") =>
   conditionLayer((queued) =>
     Ref.get(loaded).pipe(
       Effect.map((agent) =>
-        TriggerRecheck.Matches({ settings: { ...savedSettings(queued), agent } }),
+        TriggerRecheck[outcome]({ settings: { ...savedSettings(queued), agent } }),
       ),
     ),
   );
@@ -204,47 +205,51 @@ describe("Runs that fail on their Agent's configuration", () => {
     ),
   );
 
-  it.live("rechecks a held queued Event against the loaded Agent definition", () =>
-    withInstance((directory) =>
-      Effect.gen(function* () {
-        const launching = yield* Deferred.make<void>();
-        const loaded = yield* Ref.make<Agent>(testAgent);
-        const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
-          Deferred.await(launching).pipe(Effect.andThen(unknownModel)),
-          Effect.succeed(stepResult("the queued Event ran with the corrected agent")),
-        ]);
-        yield* Effect.gen(function* () {
-          const engine = yield* RunEngine;
-          const first = yield* engine.submit(submission({ number: 9, item: "edited" }));
-          assert(first._tag === "Claimed");
-          yield* waitFor(
-            engine,
-            first.runId,
-            ({ run, attempts }) => run.state._tag === "Running" && attempts.length === 1,
-          );
-          const queued = submission({ number: 10, item: "edited" });
-          assert.strictEqual((yield* engine.submit(queued))._tag, "Queued");
-          yield* Deferred.succeed(launching, undefined);
-          yield* waitFor(engine, first.runId, ({ run }) => run.state._tag === "Failed");
-          yield* engine.reconcile;
-          const heldBeforeTheEdit = yield* hasNoRun(engine, queued);
-          assert(heldBeforeTheEdit);
+  it.live.each(["Matches", "Undetermined"] as const)(
+    "rechecks a held queued Event against the loaded Agent definition (recheck %s)",
+    (outcome) =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const launching = yield* Deferred.make<void>();
+          const loaded = yield* Ref.make<Agent>(testAgent);
+          const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+            Deferred.await(launching).pipe(Effect.andThen(unknownModel)),
+            Effect.succeed(stepResult("the queued Event ran with the corrected agent")),
+          ]);
+          yield* Effect.gen(function* () {
+            const engine = yield* RunEngine;
+            const first = yield* engine.submit(submission({ number: 9, item: "edited" }));
+            assert(first._tag === "Claimed");
+            yield* waitFor(
+              engine,
+              first.runId,
+              ({ run, attempts }) => run.state._tag === "Running" && attempts.length === 1,
+            );
+            const queued = submission({ number: 10, item: "edited" });
+            assert.strictEqual((yield* engine.submit(queued))._tag, "Queued");
+            yield* Deferred.succeed(launching, undefined);
+            yield* waitFor(engine, first.runId, ({ run }) => run.state._tag === "Failed");
+            yield* engine.reconcile;
+            const heldBeforeTheEdit = yield* hasNoRun(engine, queued);
+            assert(heldBeforeTheEdit);
 
-          // The operator corrects the Agent; the Item doesn't change.
-          yield* Ref.set(loaded, correctedAgent);
-          yield* engine.reconcile;
-          const opened = yield* openedRun(engine, queued);
-          const succeeded = yield* waitFor(
-            engine,
-            opened.run.id,
-            ({ run }) => run.state._tag === "Succeeded",
+            // The operator corrects the Agent; the Item doesn't change.
+            yield* Ref.set(loaded, correctedAgent);
+            yield* engine.reconcile;
+            const opened = yield* openedRun(engine, queued);
+            const succeeded = yield* waitFor(
+              engine,
+              opened.run.id,
+              ({ run }) => run.state._tag === "Succeeded",
+            );
+            assert.deepStrictEqual(succeeded.agent, correctedAgent);
+          }).pipe(
+            Effect.provide(
+              engineLayer(directory, executorLayer(plans), withLoadedAgent(loaded, outcome)),
+            ),
           );
-          assert.deepStrictEqual(succeeded.agent, correctedAgent);
-        }).pipe(
-          Effect.provide(engineLayer(directory, executorLayer(plans), withLoadedAgent(loaded))),
-        );
-      }),
-    ),
+        }),
+      ),
   );
 
   it.live(
