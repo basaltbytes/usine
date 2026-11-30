@@ -362,6 +362,18 @@ const CONTENT_HEADERS: ReadonlyArray<string> = [
 const kindOf = (credential: AcceptedCredential): GatewayCredentialKind =>
   credential._tag === "ApiKey" ? "api-key" : "subscription";
 
+/** The gateway variables that a provider reads: its credentials' and its upstream variable. */
+const variablesOf = ({
+  credentials,
+  upstreamVariable,
+}: {
+  readonly credentials: ReadonlyArray<AcceptedCredential>;
+  readonly upstreamVariable: Option.Option<GatewayVariable>;
+}): ReadonlyArray<GatewayVariable> => [
+  ...credentials.map(({ variable }) => variable),
+  ...Option.toArray(upstreamVariable),
+];
+
 /**
  * A model provider: its slot at the gateway, the wire protocols that the slot serves, and the
  * credentials it accepts. Paths under the slot map to the protocol that serves them, so one
@@ -413,6 +425,13 @@ export class ModelProvider extends Schema.Class<
         new Set(credentials.map(kindOf)).size === credentials.length ||
         "A provider accepts at most one credential of each kind",
     ),
+    Schema.makeFilter((provider) => {
+      const variables = variablesOf(provider);
+      return (
+        new Set(variables).size === variables.length ||
+        "A provider reads each gateway variable once: its credentials and its upstream variable each read their own"
+      );
+    }),
   ),
 ) {
   /** The credential kinds that the provider accepts. */
@@ -514,10 +533,6 @@ export const selectProvider = <A>(
   );
   return first === undefined || rest.length > 0 ? Option.none() : Option.some(first);
 };
-
-/** The gateway variables that `provider` reads: its credentials' and its upstream variable. */
-const variablesOf = ({ credentials, upstreamVariable }: ModelProvider) =>
-  Arr.dedupe([...credentials.map(({ variable }) => variable), ...Option.toArray(upstreamVariable)]);
 
 /**
  * Model providers whose IDs, slots, and subscription logins are all distinct, so a name selects one
