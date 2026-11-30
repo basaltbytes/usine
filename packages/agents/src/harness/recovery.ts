@@ -91,9 +91,8 @@ interface SessionRecovery<R> {
  * work, releases the lost process, reopens the saved conversation inside `policy.reopen`, reads
  * its history, ends the calls in flight, resets the conversation's inbox, and sends the
  * continuation with `conversation.recover`. From `processLost` until `conversation.recover`
- * succeeds, the conversation queues operator input for `recover` instead of sending it, so none
- * reaches the new process before the reset or after a recovery that fails. A remote process that is
- * lost during a recovery is recovered again, up to three times in a row.
+ * succeeds, the conversation queues operator input for `recover` instead of sending it. A remote
+ * process that is lost during a recovery is recovered again, up to three times in a row.
  */
 export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R>(
   options: RecoveryOptions<A, R>,

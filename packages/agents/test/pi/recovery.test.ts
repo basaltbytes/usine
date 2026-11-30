@@ -157,6 +157,7 @@ const scripted = (
         yield* Deferred.await(release);
       });
     const recovered = yield* Deferred.make<void>();
+    const recoveries = yield* Queue.unbounded<void>();
     const recovery = yield* sessionRecovery({
       sessionId: session.id,
       host: options.host ?? remote,
@@ -170,7 +171,10 @@ const scripted = (
         recover: (tools, send, empty) =>
           controls
             .recover(tools, send, empty)
-            .pipe(Effect.andThen(Deferred.succeed(recovered, undefined))),
+            .pipe(
+              Effect.andThen(Deferred.succeed(recovered, undefined)),
+              Effect.andThen(Queue.offer(recoveries, undefined)),
+            ),
         isClosing: Effect.flatMap(Ref.get(closing), (closed) =>
           closed ? Effect.succeed(true) : controls.isClosing,
         ),
@@ -240,6 +244,8 @@ const scripted = (
       reached,
       release,
       recovered,
+      /** Receives one value at the end of each `recover` that succeeds. */
+      recoveries,
     };
   });
 
@@ -320,6 +326,12 @@ describe("the recovery of a session from a lost harness process", () => {
             assert.deepStrictEqual(recoverySends(harness.steps), []);
             yield* Deferred.succeed(harness.release, undefined);
             yield* Deferred.await(harness.recovered);
+            const emitted = yield* harness.emitted;
+            assert.notInclude(
+              emitted,
+              "SessionIdle",
+              "the queued input starts a turn instead of an idle report",
+            );
             yield* harness.intervene(OperatorMessage.make({ message: "Then merge." }), noDelivery);
             // A held child gets no continuation: the operator's message starts its next turn.
             assert.deepStrictEqual(
@@ -381,9 +393,13 @@ describe("the recovery of a session from a lost harness process", () => {
         );
         const interrupted = yield* harness.intervene(Interrupt.make(), noDelivery);
         assert.isTrue(interrupted.paused);
+        const requested = yield* harness.pauseRequests;
+        assert.strictEqual(requested, 0, "the pause sends no request to the lost process");
         yield* Deferred.succeed(harness.release, undefined);
         yield* Deferred.await(harness.recovered);
         assert.deepStrictEqual(recoverySends(harness.steps), [], "the paused child gets no input");
+        const requestedAfter = yield* harness.pauseRequests;
+        assert.strictEqual(requestedAfter, 0);
         const paused = yield* harness.isPaused;
         const emitted = yield* harness.emitted;
         assert.isTrue(paused);
@@ -393,6 +409,71 @@ describe("the recovery of a session from a lost harness process", () => {
         assert.deepStrictEqual(
           harness.turns.map(({ message }) => message),
           ["Wait for my review.", "Go on."],
+        );
+      }),
+  );
+
+  it.effect(
+    "sends no queued input to the lost process when the operator interrupts and steers during a blocked reopen",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* scripted("interrupt-and-steer-during-reopen", {
+          holdAt: "reopen",
+          sharedRecover: true,
+        });
+        yield* Effect.forkChild(harness.recovery.loop);
+        yield* Queue.fail(harness.first, lost);
+        yield* Deferred.await(harness.reached);
+        yield* harness.intervene(
+          OperatorMessage.make({ message: "Wait for my review." }),
+          noDelivery,
+        );
+        yield* harness.intervene(Interrupt.make(), noDelivery);
+        // The steer resumes the paused child; the message queued before the pause stays queued.
+        const steered = yield* harness.intervene(Steer.make({ message: "Go on." }), noDelivery);
+        assert.isTrue(steered.queued);
+        assert.deepStrictEqual(harness.turns, [], "no input reaches a process during the recovery");
+        assert.deepStrictEqual(recoverySends(harness.steps), []);
+        yield* Deferred.succeed(harness.release, undefined);
+        yield* Deferred.await(harness.recovered);
+        assert.deepStrictEqual(recoverySends(harness.steps), ["Wait for my review.", "Go on."]);
+        assert.deepStrictEqual(harness.turns, []);
+      }),
+  );
+
+  it.effect(
+    "reports a held child idle when it loses its process again after a recovery that sent the operator's input",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* scripted("loss-after-guided-recovery", {
+          holdAt: "reopen",
+          sharedRecover: true,
+        });
+        yield* Effect.forkChild(harness.recovery.loop);
+        yield* Queue.fail(harness.first, lost);
+        yield* Deferred.await(harness.reached);
+        yield* harness.intervene(
+          OperatorMessage.make({ message: "Wait for my review." }),
+          noDelivery,
+        );
+        yield* Deferred.succeed(harness.release, undefined);
+        yield* Queue.take(harness.recoveries);
+        const afterFirst = yield* harness.emitted;
+        assert.notInclude(afterFirst, "SessionIdle");
+        assert.deepStrictEqual(recoverySends(harness.steps), ["Wait for my review."]);
+        // The turn that the message started loses its process before it answers.
+        yield* Queue.fail(harness.second, lost);
+        yield* Queue.take(harness.recoveries);
+        const afterSecond = yield* harness.emitted;
+        assert.include(
+          afterSecond,
+          "SessionIdle",
+          "the held child that no input guides reports idle",
+        );
+        assert.deepStrictEqual(
+          recoverySends(harness.steps),
+          ["Wait for my review."],
+          "the second recovery sends nothing to a held child",
         );
       }),
   );
