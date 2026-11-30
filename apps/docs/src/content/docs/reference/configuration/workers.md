@@ -34,6 +34,8 @@ A paused worker keeps its slots and preflight. The scheduler gives its free slot
 
 Local children run as the orchestrator's Unix user and can read that user's credentials. Use local workers only for trusted agents. Cached clones, attempt worktrees, and Turbo outputs are under `.usine/workers/<name>/`. Children also share the user's pnpm store. Pi children require a local worker. Each child process and its tool commands receive the attempt base environment plus only that harness's configuration and credential wiring. Registering another harness does not add its variables to existing harnesses.
 
+Each worker keeps a cached clone of each repository and prepares every attempt's checkout from it. In a checkout, `git fetch origin <branch>` updates `origin/<branch>`, as in a regular clone, so `origin/<branch>` resolves and can be a branch's upstream. Attempts that share a cached clone also share these remote-tracking branches, so a fetch in one attempt can move `origin/<branch>` in another. When two attempts fetch the same branch at the same time after it moved, one fetch can fail with `cannot lock ref 'refs/remotes/origin/<branch>'`; run the fetch again. The preparation of a checkout doesn't update these refs, and the attempt's base commit doesn't move.
+
 Preflight requires at least 1.5 GiB per concurrent attempt and warns below 3 GiB. Allocate enough memory for the repository's heaviest checks; the minimum is a tool-start requirement. A startup preflight failure stops startup. An explicit preflight failure on a running worker blocks new attempts there until a successful check.
 
 ## SSH connection
