@@ -273,13 +273,13 @@ export class ProviderCredentials extends Context.Service<
           const misplaced = entries.flatMap(([slot, held]) =>
             Option.isSome(held) &&
             !Option.exists(ownerOf(catalog, held.value), (owner) => owner.slot === slot)
-              ? [{ slot, kind: held.value._tag }]
+              ? [{ slot, held: held.value }]
               : [],
           );
-          for (const fields of misplaced)
+          for (const { slot, held } of misplaced)
             yield* Effect.logWarning(
               "Ignored a stored provider credential under a slot whose provider doesn't accept it",
-              { file, ...fields },
+              { file, slot, kind: held._tag },
             );
           const keys: Array<readonly [string, StaticKeyEntry]> = [];
           for (const [slot, held] of Object.entries(staticKeys)) {
@@ -304,14 +304,8 @@ export class ProviderCredentials extends Context.Service<
             }
             keys.push([slot, held]);
           }
-          orphaned = misplaced.flatMap(({ slot }) =>
-            Option.toArray(
-              Option.flatMap(Option.flatten(Option.fromUndefinedOr(stored[slot])), (held) =>
-                held.credential._tag === "ChatGptLogin"
-                  ? Option.some(held.credential.authFile)
-                  : Option.none(),
-              ),
-            ),
+          orphaned = misplaced.flatMap(({ held }) =>
+            held.credential._tag === "ChatGptLogin" ? [held.credential.authFile] : [],
           );
           snapshot = {
             stored: Object.fromEntries(

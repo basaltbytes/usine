@@ -1203,7 +1203,8 @@ it.live(
           gatewayOver(directory, modelProviders),
           first,
         );
-        const expiry = DateTime.add(yield* DateTime.now, { hours: 1 });
+        const now = yield* DateTime.now;
+        const expiry = DateTime.add(now, { hours: 1 });
         const auth = authFileText({
           access: chatGptAccessToken(expiry),
           refresh: "refresh-ignored-login-fixture",
@@ -1213,7 +1214,8 @@ it.live(
         );
         yield* Scope.close(first, Exit.void);
         const saved = yield* authFiles;
-        assert.strictEqual(saved.length, 1);
+        const [authFile] = saved;
+        assert(saved.length === 1 && authFile !== undefined);
         // Another provider in its own slot now signs in with ChatGPT, so OpenAI's saved login no longer applies.
         const elsewhere = ModelProvider.make({
           ...openai,
@@ -1230,15 +1232,18 @@ it.live(
         const restarted = yield* Layer.build(
           gatewayOver(directory, ModelProviderCatalog.make({ providers: [anthropic, elsewhere] })),
         );
-        assert.deepStrictEqual(yield* slotsOf(restarted), []);
-        assert.deepStrictEqual(yield* authFiles, saved);
+        const slots = yield* slotsOf(restarted);
+        const kept = yield* authFiles;
+        assert.deepStrictEqual(slots, []);
+        assert.deepStrictEqual(kept, saved);
 
         yield* Effect.flatMap(credentialStoreOf(restarted), ({ replace }) =>
           replace(StaticKey.make({ provider: anthropic.id, secret: Redacted.make(ANTHROPIC_KEY) })),
         );
-        assert.deepStrictEqual(yield* authFiles, []);
+        const remaining = yield* authFiles;
         const file = yield* fs.readFileString(`${directory}/provider-credentials.json`);
-        assert.notInclude(file, saved[0]);
+        assert.deepStrictEqual(remaining, []);
+        assert.notInclude(file, authFile);
       }),
     ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
 );
