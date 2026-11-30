@@ -178,8 +178,10 @@ export class Ignored extends Schema.TaggedClass<
 
 /**
  * A result for an Event that waits because the Agent of `runId` stopped with a question or
- * blocker. It opens a Run once the operator resolves the stop, or a later Event replaces it when
- * the Item changes (#241, #341).
+ * blocker, or failed on its configuration. After a stop, it opens a Run once the operator resolves
+ * the stop, or a later Event replaces it when the Item changes (#241, #341). After a configuration
+ * failure, it opens a Run at a sighting with a changed Agent definition, or once the operator
+ * retries or resolves `runId`.
  */
 export class Suppressed extends Schema.TaggedClass<
   Suppressed,
@@ -187,7 +189,7 @@ export class Suppressed extends Schema.TaggedClass<
 >("@usine/engine/Suppressed")("Suppressed", {
   /** The event waiting for suppression to end. */
   eventId: EventId,
-  /** The run whose unresolved question or blocker suppresses the item. */
+  /** The run whose unresolved question, blocker, or configuration failure suppresses the item. */
   runId: RunId,
 }) {}
 

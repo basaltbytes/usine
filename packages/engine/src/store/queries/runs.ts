@@ -334,6 +334,22 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     return yield* decodeRunIds(rows);
   });
 
+  /** Returns the newest Run of `loop` on the Item, open or closed. */
+  const newestRun = Effect.fn("RunStoreQueries.newestRun")(function* (
+    loop: LoopName,
+    itemKey: ItemKey,
+  ) {
+    const rows = yield* database
+      .select({ runId: runs.runId })
+      .from(runs)
+      .innerJoin(triggerEvents, eq(triggerEvents.eventId, runs.eventId))
+      .where(and(eq(triggerEvents.loopName, loop), eq(triggerEvents.itemKey, itemKey)))
+      .orderBy(desc(runs.openedAt))
+      .limit(1)
+      .execute();
+    return yield* decodeRunIds(rows);
+  });
+
   const runIdsToDrive = Effect.fn("RunStoreQueries.runIdsToDrive")(function* () {
     const waiting: RunState.RunState["_tag"] = "Waiting";
     const rows = yield* database
@@ -366,6 +382,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     recordApproval,
     approvalExists,
     blockingRun,
+    newestRun,
     runIdsToDrive,
     awaitingCiRuns,
   } as const;
