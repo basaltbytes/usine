@@ -189,10 +189,16 @@ export const CodexErrorInfoValues = [
   "contextWindowExceeded",
   "sessionBudgetExceeded",
   "usageLimitExceeded",
+  "apiKeySpendLimitExceeded",
+  "projectSpendLimitExceeded",
+  "organizationSpendLimitExceeded",
   "rateLimitExceeded",
   "flexUnavailable",
   "serverOverloaded",
+  "modelNotFound",
+  "policyCapacityUnavailable",
   "cyberPolicy",
+  "bioPolicy",
   "misalignmentPolicyViolation",
   "tooManyDenials",
   "internalServerError",
@@ -201,6 +207,7 @@ export const CodexErrorInfoValues = [
   "threadRollbackFailed",
   "sandboxError",
   "other",
+  "inferenceHookDenied",
 ] as const;
 
 export const CodexErrorInfo = Schema.Union([
@@ -246,19 +253,18 @@ export const ImageDetailValues = ["auto", "low", "high", "original"] as const;
 
 export const ImageDetail = Schema.String;
 
-export const UrlUserInput = Schema.Struct({
-  detail: Schema.optionalKey(Schema.Union([ImageDetail, Schema.Null])),
-  type: Schema.Literal("image"),
-  url: Schema.String,
-});
-
-export const FileIdUserInput = Schema.Struct({
-  detail: Schema.optionalKey(Schema.Union([ImageDetail, Schema.Null])),
-  type: Schema.Literal("image"),
-  fileId: Schema.String,
-});
-
-export const ImageUserInput = Schema.Union([UrlUserInput, FileIdUserInput]);
+export const ImageUserInput = Schema.Union([
+  Schema.Struct({
+    detail: Schema.optionalKey(Schema.Union([ImageDetail, Schema.Null])),
+    type: Schema.Literal("image"),
+    url: Schema.String,
+  }),
+  Schema.Struct({
+    detail: Schema.optionalKey(Schema.Union([ImageDetail, Schema.Null])),
+    type: Schema.Literal("image"),
+    fileId: Schema.String,
+  }),
+]);
 
 export const LocalImageUserInput = Schema.Struct({
   detail: Schema.optionalKey(Schema.Union([ImageDetail, Schema.Null])),
@@ -266,7 +272,10 @@ export const LocalImageUserInput = Schema.Struct({
   type: Schema.Literal("localImage"),
 });
 
-export const AudioUserInput = Schema.Struct({ type: Schema.Literal("audio"), url: Schema.String });
+export const AudioUserInput = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("audio"), url: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("audio"), fileId: Schema.String }),
+]);
 
 export const LocalAudioUserInput = Schema.Struct({
   path: Schema.String,
@@ -296,6 +305,8 @@ export const UserInput = Schema.Union([
 ]);
 
 export const UserMessageThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   clientId: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
   content: Schema.Array(UserInput),
   id: Schema.String,
@@ -305,6 +316,8 @@ export const UserMessageThreadItem = Schema.Struct({
 export const HookPromptFragment = Schema.Struct({ hookRunId: Schema.String, text: Schema.String });
 
 export const HookPromptThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   fragments: Schema.Array(HookPromptFragment),
   id: Schema.String,
   type: Schema.Literal("hookPrompt"),
@@ -326,6 +339,55 @@ export const MemoryCitation = Schema.Struct({
   threadIds: Schema.Array(Schema.String),
 });
 
+export const HelplineSubjectValues = ["answer", "prompt"] as const;
+
+export const HelplineSubject = Schema.String;
+
+export const AnswerAnnotation = Schema.Struct({
+  kind: Schema.Literal("wellbeingHelpline"),
+  subject: HelplineSubject,
+});
+
+export const TrustedContactsValues = ["check", "skip"] as const;
+
+export const TrustedContacts = Schema.String;
+
+export const WellbeingPromptHelplineAnswerReplacement = Schema.Struct({
+  kind: Schema.Literal("wellbeingPromptHelpline"),
+});
+
+export const AnswerReplacement = WellbeingPromptHelplineAnswerReplacement;
+
+export const KindBlockReason = Schema.Struct({
+  kind: Schema.Literal("cyber"),
+  trustedAccess: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Null])),
+});
+
+export const BlockReason = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("protection"), protectionType: Schema.String }),
+  KindBlockReason,
+]);
+
+export const AgentMessageDisplay = Schema.Union([
+  Schema.Struct({
+    annotation: Schema.optionalKey(Schema.Union([AnswerAnnotation, Schema.Null])),
+    mode: Schema.Literal("show"),
+    trustedContacts: TrustedContacts,
+    version: Schema.Finite,
+  }),
+  Schema.Struct({
+    mode: Schema.Literal("hide"),
+    replacement: AnswerReplacement,
+    version: Schema.Finite,
+  }),
+  Schema.Struct({ mode: Schema.Literal("block"), reason: BlockReason, version: Schema.Finite }),
+]);
+
+export const AgentMessageModeration = Schema.Struct({
+  display: Schema.optionalKey(Schema.Union([AgentMessageDisplay, Schema.Null])),
+  moderated: Schema.Boolean,
+});
+
 export const MessagePhaseValues = ["commentary", "partial_answer", "final_answer"] as const;
 
 export const MessagePhase = Schema.String;
@@ -336,9 +398,12 @@ export const AsyncUserInputQuestion = Schema.Struct({
 });
 
 export const AgentMessageThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   delivery: Schema.optionalKey(Schema.Union([AgentMessageDelivery, Schema.Null])),
   id: Schema.String,
   memoryCitation: Schema.optionalKey(Schema.Union([MemoryCitation, Schema.Null])),
+  moderation: Schema.optionalKey(Schema.Union([AgentMessageModeration, Schema.Null])),
   phase: Schema.optionalKey(Schema.Union([MessagePhase, Schema.Null])),
   questions: Schema.optionalKey(Schema.Union([Schema.Array(AsyncUserInputQuestion), Schema.Null])),
   text: Schema.String,
@@ -350,27 +415,23 @@ export const InputTextFunctionCallOutputContentItem = Schema.Struct({
   type: Schema.Literal("input_text"),
 });
 
-export const ImageUrlFunctionCallOutputContentItem = Schema.Struct({
-  detail: Schema.optionalKey(Schema.Union([ImageDetail, Schema.Null])),
-  type: Schema.Literal("input_image"),
-  image_url: Schema.String,
-});
-
-export const FileIdFunctionCallOutputContentItem = Schema.Struct({
-  detail: Schema.optionalKey(Schema.Union([ImageDetail, Schema.Null])),
-  type: Schema.Literal("input_image"),
-  file_id: Schema.String,
-});
-
 export const InputImageFunctionCallOutputContentItem = Schema.Union([
-  ImageUrlFunctionCallOutputContentItem,
-  FileIdFunctionCallOutputContentItem,
+  Schema.Struct({
+    detail: Schema.optionalKey(Schema.Union([ImageDetail, Schema.Null])),
+    type: Schema.Literal("input_image"),
+    image_url: Schema.String,
+  }),
+  Schema.Struct({
+    detail: Schema.optionalKey(Schema.Union([ImageDetail, Schema.Null])),
+    type: Schema.Literal("input_image"),
+    file_id: Schema.String,
+  }),
 ]);
 
-export const InputAudioFunctionCallOutputContentItem = Schema.Struct({
-  audio_url: Schema.String,
-  type: Schema.Literal("input_audio"),
-});
+export const InputAudioFunctionCallOutputContentItem = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("input_audio"), audio_url: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("input_audio"), file_id: Schema.String }),
+]);
 
 export const EncryptedContentFunctionCallOutputContentItem = Schema.Struct({
   encrypted_content: Schema.String,
@@ -390,6 +451,8 @@ export const FunctionCallOutputBody = Schema.Union([
 ]);
 
 export const FunctionCallOutputThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   id: Schema.String,
   name: Schema.String,
   namespace: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
@@ -398,12 +461,16 @@ export const FunctionCallOutputThreadItem = Schema.Struct({
 });
 
 export const PlanThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   id: Schema.String,
   text: Schema.String,
   type: Schema.Literal("plan"),
 });
 
 export const ReasoningThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   content: Schema.optionalKey(Schema.Array(Schema.String)),
   id: Schema.String,
   summary: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -461,6 +528,8 @@ export const CommandExecutionStatusValues = [
 export const CommandExecutionStatus = Schema.String;
 
 export const CommandExecutionThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   aggregatedOutput: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
   command: Schema.String,
   commandActions: Schema.Array(CommandAction),
@@ -502,6 +571,8 @@ export const PatchApplyStatusValues = ["inProgress", "completed", "failed", "dec
 export const PatchApplyStatus = Schema.String;
 
 export const FileChangeThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   changes: Schema.Array(FileUpdateChange),
   id: Schema.String,
   status: PatchApplyStatus,
@@ -538,9 +609,12 @@ export const McpToolCallStatusValues = ["inProgress", "completed", "failed"] as 
 export const McpToolCallStatus = Schema.String;
 
 export const McpToolCallThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   appContext: Schema.optionalKey(Schema.Union([McpToolCallAppContext, Schema.Null])),
   arguments: Schema.Json,
   durationMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  environmentId: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
   error: Schema.optionalKey(Schema.Union([McpToolCallError, Schema.Null])),
   id: Schema.String,
   mcpAppResourceUri: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
@@ -580,6 +654,8 @@ export const DynamicToolCallStatusValues = ["inProgress", "completed", "failed"]
 export const DynamicToolCallStatus = Schema.String;
 
 export const DynamicToolCallThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   arguments: Schema.Json,
   contentItems: Schema.optionalKey(
     Schema.Union([Schema.Array(DynamicToolCallOutputContentItem), Schema.Null]),
@@ -634,6 +710,8 @@ export const CollabAgentToolValues = [
 export const CollabAgentTool = Schema.String;
 
 export const CollabAgentToolCallThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   agentsStates: Schema.Record(Schema.String, CollabAgentState),
   id: Schema.String,
   model: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
@@ -656,6 +734,8 @@ export const SubAgentActivityKindValues = [
 export const SubAgentActivityKind = Schema.String;
 
 export const SubAgentActivityThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   agentPath: Schema.String,
   agentThreadId: Schema.String,
   id: Schema.String,
@@ -692,6 +772,8 @@ export const WebSearchAction = Schema.Union([
 ]);
 
 export const WebSearchThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   action: Schema.optionalKey(Schema.Union([WebSearchAction, Schema.Null])),
   id: Schema.String,
   query: Schema.String,
@@ -700,12 +782,16 @@ export const WebSearchThreadItem = Schema.Struct({
 });
 
 export const ImageViewThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   id: Schema.String,
   path: LegacyAppPathString,
   type: Schema.Literal("imageView"),
 });
 
 export const SleepThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   durationMs: Schema.Finite,
   id: Schema.String,
   type: Schema.Literal("sleep"),
@@ -724,45 +810,56 @@ export const ImageGenerationInputImage = Schema.Struct({
   sha256: Schema.String,
 });
 
-export const FileIdThreadItem = Schema.Struct({
-  failure: Schema.optionalKey(Schema.Union([ImageGenerationFailure, Schema.Null])),
-  id: Schema.String,
-  inputImages: Schema.optionalKey(Schema.Array(ImageGenerationInputImage)),
-  revisedPrompt: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
-  savedPath: Schema.optionalKey(Schema.Union([AbsolutePathBuf, Schema.Null])),
-  status: Schema.String,
-  transparentBackground: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Null])),
-  type: Schema.Literal("imageGeneration"),
-  fileId: Schema.String,
-});
-
-export const ResultThreadItem = Schema.Struct({
-  failure: Schema.optionalKey(Schema.Union([ImageGenerationFailure, Schema.Null])),
-  id: Schema.String,
-  inputImages: Schema.optionalKey(Schema.Array(ImageGenerationInputImage)),
-  revisedPrompt: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
-  savedPath: Schema.optionalKey(Schema.Union([AbsolutePathBuf, Schema.Null])),
-  status: Schema.String,
-  transparentBackground: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Null])),
-  type: Schema.Literal("imageGeneration"),
-  result: Schema.String,
-});
-
-export const ImageGenerationThreadItem = Schema.Union([FileIdThreadItem, ResultThreadItem]);
+export const ImageGenerationThreadItem = Schema.Union([
+  Schema.Struct({
+    completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+    startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+    failure: Schema.optionalKey(Schema.Union([ImageGenerationFailure, Schema.Null])),
+    generationId: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+    id: Schema.String,
+    inputImages: Schema.optionalKey(Schema.Array(ImageGenerationInputImage)),
+    revisedPrompt: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+    savedPath: Schema.optionalKey(Schema.Union([AbsolutePathBuf, Schema.Null])),
+    status: Schema.String,
+    transparentBackground: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Null])),
+    type: Schema.Literal("imageGeneration"),
+    fileId: Schema.String,
+  }),
+  Schema.Struct({
+    completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+    startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+    failure: Schema.optionalKey(Schema.Union([ImageGenerationFailure, Schema.Null])),
+    generationId: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+    id: Schema.String,
+    inputImages: Schema.optionalKey(Schema.Array(ImageGenerationInputImage)),
+    revisedPrompt: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+    savedPath: Schema.optionalKey(Schema.Union([AbsolutePathBuf, Schema.Null])),
+    status: Schema.String,
+    transparentBackground: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Null])),
+    type: Schema.Literal("imageGeneration"),
+    result: Schema.String,
+  }),
+]);
 
 export const EnteredReviewModeThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   id: Schema.String,
   review: Schema.String,
   type: Schema.Literal("enteredReviewMode"),
 });
 
 export const ExitedReviewModeThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   id: Schema.String,
   review: Schema.String,
   type: Schema.Literal("exitedReviewMode"),
 });
 
 export const ContextCompactionThreadItem = Schema.Struct({
+  completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
+  startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   id: Schema.String,
   type: Schema.Literal("contextCompaction"),
 });
@@ -884,6 +981,7 @@ export const ItemStartedNotification = Schema.Struct({
 
 export const ItemCompletedNotification = Schema.Struct({
   completedAtMs: Schema.Finite,
+  contentTokenCount: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   item: ThreadItem,
   threadId: Schema.String,
   turnId: Schema.String,
@@ -994,9 +1092,14 @@ export const AuthModeValues = [
 
 export const AuthMode = Schema.String;
 
+export const AccountUpdateReasonValues = ["workspaceRoutingReady", "unknown"] as const;
+
+export const AccountUpdateReason = Schema.String;
+
 export const AccountUpdatedNotification = Schema.Struct({
   authMode: Schema.optionalKey(Schema.Union([AuthMode, Schema.Null])),
   planType: Schema.optionalKey(Schema.Union([PlanType, Schema.Null])),
+  reason: Schema.optionalKey(Schema.Union([AccountUpdateReason, Schema.Null])),
 });
 
 export const ErrorNotification = Schema.Struct({
@@ -1012,7 +1115,19 @@ export const CyberAccessProgramValues = ["standard", "daybreakBlue", "daybreakRe
 
 export const CyberAccessProgram = Schema.String;
 
-export const ModelAccessPrograms = Schema.Struct({ cyber: Schema.Array(CyberAccessProgram) });
+export const DaybreakAvailabilityValues = [
+  "available",
+  "enrollmentRequired",
+  "unavailableForModel",
+  "default",
+] as const;
+
+export const DaybreakAvailability = Schema.String;
+
+export const ModelAccessPrograms = Schema.Struct({
+  cyber: Schema.Array(CyberAccessProgram),
+  daybreakAvailability: Schema.optionalKey(DaybreakAvailability),
+});
 
 export const InputModalityValues = ["text", "image", "audio"] as const;
 
@@ -1074,6 +1189,7 @@ export const ChatgptAccount = Schema.Struct({
   email: Schema.Union([Schema.String, Schema.Null]),
   planType: PlanType,
   type: Schema.Literal("chatgpt"),
+  workspaceName: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
 });
 
 export const AmazonBedrockAccount = Schema.Struct({
@@ -1081,11 +1197,19 @@ export const AmazonBedrockAccount = Schema.Struct({
   usesCodexManagedCredentials: Schema.optionalKey(Schema.Boolean),
 });
 
-export const Account = Schema.Union([ApiKeyAccount, ChatgptAccount, AmazonBedrockAccount]);
+export const GcpAccount = Schema.Struct({ type: Schema.Literal("gcp") });
+
+export const Account = Schema.Union([
+  ApiKeyAccount,
+  ChatgptAccount,
+  AmazonBedrockAccount,
+  GcpAccount,
+]);
 
 export const GetAccountResponse = Schema.Struct({
   account: Schema.optionalKey(Schema.Union([Account, Schema.Null])),
   requiresOpenaiAuth: Schema.Boolean,
+  userId: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
 });
 
 export const AgentMessageDeltaNotification = Schema.Struct({

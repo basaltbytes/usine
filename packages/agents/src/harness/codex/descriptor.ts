@@ -22,10 +22,16 @@ export const chatgptPlan = PoolDescriptor.make({
 });
 
 /**
- * The Codex CLI release that worker images install. It can be newer than the app-server protocol
- * baseline in `CODEX_PROTOCOL`, which the conformance check compiles against.
+ * The Codex CLI release that worker images install: the app-server protocol release in
+ * `CODEX_PROTOCOL`, whose schema and types the decoders and the conformance check come from.
  */
-export const CODEX_CLI_VERSION = "0.172.0";
+export const CODEX_CLI_VERSION = CODEX_PROTOCOL.version;
+
+/**
+ * The release before {@link CODEX_CLI_VERSION}, which recorded the Codex replay fixtures. Preflight
+ * accepts it until those fixtures are recorded again on the installed release.
+ */
+const CODEX_PREVIOUS_VERSION = "0.164.0";
 
 /**
  * Model requests with more input tokens than this, cache reads and writes included, are priced at
@@ -111,7 +117,7 @@ export const codex = HarnessDescriptor.make({
   label: "Codex",
   worker: WorkerRequirements.make({
     install: [{ name: "@openai/codex", version: CODEX_CLI_VERSION }],
-    versions: [CODEX_CLI_VERSION, CODEX_PROTOCOL.version],
+    versions: [CODEX_CLI_VERSION, CODEX_PREVIOUS_VERSION],
     login: {
       environment: ["CODEX_HOME"],
       mounted: [".codex/auth.json"],
