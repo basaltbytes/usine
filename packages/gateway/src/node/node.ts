@@ -127,7 +127,9 @@ const serveAdmin = Effect.fn("GatewayNode.serveAdmin")(function* (listener: List
  * The gateway on Node: the reverse proxy, forward proxy, and admin API on their listeners,
  * sharing one attachment store, caller token signer, settings, and ChatGPT logins. Upstream
  * requests use undici, which doesn't change `content-encoding`, so compressed bodies pass
- * through unchanged. ChatGPT logins read and write their auth files with Node's file system.
+ * through unchanged. Undici has no redirect setting and follows a redirect only with its redirect
+ * interceptor, which the layer doesn't add, so an upstream's redirect returns to the worker and a
+ * credential never goes to the redirect's host. ChatGPT logins read and write their auth files with Node's file system.
  * Closing the layer closes listeners and active client connections, including tunnels (ADR 0027).
  *
  * @param listeners - Addresses to bind. Port zero selects an available port.
