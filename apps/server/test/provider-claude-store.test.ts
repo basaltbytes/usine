@@ -144,3 +144,58 @@ it.live("reads native Claude logins and clears an overridden Keychain login on d
     ),
   ),
 );
+
+it.live("checks a default Claude login with USER and without CLAUDE_CONFIG_DIR", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const native = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const transport = ChildProcessSpawner.make((command) => {
+        assert(command._tag === "StandardCommand");
+        if (command.command !== "claude") return native.spawn(command);
+        assert.deepEqual(command.options.env, { HOME: home, PATH: home, USER: "fixture-user" });
+        assert.isFalse(command.options.extendEnv);
+        // Stands in for the Keychain lookup, which needs USER and an unset CLAUDE_CONFIG_DIR.
+        return native.spawn(
+          ChildProcess.make(
+            process.execPath,
+            [
+              "-e",
+              `
+                const found = process.env.USER === "fixture-user" && process.env.CLAUDE_CONFIG_DIR === undefined;
+                console.log(JSON.stringify({ loggedIn: found, authMethod: found ? "claude.ai" : "none", apiProvider: "firstParty" }));
+                process.exit(found ? 0 : 1);
+              `,
+            ],
+            command.options,
+          ),
+        );
+      });
+      const store = yield* ConfigurationStore;
+      const context = yield* Layer.build(
+        ProviderTargets.layer(Effect.succeed([]), Option.none()).pipe(
+          Layer.provide(Layer.succeed(ConfigurationStore, store)),
+          Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, transport)),
+          Layer.provide(
+            Layer.succeed(
+              ConfigProvider.ConfigProvider,
+              ConfigProvider.fromUnknown({ HOME: home, PATH: home, USER: "fixture-user" }),
+            ),
+          ),
+        ),
+      );
+      const { providers } = yield* Context.get(context, ProviderTargets).get("local");
+      const claude = providers.find(({ provider }) => provider === "anthropic-messages");
+      assert(claude !== undefined && "credential" in claude);
+      assert.equal(claude.credential, "subscription");
+    }),
+  ).pipe(
+    Effect.provide(
+      memoryConfigurationLayer.pipe(
+        Layer.provide(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  ),
+);

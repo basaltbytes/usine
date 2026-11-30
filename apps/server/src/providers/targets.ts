@@ -65,10 +65,11 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
   const random = yield* Crypto.Crypto;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const home = yield* Config.String("HOME").pipe(Effect.orDie);
-  const claudeHome = yield* Config.String("CLAUDE_CONFIG_DIR").pipe(
-    Config.withDefault(`${home}/.claude`),
+  const configuredClaudeHome = yield* Config.option(Config.String("CLAUDE_CONFIG_DIR")).pipe(
     Effect.orDie,
   );
+  const claudeHome = Option.getOrElse(configuredClaudeHome, () => `${home}/.claude`);
+  const user = yield* Config.option(Config.String("USER")).pipe(Effect.orDie);
   const codexHome = yield* Config.String("CODEX_HOME").pipe(
     Config.withDefault(`${home}/.codex`),
     Effect.orDie,
@@ -77,6 +78,17 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
     Config.withDefault("/usr/local/bin:/usr/bin:/bin"),
     Effect.orDie,
   );
+  // Claude Code finds a macOS Keychain login by `USER` and by `CLAUDE_CONFIG_DIR`, so the command
+  // gets `CLAUDE_CONFIG_DIR` only when the orchestrator has it, as an Attempt's child does.
+  const claudeEnvironment = {
+    HOME: home,
+    PATH: path,
+    ...Option.match(configuredClaudeHome, {
+      onNone: () => ({}),
+      onSome: (directory) => ({ CLAUDE_CONFIG_DIR: directory }),
+    }),
+    ...Option.match(user, { onNone: () => ({}), onSome: (name) => ({ USER: name }) }),
+  };
   const matchingRelease = Option.match(release, {
     onNone: () => "Install the @usine/gateway release that matches this orchestrator on it.",
     onSome: (version) => `Install @usine/gateway@${version} on it.`,
@@ -103,7 +115,7 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
                 ...(action === "status" ? ["--json"] : []),
               ],
               {
-                env: { HOME: home, PATH: path, CLAUDE_CONFIG_DIR: claudeHome },
+                env: claudeEnvironment,
                 extendEnv: false,
                 stdin: "ignore",
                 stderr: "ignore",
