@@ -75,7 +75,7 @@ export const needCopy = (need: NeedView): NeedCopy =>
           : failure._tag === "BlockedFailure"
             ? `${loop}: blocked`
             : failure._tag === "ConfigurationFailure"
-              ? `${loop}: edit agent ${failure.agent}`
+              ? `${loop}: ${failure.harness} refused agent ${failure.agent}`
               : `${loop}: ${failureReason(failure).toLowerCase()}`,
       detail: failureMessage(failure),
       repository,

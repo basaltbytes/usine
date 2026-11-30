@@ -13,7 +13,7 @@ A failed run and project operator access or a higher role. Inspect its failure a
 
 1. Open the failed run from **Needs attention** or its task’s run list.
 2. Read the attempt outcome. Fix infrastructure, harness, or credential failures before continuing. A question or blocker needs [an operator answer](/guides/answer-an-agent/).
-3. Select **Retry** to retain the effective task and agent. To change either, select **Edit and retry**, edit the task or choose a rostered agent, and select **Save and retry**. Selecting the same agent uses its current definition. When the agent's definition changed after the run was created, the run page leads with **Retry with current agent**, which keeps the effective task and uses the agent's current definition; **Retry** moves to the menu.
+3. Select **Retry** to retain the effective task and agent. To change either, select **Edit and retry**, edit the task or choose a rostered agent, and select **Save and retry**. Selecting the same agent uses its current definition. When the agent's definition changed after the run was created, the run page offers **Retry with current agent**, which keeps the effective task and uses the agent's current definition. Unless the run waits for an answer to a question or blocker, the page leads with it, and **Retry** moves to the menu.
 4. If **Cycle budget exhausted** prevents new work on the item, inspect the admitted rounds in **Needs attention** before selecting **Reset cycle budget**.
 
 ## Check the result
@@ -24,7 +24,16 @@ The engine automatically retries infrastructure failures up to three attempts pe
 
 ## A model that the harness doesn't offer
 
-When the agent's harness doesn't offer its model or reasoning effort, the run fails after one attempt with **Agent configuration**. Its **Needs attention** entry names the agent to edit, the harness, the model, and the harness's message, such as the models that the installed Codex CLI offers. While the agent's definition stays unchanged, the loop opens no new run for the item, including for an event that arrived while the failed run ran. Edit the agent, then select **Retry with current agent** on the run. A later sighting of the item with the changed agent also opens a run, and so does a new event after you select **Mark resolved**.
+When the agent's harness doesn't offer its model or reasoning effort, the run fails after one attempt with **Agent configuration**. Its **Needs attention** entry names the agent, the harness, the model, and the harness's message, such as the models that the installed Codex CLI offers. While the agent's definition stays unchanged, the loop opens no new run for the item, including for an event that arrived while the failed run ran, and the item's board card says that the run holds it. Dismissing the **Needs attention** entry doesn't end the hold.
+
+The fix is either the agent or the worker:
+
+- Edit the agent, then select **Retry with current agent** on the run or on the board card. An event that waits in the item's queue opens its run with the edited agent at the next reconcile, and a later sighting of the item opens a run with it too.
+- If the worker's harness is older than the model, as when the Codex or Claude Code CLI on the worker doesn't list it yet, update the harness on the worker, then select **Retry** with the agent unchanged.
+
+**Mark resolved** also ends the hold, and the loop's next event on the item opens a run.
+
+OpenCode reports a missing gateway slot, a provider that the worker's credential route doesn't reach, or a model that it lists but turned off as a credential failure, not as **Agent configuration**: the engine retries the attempt, and the fix is the worker's credential or gateway. See [OpenCode children](/reference/configuration/agents/#opencode-children).
 
 If the parent task cannot be confirmed stopped, its checkout and worker slot remain reserved. Wait for reconciliation or restore access to the worker; starting duplicate work does not release that slot.
 

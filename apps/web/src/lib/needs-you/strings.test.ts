@@ -48,7 +48,7 @@ describe("operator question copy in Needs attention", () => {
 });
 
 describe("Agent configuration copy in Needs attention", () => {
-  it("names the Agent to edit and the model its harness doesn't offer", () => {
+  it("names the Agent, the model its harness doesn't offer, and both fixes", () => {
     const copy = needCopy(
       RunFailureNeed.make({
         id: "run-failure:misconfigured",
@@ -64,10 +64,10 @@ describe("Agent configuration copy in Needs attention", () => {
         }),
       }),
     );
-    assert.strictEqual(copy.title, "act-on-findings: edit agent developer");
+    assert.strictEqual(copy.title, "act-on-findings: codex refused agent developer");
     assert.strictEqual(
       copy.detail,
-      'Agent developer (codex · gpt-6.2-astra): Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra, gpt-5.6-sol.',
+      'Agent developer (codex · gpt-6.2-astra): Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra, gpt-5.6-sol. Edit agent developer and select Retry with current agent, or update codex on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.',
     );
     assert.strictEqual(copy.runId, "misconfigured");
   });

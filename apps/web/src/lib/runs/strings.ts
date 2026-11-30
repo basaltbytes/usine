@@ -152,6 +152,13 @@ export const runActionProgress = {
   applyCiLabels: "Applying CI labels…",
 } as const satisfies Record<RunActionRequest["action"], string>;
 
+/**
+ * Returns what ends a configuration failure's hold: the Agent's model or effort, or the harness on
+ * the worker, which can predate the model.
+ */
+const configurationRemedy = (agent: string, harness: string): string =>
+  `Edit agent ${agent} and select Retry with current agent, or update ${harness} on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.`;
+
 export const failureMessage = (failure: FailureView): string =>
   Match.valueTags(failure, {
     GitHubPushFailure: ({ message }) => message,
@@ -160,7 +167,7 @@ export const failureMessage = (failure: FailureView): string =>
     DefectFailure: ({ message }) => message,
     AgentFailure: ({ message }) => message,
     ConfigurationFailure: ({ agent, harness, model, message }) =>
-      `Agent ${agent} (${harness} · ${model}): ${message}`,
+      `Agent ${agent} (${harness} · ${model}): ${message} ${configurationRemedy(agent, harness)}`,
     BlockedFailure: ({ message }) => message,
     QuestionFailure: ({ question }) => question,
     RunawayFailure: ({ ceiling }) =>

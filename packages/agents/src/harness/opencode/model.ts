@@ -1,7 +1,8 @@
 import { type BrainSpec, Harness } from "@usine/core/agent/brain";
 import { Effect, Option } from "effect";
-import { UnknownModelError, UnsupportedEffortError } from "../../runtime.ts";
+import { PoolUnavailableError, UnknownModelError, UnsupportedEffortError } from "../../runtime.ts";
 import type { ModelChoice } from "../harness.ts";
+import { apiKeys } from "../pool.ts";
 import { type OpenCodeApi, query } from "./api.ts";
 import { Models } from "./codec.ts";
 import { effortVariant } from "./config.ts";
@@ -27,8 +28,9 @@ export const modelChoice = Effect.fn("OpenCode.modelChoice")(function* (brain: B
 /**
  * Checks `brain` against the models that OpenCode lists for `choice`'s provider in directory `cwd`,
  * or in its own directory without one, which needs no provider request. Returns the session's
- * model with the reasoning variant for its effort, and fails for a model that OpenCode doesn't
- * list or turned off, or an effort that it has no variant for.
+ * model with the reasoning variant for its effort. Fails with `UnknownModelError` for a model that
+ * OpenCode doesn't list, `PoolUnavailableError` for one that it turned off, and
+ * `UnsupportedEffortError` for an effort that it has no variant for.
  */
 export const checkModel = Effect.fn("OpenCode.checkModel")(function* (
   api: OpenCodeApi,
@@ -48,16 +50,28 @@ export const checkModel = Effect.fn("OpenCode.checkModel")(function* (
     }),
   );
   const model = data.find(({ providerID, id }) => providerID === provider && id === choice.model);
-  if (model === undefined || !model.enabled) {
+  if (model === undefined) {
     yield* Effect.logError("OpenCode has no model for the brain", {
       model: brain.model,
       provider,
-      listed: model !== undefined,
     });
     return yield* UnknownModelError.make({
       harness: Harness.make("opencode"),
       model: brain.model,
-      message: `OpenCode has no ${model === undefined ? "" : "enabled "}model "${choice.model}" for the ${provider} provider`,
+      message: `OpenCode has no model "${choice.model}" for the ${provider} provider`,
+    });
+  }
+  if (!model.enabled) {
+    // OpenCode lists the model but turned it off on this worker, which no Agent edit changes.
+    yield* Effect.logError("OpenCode lists the brain's model but turned it off", {
+      model: brain.model,
+      provider,
+    });
+    return yield* PoolUnavailableError.make({
+      harness: Harness.make("opencode"),
+      model: brain.model,
+      pool: apiKeys.id,
+      message: `OpenCode on the worker lists the model "${choice.model}" for the ${provider} provider but turned it off. Check the worker's OpenCode configuration and the provider's credential.`,
     });
   }
   const variant = effortVariant(brain.effort);
