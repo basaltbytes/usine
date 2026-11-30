@@ -89,6 +89,17 @@ jobs:
           set -euo pipefail
           jobs=(static web server engine rest)
 
+          if ! access_token=$(gcloud auth print-access-token); then
+            echo "::warning::Failed to obtain GCP access token; falling back to ubuntu-latest."
+            for job in "${jobs[@]}"; do
+              echo "${job}=ubuntu-latest" >> "$GITHUB_OUTPUT"
+            done
+            echo "any_gcp=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::add-mask::${access_token}"
+          export CLOUDSDK_AUTH_ACCESS_TOKEN="$access_token"
+
           tmpdir=$(mktemp -d)
           trap 'rm -rf "$tmpdir"' EXIT
 
@@ -188,6 +199,11 @@ jobs:
 
                 local err
                 err=$(<"$err_file")
+                if grep -q "Created \[" <<<"$err"; then
+                  echo "Instance for ${job} was created in ${zone} before gcloud errored; stopping retries and deleting partial VM."
+                  gcloud compute instances delete "$vm" --project="$GCP_PROJECT" --zone="$zone" --quiet >/dev/null 2>&1 || true
+                  break 2
+                fi
                 if grep -Eiq "QUOTA_EXCEEDED|Quota .* exceeded" <<<"$err"; then
                   echo "Quota exceeded for ${machine_type} in europe-west1 (${job}); trying next machine type."
                   break
