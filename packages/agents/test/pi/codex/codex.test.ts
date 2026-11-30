@@ -3577,25 +3577,28 @@ describe("Codex child backend", () => {
     );
   });
 
-  it.effect("reports the thread's tokens with their split per billing rate", () => {
+  it.effect("reports the thread's tokens per billing rate and the requests above 272K", () => {
+    const counts = (
+      inputTokens: number,
+      cachedInputTokens: number,
+      cacheWriteInputTokens: number,
+      outputTokens: number,
+    ) => ({
+      totalTokens: inputTokens + outputTokens,
+      inputTokens,
+      cachedInputTokens,
+      cacheWriteInputTokens,
+      outputTokens,
+      reasoningOutputTokens: 0,
+    });
+    const usage = (total: Schema.Json, last: Schema.Json): CodexNotification => ({
+      method: "thread/tokenUsage/updated",
+      params: { threadId: "thread-1", turnId: "turn-1", tokenUsage: { total, last } },
+    });
+    const first = counts(130_000, 100_000, 20_000, 400);
     const notifications: ReadonlyArray<CodexNotification> = [
-      {
-        method: "thread/tokenUsage/updated",
-        params: {
-          threadId: "thread-1",
-          turnId: "turn-1",
-          tokenUsage: {
-            total: {
-              totalTokens: 130_400,
-              inputTokens: 130_000,
-              cachedInputTokens: 100_000,
-              cacheWriteInputTokens: 20_000,
-              outputTokens: 400,
-              reasoningOutputTokens: 100,
-            },
-          },
-        },
-      },
+      usage(first, first),
+      usage(counts(430_000, 380_000, 30_000, 1_000), counts(300_000, 280_000, 10_000, 600)),
       {
         method: "item/completed",
         params: {
@@ -3618,18 +3621,33 @@ describe("Codex child backend", () => {
         const backend = yield* ChildBackend;
         const running = yield* backend.launch(request());
         const [events] = yield* Effect.all([Stream.runCollect(running.events), running.result]);
-        const report = events.find((event) => event._tag === "SessionTokensUpdated");
+        const reports = events.filter((event) => event._tag === "SessionTokensUpdated");
+        assert.deepStrictEqual(
+          reports.map(({ longContext }) => longContext),
+          [
+            Option.none(),
+            Option.some(
+              TokenBreakdown.make({
+                input: 10_000,
+                cachedInput: 280_000,
+                cacheWrite: 10_000,
+                output: 600,
+              }),
+            ),
+          ],
+        );
+        const report = reports.at(-1);
         assert(report !== undefined);
-        assert.strictEqual(report.totalTokens, 30_400);
+        assert.strictEqual(report.totalTokens, 51_000);
         assert(Option.isNone(report.costUsd));
         assert.deepStrictEqual(
           report.breakdown,
           Option.some(
             TokenBreakdown.make({
-              input: 10000,
-              cachedInput: 100000,
-              cacheWrite: 20000,
-              output: 400,
+              input: 20_000,
+              cachedInput: 380_000,
+              cacheWrite: 30_000,
+              output: 1_000,
             }),
           ),
         );

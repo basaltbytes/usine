@@ -59,6 +59,36 @@ describe("OpenAI prices", () => {
     }
   });
 
+  it("prices the tokens of requests above 272K input tokens at the long-context rates", () => {
+    // A 400K-token turn: 300K input tokens read from the cache and 1K output tokens.
+    const turn = tokens({ input: 99_000, cachedInput: 300_000, cacheWrite: 1_000, output: 1_000 });
+    const standard = (99_000 * 2 + 300_000 * 0.1 + 1_000 * 2.5 + 1_000 * 10) / 1_000_000;
+    const long = (99_000 * 4 + 300_000 * 0.2 + 1_000 * 5 + 1_000 * 15) / 1_000_000;
+    const price = (longContext: Option.Option<TokenBreakdown>) =>
+      Option.getOrThrow(openAiPrice("gpt-6.1-sol", turn, longContext));
+    assert.closeTo(price(Option.none()), standard, 1e-12);
+    assert.closeTo(price(Option.some(turn)), long, 1e-12);
+    const earlier = tokens({ input: 20_000, output: 500 });
+    assert.closeTo(
+      Option.getOrThrow(
+        openAiPrice(
+          "gpt-6.1-sol",
+          tokens({ input: 119_000, cachedInput: 300_000, cacheWrite: 1_000, output: 1_500 }),
+          Option.some(turn),
+        ),
+      ),
+      long + (20_000 * 2 + 500 * 10) / 1_000_000,
+      1e-12,
+      "earlier requests below the threshold keep the standard rates",
+    );
+    assert.closeTo(
+      Option.getOrThrow(openAiPrice("gpt-5.2", earlier, Option.some(earlier))),
+      (20_000 * 1.75 + 500 * 14) / 1_000_000,
+      1e-12,
+      "a model without long-context rates keeps its standard rates",
+    );
+  });
+
   it("prices each kind of token at its own rate per million tokens", () => {
     const price = (fields: Partial<ConstructorParameters<typeof TokenBreakdown>[0]>) =>
       Option.getOrThrow(openAiPrice("gpt-5.6-terra", tokens(fields)));

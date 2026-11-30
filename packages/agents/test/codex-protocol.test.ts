@@ -119,7 +119,10 @@ describe("generated Codex protocol selections", () => {
       expect(account.account).toBeUndefined();
       const usage = yield* Schema.decodeEffect(CodexTokenUsage)({
         threadId: "thread",
-        tokenUsage: { total: { inputTokens: 10, cachedInputTokens: 2, outputTokens: 1 } },
+        tokenUsage: {
+          total: { inputTokens: 10, cachedInputTokens: 2, outputTokens: 1 },
+          last: { inputTokens: 10, cachedInputTokens: 2, outputTokens: 1 },
+        },
       });
       expect(usage.tokenUsage.total.cacheWriteInputTokens).toBeUndefined();
     }),
@@ -201,6 +204,12 @@ describe("generated Codex protocol selections", () => {
           tokenUsage: {
             total: {
               inputTokens: -1,
+              cachedInputTokens: 0,
+              cacheWriteInputTokens: 0,
+              outputTokens: 0,
+            },
+            last: {
+              inputTokens: 0,
               cachedInputTokens: 0,
               cacheWriteInputTokens: 0,
               outputTokens: 0,

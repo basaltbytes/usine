@@ -7,6 +7,7 @@ import {
 import { flow, Option, Schema } from "effect";
 import type { CodexTokenUsage } from "../protocol/codex/codex.ts";
 import { UsageCount } from "../protocol/count.ts";
+import { LONG_CONTEXT_INPUT_TOKENS } from "./codex/descriptor.ts";
 
 const Dollars = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 const PiUsage = Schema.Struct({
@@ -255,21 +256,83 @@ export const claudeSessionMeter = (
   };
 };
 
+type CodexTokenCounts = CodexTokenUsage["tokenUsage"]["total"];
+
 /**
  * Returns a Codex thread's consumption: output plus uncached input. The thread's `totalTokens` counts
  * the whole context on every turn, so it is not used.
  */
-export const codexThreadTokens = (total: CodexTokenUsage["tokenUsage"]["total"]): TokenCount =>
+export const codexThreadTokens = (total: CodexTokenCounts): TokenCount =>
   TokenCount.make(total.outputTokens + Math.max(0, total.inputTokens - total.cachedInputTokens));
 
-/** Returns a Codex thread's tokens per billing rate. */
-export const codexTokenBreakdown = (total: CodexTokenUsage["tokenUsage"]["total"]) =>
+/** Returns Codex token counts per billing rate. */
+export const codexTokenBreakdown = (counts: CodexTokenCounts) =>
   TokenBreakdown.make({
     input: Math.max(
       0,
-      total.inputTokens - total.cachedInputTokens - (total.cacheWriteInputTokens ?? 0),
+      counts.inputTokens - counts.cachedInputTokens - (counts.cacheWriteInputTokens ?? 0),
     ),
-    cachedInput: total.cachedInputTokens,
-    cacheWrite: total.cacheWriteInputTokens ?? 0,
-    output: total.outputTokens,
+    cachedInput: counts.cachedInputTokens,
+    cacheWrite: counts.cacheWriteInputTokens ?? 0,
+    output: counts.outputTokens,
   });
+
+const sameBreakdown = (left: TokenBreakdown, right: TokenBreakdown) =>
+  left.input === right.input &&
+  left.cachedInput === right.cachedInput &&
+  left.cacheWrite === right.cacheWrite &&
+  left.output === right.output;
+
+const addBreakdown = (left: TokenBreakdown, right: TokenBreakdown) =>
+  TokenBreakdown.make({
+    input: left.input + right.input,
+    cachedInput: left.cachedInput + right.cachedInput,
+    cacheWrite: left.cacheWrite + right.cacheWrite,
+    output: left.output + right.output,
+  });
+
+/** A Codex thread's usage, as `SessionTokensUpdated` reports it. */
+export interface CodexUsage {
+  readonly totalTokens: TokenCount;
+  readonly breakdown: Option.Option<TokenBreakdown>;
+  readonly longContext: Option.Option<TokenBreakdown>;
+}
+
+/**
+ * Returns a Codex token meter that `read` advances with each token usage notification of a thread.
+ * Codex reports the thread's cumulative usage and its latest model request's usage. The meter adds
+ * that request to the long-context tokens when its input exceeds `LONG_CONTEXT_INPUT_TOKENS`. A
+ * notification whose cumulative usage matches the previous one, such as one that Codex repeats
+ * with a rate-limit update or on a resumed thread, adds nothing. `seed` is the session's last
+ * saved report, from which a resumed thread continues.
+ */
+export const codexTokenMeter = (
+  seed: {
+    readonly breakdown?: Option.Option<TokenBreakdown>;
+    readonly longContext?: Option.Option<TokenBreakdown>;
+  } = {},
+) => {
+  let previous = seed.breakdown ?? Option.none();
+  let longContext = seed.longContext ?? Option.none();
+  return {
+    read: ({ total, last }: CodexTokenUsage["tokenUsage"]): CodexUsage => {
+      const breakdown = codexTokenBreakdown(total);
+      const repeated = Option.exists(previous, (seen) => sameBreakdown(seen, breakdown));
+      previous = Option.some(breakdown);
+      if (!repeated && last.inputTokens > LONG_CONTEXT_INPUT_TOKENS) {
+        const request = codexTokenBreakdown(last);
+        longContext = Option.some(
+          Option.match(longContext, {
+            onNone: () => request,
+            onSome: (tally) => addBreakdown(tally, request),
+          }),
+        );
+      }
+      return {
+        totalTokens: codexThreadTokens(total),
+        breakdown: Option.some(breakdown),
+        longContext,
+      };
+    },
+  };
+};

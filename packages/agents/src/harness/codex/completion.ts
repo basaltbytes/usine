@@ -40,7 +40,7 @@ import {
   rateLimitsSnapshot,
 } from "./codec.ts";
 import { checkCodexModel } from "./model.ts";
-import { codexThreadTokens, codexTokenBreakdown } from "../usage.ts";
+import { codexTokenMeter } from "../usage.ts";
 
 /**
  * Runs a structured completion on an app server from `appServer`: an ephemeral, read-only thread
@@ -121,6 +121,7 @@ export const codexCompletion = (appServer: CodexAppServer["Service"]) =>
       turnResponse,
     );
     yield* spent(SessionTokensUpdated.make({ session, totalTokens: TokenCount.make(0) }));
+    const meter = codexTokenMeter();
     let lastText = Option.none<string>();
     let finalText = Option.none<string>();
     let completion = Option.none<typeof TurnCompleted.Type>();
@@ -142,16 +143,10 @@ export const codexCompletion = (appServer: CodexAppServer["Service"]) =>
               session.id,
               params,
             );
-            if (Option.isSome(tokens) && tokens.value.threadId === thread.thread.id) {
-              const total = tokens.value.tokenUsage.total;
+            if (Option.isSome(tokens) && tokens.value.threadId === thread.thread.id)
               yield* spent(
-                SessionTokensUpdated.make({
-                  session,
-                  totalTokens: codexThreadTokens(total),
-                  breakdown: Option.some(codexTokenBreakdown(total)),
-                }),
+                SessionTokensUpdated.make({ session, ...meter.read(tokens.value.tokenUsage) }),
               );
-            }
             return;
           }
           if (method === "account/rateLimits/updated") {

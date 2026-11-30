@@ -93,6 +93,8 @@ const CommittedUsage = Schema.Struct({
   totalTokens: TokenCount,
   costUsd: Schema.OptionFromNullOr(UsdAmount),
   processUsage: Schema.optionalKey(SessionTokensUpdated.fields.processUsage),
+  breakdown: Schema.optionalKey(SessionTokensUpdated.fields.breakdown),
+  longContext: Schema.optionalKey(SessionTokensUpdated.fields.longContext),
 });
 
 const restartFields = {

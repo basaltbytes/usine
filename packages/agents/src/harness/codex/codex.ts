@@ -89,7 +89,7 @@ import {
 import { sessionChannel } from "../session.ts";
 import { sessionRecovery } from "../recovery.ts";
 import { type MessageTaken, sessionConversation } from "../conversation/conversation.ts";
-import { codexThreadTokens, codexTokenBreakdown } from "../usage.ts";
+import { codexTokenMeter } from "../usage.ts";
 import {
   CodexAppServer,
   type CodexClient,
@@ -564,6 +564,7 @@ const makeCodexSessions = Effect.gen(function* () {
       }));
       return restored;
     });
+    const tokens = codexTokenMeter(Option.getOrUndefined(policy.restored.usage));
     const consumeNotifications = Stream.unwrap(
       Effect.map(Ref.get(state), ({ connection }) => connection.notifications),
     ).pipe(
@@ -581,16 +582,13 @@ const makeCodexSessions = Effect.gen(function* () {
               session.id,
               params,
             );
-            if (Option.isSome(usage) && usage.value.threadId === thread.id) {
-              const total = usage.value.tokenUsage.total;
+            if (Option.isSome(usage) && usage.value.threadId === thread.id)
               yield* channel.emit(
                 SessionTokensUpdated.make({
                   session,
-                  totalTokens: codexThreadTokens(total),
-                  breakdown: Option.some(codexTokenBreakdown(total)),
+                  ...tokens.read(usage.value.tokenUsage),
                 }),
               );
-            }
             return;
           }
           if (method === "item/started") {

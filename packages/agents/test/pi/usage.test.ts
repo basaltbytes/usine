@@ -7,6 +7,7 @@ import {
   claudeSessionMeter,
   codexThreadTokens,
   codexTokenBreakdown,
+  codexTokenMeter,
   piMessageUsage,
   type SessionReading,
 } from "../../src/harness/usage.ts";
@@ -301,6 +302,49 @@ describe("Codex thread tokens", () => {
         outputTokens: 7,
       }),
       7,
+    );
+  });
+});
+
+describe("Codex token meter", () => {
+  const counts = (inputTokens: number, cachedInputTokens: number, outputTokens: number) => ({
+    inputTokens,
+    cachedInputTokens,
+    cacheWriteInputTokens: 0,
+    outputTokens,
+  });
+  const small = counts(100_000, 90_000, 1_000);
+  const large = counts(300_000, 280_000, 2_000);
+  const both = counts(400_000, 370_000, 3_000);
+
+  it("tallies the requests above 272K input tokens once each", () => {
+    const meter = codexTokenMeter();
+    const first = meter.read({ total: small, last: small });
+    assert.deepStrictEqual(first.longContext, Option.none());
+    assert.deepStrictEqual(first.breakdown, Option.some(codexTokenBreakdown(small)));
+    const second = meter.read({ total: both, last: large });
+    assert.deepStrictEqual(second.longContext, Option.some(codexTokenBreakdown(large)));
+    assert.strictEqual(second.totalTokens, codexThreadTokens(both));
+    const repeated = meter.read({ total: both, last: large });
+    assert.deepStrictEqual(repeated.longContext, Option.some(codexTokenBreakdown(large)));
+  });
+
+  it("continues the long-context tally of a resumed thread's last report", () => {
+    const meter = codexTokenMeter({
+      breakdown: Option.some(codexTokenBreakdown(both)),
+      longContext: Option.some(codexTokenBreakdown(large)),
+    });
+    assert.deepStrictEqual(
+      meter.read({ total: both, last: large }).longContext,
+      Option.some(codexTokenBreakdown(large)),
+      "the restored notification repeats the last request",
+    );
+    const later = counts(700_000, 650_000, 5_000);
+    assert.deepStrictEqual(
+      meter.read({ total: later, last: large }).longContext,
+      Option.some(
+        TokenBreakdown.make({ input: 40_000, cachedInput: 560_000, cacheWrite: 0, output: 4_000 }),
+      ),
     );
   });
 });
