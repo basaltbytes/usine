@@ -19,6 +19,9 @@ ARG HARNESS_LAUNCHERS="@opencode/cli@2.3.2"
 # The worker's SSH user ID, so that files the attempt writes in its mounted
 # checkout belong to that user. Preflight compares the two.
 ARG USINE_UID=1000
+# The worker-image workflow sets the UTC date, so a registry layer cache can't
+# keep packages from the Debian and NodeSource archives for more than a day.
+ARG APT_REFRESH=
 
 RUN set -eu; \
     apt-get update; \
