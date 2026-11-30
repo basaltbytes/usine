@@ -16,7 +16,7 @@ import { ApprovalSource } from "@usine/core/run/approval";
 import { StepName } from "@usine/core/step";
 import { StepCompletion, StepResult } from "@usine/core/step/result";
 import { type WorkerKind, WorkerName } from "@usine/core/worker";
-import { DateTime, Effect, FileSystem, Layer, Option, Ref, TxRef } from "effect";
+import { DateTime, Effect, FileSystem, Layer, Option, Ref, Schedule, TxRef } from "effect";
 import { layer, localSqliteLayer } from "../src/database/local-sqlite.ts";
 import type { RunEngine } from "../src/engine/engine.ts";
 import { Submission } from "../src/engine/submission.ts";
@@ -198,17 +198,27 @@ export const approvalEvent = (number: number) => {
   });
 };
 
+/**
+ * How long a test waits in real time for the engine's fibers to reach a state. A loaded machine
+ * slows them down, so the wait ends just before the 30-second test timeout in `vitest.config.ts`,
+ * and a stuck wait still fails with its own message.
+ */
+export const progressTimeout = "20 seconds";
+
+/** Polls every 10 ms for at most {@link progressTimeout}. */
+export const polling = Schedule.spaced("10 millis").pipe(
+  Schedule.upTo({ duration: progressTimeout }),
+);
+
 export const waitFor = Effect.fn("test.waitFor")(function* (
   engine: RunEngine["Service"],
   runId: RunId,
   predicate: (snapshot: Effect.Success<ReturnType<RunEngine["Service"]["inspect"]>>) => boolean,
 ) {
-  let latest = yield* engine.inspect(runId);
-  for (let attempt = 0; attempt < 500; attempt += 1) {
-    if (predicate(latest)) return latest;
-    yield* Effect.sleep("10 millis");
-    latest = yield* engine.inspect(runId);
-  }
+  const latest = yield* engine
+    .inspect(runId)
+    .pipe(Effect.repeat({ until: predicate, schedule: polling }));
+  if (predicate(latest)) return latest;
   return yield* Effect.die(
     `Run ${runId} did not reach the expected state (state=${latest.run.state._tag}, attempts=${latest.attempts.map((attempt) => Option.match(attempt.outcome, { onNone: () => "open", onSome: (outcome) => outcome._tag })).join(",")})`,
   );

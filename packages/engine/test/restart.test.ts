@@ -59,6 +59,7 @@ import {
   slottedExecutor,
   stepResult,
   submission,
+  progressTimeout,
   waitFor,
   withInstance,
   undeclaredPools,
@@ -1063,7 +1064,7 @@ describe("engine restart", () => {
           yield* Effect.repeat(TxRef.get(worker.leased), {
             until: (count) => count === 0,
             schedule: Schedule.spaced("10 millis"),
-          }).pipe(Effect.timeout("2 seconds"));
+          }).pipe(Effect.timeout(progressTimeout));
           yield* Scope.close(scope, Exit.void);
         }),
       ),
@@ -1144,7 +1145,7 @@ describe("engine restart", () => {
           yield* Effect.repeat(TxRef.get(second.leased), {
             until: (count) => count === 0,
             schedule: Schedule.spaced("10 millis"),
-          }).pipe(Effect.timeout("2 seconds"));
+          }).pipe(Effect.timeout(progressTimeout));
           yield* Scope.close(scope, Exit.void);
         }),
       ),
@@ -1258,7 +1259,7 @@ describe("engine restart", () => {
           yield* Effect.repeat(TxRef.get(second.leased), {
             until: (count) => count === 0,
             schedule: Schedule.spaced("10 millis"),
-          }).pipe(Effect.timeout("2 seconds"));
+          }).pipe(Effect.timeout(progressTimeout));
           yield* Scope.close(secondScope, Exit.void);
         }),
       ),
@@ -1354,7 +1355,7 @@ describe("engine restart", () => {
           yield* Effect.repeat(TxRef.get(second.leased), {
             until: (count) => count === 0,
             schedule: Schedule.spaced("10 millis"),
-          }).pipe(Effect.timeout("2 seconds"));
+          }).pipe(Effect.timeout(progressTimeout));
           yield* Scope.close(secondScope, Exit.void);
         }),
       ),

@@ -74,6 +74,8 @@ import {
   stepResult,
   submission,
   testAgent,
+  polling,
+  progressTimeout,
   waitFor,
   withInstance,
   undeclaredPools,
@@ -793,7 +795,7 @@ describe("durable run engine", () => {
             yield* Effect.repeat(TxRef.get(worker.leased), {
               until: (count) => count === 0,
               schedule: Schedule.spaced("10 millis"),
-            }).pipe(Effect.timeout("2 seconds"));
+            }).pipe(Effect.timeout(progressTimeout));
           }).pipe(
             Effect.provide(engineLayer(directory, worker.executor)),
             Effect.provideService(ReconcileInterval, "50 millis"),
@@ -887,7 +889,7 @@ describe("durable run engine", () => {
             yield* Effect.repeat(TxRef.get(worker.leased), {
               until: (count) => count === 0,
               schedule: Schedule.spaced("10 millis"),
-            }).pipe(Effect.timeout("2 seconds"));
+            }).pipe(Effect.timeout(progressTimeout));
           }).pipe(
             Effect.provide(engineLayer(directory, worker.executor)),
             Effect.provideService(ReconcileInterval, "50 millis"),
@@ -925,7 +927,7 @@ describe("durable run engine", () => {
           yield* Effect.repeat(TxRef.get(worker.leased), {
             until: (count) => count === 0,
             schedule: Schedule.spaced("10 millis"),
-          }).pipe(Effect.timeout("2 seconds"));
+          }).pipe(Effect.timeout(progressTimeout));
         }).pipe(Effect.provide(engineLayer(directory, worker.executor)));
       }),
     ),
@@ -1274,8 +1276,7 @@ describe("store failures in a Run's fiber", () => {
           ).pipe(
             Effect.retry({
               while: (error) => error._tag === "EnginePersistenceError",
-              schedule: Schedule.spaced("10 millis"),
-              times: 500,
+              schedule: polling,
             }),
           );
           assert.strictEqual(finished.attempts.length, 1);

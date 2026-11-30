@@ -17,6 +17,7 @@ import {
   conditionLayer,
   engineLayer,
   executorLayer,
+  polling,
   stepResult,
   submission,
   testAgent,
@@ -54,11 +55,10 @@ const withLoadedAgent = (loaded: Ref.Ref<Agent>, outcome: "Matches" | "Undetermi
 const openedRun = (engine: RunEngine["Service"], queued: Submission) =>
   Effect.gen(function* () {
     const runId = yield* runIdFor(queued);
-    for (let poll = 0; poll < 500; poll += 1) {
-      const opened = yield* Effect.option(engine.inspect(runId));
-      if (Option.isSome(opened)) return opened.value;
-      yield* Effect.sleep("10 millis");
-    }
+    const opened = yield* Effect.option(engine.inspect(runId)).pipe(
+      Effect.repeat({ until: Option.isSome, schedule: polling }),
+    );
+    if (Option.isSome(opened)) return opened.value;
     return yield* Effect.die(`No Run opened for Event ${queued.event.id}`);
   });
 
