@@ -48,3 +48,6 @@ export class Agent extends Schema.Class<Agent, Brand.Brand<"@usine/core/agent/ag
   /** The standing Markdown instructions included with its tasks. */
   persona: AgentPersona,
 }) {}
+
+/** Whether two Agent definitions are equal, persona and brains included. */
+export const sameAgent = Schema.toEquivalence(Agent);

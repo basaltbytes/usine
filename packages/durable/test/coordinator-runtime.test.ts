@@ -1,5 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
-import { BLOCKED_MARKER, FAILED_MARKER, QUESTION_MARKER } from "@usine/agents/runtime";
+import {
+  BLOCKED_MARKER,
+  FAILED_MARKER,
+  PoolUnavailableError,
+  QUESTION_MARKER,
+  UnknownModelError,
+  UnsupportedEffortError,
+} from "@usine/agents/runtime";
+import { Harness, ModelId } from "@usine/core/agent/brain";
+import { BillingPool } from "@usine/core/agent/pool";
 import {
   HarnessSession,
   HarnessSessionId,
@@ -15,6 +24,7 @@ import * as AttemptChannel from "@usine/core/attempt/channel";
 import {
   AgentFailure,
   BlockedFailure,
+  ConfigurationFailure,
   InfraFailure,
   ProviderCapacityFailure,
   QuestionFailure,
@@ -571,6 +581,69 @@ describe("event-driven coordinator runtime", () => {
           "reserveWithProgress ToolFinished ToolFinished",
         ],
       );
+    }).pipe(Effect.scoped),
+  );
+
+  for (const refusal of [
+    UnknownModelError.make({
+      harness: Harness.make("codex"),
+      model: ModelId.make("gpt-6.2-astra"),
+      message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
+    }),
+    UnsupportedEffortError.make({
+      harness: Harness.make("codex"),
+      model: ModelId.make("gpt-6-astra"),
+      effort: "max",
+      message:
+        'Codex model "gpt-6-astra" doesn\'t support effort max. Supported efforts: low, medium.',
+    }),
+  ])
+    it.live(
+      `fails with a configuration failure, naming the Agent, after the harness's ${refusal._tag}`,
+      () =>
+        Effect.gen(function* () {
+          const database = yield* temporaryDatabase;
+          const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+          const request = coordinated(`coordinator/fails/${refusal._tag}`);
+          const recording = recordingSink();
+          const execution = yield* process.execute(request, recording.sink);
+          const child = yield* process.nextChild;
+          yield* child.refuse(refusal);
+          const failure = yield* Fiber.join(execution).pipe(Effect.flip);
+
+          assert.deepStrictEqual(
+            failure,
+            ConfigurationFailure.make({
+              agent: request.spec.agent.name,
+              harness: refusal.harness,
+              model: refusal.model,
+              message: refusal.message,
+            }),
+          );
+          assert.strictEqual(trace(recording.outbound()).at(-1), "Failed");
+          yield* process.stop;
+        }).pipe(Effect.scoped),
+    );
+
+  it.live("fails as infrastructure when the Worker has no credential for the model's pool", () =>
+    Effect.gen(function* () {
+      const database = yield* temporaryDatabase;
+      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+      const request = coordinated("coordinator/fails/PoolUnavailableError");
+      const execution = yield* process.execute(request, recordingSink().sink);
+      const child = yield* process.nextChild;
+      const refusal = PoolUnavailableError.make({
+        harness: Harness.make("opencode"),
+        model: ModelId.make("anthropic/claude-opus-4-6"),
+        pool: BillingPool.make("apiKeys"),
+        message: 'The gateway holds no credential for slot "anthropic" on this worker.',
+      });
+      yield* child.refuse(refusal);
+      const failure = yield* Fiber.join(execution).pipe(Effect.flip);
+
+      assert.strictEqual(failure._tag, "InfraFailure");
+      assert.include(failure.message, refusal.message);
+      yield* process.stop;
     }).pipe(Effect.scoped),
   );
 

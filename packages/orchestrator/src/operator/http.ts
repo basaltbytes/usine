@@ -771,6 +771,15 @@ export const OperatorApi = operatorApi.add(
           OpenApi.Description,
           "Retries a failed run with the supplied task or agent changes.",
         ),
+      HttpApiEndpoint.post("retryWithCurrentAgent", "/api/runs/:runId/retry-with-current-agent", {
+        params: runParams,
+        success: acknowledged,
+      })
+        .annotate(OpenApi.Summary, "Retry a run with the current agent")
+        .annotate(
+          OpenApi.Description,
+          "Starts another attempt of a failed run with its task and the loaded definition of its agent.",
+        ),
       HttpApiEndpoint.post("runAgain", "/api/runs/:runId/run-again", {
         params: runParams,
         payload: EditAndRetry,

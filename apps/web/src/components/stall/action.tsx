@@ -88,7 +88,10 @@ type RunActionProps = {
   readonly label: string;
 };
 
-/** Renders Approve, Retry, Mark resolved, or Mark answered for the Run that blocks the Item. */
+/**
+ * Renders Approve, Retry, Retry with current agent, Mark resolved, or Mark answered for the Run that
+ * blocks the Item.
+ */
 const RunAction = ({ appearance, run, request, label }: RunActionProps) => {
   const action = useRunAction();
   return (
@@ -204,9 +207,8 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
         />
       );
     }
-    case "CycleBudgetUsedUp":
-      return <ResetBudgetAction appearance={appearance} reason={reason} />;
-    case "RunFailed":
+    case "ConfigurationHeld":
+      // The Agent is unchanged, so only a harness update on the worker makes Retry succeed.
       return reason.run.canRetry ? (
         <RunAction
           appearance={appearance}
@@ -215,6 +217,25 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
           label={runActionLabel.retry}
         />
       ) : null;
+    case "CycleBudgetUsedUp":
+      return <ResetBudgetAction appearance={appearance} reason={reason} />;
+    case "RunFailed":
+      if (!reason.run.canRetry) return null;
+      return reason.agentChangedSinceConfigurationFailure ? (
+        <RunAction
+          appearance={appearance}
+          run={reason.run}
+          request={{ action: "retryWithCurrentAgent" }}
+          label={runActionLabel.retryWithCurrentAgent}
+        />
+      ) : (
+        <RunAction
+          appearance={appearance}
+          run={reason.run}
+          request={{ action: "retry" }}
+          label={runActionLabel.retry}
+        />
+      );
     case "ClosedUnchanged":
       return reason.run.canRunAgain ? (
         <RunAgainAction appearance={appearance} run={reason.run} />

@@ -398,8 +398,9 @@ export type Settled =
 /**
  * Settles the group of the Attempt of `runId` that started at `startedAt` and ended with `end`.
  * A success, or a failure that the provider answered, counts as an answer. A capacity refusal
- * changes nothing; the Run registers it when it waits. An infrastructure failure or a defect
- * doesn't show whether the provider answered, so the Run only stops testing the group.
+ * changes nothing; the Run registers it when it waits. An infrastructure failure, a defect, or a
+ * configuration failure, which the harness raises before any request, doesn't show whether the
+ * provider answered, so the Run only stops testing the group.
  */
 export const settled = (
   state: CapacityState,
@@ -415,7 +416,8 @@ export const settled = (
     case "ProviderCapacityFailure":
       return [{ _tag: "Refused" }, state];
     case "InfraFailure":
-    case "DefectFailure": {
+    case "DefectFailure":
+    case "ConfigurationFailure": {
       const [groups, next] = leave(state, ended.runId);
       return [{ _tag: "Left", groups }, next];
     }

@@ -212,8 +212,8 @@ it("shows a card's menu button on hover or focus and while its menu is open", as
   await expect.poll(opacity).toBe("1");
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByRole("menu")).toBeVisible();
-  // Focus is now in the menu, not on the card or its button.
-  expect(actions(12).element().matches(":focus-within, :hover")).toBe(false);
+  // Focus moves into the menu after it shows, so it leaves the card and its button.
+  await expect.poll(() => actions(12).element().matches(":focus-within, :hover")).toBe(false);
   await expect.poll(opacity).toBe("1");
 });
 

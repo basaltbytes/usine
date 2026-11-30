@@ -1,10 +1,11 @@
 import type { BrainSpec } from "@usine/core/agent/brain";
 import type { AgentSessionId } from "@usine/core/agent/session";
 import { Effect, Option, Record, Schema } from "effect";
-import { UnknownModelError } from "../../runtime.ts";
+import { PoolUnavailableError } from "../../runtime.ts";
 import type { AdmissionContext } from "../admission.ts";
 import { type CredentialRoute, isGatewayRoute } from "../capability.ts";
 import type { ModelChoice } from "../harness.ts";
+import { apiKeys } from "../pool.ts";
 import type { NativeTools } from "../role.ts";
 import { OPENCODE_BASE_URL, OPENCODE_HOME, opencode } from "./descriptor.ts";
 
@@ -102,8 +103,9 @@ interface SessionCredential {
  *   provisioned key as the gateway's `api-key` kind.
  * - On any other route, the session uses the API key, and `OPENCODE_BASE_URL` if it is set.
  *
- * Fails for a provider that the route can't reach, which admission refuses first, and on a gateway
- * route for a provider whose slot the gateway doesn't hold.
+ * Fails with `PoolUnavailableError` for a provider that the route can't reach, which admission
+ * refuses first, and on a gateway route for a provider whose slot the gateway doesn't hold: the
+ * worker's credential or gateway, not the Agent, needs the fix.
  */
 export const sessionCredential = Effect.fn("OpenCodeConfig.sessionCredential")(function* (
   environment: Readonly<Record<string, string>>,
@@ -133,9 +135,10 @@ export const sessionCredential = Effect.fn("OpenCodeConfig.sessionCredential")(f
     );
   if (!opencode.reaches(choice.provider, placement, route)) {
     yield* Effect.logError("OpenCode reaches the model's provider only through a gateway", fields);
-    return yield* UnknownModelError.make({
+    return yield* PoolUnavailableError.make({
       harness: opencode.id,
       model: brain.model,
+      pool: apiKeys.id,
       message: `OpenCode reaches ${choice.provider.label} models only through a gateway that holds its key, and the ${route} route has none`,
     });
   }
@@ -145,9 +148,10 @@ export const sessionCredential = Effect.fn("OpenCodeConfig.sessionCredential")(f
       baseUrl: Option.some(OPENCODE_BASE_URL).pipe(Option.filter(isSet)),
     } satisfies SessionCredential;
   yield* Effect.logError("The gateway holds no slot of the model's provider", fields);
-  return yield* UnknownModelError.make({
+  return yield* PoolUnavailableError.make({
     harness: opencode.id,
     model: brain.model,
+    pool: apiKeys.id,
     message: `The gateway holds no ${choice.provider.label} credential for the model "${brain.model}". Connect one for ${choice.provider.id} at the gateway, and list its slot ${choice.provider.slot} in the worker's llm_providers.`,
   });
 });

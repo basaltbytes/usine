@@ -1,3 +1,4 @@
+import { type Agent, sameAgent } from "@usine/core/agent";
 import { ChangeBus } from "@usine/core/changes";
 import { EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
@@ -25,10 +26,12 @@ import { type RunAgainRequest, runAgainSubmission } from "../engine/run-again.ts
 import {
   cameBack,
   claimRun,
+  holdsForConfiguration,
   resightEvent,
   suppressionDecision,
   type Settlement,
 } from "../engine/lifecycle.ts";
+import { savedSettings } from "../trigger-condition.ts";
 import { persistence } from "./codec.ts";
 import { type RunQueries, runTransaction } from "./queries/queries.ts";
 import { queueQueries, type QueuedEvents } from "./queries/queue.ts";
@@ -105,13 +108,66 @@ export const claimOperations = Effect.gen(function* () {
   });
 
   /**
+   * Returns the Loop's newest Run on the Item if a Run of `agent` would fail the same way it did,
+   * on its Agent's configuration, or `None`.
+   */
+  const configurationHold = Effect.fn("RunStore.configurationHold")(function* (
+    tx: RunQueries,
+    submission: Submission,
+    agent: Agent,
+  ) {
+    const [newest] = yield* tx.newestRun(submission.loop, submission.itemKey);
+    if (newest === undefined) return Option.none<RunId>();
+    const snapshot = yield* tx.snapshot(newest.runId);
+    if (!holdsForConfiguration(snapshot, agent)) return Option.none<RunId>();
+    yield* Effect.logInfo(
+      "The Loop's last Run on the Item failed on its Agent's configuration, and the Agent is unchanged; no Run opens",
+      {
+        eventId: submission.event.id,
+        heldBy: newest.runId,
+        loop: submission.loop,
+        itemKey: submission.itemKey,
+        agent: agent.name,
+        model: agent.brain.model,
+      },
+    );
+    return Option.some(newest.runId);
+  });
+
+  /**
+   * Returns `recorded` with the settings of `sighted` if its Agent changed since the Event was
+   * recorded, as for an Event that a configuration hold kept unclaimed, and saves them.
+   */
+  const withSightedAgent = Effect.fn("RunStore.withSightedAgent")(function* (
+    tx: RunQueries,
+    recorded: Submission,
+    sighted: Submission,
+  ) {
+    if (sameAgent(recorded.agent, sighted.agent)) return recorded;
+    const refreshed = Submission.make({ ...recorded, ...savedSettings(sighted) });
+    yield* tx.recordSettings(refreshed);
+    yield* Effect.logInfo(
+      "The Agent changed since the Event was recorded; its Run opens with the current Agent",
+      {
+        eventId: refreshed.event.id,
+        agent: refreshed.agent.name,
+        model: refreshed.agent.brain.model,
+      },
+    );
+    return refreshed;
+  });
+
+  /**
    * Claims a recorded Event that has no Run and wasn't ignored: keeps it waiting during a
-   * suppression, queues it, or opens its Run as `runId`.
+   * suppression or a configuration hold, queues it, or opens its Run as `runId`. `sighted` is the
+   * submission just received, whose Agent the hold compares and whose settings replace the
+   * recorded ones when the Agent changed after the hold.
    */
   const claimEvent = Effect.fn("RunStore.claimEvent")(function* (
     tx: RunQueries,
     recorded: Submission,
     runId: RunId,
+    sighted: Submission,
   ) {
     if (!(yield* tx.cycles.isCurrentEvent(recorded))) {
       return Claim.make({
@@ -153,27 +209,33 @@ export const claimOperations = Effect.gen(function* () {
           );
       }
     }
-    const blocking = yield* tx.blockingRun(recorded.loop, recorded.itemKey);
+    const held = yield* configurationHold(tx, recorded, sighted.agent);
+    if (Option.isSome(held))
+      return Claim.make({
+        result: Suppressed.make({ eventId: recorded.event.id, runId: held.value }),
+      });
+    const opening = yield* withSightedAgent(tx, recorded, sighted);
+    const blocking = yield* tx.blockingRun(opening.loop, opening.itemKey);
     const blockedBy = blocking[0];
     const decision = claimRun(
       blockedBy === undefined
         ? Option.none()
         : Option.some((yield* tx.snapshot(blockedBy.runId)).run),
-      recorded.event.id,
-      recorded.ciFailureHead,
+      opening.event.id,
+      opening.ciFailureHead,
     );
     yield* Effect.logInfo("Event claim decided", {
-      eventId: recorded.event.id,
+      eventId: opening.event.id,
       decision: decision._tag,
     });
     switch (decision._tag) {
       case "QueueEvent":
-        return Claim.make({ result: Queued.make({ eventId: recorded.event.id }) });
+        return Claim.make({ result: Queued.make({ eventId: opening.event.id }) });
       case "SupersedeRun":
         yield* tx.updateState(decision.runId, decision.state);
-        return yield* openRun(tx, recorded, runId, Option.some(decision.runId));
+        return yield* openRun(tx, opening, runId, Option.some(decision.runId));
       case "OpenRun":
-        return yield* openRun(tx, recorded, runId);
+        return yield* openRun(tx, opening, runId);
     }
   });
 
@@ -208,6 +270,7 @@ export const claimOperations = Effect.gen(function* () {
             tx,
             current.submission,
             current.reopening === 0 ? requestedRunId : yield* runIdOf(current.submission),
+            submission,
           );
         }
         const decision = resightEvent(settled.value, cameBack(previous, recorded.event.id));
@@ -238,7 +301,7 @@ export const claimOperations = Effect.gen(function* () {
               },
             );
             const admittedRunId = yield* runIdOf(reopened);
-            return yield* claimEvent(tx, reopened, admittedRunId);
+            return yield* claimEvent(tx, reopened, admittedRunId, submission);
           }
         }
       }),
@@ -393,6 +456,8 @@ export const claimOperations = Effect.gen(function* () {
         if (Option.isSome(suppression)) {
           return Option.none<RunId>();
         }
+        const held = yield* configurationHold(tx, submission, submission.agent);
+        if (Option.isSome(held)) return Option.none<RunId>();
         if (!(yield* tx.cycles.isCurrentEvent(submission))) return Option.none<RunId>();
         yield* tx.recordSettings(submission);
         return (yield* openRun(tx, submission, runId)).openedRun;

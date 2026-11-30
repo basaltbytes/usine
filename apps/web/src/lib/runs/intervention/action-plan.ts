@@ -7,6 +7,7 @@ import { runActionLabel } from "~/lib/runs/strings";
 export type RunAction =
   | { readonly _tag: "Approve" }
   | { readonly _tag: "Retry" }
+  | { readonly _tag: "RetryCurrentAgent" }
   | { readonly _tag: "EditRetry" }
   | { readonly _tag: "RunAgain" }
   | { readonly _tag: "EditRunAgain" }
@@ -26,6 +27,7 @@ export const actionLabel = (action: RunAction): string =>
   Match.valueTags(action, {
     Approve: () => runActionLabel.approve,
     Retry: () => runActionLabel.retry,
+    RetryCurrentAgent: () => runActionLabel.retryWithCurrentAgent,
     EditRetry: () => "Edit and retry",
     RunAgain: () => runActionLabel.runAgain,
     EditRunAgain: () => "Edit and run again",
@@ -33,9 +35,9 @@ export const actionLabel = (action: RunAction): string =>
     Cancel: () => runActionLabel.cancel,
   });
 
-/** Returns the Run's actions that its `can*` flags allow, placed by the Run state and the latest failure. */
-export const actionPlan = (
-  run: Pick<
+/** A Run, and whether the loaded definition of its Agent differs from the Run's. */
+export interface PlannedRun {
+  readonly run: Pick<
     RunView,
     | "state"
     | "attempts"
@@ -44,12 +46,21 @@ export const actionPlan = (
     | "canRunAgain"
     | "canCancel"
     | "canResolveFailure"
-  >,
-): ActionPlan => {
+  >;
+  readonly agentDefinitionChanged: boolean;
+}
+
+/**
+ * Returns the Run's actions that its `can*` flags allow, placed by the Run state and the latest
+ * failure. A changed Agent definition adds a retry with the loaded definition, which a failed Run
+ * offers first unless it waits for an answer.
+ */
+export const actionPlan = ({ run, agentDefinitionChanged }: PlannedRun): ActionPlan => {
   const latest = run.attempts.at(-1);
   const failure = latest?.outcome?._tag === "Failed" ? latest.outcome.failure._tag : null;
   const allowed: ReadonlyArray<RunAction> = [
     ...(run.canApprove ? [{ _tag: "Approve" } as const] : []),
+    ...(run.canRetry && agentDefinitionChanged ? [{ _tag: "RetryCurrentAgent" } as const] : []),
     ...(run.canRetry ? [{ _tag: "Retry" } as const, { _tag: "EditRetry" } as const] : []),
     ...(run.canRunAgain ? [{ _tag: "RunAgain" } as const, { _tag: "EditRunAgain" } as const] : []),
     ...(run.canResolveFailure && latest !== undefined
@@ -74,7 +85,11 @@ export const actionPlan = (
       const answering =
         run.canResolveFailure && (failure === "QuestionFailure" || failure === "BlockedFailure");
       const [primary = null, secondary = null, ...more] = pick(
-        answering ? ["Resolve", "EditRetry", "Retry"] : ["Retry", "EditRetry", "Resolve"],
+        answering
+          ? ["Resolve", "EditRetry", "Retry"]
+          : agentDefinitionChanged
+            ? ["RetryCurrentAgent", "EditRetry", "Retry", "Resolve"]
+            : ["Retry", "EditRetry", "Resolve"],
       );
       return { primary, secondary, more };
     }

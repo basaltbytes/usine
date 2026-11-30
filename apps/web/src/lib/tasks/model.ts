@@ -138,6 +138,7 @@ const keepsInFlight = ({ reason }: StalledItemView): boolean =>
     QueuedForWorker: () => true,
     WaitingForUpgrade: () => true,
     SuppressedForOperator: () => true,
+    ConfigurationHeld: () => true,
     CycleBudgetUsedUp: () => true,
     RunFailed: ({ run }) => run.canResolveFailure,
     ClosedUnchanged: () => false,

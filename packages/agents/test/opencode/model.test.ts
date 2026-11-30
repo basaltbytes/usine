@@ -287,12 +287,17 @@ describe("OpenCode model check", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses a session whose model OpenCode lists as disabled", () =>
-    Effect.gen(function* () {
-      const error = yield* refusedLaunch([{ ...listed, enabled: false }], {});
-      assert(error._tag === "UnknownModelError");
-      assert.include(error.message, 'OpenCode has no enabled model "gpt-test"');
-    }).pipe(Effect.scoped),
+  it.effect(
+    "refuses a session whose model OpenCode lists as disabled, as the worker's to fix",
+    () =>
+      Effect.gen(function* () {
+        const error = yield* refusedLaunch([{ ...listed, enabled: false }], {});
+        assert(error._tag === "PoolUnavailableError");
+        assert.include(
+          error.message,
+          'lists the model "gpt-test" for the openai provider but turned it off',
+        );
+      }).pipe(Effect.scoped),
   );
 
   it.effect("refuses a session whose model OpenCode lists only for another provider", () =>
@@ -621,6 +626,11 @@ describe("OpenCode session configuration", () => {
           sessionCredential({ [OPENCODE_GO_BASE_URL]: "set" }, goBrain, go, context("api-key")),
         );
         assert.include(direct.message, "only through a gateway that holds its key");
+        assert.deepStrictEqual(
+          [unheld._tag, direct._tag],
+          ["PoolUnavailableError", "PoolUnavailableError"],
+          "the worker's credential or gateway needs the fix, not the Agent",
+        );
       }),
   );
 

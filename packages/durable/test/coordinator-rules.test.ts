@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
+import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AWAITING_CI_MARKER } from "@usine/core/ci";
 import { ChildSessionBudget, ChildSessionCount } from "@usine/core/agent/session";
 import { RepositoryName } from "@usine/core/repository";
@@ -16,6 +17,7 @@ import {
   ChildAtCapacity,
   ChildFailed,
   ChildInterrupted,
+  ChildMisconfigured,
   ChildReported,
   clamp,
   Complete,
@@ -125,12 +127,43 @@ describe("coordinator rules", () => {
     }),
   );
 
+  it.effect("ChildMisconfigured fails with a configuration failure of the Attempt's Agent", () =>
+    Effect.gen(function* () {
+      const [state, intents] = handle(
+        startedState(),
+        ChildMisconfigured.make({
+          child: child(1),
+          harness: Harness.make("codex"),
+          model: ModelId.make("gpt-6.2-astra"),
+          message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
+        }),
+      );
+      assert.strictEqual(state._tag, "Settled");
+      const intent = yield* intentOf(intents);
+      assert.deepStrictEqual(intent, {
+        failed: {
+          _tag: "ConfigurationFailure",
+          agent: "developer",
+          harness: "codex",
+          model: "gpt-6.2-astra",
+          message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
+        },
+      });
+    }),
+  );
+
   it("clamp keeps every typed fact's rule over a model's decision", () => {
     const events: ReadonlyArray<CoordinatorEvent> = [
       reservedReport("question", "Which base branch?"),
       reported(`${AWAITING_CI_MARKER}\n{"pull_request":12}`),
       ChildAtCapacity.make({ child: child(1), message: "HTTP 529", resetsAt: Option.none() }),
       ChildFailed.make({ child: child(1), message: "ssh: closed" }),
+      ChildMisconfigured.make({
+        child: child(1),
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-missing"),
+        message: 'Codex has no model "gpt-missing"',
+      }),
     ];
     for (const event of events) {
       const context = contextFor(event);

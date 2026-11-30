@@ -332,7 +332,11 @@ export const deskFixture = (now: number) => {
       stalled("start-dev", approval, AwaitingApprovalView.make({ run: waitingRun })),
       stalled("start-dev", question, SuppressedForOperatorView.make({ run: questionRun })),
       stalled("start-dev", budget, CycleBudgetUsedUpView.make({ ask })),
-      stalled("start-dev", failed, RunFailedView.make({ run: failedRun })),
+      stalled(
+        "start-dev",
+        failed,
+        RunFailedView.make({ run: failedRun, agentChangedSinceConfigurationFailure: false }),
+      ),
       ...canceledRuns.map((canceledRun, index) =>
         stalled(
           "start-dev",

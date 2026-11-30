@@ -368,13 +368,13 @@ export class RunDriver extends Context.Service<
               return Option.none<RunId>();
             }
             yield* Effect.logInfo(
-              "Queued trigger match could not be rechecked; opening it with its saved settings",
+              "Queued trigger match could not be rechecked; opening it with the recheck's settings",
               fields,
             );
           }
           const admitted = Submission.make({
             ...submission,
-            ...savedSettings(recheck._tag === "Matches" ? recheck.settings : submission),
+            ...savedSettings(recheck.settings),
           });
           const claimed = yield* store
             .claimQueued(admitted, runId)

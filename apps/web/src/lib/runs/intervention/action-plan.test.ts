@@ -9,6 +9,7 @@ import { WorkerName } from "@usine/core/worker";
 import {
   AgentFailureView,
   AttemptView,
+  ConfigurationFailureView,
   FailedAttemptView,
   LocalWorkerAccess,
   QuestionFailureView,
@@ -16,7 +17,12 @@ import {
   SucceededAttemptView,
 } from "@usine/orchestrator/operator";
 import { assert, describe, it } from "vitest";
-import { actionLabel, actionPlan, type RunAction } from "~/lib/runs/intervention/action-plan";
+import {
+  actionLabel,
+  actionPlan,
+  type PlannedRun,
+  type RunAction,
+} from "~/lib/runs/intervention/action-plan";
 
 const attemptId = AttemptId.make("attempt-1");
 const attempt = (outcome: AttemptView["outcome"]) =>
@@ -76,8 +82,8 @@ const failed = (failure: FailedAttemptView["failure"], canResolveFailure = true)
   });
 
 /** Returns the plan as button labels, so a case reads like the header it renders. */
-const labels = (view: RunView) => {
-  const plan = actionPlan(view);
+const labelsOf = (planned: PlannedRun) => {
+  const plan = actionPlan(planned);
   const label = (action: RunAction | null) => (action === null ? null : actionLabel(action));
   return {
     primary: label(plan.primary),
@@ -85,6 +91,10 @@ const labels = (view: RunView) => {
     more: plan.more.map(actionLabel),
   };
 };
+/** Returns the labels for a Run whose Agent definition is unchanged. */
+const labels = (view: RunView) => labelsOf({ run: view, agentDefinitionChanged: false });
+/** Returns the labels for a Run whose loaded Agent definition changed. */
+const changedAgentLabels = (view: RunView) => labelsOf({ run: view, agentDefinitionChanged: true });
 
 describe("contextual run actions", () => {
   it("leads with Approve on a waiting run and keeps Cancel run in the menu", () => {
@@ -111,7 +121,7 @@ describe("contextual run actions", () => {
       secondary: "Edit and retry",
       more: ["Retry"],
     });
-    assert.deepStrictEqual(actionPlan(view).primary, {
+    assert.deepStrictEqual(actionPlan({ run: view, agentDefinitionChanged: false }).primary, {
       _tag: "Resolve",
       attemptId,
       question: true,
@@ -124,6 +134,49 @@ describe("contextual run actions", () => {
       secondary: "Edit and retry",
       more: ["Mark resolved"],
     });
+  });
+
+  it("leads with Retry with current agent once the Agent definition changed", () => {
+    const view = failed(
+      ConfigurationFailureView.make({
+        agent: AgentName.make("developer"),
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-6.2-astra"),
+        message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra".',
+      }),
+    );
+    assert.deepStrictEqual(changedAgentLabels(view), {
+      primary: "Retry with current agent",
+      secondary: "Edit and retry",
+      more: ["Retry", "Mark resolved"],
+    });
+    assert.deepStrictEqual(labels(view).primary, "Retry");
+    assert.deepStrictEqual(
+      changedAgentLabels(failed(QuestionFailureView.make({ question: "Merge or rebase?" }))),
+      {
+        primary: "Mark answered",
+        secondary: "Edit and retry",
+        more: ["Retry", "Retry with current agent"],
+      },
+    );
+  });
+
+  it("offers no Retry with current agent on a Run that can't be retried", () => {
+    assert.deepStrictEqual(changedAgentLabels(run({ state: "Running", canCancel: true })), {
+      primary: null,
+      secondary: "Cancel run",
+      more: [],
+    });
+    assert.deepStrictEqual(
+      changedAgentLabels(
+        run({
+          state: "Succeeded",
+          attempts: [attempt(SucceededAttemptView.make())],
+          canRunAgain: true,
+        }),
+      ),
+      { primary: null, secondary: "Run again", more: ["Edit and run again"] },
+    );
   });
 
   it("leads with Retry on a question that no longer needs an answer", () => {

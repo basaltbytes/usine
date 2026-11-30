@@ -1,9 +1,11 @@
 import { AgentName } from "@usine/core/agent";
+import { Harness, ModelId } from "@usine/core/agent/brain";
 import { ChildSessionBudget, ChildSessionCount } from "@usine/core/agent/session";
 import {
   AgentFailure,
   AttemptFailure,
   BlockedFailure,
+  ConfigurationFailure,
   InfraFailure,
   ProviderCapacityFailure,
   QuestionFailure,
@@ -93,6 +95,17 @@ export class ChildFailed extends Schema.TaggedClass<
   message: Schema.NonEmptyString,
 }) {}
 
+/** The harness of child `child` doesn't offer the Agent's model or reasoning effort. */
+export class ChildMisconfigured extends Schema.TaggedClass<
+  ChildMisconfigured,
+  Brand.Brand<"@usine/durable/coordinator/rules/ChildMisconfigured">
+>("@usine/durable/coordinator/ChildMisconfigured")("ChildMisconfigured", {
+  child: ChildSessionCount,
+  harness: Harness,
+  model: ModelId,
+  message: Schema.NonEmptyString,
+}) {}
+
 /** A lifecycle event of an Attempt that the coordinator handles. */
 export const CoordinatorEvent = Schema.Union([
   AttemptStarted,
@@ -100,6 +113,7 @@ export const CoordinatorEvent = Schema.Union([
   ChildInterrupted,
   ChildAtCapacity,
   ChildFailed,
+  ChildMisconfigured,
 ]);
 export type CoordinatorEvent = typeof CoordinatorEvent.Type;
 
@@ -114,6 +128,7 @@ export const DelegationEnd = Schema.Literals([
   "interrupted",
   "capacity",
   "infrastructure",
+  "configuration",
 ]);
 export type DelegationEnd = typeof DelegationEnd.Type;
 
@@ -211,8 +226,18 @@ export const ModelDecision = Schema.Union([
 ]);
 export type ModelDecision = typeof ModelDecision.Type;
 
-/** A rule's answer to one event: a `ModelDecision`, or a start only a rule makes. */
-export const Decision = Schema.Union([StartChild, ...ModelDecision.members]);
+/**
+ * Fails the Attempt with a configuration failure of its Agent, which the engine doesn't retry.
+ * Only a rule makes it, because only the harness knows which brains it offers.
+ */
+const Misconfigured = Schema.TaggedStruct("Misconfigured", {
+  harness: Harness,
+  model: ModelId,
+  message: Schema.NonEmptyString,
+});
+
+/** A rule's answer to one event: a `ModelDecision`, or a start or configuration failure only a rule makes. */
+export const Decision = Schema.Union([StartChild, Misconfigured, ...ModelDecision.members]);
 export type Decision = typeof Decision.Type;
 
 const AttemptCompleted = Schema.TaggedStruct("AttemptCompleted", {
@@ -335,6 +360,8 @@ export const ruleFor = (event: CoordinatorEvent, context: AttemptContext): Decis
         }),
       ),
     ChildFailed: ({ message }): Decision => InfraFailed.make({ message }),
+    ChildMisconfigured: ({ harness, model, message }): Decision =>
+      Misconfigured.make({ harness, model, message }),
   });
 
 /**
@@ -372,6 +399,8 @@ const resolve = (
   return Match.valueTags(decision, {
     // Only a rule starts an Attempt.
     StartChild: byRule,
+    Misconfigured: ({ harness, model, message }) =>
+      fail(ConfigurationFailure.make({ agent: context.agent, harness, model, message })),
     RetryChild: ({ assignment }): ClampedDecision =>
       hasReplacementSlot(event.child, context)
         ? Replace.make({

@@ -54,6 +54,7 @@ export const ContextualActions = ({
     Match.valueTags(action, {
       Approve: () => act({ action: "approve" }),
       Retry: () => act({ action: "retry" }),
+      RetryCurrentAgent: () => act({ action: "retryWithCurrentAgent" }),
       EditRetry: () => onEdit("retry"),
       RunAgain: () =>
         again.mutate(unchangedRunAgain(run), {
@@ -65,7 +66,7 @@ export const ContextualActions = ({
       Resolve: ({ attemptId }) => act({ action: "resolveFailure", attemptId }),
       Cancel: () => setConfirmCancel(true),
     });
-  const { primary, secondary, more } = actionPlan(run);
+  const { primary, secondary, more } = actionPlan(detail);
   usePageCommands(
     !permitted || busy || confirmCancel
       ? []
@@ -143,8 +144,8 @@ export const ContextualActions = ({
           <p id={retryDescriptionId}>{retryDescription(run.agentBrain)}</p>
           {agentDefinitionChanged && (
             <p>
-              The loaded definition of {run.agent} has changed. Edit and retry uses the current
-              definition.
+              The loaded definition of {run.agent} has changed. Retry with current agent and edit
+              and retry use the current definition.
             </p>
           )}
         </div>

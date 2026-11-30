@@ -1,6 +1,7 @@
 import { RequestPermissions, permits, InstanceScope } from "@usine/core/access";
 import { visibleRepository } from "../access.ts";
 import type { LoadedInstance } from "@usine/config/instance";
+import { type Agent, sameAgent } from "@usine/core/agent";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
 import type { ItemKey } from "@usine/core/item";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
@@ -8,7 +9,13 @@ import * as RunState from "@usine/core/run/state";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl } from "@usine/engine/loop-control";
-import { type RunStoreError, RunEngine, UnconfirmedStops } from "@usine/engine/engine";
+import {
+  failedOnConfiguration,
+  holdsForConfiguration,
+  type RunStoreError,
+  RunEngine,
+  UnconfirmedStops,
+} from "@usine/engine/engine";
 import { type LoopSighting, RunReader, type RunSummary } from "@usine/engine/run-reader";
 import {
   type TranscriptEntry,
@@ -37,6 +44,7 @@ import {
   AwaitingPollView,
   ClosedRunView,
   ClosedUnchangedView,
+  ConfigurationHeldView,
   CycleBudgetUsedUpView,
   DeskView,
   LoopPausedView,
@@ -82,6 +90,20 @@ interface StallFacts {
   readonly creating: ReadonlyMap<RunSummaryView["id"], MachineView>;
   /** The Attempt on the Item whose parent task isn't confirmed stopped, for the Loop's open Run. */
   readonly stop: Option.Option<UnconfirmedStopView>;
+  /** The Loop's newest Run on the Item if it failed on its configuration. */
+  readonly configurationFailure: Option.Option<ConfigurationFailedRun>;
+}
+
+/** The Loop's newest Run on an Item, whose last Attempt failed on its configuration. */
+interface ConfigurationFailedRun {
+  readonly run: RunSummaryView;
+  /**
+   * Whether the engine's configuration hold keeps the Item from opening a Run of the Loop's loaded
+   * Agent.
+   */
+  readonly held: boolean;
+  /** Whether the loaded definition of the Run's Agent differs from the Run's. */
+  readonly agentChanged: boolean;
 }
 
 /**
@@ -96,6 +118,7 @@ const stallReason = ({
   queue,
   creating,
   stop,
+  configurationFailure,
 }: StallFacts): Option.Option<StallReasonView> => {
   const open = runs.find(({ state }) => RunState.OPEN_STATE_TAGS.some((tag) => tag === state));
   if (open !== undefined) {
@@ -132,6 +155,10 @@ const stallReason = ({
   if (Option.isSome(suppressing)) {
     return Option.some(SuppressedForOperatorView.make({ run: suppressing.value }));
   }
+  const held = Option.filter(configurationFailure, ({ held }) => held);
+  if (Option.isSome(held)) {
+    return Option.some(ConfigurationHeldView.make({ run: held.value.run }));
+  }
   if (Option.isSome(ask)) return Option.some(CycleBudgetUsedUpView.make({ ask: ask.value }));
   const owner = Option.flatMap(
     Option.flatMap(sighting, ({ run }) => run),
@@ -140,7 +167,13 @@ const stallReason = ({
   if (Option.isSome(owner)) {
     return Option.some(
       owner.value.state === "Failed"
-        ? RunFailedView.make({ run: owner.value })
+        ? RunFailedView.make({
+            run: owner.value,
+            agentChangedSinceConfigurationFailure: Option.exists(
+              configurationFailure,
+              ({ run, agentChanged }) => agentChanged && run.id === owner.value.id,
+            ),
+          })
         : ClosedUnchangedView.make({ run: owner.value }),
     );
   }
@@ -154,6 +187,7 @@ const stallReason = ({
 const REASON_ORDER: ReadonlyArray<StallReasonView["_tag"]> = [
   "AwaitingApproval",
   "SuppressedForOperator",
+  "ConfigurationHeld",
   "CycleBudgetUsedUp",
   "RunFailed",
   "ClosedUnchanged",
@@ -388,6 +422,38 @@ const makeDesk = Effect.gen(function* () {
         runSummaryView(summary, paused, runWorkers, waits, engineWaits),
       ]),
     );
+    const summaryOf = new Map(
+      [...summaries, ...history].map((summary) => [summary.run.id, summary]),
+    );
+    const loadedAgents = new Map(instance.agents.map(({ name, agent }) => [name, agent]));
+    /**
+     * Returns `newest` with the engine's configuration hold for `loopAgent` and whether its Agent
+     * changed, if it failed on its configuration. A summary leaves out the Agent's persona, so this
+     * reads the Run's snapshot, and only for such a Run.
+     */
+    const configurationFailure = Effect.fn("Operator.desk.configurationFailure")(function* (
+      newest: RunSummaryView | undefined,
+      loopAgent: Agent | undefined,
+    ) {
+      const summary = newest === undefined ? undefined : summaryOf.get(newest.id);
+      if (newest === undefined || summary === undefined || !failedOnConfiguration(summary)) {
+        return Option.none<ConfigurationFailedRun>();
+      }
+      const snapshot = yield* Effect.result(reader.inspect(newest.id));
+      if (Result.isFailure(snapshot)) {
+        yield* Effect.logWarning(
+          "Could not read the Run that failed on its configuration; the desk shows neither its hold nor Retry with current agent",
+          { runId: newest.id, errorTag: snapshot.failure._tag },
+        );
+        return Option.none<ConfigurationFailedRun>();
+      }
+      const runAgent = loadedAgents.get(snapshot.success.agent.name);
+      return Option.some<ConfigurationFailedRun>({
+        run: newest,
+        held: loopAgent !== undefined && holdsForConfiguration(snapshot.success, loopAgent),
+        agentChanged: runAgent !== undefined && !sameAgent(snapshot.success.agent, runAgent),
+      });
+    });
     const newestFirst = [...runs.values()].sort(
       (left, right) =>
         right.openedAt.localeCompare(left.openedAt) || right.id.localeCompare(left.id),
@@ -414,8 +480,12 @@ const makeDesk = Effect.gen(function* () {
     for (const { loop, item } of matches) {
       const link = links.get(item.itemKey);
       if (link === undefined) continue;
+      const loopRuns = newestFirst.filter(
+        (run) => run.loop === loop.name && run.itemKey === item.itemKey,
+      );
+      const loadedAgent = loadedAgents.get(loop.agent);
       const reason = stallReason({
-        runs: newestFirst.filter((run) => run.loop === loop.name && run.itemKey === item.itemKey),
+        runs: loopRuns,
         sighting: Option.fromNullishOr(
           sightings.find(
             (sighting) => sighting.loop === loop.name && sighting.itemKey === item.itemKey,
@@ -426,6 +496,7 @@ const makeDesk = Effect.gen(function* () {
         queue: queued,
         creating,
         stop: stopOn(item.itemKey),
+        configurationFailure: yield* configurationFailure(loopRuns[0], loadedAgent),
       });
       if (Option.isNone(reason)) continue;
       yield* Effect.logDebug("Matched Item is not moving", {
@@ -436,8 +507,12 @@ const makeDesk = Effect.gen(function* () {
         ...Match.valueTags(reason.value, {
           AwaitingApproval: ({ run }) => ({ runId: run.id }),
           SuppressedForOperator: ({ run }) => ({ runId: run.id }),
+          ConfigurationHeld: ({ run }) => ({ runId: run.id, agent: run.agent }),
           CycleBudgetUsedUp: ({ ask }) => ({ askId: ask.id }),
-          RunFailed: ({ run }) => ({ runId: run.id }),
+          RunFailed: ({ run, agentChangedSinceConfigurationFailure }) => ({
+            runId: run.id,
+            agentChangedSinceConfigurationFailure,
+          }),
           ClosedUnchanged: ({ run }) => ({ runId: run.id, state: run.state }),
           LoopPaused: () => ({}),
           WaitingForStop: ({ run, stop }) => ({
