@@ -39,13 +39,17 @@ import {
   CycleLimit,
   LoopCycleCount,
 } from "@usine/core/cycle-budget";
-import { EventId } from "@usine/core/event";
+import { DedupKey, Event, EventId } from "@usine/core/event";
 import { ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
-import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
+import {
+  RepositoryName,
+  RepositoryRevision,
+  canonicalRepositoryName,
+} from "@usine/core/repository";
 import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
-import { StepName } from "@usine/core/step";
+import { Step, StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
 import {
   ItemContentHash,
@@ -55,7 +59,7 @@ import {
 } from "@usine/engine/item-projection";
 import { UnconfirmedStop, UnconfirmedStops } from "@usine/engine/engine";
 import { LoopRuntimeState } from "@usine/engine/loop-control";
-import { LoopSighting, RunReader, RunSummary } from "@usine/engine/run-reader";
+import { LoopSighting, RunReader, RunSnapshot, RunSummary } from "@usine/engine/run-reader";
 import { TranscriptEntry, TranscriptSequence } from "@usine/engine/transcript";
 import { Source } from "@usine/expression/expression-engine";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
@@ -223,28 +227,69 @@ const sighting = (
   });
 
 const canceledByOperator = RunState.Canceled.make({ reason: RunState.OperatorCanceled.make() });
-/** A failed Run of `item` whose only Attempt failed on the configuration of `runAgent`. */
-const misconfigured = (id: string, item: number, openedAt: string, runAgent: Agent = agent) =>
-  RunSummary.make({
-    ...summary(id, item, RunState.Failed.make(), openedAt, [
-      attempt(
-        id,
-        openedAt,
-        Option.some(
-          AttemptFailed.make({
-            failure: ConfigurationFailure.make({
-              agent: runAgent.name,
-              harness: runAgent.brain.harness,
-              model: runAgent.brain.model,
-              message: `Claude has no model "${runAgent.brain.model}"`,
-            }),
-          }),
-        ),
-        Option.some(openedAt),
-      ),
-    ]),
+/** The snapshots that the desk reads with `RunReader.inspect`, by Run. */
+const snapshots = new Map<RunId, RunSnapshot>();
+/**
+ * Returns a failed Run of `item` whose only Attempt failed on the configuration of `runAgent`, and
+ * records its snapshot.
+ */
+const misconfigured = (
+  id: string,
+  item: number,
+  openedAt: string,
+  { runAgent = agent, resolved = false }: { runAgent?: Agent; resolved?: boolean } = {},
+) => {
+  const failed = attempt(
+    id,
+    openedAt,
+    Option.some(
+      AttemptFailed.make({
+        failure: ConfigurationFailure.make({
+          agent: runAgent.name,
+          harness: runAgent.brain.harness,
+          model: runAgent.brain.model,
+          message: `Claude has no model "${runAgent.brain.model}"`,
+        }),
+      }),
+    ),
+    Option.some(openedAt),
+  );
+  const resolvedFailureAttemptId = resolved ? Option.some(failed.id) : Option.none();
+  const summarized = RunSummary.make({
+    ...summary(id, item, RunState.Failed.make(), openedAt, [failed]),
+    resolvedFailureAttemptId,
     agent: runAgent,
   });
+  snapshots.set(
+    summarized.run.id,
+    RunSnapshot.make({
+      event: Event.make({
+        id: summarized.run.eventId,
+        dedupKey: DedupKey.make(summarized.run.eventId),
+        payload: { number: item },
+        receivedAt: time(openedAt),
+      }),
+      itemKey: summarized.itemKey,
+      run: summarized.run,
+      step: Step.make({
+        runId: summarized.run.id,
+        name: StepName.make("run"),
+        result: Option.none(),
+      }),
+      attempts: [failed],
+      resolvedFailureAttemptId,
+      closedAt: Option.none(),
+      approval: Option.none(),
+      runAgain: Option.none(),
+      repository,
+      revision: RepositoryRevision.make("main"),
+      task: AttemptTask.make("Work on it."),
+      agent: runAgent,
+      permissions: "write",
+    }),
+  );
+  return summarized;
+};
 const items = [
   issue(1, ["ready"]),
   issue(2, ["ready"]),
@@ -289,10 +334,7 @@ const runs = [
   ]),
   misconfigured("misconfigured-13", 13, "09:50:00"),
   // The operator marked the configuration failure resolved.
-  RunSummary.make({
-    ...misconfigured("resolved-14", 14, "09:50:00"),
-    resolvedFailureAttemptId: Option.some(AttemptId.make("resolved-14-attempt")),
-  }),
+  misconfigured("resolved-14", 14, "09:50:00", { resolved: true }),
   // A newer Run of the Loop on the Item succeeded.
   misconfigured("misconfigured-15", 15, "09:50:00"),
   summary("succeeded-15", 15, RunState.Succeeded.make(), "09:55:00", [
@@ -304,15 +346,12 @@ const runs = [
     ),
   ]),
   // The operator edited the Agent since the Run failed.
-  misconfigured(
-    "edited-16",
-    16,
-    "09:50:00",
-    Agent.make({
+  misconfigured("edited-16", 16, "09:50:00", {
+    runAgent: Agent.make({
       ...agent,
       brain: BrainSpec.make({ ...brain, model: ModelId.make("claude-old") }),
     }),
-  ),
+  }),
   summary("running-8", 8, RunState.Running.make(), "11:00:00", [
     attempt("running-8", "11:01:00", Option.none()),
   ]),
@@ -435,7 +474,12 @@ const deskLayer = (
     runForEvent: () => Effect.die("unused"),
     ciFixRuns: () => Effect.succeed(new Map()),
     latestPoolRateLimits: Effect.succeed([]),
-    inspect: () => Effect.die("unused"),
+    inspect: (runId) => {
+      const snapshot = snapshots.get(runId);
+      return snapshot === undefined
+        ? Effect.die(`the desk reads no snapshot of ${runId}`)
+        : Effect.succeed(snapshot);
+    },
     summary: () => Effect.die("unused"),
     evidence: () => Effect.die("unused"),
     list: () => Effect.succeed(all),

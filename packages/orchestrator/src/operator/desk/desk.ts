@@ -1,6 +1,7 @@
 import { RequestPermissions, permits, InstanceScope } from "@usine/core/access";
 import { visibleRepository } from "../access.ts";
 import type { LoadedInstance } from "@usine/config/instance";
+import type { Agent } from "@usine/core/agent";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
 import type { ItemKey } from "@usine/core/item";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
@@ -9,6 +10,7 @@ import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl } from "@usine/engine/loop-control";
 import {
+  failedOnConfiguration,
   holdsForConfiguration,
   type RunStoreError,
   RunEngine,
@@ -404,9 +406,39 @@ const makeDesk = Effect.gen(function* () {
         runSummaryView(summary, paused, runWorkers, waits, engineWaits),
       ]),
     );
-    const snapshots = new Map(
+    const summaryOf = new Map(
       [...summaries, ...history].map((summary) => [summary.run.id, summary]),
     );
+    /**
+     * Returns `newest` if the engine's configuration hold keeps it from opening a Run of `agent`.
+     * A summary leaves out the Agent's persona, so this reads the Run's snapshot, and only for a
+     * Run that failed on its configuration.
+     */
+    const configurationHold = Effect.fn("Operator.desk.configurationHold")(function* (
+      newest: RunSummaryView | undefined,
+      agent: Agent | undefined,
+    ) {
+      const summary = newest === undefined ? undefined : summaryOf.get(newest.id);
+      if (
+        newest === undefined ||
+        agent === undefined ||
+        summary === undefined ||
+        !failedOnConfiguration(summary)
+      ) {
+        return Option.none<RunSummaryView>();
+      }
+      const snapshot = yield* Effect.result(reader.inspect(newest.id));
+      if (Result.isFailure(snapshot)) {
+        yield* Effect.logWarning(
+          "Could not read the Run that may hold its Item for a configuration failure; the desk doesn't show the hold",
+          { runId: newest.id, errorTag: snapshot.failure._tag },
+        );
+        return Option.none<RunSummaryView>();
+      }
+      return holdsForConfiguration(snapshot.success, agent)
+        ? Option.some(newest)
+        : Option.none<RunSummaryView>();
+    });
     const loadedAgents = new Map(instance.agents.map(({ name, agent }) => [name, agent]));
     const newestFirst = [...runs.values()].sort(
       (left, right) =>
@@ -450,14 +482,7 @@ const makeDesk = Effect.gen(function* () {
         queue: queued,
         creating,
         stop: stopOn(item.itemKey),
-        configurationHold: Option.filter(Option.fromNullishOr(loopRuns[0]), (newest) => {
-          const snapshot = snapshots.get(newest.id);
-          return (
-            snapshot !== undefined &&
-            loadedAgent !== undefined &&
-            holdsForConfiguration(snapshot, loadedAgent)
-          );
-        }),
+        configurationHold: yield* configurationHold(loopRuns[0], loadedAgent),
       });
       if (Option.isNone(reason)) continue;
       yield* Effect.logDebug("Matched Item is not moving", {

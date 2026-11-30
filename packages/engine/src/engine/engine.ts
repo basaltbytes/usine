@@ -550,7 +550,11 @@ export {
 } from "./submission.ts";
 export { RunAgainRequest, RunAgainResult } from "./run-again.ts";
 export { RetryRequest } from "./retry.ts";
-export { type ConfigurationHoldFacts, holdsForConfiguration } from "./lifecycle.ts";
+export {
+  type ConfigurationHoldFacts,
+  failedOnConfiguration,
+  holdsForConfiguration,
+} from "./lifecycle.ts";
 export { RunEngineShutdown } from "./shutdown.ts";
 export { UnconfirmedStop, UnconfirmedStops } from "./unconfirmed-stops.ts";
 export {

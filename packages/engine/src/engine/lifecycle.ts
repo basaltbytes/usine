@@ -499,23 +499,29 @@ export interface ConfigurationHoldFacts {
 }
 
 /**
+ * Whether `run` failed with a configuration failure on its last Attempt that the operator hasn't
+ * resolved. `holdsForConfiguration` adds the Agent comparison.
+ */
+export const failedOnConfiguration = (run: Omit<ConfigurationHoldFacts, "agent">): boolean => {
+  const last = run.attempts.at(-1);
+  return (
+    run.run.state._tag === "Failed" &&
+    last !== undefined &&
+    !Option.contains(run.resolvedFailureAttemptId, last.id) &&
+    Option.exists(
+      last.outcome,
+      (outcome) => outcome._tag === "Failed" && outcome.failure._tag === "ConfigurationFailure",
+    )
+  );
+};
+
+/**
  * Whether `newest`, the Loop's newest Run on an Item, keeps a Run of `agent` from opening: its
  * last Attempt failed with a configuration failure that the operator hasn't resolved, and its
  * Agent definition equals `agent`, so a new Run would fail the same way.
  */
-export const holdsForConfiguration = (newest: ConfigurationHoldFacts, agent: Agent): boolean => {
-  const last = newest.attempts.at(-1);
-  return (
-    newest.run.state._tag === "Failed" &&
-    last !== undefined &&
-    !Option.contains(newest.resolvedFailureAttemptId, last.id) &&
-    Option.exists(
-      last.outcome,
-      (outcome) => outcome._tag === "Failed" && outcome.failure._tag === "ConfigurationFailure",
-    ) &&
-    sameAgent(newest.agent, agent)
-  );
-};
+export const holdsForConfiguration = (newest: ConfigurationHoldFacts, agent: Agent): boolean =>
+  failedOnConfiguration(newest) && sameAgent(newest.agent, agent);
 
 type SuppressionDecision =
   | { readonly _tag: "Suppress" }

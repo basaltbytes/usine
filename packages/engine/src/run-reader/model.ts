@@ -117,8 +117,8 @@ export class RunSummary extends Schema.Class<
   runAgain: Schema.Option(RunAgain),
   /** The managed repo checked out for this run. */
   repository: RepositoryName,
-  /** The Agent definition the Run opened with. */
-  agent: Agent,
+  /** The selected agent’s name and child-session brain. */
+  agent: Schema.Struct(Struct.pick(Agent.fields, ["name", "brain"])),
 }) {}
 
 /** Builds polling metadata from a snapshot already loaded for a detail read. */
