@@ -8,7 +8,7 @@ import { RepositoryMark } from "~/components/repository-mark";
 import { CommandGroup, CommandItem } from "~/components/ui/command";
 import { projectId, projectName } from "~/lib/overview";
 import { useProjectLinks } from "~/hooks/use-project-links";
-import { useWebPages } from "~/hooks/use-web-pages";
+import { useShowsView } from "~/hooks/use-web-pages";
 import { paletteCopy } from "./strings";
 
 type NavigationCommandsProps = {
@@ -20,7 +20,7 @@ type NavigationCommandsProps = {
 export const NavigationCommands = ({ overview, select, searching }: NavigationCommandsProps) => {
   const navigate = useNavigate();
   const projectLinks = useProjectLinks();
-  const configurationPages = useWebPages() === "all" ? CONFIGURATION_PAGES : [];
+  const configurationPages = useShowsView("configuration") ? CONFIGURATION_PAGES : [];
   const tasks = new Map(
     overview.projects
       .flatMap(({ board }) => board.lanes.flatMap(({ items }) => items))

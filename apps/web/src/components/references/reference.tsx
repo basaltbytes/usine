@@ -6,7 +6,7 @@ import { type ComponentProps, type ReactNode, use } from "react";
 import { LabelBadge } from "~/components/label-badge";
 import { RunChip, TaskChip } from "~/components/references/chips";
 import { ReferenceScopeContext } from "~/components/references/scope";
-import { useWebPages } from "~/hooks/use-web-pages";
+import { useShowsView } from "~/hooks/use-web-pages";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery, projectId } from "~/lib/overview";
 import {
@@ -43,7 +43,7 @@ type ResolvedProps = {
 };
 
 const Resolved = ({ reference, place, data, written }: ResolvedProps) => {
-  const allPages = useWebPages() === "all";
+  const configuration = useShowsView("configuration");
   const resolution = resolveReference(reference, data);
   switch (resolution._tag) {
     case "Task":
@@ -71,8 +71,7 @@ const Resolved = ({ reference, place, data, written }: ResolvedProps) => {
     case "Label":
       return <LabelBadge name={resolution.label.name} label={resolution.label} />;
     case "Configuration":
-      // The essential pages hide configuration, so the name stays as written.
-      return allPages ? (
+      return configuration ? (
         <Link {...configurationLink(resolution.kind, resolution.name)}>{written}</Link>
       ) : (
         written

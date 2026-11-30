@@ -1,5 +1,5 @@
 import { useCan } from "~/lib/permissions";
-import { useWebPages } from "~/hooks/use-web-pages";
+import { useShowsView } from "~/hooks/use-web-pages";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import { KeyIcon, SignOutIcon, UsersIcon } from "@phosphor-icons/react";
 import { useState } from "react";
@@ -11,7 +11,8 @@ import { membersLabel, tokensPageLabel, signOutLabel } from "~/lib/strings";
 
 export const SessionMenu = () => {
   const admin = useCan("admin");
-  const allPages = useWebPages() === "all";
+  const members = useShowsView("members");
+  const tokens = useShowsView("tokens");
   const matchRoute = useMatchRoute();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -29,7 +30,7 @@ export const SessionMenu = () => {
     <>
       {error !== undefined && <ErrorAlert message={error} />}
       <SidebarMenu>
-        {admin && allPages && (
+        {admin && members && (
           <SidebarMenuItem>
             <SidebarMenuButton
               isActive={matchRoute({ to: "/members" }) !== false}
@@ -40,7 +41,7 @@ export const SessionMenu = () => {
             </SidebarMenuButton>
           </SidebarMenuItem>
         )}
-        {allPages && (
+        {tokens && (
           <SidebarMenuItem>
             <SidebarMenuButton
               isActive={matchRoute({ to: "/tokens" }) !== false}

@@ -5,14 +5,15 @@ import { statisticsQuery } from "~/lib/statistics/queries";
 import { deskQuery } from "~/lib/desk/queries";
 import { overviewQuery } from "~/lib/overview";
 import { canReadOverview, sessionQuery } from "~/lib/permissions";
+import { showsStatistics } from "~/hooks/use-web-pages";
 import { RouteError, RoutePending } from "~/components/route-status";
 
-/** Loads the default Statistics window, which `settings.web_pages: essential` hides. */
+/** Loads the default Statistics window when Overview shows Statistics. */
 const loadStatistics = async (queryClient: QueryClient) => {
   const { permissions } = await queryClient.ensureQueryData(sessionQuery());
   if (!canReadOverview(permissions)) return;
   const { webPages } = await queryClient.ensureQueryData(overviewQuery());
-  if (webPages === "all") await queryClient.ensureQueryData(statisticsQuery("30d"));
+  if (showsStatistics(webPages)) await queryClient.ensureQueryData(statisticsQuery("30d"));
 };
 
 export const Route = createFileRoute("/")({

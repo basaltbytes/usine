@@ -4463,7 +4463,7 @@ describe("Operator.setup", () => {
         Layer.mergeAll(
           Layer.mock(OperatorObservation)({
             overview: Effect.succeed(
-              ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
+              ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "essential" }),
             ),
           }),
           Layer.mock(AttentionAcknowledgements)({
@@ -4486,6 +4486,7 @@ describe("Operator.setup", () => {
         const overview = yield* operator.overview;
         assert(overview._tag === "NeedsSetup");
         assert.strictEqual(overview.errorTag, "SecretsFileError");
+        assert.strictEqual(overview.webPages, "essential");
 
         const denied = yield* operator
           .dismissNeed(key)

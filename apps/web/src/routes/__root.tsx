@@ -65,6 +65,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from "~/components/ui/s
 import { ConfigurationCrumbs } from "~/components/configuration/navigation";
 import { NotificationTray } from "~/components/needs-you/notification-tray";
 import { PageNotShown } from "~/components/page-not-shown";
+import { showsView } from "~/hooks/use-web-pages";
 import { rejectionMessage } from "~/lib/api";
 import {
   attentionQuery,
@@ -86,14 +87,6 @@ const ConversationPanel = lazy(() =>
     default: panel,
   })),
 );
-
-/** The views that `settings.web_pages: essential` hides. */
-const HIDDEN_VIEWS: ReadonlySet<OperatorView> = new Set([
-  "configuration",
-  "members",
-  "tokens",
-  "conversations",
-]);
 
 /**
  * `run` and `conversation` are in the root search so the Run drawer and the supervisor inbox can
@@ -294,12 +287,11 @@ const Shell = () => {
     ...attentionQuery(),
     select: (view) => view.needsYou,
   });
-  const essential = data.webPages === "essential";
+  const inbox = showsView(data.webPages, "conversations");
   const { run, conversation: requested } = Route.useSearch();
-  // The supervisor inbox is hidden with the essential pages, so the search param opens nothing.
-  const conversation = essential ? undefined : requested;
+  const conversation = inbox ? requested : undefined;
   const view = useOperatorView();
-  const hidden = essential && HIDDEN_VIEWS.has(view);
+  const hidden = !showsView(data.webPages, view);
   // Plain useNavigate resolves "." against the current route; Route.useNavigate would pin it to "/".
   const navigate = useNavigate();
   const params = useParams({ strict: false });
@@ -340,7 +332,6 @@ const Shell = () => {
             ).size
           }
           live={live}
-          webPages={data.webPages}
         />
         <SidebarInset className="h-svh min-w-0 overflow-hidden">
           <PageCommandsProvider>
@@ -367,7 +358,7 @@ const Shell = () => {
                 </BreadcrumbList>
               </Breadcrumb>
               <CommandPalette overview={data} />
-              {!essential && <InboxButton />}
+              {inbox && <InboxButton />}
               <NotificationTray needs={needs} />
             </header>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -446,7 +437,9 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       queryClient
         .ensureQueryData(overviewQuery())
         .then(({ webPages }) =>
-          webPages === "essential" ? undefined : loadConversations(queryClient, conversation),
+          showsView(webPages, "conversations")
+            ? loadConversations(queryClient, conversation)
+            : undefined,
         ),
       queryClient.ensureQueryData(attentionQuery()),
       // A rejected drawer query is displayed inside the drawer.

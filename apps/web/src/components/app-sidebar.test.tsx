@@ -35,7 +35,6 @@ const links = (webPages: "all" | "essential") => {
               needsYouTotal={0}
               runningTotal={0}
               live
-              webPages={webPages}
             />
           </SidebarProvider>
         </RouterContextProvider>

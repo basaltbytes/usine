@@ -1,7 +1,7 @@
 import { useCanOperateRepository } from "~/lib/permissions";
 import { WorkerQuotaAsk } from "./worker-quota-ask";
 import { OpenWorker } from "./open-worker";
-import { useWebPages } from "~/hooks/use-web-pages";
+import { useShowsView } from "~/hooks/use-web-pages";
 import { itemName } from "~/components/item/mark";
 import { usePageCommands } from "~/components/command-palette/context";
 import { Link } from "@tanstack/react-router";
@@ -137,7 +137,7 @@ type NeedEntryProps = {
 
 const NeedEntry = ({ need }: NeedEntryProps) => {
   const openRun = useOpenRun();
-  const allPages = useWebPages() === "all";
+  const configuration = useShowsView("configuration");
   const dismiss = <DismissNeed need={need} action="dismissNeed" />;
   switch (need._tag) {
     case "WebhookSilenceNeed":
@@ -152,7 +152,7 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
           copy={needCopy(need)}
           dismiss={dismiss}
           actions={
-            allPages ? (
+            configuration ? (
               <Button
                 variant="ghost"
                 nativeButton={false}

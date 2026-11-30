@@ -8,8 +8,15 @@ import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanst
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WorkerName } from "@usine/core/worker";
+import { UpgradeWait } from "@usine/engine/engine";
+import { ReleaseVersion } from "@usine/core/upgrade";
+import { DateTime } from "effect";
 import {
   DegradedCheckView,
+  UnconfiguredWorkerNeed,
+  UpgradeDrainNeed,
+  WorkerPreflightNeed,
+  WorkerQuotaNeed,
   PassedCheckView,
   QueuedForWorkerView,
   ReadyOverview,
@@ -242,10 +249,35 @@ describe("Desk", () => {
 });
 
 describe("Desk with each web pages setting", () => {
-  /** Renders the Overview page with no projects and `webPages`. */
+  const worker = WorkerName.make("eu-1");
+  const configurationNeeds = [
+    UpgradeDrainNeed.make({
+      id: "upgrade-drain",
+      wait: UpgradeWait.make({
+        target: ReleaseVersion.make("1.2.3"),
+        since: DateTime.makeUnsafe(now),
+      }),
+      deferredRuns: 1,
+    }),
+    WorkerQuotaNeed.make({ id: "worker-quota:eu-1", worker, message: "Quota exceeded" }),
+    WorkerPreflightNeed.make({ id: "worker-preflight:eu-1", worker, message: "No Docker" }),
+    UnconfiguredWorkerNeed.make({
+      id: "unconfigured-worker:eu-1",
+      worker,
+      attempts: 1,
+      running: 0,
+    }),
+  ];
+
+  /** Renders the Overview page with no projects, the needs that link to configuration, and `webPages`. */
   const renderDesk = (webPages: "all" | "essential") => {
     const queryClient = new QueryClient();
-    const view = ReadyOverview.make({ ...overview, projects: [], webPages });
+    const view = ReadyOverview.make({
+      ...overview,
+      projects: [],
+      needsYou: configurationNeeds,
+      webPages,
+    });
     queryClient.setQueryData(overviewQuery().queryKey, view);
     queryClient.setQueryData(attentionQuery().queryKey, view);
     queryClient.setQueryData(deskQuery().queryKey, desk);
@@ -270,13 +302,18 @@ describe("Desk with each web pages setting", () => {
     assert.include(html, 'id="desk-statistics"');
     assert.include(html, 'href="/configuration/projects"');
     assert.include(text(html), "No projects");
+    assert.include(html, 'href="/configuration/settings"');
+    assert.include(html, 'href="/configuration/workers/eu-1"');
+    assert.include(text(html), "Open worker");
   });
 
-  it("omits Statistics and the projects link with the essential pages", () => {
+  it("omits Statistics and every configuration link with the essential pages", () => {
     const html = renderDesk("essential");
     assert.notInclude(html, 'id="desk-statistics"');
     assert.notInclude(html, 'href="/configuration');
     assert.include(text(html), "No projects");
     assert.include(text(html), "Needs attention");
+    assert.include(text(html), "Upgrade waiting");
+    assert.notInclude(text(html), "Open worker");
   });
 });
