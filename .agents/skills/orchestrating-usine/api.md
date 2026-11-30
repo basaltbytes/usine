@@ -9,7 +9,8 @@
 | `GET /api/version` | Running server version. Also the auth probe. |
 | `GET /api/overview` | `needsYou` (each entry has `_tag`, `runId`, `item`), projects with runs and board, loops with `paused`. |
 | `GET /api/desk` | Attempts in flight, stalled items with reason, last 10 closed runs, worker slots and preflights, poll times. |
-| `GET /api/runs/<runId>` | Run, attempts, and the newest 500 transcript rows per attempt. `?after=<seq>` pages forward. |
+| `GET /api/runs/<runId>` | Run state, task, result message, report, worker, usage. No transcript rows. |
+| `GET /api/runs/<runId>/transcript` | One page of the newest attempt's transcript, newest entry first: `entries` (`sequence`, `kind`, `text`) and `next`. Pass `next`'s `attempt`, `before`, and `offset` as query parameters for the page before it; `next` is null at the start. |
 | `GET /api/runs/<runId>/github-changes` | Comments, labels, and reviews the run posted. |
 | `GET /api/projects/<owner>/<repo>/tasks/<item>` | The task around an issue or PR number: items, runs, posted comments. |
 | `GET /api/statistics?window=7d` | Tasks done, time per task, first time right. `/api/statistics/runs` for per-loop and per-agent figures. |
@@ -58,12 +59,8 @@ scripts/usine-api.sh POST /api/upgrade '{"timing":"now","version":"0.4.1-next.27
 
 ## Transcript queries
 
-The runtime store is SQLite on the host, readable while the server runs:
+Page `GET /api/runs/<runId>/transcript` back to the start, then sort the entries by `sequence` and search them: a `ToolStarted` entry's `text` holds the command, and the `ToolFinished` entry after it the output.
 
-```sh
-ssh $USINE_SSH "cd $USINE_DIR && sqlite3 -readonly .usine/runtime.sqlite \"select sent_at, envelope from usine_attempt_transcripts where envelope like '%PoolRateLimitsUpdated%' order by rowid desc limit 1\""
-```
+The runtime store is SQLite on the host (`.usine/runtime.sqlite`, table `usine_attempt_transcripts`), readable while the server runs, for a question that spans runs. The dogfood orchestrator has no `sqlite3` binary; copy the file out or use the API there.
 
-`PoolRateLimitsUpdated` carries the harness plan's `usedPercent` and `resetsAt`; check it before queuing a large batch on a subscription plan.
-
-A steer to the `Parent` while it waits on a child isn't seen by the child (#835): steer the child, or post the finding on the PR and send the item back through the findings lane.
+`PoolRateLimitsUpdated` entries carry the harness plan's `usedPercent` and `resetsAt`; check the newest one before queuing a large batch on a subscription plan.
