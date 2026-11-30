@@ -1,12 +1,17 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ToolFinished } from "@usine/core/agent/session";
+import { type InterventionState, OperatorMessage, Steer } from "@usine/core/attempt/channel";
 import { Cause, Deferred, Effect, Fiber, Option, Queue, Ref, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkerName } from "@usine/core/worker";
 import { type ChildHost, LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
 import { AdmissionContext, AdmittedBrain } from "../../src/harness/admission.ts";
-import { type ContinuationPolicy, continuationPolicy } from "../../src/harness/continuation.ts";
+import {
+  CONTINUATION_MESSAGE,
+  type ContinuationPolicy,
+  continuationPolicy,
+} from "../../src/harness/continuation.ts";
 import { SessionSpec } from "../../src/harness/contract.ts";
 import { codingAgent } from "../../src/harness/launch.ts";
 import { sessionRecovery } from "../../src/harness/recovery.ts";
@@ -18,7 +23,13 @@ import {
   SessionOperationError,
   WorkingDirectory,
 } from "../../src/runtime.ts";
-import { capturedLogs, child, conversation, loggedTimes } from "./conversation/fixture.ts";
+import {
+  capturedLogs,
+  child,
+  conversation,
+  loggedTimes,
+  noDelivery,
+} from "./conversation/fixture.ts";
 
 const remote = RemoteShell.make({
   ssh: { command: "ssh", args: [] },
@@ -65,6 +76,8 @@ const scripted = (
     readonly held?: boolean;
     /** Whether the recovery runs the shared policy's own `recover` instead of a stub. */
     readonly sharedRecover?: boolean;
+    /** The operator input that the operator sends when the first reopen opened the new process. */
+    readonly inputAfterReopen?: Steer | OperatorMessage;
   },
 ) =>
   Effect.gen(function* () {
@@ -129,6 +142,8 @@ const scripted = (
     const lostSends = yield* Ref.make(options.lostSends ?? 0);
     const failing = yield* Deferred.make<void>();
     const failed = yield* Deferred.make<void>();
+    const scope = yield* Effect.scope;
+    const intervening = yield* Deferred.make<Fiber.Fiber<InterventionState, AgentSessionError>>();
     const recovery = yield* sessionRecovery({
       sessionId: session.id,
       host: options.host ?? remote,
@@ -137,6 +152,7 @@ const scripted = (
         processLost: step("processLost").pipe(Effect.andThen(controls.processLost)),
         processRestarted: step("processRestarted").pipe(Effect.andThen(controls.processRestarted)),
         recover: controls.recover,
+        recoveryEnded: controls.recoveryEnded,
         isClosing: Effect.flatMap(Ref.get(closing), (closed) =>
           closed ? Effect.succeed(true) : controls.isClosing,
         ),
@@ -152,7 +168,16 @@ const scripted = (
         yield* step("reopen");
         if (options.reopenFails === true)
           return yield* failure("The new process didn't start", new Error("refused"));
-        return yield* Ref.updateAndGet(opened, (index) => index + 1);
+        const index = yield* Ref.updateAndGet(opened, (count) => count + 1);
+        const input = options.inputAfterReopen;
+        if (index === 1 && input !== undefined) {
+          const fiber = yield* Effect.forkIn(controls.intervene(input, noDelivery), scope, {
+            startImmediately: true,
+          });
+          yield* Deferred.succeed(intervening, fiber);
+          yield* Effect.yieldNow;
+        }
+        return index;
       }),
       history: (index) =>
         step(`history of process ${index}`).pipe(
@@ -201,6 +226,7 @@ const scripted = (
       stopping,
       failing,
       failed,
+      intervening,
     };
   });
 
@@ -236,6 +262,63 @@ describe("the recovery of a session from a lost harness process", () => {
           assert.deepStrictEqual(inFlight, []);
         }),
     );
+
+  for (const input of [
+    Steer.make({ message: "Use pnpm." }),
+    OperatorMessage.make({ message: "Wait for my review." }),
+  ])
+    it.effect(
+      `sends once a${input._tag === "Steer" ? " steer" : "n operator message"} that the operator sends right after the reopen`,
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* scripted(`input-after-reopen-${input._tag}`, {
+            inputAfterReopen: input,
+            sharedRecover: true,
+          });
+          yield* Effect.forkChild(harness.recovery.loop);
+          yield* Queue.fail(harness.first, lost);
+          const intervening = yield* Deferred.await(harness.intervening);
+          yield* Effect.yieldNow.pipe(
+            Effect.repeat({ until: () => harness.steps.includes("processRestarted") }),
+          );
+          // This message follows the first one. A message to a stopped session also sends the
+          // unsent messages before it.
+          yield* harness.intervene(OperatorMessage.make({ message: "Then merge." }), noDelivery);
+          assert.isTrue((yield* Fiber.join(intervening)).queued);
+          const sent = [
+            ...harness.steps
+              .filter((step) => step.startsWith("send "))
+              .map((step) => step.slice(5)),
+            ...harness.turns.map(({ message }) => message),
+          ];
+          assert.deepStrictEqual(
+            sent.filter((message) => message === input.message),
+            [input.message],
+          );
+          assert.include(harness.steps, `send ${CONTINUATION_MESSAGE}`);
+          assert.deepStrictEqual(
+            harness.turns.map(({ message }) => message),
+            [input.message, "Then merge."],
+          );
+        }),
+    );
+
+  it.effect("refuses an operator message that waits for a recovery that fails the session", () =>
+    Effect.gen(function* () {
+      const harness = yield* scripted("input-after-failed-reopen", {
+        historyLoses: true,
+        inputAfterReopen: OperatorMessage.make({ message: "Wait for my review." }),
+      });
+      yield* Effect.forkChild(harness.recovery.loop);
+      yield* Queue.fail(harness.first, lost);
+      const error = yield* Effect.flip(Fiber.join(harness.result));
+      assert.strictEqual(error, lost);
+      const intervening = yield* Deferred.await(harness.intervening);
+      const refused = yield* Effect.flip(Fiber.join(intervening));
+      assert.strictEqual(refused.message, "This session has already returned");
+      assert.deepStrictEqual(harness.turns, []);
+    }),
+  );
 
   it.effect("reopens a remote process again when it is lost during the continuation send", () => {
     const logs = capturedLogs();

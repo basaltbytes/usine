@@ -12,7 +12,17 @@ import {
   type OperatorMessage,
   type Steer,
 } from "@usine/core/attempt/channel";
-import { Array as Arr, Deferred, Effect, Fiber, Option, Predicate, Ref, Semaphore } from "effect";
+import {
+  Array as Arr,
+  Deferred,
+  Effect,
+  Fiber,
+  Latch,
+  Option,
+  Predicate,
+  Ref,
+  Semaphore,
+} from "effect";
 import {
   type AgentSessionError,
   type InterruptedTool,
@@ -114,6 +124,9 @@ interface ConversationState extends WaitState {
  * replaces the answer, and an answer whose work ended returns once `BACKGROUND_TURN_GRACE` passes
  * without a turn. The adapter calls `turnStarted`, `turnEnded`, `processLost`, and
  * `processRestarted` from one fiber or several: each takes the conversation's lock.
+ *
+ * From `processLost` until `recoveryEnded`, operator actions wait, so that none reaches the new
+ * process before `recover` sends the unread messages to it.
  */
 export const sessionConversation = Effect.fn("SessionConversation.make")(function* <S>(
   options: ConversationOptions<S>,
@@ -121,6 +134,10 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
   const { session, channel, policy } = options;
   const { restored, journal } = policy;
   const mutex = yield* Semaphore.make(1);
+  /** Closed while the session recovers from a lost harness process. */
+  const recovered = yield* Latch.make(true);
+  /** Keeps operator actions in order while they wait for a recovery. */
+  const actions = yield* Semaphore.make(1);
   const scope = yield* Effect.scope;
   const restoredAt = yield* channel.toolCalls;
   const restoredAfter = yield* channel.toolResults;
@@ -557,11 +574,11 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
     return taken;
   });
 
-  const intervene = Effect.fn("SessionConversation.intervene")(function* (
-    action: OperatorAction,
-    onDelivery: OnDelivery,
-  ) {
-    yield* Effect.annotateCurrentSpan({ sessionId: session.id, action: action._tag });
+  /**
+   * Applies `action`, or returns `None` while the session recovers from a lost harness process.
+   * The caller holds the mutex.
+   */
+  const apply = Effect.fnUntraced(function* (action: OperatorAction, onDelivery: OnDelivery) {
     if (yield* channel.isTerminal) {
       return yield* SessionOperationError.make({
         operation: "steer",
@@ -570,6 +587,7 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
         cause: new Error("session closed"),
       });
     }
+    if (!Latch.isOpen(recovered)) return Option.none();
     const taken: MessageTaken =
       action._tag === "Release"
         ? yield* release
@@ -584,8 +602,28 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
       paused,
       queued: taken !== "read",
     });
-    return InterventionState.make({ held, paused, queued: taken !== "read" });
-  }, mutex.withPermits(1));
+    return Option.some(InterventionState.make({ held, paused, queued: taken !== "read" }));
+  });
+
+  /**
+   * Applies `action` once the session no longer recovers from a lost harness process, after the
+   * operator actions before it.
+   */
+  const intervene = Effect.fn("SessionConversation.intervene")(function* (
+    action: OperatorAction,
+    onDelivery: OnDelivery,
+  ) {
+    yield* Effect.annotateCurrentSpan({ sessionId: session.id, action: action._tag });
+    for (;;) {
+      const applied = yield* mutex.withPermits(1)(apply(action, onDelivery));
+      if (Option.isSome(applied)) return applied.value;
+      yield* Effect.logInfo(
+        "The session recovers from a lost harness process; the operator's action waits for the recovery",
+        { sessionId: session.id, action: action._tag },
+      );
+      yield* recovered.await;
+    }
+  }, actions.withPermits(1));
 
   if (Option.isSome(restored.idle) && restored.idleAnsweredOperator) {
     yield* Ref.update(state, (current) => ({ ...current, operatorInput: Option.some(restoredAt) }));
@@ -647,10 +685,20 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
      */
     turnEnded: endTurn,
     /**
-     * Records that the harness process was lost: ends the wait for its background work and keeps
-     * the answer that an ended wait kept for the recovery.
+     * Records that the harness process was lost: ends the wait for its background work, keeps the
+     * answer that an ended wait kept for the recovery, and holds operator actions until
+     * `recoveryEnded`.
      */
-    processLost: mutex.withPermits(1)(cancelWait("process restarted")),
+    processLost: mutex.withPermits(1)(
+      recovered.close.pipe(Effect.andThen(cancelWait("process restarted"))),
+    ),
+    /** Records that the recovery from a lost harness process ended, and runs the held actions. */
+    recoveryEnded: Effect.gen(function* () {
+      if (yield* recovered.open)
+        yield* Effect.logInfo("The recovery from a lost harness process ended", {
+          sessionId: session.id,
+        });
+    }),
     /**
      * Records that a new harness process replaced the lost one: clears the earlier process's own
      * inputs, marks queued operator messages unsent for the new process, and records the

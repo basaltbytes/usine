@@ -26,7 +26,7 @@ const MAX_CONSECUTIVE_LOSSES = 3;
 /** The conversation operations that a recovery runs. */
 type RecoveringConversation = Pick<
   Effect.Success<ReturnType<typeof sessionConversation>>,
-  "processLost" | "processRestarted" | "recover" | "isClosing"
+  "processLost" | "processRestarted" | "recover" | "recoveryEnded" | "isClosing"
 >;
 
 /**
@@ -90,8 +90,9 @@ interface SessionRecovery<R> {
  * Makes the recovery of `options`' session. A recovery ends the conversation's wait for background
  * work, releases the lost process, reopens the saved conversation inside `policy.reopen`, reads
  * its history, ends the calls in flight, resets the conversation's inbox, and sends the
- * continuation with `conversation.recover`. A remote process that is lost during a recovery is
- * recovered again, up to three times in a row.
+ * continuation with `conversation.recover`. The conversation holds operator actions from
+ * `processLost` until the recovery ends, so none reaches the new process before the reset. A remote
+ * process that is lost during a recovery is recovered again, up to three times in a row.
  */
 export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R>(
   options: RecoveryOptions<A, R>,
@@ -132,7 +133,7 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
    * Recovers the session from the loss `lost`, and again each time that the new process is lost
    * during the recovery, until a recovery succeeds or fails otherwise. Fails with the loss of the
    * new process when it is lost `MAX_CONSECUTIVE_LOSSES` times in a row. Stops recovering once the
-   * session needs no more reads.
+   * session needs no more reads. Ends the conversation's recovery however it ends.
    */
   const recover = Effect.fn("HarnessRecovery.recover")(function* (lost: ChildProcessLost) {
     yield* Effect.annotateCurrentSpan(fields);
@@ -161,7 +162,7 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
       );
       loss = again.value;
     }
-  });
+  }, Effect.ensuring(conversation.recoveryEnded));
 
   const loop = Effect.gen(function* () {
     yield* Ref.set(reading, true);
