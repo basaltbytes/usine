@@ -102,7 +102,7 @@ One read asks GitHub once per distinct bot, including the App for board moves, f
 
 ### Cycle budgets, run again, and failure resolution
 
-Cycle exhaustion is a `CycleBudgetNeed` in the overview and marks the card as needing attention. `Operator.resetCycleBudget` answers the exact ask at `POST /api/cycle-budgets/reset` with `{ "askId": "…" }`. It returns the CI fix event IDs that the reset replayed in `replayedCiFixEventIds`, and the web app reports their number in a toast. A stale or differently answered ask returns 409. GitHub delivery of these asks is [#36](https://github.com/basaltbytes/usine/issues/36).
+Cycle exhaustion is a `CycleBudgetNeed` in the overview and marks the card as needing attention. `Operator.resetCycleBudget` answers the exact ask at `POST /api/cycle-budgets/reset` with `{ "askId": "…" }`. It returns the CI fix event IDs that the reset replayed in `replayedCiFixEventIds`, and the web app reports their number in a toast. A stale or differently answered ask returns 409. The reset needs `operate` on the project of the ask's repository, also when the ask is already answered, so a repeated reset returns an empty list to a project operator as it does to an admin. A permission request for an ask that isn't open is refused. GitHub delivery of these asks is [#36](https://github.com/basaltbytes/usine/issues/36).
 
 After a reset, polling restarts the repo cursor, fetches current items, and evaluates active loops before opening runs. It retries a failed refresh. Each item fetch captures its budget generation, so a reset supersedes in-flight observations, and new events use the current loop configuration. A reset whose repository is no longer configured is acknowledged on the next poll.
 

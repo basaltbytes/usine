@@ -2566,6 +2566,7 @@ describe("Operator", () => {
       const budgets = Layer.succeed(CycleBudgets)({
         generation: () => Effect.succeed(CycleGeneration.make(0)),
         asks: Ref.get(asks),
+        answeredAskRepository: () => Effect.succeedNone,
         pendingResets: Effect.succeed([]),
         acknowledgeReset: () => Effect.die("unused"),
         close: () => Effect.die("unused"),
@@ -3891,11 +3892,29 @@ describe("Operator write access", () => {
       }),
     ],
   });
+  const betaAskId = CycleBudgetAskId.make("beta-budget");
+  const betaAsk = CycleBudgetAsk.make({
+    ...ask,
+    id: betaAskId,
+    itemKey: ItemKey.make("github:acme/hidden:7"),
+    repository: RepositoryName.make("acme/hidden"),
+    loop: LoopName.make("beta/review"),
+    counts: [
+      LoopCycleCount.make({
+        loop: LoopName.make("beta/review"),
+        admitted: CycleCount.make(3),
+        completed: CycleCount.make(3),
+      }),
+    ],
+  });
+  const answeredAskId = CycleBudgetAskId.make("answered-budget");
   const budgets = Layer.effect(
     CycleBudgets,
     Effect.map(CycleBudgets, (service) => ({
       ...service,
-      asks: Effect.succeed([ask]),
+      asks: Effect.succeed([ask, betaAsk]),
+      answeredAskRepository: (id: CycleBudgetAskId) =>
+        Effect.succeed(id === answeredAskId ? Option.some(repository) : Option.none()),
       reset: () => Effect.succeed([]),
     })),
   ).pipe(Layer.provide(noCycleBudgets));
@@ -4235,6 +4254,67 @@ describe("Operator write access", () => {
       }),
   );
 
+  it.effect("checks the reset of each open ask on its own repository's project", () =>
+    Effect.gen(function* () {
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const loaded = yield* projectLoopsInstance;
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        for (const [id, owner, other] of [
+          [askId, "alpha", "beta"],
+          [betaAskId, "beta", "alpha"],
+        ] as const) {
+          const allowed = yield* accessCheck(operator.resetCycleBudget(id), projectBinding(owner));
+          assert.strictEqual(allowed, "Passed", `${id} for ${owner}`);
+          const refused = yield* accessCheck(operator.resetCycleBudget(id), projectBinding(other));
+          assert.strictEqual(refused, "AccessDenied", `${id} for ${other}`);
+        }
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision, snapshot, budgets).pipe(
+            Layer.provide(fixedInstanceLayer(loaded)),
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("checks a repeated reset of an answered ask on the ask's project", () =>
+    Effect.gen(function* () {
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const loaded = yield* projectLoopsInstance;
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        const reset = yield* operator
+          .resetCycleBudget(answeredAskId)
+          .pipe(Effect.provideService(RequestPermissions, projectBinding("alpha")));
+        assert.deepStrictEqual(reset.replayedCiFixEventIds, []);
+        const elsewhere = yield* accessCheck(
+          operator.resetCycleBudget(answeredAskId),
+          projectBinding("beta"),
+        );
+        assert.strictEqual(elsewhere, "AccessDenied");
+        const unknown = yield* accessCheck(
+          operator.resetCycleBudget(CycleBudgetAskId.make("unknown-budget")),
+          projectBinding("alpha"),
+        );
+        assert.strictEqual(unknown, "AccessDenied");
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision, snapshot, budgets).pipe(
+            Layer.provide(fixedInstanceLayer(loaded)),
+          ),
+        ),
+      );
+    }),
+  );
+
   it.effect("finds no target for a request of an answered ask or an ambiguous loop", () =>
     Effect.gen(function* () {
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
@@ -4244,9 +4324,8 @@ describe("Operator write access", () => {
       const loaded = yield* projectLoopsInstance;
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
-        const closed = CycleBudgetAskId.make("answered-budget");
         const refused = yield* operator
-          .resolveWrite({ operation: "resetCycleBudget", input: closed })
+          .resolveWrite({ operation: "resetCycleBudget", input: answeredAskId })
           .pipe(Effect.flip);
         assert.strictEqual(refused.message, "The cycle budget ask of the call was not found.");
         const missing = yield* operator

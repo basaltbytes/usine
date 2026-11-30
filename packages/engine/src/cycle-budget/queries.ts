@@ -2,6 +2,7 @@ import { jsonKey } from "@usine/core/json-key";
 import type { RecordChange } from "../store/changes.ts";
 import { CycleBudgetAsk, CycleBudgetAskId, LoopCycleCount } from "@usine/core/cycle-budget";
 import { ItemKey } from "@usine/core/item";
+import { RepositoryName } from "@usine/core/repository";
 import { EventId } from "@usine/core/event";
 import * as RunState from "@usine/core/run/state";
 import { RunId } from "@usine/core/run";
@@ -12,6 +13,7 @@ import type { RunDatabaseClient } from "../database/database.ts";
 import {
   attempts,
   cycleReservations,
+  cycleResets,
   itemCycleBudgets,
   runs,
   triggerEvents,
@@ -29,6 +31,10 @@ const budgetSelection = {
 const decodeBudget = Schema.decodeUnknownEffect(Schema.Array(BudgetRow), {
   onExcessProperty: "error",
 });
+const decodeAnsweredAsk = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ repository: RepositoryName })),
+  { onExcessProperty: "error" },
+);
 
 /** Returns the admission and reservation queries that run inside a Run store transaction. */
 export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange) => {
@@ -216,6 +222,20 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
     return rows.flatMap(({ ask }) => Option.toArray(ask));
   });
 
+  const answeredAskRepository = Effect.fn("CycleBudget.answeredAskRepository")(function* (
+    askId: CycleBudgetAskId,
+  ) {
+    yield* Effect.annotateCurrentSpan({ askId });
+    const rows = yield* database
+      .select({ repository: itemCycleBudgets.repository })
+      .from(cycleResets)
+      .innerJoin(itemCycleBudgets, eq(itemCycleBudgets.itemKey, cycleResets.itemKey))
+      .where(eq(cycleResets.askId, askId))
+      .execute()
+      .pipe(Effect.flatMap(decodeAnsweredAsk));
+    return Option.fromNullishOr(rows[0]?.repository);
+  });
+
   const pendingResets = Effect.fn("CycleBudget.pendingResets")(function* () {
     return yield* database
       .select(budgetSelection)
@@ -245,5 +265,14 @@ export const cycleQueries = (database: RunDatabaseClient, record?: RecordChange)
     return current;
   });
 
-  return { admit, reserve, get, asks, pendingResets, isCurrentEvent, currentEvent };
+  return {
+    admit,
+    reserve,
+    get,
+    asks,
+    answeredAskRepository,
+    pendingResets,
+    isCurrentEvent,
+    currentEvent,
+  };
 };

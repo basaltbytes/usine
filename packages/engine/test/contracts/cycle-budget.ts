@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
+import { CycleBudgetAskId, CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
 import { DedupKey, Event, EventId } from "@usine/core/event";
+import { ItemKey } from "@usine/core/item";
+import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
@@ -25,6 +27,18 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
             ...lifecycleSubmission,
             cycleLimit: Option.some(CycleLimit.make(1)),
           });
+          const other = Submission.make({
+            ...first,
+            cycleLimit: Option.some(CycleLimit.make(5)),
+            itemKey: ItemKey.make("other-item"),
+            repository: RepositoryName.make("acme/hidden"),
+            event: Event.make({
+              ...first.event,
+              id: EventId.make("other-event"),
+              dedupKey: DedupKey.make("other-event"),
+            }),
+          });
+          yield* store.recordAndClaim(other, RunId.make("other-run"));
           const runId = RunId.make("budget-first");
           yield* store.recordAndClaim(first, runId);
           const started = yield* store.beginAttempt(
@@ -51,6 +65,8 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
           const ask = blocked.result.ask;
           const currentAsks = yield* budgets.asks;
           assert.deepStrictEqual(currentAsks, [ask]);
+          const unansweredRepository = yield* budgets.answeredAskRepository(ask.id);
+          assert.deepStrictEqual(unansweredRepository, Option.none());
           const currentGeneration = yield* budgets.generation(first.itemKey);
           assert.strictEqual(currentGeneration, 0);
           const answer = Event.make({
@@ -65,6 +81,12 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
           assert.strictEqual(nextGeneration, 1);
           const nextAsks = yield* budgets.asks;
           assert.deepStrictEqual(nextAsks, []);
+          const answeredRepository = yield* budgets.answeredAskRepository(ask.id);
+          assert.deepStrictEqual(answeredRepository, Option.some(first.repository));
+          const unknownRepository = yield* budgets.answeredAskRepository(
+            CycleBudgetAskId.make(EventId.make("budget-unknown")),
+          );
+          assert.deepStrictEqual(unknownRepository, Option.none());
           const [reset] = yield* budgets.pendingResets;
           assert(reset !== undefined);
           yield* budgets.acknowledgeReset(
