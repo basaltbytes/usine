@@ -1187,3 +1187,58 @@ it.live(
       }),
     ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
 );
+
+it.live(
+  "deletes the auth file of an ignored ChatGPT login when the next save drops its record",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped();
+        const authFiles = Effect.map(fs.readDirectory(directory), (names) =>
+          names.filter((name) => name.startsWith("codex-")),
+        );
+        const first = yield* Scope.make();
+        const connected = yield* Layer.buildWithScope(
+          gatewayOver(directory, modelProviders),
+          first,
+        );
+        const expiry = DateTime.add(yield* DateTime.now, { hours: 1 });
+        const auth = authFileText({
+          access: chatGptAccessToken(expiry),
+          refresh: "refresh-ignored-login-fixture",
+        });
+        yield* Effect.flatMap(credentialStoreOf(connected), ({ replace }) =>
+          replace(LoginSecret.make({ login: "chatgpt", secret: Redacted.make(auth) })),
+        );
+        yield* Scope.close(first, Exit.void);
+        const saved = yield* authFiles;
+        assert.strictEqual(saved.length, 1);
+        // Another provider in its own slot now signs in with ChatGPT, so OpenAI's saved login no longer applies.
+        const elsewhere = ModelProvider.make({
+          ...openai,
+          id: ModelProviderId.make("chatgpt-plan"),
+          slot: GatewaySlot.make("chatgpt-plan"),
+          credentials: [
+            SubscriptionCredential.make({
+              login: "chatgpt",
+              variable: GatewayVariable.make("TEST_CHATGPT_PLAN_AUTH_FILE"),
+            }),
+          ],
+          upstreamVariable: Option.none(),
+        });
+        const restarted = yield* Layer.build(
+          gatewayOver(directory, ModelProviderCatalog.make({ providers: [anthropic, elsewhere] })),
+        );
+        assert.deepStrictEqual(yield* slotsOf(restarted), []);
+        assert.deepStrictEqual(yield* authFiles, saved);
+
+        yield* Effect.flatMap(credentialStoreOf(restarted), ({ replace }) =>
+          replace(StaticKey.make({ provider: anthropic.id, secret: Redacted.make(ANTHROPIC_KEY) })),
+        );
+        assert.deepStrictEqual(yield* authFiles, []);
+        const file = yield* fs.readFileString(`${directory}/provider-credentials.json`);
+        assert.notInclude(file, saved[0]);
+      }),
+    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+);
