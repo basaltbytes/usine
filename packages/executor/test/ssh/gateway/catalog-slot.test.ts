@@ -40,6 +40,7 @@ import { completes, type StubParent } from "@usine/durable/testing";
 import {
   ApiKey,
   ChatGptLogin,
+  CredentialUpstream,
   GatewayProxy,
   HostFilePath,
   LlmProvider,
@@ -516,10 +517,10 @@ describe("the OpenCode Go slot", () => {
       const machine = fakeMachine();
       const gateway = fakeGateway(machine, {
         [openai.slot]: LlmProvider.make({
-          upstream: Option.some(UpstreamBase.make("https://chatgpt.com/backend-api/codex")),
+          upstream: Option.some(CredentialUpstream.make("https://chatgpt.com/backend-api/codex")),
           credential: ChatGptLogin.make({
             authFile: HostFilePath.make("/var/lib/usine-gateway/chatgpt/auth.json"),
-            tokenUrl: UpstreamBase.make("https://auth.openai.com/oauth/token"),
+            tokenUrl: CredentialUpstream.make("https://auth.openai.com/oauth/token"),
           }),
         }),
         ...openCodeGoProviders(GO_KEY),

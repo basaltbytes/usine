@@ -4,7 +4,6 @@ import {
   type ModelProvider,
   type ModelProviderCatalog,
   modelProviders,
-  UpstreamBase,
 } from "@usine/core/agent/provider";
 import { GatewayDomain } from "@usine/core/worker";
 import {
@@ -27,6 +26,7 @@ import {
   CHATGPT_UPSTREAM,
   CHATGPT_UPSTREAM_VARIABLE,
   ChatGptLogin,
+  CredentialUpstream,
   HostFilePath,
   type LlmCredential,
   LlmProvider,
@@ -116,37 +116,21 @@ const configuredCredential = Effect.fn("GatewayNode.configuredCredential")(funct
       const authFile = yield* Config.option(Config.schema(HostFilePath, variable));
       return set(
         Option.map(authFile, (path) =>
-          ChatGptLogin.make({ authFile: path, tokenUrl: UpstreamBase.make(CHATGPT_TOKEN_URL) }),
+          ChatGptLogin.make({
+            authFile: path,
+            tokenUrl: CredentialUpstream.make(CHATGPT_TOKEN_URL),
+          }),
         ),
       );
     }
   }
 });
 
-/** Returns whether `upstream` reaches the gateway's own host: `localhost`, `127.0.0.0/8`, or `::1`. */
-const isLoopback = (upstream: URL): boolean =>
-  upstream.hostname === "localhost" ||
-  upstream.hostname === "[::1]" ||
-  /^127(?:\.\d{1,3}){3}$/u.test(upstream.hostname);
-
-/**
- * An upstream that a gateway variable sets, to which the gateway sends a credential: HTTPS, or
- * plain HTTP to a loopback host only, so the credential never crosses a network in cleartext.
- */
-const CredentialUpstream = UpstreamBase.check(
-  Schema.makeFilter(
-    (upstream) =>
-      upstream.startsWith("https://") ||
-      (URL.canParse(upstream) && isLoopback(new URL(upstream))) ||
-      "Expected an https:// base URL, or http:// to a loopback host, because the gateway sends a credential to it",
-  ),
-);
-
 /** Returns the base URL that the upstream variable of `provider` sets, if it's set. */
 const configuredUpstream = Effect.fn("GatewayNode.configuredUpstream")(function* (
   provider: ModelProvider,
 ) {
-  if (Option.isNone(provider.upstreamVariable)) return Option.none<UpstreamBase>();
+  if (Option.isNone(provider.upstreamVariable)) return Option.none<CredentialUpstream>();
   return yield* Config.option(Config.schema(CredentialUpstream, provider.upstreamVariable.value));
 });
 

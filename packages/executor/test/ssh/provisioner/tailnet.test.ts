@@ -22,7 +22,7 @@ import {
   AnthropicSubscriptionToken,
   ChatGptLogin,
   HostFilePath,
-  UpstreamBase,
+  CredentialUpstream,
 } from "@usine/gateway";
 import { Deferred, Duration, Effect, Fiber, Layer, Logger, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -108,14 +108,14 @@ const fakeTailnet = () => {
 
 const providers = {
   "anthropic-messages": LlmProvider.make({
-    upstream: Option.some(UpstreamBase.make("https://api.anthropic.com")),
+    upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
     credential: AnthropicSubscriptionToken.make({ token: Redacted.make("sk-ant-oat01-test") }),
   }),
   "openai-responses": LlmProvider.make({
-    upstream: Option.some(UpstreamBase.make("https://api.openai.com")),
+    upstream: Option.some(CredentialUpstream.make("https://api.openai.com")),
     credential: ChatGptLogin.make({
       authFile: HostFilePath.make("/gateway/auth.json"),
-      tokenUrl: UpstreamBase.make("https://auth.openai.com/oauth/token"),
+      tokenUrl: CredentialUpstream.make("https://auth.openai.com/oauth/token"),
     }),
   }),
 };

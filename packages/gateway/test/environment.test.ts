@@ -1,7 +1,14 @@
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { anthropic, modelProviders, openai } from "@usine/core/agent/provider";
-import { ConfigProvider, Effect, FileSystem, Option } from "effect";
+import { ConfigProvider, Effect, FileSystem, Option, Redacted, Result, Schema } from "effect";
+import {
+  ApiKey,
+  ChatGptLogin,
+  CredentialUpstream,
+  HostFilePath,
+  LlmProvider,
+} from "../src/llm/llm.ts";
 import { llmProviders } from "../src/node/environment.ts";
 import { authFileText } from "./fixtures.ts";
 
@@ -39,6 +46,39 @@ const upstreamOf = (slot: string, env: Readonly<Record<string, string>>) =>
     Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
     Effect.provide([NodeServices.layer, NodeCrypto.layer]),
   );
+
+describe("a credential upstream", () => {
+  it.each(REJECTED)(
+    "%s can't be the upstream of a provider or a ChatGPT login from any settings source",
+    (value) => {
+      const decoded = Schema.decodeResult(CredentialUpstream)(value);
+      assert.isTrue(Result.isFailure(decoded));
+      assert.include(
+        String(Result.getFailure(decoded).pipe(Option.getOrThrow)),
+        "http:// to a loopback host",
+      );
+      assert.throws(() => CredentialUpstream.make(value));
+    },
+  );
+
+  it.each(ACCEPTED)("%s is the upstream of a provider and a ChatGPT login", (value) => {
+    const upstream = CredentialUpstream.make(value);
+    assert.deepStrictEqual(
+      LlmProvider.make({
+        upstream: Option.some(upstream),
+        credential: ApiKey.make({ key: Redacted.make("sk-ant-api03-keyForSchemaTests") }),
+      }).upstream,
+      Option.some(upstream),
+    );
+    assert.strictEqual(
+      ChatGptLogin.make({
+        authFile: HostFilePath.make("/var/lib/usine-gateway/auth.json"),
+        tokenUrl: upstream,
+      }).tokenUrl,
+      upstream,
+    );
+  });
+});
 
 describe("the gateway's upstream variables", () => {
   it.effect.each([

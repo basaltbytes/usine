@@ -37,10 +37,16 @@ import { Attachments } from "../src/attachment/store.ts";
 import { CallerClaims, CallerTokens } from "../src/caller/caller.ts";
 import { ChatGptLogins } from "../src/chatgpt/logins.ts";
 import { gatewayServices } from "../src/gateway.ts";
-import { ChatGptLogin, HostFilePath, LlmProvider, type LlmProviders } from "../src/llm/llm.ts";
+import {
+  ChatGptLogin,
+  CredentialUpstream,
+  HostFilePath,
+  LlmProvider,
+  type LlmProviders,
+} from "../src/llm/llm.ts";
 import { GatewayAddresses, gatewayLayer } from "../src/node/node.ts";
 import { GatewayProxy, REFUSAL_HEADER } from "../src/proxy/proxy.ts";
-import { openai, UpstreamBase } from "@usine/core/agent/provider";
+import { openai } from "@usine/core/agent/provider";
 import {
   ATTACHMENT,
   CHATGPT_ACCOUNT,
@@ -175,7 +181,7 @@ const authFile = (accessExpiresIn: Duration.Input, refresh = "refresh-first") =>
       path,
       login: ChatGptLogin.make({
         authFile: HostFilePath.make(path),
-        tokenUrl: UpstreamBase.make(TOKEN_URL),
+        tokenUrl: CredentialUpstream.make(TOKEN_URL),
       }),
     };
   });
@@ -533,7 +539,7 @@ describe("ChatGptLogins", () => {
 
 const chatGptProviders = (login: ChatGptLogin): LlmProviders => ({
   [openai.slot]: LlmProvider.make({
-    upstream: Option.some(UpstreamBase.make(BACKEND)),
+    upstream: Option.some(CredentialUpstream.make(BACKEND)),
     credential: login,
   }),
 });
@@ -724,7 +730,7 @@ describe("the Node gateway with a ChatGPT login", () => {
       });
       const providers: LlmProviders = {
         [openai.slot]: LlmProvider.make({
-          upstream: Option.some(UpstreamBase.make(`${backend.origin}/backend-api/codex`)),
+          upstream: Option.some(CredentialUpstream.make(`${backend.origin}/backend-api/codex`)),
           credential: login,
         }),
       };

@@ -33,6 +33,7 @@ import { CallerClaims, CallerTokens } from "../src/caller/caller.ts";
 import { gatewayServices } from "../src/gateway.ts";
 import {
   ApiKey,
+  CredentialUpstream,
   LlmProvider,
   AnthropicSubscriptionToken,
   type LlmProviders,
@@ -433,7 +434,7 @@ describe("GatewayProxy", () => {
         Effect.provide(
           gateway({
             [anthropic.slot]: LlmProvider.make({
-              upstream: Option.some(UpstreamBase.make("https://api.anthropic.com")),
+              upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
               credential: ApiKey.make({ key: secret(ANTHROPIC_KEY) }),
             }),
           }),
@@ -468,7 +469,7 @@ describe("GatewayProxy", () => {
         Effect.provide(
           gateway({
             [anthropic.slot]: LlmProvider.make({
-              upstream: Option.some(UpstreamBase.make("https://api.anthropic.com")),
+              upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
               credential: AnthropicSubscriptionToken.make({ token: secret(SUBSCRIPTION_TOKEN) }),
             }),
           }),
@@ -516,7 +517,7 @@ describe("GatewayProxy", () => {
         Effect.provide(
           gateway({
             [openai.slot]: LlmProvider.make({
-              upstream: Option.some(UpstreamBase.make("https://api.openai.com")),
+              upstream: Option.some(CredentialUpstream.make("https://api.openai.com")),
               credential: ApiKey.make({ key: secret(OPENAI_KEY) }),
             }),
           }),
@@ -600,11 +601,11 @@ describe("GatewayProxy", () => {
         Effect.provide(
           gateway({
             [anthropic.slot]: LlmProvider.make({
-              upstream: Option.some(UpstreamBase.make("https://api.anthropic.com")),
+              upstream: Option.some(CredentialUpstream.make("https://api.anthropic.com")),
               credential: ApiKey.make({ key: secret(ANTHROPIC_KEY) }),
             }),
             [openai.slot]: LlmProvider.make({
-              upstream: Option.some(UpstreamBase.make("https://api.openai.com")),
+              upstream: Option.some(CredentialUpstream.make("https://api.openai.com")),
               credential: ApiKey.make({ key: secret(OPENAI_KEY) }),
             }),
           }),

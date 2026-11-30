@@ -6,7 +6,6 @@ import {
   ModelProviderId,
   openai,
   type SubscriptionLogin,
-  UpstreamBase,
 } from "@usine/core/agent/provider";
 import {
   Context,
@@ -27,6 +26,7 @@ import {
   ApiKey,
   CHATGPT_UPSTREAM,
   ChatGptLogin,
+  CredentialUpstream,
   credentialKind,
   HostFilePath,
   LlmProvider,
@@ -50,14 +50,14 @@ const Secret = Schema.Redacted(Schema.NonEmptyString);
  */
 const Stored = Schema.Union([
   Schema.TaggedStruct("AnthropicProvider", {
-    upstream: UpstreamBase,
+    upstream: CredentialUpstream,
     credential: Schema.Union([
       Schema.TaggedStruct("AnthropicApiKey", { key: Secret }),
       AnthropicSubscriptionToken,
     ]),
   }),
   Schema.TaggedStruct("OpenAiProvider", {
-    upstream: UpstreamBase,
+    upstream: CredentialUpstream,
     credential: Schema.Union([Schema.TaggedStruct("OpenAiApiKey", { key: Secret }), ChatGptLogin]),
   }),
 ]);
@@ -127,13 +127,13 @@ const storedKey = (
   isBuiltIn(provider, anthropic)
     ? Option.some({
         _tag: "AnthropicProvider",
-        upstream: anthropic.protocols[0].upstream,
+        upstream: CredentialUpstream.make(anthropic.protocols[0].upstream),
         credential: { _tag: "AnthropicApiKey", key },
       })
     : isBuiltIn(provider, openai)
       ? Option.some({
           _tag: "OpenAiProvider",
-          upstream: openai.protocols[0].upstream,
+          upstream: CredentialUpstream.make(openai.protocols[0].upstream),
           credential: { _tag: "OpenAiApiKey", key },
         })
       : Option.none();
@@ -174,7 +174,7 @@ interface Snapshot {
  */
 const fromStored = (
   { upstream, credential }: Stored,
-  override: Option.Option<UpstreamBase>,
+  override: Option.Option<CredentialUpstream>,
 ): LlmProvider => {
   switch (credential._tag) {
     case "ChatGptLogin":
@@ -191,7 +191,10 @@ const fromStored = (
 };
 
 /** Returns the upstream override of `slot` in `upstreams`, if any. */
-const overrideOf = (upstreams: UpstreamOverrides, slot: string): Option.Option<UpstreamBase> =>
+const overrideOf = (
+  upstreams: UpstreamOverrides,
+  slot: string,
+): Option.Option<CredentialUpstream> =>
   Option.fromUndefinedOr(Object.entries(upstreams).find(([name]) => name === slot)?.[1]);
 
 /** Returns `record` without `slot`. */
@@ -378,7 +381,7 @@ export class ProviderCredentials extends Context.Service<
               case "claude":
                 return {
                   _tag: "AnthropicProvider",
-                  upstream: anthropic.protocols[0].upstream,
+                  upstream: CredentialUpstream.make(anthropic.protocols[0].upstream),
                   credential: AnthropicSubscriptionToken.make({ token: secret }),
                 } satisfies Stored;
               case "chatgpt": {
@@ -406,7 +409,7 @@ export class ProviderCredentials extends Context.Service<
                 );
                 const chatGpt = ChatGptLogin.make({
                   authFile,
-                  tokenUrl: UpstreamBase.make(CHATGPT_TOKEN_URL),
+                  tokenUrl: CredentialUpstream.make(CHATGPT_TOKEN_URL),
                 });
                 yield* logins.reload(chatGpt).pipe(Effect.mapError(failed));
                 return {

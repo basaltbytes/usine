@@ -48,6 +48,7 @@ export {
   ApiKey,
   type ChatGptAccess,
   ChatGptLogin,
+  CredentialUpstream,
   HostFilePath,
   LlmCredential,
   LlmProvider,

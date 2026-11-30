@@ -12,6 +12,26 @@ import { Headers } from "effect/http";
 
 const Secret = Schema.Redacted(Schema.NonEmptyString);
 
+/** Returns whether `upstream` reaches the gateway's own host: `localhost`, `127.0.0.0/8`, or `::1`. */
+const isLoopback = (upstream: URL): boolean =>
+  upstream.hostname === "localhost" ||
+  upstream.hostname === "[::1]" ||
+  /^127(?:\.\d{1,3}){3}$/u.test(upstream.hostname);
+
+/**
+ * The base URL of an upstream to which the gateway sends a credential: HTTPS, or plain HTTP to a
+ * loopback host only, so the credential never crosses a network in cleartext.
+ */
+export const CredentialUpstream = UpstreamBase.check(
+  Schema.makeFilter(
+    (upstream) =>
+      upstream.startsWith("https://") ||
+      (URL.canParse(upstream) && isLoopback(new URL(upstream))) ||
+      "Expected an https:// base URL, or http:// to a loopback host, because the gateway sends a credential to it",
+  ),
+).pipe(Schema.brand("CredentialUpstream"));
+export type CredentialUpstream = typeof CredentialUpstream.Type;
+
 /** A static API key, sent in the key header of the protocol that serves each request. */
 export class ApiKey extends Schema.TaggedClass<
   ApiKey,
@@ -53,11 +73,11 @@ export class ChatGptLogin extends Schema.TaggedClass<
   /** The absolute path to a Codex ChatGPT auth file. Refreshes require write access to its directory. */
   authFile: HostFilePath,
   /** The OAuth token endpoint used to refresh this login. */
-  tokenUrl: UpstreamBase,
+  tokenUrl: CredentialUpstream,
 }) {}
 
 /** The ChatGPT backend that serves Codex's routes with a ChatGPT login. */
-export const CHATGPT_UPSTREAM = UpstreamBase.make("https://chatgpt.com/backend-api/codex");
+export const CHATGPT_UPSTREAM = CredentialUpstream.make("https://chatgpt.com/backend-api/codex");
 
 /** The gateway variable that replaces `CHATGPT_UPSTREAM`. */
 export const CHATGPT_UPSTREAM_VARIABLE = "USINE_GATEWAY_CHATGPT_UPSTREAM";
@@ -75,7 +95,7 @@ export class LlmProvider extends Schema.TaggedClass<
   Brand.Brand<"@usine/gateway/llm/llm/LlmProvider">
 >()("LlmProvider", {
   /** The upstream base for every protocol, such as a ChatGPT login's backend; `None` for the catalog's. */
-  upstream: Schema.Option(UpstreamBase),
+  upstream: Schema.Option(CredentialUpstream),
   /** The API key or subscription login that replaces the caller token upstream. */
   credential: LlmCredential,
 }) {}
