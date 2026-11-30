@@ -144,6 +144,7 @@ const writeInputs: WriteInputDecoders = {
   resolveFailure: runIdWith(attemptPayload),
   applyCiLabels: runIdWith(attemptPayload),
   editAndRetry: runIdWith(EditAndRetry),
+  retryWithCurrentAgent: runId,
   runAgain: runIdWith(EditAndRetry),
   intervene: runIdWith(SessionIntervention),
   moveProjectItem: (raw) =>

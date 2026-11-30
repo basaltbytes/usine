@@ -462,6 +462,9 @@ const handlers = HttpApiBuilder.group(
       .handle("editAndRetry", ({ params, payload }) =>
         fromOperator((operator) => operator.editAndRetry(params.runId, payload)).pipe(acknowledge),
       )
+      .handle("retryWithCurrentAgent", ({ params }) =>
+        fromOperator((operator) => operator.retryWithCurrentAgent(params.runId)).pipe(acknowledge),
+      )
       .handle("runAgain", ({ params, payload }) =>
         fromOperator((operator) => operator.runAgain(params.runId, payload)),
       )

@@ -614,6 +614,39 @@ const makeOperator = Effect.gen(function* () {
     yield* Effect.logInfo("Operator amended and retried Run", { runId, agent: agent.name });
   });
 
+  const retryWithCurrentAgent = Effect.fn("Operator.retryWithCurrentAgent")(function* (
+    runId: RunId,
+  ) {
+    const instance = yield* instances.get;
+    yield* authorize(instance, "retryWithCurrentAgent", runId);
+    yield* Effect.annotateCurrentSpan({ runId });
+    const current = yield* runs.inspect(runId);
+    const name = current.agent.name;
+    const file = instance.agents.find((agent) => agent.name === name);
+    if (file === undefined) {
+      yield* Effect.logInfo("Retry with the current Agent rejected; the Agent is not loaded", {
+        runId,
+        agent: name,
+      });
+      return yield* RosterAgentNotFoundError.make({
+        agent: name,
+        message: `Agent "${name}" is not in the roster`,
+      });
+    }
+    yield* runs.retry(
+      runId,
+      RetryRequest.make({
+        requestedBy: yield* requestActor(instance.config.operator),
+        amendment: Option.some(AttemptContext.make({ task: current.task, agent: file.agent })),
+      }),
+    );
+    yield* Effect.logInfo("Operator retried Run with the current Agent", {
+      runId,
+      agent: name,
+      model: file.agent.brain.model,
+    });
+  });
+
   const runAgain = Effect.fn("Operator.runAgain")(function* (runId: RunId, edit: EditAndRetry) {
     const instance = yield* instances.get;
     yield* authorize(instance, "runAgain", runId);
@@ -903,6 +936,7 @@ const makeOperator = Effect.gen(function* () {
     resolveFailure,
     applyCiLabels,
     editAndRetry,
+    retryWithCurrentAgent,
     runAgain,
     intervene,
     unpause,
@@ -970,6 +1004,7 @@ const makeSetupOperator = (errorTag: string) =>
       resolveFailure: refuse("resolveFailure", attempt),
       applyCiLabels: refuse("applyCiLabels", attempt),
       editAndRetry: refuse("editAndRetry", edited),
+      retryWithCurrentAgent: refuse("retryWithCurrentAgent", run),
       runAgain: refuse("runAgain", edited),
       intervene: refuse("intervene", (runId: RunId, input: SessionIntervention) => ({
         runId,
@@ -1052,6 +1087,11 @@ export class Operator extends Context.Service<
     readonly retry: (runId: RunId) => Effect.Effect<void, OperatorError>;
     /** Amends a failed Run and requests its next Attempt atomically. */
     readonly editAndRetry: (runId: RunId, edit: EditAndRetry) => Effect.Effect<void, OperatorError>;
+    /**
+     * Requests a new Attempt for a failed Run with its effective task and the loaded definition of
+     * its Agent. Fails with `RosterAgentNotFoundError` if the Agent is no longer loaded.
+     */
+    readonly retryWithCurrentAgent: (runId: RunId) => Effect.Effect<void, OperatorError>;
     /**
      * Opens a new Run for the Item state of a succeeded or canceled Run, with the edited task and
      * Agent and the Loop file's current settings. Returns the new Run, or the cycle-budget Ask that

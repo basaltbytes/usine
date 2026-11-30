@@ -20,6 +20,7 @@ export interface WriteInputs {
   readonly resolveFailure: RunId;
   readonly applyCiLabels: RunId;
   readonly editAndRetry: RunId;
+  readonly retryWithCurrentAgent: RunId;
   readonly runAgain: RunId;
   readonly intervene: RunId;
   readonly moveProjectItem: BoardMove;
@@ -82,6 +83,7 @@ export interface WriteLookups {
   readonly resolveFailure: "run";
   readonly applyCiLabels: "run";
   readonly editAndRetry: "run";
+  readonly retryWithCurrentAgent: "run";
   readonly runAgain: "run";
   readonly intervene: "run";
   readonly moveProjectItem: "repository";
@@ -179,6 +181,7 @@ export const writeDeclarations: WriteDeclarations = {
   resolveFailure: run,
   applyCiLabels: run,
   editAndRetry: run,
+  retryWithCurrentAgent: run,
   runAgain: run,
   intervene: run,
   moveProjectItem: boardMove,

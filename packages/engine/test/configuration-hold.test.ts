@@ -62,7 +62,8 @@ describe("Runs that fail on their Agent's configuration", () => {
             assert(held._tag === "Suppressed");
             assert.strictEqual(held.runId, first.runId);
           }
-          assert(yield* hasNoRun(engine, changed));
+          const noRun = yield* hasNoRun(engine, changed);
+          assert(noRun);
 
           // The operator corrects the Agent, and the next sighting of the same Item state opens.
           const corrected = Submission.make({ ...changed, agent: correctedAgent });
@@ -100,7 +101,8 @@ describe("Runs that fail on their Agent's configuration", () => {
           yield* Deferred.succeed(launching, undefined);
           yield* waitFor(engine, first.runId, ({ run }) => run.state._tag === "Failed");
           yield* engine.reconcile;
-          assert(yield* hasNoRun(engine, queued));
+          const noQueuedRun = yield* hasNoRun(engine, queued);
+          assert(noQueuedRun);
           assert.strictEqual((yield* engine.submit(queued))._tag, "Suppressed");
         }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans))));
       }),

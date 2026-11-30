@@ -102,6 +102,7 @@ import { AttemptCanceled, AttemptFailed } from "@usine/core/attempt/outcome";
 import * as RunState from "@usine/core/run/state";
 import {
   Claimed,
+  RetryRequest,
   RunAgainRequest,
   RunEngine,
   UnconfirmedStop,
@@ -2446,6 +2447,61 @@ describe("Operator", () => {
   );
 
   it.effect(
+    "retries with the Run's effective task and the loaded definition of its Agent, without resending the task",
+    () =>
+      Effect.gen(function* () {
+        const fixtureInstance = yield* instance;
+        const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+        const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+        const reads = yield* Ref.make(0);
+        const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+        const retries: Array<RetryRequest> = [];
+        const corrected = AgentFile.make({ ...agentFile, model: ModelId.make("corrected-model") });
+        const configured = LoadedInstance.make({
+          ...fixtureInstance,
+          config: UsineConfig.make({
+            ...fixtureInstance.config,
+            operator: Option.some(OperatorLogin.make("Philippe")),
+          }),
+          agents: [corrected],
+        });
+        const currentInstance = yield* Ref.make(configured);
+        const retryLayer = (current: RunSnapshot) =>
+          testLayer(approved, moved, reads, revision, current, noCycleBudgets, {
+            retry: (_runId, request) =>
+              Effect.sync(() => {
+                if (request !== undefined) retries.push(request);
+              }),
+            intervene: () => Effect.die("unused"),
+            runAgain: () => Effect.die("unused"),
+          }).pipe(Layer.provide(settableInstanceLayer(currentInstance)));
+        yield* Effect.gen(function* () {
+          const operator = yield* Operator;
+          yield* operator.retryWithCurrentAgent(runId);
+          assert.deepStrictEqual(retries, [
+            RetryRequest.make({
+              requestedBy: Option.some(OperatorLogin.make("Philippe")),
+              amendment: Option.some(
+                AttemptContext.make({ task: snapshot.task, agent: corrected.agent }),
+              ),
+            }),
+          ]);
+          assert.notDeepEqual(corrected.agent, snapshot.agent);
+        }).pipe(Effect.provide(retryLayer(snapshot)));
+
+        const retired = RunSnapshot.make({
+          ...snapshot,
+          agent: Agent.make({ ...snapshot.agent, name: AgentName.make("retired") }),
+        });
+        const refused = yield* Effect.gen(function* () {
+          return yield* Effect.flip((yield* Operator).retryWithCurrentAgent(runId));
+        }).pipe(Effect.provide(retryLayer(retired)));
+        assert.strictEqual(refused._tag, "RosterAgentNotFoundError");
+        assert.strictEqual(retries.length, 1);
+      }),
+  );
+
+  it.effect(
     "runs a Run again with its Loop file's gate, budget, and permissions, the selected roster Agent, and the configured operator",
     () =>
       Effect.gen(function* () {
@@ -3962,6 +4018,7 @@ describe("Operator write access", () => {
     resolveFailure: inRun((operator, id) => operator.resolveFailure(id, attemptId), { attemptId }),
     applyCiLabels: inRun((operator, id) => operator.applyCiLabels(id, attemptId), { attemptId }),
     editAndRetry: inRun((operator, id) => operator.editAndRetry(id, edit), editBody),
+    retryWithCurrentAgent: inRun((operator, id) => operator.retryWithCurrentAgent(id)),
     runAgain: inRun((operator, id) => operator.runAgain(id, edit), editBody),
     intervene: inRun(
       (operator, id) => Effect.flatMap(intervention, (input) => operator.intervene(id, input)),
@@ -4148,7 +4205,7 @@ describe("Operator write access", () => {
         const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
         const loaded = yield* projectLoopsInstance;
         const operations = Object.keys(writeDeclarations).filter(isWriteOperation);
-        assert.lengthOf(operations, 24);
+        assert.lengthOf(operations, 25);
         const unknownField = yield* decodeWriteRequest("resolveFailure", {
           params: { runId },
           body: { attemptId, note: "extra" },
@@ -4192,6 +4249,7 @@ describe("Operator write access", () => {
           "resolveFailure",
           "applyCiLabels",
           "editAndRetry",
+          "retryWithCurrentAgent",
           "runAgain",
           "intervene",
         ] as const;
@@ -4399,6 +4457,7 @@ describe("Operator.setup", () => {
             refusal(operator.editAndRetry(runId, edit)),
             { runId, agent: edit.agent },
           ],
+          ["retryWithCurrentAgent", refusal(operator.retryWithCurrentAgent(runId)), { runId }],
           ["runAgain", refusal(operator.runAgain(runId, edit)), { runId, agent: edit.agent }],
           [
             "intervene",

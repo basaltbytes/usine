@@ -9,6 +9,7 @@ import { WorkerName } from "@usine/core/worker";
 import {
   AgentFailureView,
   AttemptView,
+  ConfigurationFailureView,
   FailedAttemptView,
   LocalWorkerAccess,
   QuestionFailureView,
@@ -76,8 +77,8 @@ const failed = (failure: FailedAttemptView["failure"], canResolveFailure = true)
   });
 
 /** Returns the plan as button labels, so a case reads like the header it renders. */
-const labels = (view: RunView) => {
-  const plan = actionPlan(view);
+const labels = (view: RunView, agentDefinitionChanged = false) => {
+  const plan = actionPlan(view, agentDefinitionChanged);
   const label = (action: RunAction | null) => (action === null ? null : actionLabel(action));
   return {
     primary: label(plan.primary),
@@ -124,6 +125,31 @@ describe("contextual run actions", () => {
       secondary: "Edit and retry",
       more: ["Mark resolved"],
     });
+  });
+
+  it("leads with Retry with current agent once the Agent definition changed", () => {
+    const view = failed(
+      ConfigurationFailureView.make({
+        agent: AgentName.make("developer"),
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-6.2-astra"),
+        message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra".',
+      }),
+    );
+    assert.deepStrictEqual(labels(view, true), {
+      primary: "Retry with current agent",
+      secondary: "Edit and retry",
+      more: ["Retry", "Mark resolved"],
+    });
+    assert.deepStrictEqual(labels(view).primary, "Retry");
+    assert.deepStrictEqual(
+      labels(failed(QuestionFailureView.make({ question: "Merge or rebase?" })), true),
+      {
+        primary: "Mark answered",
+        secondary: "Edit and retry",
+        more: ["Retry", "Retry with current agent"],
+      },
+    );
   });
 
   it("leads with Retry on a question that no longer needs an answer", () => {

@@ -28,6 +28,7 @@ export const waitingForCi = "Waiting for CI";
 export const runActionLabel = {
   approve: "Approve",
   retry: "Retry",
+  retryWithCurrentAgent: "Retry with current agent",
   runAgain: "Run again",
   cancel: "Cancel run",
   applyCiLabels: "Apply CI labels",
@@ -145,6 +146,7 @@ export const approvalChannelLabel = {
 export const runActionProgress = {
   approve: "Approving…",
   retry: "Retrying…",
+  retryWithCurrentAgent: "Retrying…",
   cancel: "Canceling…",
   resolveFailure: "Marking resolved…",
   applyCiLabels: "Applying CI labels…",

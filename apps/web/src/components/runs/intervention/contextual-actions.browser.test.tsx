@@ -200,7 +200,7 @@ it("edits failed task text and selects the replacement roster agent", async () =
   expect(requests[0]?.headers).not.toContain("b3");
 });
 
-it("describes the saved retry brain and offers the current definition without changing the task or agent name", async () => {
+it("retries with the current definition, describes the saved retry brain, and edits without changing the task or agent name", async () => {
   const run = RunView.make({
     ...failedRun,
     agentBrain: BrainSpec.make({
@@ -229,27 +229,35 @@ it("describes the saved retry brain and offers the current definition without ch
       openRun={() => {}}
     />,
   );
-  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect
+    .element(page.getByText("The loaded definition of developer has changed.", { exact: false }))
+    .toBeVisible();
+  expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+  await page.getByRole("button", { name: "Retry with current agent", exact: true }).click();
+  await expect.poll(async () => (await commands.recordedInterventions()).length).toBe(1);
+  expect((await commands.recordedInterventions())[0]?.url).toMatch(
+    /\/api\/runs\/intervention-test\/retry-with-current-agent$/,
+  );
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
+  const retry = page.getByRole("menuitem", { name: "Retry", exact: true });
   await expect
     .element(retry)
     .toHaveAccessibleDescription(
       "Retry uses claude · claude-opus-4-7 from the saved agent definition.",
     );
-  await expect
-    .element(page.getByText("The loaded definition of developer has changed.", { exact: false }))
-    .toBeVisible();
-  expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
   await retry.click();
-  await expect.poll(async () => (await commands.recordedInterventions()).length).toBe(1);
-  expect((await commands.recordedInterventions())[0]?.url).toContain("/retry");
+  await expect.poll(async () => (await commands.recordedInterventions()).length).toBe(2);
+  expect((await commands.recordedInterventions())[1]?.url).toMatch(
+    /\/api\/runs\/intervention-test\/retry$/,
+  );
   await page.getByRole("button", { name: "Edit and retry", exact: true }).click();
   await expect.element(page.getByLabelText("Task", { exact: true })).toHaveValue(run.task);
   await expect.element(page.getByLabelText("Agent", { exact: true })).toHaveValue(run.agent);
   await page.getByRole("button", { name: "Save and retry", exact: true }).click();
   await expect.poll(() => closed).toBe(true);
   const requests = await commands.recordedInterventions();
-  expect(requests[1]?.url).toContain("/edit-and-retry");
-  expect(requests[1]?.body).toEqual({ task: run.task, agent: run.agent });
+  expect(requests[2]?.url).toContain("/edit-and-retry");
+  expect(requests[2]?.body).toEqual({ task: run.task, agent: run.agent });
 });
 
 it("runs a succeeded Run again as it ended or with an edited task and agent, and opens each new Run", async () => {

@@ -27,7 +27,7 @@ import { api } from "~/lib/api";
  * didn't finish include the failed Attempt.
  */
 export type RunActionRequest =
-  | { readonly action: "approve" | "retry" | "cancel" }
+  | { readonly action: "approve" | "retry" | "retryWithCurrentAgent" | "cancel" }
   | { readonly action: "resolveFailure" | "applyCiLabels"; readonly attemptId: AttemptId };
 
 interface RunActionVariables {

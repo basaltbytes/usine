@@ -12,7 +12,9 @@ import {
   WorkerCredentialHolder,
   WorkerName,
 } from "@usine/core/worker";
+import { AgentName } from "@usine/core/agent";
 import {
+  ConfigurationFailureView,
   PoolLimitNeed,
   ProviderCapacityNeed,
   QuestionFailureView,
@@ -42,6 +44,32 @@ describe("operator question copy in Needs attention", () => {
     assert.strictEqual(copy.title, "Question from act-on-findings");
     assert.strictEqual(copy.detail, "HTTP CONNECT or SOCKS for egress?");
     assert.strictEqual(copy.runId, "asked");
+  });
+});
+
+describe("Agent configuration copy in Needs attention", () => {
+  it("names the Agent to edit and the model its harness doesn't offer", () => {
+    const copy = needCopy(
+      RunFailureNeed.make({
+        id: "run-failure:misconfigured",
+        repository: RepositoryName.make("basaltbytes/usine"),
+        runId: RunId.make("misconfigured"),
+        loop: LoopName.make("act-on-findings"),
+        failure: ConfigurationFailureView.make({
+          agent: AgentName.make("developer"),
+          harness: Harness.make("codex"),
+          model: ModelId.make("gpt-6.2-astra"),
+          message:
+            'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra, gpt-5.6-sol.',
+        }),
+      }),
+    );
+    assert.strictEqual(copy.title, "act-on-findings: edit agent developer");
+    assert.strictEqual(
+      copy.detail,
+      'Agent developer (codex · gpt-6.2-astra): Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra, gpt-5.6-sol.',
+    );
+    assert.strictEqual(copy.runId, "misconfigured");
   });
 });
 
