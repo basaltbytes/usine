@@ -57,10 +57,10 @@ const serverFetch = async (input: RequestInfo | URL) => {
 describe("each page that the essential pages hide", () => {
   const { empty } = deskFixture(Date.parse("2026-10-20T10:00:00.000Z"));
 
-  /** Mounts the app for an instance admin at `path` with the essential pages, and records each request path. */
-  const mount = async (path: string) => {
+  /** Mounts the app for an instance admin at `path` with `webPages`, and records each request path. */
+  const mount = async (path: string, webPages: WebPages = "essential") => {
     await page.viewport(1440, 900);
-    server.webPages = "essential";
+    server.webPages = webPages;
     server.requests = [];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = serverFetch;
@@ -69,8 +69,8 @@ describe("each page that the essential pages hide", () => {
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
     client.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
-    client.setQueryData(overviewQuery().queryKey, overviewWith("essential"));
-    client.setQueryData(attentionQuery().queryKey, overviewWith("essential"));
+    client.setQueryData(overviewQuery().queryKey, overviewWith(webPages));
+    client.setQueryData(attentionQuery().queryKey, overviewWith(webPages));
     client.setQueryData(deskQuery().queryKey, empty);
     const router = createRouter({
       routeTree,
@@ -116,11 +116,27 @@ describe("each page that the essential pages hide", () => {
     },
   );
 
+  it("opens the supervisor inbox for ?conversation=inbox with all pages", async () => {
+    // The panel is lazy, so the test loads it first; an opened panel then shows within the wait.
+    await import("~/components/conversations/panel");
+    const { unmount } = await mount("/?conversation=inbox", "all");
+    try {
+      await expect.element(page.getByRole("dialog")).toBeVisible();
+    } finally {
+      unmount();
+    }
+  });
+
   it("opens no supervisor inbox and requests no conversations for ?conversation=inbox", async () => {
+    // The panel is lazy, so the test loads it first; an opened panel then shows within the wait.
+    await import("~/components/conversations/panel");
     const { router, unmount } = await mount("/?conversation=inbox");
     try {
-      await expect.element(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-      // Gives a lazily loaded inbox panel time to open and request its conversations.
+      // An open modal panel hides the page from the accessibility tree, so the wait includes it.
+      await expect
+        .element(page.getByRole("heading", { name: "Overview", includeHidden: true }))
+        .toBeInTheDocument();
+      // Gives the inbox panel time to open and request its conversations.
       await new Promise((resolve) => setTimeout(resolve, 500));
       expect(page.getByRole("dialog").elements()).toHaveLength(0);
       expect(router.state.location.search).toEqual({ conversation: "inbox" });
