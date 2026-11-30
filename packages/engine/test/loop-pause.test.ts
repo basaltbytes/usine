@@ -67,9 +67,12 @@ describe("loop pause", () => {
             yield* waitFor(engine, running.runId, ({ run }) => run.state._tag === "Succeeded");
             yield* until(TxRef.get(worker.leased), (count) => count === 0);
             yield* Effect.sleep("100 millis");
-            assert.isEmpty((yield* engine.inspect(queued.runId)).attempts);
-            assert.strictEqual(yield* TxRef.get(worker.leased), 0);
-            assert.strictEqual(yield* Ref.get(worker.reserves), 2);
+            const waiting = yield* engine.inspect(queued.runId);
+            const leased = yield* TxRef.get(worker.leased);
+            const reserves = yield* Ref.get(worker.reserves);
+            assert.isEmpty(waiting.attempts);
+            assert.strictEqual(leased, 0);
+            assert.strictEqual(reserves, 2, "the held Run reserves no slot again");
 
             yield* controls.unpause(submission({ number: 2 }).loop);
             const started = yield* waitFor(
@@ -100,12 +103,15 @@ describe("loop pause", () => {
             assert(accepted._tag === "Claimed");
 
             yield* Effect.sleep("100 millis");
-            assert.isEmpty((yield* engine.inspect(accepted.runId)).attempts);
-            assert.strictEqual(yield* Ref.get(worker.reserves), 0);
+            const waiting = yield* engine.inspect(accepted.runId);
+            const reserves = yield* Ref.get(worker.reserves);
+            assert.isEmpty(waiting.attempts);
+            assert.strictEqual(reserves, 0);
 
             yield* controls.unpause(held.loop);
             yield* waitFor(engine, accepted.runId, ({ run }) => run.state._tag === "Succeeded");
-            assert.strictEqual(yield* Ref.get(worker.reserves), 1);
+            const after = yield* Ref.get(worker.reserves);
+            assert.strictEqual(after, 1);
           }).pipe(Effect.provide(engineLayer(directory, worker.executor)));
         }),
       ),

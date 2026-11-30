@@ -232,6 +232,7 @@ const polling = Layer.succeed(PollingTriggers)({
 });
 
 const controls = Layer.succeed(LoopControl)({
+  awaitUnpaused: () => Effect.die("unused"),
   isPaused: () => Effect.die("unused"),
   pause: () => Effect.die("unused"),
   unpause: () => Effect.die("unused"),

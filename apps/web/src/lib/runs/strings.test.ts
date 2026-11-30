@@ -127,7 +127,11 @@ describe("run state while its loop is paused", () => {
 
   it("keeps the attempt line of a run whose attempt still runs", () => {
     assert.strictEqual(
-      runStateLine({ ...held, state: "Running", attempts: [{ number: 1, outcome: null }] }),
+      runStateLine({
+        ...held,
+        state: "Running",
+        attempts: [{ number: AttemptNumber.make(1), outcome: null }],
+      }),
       "Running, attempt 1",
     );
   });

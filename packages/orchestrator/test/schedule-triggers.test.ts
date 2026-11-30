@@ -165,6 +165,7 @@ const fakeLayer = (
     transcript: () => Effect.die("unused"),
   });
   const loopControl = Layer.succeed(LoopControl)({
+    awaitUnpaused: () => Effect.die("the triggers wait for no unpause"),
     isPaused: (loop) => Effect.succeed(states.some((state) => state.loop === loop && state.paused)),
     pause: () => Effect.die("unused"),
     states: Effect.succeed(states),

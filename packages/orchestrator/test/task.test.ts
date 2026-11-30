@@ -438,6 +438,7 @@ const observation = (
     sightings: () => Effect.die("A Task reads no Loop sightings"),
   });
   const controls = Layer.succeed(LoopControl)({
+    awaitUnpaused: () => Effect.die("unused"),
     isPaused: () => Effect.succeed(false),
     pause: () => Effect.die("unused"),
     unpause: () => Effect.die("unused"),
