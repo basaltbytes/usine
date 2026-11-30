@@ -35,7 +35,7 @@ import { externalHttpClientLayer } from "./http-client.ts";
 import { supervisorSandboxLayer, supervisorSourcesLayer } from "./supervisor-sandbox.ts";
 import { idleTriggersLayer } from "./idle-triggers.ts";
 import { LabelReconciler } from "./label-reconciler.ts";
-import { OperatorConfiguration } from "./operator/configuration/view.ts";
+import { OperatorConfiguration } from "./operator/configuration/configuration.ts";
 import { Operator, OperatorObservation } from "./operator/operator.ts";
 import { Orchestrator } from "./orchestrator.ts";
 import { PollingTriggers } from "./polling-triggers.ts";

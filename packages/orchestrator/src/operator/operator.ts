@@ -56,7 +56,8 @@ import { Intervention } from "@usine/core/attempt/channel";
 import type { LoadedInstance } from "@usine/config/instance";
 import { AgentName } from "@usine/core/agent";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
-import { type ConfigurationView, OperatorConfiguration } from "./configuration/view.ts";
+import { OperatorConfiguration } from "./configuration/configuration.ts";
+import type { ConfigurationView } from "./configuration/view.ts";
 import { loopCiPolicy } from "@usine/config/loop";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
@@ -1302,8 +1303,8 @@ export {
   RepositoryConfigurationView,
   SettingsView,
   ConfigurationView,
-  OperatorConfiguration,
 } from "./configuration/view.ts";
+export { OperatorConfiguration } from "./configuration/configuration.ts";
 export {
   AgentSummaryView,
   ConfigurationSummaryView,
