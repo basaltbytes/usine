@@ -4,7 +4,7 @@ import {
   TokenCount,
   UsdAmount,
 } from "@usine/core/agent/session";
-import { flow, Option, Schema } from "effect";
+import { Effect, flow, Option, Schema } from "effect";
 import type { CodexTokenUsage } from "../protocol/codex/codex.ts";
 import { UsageCount } from "../protocol/count.ts";
 import { LONG_CONTEXT_INPUT_TOKENS } from "./codex/descriptor.ts";
@@ -292,10 +292,24 @@ const addBreakdown = (left: TokenBreakdown, right: TokenBreakdown) =>
   });
 
 /** A Codex thread's usage, as `SessionTokensUpdated` reports it. */
-export interface CodexUsage {
+interface CodexUsage {
   readonly totalTokens: TokenCount;
   readonly breakdown: Option.Option<TokenBreakdown>;
   readonly longContext: Option.Option<TokenBreakdown>;
+}
+
+/**
+ * What a Codex token meter did with a notification's latest request above
+ * `LONG_CONTEXT_INPUT_TOKENS`: added it to the long-context tokens, or skipped it because the
+ * notification repeated the previous one.
+ */
+export type CodexLongRequest = "tallied" | "repeated";
+
+/** A Codex token meter's reading of one token usage notification. */
+export interface CodexTokenReading {
+  readonly usage: CodexUsage;
+  /** `None` when the latest request has at most `LONG_CONTEXT_INPUT_TOKENS` input tokens. */
+  readonly longRequest: Option.Option<CodexLongRequest>;
 }
 
 /**
@@ -315,11 +329,12 @@ export const codexTokenMeter = (
   let previous = seed.breakdown ?? Option.none();
   let longContext = seed.longContext ?? Option.none();
   return {
-    read: ({ total, last }: CodexTokenUsage["tokenUsage"]): CodexUsage => {
+    read: ({ total, last }: CodexTokenUsage["tokenUsage"]): CodexTokenReading => {
       const breakdown = codexTokenBreakdown(total);
       const repeated = Option.exists(previous, (seen) => sameBreakdown(seen, breakdown));
       previous = Option.some(breakdown);
-      if (!repeated && last.inputTokens > LONG_CONTEXT_INPUT_TOKENS) {
+      const long = last.inputTokens > LONG_CONTEXT_INPUT_TOKENS;
+      if (long && !repeated) {
         const request = codexTokenBreakdown(last);
         longContext = Option.some(
           Option.match(longContext, {
@@ -329,10 +344,35 @@ export const codexTokenMeter = (
         );
       }
       return {
-        totalTokens: codexThreadTokens(total),
-        breakdown: Option.some(breakdown),
-        longContext,
+        usage: {
+          totalTokens: codexThreadTokens(total),
+          breakdown: Option.some(breakdown),
+          longContext,
+        },
+        longRequest: long
+          ? Option.some<CodexLongRequest>(repeated ? "repeated" : "tallied")
+          : Option.none(),
       };
     },
   };
 };
+
+/** Logs how a Codex token meter's `reading` priced the latest request of `tokenUsage`. */
+export const logCodexLongRequest = Effect.fn("CodexTokenMeter.logLongRequest")(function* (
+  reading: CodexTokenReading,
+  tokenUsage: CodexTokenUsage["tokenUsage"],
+  context: { readonly sessionId: string; readonly threadId: string },
+) {
+  if (Option.isNone(reading.longRequest)) return;
+  const details = {
+    ...context,
+    inputTokens: tokenUsage.last.inputTokens,
+    threshold: LONG_CONTEXT_INPUT_TOKENS,
+  };
+  if (reading.longRequest.value === "tallied")
+    return yield* Effect.logInfo("Codex request priced at long-context rates", details);
+  yield* Effect.logInfo(
+    "Skipping a repeated Codex token usage report of a long-context request",
+    details,
+  );
+});

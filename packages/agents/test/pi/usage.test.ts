@@ -320,13 +320,45 @@ describe("Codex token meter", () => {
   it("tallies the requests above 272K input tokens once each", () => {
     const meter = codexTokenMeter();
     const first = meter.read({ total: small, last: small });
-    assert.deepStrictEqual(first.longContext, Option.none());
-    assert.deepStrictEqual(first.breakdown, Option.some(codexTokenBreakdown(small)));
+    assert.deepStrictEqual(first.usage.longContext, Option.none());
+    assert.deepStrictEqual(first.usage.breakdown, Option.some(codexTokenBreakdown(small)));
+    assert.deepStrictEqual(first.longRequest, Option.none());
     const second = meter.read({ total: both, last: large });
-    assert.deepStrictEqual(second.longContext, Option.some(codexTokenBreakdown(large)));
-    assert.strictEqual(second.totalTokens, codexThreadTokens(both));
+    assert.deepStrictEqual(second.usage.longContext, Option.some(codexTokenBreakdown(large)));
+    assert.strictEqual(second.usage.totalTokens, codexThreadTokens(both));
+    assert.deepStrictEqual(second.longRequest, Option.some("tallied"));
     const repeated = meter.read({ total: both, last: large });
-    assert.deepStrictEqual(repeated.longContext, Option.some(codexTokenBreakdown(large)));
+    assert.deepStrictEqual(repeated.usage.longContext, Option.some(codexTokenBreakdown(large)));
+    assert.deepStrictEqual(repeated.longRequest, Option.some("repeated"));
+  });
+
+  it("compares each request's input, not the thread's, with 272K tokens", () => {
+    const meter = codexTokenMeter();
+    const below = counts(200_000, 150_000, 1_000);
+    const cumulative = [1, 2, 3].map((requests) =>
+      meter.read({
+        total: counts(200_000 * requests, 150_000 * requests, 1_000 * requests),
+        last: below,
+      }),
+    );
+    assert.deepStrictEqual(
+      cumulative.map(({ usage, longRequest }) => [usage.longContext, longRequest]),
+      [
+        [Option.none(), Option.none()],
+        [Option.none(), Option.none()],
+        [Option.none(), Option.none()],
+      ],
+      "the thread's input passes 272K while each request stays below it",
+    );
+    const atThreshold = counts(272_000, 200_000, 1_000);
+    const exact = meter.read({ total: counts(872_000, 650_000, 4_000), last: atThreshold });
+    assert.deepStrictEqual(exact.usage.longContext, Option.none(), "272K exactly is standard");
+    assert.deepStrictEqual(exact.longRequest, Option.none());
+    const above = counts(272_001, 200_000, 1_000);
+    assert.deepStrictEqual(
+      meter.read({ total: counts(1_144_001, 850_000, 5_000), last: above }).usage.longContext,
+      Option.some(codexTokenBreakdown(above)),
+    );
   });
 
   it("continues the long-context tally of a resumed thread's last report", () => {
@@ -335,13 +367,13 @@ describe("Codex token meter", () => {
       longContext: Option.some(codexTokenBreakdown(large)),
     });
     assert.deepStrictEqual(
-      meter.read({ total: both, last: large }).longContext,
+      meter.read({ total: both, last: large }).usage.longContext,
       Option.some(codexTokenBreakdown(large)),
       "the restored notification repeats the last request",
     );
     const later = counts(700_000, 650_000, 5_000);
     assert.deepStrictEqual(
-      meter.read({ total: later, last: large }).longContext,
+      meter.read({ total: later, last: large }).usage.longContext,
       Option.some(
         TokenBreakdown.make({ input: 40_000, cachedInput: 560_000, cacheWrite: 0, output: 4_000 }),
       ),

@@ -89,7 +89,7 @@ import {
 import { sessionChannel } from "../session.ts";
 import { sessionRecovery } from "../recovery.ts";
 import { type MessageTaken, sessionConversation } from "../conversation/conversation.ts";
-import { codexTokenMeter } from "../usage.ts";
+import { codexTokenMeter, logCodexLongRequest } from "../usage.ts";
 import {
   CodexAppServer,
   type CodexClient,
@@ -582,14 +582,13 @@ const makeCodexSessions = Effect.gen(function* () {
               session.id,
               params,
             );
-            if (Option.isSome(usage) && usage.value.threadId === thread.id)
-              yield* channel.emit(
-                SessionTokensUpdated.make({
-                  session,
-                  ...tokens.read(usage.value.tokenUsage),
-                }),
-              );
-            return;
+            if (Option.isNone(usage) || usage.value.threadId !== thread.id) return;
+            const reading = tokens.read(usage.value.tokenUsage);
+            yield* logCodexLongRequest(reading, usage.value.tokenUsage, {
+              sessionId: session.id,
+              threadId: thread.id,
+            });
+            return yield* channel.emit(SessionTokensUpdated.make({ session, ...reading.usage }));
           }
           if (method === "item/started") {
             const notification = yield* decodeNotification(
