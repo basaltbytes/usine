@@ -35,13 +35,9 @@ export const actionLabel = (action: RunAction): string =>
     Cancel: () => runActionLabel.cancel,
   });
 
-/**
- * Returns the Run's actions that its `can*` flags allow, placed by the Run state and the latest
- * failure. `agentDefinitionChanged` adds a retry with the loaded Agent definition, which a failed
- * Run offers first unless it waits for an answer.
- */
-export const actionPlan = (
-  run: Pick<
+/** A Run, and whether the loaded definition of its Agent differs from the Run's. */
+export interface PlannedRun {
+  readonly run: Pick<
     RunView,
     | "state"
     | "attempts"
@@ -50,9 +46,16 @@ export const actionPlan = (
     | "canRunAgain"
     | "canCancel"
     | "canResolveFailure"
-  >,
-  agentDefinitionChanged = false,
-): ActionPlan => {
+  >;
+  readonly agentDefinitionChanged: boolean;
+}
+
+/**
+ * Returns the Run's actions that its `can*` flags allow, placed by the Run state and the latest
+ * failure. A changed Agent definition adds a retry with the loaded definition, which a failed Run
+ * offers first unless it waits for an answer.
+ */
+export const actionPlan = ({ run, agentDefinitionChanged }: PlannedRun): ActionPlan => {
   const latest = run.attempts.at(-1);
   const failure = latest?.outcome?._tag === "Failed" ? latest.outcome.failure._tag : null;
   const allowed: ReadonlyArray<RunAction> = [

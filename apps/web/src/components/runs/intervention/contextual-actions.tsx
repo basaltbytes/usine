@@ -66,7 +66,7 @@ export const ContextualActions = ({
       Resolve: ({ attemptId }) => act({ action: "resolveFailure", attemptId }),
       Cancel: () => setConfirmCancel(true),
     });
-  const { primary, secondary, more } = actionPlan(run, agentDefinitionChanged);
+  const { primary, secondary, more } = actionPlan(detail);
   usePageCommands(
     !permitted || busy || confirmCancel
       ? []
