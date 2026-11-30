@@ -86,7 +86,7 @@ for (const [permission, initial] of [
       client.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
       client.setQueryData(
         overviewQuery().queryKey,
-        ReadyOverview.make({ projects: [], loops: [], needsYou: [] }),
+        ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
       );
     }
     const requests: string[] = [];

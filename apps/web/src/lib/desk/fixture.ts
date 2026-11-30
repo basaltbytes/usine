@@ -387,6 +387,7 @@ export const deskFixture = (now: number) => {
   });
 
   const overview = ReadyOverview.make({
+    webPages: "all",
     projects: [
       ProjectView.make({
         repository: deskRepository,

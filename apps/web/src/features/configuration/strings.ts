@@ -1,3 +1,4 @@
+import { WebPages } from "@usine/config/factory";
 import type { LoopApproval } from "@usine/config/loop";
 import { UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
 import type { LoopPermissions } from "@usine/core/loop";
@@ -419,6 +420,13 @@ export const settingsFormFields = [
     description: "Disable upgrade checks, propose upgrades, or install automatically when idle.",
   },
   {
+    path: "settings.web_pages",
+    label: "Web pages",
+    options: WebPages.literals,
+    description:
+      "Show every page, or only Overview, boards, tasks, and runs. With essential, this page is hidden: run usine config edit settings instance to change it back.",
+  },
+  {
     path: "operator",
     label: "Operator GitHub login",
     description:
@@ -432,6 +440,13 @@ export const settingsFormFields = [
       "Deliveries mode checks webhook summaries every 10 seconds. A change requires a restart.",
   },
 ] as const;
+
+/** What each `settings.web_pages` value shows, for the Settings page. */
+export const webPagesEffect = {
+  all: "The web UI shows every page.",
+  essential:
+    "The web UI shows only Overview without statistics, each project's board and Tasks list, task pages, and run pages. Run usine config edit settings instance to show every page again.",
+} as const;
 
 export const settingsExtraCopy = {
   usageCredits:

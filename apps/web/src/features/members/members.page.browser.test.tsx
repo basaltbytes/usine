@@ -53,7 +53,12 @@ it("offers enabled member actions, preserves pending states, and confirms remova
             <WithRouter>
               <PageCommandsProvider>
                 <CommandPalette
-                  overview={ReadyOverview.make({ projects: [], loops: [], needsYou: [] })}
+                  overview={ReadyOverview.make({
+                    projects: [],
+                    loops: [],
+                    needsYou: [],
+                    webPages: "all",
+                  })}
                 />
                 <MembersPage />
               </PageCommandsProvider>

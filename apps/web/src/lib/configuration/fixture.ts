@@ -440,6 +440,7 @@ export const configurationJson = {
     maxAttemptTokens: 20_000_000,
     maxBackgroundWaitMinutes: null,
     allowUsageCredits: false,
+    webPages: "all",
     supervisor: null,
     operator: "PhilDL",
     webhooks: "off",

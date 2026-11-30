@@ -65,6 +65,7 @@ const fixture = () => {
     needsYou: false,
   });
   const overview = ReadyOverview.make({
+    webPages: "all",
     projects: [
       ProjectView.make({
         ...project,

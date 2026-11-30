@@ -1,7 +1,8 @@
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
 import { PriorityValue } from "@usine/config/loop";
-import { overviewQuery } from "~/lib/overview";
+import { attentionQuery, overviewQuery } from "~/lib/overview";
+import { deskQuery } from "~/lib/desk/queries";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -11,12 +12,13 @@ import {
   DegradedCheckView,
   PassedCheckView,
   QueuedForWorkerView,
+  ReadyOverview,
   StalledItemView,
   WorkerSlotsView,
   WorkerView,
 } from "@usine/orchestrator/operator";
 import { assert, describe, it } from "vitest";
-import { DeskNeedsYou } from "~/features/overview/overview.page";
+import { Desk, DeskNeedsYou } from "~/features/overview/overview.page";
 import { LastOutcomes } from "~/features/overview/components/last-outcomes";
 import { NotMoving } from "~/features/overview/components/not-moving";
 import { RunningNow } from "~/features/overview/components/running-now";
@@ -236,5 +238,45 @@ describe("Desk", () => {
     );
     assert.include(visible, "Creating a Hetzner machine, started 2m ago");
     assert.notInclude(visible, "worker slot");
+  });
+});
+
+describe("Desk with each web pages setting", () => {
+  /** Renders the Overview page with no projects and `webPages`. */
+  const renderDesk = (webPages: "all" | "essential") => {
+    const queryClient = new QueryClient();
+    const view = ReadyOverview.make({ ...overview, projects: [], webPages });
+    queryClient.setQueryData(overviewQuery().queryKey, view);
+    queryClient.setQueryData(attentionQuery().queryKey, view);
+    queryClient.setQueryData(deskQuery().queryKey, desk);
+    const router = createRouter({
+      routeTree,
+      context: { queryClient },
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    return renderToStaticMarkup(
+      <PermissionsContext.Provider value={administratorPermissions}>
+        <QueryClientProvider client={queryClient}>
+          <RouterContextProvider router={router}>
+            <Desk />
+          </RouterContextProvider>
+        </QueryClientProvider>
+      </PermissionsContext.Provider>,
+    );
+  };
+
+  it("shows Statistics and links to Configuration > Projects with every page", () => {
+    const html = renderDesk("all");
+    assert.include(html, 'id="desk-statistics"');
+    assert.include(html, 'href="/configuration/projects"');
+    assert.include(text(html), "No projects");
+  });
+
+  it("omits Statistics and the projects link with the essential pages", () => {
+    const html = renderDesk("essential");
+    assert.notInclude(html, 'id="desk-statistics"');
+    assert.notInclude(html, 'href="/configuration');
+    assert.include(text(html), "No projects");
+    assert.include(text(html), "Needs attention");
   });
 });

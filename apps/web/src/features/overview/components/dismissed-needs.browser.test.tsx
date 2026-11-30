@@ -66,7 +66,7 @@ it.each([
     }),
   },
 ])("dismisses a $kind across refreshes and restores it with Undo", async ({ need }) => {
-  const before = ReadyOverview.make({ projects: [], loops: [], needsYou: [need] });
+  const before = ReadyOverview.make({ projects: [], loops: [], needsYou: [need], webPages: "all" });
   const after = ReadyOverview.make({
     ...before,
     projects: projectAttention(before.projects, []),

@@ -8,6 +8,7 @@ import {
 import { conversationsTitle } from "~/lib/conversations/strings";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import type { ProjectId } from "@usine/core/project";
+import type { WebPages } from "@usine/config/factory";
 import type { ProjectView } from "@usine/orchestrator/operator";
 import { RepositoryMark } from "~/components/repository-mark";
 import {
@@ -75,6 +76,8 @@ type AppSidebarProps = {
   readonly needsYouTotal: number;
   readonly runningTotal: number;
   readonly live: boolean;
+  /** With `essential`, the sidebar omits Conversations and Configuration. */
+  readonly webPages: WebPages;
 };
 
 export const AppSidebar = ({
@@ -85,6 +88,7 @@ export const AppSidebar = ({
   needsYouTotal,
   runningTotal,
   live,
+  webPages,
 }: AppSidebarProps) => (
   <Sidebar variant="inset">
     <SidebarHeader spacing="roomy">
@@ -126,15 +130,17 @@ export const AppSidebar = ({
                 )}
               </SidebarMenuBadge>
             </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                isActive={view === "conversations"}
-                render={<Link to="/conversations" />}
-              >
-                <ChatsCircleIcon aria-hidden="true" />
-                <span>{conversationsTitle}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            {webPages === "all" && (
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={view === "conversations"}
+                  render={<Link to="/conversations" />}
+                >
+                  <ChatsCircleIcon aria-hidden="true" />
+                  <span>{conversationsTitle}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
@@ -195,12 +201,14 @@ export const AppSidebar = ({
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
-      <SidebarGroup spacing="section">
-        <SidebarGroupLabel>Configuration</SidebarGroupLabel>
-        <SidebarGroupContent>
-          <ConfigurationMenu inSection={view === "configuration"} />
-        </SidebarGroupContent>
-      </SidebarGroup>
+      {webPages === "all" && (
+        <SidebarGroup spacing="section">
+          <SidebarGroupLabel>Configuration</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <ConfigurationMenu inSection={view === "configuration"} />
+          </SidebarGroupContent>
+        </SidebarGroup>
+      )}
     </SidebarContent>
     <SidebarFooter spacing="roomy">
       <SessionMenu />

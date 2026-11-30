@@ -22,15 +22,22 @@ import { DeskSection, EmptyLine } from "~/components/overview/section";
 import { Statistics } from "~/features/overview/components/statistics/statistics";
 import { WorkersLine } from "~/features/overview/components/workers-line";
 
-const NoProjects = () => (
+type NoProjectsProps = {
+  /** Whether to link to Configuration > Projects, which the essential pages hide. */
+  readonly linked: boolean;
+};
+
+const NoProjects = ({ linked }: NoProjectsProps) => (
   <section className="flex flex-col items-start gap-3">
     <div className="flex max-w-prose flex-col gap-1">
       <h2 className="text-md font-medium">{noProjectsCopy.title}</h2>
       <p className="text-muted-foreground">{noProjectsCopy.description}</p>
     </div>
-    <Button variant="outline" render={<Link to="/configuration/projects" />}>
-      {noProjectsCopy.action}
-    </Button>
+    {linked && (
+      <Button variant="outline" render={<Link to="/configuration/projects" />}>
+        {noProjectsCopy.action}
+      </Button>
+    )}
   </section>
 );
 
@@ -59,8 +66,9 @@ export const DeskNeedsYou = ({ needs, dismissedNeeds = [], polls, now }: DeskNee
 );
 
 /**
- * Renders the Overview page at `/`, with Statistics first. Needs attention reads the overview
- * query, Statistics its own queries, and the other sections the desk query.
+ * Renders the Overview page at `/`, with Statistics first unless `settings.web_pages` is
+ * `essential`. Needs attention reads the overview query, Statistics its own queries, and the other
+ * sections the desk query.
  */
 export const Desk = () => {
   const { data: overview } = useSuspenseQuery(overviewQuery());
@@ -68,12 +76,13 @@ export const Desk = () => {
   const desk = useSuspenseQuery(deskQuery());
   const now = useNow(15_000);
   const readOnly = overview._tag === "NeedsSetup";
+  const allPages = overview.webPages === "all";
   return (
     <Page width="full">
       <div className="flex flex-col gap-9 pb-2">
         <PageHeading title="Overview" counts={deskCounts(desk.data)} />
-        {overview.projects.length === 0 && <NoProjects />}
-        <Statistics />
+        {overview.projects.length === 0 && <NoProjects linked={allPages} />}
+        {allPages && <Statistics />}
         <DeskNeedsYou
           dismissedNeeds={attention.dismissedNeeds}
           needs={attention.needsYou}

@@ -1,4 +1,8 @@
-import { supervisorCopy, webhookStatusCopy } from "~/features/configuration/strings";
+import {
+  supervisorCopy,
+  webhookStatusCopy,
+  webPagesEffect,
+} from "~/features/configuration/strings";
 import { entityKey } from "~/features/configuration/lib/entities";
 import type { ConfigurationView, SettingsView } from "@usine/orchestrator/operator";
 import type { ReactNode } from "react";
@@ -71,6 +75,16 @@ const groups = (
         effect: settings.allowUsageCredits
           ? "Claude Code children keep working on usage credits after the plan's usage limit."
           : "A Claude Code child stops at its first request on usage credits, and the attempt waits for the plan limit to reset.",
+      },
+    ],
+  ],
+  [
+    "Web UI",
+    [
+      {
+        key: "settings.web_pages",
+        value: mono(settings.webPages),
+        effect: webPagesEffect[settings.webPages],
       },
     ],
   ],

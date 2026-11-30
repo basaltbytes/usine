@@ -143,3 +143,12 @@ export const accountLabel = "Account";
 export const noAccessTitle = "No project access";
 export const noAccessDescription =
   "Ask an instance admin to grant you a role. You can still manage your tokens or sign out.";
+
+export const pageNotShownCopy = {
+  title: "Page not shown",
+  description:
+    "This instance shows only the essential pages: Overview, boards, tasks, and runs. The settings.web_pages setting is essential.",
+  action: "To show every page, run this command and change the line to web_pages: all.",
+  command: "usine config edit settings instance",
+  line: "web_pages: essential",
+};
