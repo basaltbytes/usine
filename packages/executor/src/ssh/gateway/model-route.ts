@@ -22,7 +22,10 @@ export class GatewayModelError extends Schema.TaggedError<
 
 /** Model access for runtimes on the orchestrator, including the coordinator and supervisor. */
 export interface GatewayModelRoute {
-  /** Returns the kind of credential that the gateway holds for `slot`, or `None` for none. */
+  /**
+   * Returns the kind of credential that the gateway holds for `slot`, or `None` for none or for a
+   * kind that this orchestrator can't use.
+   */
   readonly credential: (
     slot: GatewaySlot,
   ) => Effect.Effect<Option.Option<GatewayCredentialKind>, GatewayModelError>;
@@ -170,7 +173,14 @@ export const gatewayModelRouteFor = Effect.fn("GatewayModelRoute.open")(
         return yield* failed(
           "Upgrade @usine/gateway: the coordinator requires gateway credential reporting.",
         );
-      return Option.fromUndefinedOr(reportedProviders(providers, report.value).credentials[slot]);
+      const reported = reportedProviders(providers, report.value);
+      const unusable = reported.unusable[slot];
+      if (unusable !== undefined)
+        yield* Effect.logWarning(
+          "The gateway holds a credential of a kind this orchestrator can't use; the model route treats the slot as holding none",
+          { worker, gateway: gateway.destination, slot, credential: unusable },
+        );
+      return Option.fromUndefinedOr(reported.credentials[slot]);
     });
     /** Returns the `llm.<domain>` path prefix of `slot` on the Gateway. */
     const prefixOf = (slot: GatewaySlot, current: GatewayLlmPrefixes) =>

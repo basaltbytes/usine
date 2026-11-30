@@ -350,6 +350,36 @@ describe("a provider slot that only the test's catalog declares", () => {
   );
 
   it.effect(
+    "reads a report with a credential kind that a later gateway adds, and refuses only a listed slot that holds one",
+    () => {
+      const machine = fakeMachine();
+      const gateway = fakeGateway(machine, keyed, servingAlso(plan));
+      gateway.switches.laterKinds.set("anthropic-messages", "workload-identity");
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        const report = yield* executor.preflight(WORKER, [PLAN_BRAIN], 1);
+        assert.deepStrictEqual(report.gatewayUpgrade, Option.none());
+
+        gateway.switches.laterKinds.set(plan.slot, "workload-identity");
+        const refused = yield* executor.preflight(WORKER, [PLAN_BRAIN], 1).pipe(Effect.flip);
+        assert(refused._tag === "WorkerCapabilityError");
+        assert.strictEqual(
+          refused.message,
+          'Gateway usine-gateway holds a workload-identity credential for the Test plan slot test-plan, which the llm_providers of SSH worker "eu-one" lists, and this orchestrator can\'t use that kind of credential. Upgrade the orchestrator to the release that matches @usine/gateway on the gateway, or give the gateway a credential of kind api-key for test-plan.',
+        );
+        assert.notInclude(refused.message, PLAN_KEY);
+      }).pipe(
+        Effect.provide(
+          gatewayRuntime(machine, mintingProvider(), gateway, {
+            address: gatewayAddress({ llmProviders: ["test-plan"] }),
+            harnesses: planHarnesses,
+          }),
+        ),
+      );
+    },
+  );
+
+  it.effect(
     "works with a gateway newer than the orchestrator, which serves more slots and routes",
     () => {
       const machine = fakeMachine();
