@@ -114,19 +114,23 @@ jobs:
             printf "opencode: "
             opencode --version'
       # Rebuilds from the build cache of the Build step and updates the registry
-      # layer cache once the smoke tests pass.
+      # layer cache on main once the smoke tests pass.
       - name: Push by digest
         id: push
         if: github.event_name != 'pull_request'
         env:
           PLATFORM: ${{ matrix.platform }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPDATE_CACHE: ${{ github.ref == 'refs/heads/main' }}
         run: |
           arch=${PLATFORM#linux/}
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          cache_args=(--cache-from "type=registry,ref=${IMAGE}:buildcache-${arch}")
+          if [ "$UPDATE_CACHE" = "true" ]; then
+            cache_args+=(--cache-to "type=registry,ref=${IMAGE}:buildcache-${arch},mode=max")
+          fi
           docker buildx build --platform "$PLATFORM" \
-            --cache-from "type=registry,ref=${IMAGE}:buildcache-${arch}" \
-            --cache-to "type=registry,ref=${IMAGE}:buildcache-${arch},mode=max" \
+            "${cache_args[@]}" \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --output "type=image,name=${IMAGE},push-by-digest=true,name-canonical=true,push=true" \

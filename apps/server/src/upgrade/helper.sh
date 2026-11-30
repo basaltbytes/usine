@@ -167,7 +167,7 @@ run_backup_hook() {
   if [ -z "${backup_hook-}" ]; then return 0; fi
   printf 'upgrade backup-hook hook=%s snapshot=%s previous=%s target=%s status=started\n' \
     "$backup_hook" "$snapshot" "$previous" "$target"
-  if timeout 15m "$backup_hook" "$snapshot" "$previous" "$target"; then
+  if timeout -k 30s 15m "$backup_hook" "$snapshot" "$previous" "$target"; then
     printf 'upgrade backup-hook hook=%s snapshot=%s status=complete\n' "$backup_hook" "$snapshot"
     return 0
   fi

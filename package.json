@@ -8,9 +8,9 @@
     "url": "git+https://github.com/basaltbytes/usine.git"
   },
   "scripts": {
-    "build": "turbo run build --concurrency=1",
+    "build": "turbo run build --concurrency=${TURBO_CONCURRENCY:-1}",
     "worker-image:generate": "turbo run build --filter=@usine/agents && node scripts/worker-image/generate.mjs",
-    "check": "node scripts/docs/check.mjs && turbo run check --concurrency=1 && node scripts/worker-image/generate.mjs --check && pnpm --filter @usine/docs openapi:check && git diff --exit-code -- apps/docs/public/openapi.json",
+    "check": "node scripts/docs/check.mjs && turbo run check --concurrency=${TURBO_CONCURRENCY:-1} && node scripts/worker-image/generate.mjs --check && pnpm --filter @usine/docs openapi:check && git diff --exit-code -- apps/docs/public/openapi.json",
     "effect:fix": "node scripts/effect-diagnostics/fix.mjs",
     "check:packed-install": "node scripts/check-packed-install.mjs",
     "test": "pnpm test:scripts && turbo run test --concurrency=1",
@@ -23,7 +23,7 @@
     "changeset:publish": "pnpm build && pnpm stage publish -r --tag latest --no-git-checks && node scripts/release/tag.mjs",
     "prerelease:publish": "node scripts/release/next.mjs",
     "prepare": "effect-tsgo patch --typescript",
-    "test:scripts": "node --experimental-strip-types --test tooling/test/*.test.mts scripts/ci/*.test.mjs scripts/docs/*.test.mjs scripts/release/*.test.mjs scripts/effect-diagnostics/*.test.mjs infra/hetzner/test/*.test.mjs infra/hetzner/gateway/test/*.test.mjs infra/boat/test/*.test.mjs infra/boxd/test/*.test.mjs infra/worker-image/test/*.test.mjs"
+    "test:scripts": "node --experimental-strip-types --test tooling/test/*.test.mts scripts/ci/*.test.mjs scripts/docs/*.test.mjs scripts/release/*.test.mjs scripts/effect-diagnostics/*.test.mjs infra/ci-runner/test/*.test.mjs infra/hetzner/test/*.test.mjs infra/hetzner/gateway/test/*.test.mjs infra/boat/test/*.test.mjs infra/boxd/test/*.test.mjs infra/worker-image/test/*.test.mjs"
   },
   "devDependencies": {
     "@boxd-sh/sdk": "0.3.0",

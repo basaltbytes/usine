@@ -28,6 +28,7 @@ users:
 package_update: true
 package_upgrade: true
 packages:
+  - age
   - ca-certificates
   - chrony
   - curl

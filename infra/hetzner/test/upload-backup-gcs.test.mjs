@@ -15,7 +15,7 @@ test("buildObjectName formats prefix, timestamp, and upgrade versions safely", (
       target: "1.2.4",
       snapshot: "/var/backups/backup.abcd1234",
     }),
-    "usine-prod/20261128T200000Z-1.2.3-to-1.2.4.tar.zst",
+    "usine-prod/20261128T200000Z-1.2.3-to-1.2.4.tar.zst.age",
   );
   assert.equal(
     buildObjectName({
@@ -25,7 +25,7 @@ test("buildObjectName formats prefix, timestamp, and upgrade versions safely", (
       target: "",
       snapshot: "/var/backups/backup.abcd1234",
     }),
-    "20261128T200000Z-backup.abcd1234.tar.zst",
+    "20261128T200000Z-backup.abcd1234.tar.zst.age",
   );
 });
 
@@ -55,17 +55,22 @@ test("mintAccessToken signs an RS256 JWT assertion and exchanges it for a token"
   assert.equal(assertion.split(".").length, 3);
 });
 
-test("uploadResumable initiates a resumable session and streams the archive payload", async () => {
+test("uploadResumable enforces ifGenerationMatch=0, uploads chunks with 308, and retries 503", async () => {
   const scratch = mkdtempSync(join(tmpdir(), "usine-gcs-upload-test-"));
   try {
-    const archive = join(scratch, "backup.tar.zst");
-    writeFileSync(archive, "compressed-sqlite-bytes");
+    const archive = join(scratch, "backup.tar.zst.age");
+    const payload = Buffer.from("0123456789abcdefghij");
+    writeFileSync(archive, payload);
     const calls = [];
+    const received = [];
+    let failedOnce = false;
     const result = await uploadResumable({
       bucket: "example-usine-backups",
-      objectName: "prod/test.tar.zst",
+      objectName: "prod/test.tar.zst.age",
       filePath: archive,
       accessToken: "ya29.test-token",
+      chunkBytes: 8,
+      sleepImpl: async () => {},
       fetchImpl: async (url, init) => {
         calls.push({ url, method: init.method, headers: init.headers });
         if (init.method === "POST") {
@@ -74,20 +79,29 @@ test("uploadResumable initiates a resumable session and streams the archive payl
             headers: { location: "https://storage.example/upload/session-123" },
           });
         }
-        const chunks = [];
-        for await (const chunk of init.body) chunks.push(chunk);
-        assert.equal(Buffer.concat(chunks).toString("utf8"), "compressed-sqlite-bytes");
-        return new Response(JSON.stringify({ name: "prod/test.tar.zst", size: "23" }), {
-          status: 200,
-        });
+        const range = init.headers["content-range"];
+        if (range === "bytes 8-15/20" && !failedOnce) {
+          failedOnce = true;
+          return new Response("backend unavailable", { status: 503 });
+        }
+        received.push(Buffer.from(init.body));
+        if (range.startsWith("bytes 16-19/20")) {
+          return new Response(JSON.stringify({ name: "prod/test.tar.zst.age", size: "20" }), {
+            status: 200,
+          });
+        }
+        const end = range.match(/bytes \d+-(\d+)\/20/u)?.[1];
+        return new Response("", { status: 308, headers: { range: `bytes=0-${end}` } });
       },
     });
-    assert.equal(result.size, 23);
-    assert.equal(calls.length, 2);
+    assert.equal(result.size, 20);
+    assert.equal(Buffer.concat(received).toString("utf8"), payload.toString("utf8"));
     assert.equal(calls[0].method, "POST");
-    assert.match(calls[0].url, /\/b\/example-usine-backups\/o\?uploadType=resumable/u);
-    assert.equal(calls[1].method, "PUT");
-    assert.equal(calls[1].url, "https://storage.example/upload/session-123");
+    assert.match(
+      calls[0].url,
+      /\/b\/example-usine-backups\/o\?uploadType=resumable&ifGenerationMatch=0/u,
+    );
+    assert.equal(calls.length, 5);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
