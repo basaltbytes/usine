@@ -425,19 +425,28 @@ const makeCodexSessions = Effect.gen(function* () {
           : [Option.none<CodexState>(), current],
       );
       if (Option.isNone(running)) return;
+      const { turnId, connection } = running.value;
+      yield* Effect.annotateCurrentSpan({ turnId });
       const encodedTurnInterruptParams = yield* Schema.encodeEffect(
         Schema.toCodecJson(TurnInterruptParams),
-      )({
-        threadId: thread.id,
-        turnId: running.value.turnId,
-      }).pipe(Effect.orDie);
-      yield* running.value.connection
-        .request("interrupt", "turn/interrupt", encodedTurnInterruptParams)
-        .pipe(
-          Effect.onError(() =>
-            Ref.update(state, (current) => ({ ...current, interrupting: false })),
-          ),
-        );
+      )({ threadId: thread.id, turnId }).pipe(Effect.orDie);
+      yield* connection.request("interrupt", "turn/interrupt", encodedTurnInterruptParams).pipe(
+        Effect.onError(() =>
+          Effect.gen(function* () {
+            // A later turn may have started, and an interrupt of its own may be in flight.
+            const later = yield* Ref.modify(state, (current) =>
+              current.turnId === turnId
+                ? [Option.none<string>(), { ...current, interrupting: false }]
+                : [Option.some(current.turnId), current],
+            );
+            if (Option.isSome(later))
+              yield* Effect.logInfo(
+                "The interrupt of an ended Codex turn failed; keeping the interrupt state of the running turn",
+                { sessionId: session.id, turnId, runningTurnId: later.value },
+              );
+          }),
+        ),
+      );
     });
     const submit: (input: TurnInput) => Effect.Effect<MessageTaken, AgentSessionError> = Effect.fn(
       "CodexRuntime.submit",
