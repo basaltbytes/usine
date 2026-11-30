@@ -3,7 +3,12 @@ import { SalvagePushed, SalvageRef } from "@usine/core/attempt/salvage";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import { MachineQuotaWait, UnconfirmedStopView } from "@usine/orchestrator/operator";
+import {
+  FailedAttemptView,
+  InfraFailureView,
+  MachineQuotaWait,
+  UnconfirmedStopView,
+} from "@usine/orchestrator/operator";
 import { DateTime } from "effect";
 import { assert, describe, it } from "vitest";
 import { conflictingSalvageMessage, runStateLine } from "~/lib/runs/strings";
@@ -123,6 +128,24 @@ describe("run state while its loop is paused", () => {
 
   it("says that the paused loop holds a queued run", () => {
     assert.strictEqual(runStateLine(held), "Held while the loop is paused");
+  });
+
+  it("says that the paused loop holds a run waiting to retry its failed attempt", () => {
+    assert.strictEqual(
+      runStateLine({
+        ...held,
+        state: "Running",
+        attempts: [
+          {
+            number: AttemptNumber.make(1),
+            outcome: FailedAttemptView.make({
+              failure: InfraFailureView.make({ message: "Lost the parent task" }),
+            }),
+          },
+        ],
+      }),
+      "Held while the loop is paused",
+    );
   });
 
   it("keeps the attempt line of a run whose attempt still runs", () => {

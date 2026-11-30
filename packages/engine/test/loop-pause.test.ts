@@ -1,5 +1,21 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Layer, Ref, Schedule, TxRef } from "effect";
+import type { AttemptId } from "@usine/core/attempt";
+import { InfraFailure } from "@usine/core/attempt/failure";
+import { StepCompletion } from "@usine/core/step/result";
+import { WorkerName } from "@usine/core/worker";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Ref,
+  Result,
+  Schedule,
+  Scope,
+  TxRef,
+} from "effect";
 import { RunEngine } from "../src/engine/engine.ts";
 import { LoopControl } from "../src/loop-control/loop-control.ts";
 import { StepExecutor } from "../src/step-executor.ts";
@@ -33,6 +49,32 @@ const countingExecutor = Effect.fn("test.countingExecutor")(function* (
     }),
   ).pipe(Layer.provide(worker.executor));
   return { ...worker, reserves, executor };
+});
+
+/** Returns an executor on Worker `local` whose parent tasks the test scripts. */
+const parentExecutor = (parents: Pick<StepExecutor["Service"], "isLive" | "outcome" | "execute">) =>
+  Layer.succeed(StepExecutor)({
+    workers: Effect.succeed([WorkerName.make("local")]),
+    recover: () => Effect.succeed("found" as const),
+    intervene: () => Effect.void,
+    interrupt: () => Effect.void,
+    occupy: (worker) => Effect.succeed({ worker, kind: "local", release: Effect.void }),
+    sweep: Effect.void,
+    discard: () => Effect.void,
+    reserve: () =>
+      Effect.succeed({ worker: WorkerName.make("local"), kind: "local", release: Effect.void }),
+    ...parents,
+  });
+
+/** Builds the engine on `runtime` in a new scope that the caller closes. */
+const start = Effect.fn("test.start")(function* (runtime: ReturnType<typeof engineLayer>) {
+  const scope = yield* Scope.make();
+  const services = yield* Scope.provide(Layer.build(runtime), scope);
+  return {
+    scope,
+    engine: Context.get(services, RunEngine),
+    controls: Context.get(services, LoopControl),
+  };
 });
 
 const until = <A>(read: Effect.Effect<A>, done: (value: A) => boolean) =>
@@ -113,6 +155,173 @@ describe("loop pause", () => {
             const after = yield* Ref.get(worker.reserves);
             assert.strictEqual(after, 1);
           }).pipe(Effect.provide(engineLayer(directory, worker.executor)));
+        }),
+      ),
+  );
+  it.live(
+    "holds a Run waiting to retry a failed Attempt while its Loop is paused, and retries it after the unpause",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const gate = yield* Deferred.make<void>();
+          const worker = yield* countingExecutor([
+            Deferred.await(gate).pipe(
+              Effect.andThen(
+                Effect.fail(InfraFailure.make({ message: "Lost the parent task", cause: "test" })),
+              ),
+            ),
+            Effect.succeed(stepResult("retried after the unpause")),
+          ]);
+          yield* Effect.gen(function* () {
+            const engine = yield* RunEngine;
+            const controls = yield* LoopControl;
+            const retried = submission({ number: 5, item: "retried" });
+            const accepted = yield* engine.submit(retried);
+            assert(accepted._tag === "Claimed");
+            yield* waitFor(engine, accepted.runId, ({ attempts }) => attempts.length === 1);
+
+            yield* controls.pause(retried.loop);
+            yield* Deferred.succeed(gate, undefined);
+
+            yield* waitFor(engine, accepted.runId, ({ attempts }) =>
+              attempts.every(({ outcome }) => Option.isSome(outcome)),
+            );
+            yield* until(TxRef.get(worker.leased), (count) => count === 0);
+            yield* Effect.sleep("100 millis");
+            const waiting = yield* engine.inspect(accepted.runId);
+            const reserves = yield* Ref.get(worker.reserves);
+            assert.strictEqual(waiting.run.state._tag, "Running");
+            assert.lengthOf(waiting.attempts, 1);
+            assert.strictEqual(reserves, 1, "the held retry reserves no slot");
+
+            yield* controls.unpause(retried.loop);
+            const finished = yield* waitFor(
+              engine,
+              accepted.runId,
+              ({ run }) => run.state._tag === "Succeeded",
+            );
+            assert.lengthOf(finished.attempts, 2);
+          }).pipe(Effect.provide(engineLayer(directory, worker.executor)));
+        }),
+      ),
+  );
+
+  it.live(
+    "reattaches an Attempt whose parent task outlived a restart while its Loop is paused, and records its result",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const executions = yield* Ref.make<ReadonlyArray<readonly [AttemptId, boolean]>>([]);
+          const live = yield* Ref.make<ReadonlySet<AttemptId>>(new Set());
+          const runtime = engineLayer(
+            directory,
+            parentExecutor({
+              isLive: (attemptId) => Ref.get(live).pipe(Effect.map((ids) => ids.has(attemptId))),
+              outcome: () => Effect.succeedNone,
+              // The first parent task outlives the restart; the reattached one then finishes.
+              execute: (execution) =>
+                Ref.updateAndGet(executions, (seen) => [
+                  ...seen,
+                  [execution.attempt.id, execution.reattach] as const,
+                ]).pipe(
+                  Effect.flatMap((seen) =>
+                    seen.length === 1
+                      ? Ref.update(live, (ids) => new Set([...ids, execution.attempt.id])).pipe(
+                          Effect.andThen(Effect.never),
+                        )
+                      : Effect.succeed(
+                          StepCompletion.fromResult(
+                            stepResult("finished by the reattached parent"),
+                          ),
+                        ),
+                  ),
+                ),
+            }),
+          );
+          const running = submission({ number: 6, item: "reattached" });
+
+          const before = yield* start(runtime);
+          const accepted = yield* before.engine.submit(running);
+          assert(accepted._tag === "Claimed");
+          yield* until(Ref.get(executions), (seen) => seen.length === 1);
+          yield* before.controls.pause(running.loop);
+          yield* Scope.close(before.scope, Exit.void);
+
+          const after = yield* start(runtime);
+          const finished = yield* waitFor(
+            after.engine,
+            accepted.runId,
+            ({ run }) => run.state._tag === "Succeeded",
+          );
+          const paused = yield* after.controls.isPaused(running.loop);
+          const seen = yield* Ref.get(executions);
+          const [attempt] = finished.attempts;
+          assert(attempt !== undefined && finished.attempts.length === 1);
+          assert.isTrue(paused);
+          assert.deepStrictEqual(seen, [
+            [attempt.id, false],
+            [attempt.id, true],
+          ]);
+          yield* Scope.close(after.scope, Exit.void);
+        }),
+      ),
+  );
+
+  it.live(
+    "records the stored result of an Attempt whose parent task finished before a restart while its Loop is paused",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const executions = yield* Ref.make(0);
+          const stored = yield* Ref.make<
+            ReadonlyMap<AttemptId, Result.Result<StepCompletion, InfraFailure>>
+          >(new Map());
+          const runtime = engineLayer(
+            directory,
+            parentExecutor({
+              isLive: () => Effect.succeed(false),
+              outcome: (attemptId) =>
+                Ref.get(stored).pipe(
+                  Effect.map((results) => Option.fromUndefinedOr(results.get(attemptId))),
+                ),
+              // The parent stores its result, then the process stops before the Run records it.
+              execute: (execution) =>
+                Ref.update(executions, (count) => count + 1).pipe(
+                  Effect.andThen(
+                    Ref.update(stored, (results) =>
+                      new Map(results).set(
+                        execution.attempt.id,
+                        Result.succeed(
+                          StepCompletion.fromResult(stepResult("finished before the restart")),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Effect.andThen(Effect.never),
+                ),
+            }),
+          );
+          const finishing = submission({ number: 7, item: "stored" });
+
+          const before = yield* start(runtime);
+          const accepted = yield* before.engine.submit(finishing);
+          assert(accepted._tag === "Claimed");
+          yield* until(Ref.get(stored), (results) => results.size === 1);
+          yield* before.controls.pause(finishing.loop);
+          yield* Scope.close(before.scope, Exit.void);
+
+          const after = yield* start(runtime);
+          const finished = yield* waitFor(
+            after.engine,
+            accepted.runId,
+            ({ run }) => run.state._tag === "Succeeded",
+          );
+          const paused = yield* after.controls.isPaused(finishing.loop);
+          const started = yield* Ref.get(executions);
+          assert.isTrue(paused);
+          assert.lengthOf(finished.attempts, 1);
+          assert.strictEqual(started, 1, "no new Attempt starts");
+          yield* Scope.close(after.scope, Exit.void);
         }),
       ),
   );

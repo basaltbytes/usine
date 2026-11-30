@@ -78,7 +78,10 @@ export const upgradeWaitLine = ({ target }: UpgradeWait): string =>
 /** The state line of an open Run that a paused Loop keeps from starting an Attempt. */
 const heldByPauseLine = "Held while the loop is paused";
 
-/** Returns whether `run` is open and has no Attempt running, so a pause of its Loop holds it. */
+/**
+ * Returns whether a pause of the Loop holds `run`: it is `Pending` or `Queued`, or `Running`
+ * without an Attempt that runs, such as between a failed Attempt and its retry.
+ */
 const heldByPause = (
   run: Pick<RunSummaryView, "state"> & {
     readonly attempts: ReadonlyArray<Pick<AttemptSummaryView, "outcome">>;

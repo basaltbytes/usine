@@ -18,7 +18,6 @@ import {
   Option,
   Ref,
   Result,
-  Schedule,
   Schema,
 } from "effect";
 import { ItemProjectionWriter } from "../item-projection/item-projection.ts";
@@ -45,6 +44,9 @@ import {
   type FinishDecision,
   RejectedCompletion,
 } from "./lifecycle.ts";
+import { loopPauseHoldFor } from "./loop-pause.ts";
+import { type OpenAttempt, reattaching, startsNewAttempt } from "./open-attempt.ts";
+import { retryingStore } from "./store-retry.ts";
 import { runIdFor, Submission } from "./submission.ts";
 import { UnconfirmedStop } from "./unconfirmed-stops.ts";
 
@@ -63,55 +65,6 @@ const asAttemptFailure = <A, R>(
     RunOperationRejectedError: (error: RunOperationRejectedError) => Effect.die(error),
     RunRetryBlockedError: (error: RunRetryBlockedError) => Effect.die(error),
   });
-
-/** The number of retries for a store operation that failed to persist. */
-const STORE_RETRIES = 4;
-
-/** The delay before the first retry; each later delay doubles. */
-const STORE_RETRY_DELAY = "100 millis";
-
-/**
- * Retries a store operation that fails with `EnginePersistenceError`, with exponential backoff.
- * Returns other errors and the last persistence error.
- */
-const retryingStore =
-  (runId: RunId, operation: string) =>
-  <A>(effect: Effect.Effect<A, RunStoreError>): Effect.Effect<A, RunStoreError> =>
-    effect.pipe(
-      Effect.tapError((error) =>
-        error._tag === "EnginePersistenceError"
-          ? Effect.logWarning("A Run store operation failed to persist", {
-              runId,
-              operation,
-              cause: error.cause,
-            })
-          : Effect.void,
-      ),
-      Effect.retry({
-        schedule: Schedule.exponential(STORE_RETRY_DELAY),
-        times: STORE_RETRIES,
-        while: (error) => error._tag === "EnginePersistenceError",
-      }),
-    );
-
-/**
- * The state of a Run's open Attempt when this process starts driving the Run: a live parent
- * task, a stored result, or neither.
- */
-type OpenAttempt =
-  | { readonly _tag: "Live"; readonly attempt: Attempt }
-  | {
-      readonly _tag: "Finished";
-      readonly attempt: Attempt;
-      readonly result: Result.Result<StepCompletion, AttemptFailure>;
-    }
-  | { readonly _tag: "Interrupted"; readonly attempt: Attempt };
-
-/** Returns the open Attempt if its parent task is live. */
-const reattaching = (open: Option.Option<OpenAttempt>): Option.Option<Attempt> =>
-  Option.flatMap(open, (found) =>
-    found._tag === "Live" ? Option.some(found.attempt) : Option.none(),
-  );
 
 /**
  * The service that drives open Runs in this process, one fiber per Run. A fiber parks a gated
@@ -193,6 +146,7 @@ export class RunDriver extends Context.Service<
       const crypto = yield* Crypto.Crypto;
       const fibers = yield* FiberMap.make<RunId>();
       const checkouts = yield* checkoutRecoveryFor(store, executor);
+      const pauseHold = loopPauseHoldFor(controls);
       // Pending stops block admission; reconcile retries failed stops after their run fiber ends.
       const unconfirmed = yield* Ref.make<ReadonlyMap<AttemptId, UnconfirmedStop>>(new Map());
       // The slot that each Run's fiber holds, unless `holdSlot` moved it to the Run's Attempt.
@@ -467,30 +421,6 @@ export class RunDriver extends Context.Service<
         return Option.some<OpenAttempt>({ _tag: "Finished", attempt: open, result });
       });
 
-      /** Waits, before the Run reserves a slot for a new Attempt, until its Loop isn't paused. */
-      const awaitUnpaused = Effect.fn("RunDriver.awaitUnpaused")(function* (
-        runId: RunId,
-        submission: Submission,
-      ) {
-        const fields = { runId, loop: submission.loop, itemKey: submission.itemKey };
-        yield* Effect.annotateCurrentSpan(fields);
-        const paused = yield* controls
-          .isPaused(submission.loop)
-          .pipe(retryingStore(runId, "read whether the loop is paused"));
-        if (!paused) return;
-        yield* Effect.logInfo(
-          "The Run starts no Attempt while its Loop is paused; it holds until the Loop is unpaused",
-          fields,
-        );
-        yield* controls
-          .awaitUnpaused(submission.loop)
-          .pipe(retryingStore(runId, "wait until the loop is unpaused"));
-        yield* Effect.logInfo(
-          "The Run's Loop was unpaused; the Run reserves a worker slot",
-          fields,
-        );
-      });
-
       /**
        * Returns the slot for the Run's next Attempt and the effect that reads the open Attempt once
        * the slot is held. A reattaching Run uses the slot startup occupied or waits for one on the
@@ -725,29 +655,16 @@ export class RunDriver extends Context.Service<
         const ended = Option.flatMap(open, (found) =>
           found._tag === "Finished" ? Option.some(Result.succeed(found)) : Option.none(),
         );
-        // The Loop can pause while the Run waits for its slot (#1414).
-        if (
-          Option.isNone(ended) &&
-          Option.isNone(reattaching(open)) &&
-          (yield* controls
-            .isPaused(submission.loop)
-            .pipe(retryingStore(runId, "read whether the loop is paused")))
-        ) {
-          yield* Effect.logInfo(
-            "The Loop paused while the Run waited for a worker slot; the Run frees the slot and starts no Attempt until the Loop is unpaused",
-            { runId, worker, loop: submission.loop, itemKey: submission.itemKey },
-          );
+        const starts = startsNewAttempt(open);
+        if (starts && (yield* pauseHold.pausedAfterSlot(runId, submission, worker)))
           return "WaitingForUnpause" as const;
-        }
         const brain = store.snapshot(runId).pipe(
           Effect.map(({ agent }) => agent.brain),
           retryingStore(runId, "read the agent"),
         );
         const ran = yield* capacity.gate(
           runId,
-          Option.isNone(ended) && Option.isNone(reattaching(open))
-            ? Option.some({ loop: submission.loop, worker, turn, brain })
-            : Option.none(),
+          starts ? Option.some({ loop: submission.loop, worker, turn, brain }) : Option.none(),
           (observe) =>
             Option.match(ended, {
               onNone: () => runAttempt(runId, submission, lease, open, observe),
@@ -830,11 +747,7 @@ export class RunDriver extends Context.Service<
           }
           // A paused Loop starts no Attempt. One that already runs is reattached and finishes,
           // and one whose parent task already finished records its stored result.
-          if (
-            Option.isNone(reattaching(open)) &&
-            !Option.exists(open, ({ _tag }) => _tag === "Finished")
-          )
-            yield* awaitUnpaused(runId, submission);
+          if (startsNewAttempt(open)) yield* pauseHold.awaitUnpaused(runId, submission);
           outcome = yield* admission.withAttempt(
             runId,
             Effect.uninterruptibleMask((restore) =>

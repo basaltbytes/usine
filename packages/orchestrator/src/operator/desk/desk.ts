@@ -130,6 +130,8 @@ const stallReason = ({
       return Option.some(WaitingForUpgradeView.make({ run: open, wait: open.upgradeWait }));
     switch (open.state) {
       case "Running":
+        // A paused Loop holds a Run between Attempts, such as one waiting for a retry.
+        return paused && !running ? Option.some(LoopPausedView.make()) : Option.none();
       case "AwaitingCi":
         return Option.none();
       case "Waiting":
