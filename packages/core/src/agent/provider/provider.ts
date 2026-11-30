@@ -271,8 +271,12 @@ export class ProviderProtocol extends Schema.Class<
   }
 }
 
-/** The query parameters that can carry a key, such as Google's `?key=`, which never reach an upstream. */
-const KEY_PARAMETERS: ReadonlyArray<string> = ["key"];
+/**
+ * The query parameters, in lowercase, that a catalog provider reads a credential from, which never
+ * reach an upstream: the Google API's `key` and `access_token`. The other protocols read a
+ * credential only from a header.
+ */
+const KEY_PARAMETERS: ReadonlyArray<string> = ["key", "access_token"];
 
 /** Returns the name of `pair`, one `name=value` of a query, decoded, or as written if it can't be. */
 const parameterName = (pair: string): string => {
@@ -284,15 +288,15 @@ const parameterName = (pair: string): string => {
 };
 
 /**
- * Returns `search`, a query with its `?` or empty, without the parameters that can carry a key, so
- * a caller token sent as `?key=` never reaches an upstream. The other parameters keep their order
- * and encoding.
+ * Returns `search`, a query with its `?` or empty, without the parameters that can carry a key in
+ * any case, so a caller token sent as `?key=` or `?Access_Token=` never reaches an upstream. The
+ * other parameters keep their order and encoding.
  */
 export const upstreamSearch = (search: string): string => {
   const kept = search
     .replace(/^\?/u, "")
     .split("&")
-    .filter((pair) => pair !== "" && !KEY_PARAMETERS.includes(parameterName(pair)));
+    .filter((pair) => pair !== "" && !KEY_PARAMETERS.includes(parameterName(pair).toLowerCase()));
   return kept.length === 0 ? "" : `?${kept.join("&")}`;
 };
 

@@ -198,8 +198,8 @@ export const gitHubRequest = (
 /**
  * Returns `request`, sent over plain HTTP to the provider's sandbox host, for the upstream of the
  * provider's protocol that serves its path, with the key in that protocol's header in place of the
- * sandbox's credentials. `cookie`, the key header of each provider of `catalog`, and the `key`
- * query parameter are left out. Returns `None` for a path outside the provider's routes, a method
+ * sandbox's credentials. `cookie`, the key header of each provider of `catalog`, and the query
+ * parameters that can carry a key are left out. Returns `None` for a path outside the provider's routes, a method
  * that its route doesn't accept, or an upstream without HTTPS, so the rest of the provider's API,
  * such as files or organization administration, can't be reached with the key. The request doesn't
  * follow redirects, so the key never goes to another host.

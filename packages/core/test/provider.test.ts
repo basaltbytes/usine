@@ -48,11 +48,25 @@ describe("model providers", () => {
         "?key=ugw1.token",
         "?k%65y=ugw1.token&alt=sse",
         "?key&alt=sse",
+        "?KEY=ugw1.token&alt=sse",
+        "?alt=sse&access_token=ugw1.token",
+        "?Access%5FToken=ugw1.token&alt=sse",
         "?alt=sse&keys=kept&q=a%20b+c",
         "?bad=%zz",
         "",
       ].map(upstreamSearch),
-      ["?alt=sse", "", "?alt=sse", "?alt=sse", "?alt=sse&keys=kept&q=a%20b+c", "?bad=%zz", ""],
+      [
+        "?alt=sse",
+        "",
+        "?alt=sse",
+        "?alt=sse",
+        "?alt=sse",
+        "?alt=sse",
+        "?alt=sse",
+        "?alt=sse&keys=kept&q=a%20b+c",
+        "?bad=%zz",
+        "",
+      ],
     );
   });
 
