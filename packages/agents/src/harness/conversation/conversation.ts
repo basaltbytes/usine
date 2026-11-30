@@ -545,11 +545,14 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
         const replayTaken = yield* options.send(unsent.message, activity, unsent.id);
         yield* took(unsent.id, replayTaken);
       }
-      return yield* options.send(
-        action.message,
-        replayed.length === 0 && answered ? "idle" : "running",
-        action.id,
+      const activity = replayed.length === 0 && answered ? "idle" : "running";
+      yield* Effect.logInfo(
+        activity === "idle"
+          ? "The operator's input starts a turn"
+          : "The operator's input joins the turn that runs or starts",
+        { sessionId: session.id, action: action._tag, activity, replayed: replayed.length },
       );
+      return yield* options.send(action.message, activity, action.id);
     });
     // Completion takes the same lock, so an accepted message sets the Hold before a running turn
     // can return; a rejected message changes no state.

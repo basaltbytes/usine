@@ -446,6 +446,25 @@ describe("background work", () => {
     }),
   );
 
+  it.effect("keeps a requested turn when the background work ends before the turn starts", () =>
+    Effect.gen(function* () {
+      const session = yield* conversation(child("work-ends-during-wait"));
+      yield* session.reportBackground(Option.some([ciWatch]));
+      yield* session.finish("Watching CI");
+      yield* session.intervene(OperatorMessage.make({ message: "One" }), noDelivery);
+      yield* session.reportBackground(Option.some([]));
+      yield* session.intervene(OperatorMessage.make({ message: "Two" }), noDelivery);
+      assert.deepStrictEqual(
+        session.turns,
+        [
+          { message: "One", activity: "idle" },
+          { message: "Two", activity: "running" },
+        ],
+        "the grace period keeps the turn that the first message asked for",
+      );
+    }),
+  );
+
   /**
    * Starts a conversation whose harness takes a steer only after `unlock`. `lock` sends a steer,
    * which holds the conversation's lock until then.
