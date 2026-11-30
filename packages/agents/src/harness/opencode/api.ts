@@ -41,7 +41,9 @@ export interface OpenCodeApi {
   ) => Effect.Effect<boolean, SessionOperationError>;
   /**
    * Whether the saved session holds any input: a user message in its history, or an item in its
-   * inbox, which OpenCode delivers at the next execution.
+   * inbox, which OpenCode delivers at the next execution. It reads the inbox first: OpenCode moves
+   * an item from the inbox into the history when it delivers it, so an item that it delivers
+   * between the two reads is still found.
    */
   readonly hasInput: (session: string) => Effect.Effect<boolean, SessionOperationError>;
 }
@@ -129,15 +131,15 @@ export const openCodeApi = (
         sessionId: Option.getOrUndefined(sessionId),
       });
       const sessionPath = `/api/session/${encodeURIComponent(session)}`;
+      const inbox = yield* read(Inbox, "launch", "GET", `${sessionPath}/inbox`);
+      if (inbox.data.length > 0) return true;
       const history = yield* read(
         SessionMessages,
         "launch",
         "GET",
         `${sessionPath}/message?${query("type", "user")}&${query("limit", "1")}`,
       );
-      if (history.data.length > 0) return true;
-      const inbox = yield* read(Inbox, "launch", "GET", `${sessionPath}/inbox`);
-      return inbox.data.length > 0;
+      return history.data.length > 0;
     }),
   };
 };

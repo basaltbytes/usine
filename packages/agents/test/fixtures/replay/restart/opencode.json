@@ -960,6 +960,20 @@
       "payload": {
         "id": 4,
         "method": "GET",
+        "path": "/api/session/ses_dd4114dfcffeZmHh0ItQO0nMxW/inbox"
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:2/stdout",
+      "payload": { "id": 4, "status": 200, "body": { "data": [] } }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:2/stdin",
+      "payload": {
+        "id": 5,
+        "method": "GET",
         "path": "/api/session/ses_dd4114dfcffeZmHh0ItQO0nMxW/message?type=user&limit=1"
       }
     },
@@ -967,7 +981,7 @@
       "type": "emit_inbound",
       "port": "process:2/stdout",
       "payload": {
-        "id": 4,
+        "id": 5,
         "status": 200,
         "body": {
           "data": [
@@ -989,7 +1003,7 @@
       "type": "expect_outbound",
       "port": "process:2/stdin",
       "payload": {
-        "id": 5,
+        "id": 6,
         "method": "POST",
         "path": "/api/session/ses_dd4114dfcffeZmHh0ItQO0nMxW/prompt",
         "body": {
@@ -1002,7 +1016,7 @@
       "type": "emit_inbound",
       "port": "process:2/stdout",
       "payload": {
-        "id": 5,
+        "id": 6,
         "status": 200,
         "body": {
           "data": {
@@ -1263,23 +1277,9 @@
       "type": "expect_outbound",
       "port": "process:2/stdin",
       "payload": {
-        "id": 6,
-        "method": "GET",
-        "path": "/api/experimental/job?sessionID=ses_dd4114dfcffeZmHh0ItQO0nMxW&descendants=true&status=running"
-      }
-    },
-    {
-      "type": "emit_inbound",
-      "port": "process:2/stdout",
-      "payload": { "id": 6, "status": 200, "body": { "data": [] } }
-    },
-    {
-      "type": "expect_outbound",
-      "port": "process:2/stdin",
-      "payload": {
         "id": 7,
         "method": "GET",
-        "path": "/api/session/ses_dd4114dfcffeZmHh0ItQO0nMxW/inbox"
+        "path": "/api/experimental/job?sessionID=ses_dd4114dfcffeZmHh0ItQO0nMxW&descendants=true&status=running"
       }
     },
     {
@@ -1290,12 +1290,26 @@
     {
       "type": "expect_outbound",
       "port": "process:2/stdin",
-      "payload": { "id": 8, "method": "GET", "path": "/api/session/active" }
+      "payload": {
+        "id": 8,
+        "method": "GET",
+        "path": "/api/session/ses_dd4114dfcffeZmHh0ItQO0nMxW/inbox"
+      }
     },
     {
       "type": "emit_inbound",
       "port": "process:2/stdout",
-      "payload": { "id": 8, "status": 200, "body": { "data": {} } }
+      "payload": { "id": 8, "status": 200, "body": { "data": [] } }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:2/stdin",
+      "payload": { "id": 9, "method": "GET", "path": "/api/session/active" }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:2/stdout",
+      "payload": { "id": 9, "status": 200, "body": { "data": {} } }
     },
     { "type": "expect_outbound", "port": "process:2/stdin", "payload": { "eof": true } },
     { "type": "runtime_exit", "port": "process:2/stdout", "code": 0, "error": null },

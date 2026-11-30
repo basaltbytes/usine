@@ -111,6 +111,8 @@ export interface ScriptedOptions {
   readonly messages?: ReadonlyArray<Schema.Json>;
   /** The items that inbox queries list until the test sets them. */
   readonly inbox?: ReadonlyArray<Schema.Json>;
+  /** The queries that bridge `index`, counted from 0, sends to `request` the first time. */
+  readonly hold?: (index: number) => ReadonlyArray<Lookup>;
   /** Runs before the runtime opens bridge `index`, counted from 0. */
   readonly beforeOpen?: (index: number) => Effect.Effect<void>;
 }
@@ -152,7 +154,7 @@ export const scriptedServerWith = Effect.fn("ScriptedServer.make")(function* (
           body: Schema.Json,
         ) => emit({ id: sent.id, status, body });
         const jobs = yield* Ref.make<ReadonlyArray<Schema.Json>>([]);
-        const held = yield* Ref.make<ReadonlySet<Lookup>>(new Set());
+        const held = yield* Ref.make<ReadonlySet<Lookup>>(new Set(options.hold?.(index)));
         /** Answers query `sent` of `lookup` with `body`, unless the test holds the next one. */
         const lookup = (sent: BridgeRequest, name: Lookup, body: Effect.Effect<Schema.Json>) =>
           Effect.gen(function* () {

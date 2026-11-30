@@ -408,6 +408,30 @@ describe("OpenCode restart", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("continues a reopened session that delivers the task while recovery reads it", () =>
+    Effect.gen(function* () {
+      const { server, bridge, running } = yield* launched("OLD", remoteRequest, {
+        messages: [],
+        inbox: [{ id: "msg_prompt" }],
+        hold: (index) => (index === 1 ? ["inbox"] : []),
+      });
+      yield* server.bridges;
+      yield* bridge.lose(lost);
+      const reopened = yield* server.bridges;
+      const inbox = yield* reopened.request;
+      assert.strictEqual(inbox.path, `/api/session/${SESSION}/inbox`);
+      yield* reopened.setMessages([{ id: "msg_prompt", type: "user" }]);
+      yield* reopened.setInbox([]);
+      yield* reopened.reply(inbox, 200, { data: [] });
+      const continued = yield* reopened.request;
+      assertPrompt(continued, CONTINUATION_MESSAGE);
+      yield* reopened.reply(continued, 200, { data: { id: "msg_continue" } });
+      for (const line of execution("msg_continue", "AFTER")) yield* reopened.emit(line);
+      const result = yield* running.result;
+      assert.strictEqual(result.message, "AFTER");
+    }).pipe(Effect.scoped),
+  );
+
   it.live("sends the task to a saved session that holds no input when it resumes", () =>
     Effect.gen(function* () {
       const server = yield* scriptedServerWith({ messages: [] });
