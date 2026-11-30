@@ -20,6 +20,7 @@ Fields in this table belong to `settings`.
 | `supervisor` | object | not configured | The harness, model, and effort of the supervisor. See [Supervisor](#supervisor). |
 | `upgrade_channel` | `latest` or `next` | `latest` | npm channel checked for global installations managed by systemd or launchd. |
 | `upgrade_mode` | `off`, `propose`, or `automatic` | `propose` | Disable upgrade checks, offer upgrades, or upgrade after admitted attempts finish. |
+| `web_pages` | `all` or `essential` | `all` | The pages that the web UI shows: every page, or only Overview, boards, tasks, and runs. See [Web pages](#web-pages). |
 
 Earlier versions also read `coordinator`, `parent_model`, and `parent_effort` in `settings`. usine ignores these keys in an imported `usine.yaml` and removes them from the stored settings. Every attempt runs on the event-driven [coordinator](/reference/configuration/agents/#coordinator).
 
@@ -145,6 +146,33 @@ Pi runs in the orchestrator process and writes its session files in the conversa
 Earlier `next` versions kept each conversation in an ext4 image under `.usine/supervisor/disks`, mounted in `.usine/supervisor/conversations`, where turns could write. When `.usine/supervisor/disks` exists, startup removes every image and every conversation directory, and logs one line for each. The next turn of such a conversation starts a new harness session; its messages and events stay.
 
 Source caches and exported trees use hashes of their repository names. Fetches verify received objects and finish automatic Git maintenance before the source is ready for a turn. Source exports remove absolute symbolic links.
+
+## Web pages
+
+`web_pages` selects the pages that the web UI shows. It changes what the web UI shows, not what members can do: the operator API and the MCP endpoint accept the same calls with either value, and role bindings still decide what each member can read and change.
+
+```yaml
+settings:
+  web_pages: essential
+```
+
+With `essential`, every member, including instance admins, sees these pages:
+
+- **Overview**, without **Statistics**.
+- Each project's **Board** and **Tasks** list.
+- Task pages and run pages, with their actions, such as **Approve**.
+
+The web UI hides **Configuration**, **Members**, **Tokens**, **Conversations** and the supervisor inbox, and **Statistics**. It also hides the links into those pages, such as **Open worker** on a Needs attention entry and the links on loop, agent, and worker names. A hidden page opened by its URL shows **Page not shown**, which names this setting and the command that changes it; the URL stays as it is. A saved change applies to open pages without a reload.
+
+**Configuration > Settings** is one of the hidden pages. To show every page again, run this command in the instance folder, with the orchestrator running or stopped, and change `web_pages: essential` to `web_pages: all`:
+
+```sh
+usine config edit settings instance
+```
+
+Manage provider logins with `usine login <provider>` and `usine logout <provider>`.
+
+`essential` expects the bootstrap `usine.yaml` to register the repositories and a project. When setup finishes without a registered repository, it opens **Configuration > Repositories**, which shows **Page not shown**. The sign-in and setup pages work with either value.
 
 ## Instance metadata
 
