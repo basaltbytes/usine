@@ -42,7 +42,7 @@ overrides:
   # Most packages get Node's types from the @types/node copy that pnpm hoists, so every dependency resolves the catalog version.
   "@types/node": "catalog:"
   # shadcn and @shadcn/registry ask for cn ^0.2.4 and import only twMerge, which cn 0.4 keeps. With one cn version, @shadcn/lint finds no older project cn to warn about.
-  cn: 0.4.0
+  "cn@^0.2.4": 0.4.0
 
 minimumReleaseAgeExclude:
   - "@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.308"

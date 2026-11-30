@@ -65,7 +65,7 @@ overrides:
   undici@7: ^7.30.1
   undici@8: ^8.12.2
   '@types/node': 26.6.5
-  cn: 0.4.0
+  cn@^0.2.4: 0.4.0
 
 patchedDependencies:
   lucode-starlight@1.0.0: 11fdd96b911d376fde182ee54f6992acbf03310714a24e6e0b4a0d351af65500
