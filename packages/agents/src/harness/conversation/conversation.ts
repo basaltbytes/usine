@@ -12,17 +12,7 @@ import {
   type OperatorMessage,
   type Steer,
 } from "@usine/core/attempt/channel";
-import {
-  Array as Arr,
-  Deferred,
-  Effect,
-  Fiber,
-  Latch,
-  Option,
-  Predicate,
-  Ref,
-  Semaphore,
-} from "effect";
+import { Array as Arr, Deferred, Effect, Fiber, Option, Predicate, Ref, Semaphore } from "effect";
 import {
   type AgentSessionError,
   type InterruptedTool,
@@ -107,6 +97,13 @@ interface ConversationState extends WaitState {
   /** Completes when operator input ends the current pause. */
   readonly resume: Deferred.Deferred<void>;
   readonly inbox: Inbox<QueuedMessage>;
+  /**
+   * Whether the session recovers from a lost harness process: from `processLost` until `recover`
+   * succeeds.
+   */
+  readonly recovering: boolean;
+  /** Whether an operator message or steer was queued during the current recovery. */
+  readonly guided: boolean;
 }
 
 /**
@@ -125,8 +122,9 @@ interface ConversationState extends WaitState {
  * without a turn. The adapter calls `turnStarted`, `turnEnded`, `processLost`, and
  * `processRestarted` from one fiber or several: each takes the conversation's lock.
  *
- * From `processLost` until `recoveryEnded`, operator actions wait, so that none reaches the new
- * process before `recover` sends the unread messages to it.
+ * From `processLost` until `recover` succeeds, an operator message or steer is queued unsent
+ * without a send, and `recover` sends it to the new process, so none reaches the new process before
+ * `processRestarted` resets the inbox. A recovery that fails never sends it.
  */
 export const sessionConversation = Effect.fn("SessionConversation.make")(function* <S>(
   options: ConversationOptions<S>,
@@ -134,10 +132,6 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
   const { session, channel, policy } = options;
   const { restored, journal } = policy;
   const mutex = yield* Semaphore.make(1);
-  /** Closed while the session recovers from a lost harness process. */
-  const recovered = yield* Latch.make(true);
-  /** Keeps operator actions in order while they wait for a recovery. */
-  const actions = yield* Semaphore.make(1);
   const scope = yield* Effect.scope;
   const restoredAt = yield* channel.toolCalls;
   const restoredAfter = yield* channel.toolResults;
@@ -152,6 +146,8 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
     closing: false,
     background: Option.none(),
     resume,
+    recovering: false,
+    guided: false,
     inbox: {
       unread: restored.unread.map((message) => ({
         ...message,
@@ -491,13 +487,21 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
     return "read" as const;
   });
 
-  /** Pauses the session at the harness's next boundary. */
+  /**
+   * Pauses the session at the harness's next boundary. During a recovery, the pause sends no
+   * request: the recovery reads it before it sends any input to the new process.
+   */
   const interrupt = Effect.gen(function* () {
-    const pausing = yield* Ref.modify(state, (current) => [
-      !current.paused,
+    const { pausing, recovering } = yield* Ref.modify(state, (current) => [
+      { pausing: !current.paused, recovering: current.recovering },
       { ...current, paused: true },
     ]);
-    if (pausing)
+    if (pausing && recovering)
+      yield* Effect.logInfo(
+        "The session recovers from a lost harness process; the recovery applies the pause",
+        { sessionId: session.id },
+      );
+    else if (pausing)
       yield* options.pause.pipe(
         Effect.onError(() => Ref.update(state, (current) => ({ ...current, paused: false }))),
       );
@@ -508,7 +512,8 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
    * Sends an operator message or steer. A stopped session first sends the restored messages that
    * this process hasn't sent, then starts its turn with `action`. The session resumes if it was
    * stopped or last reported idle, even if a later answer, such as one that waits for background
-   * work, replaced its idle report.
+   * work, replaced its idle report. During a recovery, `action` is queued unsent with no send, and
+   * returns `unsent`: `recover` sends it to the new process.
    */
   const message = Effect.fn("SessionConversation.message")(function* (
     action: Steer | OperatorMessage,
@@ -517,9 +522,15 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
     const before = yield* Ref.get(state);
     const idle = Option.exists(before.answer, Answer.$is("Idle"));
     const stopped = idle || before.paused;
-    const replayed = stopped
-      ? before.inbox.unread.filter(({ delivery }) => delivery === "unsent")
-      : [];
+    if (before.recovering)
+      yield* Effect.logInfo(
+        "The session recovers from a lost harness process; the recovery sends the operator's input to the new process",
+        { sessionId: session.id, action: action._tag },
+      );
+    const replayed =
+      stopped && !before.recovering
+        ? before.inbox.unread.filter(({ delivery }) => delivery === "unsent")
+        : [];
     for (const [index, unsent] of replayed.entries()) {
       const activity = index === 0 && idle ? "idle" : "running";
       const replayTaken = yield* options.send(unsent.message, activity, unsent.id);
@@ -527,11 +538,13 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
     }
     // Completion takes the same lock, so an accepted message sets the Hold before a running turn
     // can return; a rejected message changes no state.
-    const taken = yield* options.send(
-      action.message,
-      replayed.length === 0 && idle ? "idle" : "running",
-      action.id,
-    );
+    const taken: MessageTaken | "unsent" = before.recovering
+      ? "unsent"
+      : yield* options.send(
+          action.message,
+          replayed.length === 0 && idle ? "idle" : "running",
+          action.id,
+        );
     if (taken === "read") yield* readOperatorInput;
     const next = yield* Deferred.make<void>();
     const previous = yield* transition((current) => ({
@@ -542,6 +555,7 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
       answer: Option.filter(current.answer, Answer.$is("Waiting")),
       idleReported: false,
       resume: next,
+      guided: current.guided || current.recovering,
     }));
     const dropped = Option.filter(previous.answer, Answer.$is("Kept"));
     if (Option.isSome(dropped))
@@ -561,12 +575,12 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
             message: action.message,
             onDelivery,
             queuedAfter,
-            delivery: taken === "after-turn" ? ("after-turn" as const) : ("sent" as const),
+            delivery: taken === "after-turn" || taken === "unsent" ? taken : ("sent" as const),
             turnStart: Option.none(),
           },
         ],
       }));
-      yield* took(action.id, taken);
+      if (taken !== "unsent") yield* took(action.id, taken);
     }
     if (stopped || previous.idleReported) yield* channel.emit(SessionResumed.make({ session }));
     if (taken === "read")
@@ -574,11 +588,11 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
     return taken;
   });
 
-  /**
-   * Applies `action`, or returns `None` while the session recovers from a lost harness process.
-   * The caller holds the mutex.
-   */
-  const apply = Effect.fnUntraced(function* (action: OperatorAction, onDelivery: OnDelivery) {
+  const intervene = Effect.fn("SessionConversation.intervene")(function* (
+    action: OperatorAction,
+    onDelivery: OnDelivery,
+  ) {
+    yield* Effect.annotateCurrentSpan({ sessionId: session.id, action: action._tag });
     if (yield* channel.isTerminal) {
       return yield* SessionOperationError.make({
         operation: "steer",
@@ -587,8 +601,7 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
         cause: new Error("session closed"),
       });
     }
-    if (!Latch.isOpen(recovered)) return Option.none();
-    const taken: MessageTaken =
+    const taken: MessageTaken | "unsent" =
       action._tag === "Release"
         ? yield* release
         : action._tag === "Interrupt"
@@ -602,28 +615,8 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
       paused,
       queued: taken !== "read",
     });
-    return Option.some(InterventionState.make({ held, paused, queued: taken !== "read" }));
-  });
-
-  /**
-   * Applies `action` once the session no longer recovers from a lost harness process, after the
-   * operator actions before it.
-   */
-  const intervene = Effect.fn("SessionConversation.intervene")(function* (
-    action: OperatorAction,
-    onDelivery: OnDelivery,
-  ) {
-    yield* Effect.annotateCurrentSpan({ sessionId: session.id, action: action._tag });
-    for (;;) {
-      const applied = yield* mutex.withPermits(1)(apply(action, onDelivery));
-      if (Option.isSome(applied)) return applied.value;
-      yield* Effect.logInfo(
-        "The session recovers from a lost harness process; the operator's action waits for the recovery",
-        { sessionId: session.id, action: action._tag },
-      );
-      yield* recovered.await;
-    }
-  }, actions.withPermits(1));
+    return InterventionState.make({ held, paused, queued: taken !== "read" });
+  }, mutex.withPermits(1));
 
   if (Option.isSome(restored.idle) && restored.idleAnsweredOperator) {
     yield* Ref.update(state, (current) => ({ ...current, operatorInput: Option.some(restoredAt) }));
@@ -686,19 +679,14 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
     turnEnded: endTurn,
     /**
      * Records that the harness process was lost: ends the wait for its background work, keeps the
-     * answer that an ended wait kept for the recovery, and holds operator actions until
-     * `recoveryEnded`.
+     * answer that an ended wait kept for the recovery, and queues operator input for `recover`
+     * until a recovery succeeds.
      */
     processLost: mutex.withPermits(1)(
-      recovered.close.pipe(Effect.andThen(cancelWait("process restarted"))),
+      Ref.update(state, (current) => ({ ...current, recovering: true })).pipe(
+        Effect.andThen(cancelWait("process restarted")),
+      ),
     ),
-    /** Records that the recovery from a lost harness process ended, and runs the held actions. */
-    recoveryEnded: Effect.gen(function* () {
-      if (yield* recovered.open)
-        yield* Effect.logInfo("The recovery from a lost harness process ended", {
-          sessionId: session.id,
-        });
-    }),
     /**
      * Records that a new harness process replaced the lost one: clears the earlier process's own
      * inputs, marks queued operator messages unsent for the new process, and records the
@@ -749,12 +737,15 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
         });
       const before = yield* Ref.get(state);
       const kept = Option.filter(before.answer, Answer.$is("Kept"));
+      // Operator input queued during the recovery starts the next turn unless the session pauses.
+      const guided = before.guided && !before.paused;
       // A child without its task gets it under supervision, so it doesn't stop first. The idle
       // report that `finish` keeps replaces the kept answer.
       if (
         (before.held || before.paused) &&
         !Option.exists(before.answer, Answer.$is("Idle")) &&
-        !empty
+        !empty &&
+        !guided
       ) {
         if (Option.isSome(kept)) {
           const { message, limitPassed } = kept.value;
@@ -802,6 +793,28 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
             ? sendOwn(message, send).pipe(Effect.andThen(ownInput))
             : send(message, id).pipe(Effect.flatMap((taken) => took(id, taken))),
       );
+      // A held or idle child gets no continuation, so the queued operator input starts its turn.
+      const unsent = guided
+        ? (yield* Ref.get(state)).inbox.unread.filter(({ delivery }) => delivery === "unsent")
+        : [];
+      if (unsent.length > 0)
+        yield* Effect.logInfo(
+          "The recovered session sends the operator input that was queued during the recovery",
+          { sessionId: session.id, unsent: unsent.length },
+        );
+      for (const { id, message } of unsent) {
+        const taken = yield* send(message, id);
+        yield* took(id, taken);
+      }
+      const ended = yield* Ref.modify(state, (current) => [
+        current.recovering,
+        { ...current, recovering: false, guided: false },
+      ]);
+      if (ended)
+        yield* Effect.logInfo(
+          "The recovery from a lost harness process ended; operator input reaches the new process",
+          { sessionId: session.id },
+        );
     }, mutex.withPermits(1)),
     /**
      * Applies what the harness signal `signal` says about the operator messages that the session

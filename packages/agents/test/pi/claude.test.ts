@@ -1550,6 +1550,106 @@ describe("Claude child backend", () => {
         }).pipe(Effect.scoped),
     );
 
+  it.effect(
+    "sends no operator input during or after a resume that fails a remote Claude child",
+    () =>
+      Effect.gen(function* () {
+        const contents: Array<unknown> = [];
+        const outputs: Array<Queue.Queue<Schema.Json, Cause.Done>> = [];
+        const lost = { type: "test_process_lost" };
+        const context = yield* Effect.context<never>();
+        const resuming = yield* Deferred.make<void>();
+        const refused = yield* Deferred.make<void>();
+        const holding = yield* Ref.make(false);
+        const failing = yield* Deferred.make<void>();
+        const failed = yield* Deferred.make<void>();
+        // The resumed launch fails its model discovery once the test lets it.
+        const sdk = Layer.succeed(ClaudeSdk)({
+          open: (input) => {
+            const output = Effect.runSyncWith(context)(Queue.make<Schema.Json, Cause.Done>());
+            const resumed = outputs.push(output) > 1;
+            void (async () => {
+              for await (const message of input) {
+                contents.push(message.message.content);
+                Queue.offerUnsafe(output, rateLimitEvent);
+              }
+            })();
+            const query = scripted([]);
+            return {
+              ...query,
+              supportedModels: resumed
+                ? async () => {
+                    await Effect.runPromiseWith(context)(
+                      Deferred.succeed(resuming, undefined).pipe(
+                        Effect.andThen(Deferred.await(refused)),
+                        Effect.andThen(Ref.set(holding, true)),
+                      ),
+                    );
+                    throw new Error("Claude could not resume the session");
+                  }
+                : query.supportedModels,
+              close: () => Queue.endUnsafe(output),
+              async *[Symbol.asyncIterator]() {
+                for (;;) {
+                  const next = await Effect.runPromiseWith(context)(
+                    Effect.option(Queue.take(output)),
+                  );
+                  if (Option.isNone(next)) return;
+                  if (next.value === lost)
+                    throw ChildProcessLost.make({ exitCode: 255, stderrTail: "" });
+                  yield next.value;
+                }
+              },
+            };
+          },
+        });
+        // Claude's `fail` reads whether the attempt stops before it ends the session, so the first
+        // read after the failed resume holds `fail` open.
+        const isStopping = Ref.getAndSet(holding, false).pipe(
+          Effect.flatMap((hold) =>
+            hold
+              ? Deferred.succeed(failing, undefined).pipe(Effect.andThen(Deferred.await(failed)))
+              : Effect.void,
+          ),
+          Effect.as(false),
+        );
+        const reported: Array<{ readonly id: OperatorMessageId; readonly read: boolean }> = [];
+        const onDelivery =
+          (id: OperatorMessageId): OnDelivery =>
+          (delivered) =>
+            Effect.sync(() => {
+              reported.push({ id, read: Option.isSome(delivered) });
+            });
+        const first = OperatorMessage.make({ message: "Wait for my review." });
+        const second = OperatorMessage.make({ message: "Then merge." });
+        yield* Effect.gen(function* () {
+          const running = yield* (yield* ChildBackend).launch(
+            request(undefined, undefined, exitingHost(0)),
+          );
+          while (contents.length === 0) yield* Effect.yieldNow;
+          yield* Queue.offer(outputs[0]!, lost);
+          yield* Deferred.await(resuming);
+          assert.isTrue((yield* running.intervene(first, onDelivery(first.id))).queued);
+          yield* Deferred.succeed(refused, undefined);
+          yield* Deferred.await(failing);
+          assert.isTrue((yield* running.intervene(second, onDelivery(second.id))).queued);
+          yield* Deferred.succeed(failed, undefined);
+          const error = yield* Effect.flip(running.result);
+          assert.strictEqual(error._tag, "SessionInterruptedError");
+          assert.lengthOf(outputs, 2);
+        }).pipe(
+          Effect.provideService(ChildSessionLifecycle, { isStopping }),
+          Effect.scoped,
+          Effect.provide(claudeChild.pipe(Layer.provide(sdk))),
+        );
+        assert.deepStrictEqual(contents, [request().prompt]);
+        assert.deepStrictEqual(reported, [
+          { id: first.id, read: false },
+          { id: second.id, read: false },
+        ]);
+      }),
+  );
+
   // After a lost remote process, recovery resends the unread steer after its first input, and the
   // resumed process runs them as a new turn that reads the steer before its tool calls.
 
