@@ -244,6 +244,7 @@ describe("worker harness readiness", () => {
   for (const result of [
     { stdout: "", exitCode: 127, capability: "binary" },
     { stdout: "codex-cli 0.153.4", exitCode: 0, capability: "version" },
+    { stdout: "codex-cli 0.159.3", exitCode: 0, capability: "version" },
   ]) {
     it.effect(
       `refuses a Codex ${result.capability} gap (${result.stdout || "missing binary"}) before any account request`,
@@ -270,7 +271,7 @@ describe("worker harness readiness", () => {
 
   for (const [version, auth] of [
     ["0.164.0", { type: "chatgpt" }],
-    ["0.159.0", { type: "apiKey" }],
+    ["0.172.0", { type: "apiKey" }],
   ] as const) {
     it.effect(
       `checks Codex ${version} ${auth.type} authentication and closes its unprompted connection`,

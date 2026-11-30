@@ -86,14 +86,7 @@ export const codex = HarnessDescriptor.make({
   label: "Codex",
   worker: WorkerRequirements.make({
     install: [{ name: "@openai/codex", version: CODEX_CLI_VERSION }],
-    versions: [
-      CODEX_CLI_VERSION,
-      CODEX_PROTOCOL.version,
-      "0.159.0",
-      "0.159.1",
-      "0.159.2",
-      "0.159.3",
-    ],
+    versions: [CODEX_CLI_VERSION, CODEX_PROTOCOL.version],
     login: {
       environment: ["CODEX_HOME"],
       mounted: [".codex/auth.json"],
