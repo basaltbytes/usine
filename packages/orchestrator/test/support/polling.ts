@@ -78,6 +78,7 @@ export const alwaysHoldsLayer = Layer.succeed(TriggerCondition)({
 export const emptyCycleBudgets: CycleBudgets["Service"] = {
   generation: () => Effect.succeed(CycleGeneration.make(0)),
   asks: Effect.succeed([]),
+  askRepository: () => Effect.succeedNone,
   pendingResets: Effect.succeed([]),
   reset: () => Effect.die("unused cycle reset"),
   close: () => Effect.die("unused cycle ask closure"),

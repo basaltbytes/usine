@@ -482,7 +482,7 @@ const makeOperator = Effect.gen(function* () {
   const instances = yield* CurrentInstance;
   const scope = yield* Effect.scope;
 
-  const askRepository = (askId: CycleBudgetAskId) =>
+  const openAskRepository = (askId: CycleBudgetAskId) =>
     Effect.map(budgets.asks, (asks) =>
       Option.map(
         Option.fromUndefinedOr(asks.find(({ id }) => id === askId)),
@@ -499,13 +499,19 @@ const makeOperator = Effect.gen(function* () {
     repository: (repository) => Effect.succeed(repositoryScope(instance, repository)),
     loop: (requested) =>
       Effect.map(resolveLoop(instance, requested), (loop) => ({ loop, scope: loopScope(loop) })),
-    // An ask that is no longer open needs `operate` on the instance.
+    // An answered ask keeps its project, so a repeated reset answers its operators the same.
     cycleBudgetAsk: (askId) =>
-      Effect.map(
-        askRepository(askId),
+      Effect.flatMap(
+        budgets.askRepository(askId),
         Option.match({
-          onNone: () => InstanceScope.make(),
-          onSome: (repository) => repositoryScope(instance, repository),
+          onNone: () =>
+            Effect.as(
+              Effect.logInfo("Cycle budget ask is neither open nor answered; checking the instance", {
+                askId,
+              }),
+              InstanceScope.make(),
+            ),
+          onSome: (repository) => Effect.succeed(repositoryScope(instance, repository)),
         }),
       ),
   });
@@ -865,7 +871,7 @@ const makeOperator = Effect.gen(function* () {
       ...executingTargets(instance),
       cycleBudgetAsk: (askId) =>
         Effect.flatMap(
-          askRepository(askId),
+          openAskRepository(askId),
           Option.match({
             onNone: () => Effect.fail(CycleBudgetResetRejectedError.make({ askId })),
             onSome: (repository) => Effect.succeed(repositoryScope(instance, repository)),
