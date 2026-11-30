@@ -1,3 +1,4 @@
+import { CODEX_CLI_VERSION } from "@usine/agents/preflight";
 import { jsonKey } from "@usine/core/json-key";
 import {
   ACCESS_CLIENT_ID_HEADER,
@@ -113,7 +114,7 @@ const defaultResponse = (
     case "claude":
       return ok("2.1.308 (Claude Code)\n");
     case "codex":
-      return ok("codex-cli 0.159.2\n");
+      return ok(`codex-cli ${CODEX_CLI_VERSION}\n`);
     case "sh":
       if (args[1]?.includes("ls -A") === true)
         return {
