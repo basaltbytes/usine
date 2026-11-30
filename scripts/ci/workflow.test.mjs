@@ -415,34 +415,168 @@ test("the static job checks the built web bundle for operator services", () => {
   assert.equal(steps[bundleCheck].if, undefined, "the bundle check runs on every event");
 });
 
-test("ephemeral GCP runners are restricted to trusted runs, zero-privilege, and auto-deleted", () => {
-  const prepare = workflow.jobs.prepare;
-  const trustStep = prepare.steps.find(({ id }) => id === "trust");
-  assert.match(
-    trustStep.env.IS_TRUSTED_EVENT,
-    /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/u,
+/**
+ * Evaluates the GitHub Actions expression `source` (with or without `${{ }}`) in `context`. It
+ * supports the operators and status functions that ci.yml uses; a missing property is null.
+ */
+const evaluate = (source, context) => {
+  const lookup = (path) =>
+    path
+      .replace(/\[([a-z_.]+)\]/gu, (_, key) => `.${lookup(key)}`)
+      .split(".")
+      .reduce((value, key) => value?.[key] ?? null, context);
+  const expression = source
+    .replace(/^\$\{\{\s*|\s*\}\}$/gu, "")
+    .replace(/\b(?:github|vars|needs|runner|matrix)(?:\.[\w-]+|\[[a-z_.]+\])+/gu, (path) =>
+      JSON.stringify(lookup(path)),
+    );
+  const functions = {
+    always: () => true,
+    cancelled: () => context.cancelled ?? false,
+  };
+  return new Function(...Object.keys(functions), `return (${expression});`)(
+    ...Object.values(functions),
   );
-  assert.equal(trustStep.env.GCP_PROJECT, "${{ vars.GCP_PROJECT }}");
-  assert.equal(trustStep.env.GCP_WIF_PROVIDER, "${{ vars.GCP_WIF_PROVIDER }}");
-  assert.equal(trustStep.env.GCP_LAUNCHER_SA, "${{ vars.GCP_LAUNCHER_SA }}");
-  const provisionStep = prepare.steps.find(({ id }) => id === "provision");
-  assert.equal(provisionStep.if, "steps.trust.outputs.trusted == 'true'");
-  for (const flag of [
-    "--provisioning-model=SPOT",
-    "--max-run-duration=20m",
-    "--instance-termination-action=DELETE",
-    "--no-service-account",
-    "--no-scopes",
+};
+
+const vars = {
+  GCP_PROJECT: "usine-ci",
+  GCP_WIF_PROVIDER: "projects/1/locations/global/workloadIdentityPools/github/providers/usine",
+  GCP_LAUNCHER_SA: "ci-runner-launcher@usine-ci.iam.gserviceaccount.com",
+};
+const gcpJobs = ["runners", "cleanup"];
+
+test("only main pushes and dispatches on main reach the GCP credentials", () => {
+  const { runners } = workflow.jobs;
+  const trusted = (github, variables = vars) => evaluate(runners.if, { github, vars: variables });
+  const main = { ref: "refs/heads/main", repository: "basaltbytes/usine" };
+  assert.equal(trusted({ ...main, event_name: "push" }), true);
+  assert.equal(trusted({ ...main, event_name: "workflow_dispatch" }), true);
+  // An unset repository variable is an empty string.
+  assert.equal(trusted({ ...main, event_name: "push" }, { GCP_PROJECT: "" }), false);
+  for (const github of [
+    // Same-repo and fork pull requests run the workflow file of their head.
+    { ref: "refs/pull/1530/merge", event_name: "pull_request" },
+    { ref: "refs/heads/main", event_name: "pull_request" },
+    { ref: "refs/heads/feature", event_name: "workflow_dispatch" },
+    { ref: "refs/heads/feature", event_name: "push" },
   ]) {
-    assert.ok(provisionStep.run.includes(flag), `provision step must include ${flag}`);
+    assert.equal(trusted(github), false, JSON.stringify(github));
   }
-  const cleanup = workflow.jobs.cleanup;
-  assert.match(cleanup.if, /^always\(\)/u);
-  assert.match(
-    cleanup.if,
-    /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/u,
-  );
+  // The environment's deployment branch policy is what stops a pull request that edits this file.
+  for (const name of gcpJobs) assert.equal(workflow.jobs[name].environment, "ci-runners");
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    const text = JSON.stringify(job);
+    if (gcpJobs.includes(name)) continue;
+    assert.doesNotMatch(text, /secrets\.(?!GITHUB_TOKEN)/u, `${name} reads no repository secret`);
+    assert.doesNotMatch(text, /id-token/u, `${name} gets no OIDC token`);
+    assert.doesNotMatch(text, /google-github-actions/u, `${name} doesn't use GCP`);
+  }
+  assert.equal(workflow.on.pull_request_target, undefined, "it would trust fork code");
 });
+
+test("a GCP outage or a missing setting falls back to ubuntu-latest instead of failing CI", () => {
+  const steps = workflow.jobs.runners.steps;
+  const step = (id) => steps.find((candidate) => candidate.id === id);
+  for (const id of ["auth", "gcloud", "provision"]) {
+    assert.equal(step(id)["continue-on-error"], true, `${id} fails soft`);
+  }
+  assert.equal(step("gcloud").if, "steps.auth.outcome == 'success'");
+  assert.equal(step("provision").if, "steps.gcloud.outcome == 'success'");
+  assert.equal(step("provision").run, "node scripts/ci/gcp-runners.mjs provision");
+  for (const job of Object.values(workflow.jobs)) {
+    for (const { uses, with: inputs } of job.steps ?? []) {
+      if (uses?.startsWith("google-github-actions/setup-gcloud@")) {
+        assert.match(String(inputs?.version), /^\d+\.\d+\.\d+$/u, "gcloud is pinned");
+      }
+    }
+  }
+  for (const name of ["static", "test"]) {
+    const job = workflow.jobs[name];
+    assert.deepEqual(job.needs, ["runners"]);
+    for (const result of ["success", "failure", "skipped"]) {
+      const context = { needs: { runners: { result } } };
+      assert.equal(evaluate(job.if, context), true, `${name} runs when runners is ${result}`);
+    }
+    assert.equal(evaluate(job.if, { cancelled: true }), false);
+  }
+});
+
+test("a job runs on its own VM only in the attempt that created it", () => {
+  const labels = Object.fromEntries(
+    ["static", "web", "server", "engine", "rest"].map((leg) => [leg, `ci-7-1-${leg}`]),
+  );
+  const runsOn = (job, leg, outputs, attempt) =>
+    evaluate(job["runs-on"], {
+      github: { run_attempt: attempt },
+      matrix: { leg },
+      needs: { runners: { outputs } },
+    });
+  const jobs = [
+    [workflow.jobs.static, "static"],
+    ...workflow.jobs.test.strategy.matrix.include.map(({ leg }) => [workflow.jobs.test, leg]),
+  ];
+  for (const [job, leg] of jobs) {
+    assert.equal(runsOn(job, leg, { attempt: "1", ...labels }, "1"), labels[leg], leg);
+    // "Re-run failed jobs" keeps the runners job's outputs, and the runner of each label is gone.
+    assert.equal(runsOn(job, leg, { attempt: "1", ...labels }, "2"), "ubuntu-latest", leg);
+    assert.equal(runsOn(job, leg, { attempt: "1" }, "1"), "ubuntu-latest", `${leg} without VM`);
+    assert.equal(runsOn(job, leg, {}, "1"), "ubuntu-latest", `${leg} on a pull request`);
+  }
+});
+
+test("Turbo and Vitest use more workers on runner VMs only", () => {
+  const concurrency = (job, environment, step) =>
+    evaluate(step.env.TURBO_CONCURRENCY, { runner: { environment } });
+  const staticSteps = workflow.jobs.static.steps.filter(({ run }) =>
+    ["pnpm build", "pnpm check"].includes(run),
+  );
+  assert.equal(staticSteps.length, 2, "the static job runs the root build and check scripts");
+  for (const step of staticSteps) {
+    assert.equal(concurrency(workflow.jobs.static, "github-hosted", step), "1");
+    assert.equal(concurrency(workflow.jobs.static, "self-hosted", step), "4");
+  }
+  const scripts = JSON.parse(readFileSync(new URL("package.json", root), "utf8")).scripts;
+  for (const name of ["build", "check"]) {
+    assert.match(scripts[name], /turbo run \w+ --concurrency=\$\{TURBO_CONCURRENCY:-1\}/u);
+  }
+  const step = workflow.jobs.test.steps.find(({ name }) => name === "Run tests");
+  for (const matrix of workflow.jobs.test.strategy.matrix.include) {
+    const env = (environment) =>
+      Object.fromEntries(
+        Object.entries(step.env).map(([key, value]) => [
+          key,
+          evaluate(value, { runner: { environment }, matrix }),
+        ]),
+      );
+    assert.equal(env("github-hosted").TURBO_CONCURRENCY, "1", matrix.leg);
+    assert.equal(env("github-hosted").VITEST_MAX_WORKERS, "", matrix.leg);
+    assert.equal(env("self-hosted").TURBO_CONCURRENCY, matrix.gcp_concurrency, matrix.leg);
+    assert.equal(env("self-hosted").VITEST_MAX_WORKERS, matrix.gcp_vitest_workers, matrix.leg);
+  }
+});
+
+test("cleanup deletes the run attempt's VMs after every job that runs on them, whatever the results", () => {
+  const { cleanup } = workflow.jobs;
+  const onVms = Object.entries(workflow.jobs)
+    .filter(([, job]) => String(job["runs-on"]).includes("needs.runners.outputs"))
+    .map(([name]) => name);
+  assert.deepEqual(onVms.sort(), ["static", "test"]);
+  assert.deepEqual([...cleanup.needs].sort(), ["runners", ...onVms].sort());
+  for (const result of ["success", "failure", "cancelled"]) {
+    const context = { needs: { runners: { result } }, cancelled: result === "cancelled" };
+    assert.equal(evaluate(cleanup.if, context), true, result);
+  }
+  assert.equal(evaluate(cleanup.if, { needs: { runners: { result: "skipped" } } }), false);
+  assert.equal(cleanup.steps.at(-1).run, "node scripts/ci/gcp-runners.mjs cleanup");
+});
+
+test("the CI aggregate needs every job but cleanup", () => {
+  const jobs = Object.keys(workflow.jobs).filter((name) => !["ci", "cleanup"].includes(name));
+  assert.deepEqual([...workflow.jobs.ci.needs].sort(), jobs.sort());
+  assert.equal(workflow.jobs.ci.if, "always()");
+});
+
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {
   const gate = workflow.jobs.ci;
   for (const dependency of gate.needs) {
