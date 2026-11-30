@@ -205,6 +205,22 @@ export const git = Effect.fn("test.git")(function* (args: ReadonlyArray<string>,
     .pipe(Effect.orDie);
 });
 
+/** Commits the staged changes, or an empty commit with `allowEmpty`, in the repository at `cwd`. */
+export const commit = (cwd: string, message: string, allowEmpty = false) =>
+  git(
+    [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit",
+      ...(allowEmpty ? ["--allow-empty"] : []),
+      "-m",
+      message,
+    ],
+    cwd,
+  );
+
 /** Fails the test unless `path` exists exactly when `expected` is true. */
 export const expectPath = (path: string, expected: boolean, message?: string) =>
   Effect.gen(function* () {
@@ -271,10 +287,7 @@ export const withStand = <A, E, R>(use: (stand: Stand) => Effect.Effect<A, E, R>
     yield* git(["init", "--initial-branch=main"], seed);
     yield* fs.writeFileString(path.join(seed, "README.md"), "# fixture\n");
     yield* git(["add", "README.md"], seed);
-    yield* git(
-      ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "fixture"],
-      seed,
-    );
+    yield* commit(seed, "fixture");
     yield* git(["push", origin, "main"], seed);
     const workersRoot = path.join(root, "workers");
     const stand: Stand = {
