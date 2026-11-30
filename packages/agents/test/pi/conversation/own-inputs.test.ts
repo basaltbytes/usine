@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { OperatorMessage, type OperatorMessageId } from "@usine/core/attempt/channel";
+import { Interrupt, OperatorMessage, type OperatorMessageId } from "@usine/core/attempt/channel";
 import { Deferred, Effect, Fiber, Option } from "effect";
 import { ChildSessionJournal, RestartState } from "../../../src/runtime.ts";
 import { sessionChannel } from "../../../src/harness/session.ts";
@@ -12,8 +12,8 @@ import { child, policyOf, noDelivery } from "./fixture.ts";
 
 describe("own inputs", () => {
   /**
-   * Starts a conversation whose `send` returns `taken()` (default `"queued"`), and `received` runs
-   * at each save.
+   * Starts a conversation whose `send` records each message in `sent` and returns `taken()`
+   * (default `"queued"`), and `received` runs at each save.
    */
   const ownInputs = (
     id: string,
@@ -26,6 +26,7 @@ describe("own inputs", () => {
       const session = child(id);
       const channel = yield* sessionChannel({ sessionId: session.id, label: "Conversation test" });
       const policy = policyOf(RestartState.make({}));
+      const sent: Array<string> = [];
       const controls = yield* sessionConversation({
         session,
         channel,
@@ -37,7 +38,11 @@ describe("own inputs", () => {
           }),
         },
         decode: (receipt: Receipt) => [receipt],
-        send: () => Effect.sync(options.taken ?? (() => "queued" as const)),
+        send: (message) =>
+          Effect.sync(() => {
+            sent.push(message);
+            return options.taken?.() ?? ("queued" as const);
+          }),
         pause: Effect.void,
         beforeFinish: Effect.void,
         maxBackgroundWaitMinutes: Option.none(),
@@ -47,7 +52,7 @@ describe("own inputs", () => {
         controls.observe(
           Receipt.ByText({ text, at: "now", item: Option.some({ id: item, turn: "turn-1" }) }),
         );
-      return { ...controls, record };
+      return { ...controls, record, sent };
     });
   /** Blocks each save until `saved` completes; `saving` completes when the first one starts. */
   const blockedSaves = Effect.gen(function* () {
@@ -190,6 +195,18 @@ describe("own inputs", () => {
         [],
         "the save didn't write back an inbox without the task, so the record is the task's",
       );
+    }),
+  );
+
+  it.effect("doesn't send again an operator message that the harness holds for its next turn", () =>
+    Effect.gen(function* () {
+      const session = yield* ownInputs("held-not-replayed", { taken: () => "after-turn" });
+      yield* session.intervene(Interrupt.make(), noDelivery);
+      yield* session.intervene(OperatorMessage.make({ message: "First" }), noDelivery);
+      // The paused session sends its unsent messages before the next one.
+      yield* session.intervene(Interrupt.make(), noDelivery);
+      yield* session.intervene(OperatorMessage.make({ message: "Second" }), noDelivery);
+      assert.deepStrictEqual(session.sent, ["First", "Second"]);
     }),
   );
 

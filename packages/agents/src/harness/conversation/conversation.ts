@@ -24,6 +24,7 @@ import {
   advanceTurn,
   type Inbox,
   match,
+  type MessageDelivery,
   Receipt,
   type ReadPoint,
   resetProcess,
@@ -40,6 +41,10 @@ import { Answer, backgroundWait, type WaitState, type WaitTimer, waitEnded } fro
  * harness holds the input until `turnEnded` before sending it to the next turn.
  */
 export type MessageTaken = "read" | "queued" | "next-turn" | "after-turn";
+
+/** How this process delivered an operator message that the harness took, or `unsent` if none. */
+const deliveryOf = (taken: MessageTaken | "unsent"): MessageDelivery =>
+  taken === "after-turn" || taken === "unsent" ? taken : "sent";
 
 /** The native records of input that a restored session counted; see `Inbox`. */
 export interface RestoredItems {
@@ -283,7 +288,7 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
           message.id === id
             ? {
                 ...message,
-                delivery: taken === "after-turn" ? ("after-turn" as const) : ("sent" as const),
+                delivery: deliveryOf(taken),
                 turnStart: taken === "next-turn" ? Option.some(calls) : Option.none(),
               }
             : message,
@@ -519,20 +524,21 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
     onDelivery: OnDelivery,
   ) {
     const before = yield* Ref.get(state);
-    const idle = Option.exists(before.answer, Answer.$is("Idle"));
-    const stopped = idle || before.paused;
+    const stopped = Option.exists(before.answer, Answer.$is("Idle")) || before.paused;
+    // No turn runs after an answer, even one that waits for background work.
+    const answered = Option.isSome(before.answer);
     const sendNow = Effect.gen(function* () {
       const replayed = stopped
         ? before.inbox.unread.filter(({ delivery }) => delivery === "unsent")
         : [];
       for (const [index, unsent] of replayed.entries()) {
-        const activity = index === 0 && idle ? "idle" : "running";
+        const activity = index === 0 && answered ? "idle" : "running";
         const replayTaken = yield* options.send(unsent.message, activity, unsent.id);
         yield* took(unsent.id, replayTaken);
       }
       return yield* options.send(
         action.message,
-        replayed.length === 0 && idle ? "idle" : "running",
+        replayed.length === 0 && answered ? "idle" : "running",
         action.id,
       );
     });
@@ -577,7 +583,7 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
             message: action.message,
             onDelivery,
             queuedAfter,
-            delivery: taken === "after-turn" || taken === "unsent" ? taken : ("sent" as const),
+            delivery: deliveryOf(taken),
             turnStart: Option.none(),
           },
         ],

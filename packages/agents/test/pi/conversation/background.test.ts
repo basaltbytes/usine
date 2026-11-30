@@ -401,10 +401,30 @@ describe("background work", () => {
       assert.deepStrictEqual(reported, ["SessionIdle", "BackgroundWorkUpdated"]);
       yield* session.intervene(OperatorMessage.make({ message: "Is CI green?" }), noDelivery);
       const resumed = yield* session.emitted;
-      assert.deepStrictEqual(resumed, ["SessionResumed"], "the session last reported idle");
+      assert.deepStrictEqual(
+        resumed,
+        ["SessionResumed", "OperatorMessageRead"],
+        "the session last reported idle",
+      );
+      // The message starts a turn.
+      yield* session.turnStarted;
       yield* session.intervene(OperatorMessage.make({ message: "And the lint?" }), noDelivery);
       const again = yield* session.emitted;
       assert.deepStrictEqual(again, [], "the session already resumed");
+    }),
+  );
+
+  it.effect("sends an operator message to a session whose answer waits for work as idle", () =>
+    Effect.gen(function* () {
+      const session = yield* conversation(child("message-during-wait"));
+      yield* session.reportBackground(Option.some([ciWatch]));
+      yield* session.finish("Watching CI");
+      yield* session.intervene(OperatorMessage.make({ message: "Is CI green?" }), noDelivery);
+      assert.deepStrictEqual(
+        session.turns,
+        [{ message: "Is CI green?", activity: "idle" }],
+        "no turn runs while the answer waits for its background work",
+      );
     }),
   );
 
