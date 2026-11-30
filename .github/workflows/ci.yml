@@ -128,6 +128,9 @@ jobs:
 
             local zones=(europe-west1-b europe-west1-c europe-west1-d)
             local machine_types=(c3-standard-8 c2d-standard-8 n2-standard-8)
+            if [ "$job" = static ]; then
+              machine_types=(c2d-standard-8 c3-standard-8 n2-standard-8)
+            fi
             local err_file="${tmpdir}/${job}.err"
 
             for machine_type in "${machine_types[@]}"; do
@@ -155,7 +158,7 @@ jobs:
 
                 local err
                 err=$(<"$err_file")
-                if grep -q "QUOTA_EXCEEDED" <<<"$err"; then
+                if grep -Eiq "QUOTA_EXCEEDED|Quota .* exceeded" <<<"$err"; then
                   echo "Quota exceeded for ${machine_type} in europe-west1 (${job}); trying next machine type."
                   break
                 fi
