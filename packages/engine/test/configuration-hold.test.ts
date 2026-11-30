@@ -48,7 +48,11 @@ describe("Runs that fail on their Agent's configuration", () => {
           const engine = yield* RunEngine;
           const first = yield* engine.submit(submission({ number: 1, item: "misconfigured" }));
           assert(first._tag === "Claimed");
-          const failed = yield* waitFor(engine, first.runId, ({ run }) => run.state._tag === "Failed");
+          const failed = yield* waitFor(
+            engine,
+            first.runId,
+            ({ run }) => run.state._tag === "Failed",
+          );
           assert.strictEqual(failed.attempts.length, 1);
           const outcome = failed.attempts[0]?.outcome;
           assert(outcome !== undefined && Option.isSome(outcome));
@@ -120,7 +124,11 @@ describe("Runs that fail on their Agent's configuration", () => {
           const engine = yield* RunEngine;
           const first = yield* engine.submit(submission({ number: 5, item: "resolved" }));
           assert(first._tag === "Claimed");
-          const failed = yield* waitFor(engine, first.runId, ({ run }) => run.state._tag === "Failed");
+          const failed = yield* waitFor(
+            engine,
+            first.runId,
+            ({ run }) => run.state._tag === "Failed",
+          );
           const attempt = failed.attempts[0];
           assert(attempt !== undefined);
           yield* engine.resolveFailure(first.runId, attempt.id, Option.none());

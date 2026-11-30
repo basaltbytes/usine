@@ -506,8 +506,7 @@ export const holdsForConfiguration = (newest: RunSnapshot, agent: Agent): boolea
     !Option.contains(newest.resolvedFailureAttemptId, last.id) &&
     Option.exists(
       last.outcome,
-      (outcome) =>
-        outcome._tag === "Failed" && outcome.failure._tag === "ConfigurationFailure",
+      (outcome) => outcome._tag === "Failed" && outcome.failure._tag === "ConfigurationFailure",
     ) &&
     sameAgent(newest.agent, agent)
   );

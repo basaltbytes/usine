@@ -184,7 +184,12 @@ const failureEvent = (child: ChildSessionCount, error: AgentSessionError): Coord
   switch (error._tag) {
     case "UnknownModelError":
     case "UnsupportedEffortError":
-      return ChildMisconfigured.make({ child, harness: error.harness, model: error.model, message });
+      return ChildMisconfigured.make({
+        child,
+        harness: error.harness,
+        model: error.model,
+        message,
+      });
     default:
       return ChildFailed.make({ child, message });
   }

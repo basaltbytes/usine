@@ -147,11 +147,14 @@ export const claimOperations = Effect.gen(function* () {
     if (sameAgent(recorded.agent, sighted.agent)) return recorded;
     const refreshed = Submission.make({ ...recorded, ...savedSettings(sighted) });
     yield* tx.recordSettings(refreshed);
-    yield* Effect.logInfo("The Agent changed since the Event was recorded; its Run opens with the current Agent", {
-      eventId: refreshed.event.id,
-      agent: refreshed.agent.name,
-      model: refreshed.agent.brain.model,
-    });
+    yield* Effect.logInfo(
+      "The Agent changed since the Event was recorded; its Run opens with the current Agent",
+      {
+        eventId: refreshed.event.id,
+        agent: refreshed.agent.name,
+        model: refreshed.agent.brain.model,
+      },
+    );
     return refreshed;
   });
 

@@ -581,35 +581,37 @@ describe("event-driven coordinator runtime", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("fails with a configuration failure, naming the Agent, when the harness has no such model", () =>
-    Effect.gen(function* () {
-      const database = yield* temporaryDatabase;
-      const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
-      const request = coordinated("coordinator/fails/unknown-model");
-      const recording = recordingSink();
-      const execution = yield* process.execute(request, recording.sink);
-      const child = yield* process.nextChild;
-      yield* child.refuseBrain(
-        UnknownModelError.make({
-          harness: Harness.make("codex"),
-          model: ModelId.make("gpt-6.2-astra"),
-          message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
-        }),
-      );
-      const failure = yield* Fiber.join(execution).pipe(Effect.flip);
+  it.live(
+    "fails with a configuration failure, naming the Agent, when the harness has no such model",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* temporaryDatabase;
+        const process = yield* orchestrator(sqliteJournal(database).pipe(coordinator));
+        const request = coordinated("coordinator/fails/unknown-model");
+        const recording = recordingSink();
+        const execution = yield* process.execute(request, recording.sink);
+        const child = yield* process.nextChild;
+        yield* child.refuseBrain(
+          UnknownModelError.make({
+            harness: Harness.make("codex"),
+            model: ModelId.make("gpt-6.2-astra"),
+            message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
+          }),
+        );
+        const failure = yield* Fiber.join(execution).pipe(Effect.flip);
 
-      assert.deepStrictEqual(
-        failure,
-        ConfigurationFailure.make({
-          agent: request.spec.agent.name,
-          harness: Harness.make("codex"),
-          model: ModelId.make("gpt-6.2-astra"),
-          message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
-        }),
-      );
-      assert.strictEqual(trace(recording.outbound()).at(-1), "Failed");
-      yield* process.stop;
-    }).pipe(Effect.scoped),
+        assert.deepStrictEqual(
+          failure,
+          ConfigurationFailure.make({
+            agent: request.spec.agent.name,
+            harness: Harness.make("codex"),
+            model: ModelId.make("gpt-6.2-astra"),
+            message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra.',
+          }),
+        );
+        assert.strictEqual(trace(recording.outbound()).at(-1), "Failed");
+        yield* process.stop;
+      }).pipe(Effect.scoped),
   );
 
   it.live("fails with each reserved report, a capacity refusal, and a transport loss", () =>
