@@ -9,9 +9,14 @@ import {
   EndpointName,
   HarnessSession,
   HarnessSessionId,
+  RoleName,
+  RoleSession,
   TokenBreakdown,
   sessionPool,
 } from "@usine/core/agent/session";
+import { AgentName } from "@usine/core/agent";
+import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { WorkerName } from "@usine/core/worker";
 import {
   Cause,
   Deferred,
@@ -45,7 +50,13 @@ import {
   SessionOperationError,
   UnknownModelError,
   UnsupportedEffortError,
+  WorkingDirectory,
 } from "../../../src/runtime.ts";
+import { AdmissionContext, AdmittedBrain } from "../../../src/harness/admission.ts";
+import { initializeCodex } from "../../../src/harness/codex/account.ts";
+import { codexCompletion } from "../../../src/harness/codex/completion.ts";
+import { SessionSpec } from "../../../src/harness/contract.ts";
+import { RolePlacements, RoleSpec } from "../../../src/harness/role.ts";
 import {
   CodexAppServer,
   type CodexClient,
@@ -3939,6 +3950,89 @@ describe("Codex child backend", () => {
       );
     }
   }
+
+  it.effect("names the CLI version in a structured completion's unknown-model error", () =>
+    Effect.gen(function* () {
+      const brain = BrainSpec.make({
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-never-existed"),
+        effort: "low",
+      });
+      const role = RoleSpec.make({
+        name: RoleName.make("decision"),
+        placement: RolePlacements.make({ placements: ["local"], reason: "The test runs locally" }),
+        credential: Option.none(),
+        nativeTools: "all",
+        hostTools: false,
+        persistence: "ephemeral",
+        interventions: false,
+        output: "structured",
+      });
+      const spec = SessionSpec.make({
+        session: RoleSession.make({
+          id: AgentSessionId.make("codex-completion-1"),
+          role: role.name,
+          agent: AgentName.make("developer"),
+          brain,
+        }),
+        admitted: AdmittedBrain.make({
+          role,
+          brain,
+          context: AdmissionContext.make({ placement: "local", credential: "host-login" }),
+          pool: Option.none(),
+        }),
+        host: LocalProcess.make(),
+        worker: WorkerName.make("local"),
+        machine: Option.none(),
+        cwd: WorkingDirectory.make("/workspace/repo"),
+        environment: { HOME: "/home/worker" },
+      });
+      const appServer = yield* CodexAppServer;
+      const error = yield* codexCompletion(appServer)({
+        spec,
+        prompt: "Approve?",
+        schema: { type: "object" },
+        spent: () => Effect.void,
+      }).pipe(Effect.scoped, Effect.flip);
+      const matchesError = Schema.is(UnknownModelError)(error);
+      assert(matchesError);
+      assert.strictEqual(
+        error.message,
+        'Codex CLI 0.172.0 has no model "gpt-never-existed". Offered models: gpt-5.6-sol.',
+      );
+    }).pipe(
+      Effect.provide(
+        connectionLayer({
+          ...successfulResponses([{ id: "gpt-5.6-sol", model: "gpt-5.6-sol" }]),
+          initialize: { userAgent: "usine/0.172.0 (Linux; x86_64) (usine; 0.0.1)" },
+        }),
+      ),
+    ),
+  );
+
+  it.effect("reports no CLI version when the app server was already initialized", () =>
+    Effect.gen(function* () {
+      const calls: Array<string> = [];
+      const connection: CodexConnection = {
+        close: Effect.void,
+        notifications: Stream.empty,
+        notify: (_operation, method) => Effect.sync(() => calls.push(method)),
+        request: (_operation, method) =>
+          Effect.gen(function* () {
+            calls.push(method);
+            return yield* SessionOperationError.make({
+              operation: "launch",
+              sessionId: Option.none(),
+              message: "Already initialized",
+              cause: { code: -32600, message: "Already initialized" },
+            });
+          }),
+      };
+      const cliVersion = yield* initializeCodex(connection);
+      assert.deepStrictEqual(cliVersion, Option.none());
+      assert.deepStrictEqual(calls, ["initialize", "initialized"]);
+    }),
+  );
 
   it.effect("rejects an effort the selected model does not support", () => {
     const server = connectionLayer(
