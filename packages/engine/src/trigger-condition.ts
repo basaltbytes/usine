@@ -38,13 +38,14 @@ export const savedSettings = (source: AdmissionSettings): AdmissionSettings =>
  * - `ItemGone`: the Item no longer exists. The queued Events are revoked, and the Item's
  *   projection is marked gone.
  * - `Undetermined`: the adapter could not read the Item's current state. A trigger match opens
- *   with its saved settings. A CI fix stays queued, and the next reconcile rechecks it.
+ *   with `settings`, which the recheck computes without reading the Item. A CI fix stays queued,
+ *   and the next reconcile rechecks it.
  */
 export type TriggerRecheck = Data.TaggedEnum<{
   Matches: { readonly settings: AdmissionSettings };
   NoLongerMatches: {};
   ItemGone: {};
-  Undetermined: {};
+  Undetermined: { readonly settings: AdmissionSettings };
 }>;
 
 export const TriggerRecheck = Data.taggedEnum<TriggerRecheck>();

@@ -1,12 +1,20 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Agent } from "@usine/core/agent";
 import { BrainSpec, ModelId } from "@usine/core/agent/brain";
+import { AttemptContext } from "@usine/core/attempt";
 import { ConfigurationFailure } from "@usine/core/attempt/failure";
+import { Run } from "@usine/core/run";
+import * as RunState from "@usine/core/run/state";
 import { Deferred, Effect, Option, Ref } from "effect";
 import { RunEngine } from "../src/engine/engine.ts";
+import { holdsForConfiguration } from "../src/engine/lifecycle.ts";
+import { RetryRequest } from "../src/engine/retry.ts";
 import { runIdFor, Submission } from "../src/engine/submission.ts";
+import { RunSnapshot } from "../src/run-reader/model.ts";
+import { savedSettings, TriggerRecheck } from "../src/trigger-condition.ts";
 import {
   type AttemptPlan,
+  conditionLayer,
   engineLayer,
   executorLayer,
   stepResult,
@@ -28,6 +36,31 @@ const correctedAgent = Agent.make({
   brain: BrainSpec.make({ ...testAgent.brain, model: ModelId.make("claude-opus-4-6") }),
 });
 
+/**
+ * Returns a recheck that matches each queued Event with the Agent definition that `loaded` holds,
+ * as the orchestrator's recheck does with the roster.
+ */
+const withLoadedAgent = (loaded: Ref.Ref<Agent>) =>
+  conditionLayer((queued) =>
+    Ref.get(loaded).pipe(
+      Effect.map((agent) =>
+        TriggerRecheck.Matches({ settings: { ...savedSettings(queued), agent } }),
+      ),
+    ),
+  );
+
+/** Returns the Run of the submission's Event once it opens. */
+const openedRun = (engine: RunEngine["Service"], queued: Submission) =>
+  Effect.gen(function* () {
+    const runId = yield* runIdFor(queued);
+    for (let poll = 0; poll < 500; poll += 1) {
+      const opened = yield* Effect.option(engine.inspect(runId));
+      if (Option.isSome(opened)) return opened.value;
+      yield* Effect.sleep("10 millis");
+    }
+    return yield* Effect.die(`No Run opened for Event ${queued.event.id}`);
+  });
+
 /** Returns whether no Run exists yet for the submission's Event. */
 const hasNoRun = (engine: RunEngine["Service"], sighting: Submission) =>
   Effect.gen(function* () {
@@ -43,6 +76,7 @@ describe("Runs that fail on their Agent's configuration", () => {
         const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
           unknownModel,
           Effect.succeed(stepResult("ran on the corrected model")),
+          Effect.succeed(stepResult("ran after the newest Run succeeded")),
         ]);
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
@@ -79,6 +113,11 @@ describe("Runs that fail on their Agent's configuration", () => {
             ({ run }) => run.state._tag === "Succeeded",
           );
           assert.deepStrictEqual(succeeded.agent, correctedAgent);
+
+          // The newest Run succeeded, so the older failure holds no Event of the first Agent.
+          const later = yield* engine.submit(submission({ number: 7, item: "misconfigured" }));
+          assert(later._tag === "Claimed");
+          yield* waitFor(engine, later.runId, ({ run }) => run.state._tag === "Succeeded");
         }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans))));
       }),
     ),
@@ -138,5 +177,129 @@ describe("Runs that fail on their Agent's configuration", () => {
         }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans))));
       }),
     ),
+  );
+
+  it.live("ends the hold once the operator retries the Run, before its next Attempt starts", () =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([unknownModel]);
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const first = yield* engine.submit(submission({ number: 8, item: "retried" }));
+          assert(first._tag === "Claimed");
+          const failed = yield* waitFor(
+            engine,
+            first.runId,
+            ({ run }) => run.state._tag === "Failed",
+          );
+          assert(holdsForConfiguration(failed, testAgent));
+          // A retry reopens the Run, and its failed Attempt stays the last one until the next starts.
+          const retried = RunSnapshot.make({
+            ...failed,
+            run: Run.make({ ...failed.run, state: RunState.Pending.make() }),
+          });
+          assert.isFalse(holdsForConfiguration(retried, testAgent));
+        }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans))));
+      }),
+    ),
+  );
+
+  it.live("rechecks a held queued Event against the loaded Agent definition", () =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const launching = yield* Deferred.make<void>();
+        const loaded = yield* Ref.make<Agent>(testAgent);
+        const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+          Deferred.await(launching).pipe(Effect.andThen(unknownModel)),
+          Effect.succeed(stepResult("the queued Event ran with the corrected agent")),
+        ]);
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const first = yield* engine.submit(submission({ number: 9, item: "edited" }));
+          assert(first._tag === "Claimed");
+          yield* waitFor(
+            engine,
+            first.runId,
+            ({ run, attempts }) => run.state._tag === "Running" && attempts.length === 1,
+          );
+          const queued = submission({ number: 10, item: "edited" });
+          assert.strictEqual((yield* engine.submit(queued))._tag, "Queued");
+          yield* Deferred.succeed(launching, undefined);
+          yield* waitFor(engine, first.runId, ({ run }) => run.state._tag === "Failed");
+          yield* engine.reconcile;
+          const heldBeforeTheEdit = yield* hasNoRun(engine, queued);
+          assert(heldBeforeTheEdit);
+
+          // The operator corrects the Agent; the Item doesn't change.
+          yield* Ref.set(loaded, correctedAgent);
+          yield* engine.reconcile;
+          const opened = yield* openedRun(engine, queued);
+          const succeeded = yield* waitFor(
+            engine,
+            opened.run.id,
+            ({ run }) => run.state._tag === "Succeeded",
+          );
+          assert.deepStrictEqual(succeeded.agent, correctedAgent);
+        }).pipe(
+          Effect.provide(engineLayer(directory, executorLayer(plans), withLoadedAgent(loaded))),
+        );
+      }),
+    ),
+  );
+
+  it.live(
+    "opens the queued Event with the loaded Agent after a retry with the corrected Agent",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const launching = yield* Deferred.make<void>();
+          const loaded = yield* Ref.make<Agent>(testAgent);
+          const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+            Deferred.await(launching).pipe(Effect.andThen(unknownModel)),
+            Effect.succeed(stepResult("retried with the corrected agent")),
+            Effect.succeed(stepResult("the queued Event ran with the corrected agent")),
+          ]);
+          yield* Effect.gen(function* () {
+            const engine = yield* RunEngine;
+            const first = yield* engine.submit(submission({ number: 11, item: "queued-retry" }));
+            assert(first._tag === "Claimed");
+            yield* waitFor(
+              engine,
+              first.runId,
+              ({ run, attempts }) => run.state._tag === "Running" && attempts.length === 1,
+            );
+            const queued = submission({ number: 12, item: "queued-retry" });
+            assert.strictEqual((yield* engine.submit(queued))._tag, "Queued");
+            yield* Deferred.succeed(launching, undefined);
+            const failed = yield* waitFor(
+              engine,
+              first.runId,
+              ({ run }) => run.state._tag === "Failed",
+            );
+
+            // Retry with the current Agent, as the operator operation does.
+            yield* Ref.set(loaded, correctedAgent);
+            yield* engine.retry(
+              first.runId,
+              RetryRequest.make({
+                requestedBy: Option.none(),
+                amendment: Option.some(
+                  AttemptContext.make({ task: failed.task, agent: correctedAgent }),
+                ),
+              }),
+            );
+            yield* waitFor(engine, first.runId, ({ run }) => run.state._tag === "Succeeded");
+            const opened = yield* openedRun(engine, queued);
+            const second = yield* waitFor(
+              engine,
+              opened.run.id,
+              ({ run }) => run.state._tag === "Succeeded",
+            );
+            assert.deepStrictEqual(second.agent, correctedAgent);
+          }).pipe(
+            Effect.provide(engineLayer(directory, executorLayer(plans), withLoadedAgent(loaded))),
+          );
+        }),
+      ),
   );
 });

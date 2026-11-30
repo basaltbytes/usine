@@ -3,6 +3,7 @@ import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
 import { environmentFor, repositoryContext } from "@usine/config/payload-slices";
 import { matchesLoop } from "@usine/config/project";
+import { sameAgent } from "@usine/core/agent";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import type { Submission } from "@usine/engine/engine";
 import {
@@ -41,10 +42,12 @@ const logFields = (submission: Submission) => ({
 /**
  * Re-evaluates a queued Event's trigger against a fresh GitHub snapshot of its Item. Returns
  * `ItemGone` if the Item no longer exists, and `Undetermined` on any other GitHub failure or
- * after five seconds. A queued trigger match keeps its saved settings. A queued CI fix keeps its
- * recorded prompt and failure evidence; its approval, Agent, models, permissions, CI policy,
- * generated CI handoff instructions, outcome labels, and cycle limit follow its Loop's current
- * configuration.
+ * after five seconds. A queued trigger match keeps its saved settings and takes the loaded
+ * definition of its Loop's Agent, so a run held for the Agent's configuration opens with the
+ * corrected Agent. A queued CI fix keeps its recorded prompt and failure evidence; its approval,
+ * Agent, models, permissions, CI policy, generated CI handoff instructions, outcome labels, and
+ * cycle limit follow its Loop's current configuration. The settings don't depend on the Item, so an
+ * `Undetermined` recheck carries them too.
  */
 export const triggerConditionLayer: Layer.Layer<
   TriggerCondition,
@@ -99,6 +102,36 @@ export const triggerConditionLayer: Layer.Layer<
         ...settings,
         ...withCiInstructions(recorded.prompt, resolved.success.loop.ci),
       });
+    });
+
+    /**
+     * Returns the trigger match's saved settings with the loaded definition of its Loop's Agent, or
+     * with its saved Agent if the roster no longer has the Loop's Agent.
+     */
+    const withLoadedAgent = Effect.fn("TriggerCondition.withLoadedAgent")(function* (
+      instance: LoadedInstance,
+      loop: LoopFile,
+      submission: Submission,
+    ) {
+      const saved = savedSettings(submission);
+      const resolved = yield* Effect.result(resolveTriggerLoop(instance, loop));
+      if (Result.isFailure(resolved)) {
+        yield* Effect.logWarning(
+          "Queued trigger match's Loop lost its rostered Agent; it keeps its saved Agent",
+          { ...logFields(submission), agent: resolved.failure.agent },
+        );
+        return saved;
+      }
+      const loaded = resolved.success.agent;
+      if (sameAgent(saved.agent, loaded)) return saved;
+      yield* Effect.logInfo("Queued trigger match takes the loaded definition of its Agent", {
+        ...logFields(submission),
+        savedAgent: saved.agent.name,
+        savedModel: saved.agent.brain.model,
+        agent: loaded.name,
+        model: loaded.brain.model,
+      });
+      return { ...saved, agent: loaded } satisfies AdmissionSettings;
     });
 
     const evaluate = Effect.fn("TriggerCondition.evaluate")(function* (
@@ -180,7 +213,7 @@ export const triggerConditionLayer: Layer.Layer<
       }
       const settings = Option.isSome(submission.ciFailureHead)
         ? yield* withCurrentSettings(instance, loop, repository, submission)
-        : Option.some(savedSettings(submission));
+        : yield* Effect.asSome(withLoadedAgent(instance, loop, submission));
       if (Option.isNone(settings)) return TriggerRecheck.NoLongerMatches();
       // Bound the GitHub read so a stalled request cannot retain the closed Run's continuation
       // and block the Item or an operator retry.
@@ -200,7 +233,7 @@ export const triggerConditionLayer: Layer.Layer<
             ...(error._tag === "TimeoutError"
               ? { errorTag: error._tag, message: "Trigger re-check exceeded five seconds" }
               : repositoryFailureLogFields(error)),
-          }).pipe(Effect.as(TriggerRecheck.Undetermined())),
+          }).pipe(Effect.as(TriggerRecheck.Undetermined({ settings: settings.value }))),
         ),
       );
     });

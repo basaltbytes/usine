@@ -29,7 +29,7 @@ import {
 } from "../src/item-projection/item-projection.ts";
 import { LoopControl } from "../src/loop-control/loop-control.ts";
 import { type StepExecution, StepExecutor } from "../src/step-executor.ts";
-import { TriggerCondition, TriggerRecheck } from "../src/trigger-condition.ts";
+import { savedSettings, TriggerCondition, TriggerRecheck } from "../src/trigger-condition.ts";
 import { runIdFor, Submission } from "../src/engine/submission.ts";
 import {
   approvalEvent,
@@ -375,7 +375,10 @@ describe("queued Event trigger re-check", () => {
               Ref.updateAndGet(rechecks, (all) => [...all, candidate.event.id]).pipe(
                 Effect.flatMap((checked): Effect.Effect<TriggerRecheck> => {
                   if (checked.length === 1) return Effect.succeed(TriggerRecheck.NoLongerMatches());
-                  if (checked.length === 2) return Effect.succeed(TriggerRecheck.Undetermined());
+                  if (checked.length === 2)
+                    return Effect.succeed(
+                      TriggerRecheck.Undetermined({ settings: savedSettings(candidate) }),
+                    );
                   return stillMatches(candidate);
                 }),
               ),
@@ -467,7 +470,9 @@ describe("queued Event trigger re-check", () => {
               Effect.flatMap((checked): Effect.Effect<TriggerRecheck> => {
                 const times = checked.filter((id) => id === candidate.event.id).length;
                 if (candidate.event.id === fix.event.id && times === 1) {
-                  return Effect.succeed(TriggerRecheck.Undetermined());
+                  return Effect.succeed(
+                    TriggerRecheck.Undetermined({ settings: savedSettings(candidate) }),
+                  );
                 }
                 if (candidate.event.id === triggerMatch.event.id && times === 1) {
                   // The trigger match's own continuation holds here, so the queue stays
@@ -709,7 +714,10 @@ describe("queued Event trigger re-check", () => {
           conditionLayer((candidate) =>
             Ref.updateAndGet(rechecks, (all) => [...all, candidate.event.id]).pipe(
               Effect.flatMap((checked): Effect.Effect<TriggerRecheck> => {
-                if (checked.length === 1) return Effect.succeed(TriggerRecheck.Undetermined());
+                if (checked.length === 1)
+                  return Effect.succeed(
+                    TriggerRecheck.Undetermined({ settings: savedSettings(candidate) }),
+                  );
                 if (checked.length === 2)
                   return Deferred.succeed(checking, undefined).pipe(
                     Effect.andThen(Deferred.await(verdict)),

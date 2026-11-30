@@ -161,7 +161,7 @@ Save `webhooks.mode: deliveries` with `usine config edit settings` to check the 
 
 Cursors live in the engine's `CursorStore`. When a loop starts watching a repo or its trigger changes, the orchestrator drops that repo's cursor and polls cold; the event ledger absorbs repeats.
 
-Before a queued event's run opens, the orchestrator re-checks its trigger against the item's GitHub state, with a five-second limit. A failed or timed-out check logs a warning and returns `Undetermined`. A trigger match then opens with its saved settings, and later polling can revoke the run. A CI fix stays queued until a later reconciliation can read its pull request, because a reset can replay a fix whose head has moved on. If GitHub no longer has the item, the engine revokes its queued events and marks it gone.
+Before a queued event's run opens, the orchestrator re-checks its trigger against the item's GitHub state, with a five-second limit. A failed or timed-out check logs a warning and returns `Undetermined`. A trigger match then opens with its saved settings and the loaded definition of its loop's agent, and later polling can revoke the run. A CI fix stays queued until a later reconciliation can read its pull request, because a reset can replay a fix whose head has moved on. If GitHub no longer has the item, the engine revokes its queued events and marks it gone.
 
 PR-triggered attempts check out the immutable `headRefOid` saved in their event payload; a later push is a new event. Issue and schedule attempts use the default branch.
 

@@ -127,6 +127,36 @@ const failingGitHub: GitHubPolling["Service"] = {
     ),
 };
 
+/** GitHub with issue 28 open. */
+const openIssueGitHub: GitHubPolling["Service"] = {
+  ...failingGitHub,
+  snapshot: () =>
+    Effect.succeed(
+      IssueSnapshot.make({
+        payload: {
+          number: 28,
+          title: "Issue 28",
+          body: "",
+          url: "https://github.com/basaltbytes/usine/issues/28",
+          state: "OPEN",
+          stateReason: null,
+          createdAt: "2026-09-18T04:00:00Z",
+          updatedAt: "2026-09-18T04:08:10Z",
+          closedAt: null,
+          author: null,
+          issueType: null,
+          milestone: null,
+          labelEvents: {},
+          labels: { totalCount: 0, nodes: [] },
+          assignees: { totalCount: 0, nodes: [] },
+          comments: { totalCount: 0, nodes: [] },
+          closedByPullRequestsReferences: { totalCount: 0, nodes: [] },
+        },
+        contentHash: ContentHash.make("c".repeat(64)),
+      }),
+    ),
+};
+
 describe("TriggerCondition", () => {
   it.effect("reports the recheck undetermined when the fresh snapshot cannot be fetched", () =>
     Effect.gen(function* () {
@@ -235,40 +265,31 @@ describe("TriggerCondition", () => {
         ...fixtureInstance,
         loops: [LoopFile.make({ ...issueLoop, approval: "required", permissions: "read" })],
       });
-      const github: GitHubPolling["Service"] = {
-        ...failingGitHub,
-        snapshot: () =>
-          Effect.succeed(
-            IssueSnapshot.make({
-              payload: {
-                number: 28,
-                title: "Issue 28",
-                body: "",
-                url: "https://github.com/basaltbytes/usine/issues/28",
-                state: "OPEN",
-                stateReason: null,
-                createdAt: "2026-09-18T04:00:00Z",
-                updatedAt: "2026-09-18T04:08:10Z",
-                closedAt: null,
-                author: null,
-                issueType: null,
-                milestone: null,
-                labelEvents: {},
-                labels: { totalCount: 0, nodes: [] },
-                assignees: { totalCount: 0, nodes: [] },
-                comments: { totalCount: 0, nodes: [] },
-                closedByPullRequestsReferences: { totalCount: 0, nodes: [] },
-              },
-              contentHash: ContentHash.make("c".repeat(64)),
-            }),
-          ),
-      };
       const queued = submissionFor(issueLoop.name, '["github","basaltbytes/usine",28]');
       const recheck = yield* Effect.gen(function* () {
         return yield* (yield* TriggerCondition).recheck(queued);
-      }).pipe(Effect.provide(layerWith(github, fixedInstanceLayer(edited))));
+      }).pipe(Effect.provide(layerWith(openIssueGitHub, fixedInstanceLayer(edited))));
       assert(recheck._tag === "Matches");
       assert.deepStrictEqual(recheck.settings, savedSettings(queued));
     }),
+  );
+
+  it.effect(
+    "opens a queued trigger match with the loaded definition of its Agent, also when the Item can't be read",
+    () =>
+      Effect.gen(function* () {
+        const fixtureInstance = yield* instance;
+        const corrected = AgentFile.make({ ...agent, model: ModelId.make("gpt-5.6-terra") });
+        const edited = LoadedInstance.make({ ...fixtureInstance, agents: [corrected] });
+        const queued = submissionFor(issueLoop.name, '["github","basaltbytes/usine",28]');
+        const expected = { ...savedSettings(queued), agent: corrected.agent };
+        for (const github of [openIssueGitHub, failingGitHub]) {
+          const recheck = yield* Effect.gen(function* () {
+            return yield* (yield* TriggerCondition).recheck(queued);
+          }).pipe(Effect.provide(layerWith(github, fixedInstanceLayer(edited))));
+          assert(recheck._tag === "Matches" || recheck._tag === "Undetermined");
+          assert.deepStrictEqual(recheck.settings, expected);
+        }
+      }),
   );
 });
