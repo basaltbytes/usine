@@ -1,7 +1,7 @@
 import type { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
-import { InstallationId, RepositoryId, Installation } from "./installation.ts";
+import { InstallationId, RepositoryId, Installation, type TokenScope } from "./installation.ts";
 
 /** The repository permissions required for polling, label updates, and agent-authored changes. */
 export const REQUIRED_REPOSITORY_PERMISSIONS = {
@@ -15,12 +15,25 @@ export const REQUIRED_REPOSITORY_PERMISSIONS = {
   metadata: "read",
   /** Allows pull request creation, reviews, and updates. */
   pull_requests: "write",
-  /** Allows agent-authored changes to GitHub workflow files. */
-  workflows: "write",
 } as const;
 
 /** A repository permission that the App installation must grant at the required level. */
 export type RequiredRepositoryPermission = keyof typeof REQUIRED_REPOSITORY_PERMISSIONS;
+
+/**
+ * The repository permissions that the App requests: the required ones and `workflows`, which an
+ * installation may withhold. Tokens then omit `workflows`, so GitHub refuses agent pushes that
+ * change GitHub workflow files.
+ */
+export const APP_REPOSITORY_PERMISSIONS = {
+  ...REQUIRED_REPOSITORY_PERMISSIONS,
+  /** Allows agent-authored changes to GitHub workflow files. */
+  workflows: "write",
+} as const;
+
+type TokenPermissions = Readonly<
+  Partial<Record<keyof typeof APP_REPOSITORY_PERMISSIONS, "read" | "write">>
+>;
 
 /**
  * The repository permissions of an attempt's token for each loop permission level (ADR 0011).
@@ -42,7 +55,7 @@ export const WORKER_TOKEN_PERMISSIONS = {
     metadata: "read",
     /** Allows pull request comments, reviews, and updates. */
     pull_requests: "write",
-    /** Allows pushes that create or update GitHub workflow files. */
+    /** Allows pushes that create or update GitHub workflow files, if the installation grants it. */
     workflows: "write",
   },
   /** Allows code reads and item writes, including reviews and comments; code pushes require write access. */
@@ -58,10 +71,26 @@ export const WORKER_TOKEN_PERMISSIONS = {
     /** Allows pull request comments, reviews, and updates. */
     pull_requests: "write",
   },
-} as const satisfies Record<
-  LoopPermissions,
-  Readonly<Partial<Record<RequiredRepositoryPermission, "read" | "write">>>
->;
+} as const satisfies Record<LoopPermissions, TokenPermissions>;
+
+/**
+ * Returns the repository permissions to request for a token of `scope`: the shared token gets
+ * `APP_REPOSITORY_PERMISSIONS`, and an attempt token gets its level's `WORKER_TOKEN_PERMISSIONS`.
+ * Omits `workflows` when the installation withholds it, because GitHub refuses a token request
+ * for a permission that the installation doesn't grant.
+ */
+export const tokenPermissions = (
+  scope: TokenScope,
+  workflows: Installation["workflows"],
+): TokenPermissions => {
+  const { workflows: level, ...granted }: TokenPermissions =
+    scope._tag === "InstallationWide"
+      ? APP_REPOSITORY_PERMISSIONS
+      : WORKER_TOKEN_PERMISSIONS[scope.permissions];
+  return workflows === "granted" && level !== undefined
+    ? { ...granted, workflows: level }
+    : granted;
+};
 
 const grants = (actual: string | undefined, required: "read" | "write"): boolean =>
   actual === required || (required === "read" && actual === "write");

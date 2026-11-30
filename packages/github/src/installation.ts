@@ -19,7 +19,7 @@ export type RepositoryId = typeof RepositoryId.Type;
 export const AppSlug = Schema.NonEmptyString.pipe(Schema.brand("GitHubAppSlug"));
 export type AppSlug = typeof AppSlug.Type;
 
-/** The App installation, its owner account, and the App's slug. */
+/** The App installation, its owner account, the App's slug, and its optional `workflows` grant. */
 export class Installation extends Schema.Class<
   Installation,
   Brand.Brand<"@usine/github/installation/Installation">
@@ -30,6 +30,11 @@ export class Installation extends Schema.Class<
   accountLogin: Schema.NonEmptyString,
   /** The App URL slug; append `[bot]` to obtain its REST bot login. */
   appSlug: AppSlug,
+  /**
+   * Whether the installation grants `workflows: write`. Tokens minted from an installation that
+   * withholds it omit `workflows`, so GitHub refuses pushes that change GitHub workflow files.
+   */
+  workflows: Schema.Literals(["granted", "withheld"]),
 }) {}
 
 /** A token scope that covers every repository of the installation. */

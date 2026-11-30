@@ -198,7 +198,10 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
           ),
         )(begun.manifest).pipe(Effect.orDie);
         const manifest = json1;
-        assert.deepEqual(manifest.default_permissions, REQUIRED_REPOSITORY_PERMISSIONS);
+        assert.deepEqual(manifest.default_permissions, {
+          ...REQUIRED_REPOSITORY_PERMISSIONS,
+          workflows: "write",
+        });
         assert.deepEqual(manifest.callback_urls, ["https://usine.example/api/auth/callback"]);
         assert.equal(manifest.hook_attributes.url, "https://usine.example/webhooks/github");
 
