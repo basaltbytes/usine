@@ -66481,6 +66481,13 @@
           "allowUsageCredits": {
             "type": "boolean"
           },
+          "webPages": {
+            "type": "string",
+            "enum": [
+              "all",
+              "essential"
+            ]
+          },
           "supervisor": {
             "anyOf": [
               {
@@ -66613,6 +66620,7 @@
           "maxAttemptTokens",
           "maxBackgroundWaitMinutes",
           "allowUsageCredits",
+          "webPages",
           "supervisor",
           "operator",
           "webhooks",
@@ -73282,6 +73290,13 @@
                 }
               ]
             }
+          },
+          "webPages": {
+            "type": "string",
+            "enum": [
+              "all",
+              "essential"
+            ]
           }
         },
         "required": [
@@ -74541,6 +74556,13 @@
                 }
               ]
             }
+          },
+          "webPages": {
+            "type": "string",
+            "enum": [
+              "all",
+              "essential"
+            ]
           }
         },
         "required": [

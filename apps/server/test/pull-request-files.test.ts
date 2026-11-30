@@ -66,6 +66,7 @@ const configuration = ConfigurationView.make({
     maxAttemptTokens: null,
     maxBackgroundWaitMinutes: null,
     allowUsageCredits: false,
+    webPages: "all",
     supervisor: null,
     operator: null,
     webhooks: "off",
