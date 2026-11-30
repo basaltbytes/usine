@@ -465,9 +465,6 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.0.6(effect@4.0.6)(vitest@5.0.5)
-      '@pwrdrvr/codex-app-server-protocol':
-        specifier: 0.164.0
-        version: 0.164.0
       '@usine/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/tsconfig
@@ -2974,10 +2971,6 @@ packages:
 
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
-
-  '@pwrdrvr/codex-app-server-protocol@0.164.0':
-    resolution: {integrity: sha512-5N21R7AtmB5xsJjqDuKN9vt5uYCc3nWXV/Mn4k7DqJ/xpQ5dj0LB6PKKKExaXB+wRb3faXiBCZfsFAWth4hg6g==}
-    engines: {node: '>=20'}
 
   '@radix-ui/primitive@1.1.7':
     resolution: {integrity: sha512-rqWnm76nYT8HoNNqEjpgJ7Pw/DrBj5iBTrmEPo6HTX5+VJyBNOqTdv4g89G63HuR5g0AaENoAcH7Is5fF2kZ8Q==}
@@ -9607,8 +9600,6 @@ snapshots:
   '@protobufjs/pool@1.1.0': {}
 
   '@protobufjs/utf8@1.1.2': {}
-
-  '@pwrdrvr/codex-app-server-protocol@0.164.0': {}
 
   '@radix-ui/primitive@1.1.7': {}
 

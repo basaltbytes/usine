@@ -21,7 +21,6 @@ import {
   isCodexErrorCode,
   replaces,
 } from "../src/protocol/codex/codex.ts";
-import packageJson from "../package.json" with { type: "json" };
 import { CODEX_PROTOCOL } from "../src/protocol/codex/version.ts";
 import { CODEX_CLI_VERSION, codex } from "../src/harness/codex/descriptor.ts";
 import { unsupportedCodexVersion } from "../src/harness/codex/preflight.ts";
@@ -219,22 +218,18 @@ describe("generated Codex protocol selections", () => {
     }),
   );
 
-  it("accepts the installed release and the protocol baseline, and refuses other releases", () => {
-    expect(packageJson.devDependencies["@pwrdrvr/codex-app-server-protocol"]).toBe(
-      CODEX_PROTOCOL.version,
-    );
+  it("installs the protocol release, accepts the fixture release, and refuses other releases", () => {
+    expect(CODEX_CLI_VERSION).toBe(CODEX_PROTOCOL.version);
     expect(codex.worker.install).toEqual([
       { name: "@openai/codex", version: CODEX_CLI_VERSION, method: "global" },
     ]);
-    expect(codex.worker.versions).toContain(CODEX_CLI_VERSION);
-    expect(codex.worker.versions).toContain(CODEX_PROTOCOL.version);
+    expect(codex.worker.versions).toEqual([CODEX_CLI_VERSION, "0.164.0"]);
     expect(Option.isNone(unsupportedCodexVersion(`codex-cli ${CODEX_CLI_VERSION}`))).toBe(true);
     expect(Option.isSome(unsupportedCodexVersion("codex-cli 0.165.0"))).toBe(true);
   });
 });
 
-// Each case is a payload shape that Codex 0.172.0's schema adds to a type that the adapter selects
-// from the 0.164.0 baseline.
+// Each case is a payload shape that Codex 0.172.0 adds to a type that the adapter selects.
 describe("Codex 0.172.0 additions to the selected types", () => {
   it.effect("decodes a GCP account", () =>
     Effect.gen(function* () {
