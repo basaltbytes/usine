@@ -39,6 +39,7 @@ export {
   repositoryOf,
 } from "./operations/requests.ts";
 export {
+  isGrantable,
   MinimumPermission,
   needsMoreThanRead,
   operatorPermissions,
