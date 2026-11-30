@@ -308,6 +308,7 @@ const items = [
   issue(15, ["ready"]),
   issue(16, ["ready"]),
   issue(17, ["ready"]),
+  issue(18, ["review"]),
 ];
 const runs = [
   summary("canceled-1", 1, canceledByOperator, "08:00:00", [
@@ -325,6 +326,8 @@ const runs = [
   ]),
   summary("waiting-3", 3, RunState.Waiting.make(), "09:00:00"),
   summary("queued-4", 4, RunState.Queued.make(), "09:10:00"),
+  // Queued for a worker while its Loop is paused.
+  summary("held-18", 18, RunState.Queued.make(), "09:15:00", [], review),
   summary("failed-6", 6, RunState.Failed.make(), "09:20:00", [
     attempt(
       "failed-6",
@@ -398,6 +401,7 @@ const sightings = [
   sighting(15, null),
   sighting(16, null),
   sighting(17, "edited-17"),
+  sighting(18, "held-18", null, review),
 ];
 const ask = CycleBudgetAsk.make({
   id: CycleBudgetAskId.make("event-budget-5"),
@@ -651,6 +655,7 @@ describe("Operator desk", () => {
           [17, "start-dev", "RunFailed"],
           [6, "start-dev", "RunFailed"],
           [1, "start-dev", "ClosedUnchanged"],
+          [18, "review", "LoopPaused"],
           [10, "review", "LoopPaused"],
           [4, "start-dev", "QueuedForWorker"],
           [16, "start-dev", "AwaitingPoll"],

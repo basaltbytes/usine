@@ -135,6 +135,8 @@ const stallReason = ({
       case "Waiting":
         return Option.some(AwaitingApprovalView.make({ run: open }));
       default:
+        // A paused Loop starts no Attempt, so its Run waits for the unpause, not for a slot.
+        if (paused) return Option.some(LoopPausedView.make());
         return Option.some(
           QueuedForWorkerView.make({
             run: open,
