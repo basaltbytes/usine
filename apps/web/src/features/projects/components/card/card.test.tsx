@@ -29,6 +29,8 @@ import {
   BoardLaneId,
   BoardView,
   ClosedUnchangedView,
+  ConfigurationFailureView,
+  ConfigurationHeldView,
   SuppressedForOperatorView,
   LoopPausedView,
   LoopView,
@@ -414,7 +416,58 @@ describe("Board card stall note", () => {
     run: null,
     needsYou: false,
   });
-  const render = (disabled: boolean) =>
+  const heldLink = issueLink(20, "Name the worker in a configuration failure");
+  const heldRun = RunSummaryView.make({
+    ...runOnItem("Failed", [
+      AttemptSummaryView.make({
+        ...attempt(1, "unused"),
+        outcome: FailedAttemptView.make({
+          failure: ConfigurationFailureView.make({
+            agent: AgentName.make("developer"),
+            harness: brain.harness,
+            model: brain.model,
+            message: `codex has no model "${brain.model}"`,
+          }),
+        }),
+      }),
+    ]),
+    id: RunId.make("run-20"),
+    itemKey: heldLink.itemKey,
+    loop: LoopName.make("start-dev"),
+  });
+  const held = BoardTaskView.make({
+    ...suppressed,
+    ...heldLink,
+    items: [heldLink],
+    ...boardRunSummary([heldRun], heldRun, [heldLink]),
+    run: heldRun,
+    needsYou: false,
+  });
+  const noted = [
+    StalledItemView.make({
+      repository,
+      loop: LoopName.make("review"),
+      item: issueLink(33, "Board lanes"),
+      reason: SuppressedForOperatorView.make({ run: suppressingRun }),
+    }),
+    StalledItemView.make({
+      repository,
+      loop: LoopName.make("start-dev"),
+      item: canceledLink,
+      reason: ClosedUnchangedView.make({ run: canceledRun }),
+    }),
+    StalledItemView.make({
+      repository,
+      loop: LoopName.make("review-fix"),
+      item: pausedLink,
+      reason: LoopPausedView.make(),
+    }),
+  ];
+  const render = (
+    disabled: boolean,
+    items: ReadonlyArray<BoardTaskView> = [suppressed, canceled, paused],
+    stalled: ReadonlyArray<StalledItemView> = noted,
+  ) =>
     renderToStaticMarkup(
       <PermissionsContext.Provider value={administratorPermissions}>
         <QueryClientProvider client={new QueryClient()}>
@@ -434,32 +487,13 @@ describe("Board card stall note", () => {
                       name: LaneName.make("Backlog"),
                       sources: [],
                       origin: "authored",
-                      items: [suppressed, canceled, paused],
+                      items,
                     }),
                   ],
                 }),
               })}
               loops={[]}
-              stalled={[
-                StalledItemView.make({
-                  repository,
-                  loop: LoopName.make("review"),
-                  item: issueLink(33, "Board lanes"),
-                  reason: SuppressedForOperatorView.make({ run: suppressingRun }),
-                }),
-                StalledItemView.make({
-                  repository,
-                  loop: LoopName.make("start-dev"),
-                  item: canceledLink,
-                  reason: ClosedUnchangedView.make({ run: canceledRun }),
-                }),
-                StalledItemView.make({
-                  repository,
-                  loop: LoopName.make("review-fix"),
-                  item: pausedLink,
-                  reason: LoopPausedView.make(),
-                }),
-              ]}
+              stalled={stalled}
               disabled={disabled}
               openRun={() => {}}
             />
@@ -478,6 +512,23 @@ describe("Board card stall note", () => {
     // The paused Loop's fragment already contains the Loop name, so it is not prefixed.
     assert.include(markup, ">review-fix paused<");
     assert.notInclude(markup, "review-fix </span>");
+  });
+
+  it("says that a configuration failure holds an Item, and offers Retry with current agent", () => {
+    const markup = render(
+      false,
+      [held],
+      [
+        StalledItemView.make({
+          repository,
+          loop: LoopName.make("start-dev"),
+          item: heldLink,
+          reason: ConfigurationHeldView.make({ run: heldRun }),
+        }),
+      ],
+    );
+    assert.match(markup, />Held: codex refused agent developer \d+d ago</u);
+    assert.include(markup, ">Retry with current agent<");
   });
 });
 
