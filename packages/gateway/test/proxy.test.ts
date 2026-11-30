@@ -915,7 +915,7 @@ describe("a provider slot that the catalog declares", () => {
   );
 
   it.effect(
-    "removes a caller token from each protocol's key header for an entry without a pass-through list",
+    "removes a caller token from each protocol's key header, and the cookie, for an entry without a pass-through list",
     () => {
       const open = ModelProvider.make({ ...plan, passThrough: Option.none() });
       const withOpenPlan = ModelProviderCatalog.make({
@@ -929,6 +929,7 @@ describe("a provider slot that the catalog declares", () => {
             authorization: `Bearer ${caller}`,
             "x-goog-api-key": caller,
             "x-plan-session": "session-1",
+            cookie: "session=worker",
           },
           { method: "POST", body: '{"model":"plan-model"}' },
         );
@@ -940,8 +941,14 @@ describe("a provider slot that the catalog declares", () => {
             Headers.get(toChat.headers, "authorization"),
             Headers.get(toChat.headers, "x-goog-api-key"),
             Headers.get(toChat.headers, "x-plan-session"),
+            Headers.get(toChat.headers, "cookie"),
           ],
-          [Option.some(`Bearer ${PLAN_KEY}`), Option.none(), Option.some("session-1")],
+          [
+            Option.some(`Bearer ${PLAN_KEY}`),
+            Option.none(),
+            Option.some("session-1"),
+            Option.none(),
+          ],
         );
       }).pipe(
         Effect.provide(

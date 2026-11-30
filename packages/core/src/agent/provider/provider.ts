@@ -357,7 +357,7 @@ export class ModelProvider extends Schema.Class<
     credentials: Schema.NonEmptyArray(AcceptedCredential),
     /**
      * The request headers that pass to the upstream besides the content headers, or `None` to pass
-     * every header except hop-by-hop and credential headers.
+     * every header except hop-by-hop and credential headers. `cookie` never passes.
      */
     passThrough: Schema.Option(Schema.Array(HeaderName)).pipe(
       Schema.withConstructorDefault(Effect.succeedNone),
@@ -415,9 +415,10 @@ export class ModelProvider extends Schema.Class<
 
   /**
    * Returns whether the request header `name`, in lowercase, passes to the provider's upstreams:
-   * every header, or the content headers and the ones that `passThrough` lists.
+   * every header but `cookie`, or the content headers and the ones that `passThrough` lists.
    */
   passes(name: string): boolean {
+    if (name === "cookie") return false;
     return Option.match(this.passThrough, {
       onNone: () => true,
       onSome: (listed) =>

@@ -402,4 +402,12 @@ describe("model providers", () => {
     for (const header of ["x-forwarded-for", "cookie", "openai-organization"])
       assert.isFalse(opencodeGo.passes(header), header);
   });
+
+  it("passes every header but cookie for a provider without a pass-through list", () => {
+    for (const provider of [anthropic, openai]) {
+      assert.isTrue(provider.passes("anthropic-version"), provider.id);
+      assert.isTrue(provider.passes("openai-organization"), provider.id);
+      assert.isFalse(provider.passes("cookie"), provider.id);
+    }
+  });
 });
