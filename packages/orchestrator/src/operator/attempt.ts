@@ -1,4 +1,4 @@
-import { BrainSpec } from "@usine/core/agent/brain";
+import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { ChildSessionBudget, ChildSessionCount } from "@usine/core/agent/session";
 import { AttemptNumber, AttemptId, AttemptTask, OutOfMemoryKills } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
@@ -54,6 +54,23 @@ export class AgentFailureView extends Schema.TaggedClass<
 }) {}
 
 /**
+ * A model or reasoning effort that the Agent's harness doesn't offer. The engine doesn't retry it,
+ * and the Loop opens no new Run for the Item until the Agent definition changes.
+ */
+export class ConfigurationFailureView extends Schema.TaggedClass<
+  ConfigurationFailureView,
+  Brand.Brand<"@usine/orchestrator/operator/attempt/ConfigurationFailureView">
+>("@usine/orchestrator/ConfigurationFailureView")("ConfigurationFailure", {
+  /** The Agent whose definition the operator edits. */
+  agent: AgentName,
+  harness: Harness,
+  /** The model that the Agent's brain requested. */
+  model: ModelId,
+  /** The diagnostic text to show to the operator. */
+  message: Schema.String,
+}) {}
+
+/**
  * The blocker an Agent reported when it stopped. The Item's next state opens no Run of the Loop
  * (ADR 0017).
  */
@@ -104,6 +121,7 @@ export const FailureView = Schema.Union([
   ProviderCapacityFailureView,
   DefectFailureView,
   AgentFailureView,
+  ConfigurationFailureView,
   BlockedFailureView,
   QuestionFailureView,
   RunawayFailureView,

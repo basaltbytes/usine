@@ -1,4 +1,6 @@
 import { type Brand, Effect, Schema } from "effect";
+import { AgentName } from "../agent/agent.ts";
+import { Harness, ModelId } from "../agent/brain.ts";
 import { ChildSessionBudget, ChildSessionCount } from "../agent/session.ts";
 import { RepositoryName } from "../repository.ts";
 
@@ -65,6 +67,24 @@ export class AgentFailure extends Schema.TaggedError<
 }) {}
 
 /**
+ * A brain that the Agent's harness doesn't offer: an unknown model or an unsupported reasoning
+ * effort. Every Attempt with the same Agent definition fails the same way, so the engine doesn't
+ * retry it, and the Loop opens no new Run for the Item until the Agent definition changes.
+ */
+export class ConfigurationFailure extends Schema.TaggedError<
+  ConfigurationFailure,
+  Brand.Brand<"@usine/core/attempt/failure/ConfigurationFailure">
+>("AttemptFailure/ConfigurationFailure")("ConfigurationFailure", {
+  /** The Agent whose definition the operator edits. */
+  agent: AgentName,
+  harness: Harness,
+  /** The model that the Agent's brain requested. */
+  model: ModelId,
+  /** The harness's explanation, such as the models it offers. */
+  message: Schema.NonEmptyString,
+}) {}
+
+/**
  * A blocker the agent can't resolve, described in `message` with the remaining work. The Loop
  * opens no new Run for the Item until the operator retries or resolves the Run, or the Item
  * changes (ADR 0017).
@@ -120,6 +140,7 @@ export const AttemptFailure = Schema.Union([
   ProviderCapacityFailure,
   DefectFailure,
   AgentFailure,
+  ConfigurationFailure,
   BlockedFailure,
   QuestionFailure,
   RunawayFailure,

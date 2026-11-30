@@ -20,6 +20,7 @@ export interface WriteInputs {
   readonly resolveFailure: RunId;
   readonly applyCiLabels: RunId;
   readonly editAndRetry: RunId;
+  readonly retryWithCurrentAgent: RunId;
   readonly runAgain: RunId;
   readonly intervene: RunId;
   readonly moveProjectItem: BoardMove;
@@ -82,6 +83,7 @@ export interface WriteLookups {
   readonly resolveFailure: "run";
   readonly applyCiLabels: "run";
   readonly editAndRetry: "run";
+  readonly retryWithCurrentAgent: "run";
   readonly runAgain: "run";
   readonly intervene: "run";
   readonly moveProjectItem: "repository";
@@ -112,11 +114,22 @@ export interface FoundTarget<Input> {
   readonly input: Input;
 }
 
+/** Whether a standing grant can cover the calls of an operation that needs more than `read`. */
+export interface GrantStatement {
+  /**
+   * Whether a standing grant can cover a call of the operation in a project. `false` for an
+   * operation that a member allows only once: one that sends free text to a coding agent that can
+   * push, and a configuration write, which can rewrite a prompt that agents run. A call outside a
+   * project is never grantable, whatever this states.
+   */
+  readonly grantable: boolean;
+}
+
 /**
- * The minimum permission of a write operation, and how its input gives its target with the lookup
- * `Lookup` of `WriteTargets`.
+ * The minimum permission of a write operation, how its input gives its target with the lookup
+ * `Lookup` of `WriteTargets`, and whether a standing grant can cover its calls.
  */
-interface WriteDeclaration<Input, Lookup extends keyof TargetErrors> {
+interface WriteDeclaration<Input, Lookup extends keyof TargetErrors> extends GrantStatement {
   readonly permission: "operate" | "admin";
   readonly resolve: <E extends TargetErrors>(
     input: Input,
@@ -124,15 +137,21 @@ interface WriteDeclaration<Input, Lookup extends keyof TargetErrors> {
   ) => Effect.Effect<FoundTarget<Input>, E[Lookup]>;
 }
 
+/** A write declaration without the grant statement, which each operation states itself. */
+type WriteResolver<Input, Lookup extends keyof TargetErrors> = Omit<
+  WriteDeclaration<Input, Lookup>,
+  "grantable"
+>;
+
 const instanceTarget = (target: string) => ({ target, scope: InstanceScope.make() });
 
-const run: WriteDeclaration<RunId, "run"> = {
+const run: WriteResolver<RunId, "run"> = {
   permission: "operate",
   resolve: (runId, targets) =>
     Effect.map(targets.run(runId), (scope) => ({ target: `run ${runId}`, scope, input: runId })),
 };
 
-const boardMove: WriteDeclaration<BoardMove, "repository"> = {
+const boardMove: WriteResolver<BoardMove, "repository"> = {
   permission: "operate",
   resolve: (move, targets) =>
     Effect.map(targets.repository(move.repository), (scope) => ({
@@ -142,7 +161,7 @@ const boardMove: WriteDeclaration<BoardMove, "repository"> = {
     })),
 };
 
-const loop: WriteDeclaration<LoopName, "loop"> = {
+const loop: WriteResolver<LoopName, "loop"> = {
   permission: "operate",
   resolve: (requested, targets) =>
     Effect.map(targets.loop(requested), ({ loop: resolved, scope }) => ({
@@ -152,17 +171,17 @@ const loop: WriteDeclaration<LoopName, "loop"> = {
     })),
 };
 
-const attention: WriteDeclaration<AttentionKey, never> = {
+const attention: WriteResolver<AttentionKey, never> = {
   permission: "admin",
   resolve: (key) => Effect.succeed({ ...instanceTarget(`attention item ${key.id}`), input: key }),
 };
 
-const worker: WriteDeclaration<WorkerName, never> = {
+const worker: WriteResolver<WorkerName, never> = {
   permission: "admin",
   resolve: (name) => Effect.succeed({ ...instanceTarget(`worker ${name}`), input: name }),
 };
 
-const instance: WriteDeclaration<void, never> = {
+const instance: WriteResolver<void, never> = {
   permission: "admin",
   resolve: (input) => Effect.succeed({ ...instanceTarget("the instance"), input }),
 };
@@ -173,22 +192,24 @@ type WriteDeclarations = {
 };
 
 export const writeDeclarations: WriteDeclarations = {
-  approve: run,
-  retry: run,
-  cancel: run,
-  resolveFailure: run,
-  applyCiLabels: run,
-  editAndRetry: run,
-  runAgain: run,
-  intervene: run,
-  moveProjectItem: boardMove,
-  moveBoardItem: boardMove,
-  pause: loop,
-  unpause: loop,
-  pauseProjectLoop: loop,
-  unpauseProjectLoop: loop,
+  approve: { ...run, grantable: true },
+  retry: { ...run, grantable: true },
+  cancel: { ...run, grantable: true },
+  resolveFailure: { ...run, grantable: true },
+  applyCiLabels: { ...run, grantable: true },
+  editAndRetry: { ...run, grantable: false },
+  retryWithCurrentAgent: { ...run, grantable: true },
+  runAgain: { ...run, grantable: false },
+  intervene: { ...run, grantable: false },
+  moveProjectItem: { ...boardMove, grantable: true },
+  moveBoardItem: { ...boardMove, grantable: true },
+  pause: { ...loop, grantable: true },
+  unpause: { ...loop, grantable: true },
+  pauseProjectLoop: { ...loop, grantable: true },
+  unpauseProjectLoop: { ...loop, grantable: true },
   resetCycleBudget: {
     permission: "operate",
+    grantable: true,
     resolve: (askId, targets) =>
       Effect.map(targets.cycleBudgetAsk(askId), (scope) => ({
         target: `cycle budget ask ${askId}`,
@@ -196,15 +217,15 @@ export const writeDeclarations: WriteDeclarations = {
         input: askId,
       })),
   },
-  dismissNeed: attention,
-  undoDismissNeed: attention,
-  runWorkerPreflight: worker,
-  discardLeftovers: worker,
-  upgradeStatus: instance,
-  cancelUpgrade: instance,
-  requestUpgrade: instance,
-  workers: instance,
-  configurationRepositories: instance,
+  dismissNeed: { ...attention, grantable: false },
+  undoDismissNeed: { ...attention, grantable: false },
+  runWorkerPreflight: { ...worker, grantable: false },
+  discardLeftovers: { ...worker, grantable: false },
+  upgradeStatus: { ...instance, grantable: false },
+  cancelUpgrade: { ...instance, grantable: false },
+  requestUpgrade: { ...instance, grantable: false },
+  workers: { ...instance, grantable: false },
+  configurationRepositories: { ...instance, grantable: false },
 };
 
 /** Whether `name` is a write operation. */

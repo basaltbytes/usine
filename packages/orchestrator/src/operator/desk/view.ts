@@ -89,6 +89,19 @@ export class SuppressedForOperatorView extends Schema.TaggedClass<
 }) {}
 
 /**
+ * `run`, the Loop's newest Run on the Item, failed on its Agent's configuration. The Loop opens no
+ * Run of the same Agent definition for the Item until the operator retries or resolves `run`, or
+ * the Agent changes. Dismissing its Needs attention entry doesn't end the hold.
+ */
+export class ConfigurationHeldView extends Schema.TaggedClass<
+  ConfigurationHeldView,
+  Brand.Brand<"@usine/orchestrator/operator/desk/ConfigurationHeldView">
+>("@usine/orchestrator/ConfigurationHeldView")("ConfigurationHeld", {
+  /** The failed run that holds the Item. */
+  run: RunSummaryView,
+}) {}
+
+/**
  * `run` succeeded or was canceled on the Item's current state, so the Loop opens no other Run until
  * the state changes (ADR 0007).
  */
@@ -107,6 +120,11 @@ export class RunFailedView extends Schema.TaggedClass<
 >("@usine/orchestrator/RunFailedView")("RunFailed", {
   /** The run whose lifecycle state explains this entry. */
   run: RunSummaryView,
+  /**
+   * Whether `run` failed on its configuration and its Agent's loaded definition differs from the
+   * run's, so that Retry with current agent can fix it.
+   */
+  agentChangedSinceConfigurationFailure: Schema.Boolean,
 }) {}
 
 /** The Loop is paused, so its trigger opens no Run. */
@@ -188,6 +206,7 @@ export const StallReasonView = Schema.Union([
   WaitingForUpgradeView,
   AwaitingApprovalView,
   SuppressedForOperatorView,
+  ConfigurationHeldView,
   CycleBudgetUsedUpView,
   RunFailedView,
   ClosedUnchangedView,

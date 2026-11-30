@@ -29,6 +29,8 @@ import {
   BoardLaneId,
   BoardView,
   ClosedUnchangedView,
+  ConfigurationFailureView,
+  ConfigurationHeldView,
   SuppressedForOperatorView,
   LoopPausedView,
   LoopView,
@@ -37,6 +39,7 @@ import {
   FailedAttemptView,
   ProjectView,
   ReadOnlyBoardLaneView,
+  RunFailedView,
   RunSummaryView,
   SucceededAttemptView,
   WritableBoardLaneView,
@@ -414,7 +417,58 @@ describe("Board card stall note", () => {
     run: null,
     needsYou: false,
   });
-  const render = (disabled: boolean) =>
+  const heldLink = issueLink(20, "Name the worker in a configuration failure");
+  const heldRun = RunSummaryView.make({
+    ...runOnItem("Failed", [
+      AttemptSummaryView.make({
+        ...attempt(1, "unused"),
+        outcome: FailedAttemptView.make({
+          failure: ConfigurationFailureView.make({
+            agent: AgentName.make("developer"),
+            harness: brain.harness,
+            model: brain.model,
+            message: `codex has no model "${brain.model}"`,
+          }),
+        }),
+      }),
+    ]),
+    id: RunId.make("run-20"),
+    itemKey: heldLink.itemKey,
+    loop: LoopName.make("start-dev"),
+  });
+  const held = BoardTaskView.make({
+    ...suppressed,
+    ...heldLink,
+    items: [heldLink],
+    ...boardRunSummary([heldRun], heldRun, [heldLink]),
+    run: heldRun,
+    needsYou: false,
+  });
+  const noted = [
+    StalledItemView.make({
+      repository,
+      loop: LoopName.make("review"),
+      item: issueLink(33, "Board lanes"),
+      reason: SuppressedForOperatorView.make({ run: suppressingRun }),
+    }),
+    StalledItemView.make({
+      repository,
+      loop: LoopName.make("start-dev"),
+      item: canceledLink,
+      reason: ClosedUnchangedView.make({ run: canceledRun }),
+    }),
+    StalledItemView.make({
+      repository,
+      loop: LoopName.make("review-fix"),
+      item: pausedLink,
+      reason: LoopPausedView.make(),
+    }),
+  ];
+  const render = (
+    disabled: boolean,
+    items: ReadonlyArray<BoardTaskView> = [suppressed, canceled, paused],
+    stalled: ReadonlyArray<StalledItemView> = noted,
+  ) =>
     renderToStaticMarkup(
       <PermissionsContext.Provider value={administratorPermissions}>
         <QueryClientProvider client={new QueryClient()}>
@@ -434,32 +488,13 @@ describe("Board card stall note", () => {
                       name: LaneName.make("Backlog"),
                       sources: [],
                       origin: "authored",
-                      items: [suppressed, canceled, paused],
+                      items,
                     }),
                   ],
                 }),
               })}
               loops={[]}
-              stalled={[
-                StalledItemView.make({
-                  repository,
-                  loop: LoopName.make("review"),
-                  item: issueLink(33, "Board lanes"),
-                  reason: SuppressedForOperatorView.make({ run: suppressingRun }),
-                }),
-                StalledItemView.make({
-                  repository,
-                  loop: LoopName.make("start-dev"),
-                  item: canceledLink,
-                  reason: ClosedUnchangedView.make({ run: canceledRun }),
-                }),
-                StalledItemView.make({
-                  repository,
-                  loop: LoopName.make("review-fix"),
-                  item: pausedLink,
-                  reason: LoopPausedView.make(),
-                }),
-              ]}
+              stalled={stalled}
               disabled={disabled}
               openRun={() => {}}
             />
@@ -478,6 +513,46 @@ describe("Board card stall note", () => {
     // The paused Loop's fragment already contains the Loop name, so it is not prefixed.
     assert.include(markup, ">review-fix paused<");
     assert.notInclude(markup, "review-fix </span>");
+  });
+
+  const heldStall = (reason: StalledItemView["reason"]) => [
+    StalledItemView.make({
+      repository,
+      loop: LoopName.make("start-dev"),
+      item: heldLink,
+      reason,
+    }),
+  ];
+
+  it("says that a configuration failure holds an Item, names the agent to edit, and offers Retry once", () => {
+    const markup = render(false, [held], heldStall(ConfigurationHeldView.make({ run: heldRun })));
+    assert.match(
+      markup,
+      />Held: codex refused agent developer \d+d ago\. Edit agent developer, or update codex on the worker and retry</u,
+    );
+    // The unchanged Agent would fail again, so the card offers no Retry with current agent.
+    assert.notInclude(markup, ">Retry with current agent<");
+    assert.strictEqual(markup.split(">Retry<").length - 1, 1);
+  });
+
+  it("offers Retry with current agent, not Retry, once the agent changed after a configuration failure", () => {
+    const markup = render(
+      false,
+      [held],
+      heldStall(RunFailedView.make({ run: heldRun, agentChangedSinceConfigurationFailure: true })),
+    );
+    assert.include(markup, ">Retry with current agent<");
+    assert.notInclude(markup, ">Retry<");
+  });
+
+  it("offers Retry on a failed Run whose agent didn't change", () => {
+    const markup = render(
+      false,
+      [held],
+      heldStall(RunFailedView.make({ run: heldRun, agentChangedSinceConfigurationFailure: false })),
+    );
+    assert.include(markup, ">Retry<");
+    assert.notInclude(markup, ">Retry with current agent<");
   });
 });
 

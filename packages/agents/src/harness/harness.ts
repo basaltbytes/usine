@@ -206,12 +206,39 @@ export class WorkerRequirements extends Schema.Class<
   }
 }
 
+const Rate = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 /** US dollars per million tokens. Cache writes use the input rate when no rate is supplied. */
+const RateCard = Schema.Struct({
+  input: Rate,
+  cachedInput: Rate,
+  cacheWrite: Schema.optionalKey(Rate),
+  output: Rate,
+});
+type RateCard = typeof RateCard.Type;
+
+/**
+ * A model's rates. `longContext` prices the tokens of requests above the harness's long-context
+ * input threshold; without it, those tokens use the standard rates.
+ */
 const TokenRates = Schema.Struct({
-  input: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
-  cachedInput: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
-  cacheWrite: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
-  output: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+  ...RateCard.fields,
+  longContext: Schema.optionalKey(RateCard),
+});
+
+type Tally = Pick<TokenBreakdown, "input" | "cachedInput" | "cacheWrite" | "output">;
+
+const priceAt = (rates: RateCard, tokens: Tally) =>
+  (tokens.input * rates.input +
+    tokens.cachedInput * rates.cachedInput +
+    tokens.cacheWrite * (rates.cacheWrite ?? rates.input) +
+    tokens.output * rates.output) /
+  1_000_000;
+
+const without = (tokens: Tally, part: Tally): Tally => ({
+  input: Math.max(0, tokens.input - part.input),
+  cachedInput: Math.max(0, tokens.cachedInput - part.cachedInput),
+  cacheWrite: Math.max(0, tokens.cacheWrite - part.cacheWrite),
+  output: Math.max(0, tokens.output - part.output),
 });
 
 /**
@@ -400,17 +427,24 @@ export class HarnessDescriptor extends Schema.Class<
     );
   }
 
-  /** Returns a price from the bundled table, or None for a model without rates. */
-  price(model: string, tokens: TokenBreakdown): Option.Option<UsdAmount> {
+  /**
+   * Returns a price from the bundled table, or None for a model without rates. `longContext` is the
+   * part of `tokens` that the model's long-context rates price.
+   */
+  price(
+    model: string,
+    tokens: TokenBreakdown,
+    longContext: Option.Option<TokenBreakdown> = Option.none(),
+  ): Option.Option<UsdAmount> {
     return Option.flatMap(this.prices, (prices) =>
       Option.map(Record.get(prices, model), (rates) =>
-        UsdAmount.make(
-          (tokens.input * rates.input +
-            tokens.cachedInput * rates.cachedInput +
-            tokens.cacheWrite * (rates.cacheWrite ?? rates.input) +
-            tokens.output * rates.output) /
-            1_000_000,
-        ),
+        Option.match(longContext, {
+          onNone: () => UsdAmount.make(priceAt(rates, tokens)),
+          onSome: (long) =>
+            UsdAmount.make(
+              priceAt(rates, without(tokens, long)) + priceAt(rates.longContext ?? rates, long),
+            ),
+        }),
       ),
     );
   }

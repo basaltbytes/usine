@@ -17,6 +17,7 @@ import {
   ProviderProtocol,
   RoutePattern,
   selectProvider,
+  SubscriptionCredential,
   upstreamSearch,
   WireProtocol,
 } from "../src/agent/provider/catalog.ts";
@@ -368,6 +369,33 @@ describe("model providers", () => {
     );
     assert.deepStrictEqual(anthropic.kinds, ["api-key", "subscription"]);
     assert.deepStrictEqual(anthropic.hosts, ["api.anthropic.com"]);
+  });
+
+  it("refuses a provider that reads one gateway variable for two purposes", () => {
+    const own = Option.getOrThrow(plan());
+    const key = GatewayVariable.make("TEST_PLAN_API_KEY");
+    assert(Option.isNone(ModelProvider.makeOption({ ...own, upstreamVariable: Option.some(key) })));
+    assert(
+      Option.isNone(
+        ModelProvider.makeOption({
+          ...own,
+          credentials: [
+            ApiKeyCredential.make({ variable: key }),
+            SubscriptionCredential.make({ login: "claude", variable: key }),
+          ],
+        }),
+      ),
+    );
+    assert(
+      Option.isSome(
+        ModelProvider.makeOption({
+          ...own,
+          upstreamVariable: Option.some(GatewayVariable.make("TEST_PLAN_UPSTREAM")),
+        }),
+      ),
+    );
+    for (const provider of modelProviders.providers)
+      assert(Option.isSome(ModelProvider.makeOption(provider)), provider.id);
   });
 
   it("refuses two providers that read one credential or upstream variable", () => {

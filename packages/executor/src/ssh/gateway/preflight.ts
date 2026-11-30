@@ -89,7 +89,7 @@ const recordLlmPrefixes = Effect.fn("SshExecutor.recordLlmPrefixes")(function* (
 
 /**
  * Returns why the Gateway can't serve `provider` to the Worker: it doesn't serve the provider's
- * slot or one of its routes, or holds no credential for it. A Gateway from before the provider
+ * slot or one of its routes, or holds no credential for it that the orchestrator can use. A Gateway from before the provider
  * catalog reports no slots, so only its credentials are checked.
  */
 const providerGap = (
@@ -124,6 +124,15 @@ const providerGap = (
   });
   if (Option.isSome(unserved)) return unserved;
   if (reported.credentials[slot] !== undefined) return Option.none();
+  const unusable = reported.unusable[slot];
+  if (unusable !== undefined)
+    return Option.some(
+      gatewayGap(
+        worker,
+        `Gateway ${name} holds a ${unusable} credential for the ${label} slot ${slot}, which the llm_providers of SSH worker "${worker}" lists, and this orchestrator can't use that kind of credential. Upgrade the orchestrator to the release that matches @usine/gateway on the gateway, or give the gateway a credential of kind ${provider.kinds.join(" or ")} for ${slot}.`,
+        new Error(`the gateway reports the credential kind ${unusable} for ${slot}`),
+      ),
+    );
   const variables = provider.credentials.map(({ variable }) => variable).join(" or ");
   const older = Option.isNone(reported.slots)
     ? ` Gateway ${name} doesn't report the slots it serves, so it is older than this orchestrator: if its release predates ${slot}, upgrade @usine/gateway on it first.`

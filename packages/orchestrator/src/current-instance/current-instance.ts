@@ -498,3 +498,4 @@ export class CurrentInstance extends Context.Service<
 }
 
 export { InstanceReload, RestartBlock } from "./changes.ts";
+export { timedStep } from "./steps.ts";

@@ -260,6 +260,8 @@ export class ProviderCredentials extends Context.Service<
         const lock = yield* Semaphore.make(1);
         const file = `${directory}/provider-credentials.json`;
         let snapshot: Snapshot = { stored: {}, staticKeys: {} };
+        /** The auth files of ignored ChatGPT logins, which the next save deletes with their records. */
+        let orphaned: ReadonlyArray<HostFilePath> = [];
         if (yield* fs.exists(file).pipe(Effect.mapError(failed))) {
           const { staticKeys = {}, ...stored } = yield* fs
             .readFileString(file)
@@ -271,13 +273,13 @@ export class ProviderCredentials extends Context.Service<
           const misplaced = entries.flatMap(([slot, held]) =>
             Option.isSome(held) &&
             !Option.exists(ownerOf(catalog, held.value), (owner) => owner.slot === slot)
-              ? [{ slot, kind: held.value._tag }]
+              ? [{ slot, held: held.value }]
               : [],
           );
-          for (const fields of misplaced)
+          for (const { slot, held } of misplaced)
             yield* Effect.logWarning(
               "Ignored a stored provider credential under a slot whose provider doesn't accept it",
-              { file, ...fields },
+              { file, slot, kind: held._tag },
             );
           const keys: Array<readonly [string, StaticKeyEntry]> = [];
           for (const [slot, held] of Object.entries(staticKeys)) {
@@ -302,6 +304,9 @@ export class ProviderCredentials extends Context.Service<
             }
             keys.push([slot, held]);
           }
+          orphaned = misplaced.flatMap(({ held }) =>
+            held.credential._tag === "ChatGptLogin" ? [held.credential.authFile] : [],
+          );
           snapshot = {
             stored: Object.fromEntries(
               entries.filter(([slot]) => !misplaced.some((ignored) => ignored.slot === slot)),
@@ -362,11 +367,25 @@ export class ProviderCredentials extends Context.Service<
             ...current,
             providers: yield* apply(current.providers, current.upstreams),
           });
-          if (Option.isSome(previous) && previous.value.credential._tag === "ChatGptLogin") {
-            yield* fs
-              .remove(previous.value.credential.authFile, { force: true })
-              .pipe(Effect.mapError(failed));
-          }
+          const kept = Object.values(next.stored).flatMap((held) =>
+            Option.isSome(held) && held.value.credential._tag === "ChatGptLogin"
+              ? [held.value.credential.authFile]
+              : [],
+          );
+          const dropped = [
+            ...(Option.isSome(previous) && previous.value.credential._tag === "ChatGptLogin"
+              ? [previous.value.credential.authFile]
+              : []),
+            ...orphaned,
+          ].filter((authFile) => !kept.includes(authFile));
+          orphaned = [];
+          for (const authFile of dropped)
+            yield* fs.remove(authFile, { force: true }).pipe(Effect.mapError(failed));
+          if (dropped.length > 0)
+            yield* Effect.logInfo("Deleted the auth files of ChatGPT logins no longer saved", {
+              provider,
+              deleted: dropped.length,
+            });
           yield* Effect.logInfo("Provider credential updated", {
             provider,
             connected:

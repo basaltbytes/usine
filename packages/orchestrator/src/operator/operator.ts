@@ -533,6 +533,29 @@ const makeOperator = Effect.gen(function* () {
     input: WriteInputs[K],
   ) => authorizeWrite(executingTargets(instance), operation, input);
 
+  /**
+   * Returns the loaded definition of Agent `name` for `operation` on Run `runId`. Fails with
+   * `RosterAgentNotFoundError` if the roster has no such Agent.
+   */
+  const rosterAgent = Effect.fn("Operator.rosterAgent")(function* (
+    instance: LoadedInstance,
+    operation: WriteOperation,
+    runId: RunId,
+    name: AgentName,
+  ) {
+    const file = instance.agents.find((agent) => agent.name === name);
+    if (file !== undefined) return file.agent;
+    yield* Effect.logInfo("Operator request rejected; the Agent is not in the roster", {
+      operation,
+      runId,
+      agent: name,
+    });
+    return yield* RosterAgentNotFoundError.make({
+      agent: name,
+      message: `Agent "${name}" is not in the roster`,
+    });
+  });
+
   const approve = Effect.fn("Operator.approve")(function* (runId: RunId) {
     const instance = yield* instances.get;
     yield* authorize(instance, "approve", runId);
@@ -613,13 +636,7 @@ const makeOperator = Effect.gen(function* () {
     const instance = yield* instances.get;
     yield* authorize(instance, "editAndRetry", runId);
     yield* Effect.annotateCurrentSpan({ runId, agent: edit.agent });
-    const file = instance.agents.find(({ name }) => name === edit.agent);
-    if (file === undefined)
-      return yield* RosterAgentNotFoundError.make({
-        agent: edit.agent,
-        message: `Agent "${edit.agent}" is not in the roster`,
-      });
-    const agent = file.agent;
+    const agent = yield* rosterAgent(instance, "editAndRetry", runId, edit.agent);
 
     yield* runs.retry(
       runId,
@@ -629,6 +646,28 @@ const makeOperator = Effect.gen(function* () {
       }),
     );
     yield* Effect.logInfo("Operator amended and retried Run", { runId, agent: agent.name });
+  });
+
+  const retryWithCurrentAgent = Effect.fn("Operator.retryWithCurrentAgent")(function* (
+    runId: RunId,
+  ) {
+    const instance = yield* instances.get;
+    yield* authorize(instance, "retryWithCurrentAgent", runId);
+    yield* Effect.annotateCurrentSpan({ runId });
+    const current = yield* runs.inspect(runId);
+    const agent = yield* rosterAgent(instance, "retryWithCurrentAgent", runId, current.agent.name);
+    yield* runs.retry(
+      runId,
+      RetryRequest.make({
+        requestedBy: yield* requestActor(instance.config.operator),
+        amendment: Option.some(AttemptContext.make({ task: current.task, agent })),
+      }),
+    );
+    yield* Effect.logInfo("Operator retried Run with the current Agent", {
+      runId,
+      agent: agent.name,
+      model: agent.brain.model,
+    });
   });
 
   const runAgain = Effect.fn("Operator.runAgain")(function* (runId: RunId, edit: EditAndRetry) {
@@ -647,18 +686,7 @@ const makeOperator = Effect.gen(function* () {
         message: `Run ${runId} cannot run again: loop "${current.run.loop}" is not loaded.`,
       });
     }
-    const file = instance.agents.find(({ name }) => name === edit.agent);
-    if (file === undefined) {
-      yield* Effect.logInfo("Run again rejected; the Agent is not in the roster", {
-        runId,
-        agent: edit.agent,
-      });
-      return yield* RosterAgentNotFoundError.make({
-        agent: edit.agent,
-        message: `Agent "${edit.agent}" is not in the roster`,
-      });
-    }
-    const agent = file.agent;
+    const agent = yield* rosterAgent(instance, "runAgain", runId, edit.agent);
 
     const result = yield* runs.runAgain(
       runId,
@@ -920,6 +948,7 @@ const makeOperator = Effect.gen(function* () {
     resolveFailure,
     applyCiLabels,
     editAndRetry,
+    retryWithCurrentAgent,
     runAgain,
     intervene,
     unpause,
@@ -987,6 +1016,7 @@ const makeSetupOperator = (errorTag: string) =>
       resolveFailure: refuse("resolveFailure", attempt),
       applyCiLabels: refuse("applyCiLabels", attempt),
       editAndRetry: refuse("editAndRetry", edited),
+      retryWithCurrentAgent: refuse("retryWithCurrentAgent", run),
       runAgain: refuse("runAgain", edited),
       intervene: refuse("intervene", (runId: RunId, input: SessionIntervention) => ({
         runId,
@@ -1069,6 +1099,11 @@ export class Operator extends Context.Service<
     readonly retry: (runId: RunId) => Effect.Effect<void, OperatorError>;
     /** Amends a failed Run and requests its next Attempt atomically. */
     readonly editAndRetry: (runId: RunId, edit: EditAndRetry) => Effect.Effect<void, OperatorError>;
+    /**
+     * Requests a new Attempt for a failed Run with its effective task and the loaded definition of
+     * its Agent. Fails with `RosterAgentNotFoundError` if the Agent is no longer loaded.
+     */
+    readonly retryWithCurrentAgent: (runId: RunId) => Effect.Effect<void, OperatorError>;
     /**
      * Opens a new Run for the Item state of a succeeded or canceled Run, with the edited task and
      * Agent and the Loop file's current settings. Returns the new Run, or the cycle-budget Ask that
@@ -1204,6 +1239,7 @@ export {
   GitHubPushFailureView,
   DefectFailureView,
   AgentFailureView,
+  ConfigurationFailureView,
   BlockedFailureView,
   QuestionFailureView,
   RunawayFailureView,
@@ -1336,6 +1372,7 @@ export {
   ConnectivityWarningView,
   RunningAttemptView,
   SuppressedForOperatorView,
+  ConfigurationHeldView,
   ClosedUnchangedView,
   RunFailedView,
   LoopPausedView,

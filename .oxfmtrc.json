@@ -12,6 +12,7 @@
     "pnpm-workspace.yaml",
     "**/route-tree.gen.ts",
     "apps/docs/public/openapi.json",
+    "packages/agents/protocol-conformance/codex/**",
     "packages/agents/src/protocol/codex/upstream-schema.json"
   ]
 }

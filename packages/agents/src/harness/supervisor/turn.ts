@@ -179,11 +179,16 @@ export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
   });
   const runtime = yield* harnesses.runtime(brain.harness);
   const restart = RestartState.make({
-    usage: Option.map(turn.usage, ({ totalTokens, costUsd, processUsage }) => ({
-      totalTokens,
-      costUsd,
-      processUsage,
-    })),
+    usage: Option.map(
+      turn.usage,
+      ({ totalTokens, costUsd, processUsage, breakdown, longContext }) => ({
+        totalTokens,
+        costUsd,
+        processUsage,
+        breakdown,
+        longContext,
+      }),
+    ),
   });
   // The supervisor saves its conversation from its events; no delegation journals it.
   const base = yield* continuationPolicy(spec, turn.message, restart).pipe(

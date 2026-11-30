@@ -1,3 +1,4 @@
+import { type Agent, sameAgent } from "@usine/core/agent";
 import type { CommitSha } from "@usine/core/repository";
 import { ItemNumber } from "@usine/core/item";
 import type { OperatorActor } from "@usine/core/operator";
@@ -37,6 +38,7 @@ import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { StepResult } from "@usine/core/step/result";
 import { Array as EffectArray, Data, Match, Option, Result } from "effect";
+import type { RunSnapshot } from "../run-reader/model.ts";
 import type { CapacityWait } from "./capacity/state.ts";
 import type { IgnoreReason } from "./submission.ts";
 
@@ -487,6 +489,39 @@ export const operatorStop = (
       return Option.none();
   }
 };
+
+/** The parts of a Run that decide whether it holds its Item for a configuration failure. */
+export interface ConfigurationHoldFacts {
+  readonly run: Pick<RunSnapshot["run"], "state">;
+  readonly attempts: ReadonlyArray<Pick<RunSnapshot["attempts"][number], "id" | "outcome">>;
+  readonly resolvedFailureAttemptId: RunSnapshot["resolvedFailureAttemptId"];
+  readonly agent: Agent;
+}
+
+/**
+ * Whether `run` failed with a configuration failure on its last Attempt that the operator hasn't
+ * resolved. `holdsForConfiguration` adds the Agent comparison.
+ */
+export const failedOnConfiguration = (run: Omit<ConfigurationHoldFacts, "agent">): boolean => {
+  const last = run.attempts.at(-1);
+  return (
+    run.run.state._tag === "Failed" &&
+    last !== undefined &&
+    !Option.contains(run.resolvedFailureAttemptId, last.id) &&
+    Option.exists(
+      last.outcome,
+      (outcome) => outcome._tag === "Failed" && outcome.failure._tag === "ConfigurationFailure",
+    )
+  );
+};
+
+/**
+ * Whether `newest`, the Loop's newest Run on an Item, keeps a Run of `agent` from opening: its
+ * last Attempt failed with a configuration failure that the operator hasn't resolved, and its
+ * Agent definition equals `agent`, so a new Run would fail the same way.
+ */
+export const holdsForConfiguration = (newest: ConfigurationHoldFacts, agent: Agent): boolean =>
+  failedOnConfiguration(newest) && sameAgent(newest.agent, agent);
 
 type SuppressionDecision =
   | { readonly _tag: "Suppress" }

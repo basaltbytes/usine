@@ -15,6 +15,7 @@ import {
   RoleSession,
   SessionStarted,
   SessionTokensUpdated,
+  TokenBreakdown,
   TokenCount,
 } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
@@ -795,6 +796,23 @@ describe("the supervisor role", () => {
 
   it.effect("continues the previous turn's usage when it reopens the saved session", () =>
     Effect.gen(function* () {
+      const breakdown = TokenBreakdown.make({
+        input: 400,
+        cachedInput: 300_000,
+        cacheWrite: 0,
+        output: 600,
+      });
+      const longContext = TokenBreakdown.make({
+        input: 200,
+        cachedInput: 280_000,
+        cacheWrite: 0,
+        output: 300,
+      });
+      const previous = SessionTokensUpdated.make({
+        ...spent(1000),
+        breakdown: Option.some(breakdown),
+        longContext: Option.some(longContext),
+      });
       const scripted = scriptedClaude({
         events: Stream.make(spent(1300)),
         result: Effect.succeed(SessionResult.make({ message: WAITING_RUN })),
@@ -807,7 +825,7 @@ describe("the supervisor role", () => {
           brain: claudeBrain,
           seat,
           saved: Option.some(saved),
-          usage: Option.some(spent(1000)),
+          usage: Option.some(previous),
           message: supervisorMessages[1],
         }),
         operatorTools,
@@ -818,6 +836,13 @@ describe("the supervisor role", () => {
         scripted.restored.map(({ usage }) => Option.map(usage, ({ totalTokens }) => totalTokens)),
         [Option.some(TokenCount.make(1000))],
         "the reopened session counts on from the previous turn's usage",
+      );
+      assert.deepStrictEqual(
+        scripted.restored.map(({ usage }) =>
+          Option.map(usage, (restored) => [restored.breakdown, restored.longContext]),
+        ),
+        [Option.some([Option.some(breakdown), Option.some(longContext)])],
+        "the reopened session continues the previous turn's split per billing rate",
       );
       assert.deepStrictEqual(
         Option.map(reply.usage, ({ totalTokens }) => totalTokens),

@@ -16,7 +16,6 @@ import {
   CallTarget,
   CoveredByGrant,
   GrantRevocation,
-  isGrantable,
   OperationName,
   PermissionRequestId,
   RequestDenied,
@@ -29,6 +28,7 @@ import {
 } from "@usine/core/permission-request";
 import type { ProjectId } from "@usine/core/project";
 import {
+  isGrantable,
   PermissionRequestView,
   StandingGrantsView,
   StandingGrantView,

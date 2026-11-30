@@ -602,6 +602,10 @@ const stalled = (loopName: string, item: BoardItemLink, reason: StalledItemView[
 /** Returns the desk's stalled Items for the Board's Items, in desk order. */
 export const boardStalled = () => [
   stalled("implement", salvage, AwaitingApprovalView.make({ run: salvageRun })),
-  stalled("review", pinned, RunFailedView.make({ run: pinnedRun })),
+  stalled(
+    "review",
+    pinned,
+    RunFailedView.make({ run: pinnedRun, agentChangedSinceConfigurationFailure: false }),
+  ),
   stalled("implement", dropped, ClosedUnchangedView.make({ run: droppedRun })),
 ];

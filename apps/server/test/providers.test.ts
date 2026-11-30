@@ -35,6 +35,19 @@ it.effect("returns only allowlisted authorization prompts from terminal output",
       ),
       { url: "https://claude.com/cai/oauth/authorize?state=complete", code: null },
     );
+    // Claude Code 2.1.332 prints the claude.ai address inside a terminal hyperlink.
+    assert.deepEqual(
+      Option.getOrNull(
+        loginPrompt(
+          "claude",
+          "\x1b]8;id=1;https://claude.ai/oauth/authorize?code=true&state=complete\x07link\x1b]8;;\x07\n",
+        ),
+      ),
+      { url: "https://claude.ai/oauth/authorize?code=true&state=complete", code: null },
+    );
+    assert.isTrue(
+      Option.isNone(loginPrompt("claude", "https://claude.ai.evil.example/oauth/authorize?a=b\n")),
+    );
   }),
 );
 

@@ -28,6 +28,7 @@ export const waitingForCi = "Waiting for CI";
 export const runActionLabel = {
   approve: "Approve",
   retry: "Retry",
+  retryWithCurrentAgent: "Retry with current agent",
   runAgain: "Run again",
   cancel: "Cancel run",
   applyCiLabels: "Apply CI labels",
@@ -127,6 +128,7 @@ export const failureReason = (failure: FailureView): string =>
     ProviderCapacityFailure: () => "Provider at capacity",
     DefectFailure: () => "Executor defect",
     AgentFailure: () => "Agent failure",
+    ConfigurationFailure: () => "Agent configuration",
     BlockedFailure: () => "Agent blocked",
     QuestionFailure: () => "Question from the agent",
     RunawayFailure: () => "Runaway guard",
@@ -144,10 +146,18 @@ export const approvalChannelLabel = {
 export const runActionProgress = {
   approve: "Approving…",
   retry: "Retrying…",
+  retryWithCurrentAgent: "Retrying…",
   cancel: "Canceling…",
   resolveFailure: "Marking resolved…",
   applyCiLabels: "Applying CI labels…",
 } as const satisfies Record<RunActionRequest["action"], string>;
+
+/**
+ * Returns what ends a configuration failure's hold: the Agent's model or effort, or the harness on
+ * the worker, which can predate the model.
+ */
+const configurationRemedy = (agent: string, harness: string): string =>
+  `Edit agent ${agent} and select Retry with current agent, or update ${harness} on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.`;
 
 export const failureMessage = (failure: FailureView): string =>
   Match.valueTags(failure, {
@@ -156,6 +166,8 @@ export const failureMessage = (failure: FailureView): string =>
     ProviderCapacityFailure: ({ message }) => message,
     DefectFailure: ({ message }) => message,
     AgentFailure: ({ message }) => message,
+    ConfigurationFailure: ({ agent, harness, model, message }) =>
+      `Agent ${agent} (${harness} · ${model}): ${message} ${configurationRemedy(agent, harness)}`,
     BlockedFailure: ({ message }) => message,
     QuestionFailure: ({ question }) => question,
     RunawayFailure: ({ ceiling }) =>

@@ -1,28 +1,28 @@
 /**
- * Type check of `src/protocol/codex/codex.ts` against the pinned `@pwrdrvr/codex-app-server-protocol`
- * package. `tsconfig.conformance.json` compiles it with bundler module resolution, which that
- * package requires because its internal imports are extensionless; `pnpm check` fails here if the
- * types drift.
+ * Type check of `src/protocol/codex/codex.ts` against the types that the Codex release in
+ * `src/protocol/codex/version.ts` generates, checked in under `./codex/` by
+ * `pnpm --filter @usine/agents codex:types`. `tsconfig.conformance.json` compiles it with bundler
+ * module resolution, which the generated files need because their imports are extensionless;
+ * `pnpm check` fails here if the types drift.
  */
-import type { InitializeParams, ServerNotification } from "@pwrdrvr/codex-app-server-protocol";
-import type {
-  DynamicToolCallParams,
-  DynamicToolCallResponse,
-  GetAccountParams,
-  GetAccountResponse,
-  ModelListParams,
-  ModelListResponse,
-  ThreadItem,
-  ThreadStartParams,
-  ThreadStartResponse,
-  ThreadResumeParams,
-  ThreadResumeResponse,
-  TurnInterruptParams,
-  TurnStartParams,
-  TurnStartResponse,
-  TurnSteerParams,
-  UserInput,
-} from "@pwrdrvr/codex-app-server-protocol/v2";
+import type { InitializeParams } from "./codex/InitializeParams.ts";
+import type { ServerNotification } from "./codex/ServerNotification.ts";
+import type { DynamicToolCallParams } from "./codex/v2/DynamicToolCallParams.ts";
+import type { DynamicToolCallResponse } from "./codex/v2/DynamicToolCallResponse.ts";
+import type { GetAccountParams } from "./codex/v2/GetAccountParams.ts";
+import type { GetAccountResponse } from "./codex/v2/GetAccountResponse.ts";
+import type { ModelListParams } from "./codex/v2/ModelListParams.ts";
+import type { ModelListResponse } from "./codex/v2/ModelListResponse.ts";
+import type { ThreadItem } from "./codex/v2/ThreadItem.ts";
+import type { ThreadStartParams } from "./codex/v2/ThreadStartParams.ts";
+import type { ThreadStartResponse } from "./codex/v2/ThreadStartResponse.ts";
+import type { ThreadResumeParams } from "./codex/v2/ThreadResumeParams.ts";
+import type { ThreadResumeResponse } from "./codex/v2/ThreadResumeResponse.ts";
+import type { TurnInterruptParams } from "./codex/v2/TurnInterruptParams.ts";
+import type { TurnStartParams } from "./codex/v2/TurnStartParams.ts";
+import type { TurnStartResponse } from "./codex/v2/TurnStartResponse.ts";
+import type { TurnSteerParams } from "./codex/v2/TurnSteerParams.ts";
+import type { UserInput } from "./codex/v2/UserInput.ts";
 import type * as Ours from "../src/protocol/codex/codex.ts";
 
 type Mutable<T> =

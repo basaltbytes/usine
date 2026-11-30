@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { OperatorMessage, type OperatorMessageId } from "@usine/core/attempt/channel";
+import { Interrupt, OperatorMessage, type OperatorMessageId } from "@usine/core/attempt/channel";
 import { Deferred, Effect, Fiber, Option } from "effect";
 import { ChildSessionJournal, RestartState } from "../../../src/runtime.ts";
 import { sessionChannel } from "../../../src/harness/session.ts";
@@ -12,8 +12,8 @@ import { child, policyOf, noDelivery } from "./fixture.ts";
 
 describe("own inputs", () => {
   /**
-   * Starts a conversation whose `send` returns `taken()` (default `"queued"`), and `received` runs
-   * at each save.
+   * Starts a conversation whose `send` records each message in `sent` and returns `taken()`
+   * (default `"queued"`), and `received` runs at each save.
    */
   const ownInputs = (
     id: string,
@@ -26,6 +26,7 @@ describe("own inputs", () => {
       const session = child(id);
       const channel = yield* sessionChannel({ sessionId: session.id, label: "Conversation test" });
       const policy = policyOf(RestartState.make({}));
+      const sent: Array<string> = [];
       const controls = yield* sessionConversation({
         session,
         channel,
@@ -37,7 +38,11 @@ describe("own inputs", () => {
           }),
         },
         decode: (receipt: Receipt) => [receipt],
-        send: () => Effect.sync(options.taken ?? (() => "queued" as const)),
+        send: (message) =>
+          Effect.sync(() => {
+            sent.push(message);
+            return options.taken?.() ?? ("queued" as const);
+          }),
         pause: Effect.void,
         beforeFinish: Effect.void,
         maxBackgroundWaitMinutes: Option.none(),
@@ -47,8 +52,10 @@ describe("own inputs", () => {
         controls.observe(
           Receipt.ByText({ text, at: "now", item: Option.some({ id: item, turn: "turn-1" }) }),
         );
-      return { ...controls, record };
+      return { ...controls, record, sent };
     });
+  /** The entry points that send an own input under the conversation's lock. */
+  const ownSends = ["sendOwn", "steer"] as const;
   /** Blocks each save until `saved` completes; `saving` completes when the first one starts. */
   const blockedSaves = Effect.gen(function* () {
     const saving = yield* Deferred.make<void>();
@@ -97,32 +104,37 @@ describe("own inputs", () => {
     }),
   );
 
-  it.effect("applies a turn end that arrives during an own input's send after the send", () =>
-    Effect.gen(function* () {
-      const session = yield* ownInputs("turn-end-during-send");
-      const sending = yield* Deferred.make<void>();
-      const sent = yield* Deferred.make<void>();
-      const send = yield* session
-        .sendOwn("Continue the task.", () =>
+  it.effect.each(ownSends)(
+    "applies a turn end that arrives during an own input's send after the send (%s)",
+    (method) =>
+      Effect.gen(function* () {
+        const session = yield* ownInputs("turn-end-during-send");
+        const sending = yield* Deferred.make<void>();
+        const sent = yield* Deferred.make<void>();
+        const send = yield* session[method]("Continue the task.", () =>
           Deferred.succeed(sending, undefined).pipe(
             Effect.andThen(Deferred.await(sent)),
             Effect.as("after-turn" as const),
           ),
-        )
-        .pipe(Effect.forkChild);
-      yield* Deferred.await(sending);
-      const turnEnd = yield* session.turnEnded().pipe(Effect.forkChild({ startImmediately: true }));
-      yield* Deferred.succeed(sent, undefined);
-      yield* Fiber.join(send);
-      yield* Fiber.join(turnEnd);
-      yield* session.intervene(OperatorMessage.make({ message: "Continue the task." }), noDelivery);
-      const { read } = yield* session.record("Continue the task.", "continuation");
-      assert.deepStrictEqual(
-        read,
-        [],
-        "the turn end activated the continuation that the harness held for its next turn",
-      );
-    }),
+        ).pipe(Effect.forkChild);
+        yield* Deferred.await(sending);
+        const turnEnd = yield* session
+          .turnEnded()
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.succeed(sent, undefined);
+        yield* Fiber.join(send);
+        yield* Fiber.join(turnEnd);
+        yield* session.intervene(
+          OperatorMessage.make({ message: "Continue the task." }),
+          noDelivery,
+        );
+        const { read } = yield* session.record("Continue the task.", "continuation");
+        assert.deepStrictEqual(
+          read,
+          [],
+          "the turn end activated the continuation that the harness held for its next turn",
+        );
+      }),
   );
 
   it.effect(
@@ -171,15 +183,15 @@ describe("own inputs", () => {
       }),
   );
 
-  it.effect("keeps an own input that is sent while a receipt saves", () =>
+  it.effect.each(ownSends)("keeps an own input that is sent while a receipt saves (%s)", (method) =>
     Effect.gen(function* () {
       const { saving, saved, received } = yield* blockedSaves;
       const session = yield* ownInputs("send-during-save", { received });
       const other = yield* session.record("Look around first.", "item-1").pipe(Effect.forkChild);
       yield* Deferred.await(saving);
-      const send = yield* session
-        .sendOwn("Do the task", () => Effect.void)
-        .pipe(Effect.forkChild({ startImmediately: true }));
+      const send = yield* session[method]("Do the task", () => Effect.void).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
       yield* Deferred.succeed(saved, undefined);
       yield* Fiber.join(other);
       yield* Fiber.join(send);
@@ -190,6 +202,18 @@ describe("own inputs", () => {
         [],
         "the save didn't write back an inbox without the task, so the record is the task's",
       );
+    }),
+  );
+
+  it.effect("doesn't send again an operator message that the harness holds for its next turn", () =>
+    Effect.gen(function* () {
+      const session = yield* ownInputs("held-not-replayed", { taken: () => "after-turn" });
+      yield* session.intervene(Interrupt.make(), noDelivery);
+      yield* session.intervene(OperatorMessage.make({ message: "First" }), noDelivery);
+      // The paused session sends its unsent messages before the next one.
+      yield* session.intervene(Interrupt.make(), noDelivery);
+      yield* session.intervene(OperatorMessage.make({ message: "Second" }), noDelivery);
+      assert.deepStrictEqual(session.sent, ["First", "Second"]);
     }),
   );
 

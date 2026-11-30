@@ -37,7 +37,7 @@ import { withReadWorker } from "../../src/database/sqlite-reader/reader.ts";
 import { createServer } from "node:http";
 import { RunStore } from "../../src/store/store.ts";
 import { lifecycleSubmission, testAgent, withRunStore } from "./support.ts";
-import { undeclaredPools } from "../support.ts";
+import { progressTimeout, undeclaredPools } from "../support.ts";
 
 it.live(
   "transcript appends and HTTP health finish within 100 ms during a one-second board read",
@@ -320,7 +320,7 @@ it.live(
           until: (state) => state === "worker",
           schedule: Schedule.spaced("10 millis"),
         }),
-        Effect.timeout("5 seconds"),
+        Effect.timeout(progressTimeout),
       );
       states.push(updatedState);
       assert.deepStrictEqual(states, ["worker", "fallback", "respawning", "worker"]);
@@ -340,7 +340,7 @@ it.live(
           until: (state) => state === "worker",
           schedule: Schedule.spaced("10 millis"),
         }),
-        Effect.timeout("3 seconds"),
+        Effect.timeout(progressTimeout),
       );
       const secondRows = yield* sql`SELECT value FROM shared_value`;
       assert.deepStrictEqual(secondRows, [{ value: 42 }]);

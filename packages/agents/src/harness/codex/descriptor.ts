@@ -22,28 +22,59 @@ export const chatgptPlan = PoolDescriptor.make({
 });
 
 /**
- * The Codex CLI release that worker images install. It can be newer than the app-server protocol
- * baseline in `CODEX_PROTOCOL`, which the conformance check compiles against.
+ * The Codex CLI release that worker images install: the app-server protocol release in
+ * `CODEX_PROTOCOL`, whose schema and types the decoders and the conformance check come from.
  */
-export const CODEX_CLI_VERSION = "0.172.0";
+export const CODEX_CLI_VERSION = CODEX_PROTOCOL.version;
 
-// Standard tier, up to 272K input tokens. Read from
-// https://developers.openai.com/api/docs/pricing on 2026-10-26, and from
+/**
+ * The Codex CLI release that recorded the Codex replay fixtures. Preflight accepts it until those
+ * fixtures are recorded again on {@link CODEX_CLI_VERSION}.
+ */
+const CODEX_FIXTURE_VERSION = "0.164.0";
+
+/**
+ * Model requests with more input tokens than this, cache reads and writes included, are priced at
+ * OpenAI's long-context rates for the whole request.
+ */
+export const LONG_CONTEXT_INPUT_TOKENS = 272_000;
+
+interface Rates {
+  readonly input: number;
+  readonly cachedInput: number;
+  readonly cacheWrite?: number;
+  readonly output: number;
+}
+
+// Above LONG_CONTEXT_INPUT_TOKENS, input and cache rates double and output costs 1.5 times as
+// much, on each model page that has a 1.05M context window.
+const withLongContext = (rates: Rates) => ({
+  ...rates,
+  longContext: {
+    input: rates.input * 2,
+    cachedInput: rates.cachedInput * 2,
+    cacheWrite: (rates.cacheWrite ?? rates.input) * 2,
+    output: rates.output * 1.5,
+  },
+});
+
+// Standard tier. Read from https://developers.openai.com/api/docs/pricing on 2026-10-26, from
 // https://developers.openai.com/api/docs/models/<model> for the GPT-6.2 models and gpt-6.1-terra
-// on 2026-11-24. Cache writes use the 30-minute rate, as Codex sets no retention.
+// on 2026-11-24, and the long-context rule from each model page on 2026-11-30. Cache writes use
+// the 30-minute rate, as Codex sets no retention.
 const prices = {
-  "gpt-6.2-astra": { input: 8, cachedInput: 0.4, cacheWrite: 10, output: 40 },
-  "gpt-6.2-sol": { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 },
-  "gpt-6.1-terra": { input: 1, cachedInput: 0.05, cacheWrite: 1.25, output: 5 },
-  "gpt-6-astra": { input: 10, cachedInput: 1, cacheWrite: 12.5, output: 50 },
-  "gpt-6.1-sol": { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 },
-  "gpt-6-sol": { input: 2, cachedInput: 0.2, cacheWrite: 2.5, output: 10 },
-  "gpt-6-luna": { input: 0.1, cachedInput: 0.01, cacheWrite: 0.125, output: 0.5 },
-  "gpt-5.6-sol": { input: 4, cachedInput: 0.4, cacheWrite: 5, output: 20 },
-  "gpt-5.6-terra": { input: 2, cachedInput: 0.2, cacheWrite: 2.5, output: 12 },
-  "gpt-5.6-luna": { input: 0.2, cachedInput: 0.02, cacheWrite: 0.25, output: 1.2 },
-  "gpt-5.5": { input: 5, cachedInput: 0.5, output: 30 },
-  "gpt-5.4": { input: 2.5, cachedInput: 0.25, output: 15 },
+  "gpt-6.2-astra": withLongContext({ input: 8, cachedInput: 0.4, cacheWrite: 10, output: 40 }),
+  "gpt-6.2-sol": withLongContext({ input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 }),
+  "gpt-6.1-terra": withLongContext({ input: 1, cachedInput: 0.05, cacheWrite: 1.25, output: 5 }),
+  "gpt-6-astra": withLongContext({ input: 10, cachedInput: 1, cacheWrite: 12.5, output: 50 }),
+  "gpt-6.1-sol": withLongContext({ input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 }),
+  "gpt-6-sol": withLongContext({ input: 2, cachedInput: 0.2, cacheWrite: 2.5, output: 10 }),
+  "gpt-6-luna": withLongContext({ input: 0.1, cachedInput: 0.01, cacheWrite: 0.125, output: 0.5 }),
+  "gpt-5.6-sol": withLongContext({ input: 4, cachedInput: 0.4, cacheWrite: 5, output: 20 }),
+  "gpt-5.6-terra": withLongContext({ input: 2, cachedInput: 0.2, cacheWrite: 2.5, output: 12 }),
+  "gpt-5.6-luna": withLongContext({ input: 0.2, cachedInput: 0.02, cacheWrite: 0.25, output: 1.2 }),
+  "gpt-5.5": withLongContext({ input: 5, cachedInput: 0.5, output: 30 }),
+  "gpt-5.4": withLongContext({ input: 2.5, cachedInput: 0.25, output: 15 }),
   "gpt-5.4-mini": { input: 0.75, cachedInput: 0.075, output: 4.5 },
   "gpt-5.2": { input: 1.75, cachedInput: 0.175, output: 14 },
 };
@@ -86,7 +117,7 @@ export const codex = HarnessDescriptor.make({
   label: "Codex",
   worker: WorkerRequirements.make({
     install: [{ name: "@openai/codex", version: CODEX_CLI_VERSION }],
-    versions: [CODEX_CLI_VERSION, CODEX_PROTOCOL.version],
+    versions: [CODEX_CLI_VERSION, CODEX_FIXTURE_VERSION],
     login: {
       environment: ["CODEX_HOME"],
       mounted: [".codex/auth.json"],

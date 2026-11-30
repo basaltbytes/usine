@@ -55,16 +55,28 @@ export const CardFace = ({
       : boardTaskRuns(item).find(({ handoff }) => handoff?.fixRunId === run.id);
   const actionError = action?.error?.message ?? null;
   const runAgainError = again?.error?.message ?? null;
+  const stallOnFailure =
+    stall !== null && failure !== null && stallRun(stall)?.id === failure.run.id;
   // If the stall is for the failure note's Run, the note shows it, with a suppression's action.
   const onFailure =
-    stall !== null &&
-    failure !== null &&
-    (stall.reason._tag === "RunFailed" || stall.reason._tag === "SuppressedForOperator") &&
-    stall.reason.run.id === failure.run.id;
+    stallOnFailure &&
+    (stall.reason._tag === "RunFailed" || stall.reason._tag === "SuppressedForOperator");
   const stallAction =
     stall === null || action === null ? null : (
       <StallAction stalled={stall} readOnly={readOnly} appearance="card" />
     );
+  const retryButton =
+    failure === null ? null : <RetryButton failure={failure} action={readOnly ? null : action} />;
+  // The note takes the stall's action when it isn't a plain Retry. A held Item's stall note
+  // carries Retry, so the note doesn't repeat it.
+  const failureAction = !stallOnFailure
+    ? retryButton
+    : stall.reason._tag === "SuppressedForOperator" ||
+        (stall.reason._tag === "RunFailed" && stall.reason.agentChangedSinceConfigurationFailure)
+      ? stallAction
+      : stall.reason._tag === "ConfigurationHeld"
+        ? null
+        : retryButton;
   // Waiting and Failed Runs explain why the card needs the operator; a blocked Item does not.
   const unexplained =
     item.needsYou && run?.canApprove !== true && run?.canResolveFailure !== true && stall === null;
@@ -94,15 +106,7 @@ export const CardFace = ({
           {progress}
         </p>
       )}
-      {failure !== null && (
-        <FailureNote failure={failure}>
-          {onFailure && stall?.reason._tag === "SuppressedForOperator" ? (
-            stallAction
-          ) : (
-            <RetryButton failure={failure} action={readOnly ? null : action} />
-          )}
-        </FailureNote>
-      )}
+      {failure !== null && <FailureNote failure={failure}>{failureAction}</FailureNote>}
       {stall !== null && !onFailure && (
         <StallNote
           stalled={stall}

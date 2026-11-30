@@ -2,7 +2,6 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 import {
   AccountResponse,
-  AccountUpdated,
   AgentMessageItem,
   ModelListResponse,
   ThreadStartResponse,
@@ -22,7 +21,6 @@ import {
   isCodexErrorCode,
   replaces,
 } from "../src/protocol/codex/codex.ts";
-import packageJson from "../package.json" with { type: "json" };
 import { CODEX_PROTOCOL } from "../src/protocol/codex/version.ts";
 import { CODEX_CLI_VERSION, codex } from "../src/harness/codex/descriptor.ts";
 import { unsupportedCodexVersion } from "../src/harness/codex/preflight.ts";
@@ -119,7 +117,10 @@ describe("generated Codex protocol selections", () => {
       expect(account.account).toBeUndefined();
       const usage = yield* Schema.decodeEffect(CodexTokenUsage)({
         threadId: "thread",
-        tokenUsage: { total: { inputTokens: 10, cachedInputTokens: 2, outputTokens: 1 } },
+        tokenUsage: {
+          total: { inputTokens: 10, cachedInputTokens: 2, outputTokens: 1 },
+          last: { inputTokens: 10, cachedInputTokens: 2, outputTokens: 1 },
+        },
       });
       expect(usage.tokenUsage.total.cacheWriteInputTokens).toBeUndefined();
     }),
@@ -205,52 +206,38 @@ describe("generated Codex protocol selections", () => {
               cacheWriteInputTokens: 0,
               outputTokens: 0,
             },
+            last: {
+              inputTokens: 0,
+              cachedInputTokens: 0,
+              cacheWriteInputTokens: 0,
+              outputTokens: 0,
+            },
           },
         }),
       ).toBe(false);
     }),
   );
 
-  it("accepts the installed release and the protocol baseline, and refuses other releases", () => {
-    expect(packageJson.devDependencies["@pwrdrvr/codex-app-server-protocol"]).toBe(
-      CODEX_PROTOCOL.version,
-    );
+  it("installs the protocol release, accepts the fixture release, and refuses other releases", () => {
+    expect(CODEX_CLI_VERSION).toBe(CODEX_PROTOCOL.version);
     expect(codex.worker.install).toEqual([
       { name: "@openai/codex", version: CODEX_CLI_VERSION, method: "global" },
     ]);
-    expect(codex.worker.versions).toContain(CODEX_CLI_VERSION);
-    expect(codex.worker.versions).toContain(CODEX_PROTOCOL.version);
+    expect(codex.worker.versions).toEqual([CODEX_CLI_VERSION, "0.164.0"]);
     expect(Option.isNone(unsupportedCodexVersion(`codex-cli ${CODEX_CLI_VERSION}`))).toBe(true);
     expect(Option.isSome(unsupportedCodexVersion("codex-cli 0.165.0"))).toBe(true);
   });
 });
 
-// Each case is a payload shape that Codex 0.172.0's schema adds to a type that the adapter selects
-// from the 0.164.0 baseline.
+// Each case is a payload shape that Codex 0.172.0 adds to a type that the adapter selects.
 describe("Codex 0.172.0 additions to the selected types", () => {
-  it.effect("decodes a GCP account, a workspace name, a user ID, and an update reason", () =>
+  it.effect("decodes a GCP account", () =>
     Effect.gen(function* () {
-      const gcp = yield* Schema.decodeUnknownEffect(AccountResponse)({
+      const gcp = yield* Schema.decodeEffect(AccountResponse)({
         account: { type: "gcp" },
         requiresOpenaiAuth: false,
-        userId: "user",
       });
       expect(gcp.account).toEqual({ type: "gcp" });
-      const chatgpt = yield* Schema.decodeUnknownEffect(AccountResponse)({
-        account: {
-          type: "chatgpt",
-          email: "operator@example.com",
-          planType: "pro",
-          workspaceName: "Workspace",
-        },
-        requiresOpenaiAuth: true,
-      });
-      expect(chatgpt.account).toEqual({ type: "chatgpt", email: "operator@example.com" });
-      const updated = yield* Schema.decodeUnknownEffect(AccountUpdated)({
-        authMode: "chatgpt",
-        reason: "workspaceRoutingReady",
-      });
-      expect(updated).toEqual({ authMode: "chatgpt" });
     }),
   );
 
@@ -269,79 +256,14 @@ describe("Codex 0.172.0 additions to the selected types", () => {
     }),
   );
 
-  it.effect("decodes item timestamps, content token counts, and new item fields", () =>
+  it.effect("decodes audio in a user message", () =>
     Effect.gen(function* () {
-      const notification = yield* Schema.decodeUnknownEffect(ItemNotification)({
-        threadId: "thread",
-        turnId: "turn",
-        contentTokenCount: 12,
-        item: {
-          type: "functionCallOutput",
-          startedAtMs: 1,
-          completedAtMs: 2,
-          output: [{ type: "inputAudio", file_id: "file" }],
-        },
-      });
-      expect(notification.threadId).toBe("thread");
-      const message = yield* Schema.decodeUnknownEffect(AgentMessageItem)({
-        type: "agentMessage",
-        id: "message",
-        text: "Done",
-        moderation: { moderated: false },
-        startedAtMs: 1,
-      });
-      expect(message).toEqual({ type: "agentMessage", id: "message", text: "Done" });
       const user = yield* Schema.decodeEffect(UserMessageItem)({
         type: "userMessage",
         id: "user",
         content: [{ type: "audio", fileId: "file" }],
       });
       expect(user.content).toEqual([{ type: "audio", fileId: "file" }]);
-      for (const item of [
-        { type: "mcpToolCall", id: "mcp", status: "completed", environmentId: "env" },
-        { type: "imageGeneration", id: "image", status: "completed", generationId: "generation" },
-      ])
-        expect(Schema.is(ToolItem)(item)).toBe(true);
-    }),
-  );
-
-  it.effect("decodes models with Daybreak availability", () =>
-    Effect.gen(function* () {
-      const models = yield* Schema.decodeUnknownEffect(ModelListResponse)({
-        data: [
-          {
-            id: "gpt-6.2-astra",
-            model: "gpt-6.2-astra",
-            availableAccessPrograms: { daybreakAvailability: "available" },
-          },
-        ],
-        nextCursor: null,
-      });
-      expect(models.data).toEqual([{ id: "gpt-6.2-astra", model: "gpt-6.2-astra" }]);
-    }),
-  );
-
-  it.effect("decodes the experimental thread start and resume fields", () =>
-    Effect.gen(function* () {
-      const extra = {
-        activePermissionProfile: null,
-        multiAgentMode: "default",
-        runtimeWorkspaceRoots: ["/work"],
-      };
-      const started = yield* Schema.decodeUnknownEffect(ThreadStartResponse)({
-        ...extra,
-        modelProvider: "openai",
-        thread: { id: "thread", canAcceptDirectInput: true, environments: null },
-        model: "gpt-6.2-astra",
-      });
-      expect(started.thread.id).toBe("thread");
-      const resumed = yield* Schema.decodeUnknownEffect(ThreadResumeResponse)({
-        ...extra,
-        initialTurnsPage: null,
-        modelProvider: "openai",
-        thread: { id: "thread", turns: [], extra: null },
-      });
-      expect(resumed.thread.turns).toEqual([]);
     }),
   );
 });

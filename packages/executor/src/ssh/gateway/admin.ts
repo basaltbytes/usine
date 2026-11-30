@@ -75,18 +75,17 @@ export interface GatewayAdmin {
 /**
  * A Gateway's provider report as any release decodes it: each provider by the name the Gateway
  * gives it, from the provider catalog on, the routes of every slot it serves, and later the
- * credential kind of each slot that holds one.
+ * credential kind of each slot that holds one. A credential kind is any string, so a kind that a
+ * later Gateway adds doesn't fail the read.
  */
 const ProviderReport = Schema.Struct({
-  providers: Schema.Array(
-    Schema.Struct({ provider: Schema.String, credential: GatewayCredentialKind }),
-  ),
+  providers: Schema.Array(Schema.Struct({ provider: Schema.String, credential: Schema.String })),
   slots: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
         slot: Schema.String,
         routes: Schema.Array(Schema.String),
-        credential: Schema.optionalKey(GatewayCredentialKind),
+        credential: Schema.optionalKey(Schema.String),
       }),
     ),
   ),
@@ -100,15 +99,23 @@ export interface ReportedProviders {
    * and, when the Gateway reports them, from its slots.
    */
   readonly credentials: Readonly<Record<string, GatewayCredentialKind>>;
+  /**
+   * The credential kind of each slot whose credential this orchestrator can't use, such as a kind
+   * that a later Gateway adds. These slots aren't in `credentials`.
+   */
+  readonly unusable: Readonly<Record<string, string>>;
   readonly prefixes: GatewayLlmPrefixes;
   /** The routes of each slot that the Gateway serves, or `None` if it predates the provider catalog. */
   readonly slots: Option.Option<Readonly<Record<string, ReadonlyArray<string>>>>;
 }
 
+const isKnownKind = Schema.is(GatewayCredentialKind);
+
 /**
  * Reads `report` with the slots of `providers`: a Gateway from before slots names each provider by
  * its ID, and serves path prefixes by the same names. A Gateway that reports each slot's credential
- * lists in `providers` only the slots that orchestrators from before the provider catalog decode.
+ * lists in `providers` only the slots that orchestrators from before the provider catalog decode,
+ * so a slot's own credential takes precedence over its entry in `providers`.
  */
 export const reportedProviders = (
   providers: ModelProviderCatalog,
@@ -125,11 +132,17 @@ export const reportedProviders = (
   const slotCredentials = (report.slots ?? []).flatMap(({ slot, credential }) =>
     credential === undefined ? [] : [[slot, credential] as const],
   );
-  return {
-    credentials: Object.fromEntries([
+  const kinds = Object.entries(
+    Object.fromEntries([
       ...named.map(({ slot, credential }) => [slot, credential] as const),
       ...slotCredentials,
     ]),
+  );
+  return {
+    credentials: Object.fromEntries(
+      kinds.flatMap(([slot, kind]) => (isKnownKind(kind) ? [[slot, kind] as const] : [])),
+    ),
+    unusable: Object.fromEntries(kinds.filter(([, kind]) => !isKnownKind(kind))),
     prefixes: named.some(({ reported, slot }) => reported !== slot) ? "provider" : "slot",
     slots: Option.map(Option.fromUndefinedOr(report.slots), (slots) =>
       Object.fromEntries(slots.map(({ slot, routes }) => [slot, routes])),

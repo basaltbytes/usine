@@ -401,10 +401,89 @@ describe("background work", () => {
       assert.deepStrictEqual(reported, ["SessionIdle", "BackgroundWorkUpdated"]);
       yield* session.intervene(OperatorMessage.make({ message: "Is CI green?" }), noDelivery);
       const resumed = yield* session.emitted;
-      assert.deepStrictEqual(resumed, ["SessionResumed"], "the session last reported idle");
+      assert.deepStrictEqual(
+        resumed,
+        ["SessionResumed", "OperatorMessageRead"],
+        "the session last reported idle",
+      );
+      // The message starts a turn.
+      yield* session.turnStarted;
       yield* session.intervene(OperatorMessage.make({ message: "And the lint?" }), noDelivery);
       const again = yield* session.emitted;
       assert.deepStrictEqual(again, [], "the session already resumed");
+    }),
+  );
+
+  it.effect("sends an operator message to a session whose answer waits for work as idle", () =>
+    Effect.gen(function* () {
+      const session = yield* conversation(child("message-during-wait"));
+      yield* session.reportBackground(Option.some([ciWatch]));
+      yield* session.finish("Watching CI");
+      yield* session.intervene(OperatorMessage.make({ message: "Is CI green?" }), noDelivery);
+      assert.deepStrictEqual(
+        session.turns,
+        [{ message: "Is CI green?", activity: "idle" }],
+        "no turn runs while the answer waits for its background work",
+      );
+    }),
+  );
+
+  it.effect("sends a second operator message during a wait as running before its turn starts", () =>
+    Effect.gen(function* () {
+      const session = yield* conversation(child("messages-during-wait"));
+      yield* session.reportBackground(Option.some([ciWatch]));
+      yield* session.finish("Watching CI");
+      yield* session.intervene(OperatorMessage.make({ message: "One" }), noDelivery);
+      yield* session.intervene(OperatorMessage.make({ message: "Two" }), noDelivery);
+      assert.deepStrictEqual(
+        session.turns,
+        [
+          { message: "One", activity: "idle" },
+          { message: "Two", activity: "running" },
+        ],
+        "the first message asked for a turn",
+      );
+    }),
+  );
+
+  it.effect(
+    "sends an operator message to a session that kept its answer after a wait as idle",
+    () => {
+      const logs = capturedLogs();
+      return Effect.gen(function* () {
+        const session = yield* conversation(child("message-after-kept-answer"), { held: true });
+        yield* session.reportBackground(Option.some([ciWatch]));
+        yield* session.finish("Watching CI");
+        yield* session.reportBackground(nothingRuns);
+        yield* TestClock.adjust(BACKGROUND_TURN_GRACE);
+        while (!logged(logs, "the operator's Hold or pause keeps its answer until a Release"))
+          yield* Effect.yieldNow;
+        yield* session.intervene(OperatorMessage.make({ message: "Is CI green?" }), noDelivery);
+        assert.deepStrictEqual(
+          session.turns,
+          [{ message: "Is CI green?", activity: "idle" }],
+          "no turn runs after the kept answer",
+        );
+      }).pipe(Effect.provide(logs.layer));
+    },
+  );
+
+  it.effect("keeps a requested turn when the background work ends before the turn starts", () =>
+    Effect.gen(function* () {
+      const session = yield* conversation(child("work-ends-during-wait"));
+      yield* session.reportBackground(Option.some([ciWatch]));
+      yield* session.finish("Watching CI");
+      yield* session.intervene(OperatorMessage.make({ message: "One" }), noDelivery);
+      yield* session.reportBackground(Option.some([]));
+      yield* session.intervene(OperatorMessage.make({ message: "Two" }), noDelivery);
+      assert.deepStrictEqual(
+        session.turns,
+        [
+          { message: "One", activity: "idle" },
+          { message: "Two", activity: "running" },
+        ],
+        "the grace period keeps the turn that the first message asked for",
+      );
     }),
   );
 

@@ -15,7 +15,6 @@ import {
   Path,
   Ref,
   References,
-  Schedule,
   Schema,
 } from "effect";
 import { SqlClient } from "effect/sql";
@@ -29,7 +28,7 @@ import {
 } from "../src/item-projection/item-projection.ts";
 import { LoopControl } from "../src/loop-control/loop-control.ts";
 import { type StepExecution, StepExecutor } from "../src/step-executor.ts";
-import { TriggerCondition, TriggerRecheck } from "../src/trigger-condition.ts";
+import { savedSettings, TriggerCondition, TriggerRecheck } from "../src/trigger-condition.ts";
 import { runIdFor, Submission } from "../src/engine/submission.ts";
 import {
   approvalEvent,
@@ -41,6 +40,7 @@ import {
   stepResult,
   stillMatches,
   submission,
+  polling,
   waitFor,
   withInstance,
 } from "./support.ts";
@@ -112,11 +112,9 @@ describe("queued Event trigger re-check", () => {
 
             yield* Deferred.succeed(gate, undefined);
             yield* waitFor(engine, first.runId, ({ run }) => run.state._tag === "Succeeded");
-            let ignored = yield* ignoredReason(database, second.event.id);
-            for (let poll = 0; poll < 500 && ignored.length === 0; poll += 1) {
-              yield* Effect.sleep("10 millis");
-              ignored = yield* ignoredReason(database, second.event.id);
-            }
+            const ignored = yield* ignoredReason(database, second.event.id).pipe(
+              Effect.repeat({ until: (rows) => rows.length > 0, schedule: polling }),
+            );
             assert.deepStrictEqual(ignored, [{ reason: "revoked" }]);
             const olderReason = yield* ignoredReason(database, older.event.id);
             assert.deepStrictEqual(olderReason, [{ reason: "revoked" }]);
@@ -129,8 +127,7 @@ describe("queued Event trigger re-check", () => {
             yield* engine.inspect(fixRunId).pipe(
               Effect.retry({
                 while: (error) => error._tag === "RunNotFoundError",
-                times: 500,
-                schedule: Schedule.spaced("10 millis"),
+                schedule: polling,
               }),
             );
             const waiting = yield* waitFor(
@@ -197,8 +194,7 @@ describe("queued Event trigger re-check", () => {
             const [projection] = yield* projections.list(repository, { limit: 1 }).pipe(
               Effect.repeat({
                 while: ([item]) => item === undefined || Option.isNone(item.goneAt),
-                schedule: Schedule.spaced("10 millis"),
-                times: 500,
+                schedule: polling,
               }),
             );
             // The Board reads the Item as gone, with its last payload kept.
@@ -275,8 +271,7 @@ describe("queued Event trigger re-check", () => {
           yield* engine.inspect(fourthId).pipe(
             Effect.retry({
               while: (error) => error._tag === "RunNotFoundError",
-              times: 500,
-              schedule: Schedule.spaced("10 millis"),
+              schedule: polling,
             }),
           );
           const finished = yield* waitFor(
@@ -329,8 +324,7 @@ describe("queued Event trigger re-check", () => {
           yield* engine.inspect(secondRunId).pipe(
             Effect.retry({
               while: (error) => error._tag === "RunNotFoundError",
-              times: 500,
-              schedule: Schedule.spaced("10 millis"),
+              schedule: polling,
             }),
           );
           const parked = yield* waitFor(
@@ -375,7 +369,10 @@ describe("queued Event trigger re-check", () => {
               Ref.updateAndGet(rechecks, (all) => [...all, candidate.event.id]).pipe(
                 Effect.flatMap((checked): Effect.Effect<TriggerRecheck> => {
                   if (checked.length === 1) return Effect.succeed(TriggerRecheck.NoLongerMatches());
-                  if (checked.length === 2) return Effect.succeed(TriggerRecheck.Undetermined());
+                  if (checked.length === 2)
+                    return Effect.succeed(
+                      TriggerRecheck.Undetermined({ settings: savedSettings(candidate) }),
+                    );
                   return stillMatches(candidate);
                 }),
               ),
@@ -396,8 +393,7 @@ describe("queued Event trigger re-check", () => {
             yield* Ref.get(rechecks).pipe(
               Effect.repeat({
                 until: (checked) => checked.length === 2,
-                schedule: Schedule.spaced("10 millis"),
-                times: 500,
+                schedule: polling,
               }),
             );
             const checked = yield* Ref.get(rechecks);
@@ -415,8 +411,7 @@ describe("queued Event trigger re-check", () => {
               yield* engine.inspect(rereadRunId).pipe(
                 Effect.retry({
                   while: (error) => error._tag === "RunNotFoundError",
-                  times: 500,
-                  schedule: Schedule.spaced("10 millis"),
+                  schedule: polling,
                 }),
               );
               yield* waitFor(engine, rereadRunId, ({ run }) => run.state._tag === "Succeeded");
@@ -467,7 +462,9 @@ describe("queued Event trigger re-check", () => {
               Effect.flatMap((checked): Effect.Effect<TriggerRecheck> => {
                 const times = checked.filter((id) => id === candidate.event.id).length;
                 if (candidate.event.id === fix.event.id && times === 1) {
-                  return Effect.succeed(TriggerRecheck.Undetermined());
+                  return Effect.succeed(
+                    TriggerRecheck.Undetermined({ settings: savedSettings(candidate) }),
+                  );
                 }
                 if (candidate.event.id === triggerMatch.event.id && times === 1) {
                   // The trigger match's own continuation holds here, so the queue stays
@@ -493,8 +490,7 @@ describe("queued Event trigger re-check", () => {
           yield* Ref.get(rechecks).pipe(
             Effect.repeat({
               until: (checked) => checked.length === 1,
-              schedule: Schedule.spaced("10 millis"),
-              times: 500,
+              schedule: polling,
             }),
           );
 
@@ -526,8 +522,7 @@ describe("queued Event trigger re-check", () => {
           yield* engine.inspect(triggerRunId).pipe(
             Effect.retry({
               while: (error) => error._tag === "RunNotFoundError",
-              times: 500,
-              schedule: Schedule.spaced("10 millis"),
+              schedule: polling,
             }),
           );
           yield* waitFor(engine, triggerRunId, ({ run }) => run.state._tag === "Succeeded");
@@ -592,8 +587,7 @@ describe("queued Event trigger re-check", () => {
           yield* engine.inspect(queuedRunId).pipe(
             Effect.retry({
               while: (error) => error._tag === "RunNotFoundError",
-              times: 500,
-              schedule: Schedule.spaced("10 millis"),
+              schedule: polling,
             }),
           );
           yield* waitFor(engine, queuedRunId, ({ run }) => run.state._tag === "Succeeded");
@@ -709,7 +703,10 @@ describe("queued Event trigger re-check", () => {
           conditionLayer((candidate) =>
             Ref.updateAndGet(rechecks, (all) => [...all, candidate.event.id]).pipe(
               Effect.flatMap((checked): Effect.Effect<TriggerRecheck> => {
-                if (checked.length === 1) return Effect.succeed(TriggerRecheck.Undetermined());
+                if (checked.length === 1)
+                  return Effect.succeed(
+                    TriggerRecheck.Undetermined({ settings: savedSettings(candidate) }),
+                  );
                 if (checked.length === 2)
                   return Deferred.succeed(checking, undefined).pipe(
                     Effect.andThen(Deferred.await(verdict)),
@@ -732,8 +729,7 @@ describe("queued Event trigger re-check", () => {
           yield* Ref.get(rechecks).pipe(
             Effect.repeat({
               until: (checked) => checked.length === 1,
-              schedule: Schedule.spaced("10 millis"),
-              times: 500,
+              schedule: polling,
             }),
           );
 

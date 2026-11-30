@@ -3,6 +3,7 @@ import { Schema } from "effect";
 
 const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
 const isStringArray = Schema.is(Schema.Array(Schema.String));
+const isNumberArray = Schema.is(Schema.Array(Schema.Finite));
 const ANNOTATIONS = ["$schema", "title", "description", "default"];
 
 /**
@@ -145,7 +146,12 @@ export function emitDeclarations(definitions, roots) {
     return alternatives.flatMap((branch) => leaves(mergeCommon(target, branch), path));
   }
 
-  function emit(schema) {
+  /**
+   * Returns the expression for `schema`. With `titledVariants: "export"`, each titled object variant
+   * of a union is declared under its title and referenced by name; with `"inline"`, its expression
+   * stays in the union.
+   */
+  function emit(schema, { titledVariants } = { titledVariants: "export" }) {
     if (schema === true) return "Schema.Json";
     if (schema === false) return "Schema.Never";
     assert(isJsonObject(schema), "Expected a JSON schema object");
@@ -169,21 +175,25 @@ export function emitDeclarations(definitions, roots) {
       assertDistinguishable(members);
       return union(
         members.map((member) => {
-          if (member.title && member.type === "object") {
-            declare(member.title, emit(member));
+          if (member.title && member.type === "object" && titledVariants === "export") {
+            declare(member.title, emit(member, { titledVariants: "inline" }));
             return member.title;
           }
-          return emit(member);
+          return emit(member, { titledVariants });
         }),
       );
     }
     if (schema.enum) {
+      // Enums are open, so values such as statuses, phases, and versions accept new upstream members.
+      if (schema.type === "integer" || schema.type === "number") {
+        assert(isNumberArray(schema.enum), "Expected a numeric enum");
+        return "Schema.Finite";
+      }
       assert(isStringArray(schema.enum), "Expected a string enum");
       assert(
         schema.type === undefined || schema.type === "string",
         `Enums of type ${JSON.stringify(schema.type)} need explicit support`,
       );
-      // String enums are open, so values such as statuses and phases accept new upstream members.
       return "Schema.String";
     }
     if (Array.isArray(schema.type)) {

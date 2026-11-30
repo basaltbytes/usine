@@ -54,7 +54,7 @@ export const loginPrompt = (
   const text = output.replace(ansi, "");
   const url =
     provider === "claude"
-      ? /https:\/\/claude\.com\/cai\/oauth\/authorize\?[^\s\x07\x1b]+(?=[\s\x07\x1b])/u.exec(
+      ? /https:\/\/claude\.(?:com\/cai|ai)\/oauth\/authorize\?[^\s\x07\x1b]+(?=[\s\x07\x1b])/u.exec(
           text,
         )?.[0]
       : /https:\/\/auth\.openai\.com\/codex\/device/u.exec(text)?.[0];

@@ -59,7 +59,7 @@ export const Receipt = Data.taggedEnum<Receipt>();
  * restored from the journal without this process sending it, `sent` when sent to the active or
  * starting turn, and `after-turn` when the harness holds it until the running turn ends.
  */
-type MessageDelivery = "unsent" | "sent" | "after-turn";
+export type MessageDelivery = "unsent" | "sent" | "after-turn";
 
 /** An operator message that the session hasn't read. */
 export interface Unread {

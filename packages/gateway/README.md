@@ -155,6 +155,8 @@ The gateway command saves the connected credentials in `STATE_DIRECTORY/provider
 
 The file keeps the format of gateways up to 0.3.0 for the credentials that format has: the subscription logins, and the static keys of the built-in `anthropic` and `openai` providers in their `anthropic-messages` and `openai-responses` slots. It keeps any other static key under `staticKeys`, with the ID of the provider that it was connected for. On startup, a key whose provider ID isn't that of its slot's provider is ignored with a warning, so a catalog that gives the slot to another provider never sends it the key; a key without an ID, as the first gateway with `staticKeys` saved it, loads for the slot's provider. A gateway up to 0.3.0 reads the file and ignores `staticKeys`, which isn't a slot, so it serves the credentials it knows. If it saves the file, it drops `staticKeys`, and those keys need connecting again after the upgrade.
 
+On startup, a saved credential under a slot whose provider no longer accepts it, such as a ChatGPT login after the catalog moves that login to another slot, is ignored with a warning. The file keeps it until the next save, so a gateway rolled back before then still reads it. The next save drops it and deletes the login's `codex-<id>.json` file.
+
 | Gateway | Orchestrator | Result |
 | --- | --- | --- |
 | This release | This release | Works. |

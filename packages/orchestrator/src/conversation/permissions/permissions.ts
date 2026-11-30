@@ -26,12 +26,10 @@ import {
   answeredByMember,
   covered,
   CoveredByGrant,
-  covers,
   deny,
   GrantRevocation,
   grantRequirement,
   interrupt,
-  isGrantable,
   isWaiting,
   needsReport,
   outcomeLine,
@@ -55,6 +53,7 @@ import {
   Option,
   Schema,
 } from "effect";
+import { covers, isGrantable } from "../../operator/operations/permissions.ts";
 import { ConversationNotFound, ConversationStore, type ConversationStoreError } from "../store.ts";
 import { ActingCalls, type ActorAccess, type Actor } from "./acting.ts";
 import { type ActionAudience, PermissionStore, type PermissionStoreError } from "./store.ts";

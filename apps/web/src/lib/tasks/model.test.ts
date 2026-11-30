@@ -6,6 +6,7 @@ import {
   AwaitingPollView,
   BoardTaskView,
   ClosedUnchangedView,
+  ConfigurationHeldView,
   LoopPausedView,
   QueuedForWorkerView,
   RunFailedView,
@@ -184,10 +185,20 @@ describe("Tasks list model", () => {
     assert.strictEqual(statusOf(18, LoopPausedView.make()), "Idle");
     // #28's failed review, or the question it ended on, stalls the Loop until the operator acts.
     const pinned = lastRunOf(taskOf(28));
-    assert.strictEqual(statusOf(28, RunFailedView.make({ run: pinned })), "Stalled");
+    assert.strictEqual(
+      statusOf(
+        28,
+        RunFailedView.make({ run: pinned, agentChangedSinceConfigurationFailure: false }),
+      ),
+      "Stalled",
+    );
     assert.strictEqual(statusOf(28, SuppressedForOperatorView.make({ run: pinned })), "Stalled");
+    assert.strictEqual(statusOf(28, ConfigurationHeldView.make({ run: pinned })), "Stalled");
     const resolved = boardOverviewResolved();
-    const failure = RunFailedView.make({ run: lastRunOf(taskOf(28, resolved)) });
+    const failure = RunFailedView.make({
+      run: lastRunOf(taskOf(28, resolved)),
+      agentChangedSinceConfigurationFailure: false,
+    });
     assert.strictEqual(statusOf(28, failure, resolved), "Idle");
 
     // An earlier failure on #18 needs the operator, so the heading counts it as needing attention;
@@ -234,7 +245,7 @@ describe("Tasks list model", () => {
           repository: run.repository,
           loop: run.loop,
           item,
-          reason: RunFailedView.make({ run }),
+          reason: RunFailedView.make({ run, agentChangedSinceConfigurationFailure: false }),
         }),
       );
       assert.deepStrictEqual(

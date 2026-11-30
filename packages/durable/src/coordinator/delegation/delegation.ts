@@ -43,6 +43,7 @@ import {
   ChildAtCapacity,
   ChildFailed,
   ChildInterrupted,
+  ChildMisconfigured,
   ChildReported,
   type CoordinatorEvent,
   FIRST_ASSIGNMENT,
@@ -173,6 +174,26 @@ const reservedEvent = (
       ReservedReport.make({ kind, message: nonEmpty(report.message, BLANK_REPORT_MESSAGE) }),
     ),
   });
+
+/**
+ * Returns the event for a session error of child `child`: a model or effort that the harness
+ * doesn't offer is a configuration failure, and any other error is a launch or transport failure.
+ */
+const failureEvent = (child: ChildSessionCount, error: AgentSessionError): CoordinatorEvent => {
+  const message = nonEmpty(error.message, "The child session failed");
+  switch (error._tag) {
+    case "UnknownModelError":
+    case "UnsupportedEffortError":
+      return ChildMisconfigured.make({
+        child,
+        harness: error.harness,
+        model: error.model,
+        message,
+      });
+    default:
+      return ChildFailed.make({ child, message });
+  }
+};
 
 /** Returns the event that ends delegation `child` with `outcome`. */
 const eventOf = (child: ChildSessionCount, outcome: DelegationOutcome): CoordinatorEvent =>
@@ -434,12 +455,7 @@ export const delegationsFor = Effect.fn("Delegations.make")(function* (
     const event = yield* ended.pipe(
       Effect.map((outcome) => eventOf(record.number, outcome)),
       Effect.catchIf(Schema.is(AgentSessionError), (error) =>
-        Effect.succeed<CoordinatorEvent>(
-          ChildFailed.make({
-            child: record.number,
-            message: nonEmpty(error.message, "The child session failed"),
-          }),
-        ),
+        Effect.succeed(failureEvent(record.number, error)),
       ),
     );
     // Recorded before the receipts, so a restart after a lost receipt doesn't run the child again.

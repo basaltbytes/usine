@@ -71,6 +71,7 @@ const report = (
   session: ParentSession | ChildSession,
   usd: number | null,
   tokens: Option.Option<TokenBreakdown>,
+  longContext: Option.Option<TokenBreakdown> = Option.none(),
 ) =>
   TranscriptEntry.make({
     sequence: TranscriptSequence.make(sequence),
@@ -87,6 +88,7 @@ const report = (
           totalTokens: TokenCount.make(5000),
           costUsd: usd === null ? Option.none() : Option.some(UsdAmount.make(usd)),
           breakdown: tokens,
+          longContext,
         }),
       }),
     }),
@@ -173,6 +175,24 @@ describe("RunUsageReader", () => {
         ["apiKeys"],
       );
       assert.deepStrictEqual(costs(usage.sessions), [{ usd: 1.5, estimate: false }]);
+    }),
+  );
+
+  it.effect("prices a restored Codex request above 272K input tokens at long-context rates", () =>
+    Effect.gen(function* () {
+      const session = child("long-codex", Harness.make("codex"), "gpt-5.6-terra", true);
+      const entry = report(1, session, null, Option.some(breakdown), Option.some(breakdown));
+      const codec = Schema.fromJsonString(Schema.toCodecJson(TranscriptEntry));
+      const stored = yield* Schema.encodeEffect(codec)(entry);
+      const restored = yield* Schema.decodeEffect(codec)(stored);
+      const usage = yield* Effect.gen(function* () {
+        return yield* (yield* RunUsageReader).read(runUsageSource(source));
+      }).pipe(Effect.provide(readerOf([restored])));
+      // Twice the input and cache rates, and 1.5 times the output rate.
+      const longPrice = (3_000 * 4 + 200_000 * 0.4 + 1_000 * 5 + 1_000 * 18) / 1_000_000;
+      const [cost] = costs(usage.sessions);
+      assert(cost !== null && cost !== undefined);
+      assert.closeTo(cost.usd, longPrice, 1e-12);
     }),
   );
 

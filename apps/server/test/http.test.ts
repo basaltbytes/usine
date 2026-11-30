@@ -691,6 +691,9 @@ it.live(
       );
       assert.isTrue(crossSite.valid);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  // It requests every route up to seven times and validates each refusal against the document:
+  // about 0.5 s alone, and more than vitest's 5 s default in a full run on a loaded machine.
+  { timeout: 30_000 },
 );
 
 it("keeps the newest desk entries that fit one page and counts the ones it leaves out", () => {

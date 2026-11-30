@@ -25,7 +25,7 @@ import {
 } from "@usine/core/agent/session";
 import { Attempt, AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { AgentFailure, BlockedFailure } from "@usine/core/attempt/failure";
+import { AgentFailure, BlockedFailure, ConfigurationFailure } from "@usine/core/attempt/failure";
 import {
   AttemptCanceled,
   AttemptFailed,
@@ -39,13 +39,17 @@ import {
   CycleLimit,
   LoopCycleCount,
 } from "@usine/core/cycle-budget";
-import { EventId } from "@usine/core/event";
+import { DedupKey, Event, EventId } from "@usine/core/event";
 import { ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
-import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
+import {
+  RepositoryName,
+  RepositoryRevision,
+  canonicalRepositoryName,
+} from "@usine/core/repository";
 import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
-import { StepName } from "@usine/core/step";
+import { Step, StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
 import {
   ItemContentHash,
@@ -55,7 +59,7 @@ import {
 } from "@usine/engine/item-projection";
 import { UnconfirmedStop, UnconfirmedStops } from "@usine/engine/engine";
 import { LoopRuntimeState } from "@usine/engine/loop-control";
-import { LoopSighting, RunReader, RunSummary } from "@usine/engine/run-reader";
+import { LoopSighting, RunReader, RunSnapshot, RunSummary } from "@usine/engine/run-reader";
 import { TranscriptEntry, TranscriptSequence } from "@usine/engine/transcript";
 import { Source } from "@usine/expression/expression-engine";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
@@ -223,6 +227,69 @@ const sighting = (
   });
 
 const canceledByOperator = RunState.Canceled.make({ reason: RunState.OperatorCanceled.make() });
+/** The snapshots that the desk reads with `RunReader.inspect`, by Run. */
+const snapshots = new Map<RunId, RunSnapshot>();
+/**
+ * Returns a failed Run of `item` whose only Attempt failed on the configuration of `runAgent`, and
+ * records its snapshot.
+ */
+const misconfigured = (
+  id: string,
+  item: number,
+  openedAt: string,
+  { runAgent = agent, resolved = false }: { runAgent?: Agent; resolved?: boolean } = {},
+) => {
+  const failed = attempt(
+    id,
+    openedAt,
+    Option.some(
+      AttemptFailed.make({
+        failure: ConfigurationFailure.make({
+          agent: runAgent.name,
+          harness: runAgent.brain.harness,
+          model: runAgent.brain.model,
+          message: `Claude has no model "${runAgent.brain.model}"`,
+        }),
+      }),
+    ),
+    Option.some(openedAt),
+  );
+  const resolvedFailureAttemptId = resolved ? Option.some(failed.id) : Option.none();
+  const summarized = RunSummary.make({
+    ...summary(id, item, RunState.Failed.make(), openedAt, [failed]),
+    resolvedFailureAttemptId,
+    agent: runAgent,
+  });
+  snapshots.set(
+    summarized.run.id,
+    RunSnapshot.make({
+      event: Event.make({
+        id: summarized.run.eventId,
+        dedupKey: DedupKey.make(summarized.run.eventId),
+        payload: { number: item },
+        receivedAt: time(openedAt),
+      }),
+      itemKey: summarized.itemKey,
+      run: summarized.run,
+      step: Step.make({
+        runId: summarized.run.id,
+        name: StepName.make("run"),
+        result: Option.none(),
+      }),
+      attempts: [failed],
+      resolvedFailureAttemptId,
+      closedAt: Option.none(),
+      approval: Option.none(),
+      runAgain: Option.none(),
+      repository,
+      revision: RepositoryRevision.make("main"),
+      task: AttemptTask.make("Work on it."),
+      agent: runAgent,
+      permissions: "write",
+    }),
+  );
+  return summarized;
+};
 const items = [
   issue(1, ["ready"]),
   issue(2, ["ready"]),
@@ -236,6 +303,11 @@ const items = [
   issue(10, ["review"]),
   issue(11, ["done"]),
   issue(12, ["ready"], true),
+  issue(13, ["ready"]),
+  issue(14, ["ready"]),
+  issue(15, ["ready"]),
+  issue(16, ["ready"]),
+  issue(17, ["ready"]),
 ];
 const runs = [
   summary("canceled-1", 1, canceledByOperator, "08:00:00", [
@@ -261,6 +333,33 @@ const runs = [
       Option.some("09:40:00"),
     ),
   ]),
+  misconfigured("misconfigured-13", 13, "09:50:00"),
+  // The operator marked the configuration failure resolved.
+  misconfigured("resolved-14", 14, "09:50:00", { resolved: true }),
+  // A newer Run of the Loop on the Item succeeded.
+  misconfigured("misconfigured-15", 15, "09:50:00"),
+  summary("succeeded-15", 15, RunState.Succeeded.make(), "09:55:00", [
+    attempt(
+      "succeeded-15",
+      "09:56:00",
+      Option.some(AttemptSucceeded.make()),
+      Option.some("09:58:00"),
+    ),
+  ]),
+  // The operator edited the Agent since the Run failed.
+  misconfigured("edited-16", 16, "09:50:00", {
+    runAgent: Agent.make({
+      ...agent,
+      brain: BrainSpec.make({ ...brain, model: ModelId.make("claude-old") }),
+    }),
+  }),
+  // The operator edited the Agent since the Run failed, and no Event waits behind it.
+  misconfigured("edited-17", 17, "09:50:00", {
+    runAgent: Agent.make({
+      ...agent,
+      brain: BrainSpec.make({ ...brain, model: ModelId.make("claude-old") }),
+    }),
+  }),
   summary("running-8", 8, RunState.Running.make(), "11:00:00", [
     attempt("running-8", "11:01:00", Option.none()),
   ]),
@@ -293,6 +392,12 @@ const sightings = [
   sighting(6, "failed-6"),
   sighting(8, "running-8"),
   sighting(9, "canceled-9"),
+  // The held Event has no Run.
+  sighting(13, null),
+  sighting(14, null),
+  sighting(15, null),
+  sighting(16, null),
+  sighting(17, "edited-17"),
 ];
 const ask = CycleBudgetAsk.make({
   id: CycleBudgetAskId.make("event-budget-5"),
@@ -378,7 +483,12 @@ const deskLayer = (
     runForEvent: () => Effect.die("unused"),
     ciFixRuns: () => Effect.succeed(new Map()),
     latestPoolRateLimits: Effect.succeed([]),
-    inspect: () => Effect.die("unused"),
+    inspect: (runId) => {
+      const snapshot = snapshots.get(runId);
+      return snapshot === undefined
+        ? Effect.die(`the desk reads no snapshot of ${runId}`)
+        : Effect.succeed(snapshot);
+    },
     summary: () => Effect.die("unused"),
     evidence: () => Effect.die("unused"),
     list: () => Effect.succeed(all),
@@ -536,11 +646,16 @@ describe("Operator desk", () => {
         [
           [3, "start-dev", "AwaitingApproval"],
           [2, "start-dev", "SuppressedForOperator"],
+          [13, "start-dev", "ConfigurationHeld"],
           [5, "start-dev", "CycleBudgetUsedUp"],
+          [17, "start-dev", "RunFailed"],
           [6, "start-dev", "RunFailed"],
           [1, "start-dev", "ClosedUnchanged"],
           [10, "review", "LoopPaused"],
           [4, "start-dev", "QueuedForWorker"],
+          [16, "start-dev", "AwaitingPoll"],
+          [15, "start-dev", "AwaitingPoll"],
+          [14, "start-dev", "AwaitingPoll"],
           [7, "start-dev", "AwaitingPoll"],
         ],
       );
@@ -551,6 +666,14 @@ describe("Operator desk", () => {
       assert.strictEqual(runOf(1), RunId.make("canceled-1"));
       assert.strictEqual(runOf(2), RunId.make("blocked-2"));
       assert.strictEqual(runOf(3), RunId.make("waiting-3"));
+      assert.strictEqual(runOf(13), RunId.make("misconfigured-13"));
+      const retriedWithCurrentAgent = (number: number) => {
+        const reason = desk.notMoving.find(({ item }) => item.number === number)?.reason;
+        assert(reason?._tag === "RunFailed");
+        return reason.agentChangedSinceConfigurationFailure;
+      };
+      assert.isTrue(retriedWithCurrentAgent(17), "the Agent changed after a configuration failure");
+      assert.isFalse(retriedWithCurrentAgent(6), "the Run failed on the Agent's work");
       const queuedReason = desk.notMoving.find(({ item }) => item.number === 4)?.reason;
       assert(queuedReason?._tag === "QueuedForWorker");
       assert.strictEqual(queuedReason.ahead, 2, "two queued Runs take a slot first");
@@ -578,7 +701,9 @@ describe("Operator desk", () => {
           }),
         );
         assert.deepStrictEqual(
-          desk.notMoving.map(({ item, reason: { _tag } }) => [item.number, _tag]).slice(-2),
+          desk.notMoving
+            .filter(({ item }) => item.number === 4 || item.number === 7)
+            .map(({ item, reason: { _tag } }) => [item.number, _tag]),
           [
             [4, "WaitingForStop"],
             [7, "AwaitingPoll"],

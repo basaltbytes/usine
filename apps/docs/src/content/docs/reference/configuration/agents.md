@@ -15,7 +15,7 @@ The server builds one harness runtime registry at startup and shares it between 
 | --- | --- | --- | --- |
 | name | kebab-case string | required | Unique instance-level agent name used by loops. |
 | `harness` | `claude`, `codex`, `opencode`, or `pi` | required | Coding-agent harness used by child sessions. |
-| `model` | non-blank string | required | Model ID understood by the harness, with `provider/model` for Pi, and for an OpenCode model of a provider other than OpenAI. See [OpenCode children](#opencode-children). |
+| `model` | non-blank string | required | Model ID understood by the harness, with `provider/model` for Pi, and for an OpenCode model of a provider other than OpenAI. See [OpenCode children](#opencode-children). A model or effort that the harness doesn't offer fails the run after one attempt; see [Retry a failed run](/guides/retry-a-run/#a-model-that-the-harness-doesnt-offer). |
 | `effort` | effort | required | Reasoning effort of child sessions. |
 | `decision` | `model` and `effort` | none | Model and effort that decide a child's report, on the agent's own harness. See [Coordinator](#coordinator). |
 | persona | non-blank Markdown | required | Standing instructions included with the task of every child. |

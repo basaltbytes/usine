@@ -169,6 +169,7 @@
     ".agents/**",
     ".claude/**",
     "docs/**",
-    "**/route-tree.gen.ts"
+    "**/route-tree.gen.ts",
+    "packages/agents/protocol-conformance/codex/**"
   ]
 }

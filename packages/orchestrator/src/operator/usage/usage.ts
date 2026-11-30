@@ -18,10 +18,13 @@ const sessionPrice = ({
   session,
   costUsd,
   breakdown,
+  longContext,
 }: SessionTokensUpdated): Option.Option<UsdAmount> =>
   Option.orElse(costUsd, () =>
     Option.flatMap(catalog.get(session.brain.harness), (descriptor) =>
-      Option.flatMap(breakdown, (tokens) => descriptor.price(session.brain.model, tokens)),
+      Option.flatMap(breakdown, (tokens) =>
+        descriptor.price(session.brain.model, tokens, longContext),
+      ),
     ),
   );
 

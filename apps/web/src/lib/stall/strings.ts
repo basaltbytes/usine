@@ -20,6 +20,8 @@ export const stallSentence = ({ loop, reason }: StalledItemView, now: number): s
     AwaitingApproval: ({ run }) => run.approvalReason ?? "Waiting for approval",
     SuppressedForOperator: ({ run }) =>
       isQuestion(run) ? "Question from the agent" : "Blocked by the agent",
+    ConfigurationHeld: ({ run }) =>
+      `Held: ${run.agentBrain.harness} refused agent ${run.agent} ${agoLabel(runActivityAt(run), now)}. Edit agent ${run.agent}, or update ${run.agentBrain.harness} on the worker and retry`,
     CycleBudgetUsedUp: ({ ask }) => `Cycle budget used, ${ask.limit} rounds`,
     RunFailed: ({ run }) => {
       const outcome = run.attempts.at(-1)?.outcome;
