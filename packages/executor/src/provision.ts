@@ -21,8 +21,7 @@ const CACHE_DIRECTORY_SUFFIX = ".git";
 // Git keeps refs/worktree private to each linked worktree and removes them with it.
 const BASE_COMMIT_REF = "refs/worktree/usine-base";
 
-// A bare clone has no fetch refspec, so `git fetch origin <branch>` in a checkout would update
-// only FETCH_HEAD. Remote-tracking refs are shared by every worktree of the cache.
+// Remote-tracking refs are shared by every worktree of the cache.
 const REMOTE_TRACKING_REFSPEC = "+refs/heads/*:refs/remotes/origin/*";
 
 /** Returns the bare cache directory name for `repository` under `repos/`. */
@@ -598,8 +597,8 @@ const checkOutWorktree = Effect.fn("Executor.checkOutWorktree")(function* <E ext
 /**
  * Clones into a staging directory and promotes it on success, gives the cache the standard fetch
  * refspec, fetches the requested revision, and checks out a detached worktree at the resolved
- * commit, applying the previous Attempt's salvage if the request resumes one. Registers the release finalizer before the first
- * filesystem change.
+ * commit, applying the previous Attempt's salvage if the request resumes one. Registers the
+ * release finalizer before the first filesystem change.
  */
 export const provisionWorktree = Effect.fn("Executor.provisionWorktree")(function* <
   E extends Error,
@@ -646,7 +645,6 @@ export const provisionWorktree = Effect.fn("Executor.provisionWorktree")(functio
       }),
     );
   }
-  // Also set on an existing cache, which can predate the refspec.
   yield* ops.git("prepare", [
     "--git-dir",
     layout.cache,
@@ -661,6 +659,7 @@ export const provisionWorktree = Effect.fn("Executor.provisionWorktree")(functio
     "fetch",
     "--force",
     "--prune",
+    "--refmap=",
     "origin",
     request.revision,
   ]);
@@ -901,6 +900,7 @@ const fetchSalvage = Effect.fn("Executor.fetchSalvage")(function* <E>(
       layout.cache,
       "fetch",
       "--force",
+      "--refmap=",
       "origin",
       `refs/heads/${resume.value.ref}`,
     ])
