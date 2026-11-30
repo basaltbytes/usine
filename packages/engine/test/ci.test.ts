@@ -22,19 +22,7 @@ import { CycleBudgets } from "../src/cycle-budget/cycle-budget.ts";
 import { CommitSha } from "@usine/core/repository";
 import { LoopName } from "@usine/core/loop";
 import { PullRequest, StepResult } from "@usine/core/step/result";
-import {
-  Context,
-  Deferred,
-  Effect,
-  Exit,
-  Option,
-  Ref,
-  Result,
-  Schedule,
-  Scope,
-  Layer,
-  TxRef,
-} from "effect";
+import { Context, Deferred, Effect, Exit, Option, Ref, Result, Scope, Layer, TxRef } from "effect";
 import { Event, type EventId } from "@usine/core/event";
 import { RunEngine } from "../src/engine/engine.ts";
 import { TriggerRecheck } from "../src/trigger-condition.ts";
@@ -53,6 +41,7 @@ import {
   stepResult,
   stillMatches,
   submission,
+  polling,
   waitFor,
   withInstance,
   undeclaredPools,
@@ -754,8 +743,7 @@ it.live("a CI fix queued behind a running attempt is not rechecked until the att
           const opened = yield* reader.runForEvent(fix.event.dedupKey).pipe(
             Effect.repeat({
               until: Option.isSome,
-              schedule: Schedule.spaced("10 millis"),
-              times: 500,
+              schedule: polling,
             }),
           );
           assert(Option.isSome(opened));
