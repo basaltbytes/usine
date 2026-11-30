@@ -581,6 +581,50 @@ describe("Pi child backend", () => {
     }),
   );
 
+  it.effect("reads no steer at the Pi message start of a bare steer with the same text", () =>
+    Effect.gen(function* () {
+      const listeners: Array<(event: PiSessionEvent) => void> = [];
+      const sdk = Layer.succeed(PiSdk)({
+        complete: noCompletion,
+        start: () =>
+          Promise.resolve({
+            _tag: "Started",
+            harnessSession: Option.none(),
+            model: childRequest.session.brain.model,
+            pool: apiKeys.id,
+            tools: childTools,
+            session: {
+              messages: [],
+              dispose: () => {},
+              abort: () => Promise.resolve(),
+              subscribe: (listener) => {
+                listeners.push(listener);
+                return () => {};
+              },
+              steer: () => Promise.resolve("queued" as const),
+              prompt: () => new Promise<void>(() => {}),
+            },
+          }),
+      });
+      const guidance = AttemptChannel.Steer.make({ message: "Run the tests." });
+      const reads: Array<string> = [];
+      yield* Effect.gen(function* () {
+        const running = yield* (yield* ChildBackend).launch(childRequest);
+        yield* running.intervene(guidance, (delivered) =>
+          Effect.sync(() => {
+            reads.push(Option.isSome(delivered) ? "read" : "unread");
+          }),
+        );
+        yield* running.steer(guidance.message);
+        // Pi starts the bare steer's message only.
+        const message: PiMessage = { role: "user", content: guidance.message, timestamp: 0 };
+        for (const listener of listeners) listener({ type: "message_start", message });
+        for (let spin = 0; spin < 100; spin += 1) yield* Effect.yieldNow;
+      }).pipe(Effect.scoped, Effect.provide(piChild.pipe(Layer.provideMerge(sdk))));
+      assert.deepStrictEqual(reads, ["unread"]);
+    }),
+  );
+
   it.effect("reports one read for a Pi message start that arrives twice", () =>
     Effect.gen(function* () {
       const listeners: Array<(event: PiSessionEvent) => void> = [];

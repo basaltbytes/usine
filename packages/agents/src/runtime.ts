@@ -590,7 +590,8 @@ export interface RunningSession {
   readonly result: Effect.Effect<SessionResult, AgentSessionError>;
   /**
    * Adds guidance to the running session without creating a new attempt. No operator message
-   * stands for it, so nothing reports its read; `intervene` sends operator messages.
+   * stands for it, so nothing reports its read, and the harness's record of it never acknowledges
+   * an operator message with the same text; `intervene` sends operator messages.
    */
   readonly steer: (message: string) => Effect.Effect<void, AgentSessionError>;
   /** Requests that the session stop its current work. */

@@ -623,3 +623,49 @@ it.effect("holds the conversation lock across turnEnded until Codex resets its t
     );
   }),
 );
+
+it.effect("reads no operator message at the record of a bare steer with the same text", () =>
+  Effect.gen(function* () {
+    const notifications = yield* Queue.make<CodexNotification, Cause.Done>();
+    const receipts = yield* Queue.make<ReadonlyArray<string>>();
+    const reads: Array<OperatorMessageId> = [];
+    const responses = new Map(
+      Object.entries(successfulResponses([{ id: "gpt-5.6-terra", model: "gpt-5.6-terra" }])),
+    );
+    const server = Layer.succeed(CodexAppServer)({
+      stop: () => Effect.void,
+      open: () =>
+        Effect.succeed({
+          notifications: Stream.fromQueue(notifications),
+          notify: () => Effect.void,
+          close: Queue.end(notifications).pipe(Effect.asVoid),
+          request: (_operation, method) =>
+            Effect.succeed(
+              method === "turn/start" ? { turn: { id: "turn-1" } } : (responses.get(method) ?? {}),
+            ),
+        }),
+    });
+    yield* Effect.gen(function* () {
+      const runtime = yield* codexRuntime;
+      const sessions = childContinuation(HarnessCatalog.make({ descriptors: [codex] }), runtime);
+      const running = yield* sessions.launch(request());
+      const guidance = OperatorMessage.make({ message: "Check the diff" });
+      yield* running.intervene(guidance, (state) =>
+        Effect.sync(() => {
+          if (Option.isSome(state)) reads.push(guidance.id);
+        }),
+      );
+      yield* running.steer(guidance.message);
+      yield* recordInTurn(notifications, receipts, "thread-1", "turn-1", "first", guidance.message);
+      assert.deepStrictEqual(reads, [], "the record may be the bare steer's");
+      yield* recordInTurn(notifications, receipts, "thread-1", "turn-1", "second", guidance.message);
+      assert.deepStrictEqual(reads, [guidance.id]);
+    }).pipe(
+      Effect.provide([server, NodeServices.layer]),
+      Effect.provideService(ChildSessionJournal, {
+        ...ChildSessionJournal.noop,
+        received: (items) => Queue.offer(receipts, items).pipe(Effect.asVoid),
+      }),
+    );
+  }),
+);
