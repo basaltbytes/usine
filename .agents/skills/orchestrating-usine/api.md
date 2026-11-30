@@ -9,8 +9,9 @@
 | `GET /api/version` | Running server version. Also the auth probe. |
 | `GET /api/overview` | `needsYou` (each entry has `_tag`, `runId`, `item`), projects with runs and board, loops with `paused`. |
 | `GET /api/desk` | Attempts in flight, stalled items with reason, last 10 closed runs, worker slots and preflights, poll times. |
-| `GET /api/runs/<runId>` | Run state, task, result message, report, worker, usage. No transcript rows. |
-| `GET /api/runs/<runId>/transcript` | One page of the newest attempt's transcript, newest entry first: `entries` (`sequence`, `kind`, `text`) and `next`. Pass `next`'s `attempt`, `before`, and `offset` as query parameters for the page before it; `next` is null at the start. |
+| `GET /api/runs/<runId>` | Run state, waits, `run.attempts` with their IDs, outcomes, and failure messages, worker, usage, and the first 1,500 characters of the task, result message, and report (`length` gives the whole length). No transcript rows. |
+| `GET /api/runs/<runId>/text/<part>` | One page of the whole `task`, `result`, `report`, or `event` text: `text`, `offset`, `length`, `nextOffset`. Pass `nextOffset` as `offset` for the next page, until it is null. For `report`, `?attempt=<attemptId>` picks the attempt. |
+| `GET /api/runs/<runId>/transcript` | One page of one attempt's transcript, newest entry first: `entries` (`sequence`, `kind`, `text`, `offset`, `length`) and `next`. Reads the newest attempt; `?attempt=<attemptId>` (an ID from the brief's `run.attempts`) reads an earlier one. Pass `next`'s `attempt`, `before`, and `offset` as query parameters for the page before it; `next` is null at that attempt's first entry. A page can end inside an entry: the rest comes on the next page with the same `sequence` and a later `offset`. |
 | `GET /api/runs/<runId>/github-changes` | Comments, labels, and reviews the run posted. |
 | `GET /api/projects/<owner>/<repo>/tasks/<item>` | The task around an issue or PR number: items, runs, posted comments. |
 | `GET /api/statistics?window=7d` | Tasks done, time per task, first time right. `/api/statistics/runs` for per-loop and per-agent figures. |
@@ -59,7 +60,7 @@ scripts/usine-api.sh POST /api/upgrade '{"timing":"now","version":"0.4.1-next.27
 
 ## Transcript queries
 
-Page `GET /api/runs/<runId>/transcript` back to the start, then sort the entries by `sequence` and search them: a `ToolStarted` entry's `text` holds the command, and the `ToolFinished` entry after it the output.
+Read one attempt at a time: for each attempt in the brief's `run.attempts`, page `GET /api/runs/<runId>/transcript?attempt=<attemptId>` back to its first entry. Join the fragments that share a `sequence` in `offset` order, then sort the entries by `sequence` and search them. A `ToolStarted` entry's `text` holds the command and a `callId`; the `ToolFinished` entry with the same `callId` holds the output. Match by `callId`, not by order: parallel tool calls and child sessions interleave.
 
 The runtime store is SQLite on the host (`.usine/runtime.sqlite`, table `usine_attempt_transcripts`), readable while the server runs, for a question that spans runs. The dogfood orchestrator has no `sqlite3` binary; copy the file out or use the API there.
 
