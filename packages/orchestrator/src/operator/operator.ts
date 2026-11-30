@@ -123,7 +123,7 @@ import {
   RosterAgentNotFoundError,
 } from "./run.ts";
 import { readRunningEvents, runSummaryView, declaredWorkers } from "./projection.ts";
-import { RunUsageReader } from "./usage.ts";
+import { RunUsageReader } from "./usage/usage.ts";
 import {
   RunGitHubChanges,
   type RunGitHubChangesError,
@@ -1180,7 +1180,7 @@ export {
   RunUsageView,
   TaskPoolUsageView,
   TaskUsageView,
-} from "./usage.ts";
+} from "./usage/view.ts";
 export {
   InfraFailureView,
   ProviderCapacityFailureView,

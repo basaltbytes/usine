@@ -19,7 +19,7 @@ import { RunReader, RunSummary, ProjectionRevision } from "@usine/engine/run-rea
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { OperatorStatistics } from "../../src/operator/statistics/statistics.ts";
-import { RunUsageReader } from "../../src/operator/usage.ts";
+import { RunUsageReader } from "../../src/operator/usage/usage.ts";
 import { configurationLayer } from "../support/configuration.ts";
 import { emptyCycleBudgets } from "../support/polling.ts";
 import { catalogPools } from "../support/pools.ts";

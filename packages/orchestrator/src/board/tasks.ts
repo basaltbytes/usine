@@ -13,7 +13,7 @@ import {
   BoardTaskView,
 } from "../operator/board.ts";
 import type { RunSummaryView } from "../operator/run.ts";
-import { type RunUsageView, taskUsage, taskHistoryUsage } from "../operator/usage.ts";
+import { type RunUsageView, taskUsage, taskHistoryUsage } from "../operator/usage/view.ts";
 import { type ProjectedItem, runNeedsAttention } from "./items.ts";
 
 const decodeUrl = Schema.decodeUnknownOption(Schema.URLFromString);

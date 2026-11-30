@@ -62,12 +62,8 @@ import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 import { durationSummary, runStatisticsView } from "../src/operator/statistics/runs.ts";
 import { type MergedTask, taskStatisticsView } from "../src/operator/statistics/tasks.ts";
 import { emptyCycleBudgets } from "./support/polling.ts";
-import {
-  RunUsageReader,
-  RunUsageView,
-  SessionUsageView,
-  UsageCostView,
-} from "../src/operator/usage.ts";
+import { RunUsageReader } from "../src/operator/usage/usage.ts";
+import { RunUsageView, SessionUsageView, UsageCostView } from "../src/operator/usage/view.ts";
 import { catalogPools } from "./support/pools.ts";
 
 const at = (instant: string) => DateTime.makeUnsafe(`2026-10-${instant}:00.000Z`);

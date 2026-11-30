@@ -1,7 +1,7 @@
 import { BoardRunHistory, ItemRunHistory, type RunSummary } from "@usine/engine/run-reader";
 import { Array as EffectArray, DateTime } from "effect";
 import { declaredWorkers, runSummaryView } from "../../src/operator/projection.ts";
-import { runUsageSource, taskUsage } from "../../src/operator/usage.ts";
+import { runUsageSource, taskUsage } from "../../src/operator/usage/view.ts";
 
 /** Supplies aggregate history for operator tests that inject saved runs. */
 export const boardHistory = (runs: ReadonlyArray<RunSummary>): BoardRunHistory =>
