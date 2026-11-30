@@ -363,6 +363,7 @@ export const logCodexLongRequest = Effect.fn("CodexTokenMeter.logLongRequest")(f
   tokenUsage: CodexTokenUsage["tokenUsage"],
   context: { readonly sessionId: string; readonly threadId: string },
 ) {
+  yield* Effect.annotateCurrentSpan(context);
   if (Option.isNone(reading.longRequest)) return;
   const details = {
     ...context,
