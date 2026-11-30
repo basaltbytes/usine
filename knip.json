@@ -13,7 +13,8 @@
   "workspaces": {
     ".": {
       "entry": ["infra/hetzner/gateway/apply.mjs", "scripts/effect-diagnostics/*.mjs"],
-      "project": []
+      "project": [],
+      "ignoreDependencies": ["@effect/language-service"]
     },
     "packages/agents": {
       "entry": [
@@ -24,17 +25,14 @@
       ]
     },
     "packages/cloudflare": {
-      "entry": ["src/worker.ts"],
-      "ignoreDependencies": ["cloudflare"]
+      "entry": ["src/worker.ts"]
     },
     "tooling/oxlint": {
-      "entry": ["plugin.ts"],
       "project": ["**/*.ts"]
     },
     "tooling/tsconfig": {
       "entry": [],
-      "project": [],
-      "ignoreDependencies": ["@effect/language-service"]
+      "project": []
     },
     "apps/docs": {
       "ignoreDependencies": ["@usine/orchestrator"]
