@@ -489,6 +489,14 @@ const makeOperator = Effect.gen(function* () {
         (ask) => ask.repository,
       ),
     );
+  const askRepository = (askId: CycleBudgetAskId) =>
+    Effect.flatMap(
+      openAskRepository(askId),
+      Option.match({
+        onNone: () => budgets.answeredAskRepository(askId),
+        onSome: (repository) => Effect.succeedSome(repository),
+      }),
+    );
   /** The targets that a write member checks its permission on. */
   const executingTargets = (instance: LoadedInstance): WriteTargets<ExecutingTargetErrors> => ({
     run: (runId) =>
@@ -502,7 +510,7 @@ const makeOperator = Effect.gen(function* () {
     // An answered ask keeps its project, so a repeated reset answers its operators the same.
     cycleBudgetAsk: (askId) =>
       Effect.flatMap(
-        budgets.askRepository(askId),
+        askRepository(askId),
         Option.match({
           onNone: () =>
             Effect.as(

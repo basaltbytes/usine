@@ -47,8 +47,8 @@ export class CycleBudgets extends Context.Service<
     ) => Effect.Effect<CycleGeneration, EnginePersistenceError>;
     /** Returns all unanswered cycle-budget Asks, including those for Items whose labels no longer match. */
     readonly asks: Effect.Effect<ReadonlyArray<CycleBudgetAsk>, EnginePersistenceError>;
-    /** Returns the repository of an open or answered Ask, or `None` for any other ID. */
-    readonly askRepository: (
+    /** Returns the repository of an Ask that a reset answered, or `None` for any other ID. */
+    readonly answeredAskRepository: (
       askId: CycleBudgetAskId,
     ) => Effect.Effect<Option.Option<RepositoryName>, EnginePersistenceError>;
     /**
@@ -114,24 +114,17 @@ export class CycleBudgets extends Context.Service<
             ),
           ),
       ).pipe(Effect.withSpan("CycleBudgets.asks"));
-      const askRepository = Effect.fn("CycleBudgets.askRepository")(function* (
+      const answeredAskRepository = Effect.fn("CycleBudgets.answeredAskRepository")(function* (
         askId: CycleBudgetAskId,
       ) {
         yield* Effect.annotateCurrentSpan({ askId });
-        const open = (yield* asks).find(({ id }) => id === askId);
-        if (open !== undefined) return Option.some(open.repository);
-        const answered = yield* database
-          .select({ repository: itemCycleBudgets.repository })
-          .from(cycleResets)
-          .innerJoin(itemCycleBudgets, eq(itemCycleBudgets.itemKey, cycleResets.itemKey))
-          .where(eq(cycleResets.askId, askId))
-          .execute()
+        return yield* queries
+          .answeredAskRepository(askId)
           .pipe(
             Effect.mapError((cause) =>
               EnginePersistenceError.make({ operation: "read answered cycle ask", cause }),
             ),
           );
-        return Option.fromUndefinedOr(answered[0]?.repository);
       });
       const reset = Effect.fn("CycleBudgets.reset")(function* (
         askId: CycleBudgetAskId,
@@ -351,7 +344,7 @@ export class CycleBudgets extends Context.Service<
       return {
         generation,
         asks,
-        askRepository,
+        answeredAskRepository,
         reset,
         close,
         pendingResets,
