@@ -39,6 +39,7 @@ packages:
   - nftables
   - polkitd
   - rsync
+  - zstd
 
 write_files:
   - path: /etc/ssh/sshd_config.d/10-usine-orchestrator.conf
