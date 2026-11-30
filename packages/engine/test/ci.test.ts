@@ -46,6 +46,7 @@ import { RunId } from "@usine/core/run";
 import {
   approvalEvent,
   type AttemptPlan,
+  committedBeforeCrash,
   conditionLayer,
   engineLayer,
   executorLayer,
@@ -644,18 +645,38 @@ it.live(
   () =>
     withInstance((directory) =>
       Effect.gen(function* () {
-        const worker = yield* slottedExecutor([Effect.succeed(stepResult("Completed"))]);
+        const source = Submission.make({
+          ...submission({ number: 1 }),
+          cycleLimit: Option.some(CycleLimit.make(1)),
+        });
+        // The source Run closes before the engine starts, so no Run fiber gives the Item's queue
+        // its turn while the test submits the competing Events.
+        yield* committedBeforeCrash(directory, (store) =>
+          Effect.gen(function* () {
+            const sourceId = RunId.make("source");
+            yield* store.recordAndClaim(source, sourceId);
+            const started = yield* store.beginAttempt(
+              sourceId,
+              WorkerName.make("local"),
+              "local",
+              Option.none(),
+            );
+            assert(started._tag === "AttemptStarted");
+            yield* store.finishAttempt(
+              started.execution.attempt,
+              Result.succeed(stepResult("Completed")),
+            );
+          }),
+        );
+        const worker = yield* slottedExecutor([]);
         yield* Effect.scoped(
           Effect.gen(function* () {
             const engine = yield* RunEngine;
             const budgets = yield* CycleBudgets;
-            const source = Submission.make({
-              ...submission({ number: 1 }),
-              cycleLimit: Option.some(CycleLimit.make(1)),
-            });
-            const accepted = yield* engine.submit(source);
-            assert(accepted._tag === "Claimed");
-            yield* waitFor(engine, accepted.runId, ({ run }) => run.state._tag === "Succeeded");
+            assert.strictEqual(
+              (yield* engine.inspect(RunId.make("source"))).run.state._tag,
+              "Succeeded",
+            );
             const ci = Submission.make({
               ...source,
               event: submission({ number: 2 }).event,
