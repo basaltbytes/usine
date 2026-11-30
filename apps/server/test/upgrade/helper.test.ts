@@ -79,7 +79,10 @@ const run = (
     | "migrated-startup-wait"
     | "migrated-startup-deadline"
     | "bad-backup"
-    | "missing-backup",
+    | "missing-backup"
+    | "backup-hook"
+    | "failed-backup-hook"
+    | "invalid-backup-hook",
   shutdown: "normal" | "exit-term" | "exit-kill" | "stuck" = "normal",
   manager: "systemd" | "launchd" = "systemd",
 ) => {
@@ -354,6 +357,22 @@ ${helper}`,
       environment.USINE_UPGRADE_BACKUP_KEEP = "2";
     }
     if (scenario === "invalid-retention") environment.USINE_UPGRADE_BACKUP_KEEP = "0";
+    if (scenario === "backup-hook" || scenario === "failed-backup-hook") {
+      const hook = join(executables, "backup-hook.sh");
+      writeFileSync(
+        hook,
+        scenario === "backup-hook"
+          ? '#!/bin/bash\nprintf "%s|%s|%s\\n" "$1" "$2" "$3" >> "$folder/hook.log"\n'
+          : "#!/bin/bash\necho 'remote upload failed' >&2\nexit 1\n",
+      );
+      chmodSync(hook, 0o700);
+      environment.USINE_UPGRADE_BACKUP_HOOK = hook;
+      environment.USINE_UPGRADE_BACKUP_KEEP = "1";
+      mkdirSync(join(backupRoot, "backup.old00001"));
+    }
+    if (scenario === "invalid-backup-hook") {
+      environment.USINE_UPGRADE_BACKUP_HOOK = "relative/hook.sh";
+    }
     const execute = () => {
       const result = spawnSync("bash", [script], {
         cwd: root,
@@ -418,6 +437,9 @@ ${helper}`,
         readFileSync(join(folder, "result.json"), "utf8"),
       ),
       commands: readFileSync(join(folder, "commands"), "utf8"),
+      hookLog: existsSync(join(folder, "hook.log"))
+        ? readFileSync(join(folder, "hook.log"), "utf8").trim()
+        : undefined,
     };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -496,6 +518,43 @@ describe.skipIf(!hasUpgradeTools)("upgrade helper (requires GNU tools and flock)
     expect(result.retained).toContain(result.current);
     expect(result.output).toContain("status=failed; check the upgrade service output");
   });
+
+  it(
+    "invokes USINE_UPGRADE_BACKUP_HOOK after readiness and prunes older local backups",
+    slowCli,
+    () => {
+      const result = run("backup-hook");
+      expect(result.failed, result.output).toBe(false);
+      expect(result.record.status).toBe("good");
+      expect(result.hookLog).toBe(`${result.current}|1.0.0|2.0.0`);
+      expect(result.output).toContain("upgrade backup-hook ");
+      expect(result.output).toContain("status=complete");
+      expect(result.retained).toEqual([result.current]);
+    },
+  );
+
+  it("keeps a healthy upgrade when USINE_UPGRADE_BACKUP_HOOK fails", slowCli, () => {
+    const result = run("failed-backup-hook");
+    expect(result.failed, result.output).toBe(false);
+    expect(result.record.status).toBe("good");
+    expect(result.running).toBe("@usine/server@2.0.0");
+    expect(result.output).toContain("upgrade backup-hook ");
+    expect(result.output).toContain("status=failed; check the upgrade service output");
+    expect(result.retained).toEqual([result.current]);
+  });
+
+  it(
+    "rejects a misconfigured USINE_UPGRADE_BACKUP_HOOK before stopping the server",
+    slowCli,
+    () => {
+      const result = run("invalid-backup-hook");
+      expect(result.failed).toBe(true);
+      assert(result.record.status === "failed");
+      expect(result.record.reason).toContain("USINE_UPGRADE_BACKUP_HOOK");
+      expect(result.running).toBe("@usine/server@1.0.0");
+      expect(result.commands).not.toContain("stop");
+    },
+  );
 
   it("retains every backup when an upgrade rolls back", slowCli, () => {
     const result = run("failed-retention");

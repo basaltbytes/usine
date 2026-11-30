@@ -68,7 +68,11 @@ jobs:
       - name: Build
         env:
           PLATFORM: ${{ matrix.platform }}
-        run: docker buildx build --platform "$PLATFORM" --load --tag usine-worker:smoke infra/worker-image
+        run: |
+          arch=${PLATFORM#linux/}
+          docker buildx build --platform "$PLATFORM" \
+            --cache-from "type=registry,ref=${IMAGE}:buildcache-${arch}" \
+            --load --tag usine-worker:smoke infra/worker-image
       - name: Smoke test
         run: |
           docker run --rm usine-worker:smoke bash -euc '
@@ -109,7 +113,8 @@ jobs:
             done
             printf "opencode: "
             opencode --version'
-      # Rebuilds from the build cache of the Build step.
+      # Rebuilds from the build cache of the Build step and updates the registry
+      # layer cache once the smoke tests pass.
       - name: Push by digest
         id: push
         if: github.event_name != 'pull_request'
@@ -117,8 +122,11 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          arch=${PLATFORM#linux/}
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker buildx build --platform "$PLATFORM" \
+            --cache-from "type=registry,ref=${IMAGE}:buildcache-${arch}" \
+            --cache-to "type=registry,ref=${IMAGE}:buildcache-${arch},mode=max" \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --output "type=image,name=${IMAGE},push-by-digest=true,name-canonical=true,push=true" \
@@ -126,7 +134,7 @@ jobs:
             infra/worker-image
           digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Unexpected digest: $digest" >&2; exit 1; }
-          echo "digest_${PLATFORM#linux/}=$digest" >> "$GITHUB_OUTPUT"
+          echo "digest_${arch}=$digest" >> "$GITHUB_OUTPUT"
 
   publish:
     name: Publish
