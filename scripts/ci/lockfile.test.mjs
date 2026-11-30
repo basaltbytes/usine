@@ -14,3 +14,13 @@ test("the lockfile resolves one @types/node, at the catalog version", () => {
     "packages that don't declare @types/node load the hoisted copy, so a second version can break the build after an incremental install",
   );
 });
+
+test("the lockfile resolves one cn, at the override version", () => {
+  const { overrides } = readYaml("pnpm-workspace.yaml");
+  const { packages } = readYaml("pnpm-lock.yaml");
+  assert.deepEqual(
+    Object.keys(packages).filter((key) => key.startsWith("cn@")),
+    [`cn@${overrides.cn}`],
+    "@shadcn/lint warns on every run when the linted project resolves a cn older than its bundled copy",
+  );
+});
