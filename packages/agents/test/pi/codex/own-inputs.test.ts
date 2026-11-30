@@ -658,7 +658,14 @@ it.effect("reads no operator message at the record of a bare steer with the same
       yield* running.steer(guidance.message);
       yield* recordInTurn(notifications, receipts, "thread-1", "turn-1", "first", guidance.message);
       assert.deepStrictEqual(reads, [], "the record may be the bare steer's");
-      yield* recordInTurn(notifications, receipts, "thread-1", "turn-1", "second", guidance.message);
+      yield* recordInTurn(
+        notifications,
+        receipts,
+        "thread-1",
+        "turn-1",
+        "second",
+        guidance.message,
+      );
       assert.deepStrictEqual(reads, [guidance.id]);
     }).pipe(
       Effect.provide([server, NodeServices.layer]),
