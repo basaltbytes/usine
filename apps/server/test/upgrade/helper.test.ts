@@ -373,7 +373,7 @@ ${helper}`,
         scenario === "backup-hook" || scenario === "rollback-backup-hook"
           ? '#!/bin/bash\nprintf "%s|%s|%s|%s|%s\\n" "$1" "$2" "$3" "$(cat "$folder/running")" "$(cat "$folder/result.json")" >> "$folder/hook.log"\n'
           : scenario === "hung-backup-hook"
-            ? "#!/bin/bash\ntrap '' TERM\nsleep 60\n"
+            ? "#!/bin/bash\ntrap '' TERM\ncommand -p sleep 60\n"
             : "#!/bin/bash\necho 'remote upload failed' >&2\nexit 1\n",
       );
       chmodSync(hook, 0o700);
@@ -383,7 +383,7 @@ ${helper}`,
       if (scenario === "hung-backup-hook") {
         command(
           "timeout",
-          `echo "timeout $*" >> "$folder/commands"\nif [ "$1" = -k ] && [ "$2" = 30s ] && [ "$3" = 15m ]; then\n  shift 3\n  exec /usr/bin/timeout -k 0.2s 0.2s "$@"\nfi\nexec /usr/bin/timeout "$@"`,
+          `echo "timeout $*" >> "$folder/commands"\nreal_timeout=$(command -p -v timeout)\nif [ "$1" = -k ] && [ "$2" = 30s ] && [ "$3" = 15m ]; then\n  shift 3\n  exec "$real_timeout" -k 0.2s 0.2s "$@"\nfi\nexec "$real_timeout" "$@"`,
         );
       }
     }
