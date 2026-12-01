@@ -26,7 +26,7 @@ The listener answers from the moment it accepts connections, in setup mode too. 
 
 Missing or invalid App credentials start setup mode. Polling and schedules stay idle until setup completes. Worker preflight failure stops runtime startup. The App secrets file, `.usine/github-app.json`, must be a regular file with mode `0600`; environment values override corresponding file fields.
 
-A second process cannot run the same instance folder. Temporary paths are refused by default because runtime state needs persistent storage. On macOS, startup warns if system sleep can interrupt remote sessions. Logs use ISO 8601 UTC timestamps.
+A second process cannot run the same instance folder. Temporary paths are refused by default because runtime state needs persistent storage. On Linux, `usine up` refuses an instance folder on a Windows drive that WSL mounts, such as `/mnt/c`, with no override: the drive can't keep the credential files at mode `0600`, and the runtime database isn't safe on it. See [Run usine on Windows](/guides/run-usine-on-windows/). On macOS, startup warns if system sleep can interrupt remote sessions. Logs use ISO 8601 UTC timestamps.
 
 Session usage and pool rate-limit projection updates, including pool reset scheduling decisions, log at Debug. Use `usine up --log-level debug` or `USINE_LOG_LEVEL=debug` to include these per-report diagnostics. Reaching a pool reset deadline logs at Info.
 
