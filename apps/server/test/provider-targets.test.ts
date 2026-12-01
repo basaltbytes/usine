@@ -355,6 +355,7 @@ ${["missing-token", "unreachable", "outdated", "older-gateway"]
             id: plan.id,
             label: "Test plan",
             accepts: { apiKey: true, login: null },
+            mark: null,
             credential: "api-key",
             expiresAt: null,
             lastRefresh: null,
@@ -638,4 +639,80 @@ it.live("logs local provider availability changes once at info across repeated p
       ),
     ),
   ),
+);
+
+it.live(
+  "gives a provider that a gateway reports without a mark the mark of this orchestrator's catalog",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped();
+        // A gateway from before marks reports each provider without one.
+        const entry =
+          '{"provider":"anthropic-messages","id":"anthropic","label":"Anthropic","accepts":{"apiKey":true,"login":"claude"},"credential":null,"expiresAt":null,"lastRefresh":null}';
+        const report = `{"providers":[${entry}],"catalog":[${entry}]}`;
+        yield* fs.writeFileString(
+          `${directory}/ssh`,
+          `#!/bin/sh\ncat >/dev/null\nprintf '%s\\n200' '${report}'\n`,
+          { mode: 0o700 },
+        );
+        const parser = yield* ConfigParser;
+        const config = yield* parser.parseUsineYaml(
+          InstancePath.make("usine.yaml"),
+          `version: 2
+operator: operator
+repos: []
+workers:
+  - name: remote
+    kind: ssh
+    destination: worker
+    root: /srv/usine
+    gateway:
+      domain: gw.test
+      destination: earlier-gateway
+      admin_port: 9000
+      admin_token_env: TEST_GATEWAY_ADMIN_TOKEN
+`,
+        );
+        const store = yield* ConfigurationStore;
+        const native = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const transport = ChildProcessSpawner.make((command) =>
+          native.spawn(ChildProcess.setEnv(command, { PATH: `${directory}:/usr/bin:/bin` })),
+        );
+        const context = yield* Layer.build(
+          ProviderTargets.layer(Effect.succeed(config.workers), Option.none()).pipe(
+            Layer.provide(Layer.succeed(ConfigurationStore, store)),
+            Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, transport)),
+            Layer.provide(
+              Layer.succeed(
+                ConfigProvider.ConfigProvider,
+                ConfigProvider.fromUnknown({ HOME: directory }),
+              ),
+            ),
+          ),
+        );
+        const reported = yield* Context.get(context, ProviderTargets)
+          .get("earlier-gateway")
+          .pipe(
+            Effect.provideService(
+              ConfigProvider.ConfigProvider,
+              ConfigProvider.fromUnknown({
+                TEST_GATEWAY_ADMIN_TOKEN: "test-admin-token-private-0123456789",
+              }),
+            ),
+          );
+        assert.deepStrictEqual(
+          reported.providers.map((provider) => [provider.id, provider.mark]),
+          [[anthropic.id, Option.getOrNull(anthropic.mark)]],
+        );
+      }),
+    ).pipe(
+      Effect.provide(
+        memoryConfigurationLayer.pipe(
+          Layer.provideMerge(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
 );
