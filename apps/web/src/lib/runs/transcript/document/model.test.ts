@@ -113,7 +113,12 @@ const attempt = (outcome: AttemptView["outcome"]) =>
 const document = (
   events: ReadonlyArray<TranscriptEventView>,
   attempts: ReadonlyArray<AttemptView>,
-) => readerDocument(projectTranscript(events, attempts, [], new Set()), attempts, events);
+) =>
+  readerDocument(
+    projectTranscript(events, attempts, [], new Set(), (harness) => harness),
+    attempts,
+    events,
+  );
 const shown = (rows: ReadonlyArray<ChapterRow>) =>
   rows.flatMap((row) =>
     row._tag === "Message" ? [`${row.speaker.name}: ${row.text}`] : [row._tag],
@@ -294,7 +299,7 @@ describe("checkpoints", () => {
     const chapter = document(events, [attempt(FailedAttemptView.make({ failure }))]).chapters[0];
     assert.isDefined(chapter);
     assert.deepEqual(
-      outlineEntries(chapter).map((entry) =>
+      outlineEntries(chapter, (harness) => harness).map((entry) =>
         entry._tag === "Turns"
           ? `${entry.speaker}: ${entry.turns.map(({ text }) => text).join(" | ")}`
           : `[${entry.checkpoint.kind} ${entry.checkpoint.tone}] ${entry.checkpoint.speaker ?? "-"}: ${entry.checkpoint.text}`,
@@ -625,7 +630,7 @@ describe("connectivity", () => {
     assert.deepStrictEqual(chapter.connectivity, []);
     assert.strictEqual(notes(chapter.rows).at(-1), "plain: usine-worker-1 answering");
     assert.deepStrictEqual(
-      chapterCheckpoints(chapter).map(({ key }) => key),
+      chapterCheckpoints(chapter, (harness) => harness).map(({ key }) => key),
       ["event:6"],
     );
   });
@@ -670,7 +675,7 @@ describe("connectivity", () => {
       "plain: Provider reachable again after 3 retries",
       "plain: usine-worker-1 answering again. Silent for 6s",
     ]);
-    assert(chapterCheckpoints(chapter).some(({ key }) => key === "event:10"));
+    assert(chapterCheckpoints(chapter, (harness) => harness).some(({ key }) => key === "event:10"));
     const failure = InfraFailureView.make({ message: "Worker disconnected" });
     const ended = document(
       [...events, record(9, FailedTranscriptView.make({ failure }))],
@@ -780,7 +785,13 @@ describe("background work", () => {
     const partialNotes = (events: ReadonlyArray<TranscriptEventView>) => {
       const attempts = [attempt(null)];
       const chapter = readerDocument(
-        projectTranscript(events, attempts, [firstLaunch], new Set([attemptId])),
+        projectTranscript(
+          events,
+          attempts,
+          [firstLaunch],
+          new Set([attemptId]),
+          (harness) => harness,
+        ),
         attempts,
         events,
       ).chapters[0];

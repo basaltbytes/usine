@@ -1,6 +1,7 @@
-import { useHarnessLabel, usePoolLabel } from "~/lib/configuration/capabilities";
+import { usePoolLabel } from "~/lib/configuration/capabilities";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import { DateTime, Option } from "effect";
+import { HarnessName } from "~/components/harness-name";
 import { Markdown } from "~/components/markdown";
 import { Meta } from "~/components/runs/transcript/meta";
 import { Value } from "~/components/runs/transcript/value";
@@ -16,7 +17,6 @@ type AttemptMetaProps = {
 };
 
 export const AttemptMeta = ({ chapter, runTask }: AttemptMetaProps) => {
-  const harnessLabel = useHarnessLabel();
   const poolLabel = usePoolLabel();
   const attempt = Option.getOrUndefined(chapter.attempt);
   const parent = chapter.sessions.find(({ session }) => session._tag === "ParentSession");
@@ -48,9 +48,13 @@ export const AttemptMeta = ({ chapter, runTask }: AttemptMetaProps) => {
           onSome: (model) => (
             <Meta
               label={
-                parent === undefined
-                  ? "Parent model"
-                  : `Parent on ${harnessLabel(parent.session.brain.harness)},`
+                parent === undefined ? (
+                  "Parent model"
+                ) : (
+                  <>
+                    Parent on <HarnessName harness={parent.session.brain.harness} />,
+                  </>
+                )
               }
               value={<Value>{model}</Value>}
             />
@@ -59,7 +63,11 @@ export const AttemptMeta = ({ chapter, runTask }: AttemptMetaProps) => {
         {children.map((child) => (
           <Meta
             key={child.id}
-            label={`Child ${child.agent} on ${harnessLabel(child.brain.harness)},`}
+            label={
+              <>
+                Child {child.agent} on <HarnessName harness={child.brain.harness} />,
+              </>
+            }
             value={
               <>
                 <Value>{child.brain.model}</Value>, {child.brain.effort} effort
@@ -69,7 +77,11 @@ export const AttemptMeta = ({ chapter, runTask }: AttemptMetaProps) => {
         ))}
         {children.length === 0 && attempt !== undefined && (
           <Meta
-            label={`Agent ${attempt.agent} on ${harnessLabel(attempt.brain.harness)},`}
+            label={
+              <>
+                Agent {attempt.agent} on <HarnessName harness={attempt.brain.harness} />,
+              </>
+            }
             value={
               <>
                 <Value>{attempt.brain.model}</Value>, {attempt.brain.effort} effort

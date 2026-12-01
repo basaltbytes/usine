@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { HandedOff } from "@usine/core/run/state";
@@ -57,9 +58,11 @@ it("keeps a handed-off task in flight with the fix run status and link", () => {
   assert.strictEqual(row.status._tag, "Running");
   assert.strictEqual(taskCounts(rows), "1 in flight");
   const markup = renderToStaticMarkup(
-    <WithRouter>
-      <Status row={row} now={Date.now()} />
-    </WithRouter>,
+    <QueryClientProvider client={new QueryClient()}>
+      <WithRouter>
+        <Status row={row} now={Date.now()} />
+      </WithRouter>
+    </QueryClientProvider>,
   );
   assert.include(markup, "Running fix");
   assert.include(markup, `run=${fix.id}`);

@@ -32,6 +32,7 @@ export const OPENCODE_GO_BASE_URL = "USINE_OPENCODE_GO_BASE_URL";
 export const opencode = HarnessDescriptor.make({
   id: Harness.make("opencode"),
   label: "OpenCode",
+  mark: Option.getOrNull(opencodeGo.mark),
   worker: WorkerRequirements.make({
     // The launcher's install script fetches only the binary of the worker's platform.
     install: [{ name: "@opencode/cli", version: OPENCODE_VERSION, method: "launcher" }],

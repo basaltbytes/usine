@@ -6,6 +6,7 @@ import {
 import { entityKey } from "~/features/configuration/lib/entities";
 import type { ConfigurationView, SettingsView } from "@usine/orchestrator/operator";
 import type { ReactNode } from "react";
+import { BrainLine } from "~/components/brain-line";
 import { ConfigurationPage } from "~/features/configuration/components/section";
 
 interface Setting {
@@ -101,9 +102,7 @@ const groups = (
       : [
           {
             key: "settings.supervisor",
-            value: mono(
-              `${settings.supervisor.harness} ${settings.supervisor.model} ${settings.supervisor.effort}`,
-            ),
+            value: <BrainLine brain={settings.supervisor} />,
             effect: supervisorCopy.effect,
           },
           settings.supervisor.ownTools === null

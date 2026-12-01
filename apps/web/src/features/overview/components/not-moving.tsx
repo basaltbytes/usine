@@ -16,6 +16,7 @@ import { StallAction } from "~/components/stall/action";
 import { stallSentence } from "~/lib/stall/strings";
 import { stallRun } from "~/lib/tasks/model";
 import { EmptyLine, RunPageLink, RunRow } from "~/components/overview/section";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type StalledRowProps = {
   readonly stalled: StalledItemView;
@@ -27,6 +28,7 @@ type StalledRowProps = {
 };
 
 const StalledRow = ({ stalled, overview, now, readOnly, narrow }: StalledRowProps) => {
+  const harnessLabel = useHarnessLabel();
   const run = stallRun(stalled);
   const { origin } = itemIdentity(overview, stalled.item);
   const title = (
@@ -39,13 +41,14 @@ const StalledRow = ({ stalled, overview, now, readOnly, narrow }: StalledRowProp
   );
   const item = run === null ? title : <RunPageLink run={run}>{title}</RunPageLink>;
   const action = <StallAction stalled={stalled} readOnly={readOnly} appearance="row" />;
+  const sentence = stallSentence(stalled, now, harnessLabel);
   if (narrow)
     return (
       <RunRow run={run}>
         <FillCell size="roomy" className="align-top whitespace-normal">
           {item}
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{stalled.loop}</p>
-          <p className="mt-1 text-sm text-foreground/90">{stallSentence(stalled, now)}</p>
+          <p className="mt-1 text-sm text-foreground/90">{sentence}</p>
           <div className="-ml-2.5 empty:hidden [&>span]:items-start">{action}</div>
         </FillCell>
       </RunRow>
@@ -59,7 +62,7 @@ const StalledRow = ({ stalled, overview, now, readOnly, narrow }: StalledRowProp
         {stalled.loop}
       </TableCell>
       <TableCell size="roomy" tone="subtle" className="w-3/5 align-top whitespace-normal">
-        {stallSentence(stalled, now)}
+        {sentence}
       </TableCell>
       <TableCell className="text-right align-top">{action}</TableCell>
     </RunRow>

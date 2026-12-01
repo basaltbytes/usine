@@ -1,3 +1,4 @@
+import type { Harness } from "@usine/core/agent/brain";
 import { OPEN_STATE_TAGS } from "@usine/core/run/state";
 import type {
   BoardLaneView,
@@ -39,7 +40,10 @@ export const runLineSince = (run: RunSummaryView): string | null => {
 };
 
 /** Returns the failure message of the newest Run that needs attention, or `null`. */
-export const itemFailure = (item: BoardTaskView): string | null => failedRun(item)?.message ?? null;
+export const itemFailure = (
+  item: BoardTaskView,
+  harnessLabel: (id: Harness) => string,
+): string | null => failedRun(item, harnessLabel)?.message ?? null;
 
 /** Returns the card's labels without the lane's own labels. */
 export const cardLabels = (item: BoardTaskView, lane: BoardLaneView): ReadonlyArray<string> => {

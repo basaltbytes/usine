@@ -1,3 +1,4 @@
+import type { Harness } from "@usine/core/agent/brain";
 import type { StalledItemView } from "@usine/orchestrator/operator";
 import { Match } from "effect";
 import { handedOff, waitingForCi } from "~/lib/runs/strings";
@@ -28,6 +29,7 @@ const stallTone = ({ reason }: StalledItemView): string =>
 export const statusLine = (
   { last, status }: TaskRow,
   now: number,
+  harnessLabel: (id: Harness) => string,
 ): {
   /** The state mark's tone; `Done` shows the current item's GitHub state instead. */
   readonly state: string;
@@ -37,7 +39,7 @@ export const statusLine = (
   const at = runActivityAt(last);
   const stallLine = (stall: StalledItemView) => ({
     state: stallTone(stall),
-    words: `${last.loop !== stall.loop && !stallNamesLoop(stall) ? `${stall.loop} ` : ""}${stallSentence(stall, now)}`,
+    words: `${last.loop !== stall.loop && !stallNamesLoop(stall) ? `${stall.loop} ` : ""}${stallSentence(stall, now, harnessLabel)}`,
     at: null,
   });
   return Match.valueTags(status, {

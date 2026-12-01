@@ -5,6 +5,8 @@ import {
   type ProviderConnection,
   type ProviderLoginView,
 } from "@usine/gateway/credentials";
+import type { BrandMark } from "@usine/core/agent/mark";
+import { BrandMarkIcon } from "~/components/brand-mark";
 import { CommandButton } from "~/components/command-palette/button";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -42,15 +44,30 @@ import {
   working,
 } from "./strings";
 
+type RowHeadingProps = {
+  readonly name: string;
+  readonly mark: BrandMark | null;
+};
+
+/** Renders a row's provider name, after the provider's mark if it has one. */
+const RowHeading = ({ name, mark }: RowHeadingProps) => (
+  <h3 className="flex items-center gap-2 font-medium">
+    {mark !== null && <BrandMarkIcon mark={mark} />}
+    {name}
+  </h3>
+);
+
 export const ProviderUnavailableRow = ({
   name,
+  mark,
   message,
 }: {
   readonly name: string;
+  readonly mark: BrandMark | null;
   readonly message: string;
 }) => (
   <section className="flex flex-col gap-1 border-t py-4" aria-label={name}>
-    <h3 className="font-medium">{name}</h3>
+    <RowHeading name={name} mark={mark} />
     <p className="text-xs text-muted-foreground" role="status">
       {message}
     </p>
@@ -141,7 +158,7 @@ export const ProviderConnectionRow = ({
     <section className="flex flex-col gap-3 border-t py-4" aria-label={name}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
-          <h3 className="font-medium">{name}</h3>
+          <RowHeading name={name} mark={connection.mark} />
           <p className="text-xs text-muted-foreground" role="status">
             {connection.credential === null
               ? disconnected

@@ -35,6 +35,7 @@ import { openedTitle, retryDescription, runActionLabel } from "~/lib/runs/string
 import type { RunActions } from "~/hooks/runs/actions";
 import type { CardRunAgain } from "~/hooks/projects/run-again";
 import { TextTooltip } from "~/components/text-tooltip";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 /** The other writable lanes a card can move to; `disabled` while a move is pending. */
 export interface CardMoves {
@@ -110,6 +111,7 @@ export const CardMenu = ({
   again,
   className,
 }: CardMenuProps) => {
+  const harnessLabel = useHarnessLabel();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const subject = itemName(item);
   const pastCount = item.runCount - (run === null ? 0 : 1);
@@ -162,7 +164,7 @@ export const CardMenu = ({
           )}
           {run?.canRetry && (
             <DropdownMenuItem
-              title={retryDescription(run.agentBrain)}
+              title={retryDescription(run.agentBrain, harnessLabel)}
               onClick={() => action.mutate({ runId: run.id, request: { action: "retry" } })}
             >
               {runActionLabel.retry}

@@ -13,6 +13,7 @@ import {
   needOpenFixRunLabel,
 } from "~/lib/needs-you/strings";
 import { runActionLabel, runActionProgress } from "~/lib/runs/strings";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type RunFailureAskProps = {
   readonly need: RunFailureNeed;
@@ -25,6 +26,7 @@ type RunFailureAskProps = {
  * refuses while CI on the same head hasn't passed, and the entry shows why.
  */
 export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
+  const harnessLabel = useHarnessLabel();
   const openRun = useOpenRun();
   const permitted = useCanOperateRepository(need.repository);
   const action = useRunAction();
@@ -33,7 +35,7 @@ export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
   const attemptId = need.unfinishedCiAttemptId;
   return (
     <NeedItem
-      copy={needCopy(need)}
+      copy={needCopy(need, harnessLabel)}
       loop={need.loop}
       dismiss={dismiss}
       open={() => openRun(need.runId)}

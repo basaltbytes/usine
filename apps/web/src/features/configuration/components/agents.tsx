@@ -1,4 +1,4 @@
-import { useHarnessLabel } from "~/lib/configuration/capabilities";
+import { HarnessName } from "~/components/harness-name";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type {
@@ -44,7 +44,6 @@ const agentCounts = (configuration: ConfigurationView): string =>
 type AgentRowProps = { readonly agent: AgentFileView };
 
 const AgentRow = ({ agent }: AgentRowProps) => {
-  const harnessLabel = useHarnessLabel();
   const navigate = useNavigate();
   const params = { agent: agent.name };
   return (
@@ -59,7 +58,9 @@ const AgentRow = ({ agent }: AgentRowProps) => {
           {agent.name}
         </Link>
       </TableCell>
-      <TableCell>{harnessLabel(agent.harness)}</TableCell>
+      <TableCell>
+        <HarnessName harness={agent.harness} />
+      </TableCell>
       <TableCell variant="mono">{agent.model}</TableCell>
       <TableCell className="hidden sm:table-cell">{agent.effort}</TableCell>
       <FillCell tone="muted" className="hidden whitespace-normal md:table-cell">
@@ -140,37 +141,36 @@ export const AgentsList = ({ configuration }: AgentsListProps) => {
 
 type AgentFactsProps = { readonly agent: AgentFileView };
 
-const AgentFacts = ({ agent }: AgentFactsProps) => {
-  const harnessLabel = useHarnessLabel();
-  return (
-    <Facts>
-      <Fact label="Harness">{harnessLabel(agent.harness)}</Fact>
-      <Fact label="Model">
-        <code className="font-mono text-xs">{agent.model}</code>
-      </Fact>
-      <Fact label="Effort">{agent.effort}</Fact>
-      <Fact label="Loops">
-        {agent.loops.length === 0 ? (
-          <Unset>No loop uses this agent</Unset>
-        ) : (
-          <ul className="flex flex-col gap-0.5">
-            {agent.loops.map((loop) => (
-              <li key={loop}>
-                <Link
-                  to="/configuration/loops/$loop"
-                  params={{ loop }}
-                  className="text-primary hover:underline"
-                >
-                  {loop}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Fact>
-    </Facts>
-  );
-};
+const AgentFacts = ({ agent }: AgentFactsProps) => (
+  <Facts>
+    <Fact label="Harness">
+      <HarnessName harness={agent.harness} />
+    </Fact>
+    <Fact label="Model">
+      <code className="font-mono text-xs">{agent.model}</code>
+    </Fact>
+    <Fact label="Effort">{agent.effort}</Fact>
+    <Fact label="Loops">
+      {agent.loops.length === 0 ? (
+        <Unset>No loop uses this agent</Unset>
+      ) : (
+        <ul className="flex flex-col gap-0.5">
+          {agent.loops.map((loop) => (
+            <li key={loop}>
+              <Link
+                to="/configuration/loops/$loop"
+                params={{ loop }}
+                className="text-primary hover:underline"
+              >
+                {loop}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Fact>
+  </Facts>
+);
 
 type AgentDetailProps = {
   readonly name: string;

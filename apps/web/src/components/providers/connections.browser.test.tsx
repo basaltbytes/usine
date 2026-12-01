@@ -9,6 +9,7 @@ import {
   ModelProvider,
   ModelProviderId,
   openai,
+  opencodeGo,
   ProviderProtocol,
   RoutePattern,
   WireProtocol,
@@ -307,6 +308,83 @@ it("connects the API key of a provider without a subscription login, with no sig
       .element(page.getByRole("button", { name: "Disconnect Test plan", exact: true }))
       .toBeVisible();
     expect(host.textContent).not.toContain("private-plan-key");
+  } finally {
+    root.unmount();
+    host.remove();
+    client.clear();
+    globalThis.fetch = originalFetch;
+  }
+});
+
+it("shows each provider's mark before its name, with the vendor's dark drawing in the dark theme", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const state: ProviderStatus = {
+    targets: [
+      {
+        target: "local",
+        label: "Local harnesses",
+        providers: [
+          {
+            provider: anthropic.slot,
+            ...providerEntry(anthropic),
+            error: "Claude Code not found on PATH. Install it to connect Claude.",
+          },
+          ...[openai, opencodeGo].map((entry) => ({
+            provider: entry.slot,
+            ...providerEntry(entry),
+            credential: null,
+            expiresAt: null,
+            lastRefresh: null,
+          })),
+        ],
+      },
+    ],
+    logins: [],
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json(state);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  /** Returns the heading of the row named `name`. */
+  const heading = (name: string) =>
+    page
+      .getByRole("region", { name, exact: true })
+      .getByRole("heading", { name, exact: true })
+      .element();
+  /** Returns whether each drawing of the row's mark is displayed. */
+  const displayed = (name: string) =>
+    [...heading(name).querySelectorAll("svg")].map(
+      (drawing) => getComputedStyle(drawing).display !== "none",
+    );
+  try {
+    flushSync(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ProviderConnections />
+        </QueryClientProvider>,
+      ),
+    );
+    await expect
+      .element(page.getByRole("heading", { name: "OpenCode Go", exact: true }))
+      .toBeVisible();
+    for (const name of ["Claude", "ChatGPT", "OpenCode Go"]) {
+      const [mark, ...rest] = heading(name).childNodes;
+      expect(mark instanceof HTMLElement && mark.dataset.slot).toBe("brand-mark");
+      expect(rest.map((node) => node.textContent).join("")).toBe(name);
+      expect(mark instanceof HTMLElement && mark.getAttribute("aria-hidden")).toBe("true");
+    }
+    const box = heading("OpenCode Go").querySelector("[data-slot=brand-mark]");
+    expect(box?.getBoundingClientRect().width).toBe(16);
+    expect(box?.getBoundingClientRect().height).toBe(20);
+
+    document.documentElement.classList.remove("dark");
+    expect(displayed("OpenCode Go")).toEqual([true, false]);
+    expect(displayed("Claude")).toEqual([true]);
+    document.documentElement.classList.add("dark");
+    expect(displayed("OpenCode Go")).toEqual([false, true]);
+    expect(displayed("ChatGPT")).toEqual([false, true]);
+    expect(displayed("Claude")).toEqual([true]);
   } finally {
     root.unmount();
     host.remove();

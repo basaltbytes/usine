@@ -28,7 +28,12 @@ import { assert, describe, it } from "vitest";
 import { needsYouByProject } from "~/lib/overview";
 import { CiFixRun } from "@usine/engine/run-reader";
 import { Harness, ModelId } from "@usine/core/agent/brain";
+import { harnessPresentations } from "@usine/agents/harness";
 import { fixRunStatus, needCopy } from "~/lib/needs-you/strings";
+
+/** Returns a harness's label from the catalog, as the capabilities serve it. */
+const harnessLabel = (id: Harness): string =>
+  harnessPresentations.find((harness) => harness.id === id)?.label ?? id;
 
 describe("operator question copy in Needs attention", () => {
   it("names the asking Loop and shows the Agent's question", () => {
@@ -40,6 +45,7 @@ describe("operator question copy in Needs attention", () => {
         loop: LoopName.make("act-on-findings"),
         failure: QuestionFailureView.make({ question: "HTTP CONNECT or SOCKS for egress?" }),
       }),
+      harnessLabel,
     );
     assert.strictEqual(copy.title, "Question from act-on-findings");
     assert.strictEqual(copy.detail, "HTTP CONNECT or SOCKS for egress?");
@@ -63,11 +69,12 @@ describe("Agent configuration copy in Needs attention", () => {
             'Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra, gpt-5.6-sol.',
         }),
       }),
+      harnessLabel,
     );
-    assert.strictEqual(copy.title, "act-on-findings: codex refused agent developer");
+    assert.strictEqual(copy.title, "act-on-findings: Codex refused agent developer");
     assert.strictEqual(
       copy.detail,
-      'Agent developer (codex · gpt-6.2-astra): Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra, gpt-5.6-sol. Edit agent developer and select Retry with current agent, or update codex on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.',
+      'Agent developer (Codex · gpt-6.2-astra): Codex CLI 0.164.0 has no model "gpt-6.2-astra". Offered models: gpt-6-astra, gpt-5.6-sol. Edit agent developer and select Retry with current agent, or update Codex on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.',
     );
     assert.strictEqual(copy.runId, "misconfigured");
   });
@@ -83,13 +90,13 @@ describe("unconfigured Worker copy in Needs attention", () => {
     });
 
   it("names the Worker, counts its Attempts, and gives both ways out", () => {
-    const copy = needCopy(need(114));
+    const copy = needCopy(need(114), harnessLabel);
     assert.strictEqual(copy.title, "Worker not configured");
     assert.include(copy.detail, "local is not in Configuration > Workers");
     assert.include(copy.detail, "114 recorded attempts");
     assert.include(copy.detail, "Add the worker back");
     assert.include(copy.detail, "discard the leftovers");
-    assert.include(needCopy(need(1)).detail, "1 recorded attempt on it");
+    assert.include(needCopy(need(1), harnessLabel).detail, "1 recorded attempt on it");
   });
 });
 
@@ -104,6 +111,7 @@ describe("unconfirmed stop copy in Needs attention", () => {
         attemptNumber: AttemptNumber.make(2),
         worker: WorkerName.make("local"),
       }),
+      harnessLabel,
     );
     assert.deepStrictEqual(copy, {
       title: "develop: parent task not stopped",
@@ -142,7 +150,7 @@ it("counts a worker alert once for each affected project", () => {
     }),
   );
   assert.deepStrictEqual([...needsYouByProject([need], projects)], [["combined", 1]]);
-  assert.include(needCopy(need).detail, "3 attempts are still running");
+  assert.include(needCopy(need, harnessLabel).detail, "3 attempts are still running");
 });
 
 it("identifies an unrecorded pool login without assigning its warning to a project", () => {
@@ -155,7 +163,7 @@ it("identifies an unrecorded pool login without assigning its warning to a proje
     usedPercent: 80,
     resetsAt: DateTime.makeUnsafe("2026-10-29T15:00:00Z"),
   });
-  assert.include(needCopy(need).detail, "Login unavailable");
+  assert.include(needCopy(need, harnessLabel).detail, "Login unavailable");
   assert.deepStrictEqual([...needsYouByProject([need], [])], []);
 });
 
@@ -182,8 +190,8 @@ it("shows a capacity group at capacity once, with its next try and waiting runs,
     nextTryAt: "2026-11-14T00:44:00.000Z",
     waitingRuns: 4,
   });
-  const copy = needCopy(need);
-  assert.include(copy.title, "claude claude-sonnet-4-6 on local: at capacity since");
+  const copy = needCopy(need, harnessLabel);
+  assert.include(copy.title, "Claude Code claude-sonnet-4-6 on local: at capacity since");
   assert.include(copy.detail, "4 runs wait without failing");
   assert.include(copy.detail, "exceed your account's rate limit");
   assert.deepStrictEqual([...needsYouByProject([need], [])], []);
@@ -195,9 +203,10 @@ it("shows a capacity group at capacity once, with its next try and waiting runs,
         holder: GatewayCredentialHolder.make({ destination: SshDestination.make("usine@gateway") }),
       }),
     }),
+    harnessLabel,
   );
   assert.include(
     shared.title,
-    "claude claude-sonnet-4-6 through gateway usine@gateway: at capacity since",
+    "Claude Code claude-sonnet-4-6 through gateway usine@gateway: at capacity since",
   );
 });
