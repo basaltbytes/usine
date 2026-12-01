@@ -8,7 +8,7 @@ import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { formCopy } from "~/features/configuration/strings";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { Fields, FormField } from "./fields";
-import { harnessChoices } from "./harness-choices";
+import { harnessChoices } from "~/components/configuration/harness-choices";
 
 export const AgentFields = (fields: FormFieldsProps) => {
   const capabilities = useQuery(capabilitiesQuery());

@@ -1,4 +1,5 @@
 import { WebPages } from "@usine/config/factory";
+import { chooseLabel } from "~/lib/configuration/strings";
 import type { LoopApproval } from "@usine/config/loop";
 import { UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
 import type { LoopPermissions } from "@usine/core/loop";
@@ -307,8 +308,6 @@ export const supervisorCopy = {
   readToolsEffect:
     "The harness lists only its tools that read and search files, in the supervisor's read-only container.",
   ownTools: "All of the harness's own tools",
-  ownToolsEffect: (reason: string) =>
-    `The harness's own tools stay on, and the read-only container limits what they reach: ${reason}.`,
   sandboxKey: "Supervisor container",
   available: "Available",
   availableEffect:
@@ -332,7 +331,7 @@ export const preflightTiming =
 export const formCopy = {
   text: "Edit as text",
   form: "Edit as form",
-  choose: "Choose…",
+  choose: chooseLabel,
   name: "Name",
   identity: "The name identifies this entity. Choose a name when creating it.",
   harness: "Harness",
@@ -452,11 +451,6 @@ export const settingsExtraCopy = {
   usageCredits:
     "Allow usage credits: Claude Code children keep working after the plan's usage limit",
   supervisor: "Run a supervisor",
-  supervisorHarness: "Supervisor harness",
-  supervisorHarnessHint:
-    "Runs the supervisor in a read-only container on the orchestrator, with the instance's gateway credential. The harness must serve usine tool sets.",
-  supervisorModel: "Supervisor model",
-  supervisorEffort: "Supervisor effort",
   publicUrl: "Public webhook URL",
   publicUrlHint: "The full public webhook URL, including /webhooks/github.",
   tracing: "Export traces",

@@ -7,6 +7,7 @@ import { entityKey } from "~/features/configuration/lib/entities";
 import type { ConfigurationView, SettingsView } from "@usine/orchestrator/operator";
 import type { ReactNode } from "react";
 import { BrainLine } from "~/components/brain-line";
+import { supervisorFieldsCopy } from "~/lib/configuration/strings";
 import { ConfigurationPage } from "~/features/configuration/components/section";
 
 interface Setting {
@@ -114,7 +115,7 @@ const groups = (
             : {
                 key: supervisorCopy.toolsKey,
                 value: supervisorCopy.ownTools,
-                effect: supervisorCopy.ownToolsEffect(settings.supervisor.ownTools),
+                effect: supervisorFieldsCopy.ownToolsEffect(settings.supervisor.ownTools),
               },
           settings.supervisor.unavailable === null
             ? {

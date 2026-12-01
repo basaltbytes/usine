@@ -1,4 +1,5 @@
 import { catalog, harnessPresentations } from "@usine/agents/harness";
+import { supervisorHarnesses } from "@usine/config/instance";
 import { EFFORTS, Harness } from "@usine/core/agent/brain";
 import { ConfigurationView } from "@usine/orchestrator/operator";
 import { Schema } from "effect";
@@ -457,5 +458,6 @@ export const capabilitiesFixture = () => ({
   harnesses: catalog.ids,
   efforts: EFFORTS,
   harnessDetails: harnessPresentations,
+  supervisorHarnesses: supervisorHarnesses(catalog),
   pools: catalog.pools,
 });
