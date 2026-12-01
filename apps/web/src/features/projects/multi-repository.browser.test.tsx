@@ -95,7 +95,7 @@ const overview = () => {
       ),
     }),
   });
-  return ReadyOverview.make({ projects: [combined], loops: [], needsYou: [] });
+  return ReadyOverview.make({ projects: [combined], loops: [], needsYou: [], webPages: "all" });
 };
 beforeEach(() => {
   document.documentElement.classList.add("dark");

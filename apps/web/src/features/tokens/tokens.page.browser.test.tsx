@@ -46,7 +46,12 @@ it("distinguishes tokens with the same name and confirms revocation through the 
             <WithRouter>
               <PageCommandsProvider>
                 <CommandPalette
-                  overview={ReadyOverview.make({ projects: [], loops: [], needsYou: [] })}
+                  overview={ReadyOverview.make({
+                    projects: [],
+                    loops: [],
+                    needsYou: [],
+                    webPages: "all",
+                  })}
                 />
                 <TokensPage />
               </PageCommandsProvider>

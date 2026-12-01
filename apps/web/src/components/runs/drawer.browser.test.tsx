@@ -144,6 +144,7 @@ const unrelated = ApprovalNeed.make({
 
 it("resolves a failure from Needs attention while retaining unrelated attention, failed history, and retry, and shows why a retry is refused", async () => {
   const before = ReadyOverview.make({
+    webPages: "all",
     projects: [
       ProjectView.make({
         repository,
@@ -291,6 +292,7 @@ it("marks a closed issue in its drawer and refreshes the agent definition warnin
   const overview = JSON.stringify(
     Schema.encodeSync(FactoryOverview)(
       ReadyOverview.make({
+        webPages: "all",
         projects: [
           ProjectView.make({
             repository,
@@ -437,6 +439,7 @@ it("refreshes an open queued run during machine preparation and quota backoff", 
     earlierTranscript: [],
   });
   const overview = ReadyOverview.make({
+    webPages: "all",
     projects: [
       ProjectView.make({
         repository,
@@ -572,6 +575,7 @@ it("shares a direct-link drawer's transcript with the run page and merges earlie
   queryClient.setQueryData(
     overviewQuery().queryKey,
     ReadyOverview.make({
+      webPages: "all",
       projects: [
         ProjectView.make({
           repository,
@@ -803,6 +807,7 @@ it("shows the push refusal on the run page and in Needs attention alongside reta
     ),
   });
   const overview = ReadyOverview.make({
+    webPages: "all",
     projects: [
       ProjectView.make({
         repository,

@@ -8,6 +8,7 @@ import { RepositoryMark } from "~/components/repository-mark";
 import { CommandGroup, CommandItem } from "~/components/ui/command";
 import { projectId, projectName } from "~/lib/overview";
 import { useProjectLinks } from "~/hooks/use-project-links";
+import { useShowsView } from "~/hooks/use-web-pages";
 import { paletteCopy } from "./strings";
 
 type NavigationCommandsProps = {
@@ -19,6 +20,7 @@ type NavigationCommandsProps = {
 export const NavigationCommands = ({ overview, select, searching }: NavigationCommandsProps) => {
   const navigate = useNavigate();
   const projectLinks = useProjectLinks();
+  const configurationPages = useShowsView("configuration") ? CONFIGURATION_PAGES : [];
   const tasks = new Map(
     overview.projects
       .flatMap(({ board }) => board.lanes.flatMap(({ items }) => items))
@@ -38,7 +40,7 @@ export const NavigationCommands = ({ overview, select, searching }: NavigationCo
         <CommandItem value="Overview" onSelect={() => select(() => void navigate({ to: "/" }))}>
           Overview
         </CommandItem>
-        {CONFIGURATION_PAGES.map(({ to, label, icon: Icon }) => (
+        {configurationPages.map(({ to, label, icon: Icon }) => (
           <CommandItem
             key={to}
             value={`Configuration ${label}`}

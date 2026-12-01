@@ -1006,8 +1006,15 @@ const makeSetupOperator = (errorTag: string) =>
       ...(yield* makeDismissals(() => targets)),
       overview: Effect.map(
         observation.overview,
-        ({ projects, loops, needsYou, dismissedNeeds }): FactoryOverview =>
-          NeedsSetupOverview.make({ errorTag, projects, loops, needsYou, dismissedNeeds }),
+        ({ projects, loops, needsYou, dismissedNeeds, webPages }): FactoryOverview =>
+          NeedsSetupOverview.make({
+            errorTag,
+            projects,
+            loops,
+            needsYou,
+            dismissedNeeds,
+            webPages,
+          }),
       ),
       githubChanges: refuse("githubChanges", run),
       approve: refuse("approve", run),

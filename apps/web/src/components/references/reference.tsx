@@ -6,6 +6,7 @@ import { type ComponentProps, type ReactNode, use } from "react";
 import { LabelBadge } from "~/components/label-badge";
 import { RunChip, TaskChip } from "~/components/references/chips";
 import { ReferenceScopeContext } from "~/components/references/scope";
+import { useShowsView } from "~/hooks/use-web-pages";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery, projectId } from "~/lib/overview";
 import {
@@ -42,6 +43,7 @@ type ResolvedProps = {
 };
 
 const Resolved = ({ reference, place, data, written }: ResolvedProps) => {
+  const configuration = useShowsView("configuration");
   const resolution = resolveReference(reference, data);
   switch (resolution._tag) {
     case "Task":
@@ -69,7 +71,11 @@ const Resolved = ({ reference, place, data, written }: ResolvedProps) => {
     case "Label":
       return <LabelBadge name={resolution.label.name} label={resolution.label} />;
     case "Configuration":
-      return <Link {...configurationLink(resolution.kind, resolution.name)}>{written}</Link>;
+      return configuration ? (
+        <Link {...configurationLink(resolution.kind, resolution.name)}>{written}</Link>
+      ) : (
+        written
+      );
     case "GitHub":
       return (
         <a href={resolution.url} target="_blank" rel="noopener noreferrer">
@@ -115,7 +121,7 @@ type ReferenceProps = ComponentProps<"data"> & { readonly node?: unknown };
  * Renders a reference that `remarkReferences` marked: a task or a run as a chip, a label as its
  * badge, a source line or an item that the board doesn't show as a GitHub link, a run ID that the
  * board doesn't show as a link to its run page, and a loop, agent, or worker name as a link to its
- * configuration page. Anything else stays as written.
+ * configuration page, unless `settings.web_pages` is `essential`. Anything else stays as written.
  */
 export const Reference = ({ value, children }: ReferenceProps) => {
   const scope = use(ReferenceScopeContext);

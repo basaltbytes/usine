@@ -48,6 +48,7 @@ const overview = (
   projectRepository = repository,
 ) =>
   ReadyOverview.make({
+    webPages: "all",
     loops: [],
     needsYou: [],
     projects: [
@@ -224,6 +225,7 @@ it("keeps separate saved moves while another card can move, and accepts work tha
 it("finishes an in-flight move in its original project after navigating to another project", async () => {
   const other = RepositoryName.make("board-test/other");
   const data = ReadyOverview.make({
+    webPages: "all",
     projects: [...overview().projects, ...overview(undefined, "", [], other).projects],
     loops: [],
     needsYou: [],

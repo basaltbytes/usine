@@ -24,7 +24,7 @@ import {
   WorkerRoot,
 } from "@usine/core/worker";
 import { LaneItemState, LaneName } from "@usine/config/board";
-import { RegistryTag } from "@usine/config/factory";
+import { RegistryTag, WebPages } from "@usine/config/factory";
 import { ConfigFileError, InstancePath } from "@usine/config/file";
 import { GitHubLabelName } from "@usine/core/label";
 import { DeclaredLabel } from "@usine/config/label";
@@ -433,6 +433,8 @@ export class SettingsView extends Schema.Class<
   maxBackgroundWaitMinutes: Schema.NullOr(Schema.Int),
   /** Whether children may keep working on usage credits after the plan's usage limit. */
   allowUsageCredits: Schema.Boolean,
+  /** The pages the web UI shows: `all`, or `essential`. */
+  webPages: WebPages,
   /**
    * The harness, model, and effort of the supervisor role, or null when the role is not
    * configured. `ownTools` says why the harness keeps all its own tools, which the supervisor's

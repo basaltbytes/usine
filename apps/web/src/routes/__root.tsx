@@ -4,7 +4,7 @@ import { canReadOverview, sessionQuery } from "~/lib/permissions";
 import { CommandPalette } from "~/components/command-palette/palette";
 import { PageCommandsProvider, PageCommandsScope } from "~/components/command-palette/context";
 import { RefreshProvider } from "~/components/refresh/provider";
-import { membersLabel, tokensPageLabel } from "~/lib/strings";
+import { membersLabel, pageNotShownCopy, tokensPageLabel } from "~/lib/strings";
 import { ChatsCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { ConversationId } from "@usine/core/conversation";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
@@ -64,6 +64,8 @@ import { Button } from "~/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "~/components/ui/sidebar";
 import { ConfigurationCrumbs } from "~/components/configuration/navigation";
 import { NotificationTray } from "~/components/needs-you/notification-tray";
+import { PageNotShown } from "~/components/page-not-shown";
+import { showsView } from "~/hooks/use-web-pages";
 import { rejectionMessage } from "~/lib/api";
 import {
   attentionQuery,
@@ -130,6 +132,28 @@ const InboxButton = () => {
       </TooltipTrigger>
       <TooltipContent side="bottom">{openConversationsLabel}</TooltipContent>
     </Tooltip>
+  );
+};
+
+/**
+ * Starts the header's unread count without holding the page for it, and loads the supervisor
+ * inbox that `conversation` opens. A rejected conversation query is displayed inside the panel.
+ */
+const loadConversations = (
+  queryClient: QueryClient,
+  conversation: ConversationId | "inbox" | "new" | undefined,
+) => {
+  void queryClient.prefetchQuery(conversationsQuery());
+  return Promise.allSettled(
+    conversation === undefined
+      ? []
+      : [
+          queryClient.ensureQueryData(conversationStatusQuery()),
+          queryClient.ensureQueryData(conversationsQuery()),
+          ...(conversation === "new" || conversation === "inbox"
+            ? []
+            : [queryClient.ensureQueryData(conversationQuery(conversation))]),
+        ],
   );
 };
 
@@ -263,7 +287,11 @@ const Shell = () => {
     ...attentionQuery(),
     select: (view) => view.needsYou,
   });
-  const { run, conversation } = Route.useSearch();
+  const inbox = showsView(data.webPages, "conversations");
+  const { run, conversation: requested } = Route.useSearch();
+  const conversation = inbox ? requested : undefined;
+  const view = useOperatorView();
+  const hidden = !showsView(data.webPages, view);
   // Plain useNavigate resolves "." against the current route; Route.useNavigate would pin it to "/".
   const navigate = useNavigate();
   const params = useParams({ strict: false });
@@ -275,7 +303,6 @@ const Shell = () => {
   const project =
     data.projects.find((entry) => projectId(entry) === params.project) ??
     (repository === undefined ? undefined : projectForRepository(data.projects, repository));
-  const view = useOperatorView();
   const closeRun = () => void navigate({ to: ".", search: ({ run: _run, ...rest }) => rest });
   // Keeps the last opened Run so the Sheet stays mounted during its exit transition.
   const [shownRun, setShownRun] = useState(run);
@@ -312,20 +339,26 @@ const Shell = () => {
               <SidebarTrigger tone="muted" />
               <Breadcrumb className="min-w-0 flex-1">
                 <BreadcrumbList>
-                  <Crumbs
-                    view={view}
-                    project={project}
-                    runId={params.run === undefined ? undefined : RunId.make(params.run)}
-                    task={
-                      project === undefined || params.number === undefined
-                        ? undefined
-                        : taskCrumb(data, repository ?? project.repository, params.number)
-                    }
-                  />
+                  {hidden ? (
+                    <BreadcrumbItem>
+                      <BreadcrumbPage>{pageNotShownCopy.title}</BreadcrumbPage>
+                    </BreadcrumbItem>
+                  ) : (
+                    <Crumbs
+                      view={view}
+                      project={project}
+                      runId={params.run === undefined ? undefined : RunId.make(params.run)}
+                      task={
+                        project === undefined || params.number === undefined
+                          ? undefined
+                          : taskCrumb(data, repository ?? project.repository, params.number)
+                      }
+                    />
+                  )}
                 </BreadcrumbList>
               </Breadcrumb>
               <CommandPalette overview={data} />
-              <InboxButton />
+              {inbox && <InboxButton />}
               <NotificationTray needs={needs} />
             </header>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -346,9 +379,7 @@ const Shell = () => {
               <PageCommandsScope
                 active={run === undefined && (conversation === undefined || inboxPage)}
               >
-                <RefreshProvider>
-                  <Outlet />
-                </RefreshProvider>
+                <RefreshProvider>{hidden ? <PageNotShown /> : <Outlet />}</RefreshProvider>
               </PageCommandsScope>
             </div>
             <PageCommandsScope active={run !== undefined}>
@@ -402,26 +433,18 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     if (location.pathname === "/sign-in" || location.pathname === "/setup") return;
     const session = await queryClient.ensureQueryData(sessionQuery());
     if (!canReadOverview(session.permissions)) return;
-    // Starts the header's unread count early without holding the page for it.
-    void queryClient.prefetchQuery(conversationsQuery());
     await Promise.all([
-      queryClient.ensureQueryData(overviewQuery()),
+      queryClient
+        .ensureQueryData(overviewQuery())
+        .then(({ webPages }) =>
+          showsView(webPages, "conversations")
+            ? loadConversations(queryClient, conversation)
+            : undefined,
+        ),
       queryClient.ensureQueryData(attentionQuery()),
       // A rejected drawer query is displayed inside the drawer.
       Promise.allSettled(
         run === undefined ? [] : [queryClient.ensureQueryData(runDetailQuery(queryClient, run))],
-      ),
-      // A rejected conversation query is displayed inside the panel.
-      Promise.allSettled(
-        conversation === undefined
-          ? []
-          : [
-              queryClient.ensureQueryData(conversationStatusQuery()),
-              queryClient.ensureQueryData(conversationsQuery()),
-              ...(conversation === "new" || conversation === "inbox"
-                ? []
-                : [queryClient.ensureQueryData(conversationQuery(conversation))]),
-            ],
       ),
     ]);
   },

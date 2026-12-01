@@ -121,6 +121,7 @@ healthy() {
 prepare_backup() {
   backup_root=${USINE_UPGRADE_BACKUP_DIR-$folder}
   backup_keep=${USINE_UPGRADE_BACKUP_KEEP-3}
+  backup_hook=${USINE_UPGRADE_BACKUP_HOOK-}
   if [[ ! "$backup_keep" =~ ^[1-9][0-9]{0,8}$ ]]; then
     backup_reason='USINE_UPGRADE_BACKUP_KEEP must be an integer between 1 and 999999999; the server and packages were not changed.'
     return 1
@@ -128,6 +129,16 @@ prepare_backup() {
   if [[ "$backup_root" != /* ]]; then
     backup_reason='USINE_UPGRADE_BACKUP_DIR must be an absolute path; the server and packages were not changed.'
     return 1
+  fi
+  if [ -n "$backup_hook" ]; then
+    if [[ "$backup_hook" != /* ]]; then
+      backup_reason='USINE_UPGRADE_BACKUP_HOOK must be an absolute path; the server and packages were not changed.'
+      return 1
+    fi
+    if [ ! -f "$backup_hook" ] || [ ! -x "$backup_hook" ]; then
+      backup_reason="USINE_UPGRADE_BACKUP_HOOK ($backup_hook) must be an executable file; the server and packages were not changed."
+      return 1
+    fi
   fi
   mkdir -p -- "$backup_root" || return 1
   backup_root=$(cd -- "$backup_root" && pwd -P) || return 1
@@ -150,6 +161,19 @@ prepare_backup() {
       return 1
     fi
   done
+}
+
+run_backup_hook() {
+  if [ -z "${backup_hook-}" ]; then return 0; fi
+  printf 'upgrade backup-hook hook=%s snapshot=%s previous=%s target=%s status=started\n' \
+    "$backup_hook" "$snapshot" "$previous" "$target"
+  if timeout -k 30s 15m "$backup_hook" "$snapshot" "$previous" "$target"; then
+    printf 'upgrade backup-hook hook=%s snapshot=%s status=complete\n' "$backup_hook" "$snapshot"
+    return 0
+  fi
+  printf 'upgrade backup-hook hook=%s snapshot=%s status=failed; check the upgrade service output and archive the backup manually\n' \
+    "$backup_hook" "$snapshot" >&2
+  return 1
 }
 
 prune_backups() {
@@ -284,6 +308,7 @@ if install_version "$target" --prefer-offline --no-audit; then
   failure_stage=health-check
   if start_server; then
     if healthy "$target" ready; then
+      run_backup_hook || true
       if ! prune_backups; then
         printf 'upgrade backup-prune folder=%s status=failed; check the upgrade service output and remove old backups manually\n' "$backup_root" >&2
       fi

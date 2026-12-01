@@ -15,7 +15,7 @@ import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/rea
 import { DeskView, ReadyOverview, ProjectView, RunDetailView } from "@usine/orchestrator/operator";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, assert, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { ProjectId } from "@usine/core/project";
 import { RunId } from "@usine/core/run";
@@ -171,6 +171,27 @@ it("navigates to project boards, task lists, and configuration pages with keyboa
   await expect
     .poll(() => router.state.location.pathname, { timeout: 5_000 })
     .toBe("/configuration/loops");
+});
+
+it("lists no configuration pages with the essential pages", async () => {
+  const current = client.getQueryData(overviewQuery().queryKey);
+  assert(current?._tag === "Ready");
+  client.setQueryData(
+    overviewQuery().queryKey,
+    ReadyOverview.make({ ...current, webPages: "essential" }),
+  );
+  await page.getByRole("button", { name: "Open commands", exact: true }).click();
+  await expect
+    .element(dialog().getByRole("option", { name: "Overview", exact: true }))
+    .toBeVisible();
+  await expect
+    .element(dialog().getByRole("option", { name: "Product · Tasks", exact: true }))
+    .toBeVisible();
+  expect(
+    dialog()
+      .getByRole("option", { name: /^Configuration · / })
+      .elements(),
+  ).toHaveLength(0);
 });
 
 it("finds a secondary repository task by a linked pull request and preserves its repository", async () => {

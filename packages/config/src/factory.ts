@@ -651,7 +651,15 @@ const TrustedProxy = Schema.String.pipe(
   ),
 );
 
-/** Instance-wide defaults for polling, upgrades, and agent attempts. */
+/**
+ * The pages the web UI shows: `all`, or `essential` for Overview without statistics, each
+ * project's board and Tasks list, task pages, and run pages. The operator API is the same for
+ * both.
+ */
+export const WebPages = Schema.Literals(["all", "essential"]);
+export type WebPages = typeof WebPages.Type;
+
+/** Instance-wide defaults for polling, upgrades, agent attempts, and the web UI's pages. */
 export class Settings extends Schema.Class<Settings, Brand.Brand<"@usine/config/factory/Settings">>(
   "@usine/config/Settings",
 )({
@@ -707,6 +715,11 @@ export class Settings extends Schema.Class<Settings, Brand.Brand<"@usine/config/
       }),
     ),
   ).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+  /** The pages the web UI shows; decoding defaults to `all`. */
+  webPages: WebPages.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("all")),
+    Schema.withConstructorDefault(Effect.succeed("all" as const)),
+  ),
 }) {}
 
 /**
@@ -768,6 +781,7 @@ const SettingsFromYaml = Settings.pipe(
     allowUsageCredits: "allow_usage_credits",
     supervisorLimits: "supervisor_limits",
     supervisorImagePullTimeoutMinutes: "supervisor_image_pull_timeout_minutes",
+    webPages: "web_pages",
   }),
 );
 

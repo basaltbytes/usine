@@ -168,6 +168,7 @@ const member = (
 const overviewWith = (members: readonly [BoardItemLink, ...Array<BoardItemLink>]) => {
   const current = members.at(-1) ?? members[0];
   return ReadyOverview.make({
+    webPages: "all",
     projects: [
       ProjectView.make({
         repository,

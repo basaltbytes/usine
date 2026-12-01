@@ -1,5 +1,7 @@
 import { useCanOperateRepository } from "~/lib/permissions";
 import { WorkerQuotaAsk } from "./worker-quota-ask";
+import { OpenWorker } from "./open-worker";
+import { useShowsView } from "~/hooks/use-web-pages";
 import { itemName } from "~/components/item/mark";
 import { usePageCommands } from "~/components/command-palette/context";
 import { Link } from "@tanstack/react-router";
@@ -25,7 +27,6 @@ import {
   needKindLabel,
   needSettingsLabel,
   workerAttemptLabel,
-  openWorkerLabel,
 } from "~/lib/needs-you/strings";
 import { runActionLabel, runActionProgress } from "~/lib/runs/strings";
 import { isRunOperationRejected, usePendingRunAction, useRunAction } from "~/hooks/runs/actions";
@@ -136,6 +137,7 @@ type NeedEntryProps = {
 
 const NeedEntry = ({ need }: NeedEntryProps) => {
   const openRun = useOpenRun();
+  const configuration = useShowsView("configuration");
   const dismiss = <DismissNeed need={need} action="dismissNeed" />;
   switch (need._tag) {
     case "WebhookSilenceNeed":
@@ -150,13 +152,15 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
           copy={needCopy(need)}
           dismiss={dismiss}
           actions={
-            <Button
-              variant="ghost"
-              nativeButton={false}
-              render={<Link to="/configuration/settings" />}
-            >
-              {needSettingsLabel}
-            </Button>
+            configuration ? (
+              <Button
+                variant="ghost"
+                nativeButton={false}
+                render={<Link to="/configuration/settings" />}
+              >
+                {needSettingsLabel}
+              </Button>
+            ) : undefined
           }
         />
       );
@@ -175,15 +179,7 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
           copy={needCopy(need)}
           heading={need.worker}
           dismiss={dismiss}
-          actions={
-            <Button
-              variant="ghost"
-              nativeButton={false}
-              render={<Link to="/configuration/workers/$worker" params={{ worker: need.worker }} />}
-            >
-              {openWorkerLabel}
-            </Button>
-          }
+          actions={<OpenWorker worker={need.worker} />}
         />
       );
     case "WorkerPreflightNeed":
@@ -192,15 +188,7 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
           copy={needCopy(need)}
           heading={`${need.worker} · ${need.message}`}
           dismiss={dismiss}
-          actions={
-            <Button
-              variant="ghost"
-              nativeButton={false}
-              render={<Link to="/configuration/workers/$worker" params={{ worker: need.worker }} />}
-            >
-              {openWorkerLabel}
-            </Button>
-          }
+          actions={<OpenWorker worker={need.worker} />}
         />
       );
     case "UnconfiguredWorkerNeed":
@@ -212,15 +200,7 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
           copy={needCopy(need)}
           dismiss={dismiss}
           heading={need.worker}
-          actions={
-            <Button
-              variant="ghost"
-              nativeButton={false}
-              render={<Link to="/configuration/workers/$worker" params={{ worker: need.worker }} />}
-            >
-              {openWorkerLabel}
-            </Button>
-          }
+          actions={<OpenWorker worker={need.worker} />}
           menu={need.attempts.map((attempt) => (
             <DropdownMenuItem key={attempt.attemptId} onClick={() => openRun(attempt.runId)}>
               {workerAttemptLabel(attempt)}

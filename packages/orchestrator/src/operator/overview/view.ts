@@ -1,3 +1,4 @@
+import { WebPages } from "@usine/config/factory";
 import { ProjectId } from "@usine/core/project";
 import { AgentName } from "@usine/core/agent";
 import { LoopName } from "@usine/core/loop";
@@ -22,6 +23,8 @@ const identities = Schema.Array(TaskIdentityView).pipe(
   Schema.withDecodingDefaultKey(Effect.succeed([])),
   Schema.withConstructorDefault(Effect.succeed([])),
 );
+
+const webPages = WebPages.pipe(Schema.withDecodingDefaultKey(Effect.succeed("all" as const)));
 
 /** The Project's summary status: clear, active, or needs operator attention. */
 export const ProjectStatus = Schema.Literals(["clear", "active", "needs-you"]);
@@ -92,6 +95,8 @@ export class ReadyOverview extends Schema.TaggedClass<
   needsYou: Schema.Array(NeedView),
   /** Attention entries acknowledged for their displayed revision. */
   dismissedNeeds: Schema.Array(NeedView).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
+  /** The instance's `settings.web_pages`; decoding defaults to `all`. */
+  webPages,
 }) {}
 
 /** The overview during setup, with the error that prevents normal operation. */
@@ -111,6 +116,8 @@ export class NeedsSetupOverview extends Schema.TaggedClass<
   needsYou: Schema.Array(NeedView),
   /** The acknowledged attention entries available while setup is incomplete. */
   dismissedNeeds: Schema.Array(NeedView).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
+  /** The stored `settings.web_pages`; decoding defaults to `all`. */
+  webPages,
 }) {}
 
 /** The operator overview, depending on whether factory setup is complete. */

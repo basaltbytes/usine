@@ -367,7 +367,7 @@ const limitFiles = files.map(([path, content]) =>
         path,
         content.replace(
           "  poll_interval: 30\n",
-          "  poll_interval: 30\n  max_attempt_minutes: 600\n  max_background_wait_minutes: 5\n  allow_usage_credits: true\n",
+          "  poll_interval: 30\n  max_attempt_minutes: 600\n  max_background_wait_minutes: 5\n  allow_usage_credits: true\n  web_pages: essential\n",
         ),
       ] as const)
     : ([path, content] as const),
@@ -649,13 +649,16 @@ describe("Configuration view", () => {
       }),
   );
 
-  it.effect("shows each limit's own setting", () =>
+  it.effect("shows each limit's own setting and the web pages", () =>
     Effect.gen(function* () {
       const view = yield* readConfigurationOf(limitFiles);
       assert.strictEqual(view.settings.maxAttemptMinutes, 600);
       assert.strictEqual(view.settings.maxBackgroundWaitMinutes, 5);
       assert.isTrue(view.settings.allowUsageCredits);
-      assert.isFalse((yield* readConfiguration).settings.allowUsageCredits);
+      assert.strictEqual(view.settings.webPages, "essential");
+      const defaults = (yield* readConfiguration).settings;
+      assert.isFalse(defaults.allowUsageCredits);
+      assert.strictEqual(defaults.webPages, "all");
     }),
   );
 

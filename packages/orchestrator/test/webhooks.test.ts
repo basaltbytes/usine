@@ -19,7 +19,12 @@ it.effect(
       const revision = (yield* bus.open).revision;
       const saved = yield* Ref.make<ReadonlyArray<AttentionAcknowledgement>>([]);
       const attention = webhookAttentionFor(health, { list: Ref.get(saved) });
-      const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [] });
+      const overview = ReadyOverview.make({
+        projects: [],
+        loops: [],
+        needsYou: [],
+        webPages: "all",
+      });
       const config = {
         mode: "endpoint",
         publicUrl: new URL("https://usine.example/webhooks/github"),

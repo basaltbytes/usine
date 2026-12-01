@@ -266,6 +266,7 @@ const overview = ReadyOverview.make({
       item: null,
     }),
   ],
+  webPages: "essential",
 });
 const githubChanges = RunGitHubChangesView.make({
   attempts: [
@@ -416,6 +417,7 @@ const configurationView = ConfigurationView.make({
     maxAttemptTokens: null,
     maxBackgroundWaitMinutes: null,
     allowUsageCredits: false,
+    webPages: "all",
     supervisor: null,
     operator: null,
     webhooks: "off",
@@ -1925,6 +1927,41 @@ it.live("compresses authorized reads and returns an empty 304 for unchanged ones
     );
     assert.strictEqual(shell.status, 200);
     assert.include(shell.headers.get("vary") ?? "", "x-usine-view");
+  }),
+);
+
+it.live("keeps the web pages setting in every overview view for a member without admin", () =>
+  Effect.gen(function* () {
+    const viewer = RoleBinding.make({
+      name: "viewer",
+      member: GitHubUserId.make(1),
+      role: "viewer",
+      scope: ProjectScope.make({ project: ProjectId.make("alpha") }),
+    });
+    const secured = HttpRouter.toWebHandler(
+      operatorRoutes.pipe(
+        HttpRouter.provideRequest(
+          Layer.merge(backend, Layer.succeed(RequestPermissions, viewer.permissions)),
+        ),
+      ),
+      { disableLogger: true },
+    );
+    yield* Effect.addFinalizer(() => Effect.promise(() => secured.dispose()));
+    const pages = yield* Effect.forEach([undefined, "shell", "attention", "full"], (view) =>
+      Effect.promise(() =>
+        secured
+          .handler(
+            new Request("http://localhost/api/overview", {
+              headers: view === undefined ? {} : { "x-usine-view": view },
+            }),
+          )
+          .then((response) => response.json()),
+      ).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(FactoryOverview)),
+        Effect.map(({ webPages }) => webPages),
+      ),
+    );
+    assert.deepStrictEqual(pages, ["essential", "essential", "essential", "essential"]);
   }),
 );
 

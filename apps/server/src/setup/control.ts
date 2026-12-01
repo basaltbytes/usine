@@ -4,7 +4,7 @@ import {
   AppCredentials,
   GitHubApp,
   GitHubCredentials,
-  REQUIRED_REPOSITORY_PERMISSIONS,
+  APP_REPOSITORY_PERMISSIONS,
 } from "@usine/github/github-app";
 import {
   GITHUB_APP_SECRETS_PATH,
@@ -198,7 +198,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
                   ? `${origin}/webhooks/github`
                   : "https://usine.invalid/webhooks/github",
             },
-            default_permissions: REQUIRED_REPOSITORY_PERMISSIONS,
+            default_permissions: APP_REPOSITORY_PERMISSIONS,
             default_events: [
               "issues",
               "issue_comment",

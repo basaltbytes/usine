@@ -179,6 +179,26 @@ hcloud server list -l usine-instance=github-app-<App ID>
 hcloud server delete <id>...
 ```
 
+## Off-host upgrade backups
+
+`upload-backup-gcs.mjs` compresses each upgrade snapshot with `zstd`, encrypts it client-side with an `age` public key (so the orchestrator holds no decryption key), and uploads it to a private Google Cloud Storage bucket with `ifGenerationMatch=0` using chunked resumable uploads.
+
+1. Generate an offline `age` keypair (`age-keygen -o backup-key.txt`), store the private key offline, and copy only the `age1...` public key to the orchestrator configuration.
+2. Create a private GCS bucket with uniform bucket-level access, public access prevention, and lifecycle rules, and grant a dedicated service account **`roles/storage.objectCreator`** on that bucket alone.
+3. Install `zstd`, `age`, and the hook script on the orchestrator, and place the service account JSON key with mode `0600` owned by `usine`.
+4. Add a `usine-upgrade.service` drop-in (`sudo systemctl edit usine-upgrade.service`) and run `sudo systemctl daemon-reload`:
+
+```ini
+[Service]
+Environment="USINE_UPGRADE_BACKUP_KEEP=1"
+Environment="USINE_UPGRADE_BACKUP_HOOK=/usr/local/bin/usine-upload-backup-gcs"
+Environment="USINE_BACKUP_GCS_BUCKET=my-usine-backups"
+Environment="USINE_BACKUP_GCS_KEY_FILE=/home/usine/.config/usine/backup-sa.json"
+Environment="USINE_BACKUP_AGE_RECIPIENT=age1..."
+```
+
+To restore an archived backup offline, download the object and run `age -d -i backup-key.txt <archive>.tar.zst.age | tar --zstd -xf -`.
+
 ## Remove a worker
 
 Remove it from `usine.yaml`, then delete the server and its firewall:
