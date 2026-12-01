@@ -8,6 +8,7 @@ import { Label } from "~/components/ui/label";
 import { ErrorAlert } from "~/components/error-alert";
 import { Acknowledged, authRequest } from "~/lib/auth";
 import { rejectionMessage } from "~/lib/api";
+import { SupervisorSetup } from "~/features/setup/components/supervisor";
 import { prepareManifest, setupQuery, activateInstance } from "./queries";
 import {
   steps,
@@ -189,7 +190,10 @@ export const SetupPage = ({ error }: SetupPageProps) => {
             </Button>
           ))}
         {(state._tag === "Ready" || (state._tag === "Repositories" && !state.signIn)) && (
-          <ProviderConnections />
+          <>
+            <ProviderConnections />
+            <SupervisorSetup />
+          </>
         )}
         {state._tag === "Ready" && (
           <Button disabled={activate.isPending} onClick={() => activate.mutate("/")}>
