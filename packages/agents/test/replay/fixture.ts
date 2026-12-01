@@ -261,11 +261,11 @@ export const openFixture = (
         source.protocol,
         provider === "claude" ? "claude-sdk" : "codex-app-server",
       );
-      // A fixture stays valid while preflight accepts the release that recorded it.
-      assert.include(
-        descriptor.worker.versions.length > 0 ? descriptor.worker.versions : [version],
-        source.harnessVersion,
-      );
+      // A fixture stays valid while preflight accepts the release that recorded it; an empty
+      // list accepts every release.
+      if (descriptor.worker.versions.length > 0) {
+        assert.include(descriptor.worker.versions, source.harnessVersion);
+      }
     } else {
       const versionSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const installed = yield* versionSpawner.string(ChildProcess.make(provider, ["--version"]));
