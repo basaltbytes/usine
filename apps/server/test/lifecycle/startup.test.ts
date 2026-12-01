@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
   // The synchronous fixture filesystem has no Effect FileSystem equivalent.
   // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -178,7 +179,11 @@ describe("usine up", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       const failed = yield* runCli(directory, ["up", "--port", String(port)], environment).pipe(
         Effect.flip,
       );
-      assert.include(failed.message, `usine up did not start: ${directory} is inside`);
+      // `up` names the folder by `process.cwd()`, which is the physical path, `/private/var/…` on macOS.
+      assert.include(
+        failed.message,
+        `usine up did not start: ${realpathSync(directory)} is inside`,
+      );
       assert.isFalse(existsSync(instanceFiles(directory).folder), "usine up created .usine/");
     }),
   );

@@ -221,7 +221,7 @@ The command serves the operator API as MCP tools over standard input and output,
 | `USINE_LOG_LEVEL` | log level | `info` | Minimum log level used when the flag is absent. |
 | `USINE_ALLOW_VOLATILE_INSTANCE` | `1` | off | Equivalent to `--allow-volatile-instance`. |
 | `USINE_TOKEN` | secret string | none | Instance token that `usine mcp --origin` sends. |
-| `TMPDIR` | path | OS default | Additional path considered temporary by the volatile-instance check. |
+| `TMPDIR` | path | OS default | Additional path that the volatile-instance check treats as temporary, together with its real path. |
 | `USINE_GITHUB_APP_ID` | positive integer | App secrets file | GitHub App ID. |
 | `USINE_GITHUB_PRIVATE_KEY` | PEM string | App secrets file | App RSA private key in RSA-specific or generic PEM encoding. |
 | `USINE_GITHUB_CLIENT_ID` | string | App secrets file | App client ID for member sign-in. |

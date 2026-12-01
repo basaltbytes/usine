@@ -598,6 +598,7 @@ export const volatileRoots = (environmentTmpdir: Option.Option<string>): Readonl
       "/tmp",
       "/private/tmp",
       "/var/folders",
+      "/private/var/folders",
     ]),
   ]
     .filter((root) => root.length > 0)
