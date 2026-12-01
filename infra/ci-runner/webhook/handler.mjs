@@ -677,7 +677,7 @@ export const createRequestHandler = ({
 
       sendJson(res, 404, { ok: false, error: "not_found" });
     } catch (error) {
-      const status = Number.isInteger(error?.status) ? error.status : 500;
+      const status = error?.status === 413 ? 413 : 500;
       log("ERROR", "Unhandled error processing request", {
         method: req.method,
         path: url.pathname,

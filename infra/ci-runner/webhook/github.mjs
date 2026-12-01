@@ -2,6 +2,8 @@
 
 const GITHUB_API_BASE = "https://api.github.com";
 const DEPENDABOT_LOGIN = "dependabot[bot]";
+const READ_RETRY_DELAYS_MS = [350, 700, 1200];
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const isTrustedRun = (run, { repository, workflowPath }) => {
   if (!run) {
@@ -42,6 +44,7 @@ export const createGitHubClient = ({
   token,
   repository,
   fetchImpl = fetch,
+  sleepImpl = defaultSleep,
   apiBase = GITHUB_API_BASE,
 }) => {
   const headers = {
@@ -72,12 +75,30 @@ export const createGitHubClient = ({
     return response.json();
   };
 
+  // GitHub webhooks can arrive before the REST API read replica exposes a brand-new run or job.
+  const requestJsonWithNotFoundRetry = async (path) => {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await requestJson(path);
+      } catch (error) {
+        if (error?.status !== 404 || attempt >= READ_RETRY_DELAYS_MS.length) {
+          throw error;
+        }
+        await sleepImpl(READ_RETRY_DELAYS_MS[attempt]);
+      }
+    }
+  };
+
   return {
     getWorkflowRun: (runId) =>
-      requestJson(`/repos/${repository}/actions/runs/${encodeURIComponent(String(runId))}`),
+      requestJsonWithNotFoundRetry(
+        `/repos/${repository}/actions/runs/${encodeURIComponent(String(runId))}`,
+      ),
 
     getWorkflowJob: (jobId) =>
-      requestJson(`/repos/${repository}/actions/jobs/${encodeURIComponent(String(jobId))}`),
+      requestJsonWithNotFoundRetry(
+        `/repos/${repository}/actions/jobs/${encodeURIComponent(String(jobId))}`,
+      ),
 
     listActiveRuns: async (workflowPath = "") => {
       const workflowFile = String(workflowPath ?? "")

@@ -10,7 +10,7 @@ import {
   renderExpectedEnv,
   renderStartupScript,
 } from "../gce.mjs";
-import { isTrustedRun } from "../github.mjs";
+import { createGitHubClient, isTrustedRun } from "../github.mjs";
 import { createRequestHandler } from "../handler.mjs";
 
 const WEBHOOK_SECRET = "test-webhook-secret-value";
@@ -1436,4 +1436,27 @@ test("createGceClient skips deleting zone on 409 after an unexpected zone operat
   assert.equal(result.status, "created");
   assert.equal(result.machineType, "c2d-standard-8");
   assert.equal(result.zone, "europe-west1-c");
+});
+
+test("createGitHubClient retries transient 404 responses on newly queued runs and jobs", async () => {
+  let attempts = 0;
+  const sleeps = [];
+  const github = createGitHubClient({
+    token: "ghp_test",
+    repository: REPOSITORY,
+    sleepImpl: async (ms) => {
+      sleeps.push(ms);
+    },
+    fetchImpl: async () => {
+      attempts += 1;
+      if (attempts < 3) {
+        return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+      }
+      return new Response(JSON.stringify({ id: 42, status: "queued" }), { status: 200 });
+    },
+  });
+  const run = await github.getWorkflowRun("42");
+  assert.equal(run.id, 42);
+  assert.equal(attempts, 3);
+  assert.equal(sleeps.length, 2);
 });
