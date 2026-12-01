@@ -3,6 +3,7 @@ import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/github/file
 import { providerRoutes } from "./providers/http.ts";
 import type { ProviderLogins } from "./providers/control.ts";
 import { catalog, harnessPresentations } from "@usine/agents/harness";
+import { supervisorHarnesses } from "@usine/config/instance";
 import { configurationSummary, ItemEntryCursor, pageOf } from "@usine/orchestrator/operator";
 import type { ItemNumber } from "@usine/core/item";
 import {
@@ -605,6 +606,7 @@ const handlers = HttpApiBuilder.group(
         Effect.succeed({
           harnesses: catalog.ids,
           harnessDetails: harnessPresentations,
+          supervisorHarnesses: supervisorHarnesses(catalog),
           efforts: EFFORTS,
           pools,
         }),
