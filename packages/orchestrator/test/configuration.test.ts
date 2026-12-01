@@ -2,7 +2,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { catalog } from "@usine/agents/harness";
 import { SupervisorSandbox } from "@usine/agents/supervisor";
 import { EnginePersistenceError } from "@usine/engine/engine";
-import { NodeFileSystem, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { GitHubLabelName } from "@usine/core/label";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
@@ -588,6 +588,7 @@ describe("Configuration view", () => {
       const available = Layer.succeed(SupervisorSandbox)({
         unavailable: Effect.succeedNone,
         checked: Effect.succeedNone,
+        missingCredential: () => Effect.succeedNone,
         open: () => Effect.die("the view opens no sandbox"),
         save: () => Effect.die("the view opens no sandbox"),
       });
@@ -624,7 +625,11 @@ describe("Configuration view", () => {
               supervisorSandboxLayer(
                 InstanceDirectory.make("/srv/instance"),
                 InstanceId.make("6f0d2a8e-3b9c-4f1e-9a7d-2c5b8e1f4a3d"),
-              ).pipe(Layer.provide(Layer.mergeAll(withoutContainerRuntime, NodeFileSystem.layer))),
+              ).pipe(
+                Layer.provide(
+                  Layer.mergeAll(withoutContainerRuntime, NodeFileSystem.layer, NodeCrypto.layer),
+                ),
+              ),
             ).pipe(Effect.withLogger(warningsIn(warnings)));
             return { view, warnings };
           });

@@ -37,9 +37,9 @@ export const reportSupervisorAvailability = Effect.fn("Supervisor.reportAvailabi
 
 /**
  * The orchestrator's supervisor sandbox: a container per turn on this host, with the attempt
- * image, whose model requests go through the instance's gateway route, and the conversations'
- * saved homes under `.usine/supervisor/homes`. Builds without a container runtime or a gateway,
- * and then logs the reason when the instance configures a supervisor.
+ * image, whose model requests go through the instance's model route, a worker gateway or this
+ * host, and the conversations' saved homes under `.usine/supervisor/homes`. Builds without a
+ * container runtime, and then logs the reason when the instance configures a supervisor.
  */
 export const supervisorSandboxLayer = (
   instanceDirectory: InstanceDirectory,

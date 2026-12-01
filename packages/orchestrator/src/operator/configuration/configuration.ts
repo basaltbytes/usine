@@ -263,7 +263,12 @@ const makeOperatorConfiguration = Effect.gen(function* () {
     });
     const { settings, webhooks, tracing } = config;
     const lastHint = yield* polling.lastHint;
-    const supervisorUnavailable = yield* sandbox.unavailable;
+    // The same reason as the conversations' status: the sandbox's, then the model credential's.
+    const sandboxUnavailable = yield* sandbox.unavailable;
+    const supervisorUnavailable =
+      Option.isNone(sandboxUnavailable) && Option.isSome(settings.supervisor)
+        ? yield* sandbox.missingCredential(settings.supervisor.value)
+        : sandboxUnavailable;
     const configuration = ConfigurationView.make({
       bindings: config.bindings,
       projects: config.projects,
