@@ -22,6 +22,8 @@ import { HostLoginLock } from "@usine/agents/runtime";
 import { WorkerName } from "@usine/core/worker";
 import { LocalProcess } from "@usine/agents/child-host";
 import { jsonKey } from "@usine/core/json-key";
+import { ChangeBus, type ScopedChange } from "@usine/core/changes";
+import { hostCredential } from "@usine/agents/harness";
 import { NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import {
@@ -179,6 +181,14 @@ ${["missing-token", "unreachable", "outdated", "older-gateway"]
           if (command._tag === "StandardCommand") destinations.push(command.args[5] ?? "");
           return native.spawn(ChildProcess.setEnv(command, { PATH: `${directory}:/usr/bin:/bin` }));
         });
+        const published: Array<ScopedChange> = [];
+        const recordingBus = Layer.succeed(ChangeBus, {
+          publish: (changes) =>
+            Effect.sync(() => {
+              published.push(...changes);
+            }),
+          open: Effect.die("The test reads no change notices"),
+        });
         const targetsLayerWith = (release: Option.Option<ReleaseVersion>) =>
           ProviderTargets.layer(
             store.read.pipe(
@@ -189,6 +199,7 @@ ${["missing-token", "unreachable", "outdated", "older-gateway"]
             ),
             release,
           ).pipe(
+            Layer.provide(recordingBus),
             Layer.provide(Layer.succeed(ConfigurationStore, store)),
             Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, transport)),
             Layer.provide(
@@ -374,6 +385,7 @@ ${["missing-token", "unreachable", "outdated", "older-gateway"]
           .pipe(Effect.provideService(ConfigProvider.ConfigProvider, gatewayToken));
         assert.isUndefined((yield* inForce.current).providers[plan.slot]);
         assert.notInclude(jsonKey(planConnected), planKey);
+        assert.deepStrictEqual(published, [], "a gateway connection publishes no notice");
         const nativeSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         yield* fs.writeFileString(`${directory}/codex`, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
         const claudeStatus = ChildProcessSpawner.make((command) => {
@@ -398,6 +410,7 @@ ${["missing-token", "unreachable", "outdated", "older-gateway"]
         });
         const localContext = yield* Layer.build(
           ProviderTargets.layer(Effect.succeed([]), Option.none()).pipe(
+            Layer.provide(recordingBus),
             Layer.provide(Layer.succeed(ConfigurationStore, store)),
             Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, claudeStatus)),
             Layer.provide(
@@ -431,6 +444,18 @@ ${["missing-token", "unreachable", "outdated", "older-gateway"]
         )(nativeSettings);
         assert.equal(env.env.CLAUDE_CODE_OAUTH_TOKEN, "private-claude-token");
         assert.include(nativeAuth, "private-openai-key");
+        // The supervisor's host route reads the credentials where the local target writes them.
+        const hostLogins = {
+          HOME: directory,
+          CLAUDE_CONFIG_DIR: `${directory}/custom claude`,
+          CODEX_HOME: `${directory}/custom codex`,
+        };
+        const hostClaude = yield* hostCredential(hostLogins, anthropic.slot);
+        const hostCodex = yield* hostCredential(hostLogins, openai.slot);
+        assert(Option.isSome(hostClaude) && hostClaude.value._tag === "HostSubscriptionToken");
+        assert.equal(Redacted.value(hostClaude.value.token), "private-claude-token");
+        assert(Option.isSome(hostCodex) && hostCodex.value._tag === "HostApiKey");
+        assert.equal(Redacted.value(hostCodex.value.key), "private-openai-key");
         assert.equal((yield* fs.stat(`${directory}/custom codex/auth.json`)).mode & 0o777, 0o600);
         const path = yield* Config.String("PATH");
         const verifyLocalClaude = preflight(
@@ -465,6 +490,15 @@ ${["missing-token", "unreachable", "outdated", "older-gateway"]
         yield* local.disconnect("local", anthropic.slot);
         assert.equal((yield* verifyLocalClaude)._tag, "HarnessUnavailableError");
         yield* local.disconnect("local", openai.slot);
+        const notice = {
+          audience: { _tag: "Readers" },
+          target: { kind: "configuration", id: "instance" },
+        };
+        assert.deepStrictEqual(
+          published,
+          [notice, notice, notice, notice, notice],
+          "each local connect and disconnect tells readers to read the status again",
+        );
         const empty = yield* local.list;
         assert.deepEqual(
           empty[0] !== undefined && "providers" in empty[0]
