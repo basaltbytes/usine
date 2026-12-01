@@ -203,7 +203,13 @@ it("gives a task the mark, tone, and status that the Tasks list gives it, stalls
     const listed = document.createElement("div");
     document.body.append(listed);
     const listRoot = createRoot(listed);
-    flushSync(() => listRoot.render(<Status row={row} now={Date.now()} />));
+    flushSync(() =>
+      listRoot.render(
+        <QueryClientProvider client={queryClient}>
+          <Status row={row} now={Date.now()} />
+        </QueryClientProvider>,
+      ),
+    );
     const tone = (mark: Element | null | undefined) =>
       [...(mark?.classList ?? [])].filter((name) => name.startsWith("text-"));
     try {
