@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { ChoiceSelect, type LabeledOption } from "~/components/configuration/choice-select";
+import { LabeledField } from "~/components/configuration/labeled-field";
 import { Input } from "~/components/ui/input";
-import { Label } from "~/components/ui/label";
 import { NativeSelect } from "~/components/ui/native-select";
 import { Textarea } from "~/components/ui/textarea";
 import {
@@ -67,8 +67,12 @@ export const FormField = ({
     ) => change(event.target.value),
   };
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <Label htmlFor={id}>{label}</Label>
+    <LabeledField
+      id={id}
+      label={label}
+      description={description === "" ? undefined : description}
+      errors={errors.map(({ message }) => message)}
+    >
       {choices?.some(({ leading }) => leading !== undefined) === true ? (
         <ChoiceSelect
           id={id}
@@ -104,15 +108,7 @@ export const FormField = ({
           ))}
         </datalist>
       )}
-      <div id={`${id}-help`} className="space-y-1 text-xs wrap-anywhere">
-        {description && <p className="text-muted-foreground">{description}</p>}
-        {errors.map((error, index) => (
-          <p role="alert" key={index} className="text-destructive">
-            {error.message}
-          </p>
-        ))}
-      </div>
-    </div>
+    </LabeledField>
   );
 };
 

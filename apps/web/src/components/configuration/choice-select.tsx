@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import {
   Select,
   SelectContent,
@@ -32,6 +32,8 @@ type ChoiceSelectProps = {
   readonly invalid: boolean;
   /** Receives the chosen value, or "" for no choice. */
   readonly onChange: (value: string) => void;
+  /** Receives the trigger, which takes the field's focus. */
+  readonly triggerRef?: Ref<HTMLButtonElement> | undefined;
 };
 
 /** A choice field whose choices show a leading node, which an `<option>` can't contain. */
@@ -42,6 +44,7 @@ export const ChoiceSelect = ({
   disabled,
   invalid,
   onChange,
+  triggerRef,
 }: ChoiceSelectProps) => (
   <Select<string>
     value={value === "" ? null : value}
@@ -53,6 +56,7 @@ export const ChoiceSelect = ({
     ]}
   >
     <SelectTrigger
+      ref={triggerRef}
       id={id}
       className="w-full"
       aria-invalid={invalid}

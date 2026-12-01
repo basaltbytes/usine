@@ -5,6 +5,7 @@ import { ConfigurationEntityId } from "@usine/config/configuration";
 import { Schema } from "effect";
 import type { SupervisorDraft } from "~/components/configuration/supervisor-fields";
 import { api } from "~/lib/api";
+import { objectValue } from "~/lib/configuration/json";
 import { authRequest, Acknowledged } from "~/lib/auth";
 
 export const setupQuery = () =>
@@ -32,21 +33,18 @@ export const runtimeQuery = () =>
 
 const settingsKey = { kind: "settings", identifier: ConfigurationEntityId.make("instance") };
 
-const jsonObject = (value: Schema.Json | undefined): Schema.JsonObject =>
-  Schema.is(Schema.JsonObject)(value) ? value : {};
-
 /**
  * Saves `supervisor` as `settings.supervisor` on the settings entity that it reads first, so the
  * write expects that entity's revision.
  */
 export const saveSupervisor = async (supervisor: SupervisorDraft) => {
   const entity = await api((client) => client.configurationEntity({ params: settingsKey }));
-  const value = jsonObject(entity.value);
+  const value = objectValue(entity.value);
   return api((client) =>
     client.replaceConfigurationEntity({
       params: settingsKey,
       payload: {
-        value: { ...value, settings: { ...jsonObject(value.settings), supervisor } },
+        value: { ...value, settings: { ...objectValue(value.settings), supervisor } },
         expected: entity.number,
         message: supervisorCopy.saveMessage,
       },

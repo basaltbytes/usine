@@ -2,12 +2,8 @@ import { Option, Schema } from "effect";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Label } from "~/components/ui/label";
-import {
-  arrayValue,
-  objectValue,
-  stringValue,
-  type FormFieldsProps,
-} from "~/features/configuration/lib/forms";
+import { arrayValue, stringValue, type FormFieldsProps } from "~/features/configuration/lib/forms";
+import { objectValue } from "~/lib/configuration/json";
 import { loopFormCopy } from "~/features/configuration/strings";
 
 const choiceKey = (key: string, value: string) =>

@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Effort } from "@usine/core/agent/brain";
-import { type ReactNode, useId } from "react";
+import { type Ref, useId } from "react";
 import { ChoiceSelect } from "~/components/configuration/choice-select";
 import { harnessChoices } from "~/components/configuration/harness-choices";
+import { LabeledField } from "~/components/configuration/labeled-field";
 import { Input } from "~/components/ui/input";
-import { Label } from "~/components/ui/label";
 import { NativeSelect } from "~/components/ui/native-select";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { supervisorFieldsCopy } from "~/lib/configuration/strings";
@@ -40,38 +40,13 @@ export const supervisorProblems = (
       : [];
   });
 
-type FieldProps = {
-  readonly label: string;
-  readonly description?: string;
-  readonly errors: ReadonlyArray<string>;
-  /** Renders the control with the ID that the label and its help name. */
-  readonly control: (id: string) => ReactNode;
-};
-
-/** A labeled control with its description and its problems under it. */
-const Field = ({ label, description, errors, control }: FieldProps) => {
-  const id = useId();
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      {control(id)}
-      <div id={`${id}-help`} className="space-y-1 text-xs wrap-anywhere">
-        {description !== undefined && <p className="text-muted-foreground">{description}</p>}
-        {errors.map((error, index) => (
-          <p role="alert" key={index} className="text-destructive">
-            {error}
-          </p>
-        ))}
-      </div>
-    </div>
-  );
-};
-
 type SupervisorFieldsProps = {
   readonly value: SupervisorDraft;
   readonly onChange: (value: SupervisorDraft) => void;
   readonly problems: ReadonlyArray<SupervisorProblem>;
   readonly disabled?: boolean;
+  /** Receives the harness choice's trigger. */
+  readonly harnessRef?: Ref<HTMLButtonElement> | undefined;
 };
 
 /**
@@ -83,8 +58,10 @@ export const SupervisorFields = ({
   onChange,
   problems,
   disabled,
+  harnessRef,
 }: SupervisorFieldsProps) => {
   const { data } = useQuery(capabilitiesQuery());
+  const ids = { harness: useId(), model: useId(), effort: useId() };
   const errors = (field: SupervisorField) =>
     problems.filter((problem) => problem.field === field).map(({ message }) => message);
   const change = (field: SupervisorField) => (next: string) =>
@@ -93,58 +70,51 @@ export const SupervisorFields = ({
   return (
     <>
       <div className="grid min-w-0 gap-x-8 gap-y-5 sm:grid-cols-2">
-        <Field
+        <LabeledField
+          id={ids.harness}
           label={supervisorFieldsCopy.harness}
           description={supervisorFieldsCopy.harnessHint}
           errors={errors("harness")}
-          control={(id) => (
-            <ChoiceSelect
-              id={id}
-              value={value.harness}
-              choices={harnessChoices(data?.harnessDetails, data?.supervisorHarnesses ?? [])}
-              disabled={disabled}
-              invalid={errors("harness").length > 0}
-              onChange={change("harness")}
-            />
-          )}
-        />
-        <Field
-          label={supervisorFieldsCopy.model}
-          errors={errors("model")}
-          control={(id) => (
-            <Input
-              id={id}
-              value={value.model}
-              disabled={disabled}
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={errors("model").length > 0}
-              aria-describedby={`${id}-help`}
-              onChange={(event) => change("model")(event.target.value)}
-            />
-          )}
-        />
-        <Field
-          label={supervisorFieldsCopy.effort}
-          errors={errors("effort")}
-          control={(id) => (
-            <NativeSelect
-              id={id}
-              className="w-full"
-              value={value.effort}
-              disabled={disabled}
-              aria-invalid={errors("effort").length > 0}
-              aria-describedby={`${id}-help`}
-              onChange={(event) => change("effort")(event.target.value)}
-            >
-              {(data?.efforts ?? Effort.literals).map((effort) => (
-                <option key={effort} value={effort}>
-                  {effort}
-                </option>
-              ))}
-            </NativeSelect>
-          )}
-        />
+        >
+          <ChoiceSelect
+            id={ids.harness}
+            value={value.harness}
+            choices={harnessChoices(data?.harnessDetails, data?.supervisorHarnesses ?? [])}
+            disabled={disabled}
+            invalid={errors("harness").length > 0}
+            onChange={change("harness")}
+            triggerRef={harnessRef}
+          />
+        </LabeledField>
+        <LabeledField id={ids.model} label={supervisorFieldsCopy.model} errors={errors("model")}>
+          <Input
+            id={ids.model}
+            value={value.model}
+            disabled={disabled}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={errors("model").length > 0}
+            aria-describedby={`${ids.model}-help`}
+            onChange={(event) => change("model")(event.target.value)}
+          />
+        </LabeledField>
+        <LabeledField id={ids.effort} label={supervisorFieldsCopy.effort} errors={errors("effort")}>
+          <NativeSelect
+            id={ids.effort}
+            className="w-full"
+            value={value.effort}
+            disabled={disabled}
+            aria-invalid={errors("effort").length > 0}
+            aria-describedby={`${ids.effort}-help`}
+            onChange={(event) => change("effort")(event.target.value)}
+          >
+            {(data?.efforts ?? Effort.literals).map((effort) => (
+              <option key={effort} value={effort}>
+                {effort}
+              </option>
+            ))}
+          </NativeSelect>
+        </LabeledField>
       </div>
       {ownTools !== null && ownTools !== undefined && (
         <p className="text-xs text-muted-foreground">
