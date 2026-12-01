@@ -3,13 +3,14 @@ import { assert, describe, it } from "@effect/vitest";
 import { anthropic, openai } from "@usine/core/agent/provider";
 import { Harness } from "@usine/core/agent/brain";
 import { jsonKey } from "@usine/core/json-key";
-import { Clock, Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { Clock, Deferred, Effect, Fiber, FileSystem, Layer, Option, Schema } from "effect";
 import {
   type HostRouteOptions,
   hostModelRoute,
   missingHostCredential,
 } from "../../src/supervisor/host-route.ts";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
 import {
   accessToken,
   fakeUpstream,
@@ -360,6 +361,101 @@ describe("the orchestrator host model route's ChatGPT login", () => {
         refresh_token: "refresh-2",
         account_id: "account-1",
       });
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.effect("releases the refresh lock after 30 seconds at a stalled token endpoint", () =>
+    Effect.gen(function* () {
+      const now = yield* nowSeconds;
+      const home = yield* homeWith({ ".codex/auth.json": chatGptLogin(accessToken(now - 60)) });
+      const started = yield* Deferred.make<void>();
+      const interrupted = yield* Deferred.make<void>();
+      const client = HttpClient.make((request) =>
+        Deferred.succeed(started, undefined).pipe(
+          Effect.flatMap((first) =>
+            first
+              ? Effect.never.pipe(
+                  Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
+                )
+              : Effect.succeed(
+                  HttpClientResponse.fromWeb(request, new Response(null, { status: 503 })),
+                ),
+          ),
+        ),
+      );
+      const route = yield* hostModelRoute(optionsFor(home, "http://localhost")).pipe(
+        Effect.provideService(HttpClient.HttpClient, client),
+      );
+      const request = route.request(openai.slot, "/v1/responses", "{}", {}).pipe(Effect.flip);
+      const first = yield* request.pipe(Effect.forkScoped);
+      yield* Deferred.await(started);
+      const second = yield* request.pipe(Effect.forkScoped);
+      yield* TestClock.adjust("30 seconds");
+      assert.include((yield* Fiber.join(first)).message, "timed out after 30 seconds");
+      yield* Deferred.await(interrupted);
+      assert.include((yield* Fiber.join(second)).message, "503");
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.live("uses the rotated tokens while the same login remains on disk after a failed write", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const now = yield* nowSeconds;
+      const stale = accessToken(now - 60);
+      const fresh = accessToken(now + 3600);
+      const home = yield* homeWith({ ".codex/auth.json": chatGptLogin(stale) });
+      const received: Array<Received> = [];
+      const upstream = yield* chatGpt(received, fresh);
+      const route = yield* hostModelRoute(optionsFor(home, upstream)).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          rename: (from, to) => fs.rename(from, `${to}/missing`),
+        }),
+      );
+      const request = route.request(openai.slot, "/v1/responses", "{}", {});
+      yield* request;
+      assert.strictEqual((yield* fileTokens(home)).access_token, stale);
+      yield* request;
+      assert.deepStrictEqual(
+        received.map(({ path, headers }) => [path, headers.authorization]),
+        [
+          ["/oauth/token", undefined],
+          ["/backend/responses", `Bearer ${fresh}`],
+          ["/backend/responses", `Bearer ${fresh}`],
+        ],
+      );
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.live("preserves an operator's new login if the file changes during refresh", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const now = yield* nowSeconds;
+      const stale = accessToken(now - 60);
+      const home = yield* homeWith({ ".codex/auth.json": chatGptLogin(stale) });
+      const replacement = accessToken(now + 7200);
+      const received: Array<Received> = [];
+      const upstream = yield* chatGpt(received, accessToken(now + 3600));
+      const client = (yield* HttpClient.HttpClient).pipe(
+        HttpClient.tap((response) =>
+          response.request.url.endsWith("/oauth/token")
+            ? fs
+                .writeFileString(
+                  `${home}/.codex/auth.json`,
+                  chatGptLogin(replacement, "operator-refresh"),
+                )
+                .pipe(Effect.orDie)
+            : Effect.void,
+        ),
+      );
+      const route = yield* hostModelRoute(optionsFor(home, upstream)).pipe(
+        Effect.provideService(HttpClient.HttpClient, client),
+      );
+      const request = route.request(openai.slot, "/v1/responses", "{}", {});
+      yield* request;
+      assert.strictEqual((yield* fileTokens(home)).refresh_token, "operator-refresh");
+      yield* request;
+      assert.strictEqual(received.at(-1)?.headers.authorization, `Bearer ${replacement}`);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 

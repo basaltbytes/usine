@@ -1,6 +1,15 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createHash } from "node:crypto";
-import { connect, createServer as createNetServer } from "node:net";
+import {
+  connect,
+  createServer as createNetServer,
+  type Socket,
+  type NetConnectOpts,
+} from "node:net";
+// Real Node streams exercise the socket high-water and drain behavior.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import { Duplex, PassThrough } from "node:stream";
+import { Worker } from "node:worker_threads";
 import { platform } from "node:process";
 import { NodeHttpClient, NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
@@ -14,10 +23,14 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Latch,
+  Logger,
   Option,
+  Queue,
   Result,
   Schedule,
   Schema,
+  Sink,
   Stream,
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -182,6 +195,103 @@ describe("the relay channel's frames", () => {
 });
 
 describe("the relay channel's host demultiplexer", () => {
+  it.effect("stops reading opens and pauses the upstream until a blocked output drains", () =>
+    Effect.gen(function* () {
+      const reading = yield* Deferred.make<void>();
+      const writable = yield* Latch.make();
+      const upstream = new PassThrough();
+      let pulls = 0;
+      let connections = 0;
+      let warnings = 0;
+      const input = Stream.make(encodeFrame(FrameType.open, 1)).pipe(
+        Stream.concat(
+          Stream.fromEffect(
+            Effect.sync(() => {
+              upstream.write(Buffer.alloc(2 * 1024 ** 2));
+              return encodeFrame(FrameType.open, 2);
+            }),
+          ),
+        ),
+        Stream.concat(
+          Stream.paginate(3, (id) =>
+            Effect.sync(() => {
+              pulls++;
+              return [
+                [encodeFrame(FrameType.open, id)],
+                id < 40 ? Option.some(id + 1) : Option.none(),
+              ] as const;
+            }),
+          ),
+        ),
+      );
+      const sink = Sink.forEach(() =>
+        Deferred.succeed(reading, undefined).pipe(Effect.andThen(writable.await)),
+      );
+      const channel = yield* demultiplex(input, sink, () =>
+        ++connections === 1 ? upstream : new PassThrough(),
+      ).pipe(
+        Effect.provide(
+          Logger.layer([
+            Logger.make(({ logLevel }) => {
+              if (logLevel === "Warn") warnings++;
+            }),
+          ]),
+        ),
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(reading);
+      assert.isTrue(upstream.isPaused());
+      assert.strictEqual(pulls, 0, "input stopped at the chunk that crossed the high-water mark");
+      yield* writable.open;
+      const end = yield* Fiber.join(channel);
+      assert.deepStrictEqual(end, { _tag: "Closed" });
+      assert.strictEqual(pulls, 38);
+      assert.strictEqual(warnings, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("waits for each upstream drain and releases both of its listeners", () =>
+    Effect.gen(function* () {
+      const writes = yield* Queue.unbounded<() => void>();
+      const upstream = new Duplex({
+        highWaterMark: 1,
+        read() {},
+        write(_chunk, _encoding, done) {
+          Queue.offerUnsafe(writes, done);
+        },
+      });
+      let pulled = 0;
+      const input = Stream.make(encodeFrame(FrameType.open, 1)).pipe(
+        Stream.concat(
+          Stream.paginate(1, (n) =>
+            Effect.sync(() => {
+              pulled++;
+              return [
+                [encodeFrame(FrameType.data, 1, encoder.encode("a"))],
+                n < 4 ? Option.some(n + 1) : Option.none(),
+              ] as const;
+            }),
+          ),
+        ),
+      );
+      const channel = yield* demultiplex(input, Sink.drain, () => upstream).pipe(Effect.forkScoped);
+      for (let n = 1; n <= 4; n++) {
+        const finishWrite = yield* Queue.take(writes);
+        assert.strictEqual(pulled, n);
+        assert.strictEqual(
+          upstream.listenerCount("close"),
+          2,
+          "one stream listener and one drain waiter",
+        );
+        finishWrite();
+      }
+      const end = yield* Fiber.join(channel);
+      assert.deepStrictEqual(end, { _tag: "Closed" });
+      assert.strictEqual(upstream.listenerCount("drain"), 0);
+      assert.strictEqual(upstream.listenerCount("close"), 1);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("answers a ninth stream with reset, and serves the eight", () =>
     Effect.gen(function* () {
       const release = yield* Deferred.make<void>();
@@ -191,7 +301,9 @@ describe("the relay channel's host demultiplexer", () => {
           Deferred.await(release).pipe(Effect.as(new Response("answered", { status: 200 }))),
       });
       const bridge = yield* fakeBridge;
-      yield* demultiplex(bridge.input, bridge.output, socket).pipe(Effect.forkScoped);
+      yield* demultiplex(bridge.input, bridge.output, () =>
+        connect({ path: socket, allowHalfOpen: true }),
+      ).pipe(Effect.forkScoped);
       for (let stream = 1; stream <= 9; stream++)
         yield* bridge.open(stream, httpRequest(PATH, '{"model":"m"}'));
       yield* Effect.sleep("10 millis").pipe(
@@ -218,9 +330,9 @@ describe("the relay channel's host demultiplexer", () => {
         answering(() => endless(() => Deferred.doneUnsafe(cancelled, Effect.void))),
       );
       const bridge = yield* fakeBridge;
-      const channel = yield* demultiplex(bridge.input, bridge.output, socket).pipe(
-        Effect.forkScoped,
-      );
+      const channel = yield* demultiplex(bridge.input, bridge.output, () =>
+        connect({ path: socket, allowHalfOpen: true }),
+      ).pipe(Effect.forkScoped);
       yield* bridge.open(1, httpRequest(PATH, '{"model":"m"}'));
       yield* Effect.sleep("10 millis").pipe(
         Effect.repeat({ until: () => bridge.received.some(({ stream }) => stream === 1) }),
@@ -246,9 +358,9 @@ describe("the relay channel's host demultiplexer", () => {
         const cancelled: Array<string> = [];
         const socket = yield* relayServer(answering((body) => endless(() => cancelled.push(body))));
         const bridge = yield* fakeBridge;
-        const channel = yield* demultiplex(bridge.input, bridge.output, socket).pipe(
-          Effect.forkScoped,
-        );
+        const channel = yield* demultiplex(bridge.input, bridge.output, () =>
+          connect({ path: socket, allowHalfOpen: true }),
+        ).pipe(Effect.forkScoped);
         yield* bridge.open(1, httpRequest(PATH, '{"model":"m","n":1}'));
         yield* bridge.open(2, httpRequest(PATH, '{"model":"m","n":2}'));
         yield* Effect.sleep("10 millis").pipe(
@@ -270,6 +382,63 @@ describe("the relay channel's host demultiplexer", () => {
 });
 
 describe("the relay main and bridge, run on this host", () => {
+  it.live("pauses bridge reads when the harness socket fills and resumes after drain", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-main-" });
+      const path = `${directory}/relay.sock`;
+      const { port } = yield* freePort;
+      const [, script, ...argv] = relayMainArguments(port, path, 10_000);
+      const paused = yield* Deferred.make<void>();
+      const resumed = yield* Deferred.make<void>();
+      // Observe the accepted Unix socket in the relay's own thread. Its TCP peer is the harness.
+      const observeBridge = `
+        process.argv.splice(1, 1);
+        const { parentPort } = require("node:worker_threads");
+        require("node:diagnostics_channel").subscribe("net.server.socket", ({ socket }) => {
+          if (socket.remoteAddress !== undefined) return;
+          socket.once("pause", () => {
+            parentPort.postMessage("pause");
+            socket.once("resume", () => parentPort.postMessage("resume"));
+          });
+        });
+      `;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const worker = new Worker(observeBridge + script, { eval: true, argv });
+          worker.on("message", (event: string) => {
+            Deferred.doneUnsafe(event === "pause" ? paused : resumed, Effect.void);
+          });
+          return worker;
+        }),
+        (worker) => Effect.promise(() => worker.terminate()),
+      );
+      const dial = (options: NetConnectOpts) =>
+        Effect.acquireRelease(
+          Effect.callback<Socket, Error>((resume) => {
+            const socket = connect(options);
+            socket.once("connect", () => resume(Effect.succeed(socket)));
+            socket.once("error", (e) => resume(Effect.fail(e)));
+          }).pipe(Effect.retry(Schedule.spaced("20 millis")), Effect.timeout("10 seconds")),
+          (socket) =>
+            Effect.sync(() => {
+              socket.destroy();
+            }),
+        );
+      const bridge = yield* dial({ path });
+      const harness = yield* dial({ host: "127.0.0.1", port });
+      // The relay sends OPEN only after it accepts the harness connection.
+      yield* Effect.callback<void>((resume) => {
+        bridge.once("data", () => resume(Effect.void));
+      });
+      const frame = encodeFrame(FrameType.data, 1, new Uint8Array(MAX_FRAME_PAYLOAD));
+      for (let i = 0; i < 256; i++) bridge.write(frame);
+      yield* Deferred.await(paused).pipe(Effect.timeout("10 seconds"));
+      harness.resume();
+      yield* Deferred.await(resumed).pipe(Effect.timeout("10 seconds"));
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
   it.live("carries a streamed response whose events arrive as sent", () =>
     Effect.gen(function* () {
       // Five events, 200 milliseconds apart, each with the time at which the route sent it.
@@ -354,6 +523,35 @@ describe("the relay main and bridge, run on this host", () => {
         "the harness received the whole response",
       );
     }).pipe(Effect.scoped, Effect.provide(services)),
+  );
+
+  it.effect("kills the bridge on a protocol error while its process is still running", () =>
+    Effect.gen(function* () {
+      const killed = yield* Deferred.make<void>();
+      const unknown = Uint8Array.from(encodeFrame(FrameType.open, 1));
+      unknown[0] = 9;
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(1),
+            stdout: Stream.make(unknown).pipe(Stream.concat(Stream.never)),
+            stdin: Sink.drain,
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+            unref: Effect.succeed(Effect.void),
+            isRunning: Deferred.isDone(killed).pipe(Effect.map((done) => !done)),
+            kill: () => Deferred.succeed(killed, undefined).pipe(Effect.asVoid),
+            exitCode: Deferred.await(killed).pipe(Effect.as(ChildProcessSpawner.ExitCode(143))),
+          }),
+        ),
+      );
+      const bridge = yield* startBridge(ChildProcess.make("bridge"), "test", "unused").pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      assert.deepStrictEqual((yield* bridge.ended).exitCode, Option.some(143));
+    }).pipe(Effect.scoped),
   );
 
   it.live("reports a bridge that can't reach the relay main", () =>

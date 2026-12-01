@@ -125,7 +125,6 @@ const containerArguments = (options: {
     "--detach",
     "--pull",
     "never",
-    "--rm",
     "--name",
     options.name,
     "--label",

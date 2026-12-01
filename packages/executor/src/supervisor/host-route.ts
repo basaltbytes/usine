@@ -21,6 +21,7 @@ import {
   CHATGPT_TOKEN_URL,
   CHATGPT_UPSTREAM,
   type ChatGptTokens,
+  ChatGptRefreshFailed,
   ChatGptLogin,
   HostFilePath,
   LlmProvider,
@@ -110,11 +111,23 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
     return kind;
   });
 
+  // Keep one rotation if persistence failed. A different login on disk always takes precedence.
+  let unsaved: { file: string; original: ChatGptTokens; renewed: ChatGptTokens } | undefined;
+
+  const readTokens = (file: string) =>
+    withHost(readAuthFile(file)).pipe(Effect.mapError((error) => failed(error.message)));
+
+  const effectiveTokens = (file: string, disk: ChatGptTokens) =>
+    unsaved?.file === file &&
+    Redacted.value(unsaved.original.accessToken) === Redacted.value(disk.accessToken) &&
+    Redacted.value(unsaved.original.refreshToken) === Redacted.value(disk.refreshToken)
+      ? unsaved.renewed
+      : disk;
+
   /** Reads the ChatGPT login in `file`, and refreshes it first if its access token expired. */
   const chatGptTokens = Effect.fn("HostModelRoute.chatGptTokens")(function* (file: string) {
-    const tokens = yield* withHost(readAuthFile(file)).pipe(
-      Effect.mapError((error) => failed(error.message)),
-    );
+    const disk = yield* readTokens(file);
+    const tokens = effectiveTokens(file, disk);
     const now = yield* DateTime.now;
     if (!expired(tokens, now)) return tokens;
     return yield* refresh(file, tokens.accessToken, "expired");
@@ -127,12 +140,11 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
    */
   const refresh = (file: string, stale: Redacted.Redacted<string>, reason: "expired" | "refused") =>
     Effect.gen(function* () {
-      const current = yield* withHost(readAuthFile(file)).pipe(
-        Effect.mapError((error) => failed(error.message)),
-      );
+      const disk = yield* readTokens(file);
+      const current = effectiveTokens(file, disk);
       if (Redacted.value(current.accessToken) !== Redacted.value(stale)) {
         yield* Effect.logInfo(
-          "The ChatGPT login's file already holds another access token; the orchestrator host model route uses it",
+          "The orchestrator host model route already has a newer ChatGPT access token",
           { authFile: file },
         );
         return current;
@@ -143,6 +155,14 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
       });
       const refreshed = yield* refreshChatGptTokens(tokenUrl, current).pipe(
         Effect.provideService(HttpClient.HttpClient, client),
+        Effect.timeoutOrElse({
+          duration: "30 seconds",
+          orElse: () =>
+            ChatGptRefreshFailed.make({
+              rejected: Option.none(),
+              message: "the token endpoint timed out after 30 seconds",
+            }),
+        }),
         Effect.tapError((error) =>
           Effect.logError(
             "Could not refresh the ChatGPT login of the orchestrator host model route",
@@ -166,16 +186,17 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
           file,
           refreshed.tokens,
           refreshed.idToken,
-          (inFile) => inFile === Redacted.value(current.refreshToken),
+          (inFile) => inFile === Redacted.value(disk.refreshToken),
         ),
       ).pipe(
         Effect.catchTag("ChatGptAuthFileError", (error) =>
           Effect.logError(
-            "Could not write the refreshed ChatGPT login to its auth file; its refresh token may no longer work",
+            "Could not save the refreshed ChatGPT login. The host route keeps it in memory until restart.",
             { authFile: file, message: error.message },
           ).pipe(Effect.as(false)),
         ),
       );
+      unsaved = written ? undefined : { file, original: disk, renewed: refreshed.tokens };
       yield* Effect.logInfo("Refreshed the ChatGPT login of the orchestrator host model route", {
         authFile: file,
         rotated: refreshed.rotated,

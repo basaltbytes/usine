@@ -22,6 +22,7 @@ import {
   Clock,
   Context,
   Layer,
+  Logger,
   Duration,
   Effect,
   Exit,
@@ -199,7 +200,7 @@ describe("the supervisor sandbox's container runtime", () => {
     ])
       assert.include(args, flag);
     assert.include(args, "/tmp:rw,nosuid,nodev,size=64m");
-    assert.include(args, "--rm");
+    assert.notInclude(args, "--rm");
     assert.isFalse(
       args.some((arg) => arg.startsWith("type=bind") && !arg.endsWith(",readonly")),
       "no host path is writable",
@@ -312,6 +313,7 @@ describe("a supervisor sandbox on a container runtime", () => {
         const fs = yield* FileSystem.FileSystem;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-supervisor-" });
         const calls: Array<ReadonlyArray<string>> = [];
+        const warnings: Array<unknown> = [];
         yield* Effect.gen(function* () {
           const sandbox = yield* sandboxAt(root);
           assert.deepStrictEqual(
@@ -338,8 +340,20 @@ describe("a supervisor sandbox on a container runtime", () => {
             "Another turn of this supervisor conversation is running",
           );
           // The turn's scope has closed, so the conversation's next turn opens.
-          yield* sandbox.open(codexTurn("supervisor:c1")).pipe(Effect.scoped);
+          yield* sandbox.open(codexTurn("supervisor:c1")).pipe(
+            Effect.scoped,
+            Effect.provide(
+              Logger.layer([
+                Logger.make(({ logLevel, message }) => {
+                  if (logLevel === "Warn" || logLevel === "Error") warnings.push(message);
+                }),
+              ]),
+            ),
+          );
         }).pipe(Effect.provide(podman(calls, ["left-1", "left-2"])));
+        for (const run of calls.filter(([, command]) => command === "run"))
+          assert.notInclude(run, "--rm");
+        assert.isEmpty(warnings);
         const started = turnRuns(calls).map((args) => args[args.indexOf("--name") + 1]);
         assert.lengthOf(started, 2);
         const removed = calls

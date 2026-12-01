@@ -1,4 +1,7 @@
-import { connect, type Socket } from "node:net";
+import { connect } from "node:net";
+// Node sockets expose write backpressure through the duplex stream drain event.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import type { Duplex } from "node:stream";
 import { NodeHttpServer } from "@effect/platform-node";
 import { SupervisorUnavailable } from "@usine/agents/supervisor";
 import type { ModelId } from "@usine/core/agent/brain";
@@ -9,6 +12,7 @@ import {
   Effect,
   Fiber,
   FileSystem,
+  Latch,
   Option,
   Queue,
   Ref,
@@ -325,45 +329,47 @@ export type ChannelEnd =
 const OUTBOUND_HIGH_WATER = 1024 ** 2;
 
 /** Waits until `socket` can take more data, or closes. */
-const drained = (socket: Socket) =>
+const drained = (socket: Duplex) =>
   Effect.callback<void>((resume) => {
-    const done = () => resume(Effect.void);
-    socket.once("drain", done);
-    socket.once("close", done);
-    return Effect.sync(() => {
+    const cleanup = () => {
       socket.off("drain", done);
       socket.off("close", done);
-    });
+    };
+    const done = () => {
+      cleanup();
+      resume(Effect.void);
+    };
+    socket.once("drain", done);
+    socket.once("close", done);
+    return Effect.sync(cleanup);
   });
 
 /**
- * Carries the streams of one relay channel: reads frames from `input`, opens a connection to the
- * relay server's socket at `target` for each stream that the relay main opens, and writes the
- * frames of every stream to `output`. Answers a stream beyond `MAX_RELAY_CONNECTIONS` with
+ * Carries the streams of one relay channel: reads frames from `input`, opens an upstream connection
+ * for each stream that the relay main opens, and writes the frames of every stream to `output`. Answers a stream beyond `MAX_RELAY_CONNECTIONS` with
  * `reset`. Returns when `input` ends or a frame breaks the protocol, after it destroys every
  * stream's connection, so the relay server sees their requests end, and ends `output`.
  */
 export const demultiplex = Effect.fn("SupervisorRelayChannel.demultiplex")(function* <E1, E2>(
   input: Stream.Stream<Uint8Array, E1>,
   output: Sink.Sink<unknown, Uint8Array, never, E2>,
-  target: string,
+  connectUpstream: () => Duplex,
 ) {
   const outbound = yield* Queue.unbounded<Uint8Array, Cause.Done>();
-  const upstreams = new Map<number, Socket>();
+  const upstreams = new Map<number, Duplex>();
   let pending = 0;
-  let paused = false;
+  const writable = yield* Latch.make(true);
+  let warnedAboutCapacity = false;
   const send = (frame: Uint8Array) => {
     if (!Queue.offerUnsafe(outbound, frame)) return;
     pending += frame.byteLength;
-    if (paused || pending <= OUTBOUND_HIGH_WATER) return;
-    paused = true;
+    if (pending <= OUTBOUND_HIGH_WATER || !writable.closeUnsafe()) return;
     for (const upstream of upstreams.values()) upstream.pause();
   };
   const sent = (frame: Uint8Array) =>
     Effect.sync(() => {
       pending -= frame.byteLength;
-      if (!paused || pending > OUTBOUND_HIGH_WATER / 2) return;
-      paused = false;
+      if (pending > OUTBOUND_HIGH_WATER / 2 || !writable.openUnsafe()) return;
       for (const upstream of upstreams.values()) upstream.resume();
     });
   const writer = yield* Stream.fromQueue(outbound).pipe(
@@ -374,9 +380,9 @@ export const demultiplex = Effect.fn("SupervisorRelayChannel.demultiplex")(funct
   );
 
   const open = (stream: number) => {
-    const upstream = connect({ path: target, allowHalfOpen: true });
+    const upstream = connectUpstream();
     upstreams.set(stream, upstream);
-    if (paused) upstream.pause();
+    if (!writable.isOpen()) upstream.pause();
     upstream.on("data", (chunk: Buffer) => {
       for (const frame of dataFrames(stream, chunk)) send(frame);
     });
@@ -396,10 +402,13 @@ export const demultiplex = Effect.fn("SupervisorRelayChannel.demultiplex")(funct
       case FrameType.open:
         if (upstream !== undefined) return Option.some(`stream ${frame.stream} opened twice`);
         if (upstreams.size >= MAX_RELAY_CONNECTIONS) {
-          yield* Effect.logWarning(
-            "The supervisor model relay refused a stream: its connections are all in use",
-            { stream: frame.stream, connections: MAX_RELAY_CONNECTIONS },
-          );
+          if (!warnedAboutCapacity) {
+            warnedAboutCapacity = true;
+            yield* Effect.logWarning(
+              "The supervisor model relay refused a stream: its connections are all in use",
+              { stream: frame.stream, connections: MAX_RELAY_CONNECTIONS },
+            );
+          }
           send(encodeFrame(FrameType.reset, frame.stream));
         } else open(frame.stream);
         return Option.none();
@@ -434,10 +443,12 @@ export const demultiplex = Effect.fn("SupervisorRelayChannel.demultiplex")(funct
             return false;
           }
         }
+        yield* writable.await;
         return true;
       }),
     ),
     Effect.exit,
+    Effect.raceFirst(Fiber.await(writer)),
     Effect.ensuring(
       Effect.gen(function* () {
         const open = [...upstreams.values()];
@@ -508,7 +519,9 @@ export const startBridge = Effect.fn("SupervisorRelayChannel.startBridge")(funct
     Effect.forkScoped,
   );
   yield* Effect.gen(function* () {
-    const channel = yield* demultiplex(handle.stdout, handle.stdin, target);
+    const channel = yield* demultiplex(handle.stdout, handle.stdin, () =>
+      connect({ path: target, allowHalfOpen: true }),
+    );
     if (channel._tag === "ProtocolError") yield* handle.kill().pipe(Effect.ignore);
     const exitCode = yield* handle.exitCode.pipe(Effect.map(Number), Effect.option);
     const text = yield* Fiber.join(stderr);
