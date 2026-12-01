@@ -1,12 +1,25 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Exit, Option, Schema } from "effect";
-import { BrandMark } from "../src/agent/mark.ts";
+import { Effect, Exit, Option, Schema } from "effect";
+import { BrandMark, type MarkLinearGradient } from "../src/agent/mark.ts";
 import { modelProviders } from "../src/agent/provider/catalog.ts";
 
 const decode = Schema.decodeUnknownExit(BrandMark);
 
+/** Fields of an encoded path that a test replaces, valid or not. */
+type PathFields = {
+  readonly d?: string;
+  readonly fill?: string | typeof MarkLinearGradient.Encoded;
+  readonly opacity?: number;
+};
+
+/** Fields of an encoded drawing that a test replaces, valid or not. */
+type DrawingFields = {
+  readonly viewBox?: ReadonlyArray<number | string> | string;
+  readonly paths?: ReadonlyArray<never>;
+};
+
 /** An encoded mark with one path, with `path` and `drawing` merged over the valid defaults. */
-const mark = (path: object = {}, drawing: object = {}) => ({
+const mark = (path: PathFields = {}, drawing: DrawingFields = {}) => ({
   light: {
     viewBox: [0, 0, 24, 24],
     paths: [{ d: "M0 0H24V24H0Z", fill: "#1F1F1F", ...path }],
@@ -16,15 +29,17 @@ const mark = (path: object = {}, drawing: object = {}) => ({
 });
 
 describe("BrandMark", () => {
-  it("decodes a mark, with an opacity of 1 and the nonzero fill rule by default", () => {
-    const decoded = Schema.decodeUnknownSync(BrandMark)(mark());
-    assert.deepStrictEqual(decoded.light.paths[0], {
-      d: "M0 0H24V24H0Z",
-      fill: "#1F1F1F",
-      opacity: 1,
-      fillRule: "nonzero",
-    });
-  });
+  it.effect("decodes a mark, with an opacity of 1 and the nonzero fill rule by default", () =>
+    Effect.gen(function* () {
+      const decoded = yield* Schema.decodeUnknownEffect(BrandMark)(mark());
+      assert.deepStrictEqual(decoded.light.paths[0], {
+        d: "M0 0H24V24H0Z",
+        fill: "#1F1F1F",
+        opacity: 1,
+        fillRule: "nonzero",
+      });
+    }),
+  );
 
   it("decodes a gradient fill, an exponent, and a dark drawing", () => {
     const drawing = {
@@ -73,7 +88,7 @@ describe("BrandMark", () => {
       [0, 0, 0, 24],
       "0 0 24 24",
     ]) {
-      assert.isTrue(Exit.isFailure(decode(mark({}, { viewBox }))), JSON.stringify(viewBox));
+      assert.isTrue(Exit.isFailure(decode(mark({}, { viewBox }))), String(viewBox));
     }
   });
 
@@ -88,7 +103,13 @@ describe("BrandMark", () => {
       assert.isTrue(Exit.isFailure(decode(mark({ opacity }))), String(opacity));
     }
     for (const offset of [-0.1, 1.5]) {
-      const fill = { x1: 0, y1: 0, x2: 0, y2: 24, stops: [{ offset, color: "#000000" }] };
+      const fill = {
+        x1: 0,
+        y1: 0,
+        x2: 0,
+        y2: 24,
+        stops: [{ offset, color: "#000000" }] as const,
+      };
       assert.isTrue(Exit.isFailure(decode(mark({ fill }))), String(offset));
     }
   });
@@ -98,11 +119,14 @@ describe("BrandMark", () => {
     assert.isTrue(Exit.isFailure(decode({ ...mark(), dark: "inverted" })));
   });
 
-  it("gives every catalog provider a mark that encodes and decodes unchanged", () => {
-    for (const provider of modelProviders.providers) {
-      const providerMark = Option.getOrThrow(provider.mark);
-      const encoded = Schema.encodeSync(BrandMark)(providerMark);
-      assert.deepStrictEqual(Schema.decodeUnknownSync(BrandMark)(encoded), providerMark);
-    }
-  });
+  it.effect("gives every catalog provider a mark that encodes and decodes unchanged", () =>
+    Effect.forEach(modelProviders.providers, (provider) =>
+      Effect.gen(function* () {
+        const providerMark = Option.getOrThrow(provider.mark);
+        const encoded = yield* Schema.encodeEffect(BrandMark)(providerMark);
+        const decoded = yield* Schema.decodeEffect(BrandMark)(encoded);
+        assert.deepStrictEqual(decoded, providerMark);
+      }),
+    ),
+  );
 });
