@@ -26,7 +26,8 @@ export const needsYouByProject = (
     const repositories =
       need._tag === "UnresponsiveWorkerNeed"
         ? need.attempts.map(({ repository }) => repository)
-        : [needCopy(need).repository];
+        : // Only the repository is read, so the harness label doesn't matter.
+          [needCopy(need, (harness) => harness).repository];
     const affected = new Set(
       repositories.flatMap((repository) => {
         const project =

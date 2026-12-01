@@ -1,6 +1,8 @@
 import { Harness } from "@usine/core/agent/brain";
 import { BillingPool, BillingPools, PoolDescriptor } from "@usine/core/agent/pool";
+import { anthropic } from "@usine/core/agent/provider";
 import { jsonKey } from "@usine/core/json-key";
+import { catalog } from "@usine/agents/harness";
 import { LoopFile } from "@usine/config/loop";
 import { ManagedRepo } from "@usine/config/factory";
 import { ActingMember, OperatorLogin } from "@usine/core/operator";
@@ -17,6 +19,10 @@ import { GitHubApp, InvalidGitHubResponseError } from "@usine/github/github-app"
 import { Effect, Layer, Option, Ref, Schema } from "effect";
 
 import { harness, agentText, loopText, unused } from "./support.ts";
+
+/** The mark of the catalog harness `id`, as the operator API serves it. */
+const descriptorMark = (id: string) =>
+  catalog.descriptors.find((descriptor) => descriptor.id === id)?.mark ?? null;
 it("attributes binding creation, edits, and deletion to the authenticated member", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -575,15 +581,17 @@ it("serves installation repositories, live labels and supported harnesses, and r
               id: "claude",
               label: "Claude Code",
               handoff: { command: "claude --resume", homeVariable: null, gateway: true },
+              mark: Option.getOrNull(anthropic.mark),
               ownTools: null,
             },
             {
               id: "codex",
               label: "Codex",
               handoff: { command: "codex resume --", homeVariable: "CODEX_HOME", gateway: false },
+              mark: descriptorMark("codex"),
               ownTools: expect.stringContaining("Codex lists apply_patch"),
             },
-            { id: "pi", label: "Pi", handoff: null, ownTools: null },
+            { id: "pi", label: "Pi", handoff: null, mark: descriptorMark("pi"), ownTools: null },
           ]),
           efforts: expect.arrayContaining(["high"]),
           pools: [

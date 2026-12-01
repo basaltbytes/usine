@@ -8,12 +8,13 @@ import type { TaskRow } from "~/lib/tasks/model";
 import { statusLine } from "~/lib/tasks/status";
 import { cn } from "~/lib/utils";
 import { TextTooltip } from "~/components/text-tooltip";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type StatusProps = { readonly row: TaskRow; readonly now: number };
 
 /** Renders the status, for example `Done · 28m ago`; if the text wraps, the mark stays on the first line. */
 export const Status = ({ row, now }: StatusProps) => {
-  const { state, words, at } = statusLine(row, now);
+  const { state, words, at } = statusLine(row, now, useHarnessLabel());
   const displayed = "run" in row.status ? row.status.run : row.last;
   const source = [...boardTaskRuns(row.task)]
     .reverse()

@@ -4,7 +4,7 @@ import type { ConfigurationView, LoopFileView } from "@usine/orchestrator/operat
 import { RepositoryLink } from "~/features/configuration/components/loops/repository-link";
 import { Fact, Facts, Unset } from "~/features/configuration/components/section";
 import { approvalLabel, permissionsLabel } from "~/features/configuration/strings";
-import { brainLine } from "~/lib/strings";
+import { BrainLine } from "~/components/brain-line";
 
 type LoopFactsProps = {
   readonly loop: LoopFileView;
@@ -36,7 +36,9 @@ export const LoopFacts = ({ loop, configuration }: LoopFactsProps) => {
           {loop.agent}
         </Link>
         {agent !== undefined && (
-          <p className="mt-0.5 font-mono text-xs text-muted-foreground">{brainLine(agent)}</p>
+          <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+            <BrainLine brain={agent} />
+          </p>
         )}
       </Fact>
       <Fact label="Repositories">

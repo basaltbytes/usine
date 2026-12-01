@@ -486,7 +486,7 @@ describe("provisioned machine", () => {
           run={view}
           eventPreview="Issue #33"
           document={readerDocument(
-            projectTranscript([], view.attempts, [], new Set()),
+            projectTranscript([], view.attempts, [], new Set(), (harness) => harness),
             view.attempts,
             [],
           )}
@@ -513,7 +513,11 @@ describe("provisioned machine", () => {
     const view = RunDetailView.make({ ...detail(queued), machine });
     assert.include(visible(heading(view)), "Queued, creating a Hetzner machine");
     assert.include(
-      renderToStaticMarkup(<RunSummary detail={view} />),
+      renderToStaticMarkup(
+        <QueryClientProvider client={new QueryClient()}>
+          <RunSummary detail={view} />
+        </QueryClientProvider>,
+      ),
       "Creating a Hetzner machine, started 2m ago",
     );
   });
@@ -564,7 +568,11 @@ describe("Attempt start", () => {
       <Outline
         run={view}
         eventPreview="Issue #33"
-        document={readerDocument(projectTranscript([], attempts, [], new Set()), attempts, [])}
+        document={readerDocument(
+          projectTranscript([], attempts, [], new Set(), (harness) => harness),
+          attempts,
+          [],
+        )}
         selection={{ _tag: "Event" }}
         reading={null}
         composerSession={null}
@@ -643,7 +651,11 @@ describe("salvage line", () => {
 
 describe("drawer summary", () => {
   const summary = (view: RunView, transcript: ReadonlyArray<TranscriptEventView> = []) =>
-    renderToStaticMarkup(<RunSummary detail={detail(view, transcript)} />);
+    renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <RunSummary detail={detail(view, transcript)} />
+      </QueryClientProvider>,
+    );
 
   it("states what an open Run waits for", () => {
     assert.include(summary(run({ state: "Waiting", attempts: [] })), "Waiting for approval");
@@ -805,7 +817,7 @@ describe("Run approval", () => {
         run={view}
         eventPreview={eventPreview(view.loop, detail(view).eventPayload)}
         document={readerDocument(
-          projectTranscript([], view.attempts, [], new Set()),
+          projectTranscript([], view.attempts, [], new Set(), (harness) => harness),
           view.attempts,
           [],
         )}

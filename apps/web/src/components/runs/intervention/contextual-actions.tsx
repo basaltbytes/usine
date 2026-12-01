@@ -24,6 +24,7 @@ import {
 } from "~/hooks/runs/actions";
 import { actionLabel, actionPlan, type RunAction } from "~/lib/runs/intervention/action-plan";
 import type { EditIntent } from "~/components/runs/intervention/edit-and-retry";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type ContextualActionsProps = {
   readonly detail: Pick<RunDetailView, "run" | "agentDefinitionChanged">;
@@ -44,6 +45,7 @@ export const ContextualActions = ({
   const { run, agentDefinitionChanged } = detail;
   const permitted = useCanOperateRepository(run.repository);
   const retryDescriptionId = useId();
+  const harnessLabel = useHarnessLabel();
   const mutation = useRunAction();
   const again = useRunAgain();
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -141,7 +143,7 @@ export const ContextualActions = ({
       </div>
       {run.canRetry && (
         <div className="space-y-1 text-xs wrap-anywhere text-muted-foreground">
-          <p id={retryDescriptionId}>{retryDescription(run.agentBrain)}</p>
+          <p id={retryDescriptionId}>{retryDescription(run.agentBrain, harnessLabel)}</p>
           {agentDefinitionChanged && (
             <p>
               The loaded definition of {run.agent} has changed. Retry with current agent and edit

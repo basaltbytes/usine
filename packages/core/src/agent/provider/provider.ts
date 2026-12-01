@@ -1,5 +1,6 @@
 import { Array as Arr, type Brand, Effect, Option, Result, Schema, SchemaGetter } from "effect";
 import type { GatewayCredentialKind } from "../../worker.ts";
+import { BrandMark } from "../mark.ts";
 
 const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 
@@ -402,6 +403,8 @@ export class ModelProvider extends Schema.Class<
     upstreamVariable: Schema.Option(GatewayVariable).pipe(
       Schema.withConstructorDefault(Effect.succeedNone),
     ),
+    /** The provider's mark, which clients show next to its name. */
+    mark: Schema.Option(BrandMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
   }).check(
     Schema.makeFilter(
       ({ protocols }) =>

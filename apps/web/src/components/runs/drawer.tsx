@@ -37,6 +37,7 @@ import { useOpenRun } from "~/hooks/use-open-run";
 import { CurrentActivity } from "~/components/runs/transcript/activity";
 import { readerDocument, type AttemptEnd } from "~/lib/runs/transcript/document/model";
 import { previewText } from "~/lib/runs/transcript/document/text";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 import { projectTranscript } from "~/lib/runs/transcript/model";
 import { Outcome } from "~/components/runs/transcript/outcome";
 import { RepositoryReferences } from "~/components/references/scope";
@@ -46,12 +47,14 @@ import { TextTooltip } from "~/components/text-tooltip";
 type LiveSummaryProps = { readonly detail: RunDetailView };
 
 const LiveSummary = ({ detail }: LiveSummaryProps) => {
+  const harnessLabel = useHarnessLabel();
   const document = readerDocument(
     projectTranscript(
       detail.transcript,
       detail.run.attempts,
       detail.sessionState,
       new Set(detail.earlierTranscript.map(({ attemptId }) => attemptId)),
+      harnessLabel,
     ),
     detail.run.attempts,
     detail.transcript,

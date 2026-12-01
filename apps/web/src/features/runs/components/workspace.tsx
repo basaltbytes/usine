@@ -18,6 +18,7 @@ import {
   type ReadingPlace,
 } from "~/lib/runs/transcript/document/model";
 import { withGitHubChanges } from "~/lib/runs/transcript/document/github-changes";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 import { projectTranscript } from "~/lib/runs/transcript/model";
 import {
   ErrorControls,
@@ -76,10 +77,17 @@ export const RunWorkspace = ({ detail, history }: RunWorkspaceProps) => {
   const permitted = useCanOperateRepository(run.repository);
   const outlineId = useId();
   const githubChanges = useQuery(runGitHubChangesQuery(run));
+  const harnessLabel = useHarnessLabel();
   const earlierUnloaded = new Set(detail.earlierTranscript.map(({ attemptId }) => attemptId));
   const document = withGitHubChanges(
     readerDocument(
-      projectTranscript(detail.transcript, run.attempts, detail.sessionState, earlierUnloaded),
+      projectTranscript(
+        detail.transcript,
+        run.attempts,
+        detail.sessionState,
+        earlierUnloaded,
+        harnessLabel,
+      ),
       run.attempts,
       detail.transcript,
     ),

@@ -500,10 +500,20 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
       text,
     ).pipe(Effect.mapError(() => failed("Upgrade the gateway to enable provider connections.")));
     const connections = reportedConnections(reported);
-    // A gateway up to 0.3.0 reports only the state; this orchestrator's catalog describes its providers.
+    // A gateway up to 0.3.0 reports only the state; this orchestrator's catalog describes its
+    // providers. A gateway from before marks reports none; the catalog gives them.
     const providers = connections.flatMap((connection) =>
       "id" in connection
-        ? [connection]
+        ? [
+            connection.mark === null
+              ? {
+                  ...connection,
+                  mark: Option.getOrNull(
+                    Option.flatMap(catalog.providers.find(connection.id), ({ mark }) => mark),
+                  ),
+                }
+              : connection,
+          ]
         : Option.toArray(catalog.providers.find(connection.provider)).map((provider) => ({
             ...connection,
             ...providerEntry(provider),
