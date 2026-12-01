@@ -3,6 +3,7 @@ import { WorkerCapabilityError } from "@usine/executor";
 import { HttpDispatcherError } from "@usine/agents/http-dispatcher";
 import { assert, describe, it } from "vitest";
 import { failureMessage } from "../src/failure-message.ts";
+import { WindowsDriveInstanceError } from "../src/instance/windows-drive.ts";
 
 describe("CLI failure messages", () => {
   it("names the Worker, the failed check, and the cause of a preflight refusal", () => {
@@ -32,5 +33,18 @@ describe("CLI failure messages", () => {
       message,
       "usine up did not start: could not install the HTTP dispatcher for the server's HTTP requests (Invalid URL protocol: the URL must start with `http:` or `https:`). Check the httpProxy value in the settings.json of Pi's agent folder (~/.pi/agent, or PI_CODING_AGENT_DIR), and the http_proxy, https_proxy, HTTP_PROXY, and HTTPS_PROXY variables (the lowercase ones take precedence), then run usine up again.",
     );
+  });
+
+  it("names the folder, the drive, and a Linux folder when the instance is on a Windows drive", () => {
+    const message = failureMessage(
+      WindowsDriveInstanceError.make({
+        directory: "/mnt/c/Users/me/usine",
+        mountPoint: "/mnt/c",
+        source: "C:\\",
+      }),
+    );
+    assert.include(message, "/mnt/c/Users/me/usine");
+    assert.include(message, "the Windows drive C:\\, mounted at /mnt/c");
+    assert.include(message, "~/usine-instance");
   });
 });

@@ -1,5 +1,5 @@
 import type { UpgradeWait } from "@usine/engine/engine";
-import type { BrainSpec } from "@usine/core/agent/brain";
+import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { OutOfMemoryKills } from "@usine/core/attempt";
 import type { SalvagePushed } from "@usine/core/attempt/salvage";
 import type { AttemptStart } from "@usine/core/attempt/start";
@@ -179,10 +179,14 @@ export const runActionProgress = {
  * Returns what ends a configuration failure's hold: the Agent's model or effort, or the harness on
  * the worker, which can predate the model.
  */
-const configurationRemedy = (agent: string, harness: string): string =>
-  `Edit agent ${agent} and select Retry with current agent, or update ${harness} on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.`;
+const configurationRemedy = (agent: string, harnessName: string): string =>
+  `Edit agent ${agent} and select Retry with current agent, or update ${harnessName} on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.`;
 
-export const failureMessage = (failure: FailureView): string =>
+/** Returns a failure's message for the operator; `harnessLabel` names a harness that refused an agent. */
+export const failureMessage = (
+  failure: FailureView,
+  harnessLabel: (id: Harness) => string,
+): string =>
   Match.valueTags(failure, {
     GitHubPushFailure: ({ message }) => message,
     InfraFailure: ({ message }) => message,
@@ -190,7 +194,7 @@ export const failureMessage = (failure: FailureView): string =>
     DefectFailure: ({ message }) => message,
     AgentFailure: ({ message }) => message,
     ConfigurationFailure: ({ agent, harness, model, message }) =>
-      `Agent ${agent} (${harness} · ${model}): ${message} ${configurationRemedy(agent, harness)}`,
+      `Agent ${agent} (${harnessLabel(harness)} · ${model}): ${message} ${configurationRemedy(agent, harnessLabel(harness))}`,
     BlockedFailure: ({ message }) => message,
     QuestionFailure: ({ question }) => question,
     RunawayFailure: ({ ceiling }) =>
@@ -226,8 +230,8 @@ export const conflictingSalvageMessage = ({ ref, commit }: SalvagePushed): strin
 export const outOfMemoryLine = ({ kills, memoryMib }: OutOfMemoryKills): string =>
   `The kernel killed ${kills} ${kills === 1 ? "process" : "processes"} for memory across containers in this attempt. The last container with recorded kills had a ${memoryMib} MiB memory limit`;
 
-export const retryDescription = (brain: BrainSpec): string =>
-  `Retry uses ${brain.harness} · ${brain.model} from the saved agent definition.`;
+export const retryDescription = (brain: BrainSpec, harnessLabel: (id: Harness) => string): string =>
+  `Retry uses ${harnessLabel(brain.harness)} · ${brain.model} from the saved agent definition.`;
 
 export const transcriptHistoryLabel = {
   loading: "Loading…",

@@ -47,14 +47,12 @@ import { Orchestrator } from "@usine/orchestrator/orchestrator";
 import { operatorObservationLayer, runtimeLayer } from "@usine/orchestrator/runtime";
 import {
   Cause,
-  Config,
   Console,
   Context,
   DateTime,
   Duration,
   Deferred,
   Effect,
-  FileSystem,
   Layer,
   Option,
   Path,
@@ -62,17 +60,9 @@ import {
   Result,
 } from "effect";
 import { UiOrigin } from "@usine/config/factory";
-import {
-  type Port,
-  type UpCommand,
-  VolatileInstanceDirectoryError,
-  gatewayRelease,
-  openBrowser,
-  packageVersion,
-  volatileRoot,
-  volatileRoots,
-} from "./cli.ts";
+import { type Port, type UpCommand, gatewayRelease, openBrowser, packageVersion } from "./cli.ts";
 import { serverLayer } from "./http.ts";
+import { admitInstanceDirectory } from "./instance/admission.ts";
 import { instanceIdOf } from "./instance/id.ts";
 import { holdInstance } from "./instance/lock.ts";
 import { InstanceRecord, ProcessId, currentLaunch, instanceFiles } from "./instance/record.ts";
@@ -146,28 +136,6 @@ const serve = Effect.fnUntraced(function* (options: {
     );
   }
   return yield* Effect.never;
-});
-
-const refuseVolatileInstance = Effect.fn("Server.refuseVolatileInstance")(function* (
-  directory: InstanceDirectory,
-  allowVolatileInstance: boolean,
-) {
-  const realDirectory = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
-    fileSystem.realPath(directory),
-  ).pipe(Effect.orElseSucceed(() => directory));
-  const tempDirectory = yield* Effect.orDie(Config.option(Config.String("TMPDIR")));
-  const roots = volatileRoots(tempDirectory);
-  const root = Option.orElse(volatileRoot(directory, roots), () =>
-    volatileRoot(realDirectory, roots),
-  );
-  if (Option.isNone(root)) return;
-  if (!allowVolatileInstance) {
-    return yield* VolatileInstanceDirectoryError.make({ directory, root: root.value });
-  }
-  yield* Effect.logWarning(
-    "Instance folder sits under a volatile path; its runtime store is the only copy of run history",
-    { instanceDirectory: directory, root: root.value },
-  );
 });
 
 /** Serves setup mode if the GitHub App credentials are absent, otherwise runs the factory. */
@@ -373,7 +341,7 @@ export const up = (command: UpCommand) =>
         const { port, origin } = command;
         yield* monitorEventLoop;
         const directory = InstanceDirectory.make(process.cwd());
-        yield* refuseVolatileInstance(directory, command.allowVolatileInstance);
+        yield* admitInstanceDirectory(directory, command.allowVolatileInstance);
         const configuredService = yield* configuredLaunchdService;
         const launchdService = yield* supervisingLaunchdService(
           ProcessId.make(process.pid),

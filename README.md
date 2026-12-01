@@ -36,7 +36,7 @@ This repository is developed with usine. The screenshots on this page come from 
 
 ## Quick start
 
-You need macOS or Linux, Node.js 22.22 or later, Git, and a GitHub account that can create a GitHub App.
+You need macOS, Linux, or [Windows with WSL2](https://docs.usine.dev/guides/run-usine-on-windows/), Node.js 22.22 or later, Git, and a GitHub account that can create a GitHub App.
 
 ```sh
 npm install --global @usine/server

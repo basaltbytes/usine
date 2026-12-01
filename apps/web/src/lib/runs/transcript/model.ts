@@ -8,6 +8,7 @@ import type {
   ProviderRetrying,
   SessionFinished,
 } from "@usine/core/agent/session";
+import type { Harness } from "@usine/core/agent/brain";
 import type { AttemptId } from "@usine/core/attempt";
 import type { AttemptView, TranscriptEventView } from "@usine/orchestrator/operator";
 import { DateTime, Match, Option, type Schema } from "effect";
@@ -194,6 +195,7 @@ export const retriesLabel = (retries: number): string =>
 const sessionEntries = (
   group: SessionEvents,
   status: SessionStatus,
+  harnessLabel: (id: Harness) => string,
 ): ReadonlyArray<TranscriptEntry> => {
   const entries: Array<TranscriptNotice> = [];
   const tools = new Map<string, TranscriptTool>();
@@ -303,7 +305,7 @@ const sessionEntries = (
       SessionStarted: (): NoticeContent => ({
         kind: "status",
         label: `${group.session.agent} started`,
-        detail: brainLine(group.session.brain),
+        detail: brainLine(group.session.brain, harnessLabel),
         format: "plain",
         tone: "plain",
       }),
@@ -386,13 +388,15 @@ const interventionNotice = (record: InterventionRecord): TranscriptNotice => {
 
 /**
  * Returns the conversation rows for `events`, without reading the clock. `earlierUnloaded` holds
- * the Attempts whose earlier events aren't loaded.
+ * the Attempts whose earlier events aren't loaded; `harnessLabel` names the harness of each
+ * session that starts.
  */
 export const projectTranscript = (
   events: ReadonlyArray<TranscriptEventView>,
   attempts: ReadonlyArray<AttemptView>,
   sessionState: ReadonlyArray<TranscriptEventView> = [],
   earlierUnloaded: ReadonlySet<AttemptId>,
+  harnessLabel: (id: Harness) => string,
 ): TranscriptProjection => {
   const terminalAttempts = new Set(
     attempts.filter(({ outcome }) => outcome !== null).map(({ id }) => id),
@@ -446,7 +450,7 @@ export const projectTranscript = (
           Failed: ({ failure }): NoticeContent => ({
             kind: "status",
             label: "Attempt failed",
-            detail: failureMessage(failure),
+            detail: failureMessage(failure, harnessLabel),
             format: "plain",
             tone: "failed",
           }),
@@ -530,7 +534,7 @@ export const projectTranscript = (
       paused: group.status === "Live" && group.paused,
       idle: group.status === "Live" && group.idle,
       entries: [
-        ...sessionEntries(group, group.status),
+        ...sessionEntries(group, group.status, harnessLabel),
         ...group.interventions.map((record) => interventionNotice(record)),
       ].sort((a, b) => a.sequence - b.sequence),
     });

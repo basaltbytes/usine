@@ -1,4 +1,5 @@
 import { type BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { BrandMark } from "@usine/core/agent/mark";
 import type { PoolDescriptor } from "@usine/core/agent/pool";
 import {
   type GatewaySlot,
@@ -32,6 +33,11 @@ const presentationFields = {
   id: Harness,
   label: Schema.NonEmptyString,
   handoff: Schema.NullOr(ResumeCommand),
+  /** The harness's mark, which clients show before its label; null for a harness without one. */
+  mark: Schema.NullOr(BrandMark).pipe(
+    Schema.withConstructorDefault(Effect.succeed(null)),
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
 };
 
 /** The harness metadata served to operator clients. */

@@ -44,6 +44,7 @@ export const ProviderConnections = () => {
                     <ProviderUnavailableRow
                       key={connection.provider}
                       name={providerName(connection)}
+                      mark={connection.mark}
                       message={connection.error}
                     />
                   ) : (

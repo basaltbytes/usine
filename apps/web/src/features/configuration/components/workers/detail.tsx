@@ -1,4 +1,4 @@
-import { useHarnessLabel } from "~/lib/configuration/capabilities";
+import { HarnessName } from "~/components/harness-name";
 import { StatusBadge } from "~/components/status-badge";
 import { workerPausedDetail, workerPausedLabel } from "~/lib/workers/strings";
 import { PreflightAction } from "./action";
@@ -33,7 +33,6 @@ type WorkerDetailProps = {
 };
 
 export const WorkerDetail = ({ name, configuration }: WorkerDetailProps) => {
-  const harnessLabel = useHarnessLabel();
   const worker = configuration.workers.find((candidate) => candidate.name === name);
   if (worker === undefined)
     return (
@@ -52,6 +51,7 @@ export const WorkerDetail = ({ name, configuration }: WorkerDetailProps) => {
       ? []
       : [
           {
+            key: "worker",
             subject: "Worker",
             detail:
               worker.provisioner !== null
@@ -63,7 +63,8 @@ export const WorkerDetail = ({ name, configuration }: WorkerDetailProps) => {
           },
         ]),
     ...worker.harnesses.map(({ harness, check }) => ({
-      subject: harnessLabel(harness),
+      key: harness,
+      subject: <HarnessName harness={harness} />,
       detail: "Harness installed and logged in",
       check,
     })),
@@ -113,8 +114,8 @@ export const WorkerDetail = ({ name, configuration }: WorkerDetailProps) => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {checks.map(({ subject, detail, check }) => (
-                    <CheckRow key={subject} subject={subject} detail={detail} check={check} />
+                  {checks.map(({ key, subject, detail, check }) => (
+                    <CheckRow key={key} subject={subject} detail={detail} check={check} />
                   ))}
                 </TableBody>
               </Table>

@@ -71,6 +71,7 @@ it.live(
           id: ModelProviderId.make("keyless"),
           label: "Keyless",
           accepts: { apiKey: false, login: null },
+          mark: null,
           credential: null,
           expiresAt: null,
           lastRefresh: null,

@@ -15,6 +15,7 @@ import { api } from "~/lib/api";
 import { needCopy, needDetailsLabel } from "~/lib/needs-you/strings";
 import { overviewQuery } from "~/lib/overview";
 import { NeedItem } from "~/components/needs-you/need-item";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type UnconfiguredWorkerAskProps = {
   readonly need: UnconfiguredWorkerNeed;
@@ -22,9 +23,10 @@ type UnconfiguredWorkerAskProps = {
 };
 
 export const UnconfiguredWorkerAsk = ({ need, dismiss }: UnconfiguredWorkerAskProps) => {
+  const harnessLabel = useHarnessLabel();
   const queries = useQueryClient();
   const [showDetails, setShowDetails] = useState(false);
-  const copy = needCopy(need);
+  const copy = needCopy(need, harnessLabel);
   const [confirming, setConfirming] = useState(false);
   const discard = useMutation({
     mutationFn: () => api((client) => client.discardLeftovers({ params: { worker: need.worker } })),

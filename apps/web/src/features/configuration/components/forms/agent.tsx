@@ -8,6 +8,7 @@ import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { formCopy } from "~/features/configuration/strings";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { Fields, FormField } from "./fields";
+import { harnessChoices } from "./harness-choices";
 
 export const AgentFields = (fields: FormFieldsProps) => {
   const capabilities = useQuery(capabilitiesQuery());
@@ -28,7 +29,11 @@ export const AgentFields = (fields: FormFieldsProps) => {
         {...fields}
         definitions={[
           { path: "name", label: formCopy.name, readOnly: true, description: formCopy.identity },
-          { path: "harness", label: formCopy.harness, options: capabilities.data?.harnesses ?? [] },
+          {
+            path: "harness",
+            label: formCopy.harness,
+            labeledOptions: harnessChoices(capabilities.data?.harnessDetails),
+          },
           {
             path: "model",
             label: formCopy.model,

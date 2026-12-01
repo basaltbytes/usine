@@ -1,11 +1,12 @@
 import type { PreflightCheckView } from "@usine/orchestrator/operator";
+import type { ReactNode } from "react";
 import { FillCell } from "~/components/fill-cell";
 import { TableCell, TableRow } from "~/components/ui/table";
 import { CheckResult } from "~/features/configuration/components/workers/check-result";
 import { dayTimeLabel } from "~/lib/strings";
 
 type CheckRowProps = {
-  readonly subject: string;
+  readonly subject: ReactNode;
   readonly detail: string;
   readonly check: PreflightCheckView;
 };

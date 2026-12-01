@@ -12,7 +12,7 @@ Instance admin access, and workers with the intended child harness and credentia
 ## Procedure
 
 1. Open **Configuration > Agents > New** and enter a kebab-case name, such as `developer`.
-2. Choose a harness, its model ID, and reasoning effort. For example, choose `codex`, `gpt-6-astra`, and `medium`. Pi model IDs use `provider/model`.
+2. Choose a harness, its model ID, and reasoning effort. For example, choose **Codex**, `gpt-6-astra`, and `medium`. The harness list shows each harness's mark and label; the agent saves the harness ID, such as `codex`. Pi model IDs use `provider/model`.
 3. Enter standing instructions in the persona:
 
    ```text

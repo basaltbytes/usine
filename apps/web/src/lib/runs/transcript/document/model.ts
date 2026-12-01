@@ -1,3 +1,4 @@
+import type { Harness } from "@usine/core/agent/brain";
 import type { AttemptId, OutOfMemoryKills } from "@usine/core/attempt";
 import type { AttemptSalvage } from "@usine/core/attempt/salvage";
 import type { TranscriptSequence } from "@usine/engine/transcript";
@@ -258,11 +259,11 @@ export const terminalText = (end: AttemptEnd): string | null =>
     Succeeded: ({ message }) => Option.getOrNull(message),
     Failed: ({ failure, report }) =>
       Option.getOrElse(report, () =>
-        failure._tag === "AgentFailure" ||
-        failure._tag === "BlockedFailure" ||
         failure._tag === "QuestionFailure"
-          ? failureMessage(failure)
-          : null,
+          ? failure.question
+          : failure._tag === "AgentFailure" || failure._tag === "BlockedFailure"
+            ? failure.message
+            : null,
       ),
     Canceled: () => null,
   });
@@ -648,7 +649,11 @@ export const readerDocument = (
  * Returns the outline checkpoints of a chapter in order: each message, operator input, Worker
  * notice, and provider warning, then the Attempt's outcome.
  */
-export const chapterCheckpoints = (chapter: Chapter): ReadonlyArray<Checkpoint> =>
+/** Returns a chapter's checkpoints; `harnessLabel` names a harness that a failure mentions. */
+export const chapterCheckpoints = (
+  chapter: Chapter,
+  harnessLabel: (id: Harness) => string,
+): ReadonlyArray<Checkpoint> =>
   chapter.rows.flatMap((row): ReadonlyArray<Checkpoint> => {
     const named = (
       fields: Pick<Checkpoint, "sessionKey" | "kind" | "speaker" | "tone">,
@@ -702,7 +707,8 @@ export const chapterCheckpoints = (chapter: Chapter): ReadonlyArray<Checkpoint> 
           Option.match(message, { onNone: () => "Succeeded", onSome: checkpointText }),
           "plain",
         ),
-      Failed: ({ failure }) => ending(checkpointText(failureMessage(failure)), "failed"),
+      Failed: ({ failure }) =>
+        ending(checkpointText(failureMessage(failure, harnessLabel)), "failed"),
       Canceled: () => ending("Canceled", "plain"),
     });
   });
@@ -711,9 +717,12 @@ export const chapterCheckpoints = (chapter: Chapter): ReadonlyArray<Checkpoint> 
  * Returns the outline entries of a chapter: consecutive turns of one session are folded into one
  * entry, and every other checkpoint is a separate entry, so it is never hidden in a fold.
  */
-export const outlineEntries = (chapter: Chapter): ReadonlyArray<OutlineEntry> => {
+export const outlineEntries = (
+  chapter: Chapter,
+  harnessLabel: (id: Harness) => string,
+): ReadonlyArray<OutlineEntry> => {
   const entries: Array<OutlineEntry> = [];
-  for (const checkpoint of chapterCheckpoints(chapter)) {
+  for (const checkpoint of chapterCheckpoints(chapter, harnessLabel)) {
     const last = entries.at(-1);
     if (checkpoint.kind !== "turn") {
       entries.push({ _tag: "Mark", checkpoint });
@@ -742,7 +751,10 @@ export type ReadingOrder = ReadonlyArray<{
 /** Returns every row the reader can show in order, including each Attempt's heading, history, and activity rows. */
 export const readingOrder = (document: ReaderDocument): ReadingOrder =>
   document.chapters.flatMap((chapter) => {
-    const checkpoints = new Set(chapterCheckpoints(chapter).map(({ key }) => key));
+    // Only the keys are read, so the harness label doesn't matter.
+    const checkpoints = new Set(
+      chapterCheckpoints(chapter, (harness) => harness).map(({ key }) => key),
+    );
     const own = (id: string, checkpoint = false) => ({
       id,
       attemptId: chapter.attemptId,

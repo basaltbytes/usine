@@ -1,3 +1,4 @@
+import type { Harness } from "@usine/core/agent/brain";
 import { boardTaskRuns } from "@usine/orchestrator/operator";
 import { isSettledItemState } from "@usine/config/board";
 import type { BoardTaskView, RunSummaryView } from "@usine/orchestrator/operator";
@@ -18,7 +19,10 @@ export interface RunFailure {
 }
 
 /** Returns the newest Run whose failure needs attention, or `null`. */
-export const failedRun = (item: BoardTaskView): RunFailure | null => {
+export const failedRun = (
+  item: BoardTaskView,
+  harnessLabel: (id: Harness) => string,
+): RunFailure | null => {
   const run = [...boardTaskRuns(item)]
     .reverse()
     .find((candidate) => failureNeedsYou(item, candidate));
@@ -26,7 +30,8 @@ export const failedRun = (item: BoardTaskView): RunFailure | null => {
   const attempts = run.attempts;
   for (let index = attempts.length - 1; index >= 0; index -= 1) {
     const outcome = attempts[index]?.outcome;
-    if (outcome?._tag === "Failed") return { run, message: failureMessage(outcome.failure) };
+    if (outcome?._tag === "Failed")
+      return { run, message: failureMessage(outcome.failure, harnessLabel) };
   }
   return null;
 };

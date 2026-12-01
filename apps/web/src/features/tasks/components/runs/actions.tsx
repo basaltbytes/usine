@@ -32,6 +32,7 @@ import {
   runAgainBlocked,
   runAgainProgress,
 } from "~/lib/runs/strings";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 /** Returns the action shown as a button next to the menu, or `null` if none. */
 const primaryAction = (run: RunSummaryView): "approve" | "retry" | null =>
@@ -53,6 +54,7 @@ type RowActionsProps = {
 
 /** While an action is pending, shows its progress instead of the actions. */
 export const RowActions = ({ run, onEdit, openRun, status }: RowActionsProps) => {
+  const harnessLabel = useHarnessLabel();
   const permitted = useCanOperateRepository(run.repository);
   const action = useRunAction();
   const again = useRunAgain();
@@ -88,7 +90,7 @@ export const RowActions = ({ run, onEdit, openRun, status }: RowActionsProps) =>
   if (run.canRetry && primary !== "retry")
     entries.push({
       label: runActionLabel.retry,
-      description: retryDescription(run.agentBrain),
+      description: retryDescription(run.agentBrain, harnessLabel),
       select: () => act({ action: "retry" }),
     });
   if (run.canRetry) entries.push({ label: "Edit and retry", select: () => onEdit("retry") });
@@ -139,7 +141,7 @@ export const RowActions = ({ run, onEdit, openRun, status }: RowActionsProps) =>
         <Button
           variant="outline"
           size="sm"
-          title={primary === "retry" ? retryDescription(run.agentBrain) : undefined}
+          title={primary === "retry" ? retryDescription(run.agentBrain, harnessLabel) : undefined}
           onClick={() => act({ action: primary })}
         >
           {runActionLabel[primary]}

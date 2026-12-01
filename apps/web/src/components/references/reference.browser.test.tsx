@@ -203,7 +203,13 @@ it("gives a task the mark, tone, and status that the Tasks list gives it, stalls
     const listed = document.createElement("div");
     document.body.append(listed);
     const listRoot = createRoot(listed);
-    flushSync(() => listRoot.render(<Status row={row} now={Date.now()} />));
+    flushSync(() =>
+      listRoot.render(
+        <QueryClientProvider client={queryClient}>
+          <Status row={row} now={Date.now()} />
+        </QueryClientProvider>,
+      ),
+    );
     const tone = (mark: Element | null | undefined) =>
       [...(mark?.classList ?? [])].filter((name) => name.startsWith("text-"));
     try {
@@ -211,7 +217,7 @@ it("gives a task the mark, tone, and status that the Tasks list gives it, stalls
         .poll(() => tone(chip.element().querySelector("[data-slot=state-mark]")))
         .toEqual([expected]);
       expect(tone(listed.querySelector("[data-slot=state-mark]"))).toEqual([expected]);
-      const { words } = statusLine(row, Date.now());
+      const { words } = statusLine(row, Date.now(), (harness) => harness);
       expect(listed.textContent).toContain(words);
       expect(chip.element().textContent).toContain(words);
     } finally {

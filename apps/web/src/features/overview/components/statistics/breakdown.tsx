@@ -1,10 +1,12 @@
+import type { Harness } from "@usine/core/agent/brain";
 import type {
   DurationSummaryView,
   OutcomeCountsView,
   RunStatisticsView,
   UsageSummaryView,
 } from "@usine/orchestrator/operator";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
+import { BrainLine } from "~/components/brain-line";
 import { FillCell } from "~/components/fill-cell";
 import {
   Table,
@@ -17,6 +19,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { StatisticsBlock } from "~/features/overview/components/statistics/charts";
 import { outcomeTotal, percentLabel } from "~/features/overview/strings";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 import { brainLine, tokensLabel, usdLabel, spanLabel, windowPhrase } from "~/lib/strings";
 
 type Dimension = "loop" | "agent" | "model";
@@ -28,7 +31,10 @@ const dimensions: ReadonlyArray<{ readonly value: Dimension; readonly label: str
 ];
 
 interface BreakdownRow {
+  /** The row's name as text, which keys the row and titles its cell. */
   readonly name: string;
+  /** The cell's content, when it differs from `name`. */
+  readonly shown?: ReactNode;
   readonly outcomes: OutcomeCountsView;
   readonly time: DurationSummaryView | null;
   readonly usage: UsageSummaryView;
@@ -37,6 +43,7 @@ interface BreakdownRow {
 const rowsOf = (
   statistics: RunStatisticsView,
   dimension: Dimension,
+  harnessLabel: (id: Harness) => string,
 ): ReadonlyArray<BreakdownRow> => {
   switch (dimension) {
     case "loop":
@@ -44,7 +51,11 @@ const rowsOf = (
     case "agent":
       return statistics.agents.map(({ agent, ...group }) => ({ name: agent, ...group }));
     case "model":
-      return statistics.brains.map(({ brain, ...group }) => ({ name: brainLine(brain), ...group }));
+      return statistics.brains.map(({ brain, ...group }) => ({
+        name: brainLine(brain, harnessLabel),
+        shown: <BrainLine brain={brain} />,
+        ...group,
+      }));
   }
 };
 
@@ -56,7 +67,8 @@ type BreakdownProps = { readonly statistics: RunStatisticsView };
 /** Closed runs per loop or agent, or ended attempts per model, with time, tokens, and cost. */
 export const Breakdown = ({ statistics }: BreakdownProps) => {
   const [dimension, setDimension] = useState<Dimension>("loop");
-  const rows = rowsOf(statistics, dimension);
+  const harnessLabel = useHarnessLabel();
+  const rows = rowsOf(statistics, dimension, harnessLabel);
   const unit = dimension === "model" ? "attempt" : "run";
   return (
     <StatisticsBlock
@@ -98,14 +110,14 @@ export const Breakdown = ({ statistics }: BreakdownProps) => {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(({ name, outcomes, time, usage }) => (
+              {rows.map(({ name, shown, outcomes, time, usage }) => (
                 <TableRow variant="static" key={name}>
                   <FillCell
                     variant={dimension === "model" ? "mono" : undefined}
                     truncate
                     title={name}
                   >
-                    {name}
+                    {shown ?? name}
                   </FillCell>
                   <TableCell variant="count" className="text-right">
                     {outcomeTotal(outcomes).toLocaleString("en")}

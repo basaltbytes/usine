@@ -73,7 +73,7 @@
     "effect": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
-    "ws": "8.23.0"
+    "ws": "8.23.1"
   },
   "peerDependencies": {
     "effect": "catalog:"
