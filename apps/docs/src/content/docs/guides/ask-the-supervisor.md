@@ -53,7 +53,7 @@ When every request of the turn has an answer, a message from usine lists the out
 
 Open **Configuration** > **Standing grants**. The page lists each grant in the projects you can read, with its operation, its project, the member who allowed it, when, and when a call last ran under it. **Inactive** marks a grant whose member lacks the access that the operation needs; calls of that operation wait for an answer again. To revoke a grant, select **Revoke**, then **Confirm revocation**. **Allowed calls** lists the calls that supervisor turns ran, latest first, with who allowed each, the grant that covered it, and its outcome; **Open** opens its conversation.
 
-With `web_pages: essential`, the page is hidden, and grants created earlier still apply. To revoke one, send `DELETE /api/supervisor/grants/:grant`, or set `web_pages: all` and use the page.
+With `web_pages: essential`, the page is hidden, and grants created earlier still apply. To revoke one, find its ID in the response of `GET /api/supervisor/grants` and send `DELETE /api/supervisor/grants/:grant` with it, or set `web_pages: all` and use the page.
 
 ## Check the result
 
