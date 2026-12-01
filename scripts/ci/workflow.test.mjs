@@ -431,6 +431,18 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, and bounded"
   const provisionStep = prepare.steps.find(({ id }) => id === "provision");
   assert.equal(provisionStep["continue-on-error"], true);
   assert.ok(provisionStep.if.includes("steps.trust.outputs.enabled == 'true'"));
+  for (const leg of workflow.jobs.test.strategy.matrix.include) {
+    assert.ok(
+      prepare.outputs[leg.leg],
+      `prepare must expose a runner output for test matrix leg ${leg.leg}`,
+    );
+  }
+  const runTestsStep = workflow.jobs.test.steps.find(({ name }) => name === "Run tests");
+  assert.match(
+    runTestsStep.env.USINE_SANDBOX_TEST_RUNTIME,
+    /matrix\.leg == 'executor' && 'docker'/u,
+    "the executor leg runs sandbox container tests on Docker",
+  );
   for (const flag of [
     '--image="$GCP_RUNNER_IMAGE"',
     "--network=ci-runners",

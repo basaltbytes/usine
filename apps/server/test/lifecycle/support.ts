@@ -1,0 +1,254 @@
+import { jsonKey } from "@usine/core/json-key";
+import { type Brand, Duration, Effect, Layer, Option, Schema } from "effect";
+// The test fixture uses native subprocess handles and synchronous process operations.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import { execFile } from "node:child_process";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  // The synchronous fixture filesystem has no Effect FileSystem equivalent.
+  // @effect-diagnostics-next-line nodeBuiltinImport:off
+} from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+// Synchronous Node path callbacks retain the host platform’s path semantics.
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { NodeServices } from "@effect/platform-node";
+import { InstanceDirectory } from "@usine/core/instance";
+import { FetchHttpClient, type HttpClient } from "effect/http";
+import { afterEach } from "@effect/vitest";
+import { type UiOrigin } from "@usine/config/factory";
+import { LifecycleOptions, Port, SERVER_HOST, type UpLogLevel } from "../../src/cli.ts";
+import { startDetached } from "../../src/detach.ts";
+import { InstanceLaunch } from "../../src/instance/record.ts";
+
+export const SCENARIO_TIMEOUT_MS = 60_000;
+export const FIXTURE = fileURLToPath(new URL("../fixtures/instance.mjs", import.meta.url));
+const CLI = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
+
+const folders: Array<string> = [];
+export const pids = new Set<number>();
+
+export const registerLifecycleCleanup = () => {
+  afterEach(() => {
+    for (const pid of pids) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // The process has exited.
+      }
+    }
+    pids.clear();
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+  });
+};
+
+export const instanceFolder = () => {
+  const folder = mkdtempSync(join(tmpdir(), "usine-lifecycle-"));
+  folders.push(folder);
+  return InstanceDirectory.make(folder);
+};
+
+const PortAddress = Schema.Struct({ port: Port });
+
+export const freePort = Effect.callback<Port>((resume) => {
+  const resolve = (value: Port) => resume(Effect.succeed(value));
+  const server = createServer();
+  server.listen({ host: SERVER_HOST, port: 0 }, () => {
+    // Node event callbacks decode their arguments synchronously.
+    // @effect-diagnostics-next-line schemaSync:off
+    const { port } = Schema.decodeUnknownSync(PortAddress)(server.address());
+    server.close(() => resolve(port));
+  });
+});
+
+export const services = Layer.merge(NodeServices.layer, FetchHttpClient.layer);
+
+export const run = <A, E>(
+  effect: Effect.Effect<A, E, NodeServices.NodeServices | HttpClient.HttpClient>,
+) => effect.pipe(Effect.provide(services));
+
+export const options = (seconds: number, force = false) =>
+  LifecycleOptions.make({ timeout: Duration.seconds(seconds), force });
+
+/** The fallback launch of a restart that must find the instance record. */
+export const recordedOnly = Effect.die(new Error("usine restart used the fallback launch"));
+
+export const fixtureLaunch = (
+  script = FIXTURE,
+  logLevel: UpLogLevel = "Info",
+  origin = Option.none<UiOrigin>(),
+) =>
+  Effect.gen(function* () {
+    return InstanceLaunch.make({
+      node: process.execPath,
+      nodeOptions: ["--experimental-strip-types", "--no-warnings"],
+      script,
+      port: yield* freePort,
+      origin,
+      logLevel,
+      allowVolatileInstance: false,
+    });
+  });
+
+/** Starts the fixture in the background, the way `usine restart` starts `usine up`. */
+export const startFixture = (
+  directory: InstanceDirectory,
+  script = FIXTURE,
+  logLevel: UpLogLevel = "Info",
+  origin = Option.none<UiOrigin>(),
+) =>
+  Effect.gen(function* () {
+    const launch = yield* fixtureLaunch(script, logLevel, origin);
+    const { pid } = yield* run(startDetached(directory, launch, Duration.seconds(30)));
+    pids.add(pid);
+    return { pid, launch };
+  });
+
+/**
+ * Runs the `usine` CLI in `directory` and returns its standard output, or rejects with its standard
+ * error if it fails. Asynchronous, so this process reaps the instance processes it started.
+ */
+class CliCommandFailed extends Schema.TaggedError<
+  CliCommandFailed,
+  Brand.Brand<"CliCommandFailed">
+>()("CliCommandFailed", {
+  message: Schema.String,
+}) {}
+
+export const runCli = (
+  directory: InstanceDirectory,
+  args: ReadonlyArray<string>,
+  environment: NodeJS.ProcessEnv = process.env,
+) =>
+  Effect.callback<string, CliCommandFailed>((resume) => {
+    const resolve = (value: string) => resume(Effect.succeed(value));
+    const reject = (error: CliCommandFailed) => resume(Effect.fail(error));
+    execFile(
+      process.execPath,
+      ["--experimental-strip-types", "--no-warnings", CLI, ...args],
+      { cwd: directory, timeout: SCENARIO_TIMEOUT_MS, env: environment },
+      (error, stdout, stderr) =>
+        error === null ? resolve(stdout) : reject(CliCommandFailed.make({ message: stderr })),
+    );
+  });
+
+export const UNIT = "usine-test.service";
+
+/**
+ * Writes a `systemctl` that acts as systemd would for `UNIT` running the fixture in `directory`,
+ * and logs its arguments to `systemctl.log` there. `show` reports the PID in `.usine/instance.pid`
+ * as the main one, unless `systemctl-other-main` exists; `stop` sends it `SIGTERM`; and `start`
+ * starts the fixture with `launch`'s port in the background. With `systemctl-failing`, `start`
+ * starts nothing and `show` reports a service that waits to restart. With `systemctl-start-fails`,
+ * `start` also fails, as for a `Type=exec` service whose command can't run. With
+ * `systemctl-denied`, every verb but `show` fails as without the permission to manage the service.
+ * Returns the environment for the CLI.
+ */
+export const fakeSystemctl = (directory: InstanceDirectory, launch: InstanceLaunch) => {
+  const bin = join(directory, "bin");
+  mkdirSync(bin);
+  const script = join(bin, "systemctl");
+  writeFileSync(
+    script,
+    `#!${process.execPath}
+const { appendFileSync, existsSync, openSync, readFileSync } = require("node:fs");
+const { spawn } = require("node:child_process");
+const { join } = require("node:path");
+const directory = ${jsonKey(directory)};
+const args = process.argv.slice(2);
+appendFileSync(join(directory, "systemctl.log"), args.join(" ") + "\\n");
+const flag = (name) => existsSync(join(directory, name));
+const pidFile = join(directory, ".usine", "instance.pid");
+const pid = () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0);
+const verb = args[0];
+if (verb !== "show" && flag("systemctl-denied")) {
+  console.error("Failed to " + verb + " " + args.at(-1) + ": Access denied");
+  process.exit(4);
+}
+if (verb === "show" && args.includes("--property=MainPID")) {
+  console.log(flag("systemctl-other-main") ? 1 : pid());
+} else if (verb === "show") {
+  const failing = flag("systemctl-failing") || flag("systemctl-start-fails");
+  console.log(failing ? "ActiveState=activating\\nSubState=auto-restart" : "ActiveState=active\\nSubState=running");
+} else if (verb === "stop" && pid() !== 0) {
+  process.kill(pid(), "SIGTERM");
+} else if (verb === "start" && flag("systemctl-start-fails")) {
+  console.error("Job for " + args.at(-1) + " failed because the control process exited with error code.");
+  process.exit(1);
+} else if (verb === "start" && !flag("systemctl-failing")) {
+  const log = openSync(join(directory, ".usine", "usine.log"), "a");
+  spawn(${jsonKey(launch.node)}, ${jsonKey([...launch.nodeOptions, launch.script, "up", "--port", String(launch.port)])}, { cwd: directory, detached: true, stdio: ["ignore", log, log] }).unref();
+}
+`,
+  );
+  chmodSync(script, 0o755);
+  // The SDK test deliberately changes the host environment to verify tool isolation.
+  // @effect-diagnostics-next-line processEnv:off
+  return { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+};
+
+export const systemctlCalls = (directory: InstanceDirectory) =>
+  readFileSync(join(directory, "systemctl.log"), "utf8").trim().split("\n");
+
+export const LAUNCHD_SERVICE = "gui/501/dev.usine-test";
+
+export const fakeLaunchctl = (directory: InstanceDirectory, launch: InstanceLaunch) => {
+  const bin = join(directory, "bin");
+  mkdirSync(bin);
+  const script = join(bin, "launchctl");
+  writeFileSync(
+    script,
+    `#!${process.execPath}
+const { appendFileSync, existsSync, openSync, readFileSync, writeFileSync, rmSync } = require("node:fs");
+const { spawn } = require("node:child_process");
+const { join } = require("node:path");
+const directory = ${jsonKey(directory)};
+const args = process.argv.slice(2);
+appendFileSync(join(directory, "launchctl.log"), args.join(" ") + "\\n");
+const file = (name) => join(directory, name);
+const flag = (name) => existsSync(file(name));
+const pidFile = file(".usine/instance.pid");
+const pid = () => flag(".usine/instance.pid") ? Number(readFileSync(pidFile, "utf8")) : 0;
+if (flag("launchctl-denied")) { console.error("Operation not permitted"); process.exit(1); }
+if (args[0] === "print") {
+  if (flag("launchctl-unloaded")) process.exit(113);
+  if (flag("launchctl-failing")) console.log("state = spawn scheduled\\nlast exit code = 1");
+  else console.log("state = running\\npid = " + (flag("launchctl-other-main") ? 1 : pid()));
+} else if (args[0] === "bootout") {
+  writeFileSync(file("launchctl-unloaded"), "");
+  if (pid() !== 0) process.kill(pid(), "SIGTERM");
+} else if (args[0] === "bootstrap") {
+  if (!flag("launchctl-unloaded")) process.exit(5);
+  rmSync(file("launchctl-unloaded"));
+} else if (args[0] === "kickstart" && !flag("launchctl-failing")) {
+  const log = openSync(file(".usine/usine.log"), "a");
+  spawn(${jsonKey(launch.node)}, ${jsonKey([...launch.nodeOptions, launch.script, "up", "--port", String(launch.port)])}, { cwd: directory, detached: true, stdio: ["ignore", log, log] }).unref();
+}
+`,
+  );
+  chmodSync(script, 0o755);
+  writeFileSync(join(directory, ".env"), `USINE_LAUNCHD_SERVICE=${LAUNCHD_SERVICE}\n`);
+  // Native CLI subprocesses receive the fake executable through their environment.
+  // @effect-diagnostics-next-line processEnv:off
+  return { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+};
+
+export const pid1OfAnotherUser =
+  process.platform === "linux" && statSync("/proc/1").uid !== process.getuid?.();
+
+export const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
