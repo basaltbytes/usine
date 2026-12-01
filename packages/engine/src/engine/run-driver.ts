@@ -656,7 +656,7 @@ export class RunDriver extends Context.Service<
           found._tag === "Finished" ? Option.some(Result.succeed(found)) : Option.none(),
         );
         const starts = startsNewAttempt(open);
-        if (starts && (yield* pauseHold.pausedAfterSlot(runId, submission, worker)))
+        if (starts && (yield* pauseHold.pausedAfterSlot(runId, submission, worker, turn)))
           return "WaitingForUnpause" as const;
         const brain = store.snapshot(runId).pipe(
           Effect.map(({ agent }) => agent.brain),
@@ -747,8 +747,9 @@ export class RunDriver extends Context.Service<
           }
           // A paused Loop starts no Attempt. One that already runs is reattached and finishes,
           // and one whose parent task already finished records its stored result. A held Run
-          // left its capacity group, so it reads its Attempts and waits for its turn again.
-          if (startsNewAttempt(open) && (yield* pauseHold.awaitUnpaused(runId, submission))) {
+          // left its capacity group, so it reads its Attempts and waits for its turn again; an
+          // operator retry that ended its wait ends that one too.
+          if (startsNewAttempt(open) && (yield* pauseHold.awaitUnpaused(runId, submission, turn))) {
             outcome = "WaitingForUnpause";
             continue;
           }

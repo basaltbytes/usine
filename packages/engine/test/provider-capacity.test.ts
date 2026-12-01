@@ -806,4 +806,46 @@ describe("provider capacity and a paused Loop", () => {
     () => pausedNeighbour(otherLoop),
     { timeout: 120_000 },
   );
+
+  it.effect("keeps an operator retry that ended the held Run's wait until the unpause", () =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const provider = yield* scriptedProvider(minutes(600));
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const controls = yield* LoopControl;
+          const runId = yield* claimed(
+            engine,
+            Submission.make({ ...submission({ number: 1, item: "item-1" }), loop: pausedLoop }),
+          );
+          yield* settle(engine, [runId]);
+          const before = (yield* engine.inspect(runId)).attempts.length;
+
+          yield* TestClock.adjust(Duration.minutes(1));
+          yield* controls.pause(pausedLoop);
+          yield* engine.retry(
+            runId,
+            RetryRequest.make({ requestedBy: Option.none(), amendment: Option.none() }),
+          );
+          const [held] = yield* settle(engine, [runId]);
+          assert.lengthOf(held?.attempts ?? [], before, "the held Run starts no Attempt");
+
+          const unpausedAt = minutes(1) + Duration.toMillis(Duration.seconds(10));
+          yield* TestClock.adjust(Duration.seconds(10));
+          yield* controls.unpause(pausedLoop);
+          const [retried] = yield* settle(engine, [runId]);
+          assert.lengthOf(retried?.attempts ?? [], before + 1);
+          assert.strictEqual(
+            Option.getOrNull(retried?.attempts.at(-1)?.start ?? Option.none())?._tag,
+            "OperatorRetry",
+          );
+          const starts = yield* Ref.get(provider.starts);
+          assert.deepStrictEqual(
+            starts.map(({ at }) => at),
+            [0, unpausedAt],
+          );
+        }).pipe(Effect.provide(engineLayer(directory, provider.executor)));
+      }),
+    ),
+  );
 });
