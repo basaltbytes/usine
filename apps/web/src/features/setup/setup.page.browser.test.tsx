@@ -2,6 +2,7 @@ import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
 import type { SetupState } from "@usine/orchestrator/operator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Schema } from "effect";
 import { Suspense } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -42,16 +43,30 @@ let instance: Instance;
 
 const developer: Brain = { harness: "codex", model: "gpt-5.6-sol", effort: "high" };
 
+/** The `settings` of the settings entity that the fake server returns. */
+type SettingsJson = { poll_interval: number; web_pages: "essential"; supervisor?: Brain };
+
 /** The settings entity as the server's editor returns it, with `settings.supervisor` if set. */
-const settingsValue = () => ({
-  version: 2,
-  settings: {
-    poll_interval: 60,
-    web_pages: "essential",
-    ...(instance.supervisor === null ? {} : { supervisor: instance.supervisor }),
-  },
-  webhooks: { mode: "off" },
-  auth: { origins: [], trusted_proxies: [] },
+const settingsValue = () => {
+  const settings: SettingsJson = { poll_interval: 60, web_pages: "essential" };
+  if (instance.supervisor !== null) settings.supervisor = instance.supervisor;
+  return {
+    version: 2,
+    settings,
+    webhooks: { mode: "off" },
+    auth: { origins: [], trusted_proxies: [] },
+  };
+};
+
+/** The part of a settings write that the fake server stores. */
+const SettingsWrite = Schema.Struct({
+  value: Schema.Struct({
+    settings: Schema.Struct({
+      supervisor: Schema.optionalKey(
+        Schema.Struct({ harness: Schema.String, model: Schema.String, effort: Schema.String }),
+      ),
+    }),
+  }),
 });
 
 const instanceServer = async (request: Request): Promise<Response> => {
@@ -90,7 +105,7 @@ const instanceServer = async (request: Request): Promise<Response> => {
       const refusal = instance.refusal;
       instance.refusal = undefined;
       if (refusal !== undefined) return refusal;
-      const { value } = write as { value: ReturnType<typeof settingsValue> };
+      const { value } = Schema.decodeUnknownSync(SettingsWrite)(write);
       instance.supervisor = value.settings.supervisor ?? null;
       instance.number += 1;
       return Response.json({
