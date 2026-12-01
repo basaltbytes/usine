@@ -15,9 +15,7 @@ export const PageNotShown = () => (
       <EmptyDescription>{pageNotShownCopy.description}</EmptyDescription>
     </EmptyHeader>
     <EmptyContent>
-      <p>{pageNotShownCopy.action}</p>
       <code className="font-mono text-xs">{pageNotShownCopy.command}</code>
-      <code className="font-mono text-xs">{pageNotShownCopy.line}</code>
     </EmptyContent>
   </Empty>
 );
