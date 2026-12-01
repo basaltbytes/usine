@@ -14,7 +14,7 @@ import {
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { AttemptOutcome } from "@usine/core/attempt/outcome";
 import { AttemptSalvage } from "@usine/core/attempt/salvage";
-import { AttemptStart, OperatorRetryStart } from "@usine/core/attempt/start";
+import { AttemptStart, OperatorRetryStart, StartedAfterRestart } from "@usine/core/attempt/start";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { ApprovalRequirement, LoopName, LoopPermissions } from "@usine/core/loop";
 import { ItemKey } from "@usine/core/item";
@@ -177,7 +177,11 @@ export const decodeOutOfMemory = Schema.decodeUnknownEffect(
 export const encodeFailureResolution = flow(Schema.encodeEffect(FailureResolution), Effect.orDie);
 export const encodeAttemptStart = flow(Schema.encodeEffect(AttemptStart), Effect.orDie);
 export const decodeNextStarts = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ nextStart: Schema.NullOr(OperatorRetryStart) })),
+  Schema.Array(
+    Schema.Struct({
+      nextStart: Schema.NullOr(Schema.Union([OperatorRetryStart, StartedAfterRestart])),
+    }),
+  ),
 );
 export const encodeStepResult = flow(Schema.encodeEffect(StepResult), Effect.orDie);
 export const encodeEnvelope = flow(Schema.encodeEffect(AttemptChannel.Envelope), Effect.orDie);

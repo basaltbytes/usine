@@ -55,6 +55,7 @@ export const harness = (
         return [state, new Map(previous).set(loop, state)];
       });
     const controls = LoopControl.of({
+      awaitUnpaused: () => Effect.die("unused"),
       isPaused: (loop) => Ref.get(states).pipe(Effect.map((all) => all.get(loop)?.paused ?? false)),
       states: Ref.get(states).pipe(Effect.map((all) => [...all.values()])),
       pause: (loop) => setPause(loop, true),

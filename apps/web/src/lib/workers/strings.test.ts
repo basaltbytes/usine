@@ -16,6 +16,7 @@ describe("machine copy for provisioned workers", () => {
       attempts: [],
       providerRetry: null,
       upgradeWait: null,
+      loopPaused: false,
       machineWait: null,
     } as const;
     assert.strictEqual(

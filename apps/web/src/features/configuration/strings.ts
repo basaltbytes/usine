@@ -560,7 +560,10 @@ export const loopFormCopy = {
   confirm: "Resume loop",
   resume: "Resume",
   cancel: "Cancel",
-  resumeHint: "Resuming allows this loop to open runs for matching items.",
+  resumeHint:
+    "Resuming allows this loop to open runs for matching items and starts the runs it held.",
+  pauseHint:
+    "Pausing stops this loop from opening runs and holds its runs that have no running attempt. Running attempts finish.",
   paused: "New loops start paused. Resume the loop after reviewing its preview.",
 };
 

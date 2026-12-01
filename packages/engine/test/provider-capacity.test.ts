@@ -11,6 +11,7 @@ import {
   ProviderAnswered,
   TextOutput,
 } from "@usine/core/agent/session";
+import { LoopName } from "@usine/core/loop";
 import type { RunId } from "@usine/core/run";
 import { StepCompletion } from "@usine/core/step/result";
 import { GatewayCredentialHolder, SshDestination, WorkerName } from "@usine/core/worker";
@@ -29,6 +30,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { CredentialHolders, RetryRequest, RunEngine, Submission } from "../src/engine/engine.ts";
+import { LoopControl } from "../src/loop-control/loop-control.ts";
 import { type StepExecution, StepExecutor } from "../src/step-executor.ts";
 import { engineLayer, stepResult, submission, testAgent, withInstance } from "./support.ts";
 
@@ -727,6 +729,120 @@ describe("provider capacity without a reset time", () => {
           assert.strictEqual(
             DateTime.toEpochMillis(wait?.nextTryAt ?? DateTime.makeUnsafe(0)),
             minutes(16),
+          );
+        }).pipe(Effect.provide(engineLayer(directory, provider.executor)));
+      }),
+    ),
+  );
+});
+
+describe("provider capacity and a paused Loop", () => {
+  const pausedLoop = LoopName.make("paused");
+  const otherLoop = LoopName.make("other");
+
+  /**
+   * Runs a Run of `pausedLoop` and a Run of `otherLoop` into one group at capacity, submitting the
+   * Run of `first` first, then pauses `pausedLoop` and lets the limit end.
+   */
+  const pausedNeighbour = (first: LoopName) =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const provider = yield* scriptedProvider(minutes(7));
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const controls = yield* LoopControl;
+          const runs = yield* Effect.forEach(
+            first === pausedLoop ? [pausedLoop, otherLoop] : [otherLoop, pausedLoop],
+            (loop, index) =>
+              claimed(
+                engine,
+                Submission.make({
+                  ...submission({ number: index + 1, item: `item-${loop}` }),
+                  loop,
+                }),
+              ).pipe(Effect.map((runId) => [loop, runId] as const)),
+          );
+          const runIds = new Map(runs);
+          const held = runIds.get(pausedLoop);
+          const other = runIds.get(otherLoop);
+          assert(held !== undefined && other !== undefined);
+          yield* settle(engine, [held, other]);
+          const before = (yield* engine.inspect(held)).attempts.length;
+          yield* controls.pause(pausedLoop);
+
+          let elapsed = 0;
+          for (const checkpoint of [5, 6, 20, 21, 50, 51, 110, 111, 240]) {
+            yield* TestClock.adjust(Duration.minutes(checkpoint - elapsed));
+            elapsed = checkpoint;
+            yield* settle(engine, [held, other]);
+          }
+
+          // The Run of the other Loop tests the group and succeeds once the limit ends.
+          const ran = yield* engine.inspect(other);
+          assert.strictEqual(ran.run.state._tag, "Succeeded");
+          const waiting = yield* engine.inspect(held);
+          assert.lengthOf(waiting.attempts, before, "the held Run starts no Attempt while paused");
+          const waits = yield* engine.capacityWaits;
+          assert.deepStrictEqual(waits, []);
+
+          yield* controls.unpause(pausedLoop);
+          const [resumed] = yield* settle(engine, [held], (state) => state === "Succeeded");
+          assert.strictEqual(resumed?.run.state._tag, "Succeeded");
+          assert.lengthOf(resumed?.attempts ?? [], before + 1);
+          const leases = yield* Ref.get(provider.leased);
+          assert.strictEqual(leases, 0);
+        }).pipe(Effect.provide(engineLayer(directory, provider.executor)));
+      }),
+    );
+
+  it.effect(
+    "starts a Run of another Loop in the group when the Run of the paused Loop was submitted first",
+    () => pausedNeighbour(pausedLoop),
+    { timeout: 120_000 },
+  );
+
+  it.effect(
+    "starts a Run of another Loop in the group when it was submitted first",
+    () => pausedNeighbour(otherLoop),
+    { timeout: 120_000 },
+  );
+
+  it.effect("keeps an operator retry that ended the held Run's wait until the unpause", () =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const provider = yield* scriptedProvider(minutes(600));
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const controls = yield* LoopControl;
+          const runId = yield* claimed(
+            engine,
+            Submission.make({ ...submission({ number: 1, item: "item-1" }), loop: pausedLoop }),
+          );
+          yield* settle(engine, [runId]);
+          const before = (yield* engine.inspect(runId)).attempts.length;
+
+          yield* TestClock.adjust(Duration.minutes(1));
+          yield* controls.pause(pausedLoop);
+          yield* engine.retry(
+            runId,
+            RetryRequest.make({ requestedBy: Option.none(), amendment: Option.none() }),
+          );
+          const [held] = yield* settle(engine, [runId]);
+          assert.lengthOf(held?.attempts ?? [], before, "the held Run starts no Attempt");
+
+          const unpausedAt = minutes(1) + Duration.toMillis(Duration.seconds(10));
+          yield* TestClock.adjust(Duration.seconds(10));
+          yield* controls.unpause(pausedLoop);
+          const [retried] = yield* settle(engine, [runId]);
+          assert.lengthOf(retried?.attempts ?? [], before + 1);
+          assert.strictEqual(
+            Option.getOrNull(retried?.attempts.at(-1)?.start ?? Option.none())?._tag,
+            "OperatorRetry",
+          );
+          const starts = yield* Ref.get(provider.starts);
+          assert.deepStrictEqual(
+            starts.map(({ at }) => at),
+            [0, unpausedAt],
           );
         }).pipe(Effect.provide(engineLayer(directory, provider.executor)));
       }),
