@@ -15,7 +15,7 @@ Use macOS or Linux with Node.js 22.22 or later, npm, Git, and the [GitHub CLI](h
 
 You also need one model login or API key. Choose the harness that accepts it:
 
-- **Pi**: an API key for a provider that Pi supports, such as OpenAI, Anthropic, or OpenRouter; an OpenCode Zen or OpenCode Go key; a ChatGPT subscription through Pi's **OpenAI Codex (legacy)** login, the `openai-codex` provider; or an OpenAI-compatible or local endpoint that you add to Pi's `models.json`. Pi's other account logins aren't supported, including its **OpenAI** ChatGPT sign-in, its OpenRouter sign-in, and a Claude subscription.
+- **Pi**: an API key for a provider that Pi supports, such as OpenAI, Anthropic, or OpenRouter; an OpenCode Zen or OpenCode Go key; a ChatGPT subscription through Pi's **OpenAI Codex** login, the `openai-codex` provider; or an OpenAI-compatible or local endpoint that you add to Pi's `models.json`. Pi's other account logins aren't supported, including its **OpenAI** ChatGPT sign-in, its OpenRouter sign-in, and a Claude subscription.
 - **Claude Code**: a Claude subscription, which works only inside Claude Code, or an Anthropic API key.
 - **Codex**: a ChatGPT subscription that includes Codex, or an OpenAI API key.
 
@@ -39,11 +39,11 @@ Expected: npm finishes installing, and `usine --version` prints the installed re
     usine includes the Pi runtime. Install the Pi CLI to save your credential, then open its terminal interface:
 
     ```sh
-    npm install --global --ignore-scripts @earendil-works/pi-coding-agent@1.4.0
+    npm install --global --ignore-scripts @earendil-works/pi-coding-agent@1.7.0
     pi
     ```
 
-    In Pi, enter `/login` and choose your provider's API key entry. For a ChatGPT subscription, choose **Sign in with an account**, then **OpenAI Codex (legacy)**, the `openai-codex` provider. usine refuses the other entries under **Sign in with an account**, including **OpenAI** and **OpenRouter**. For an OpenAI-compatible or local endpoint, add the provider to `~/.pi/agent/models.json` instead. Use `/model` to select the model, then ask it to reply with `ready`. Then enter `/thinking` to list the thinking levels that the selected model supports, and press Escape to close the list.
+    In Pi, enter `/login` and choose your provider's API key entry. For a ChatGPT subscription, choose **Sign in with an account**, then **OpenAI Codex**, the `openai-codex` provider. usine refuses the other entries under **Sign in with an account**, including **OpenAI** and **OpenRouter**. For an OpenAI-compatible or local endpoint, add the provider to `~/.pi/agent/models.json` instead. Use `/model` to select the model, then ask it to reply with `ready`. Then enter `/thinking` to list the thinking levels that the selected model supports, and press Escape to close the list.
 
     Expected: Pi replies `ready`, and `/thinking` lists at least one level. Note the model's `provider/model` ID, such as `openrouter/openai/gpt-6-astra` or `openai-codex/gpt-6-astra`, and its levels, then exit Pi with Ctrl+C twice. Pi saves the credential for this user in `~/.pi/agent` (or `PI_CODING_AGENT_DIR` if set). Pi also reads a provider's key variable, such as `OPENROUTER_API_KEY`, from the environment of `usine up`; it doesn't read the instance `.env`.
 
@@ -54,11 +54,11 @@ Expected: npm finishes installing, and `usine --version` prints the installed re
     Install Claude Code:
 
     ```sh
-    npm install --global @anthropic-ai/claude-code@2.1.311
+    npm install --global @anthropic-ai/claude-code@2.1.332
     claude --version
     ```
 
-    Expected: `claude --version` prints `2.1.311 (Claude Code)`. You connect Claude from usine after starting the orchestrator in step 5. On Linux, sign-in from usine also needs the `script` command from util-linux.
+    Expected: `claude --version` prints `2.1.332 (Claude Code)`. You connect Claude from usine after starting the orchestrator in step 5. On Linux, sign-in from usine also needs the `script` command from util-linux.
 
   </TabItem>
   <TabItem label="Codex">
