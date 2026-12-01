@@ -15,7 +15,7 @@ export const pi = HarnessDescriptor.make({
     login: { mounted: [], seeded: [] },
     credential: Option.none(),
   }),
-  // Pi on the orchestrator reaches these providers' slots through the gateway's model route.
+  // Pi calls these providers from the orchestrator process with the host's Pi login.
   providers: [anthropic, openai],
   capabilities: [
     CapabilityProfile.make({
