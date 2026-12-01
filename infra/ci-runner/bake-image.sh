@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # GCE startup script that prepares an immutable Ubuntu 24.04 CI runner image
-# with Docker, Buildx, Node.js 22, GitHub CLI, GitHub Actions Runner, the
-# job-started context hook, and pre-pulled CI container images.
+# with Docker, Buildx, Node.js 22 & 24 toolcache, pre-warmed pnpm store, GitHub
+# CLI, GitHub Actions Runner, the job-started context hook, and pre-pulled CI
+# container images.
 set -euxo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
@@ -9,6 +10,8 @@ export DEBIAN_FRONTEND=noninteractive
 RUNNER_VERSION="2.338.2"
 PLAYWRIGHT_IMAGE="mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f"
 SANDBOX_IMAGE="docker.io/library/node:22-slim"
+NODE_MAJORS=(22 24)
+PNPM_WARM_REPO="https://github.com/basaltbytes/usine.git"
 
 echo "=== USINE_RUNNER_BAKE_START ==="
 
@@ -117,22 +120,51 @@ fi
 HOOK_EOF
 
 chmod 0755 /opt/actions-runner/hooks/job-started.sh
+
+# 5. Pre-populate actions/setup-node toolcache (Node 22 and 24)
+curl -fsSL https://raw.githubusercontent.com/actions/node-versions/main/versions-manifest.json \
+  -o /tmp/node-versions-manifest.json
+for major in "${NODE_MAJORS[@]}"; do
+  entry=$(jq -er --arg m "$major" '
+    [.[] | select(.version | startswith($m + "."))
+         | {version, url: (.files[] | select(.platform == "linux" and .arch == "x64") | .download_url)}]
+    | .[0] | "\(.version)\t\(.url)"
+  ' /tmp/node-versions-manifest.json)
+  node_ver=${entry%%$'\t'*}
+  node_url=${entry#*$'\t'}
+  node_dir="/opt/hostedtoolcache/node/${node_ver}/x64"
+  mkdir -p "$node_dir"
+  curl -fsSL "$node_url" | tar -xz --strip-components=1 -C "$node_dir"
+  touch "/opt/hostedtoolcache/node/${node_ver}/x64.complete"
+done
+rm -f /tmp/node-versions-manifest.json
+
+# 6. Pre-warm pnpm content-addressable store in /opt/hostedtoolcache/pnpm-store
+warm_dir=$(mktemp -d)
+git clone --depth=1 "$PNPM_WARM_REPO" "$warm_dir"
+pnpm_spec=$(jq -er '.packageManager' "${warm_dir}/package.json")
+npm install -g "$pnpm_spec"
+(cd "$warm_dir" && pnpm fetch --frozen-lockfile --ignore-scripts --store-dir=/opt/hostedtoolcache/pnpm-store)
+rm -rf "$warm_dir"
+
 chown -R runner:runner /opt/actions-runner /opt/hostedtoolcache
 chown root:root /opt/actions-runner/hooks/job-started.sh
 
-# 5. Pre-pull CI container images
+# 7. Pre-pull CI container images
 docker pull "$PLAYWRIGHT_IMAGE"
 docker pull "$SANDBOX_IMAGE"
 
-# Verify installed tools and images
+# Verify installed tools, caches, and images
 node --version
+pnpm --version
 gh --version
 docker --version
 docker buildx version
 docker images --digests
-ls -la /opt/actions-runner/run.sh /opt/actions-runner/hooks/job-started.sh
+ls -la /opt/hostedtoolcache/node/*/* /opt/actions-runner/run.sh /opt/actions-runner/hooks/job-started.sh
+du -sh /opt/hostedtoolcache/pnpm-store
 
-# 6. Clean caches before snapshotting
+# 8. Clean caches before snapshotting
 apt-get clean
 rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 sync

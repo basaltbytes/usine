@@ -38,6 +38,7 @@ jobs:
       web: ${{ steps.provision.outputs.web || 'ubuntu-latest' }}
       server: ${{ steps.provision.outputs.server || 'ubuntu-latest' }}
       engine: ${{ steps.provision.outputs.engine || 'ubuntu-latest' }}
+      executor: ${{ steps.provision.outputs.executor || 'ubuntu-latest' }}
       rest: ${{ steps.provision.outputs.rest || 'ubuntu-latest' }}
     steps:
       - name: Check whether GCP runners apply
@@ -67,17 +68,8 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_LAUNCHER_SA }}
 
-      - name: Set up gcloud
-        id: gcloud
-        if: steps.trust.outputs.enabled == 'true' && steps.auth.outcome == 'success'
-        continue-on-error: true
-        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-        with:
-          version: "594.0.1"
-          cache: true
-
       - name: Provision ephemeral Spot runners
-        if: steps.trust.outputs.enabled == 'true' && steps.auth.outcome == 'success' && steps.gcloud.outcome == 'success'
+        if: steps.trust.outputs.enabled == 'true' && steps.auth.outcome == 'success'
         id: provision
         continue-on-error: true
         timeout-minutes: 4
@@ -87,7 +79,7 @@ jobs:
           GCP_RUNNER_IMAGE: ${{ vars.GCP_RUNNER_IMAGE }}
         run: |
           set -euo pipefail
-          jobs=(static web server engine rest)
+          jobs=(static web server engine executor rest)
 
           if ! access_token=$(gcloud auth print-access-token); then
             echo "::warning::Failed to obtain GCP access token; falling back to ubuntu-latest."
@@ -165,7 +157,7 @@ jobs:
 
             local zones=(europe-west1-b europe-west1-c europe-west1-d)
             local machine_types=(c3-standard-8 c2d-standard-8 n2-standard-8)
-            if [ "$job" = static ]; then
+            if [ "$job" = static ] || [ "$job" = rest ]; then
               machine_types=(c2d-standard-8 c3-standard-8 n2-standard-8)
             fi
             local err_file="${tmpdir}/${job}.err"
@@ -276,7 +268,7 @@ jobs:
     runs-on: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs.static || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
-      TURBO_CONCURRENCY: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs.static != 'ubuntu-latest' && '4' || '1' }}
+      TURBO_CONCURRENCY: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs.static != 'ubuntu-latest' && '8' || '1' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
@@ -284,7 +276,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           check-latest: true
-          cache: pnpm
+          cache: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs.static != 'ubuntu-latest' && '' || 'pnpm' }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: turbo
         with:
@@ -292,7 +284,12 @@ jobs:
           key: turbo-builds-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             turbo-builds-${{ runner.os }}-
-      - run: pnpm install --frozen-lockfile
+      - name: Install dependencies
+        run: |
+          if [ -d "${RUNNER_TOOL_CACHE}/pnpm-store" ]; then
+            export pnpm_config_store_dir="${RUNNER_TOOL_CACHE}/pnpm-store"
+          fi
+          pnpm install --frozen-lockfile
       - name: Validate changesets
         if: github.event_name == 'pull_request' && hashFiles('.changeset/*.md') != ''
         run: |
@@ -340,7 +337,7 @@ jobs:
               options: --init
             filters: --filter=@usine/web
             gcp_concurrency: "1"
-            gcp_vitest_workers: ""
+            gcp_vitest_workers: "6"
           - leg: server
             container: *playwright-container
             filters: --filter=@usine/server
@@ -350,10 +347,14 @@ jobs:
             filters: --filter=@usine/engine --filter=@usine/orchestrator --filter=@usine/durable
             gcp_concurrency: "2"
             gcp_vitest_workers: "4"
+          - leg: executor
+            filters: --filter=@usine/executor
+            gcp_concurrency: "1"
+            gcp_vitest_workers: "8"
           - leg: rest
-            filters: --filter='!@usine/web' --filter='!@usine/server' --filter='!@usine/engine' --filter='!@usine/orchestrator' --filter='!@usine/durable'
+            filters: --filter='!@usine/web' --filter='!@usine/server' --filter='!@usine/engine' --filter='!@usine/orchestrator' --filter='!@usine/durable' --filter='!@usine/executor'
             gcp_concurrency: "2"
-            gcp_vitest_workers: "4"
+            gcp_vitest_workers: "6"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
@@ -361,14 +362,19 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           check-latest: true
-          cache: pnpm
+          cache: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs[matrix.leg] != 'ubuntu-latest' && '' || 'pnpm' }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
           key: turbo-builds-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             turbo-builds-${{ runner.os }}-
-      - run: pnpm install --frozen-lockfile
+      - name: Install dependencies
+        run: |
+          if [ -d "${RUNNER_TOOL_CACHE}/pnpm-store" ]; then
+            export pnpm_config_store_dir="${RUNNER_TOOL_CACHE}/pnpm-store"
+          fi
+          pnpm install --frozen-lockfile
       # A cache saved by a pull request run is scoped to that pull request, so the
       # first main run on a new image tag misses and downloads from the mirror
       # with the bounded retries below. Running this workflow on main with
@@ -435,9 +441,9 @@ jobs:
       - name: Run tests
         shell: bash
         env:
-          # The rest leg runs on the runner itself, whose Docker runs the supervisor sandbox's
+          # The executor leg runs on the runner itself, whose Docker runs the supervisor sandbox's
           # tests on a real container runtime.
-          USINE_SANDBOX_TEST_RUNTIME: ${{ matrix.leg == 'rest' && 'docker' || '' }}
+          USINE_SANDBOX_TEST_RUNTIME: ${{ matrix.leg == 'executor' && 'docker' || '' }}
           TURBO_CONCURRENCY: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs[matrix.leg] != 'ubuntu-latest' && matrix.gcp_concurrency || '1' }}
           VITEST_MAX_WORKERS: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs[matrix.leg] != 'ubuntu-latest' && matrix.gcp_vitest_workers || '' }}
         run: |
@@ -486,17 +492,14 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_LAUNCHER_SA }}
 
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-        with:
-          version: "594.0.1"
-          cache: true
-
       - name: Delete ephemeral runner VMs
         env:
           GCP_PROJECT: ${{ vars.GCP_PROJECT }}
         run: |
           set -euo pipefail
+          access_token=$(gcloud auth print-access-token)
+          echo "::add-mask::${access_token}"
+          export CLOUDSDK_AUTH_ACCESS_TOKEN="$access_token"
           cutoff=$(date -u -d '30 minutes ago' '+%Y-%m-%dT%H:%M:%SZ')
           filter="(labels.gh-run-id=${GITHUB_RUN_ID} AND labels.gh-run-attempt=${GITHUB_RUN_ATTEMPT}) OR (labels.ci-runner=true AND (status=TERMINATED OR creationTimestamp<${cutoff}))"
           instances=$(gcloud compute instances list \
