@@ -26,6 +26,10 @@
       "types": "./dist/admin/api.d.ts",
       "default": "./dist/admin/api.js"
     },
+    "./llm": {
+      "types": "./dist/llm/llm.d.ts",
+      "default": "./dist/llm/llm.js"
+    },
     "./node": {
       "types": "./dist/node/node.d.ts",
       "default": "./dist/node/node.js"

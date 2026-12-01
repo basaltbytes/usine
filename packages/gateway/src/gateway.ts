@@ -42,7 +42,8 @@ export {
 } from "./egress/egress.ts";
 export { GITHUB_ORIGINS, type GitHubOrigins } from "./github/github.ts";
 export { ChatGptAuthFileError, ChatGptTokens } from "./chatgpt/auth-file.ts";
-export { CHATGPT_TOKEN_URL, ChatGptLoginUnavailable, ChatGptLogins } from "./chatgpt/logins.ts";
+export { ChatGptLoginUnavailable, ChatGptLogins } from "./chatgpt/logins.ts";
+export { CHATGPT_TOKEN_URL } from "./chatgpt/refresh.ts";
 export {
   AnthropicSubscriptionToken,
   ApiKey,
