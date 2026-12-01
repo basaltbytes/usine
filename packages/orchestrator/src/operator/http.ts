@@ -996,14 +996,17 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Pause a project loop")
         .annotate(
           OpenApi.Description,
-          "Stops the loop from opening new runs without canceling existing runs.",
+          "Stops the loop from opening new runs and holds its open runs that have no running attempt. Running attempts finish, and no run is canceled.",
         ),
       HttpApiEndpoint.post("unpauseProjectLoop", "/api/loops/:project/:loop/unpause", {
         params: projectLoopParams,
         success: acknowledged,
       })
         .annotate(OpenApi.Summary, "Resume a project loop")
-        .annotate(OpenApi.Description, "Allows the loop to open runs for matching items."),
+        .annotate(
+          OpenApi.Description,
+          "Allows the loop to open runs for matching items and starts the runs that the pause held.",
+        ),
       HttpApiEndpoint.post("moveBoardItem", "/api/projects/:owner/:repository/items/:item/lane", {
         params: repositoryItemParams,
         payload: laneMovePayload,

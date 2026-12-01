@@ -340,4 +340,70 @@ describe("loop pause", () => {
         }),
       ),
   );
+
+  it.live(
+    "fails an Attempt that a restart interrupted while its Loop is paused, holds the Run, and starts it again after the unpause",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const executions = yield* Ref.make(0);
+          const runtime = engineLayer(
+            directory,
+            parentExecutor({
+              // The first parent task doesn't survive the restart and stores no result.
+              isLive: () => Effect.succeed(false),
+              outcome: () => Effect.succeedNone,
+              execute: () =>
+                Ref.updateAndGet(executions, (count) => count + 1).pipe(
+                  Effect.flatMap((count) =>
+                    count === 1
+                      ? Effect.never
+                      : Effect.succeed(
+                          StepCompletion.fromResult(stepResult("started again after the unpause")),
+                        ),
+                  ),
+                ),
+            }),
+          );
+          const interrupted = submission({ number: 8, item: "interrupted" });
+
+          const before = yield* start(runtime);
+          const accepted = yield* before.engine.submit(interrupted);
+          assert(accepted._tag === "Claimed");
+          yield* until(Ref.get(executions), (count) => count === 1);
+          yield* before.controls.pause(interrupted.loop);
+          yield* Scope.close(before.scope, Exit.void);
+
+          const after = yield* start(runtime);
+          // The Run shows no running Attempt while it is held.
+          const held = yield* waitFor(after.engine, accepted.runId, ({ attempts }) =>
+            attempts.every(({ outcome }) => Option.isSome(outcome)),
+          );
+          yield* Effect.sleep("100 millis");
+          const waiting = yield* after.engine.inspect(accepted.runId);
+          const [failed] = held.attempts;
+          assert(failed !== undefined && held.attempts.length === 1);
+          assert(Option.isSome(failed.outcome) && failed.outcome.value._tag === "Failed");
+          assert.strictEqual(failed.outcome.value.failure._tag, "InfraFailure");
+          assert.strictEqual(waiting.run.state._tag, "Running");
+          assert.lengthOf(waiting.attempts, 1, "no Attempt starts while the Loop is paused");
+          const started = yield* Ref.get(executions);
+          assert.strictEqual(started, 1);
+
+          yield* after.controls.unpause(interrupted.loop);
+          const finished = yield* waitFor(
+            after.engine,
+            accepted.runId,
+            ({ run }) => run.state._tag === "Succeeded",
+          );
+          const restarted = finished.attempts[1];
+          assert(restarted !== undefined && finished.attempts.length === 2);
+          assert.deepStrictEqual(
+            Option.map(restarted.start, ({ _tag }) => _tag),
+            Option.some("AfterRestart"),
+          );
+          yield* Scope.close(after.scope, Exit.void);
+        }),
+      ),
+  );
 });

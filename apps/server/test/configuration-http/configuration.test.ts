@@ -396,6 +396,28 @@ it("applies API changes to the configuration view and running scheduler, and pau
     }).pipe(Effect.scoped),
   ));
 
+it("unpauses a removed loop, so the runs its pause held start", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request, controls } = yield* harness();
+      const loop = LoopName.make("acme-project/review");
+      const created = yield* request("PUT", "/entities/loop/acme-project%2Freview", {
+        expected: 1,
+        text: loopText,
+      });
+      const createdPaused = yield* controls.isPaused(loop);
+      expect(created.status).toBe(200);
+      expect(createdPaused).toBe(true);
+
+      const removed = yield* request("DELETE", "/entities/loop/acme-project%2Freview", {
+        expected: 2,
+      });
+      const removedPaused = yield* controls.isPaused(loop);
+      expect(removed.status).toBe(200);
+      expect(removedPaused).toBe(false);
+    }).pipe(Effect.scoped),
+  ));
+
 it("preserves encoded identifiers, accepts only one of two writes to the same revision, and lists no running save after them", () =>
   Effect.runPromise(
     Effect.gen(function* () {

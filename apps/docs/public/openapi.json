@@ -22760,7 +22760,7 @@
             }
           }
         },
-        "description": "Stops the loop from opening new runs without canceling existing runs.",
+        "description": "Stops the loop from opening new runs and holds its open runs that have no running attempt. Running attempts finish, and no run is canceled.",
         "summary": "Pause a project loop",
         "x-usine-permission": "operate"
       }
@@ -23513,7 +23513,7 @@
             }
           }
         },
-        "description": "Allows the loop to open runs for matching items.",
+        "description": "Allows the loop to open runs for matching items and starts the runs that the pause held.",
         "summary": "Resume a project loop",
         "x-usine-permission": "operate"
       }

@@ -1,7 +1,7 @@
 import { ChangeBus } from "@usine/core/changes";
 import { LoopName } from "@usine/core/loop";
 import { asc, eq } from "drizzle-orm";
-import { Context, Effect, Layer, TxRef } from "effect";
+import { Context, Duration, Effect, Layer, TxRef } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import { loopRuntime } from "../database/schema.ts";
 import { EnginePersistenceError } from "../engine/error.ts";
@@ -11,6 +11,12 @@ const persistence =
   (operation: string) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
     effect.pipe(Effect.mapError((cause) => EnginePersistenceError.make({ operation, cause })));
+
+/**
+ * How often a wait for the unpause reads the Loop's state again, so a write through another
+ * instance or process, such as a configuration commit that removes the Loop, ends it.
+ */
+const recheckEvery = Duration.minutes(1);
 
 const makeLoopControl = Effect.gen(function* () {
   const database = yield* RunDatabase;
@@ -84,7 +90,7 @@ const makeLoopControl = Effect.gen(function* () {
         Effect.gen(function* () {
           if ((yield* TxRef.get(writes)) === seen) return yield* Effect.txRetry;
         }),
-      );
+      ).pipe(Effect.timeoutOption(recheckEvery));
     }
   });
 
@@ -112,7 +118,8 @@ export class LoopControl extends Context.Service<
   {
     /**
      * Waits until the Loop isn't paused. Returns at once if it isn't. Wakes on each pause or
-     * unpause that this service writes; a write through another instance doesn't wake it.
+     * unpause that this service writes, and reads the state again every minute, so a write
+     * through another instance or process ends the wait within a minute.
      */
     readonly awaitUnpaused: (loop: LoopName) => Effect.Effect<void, EnginePersistenceError>;
     /** Returns whether the Loop is paused; a Loop without recorded state isn't paused. */

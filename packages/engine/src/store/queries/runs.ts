@@ -1,7 +1,7 @@
 import type { RecordChange } from "../changes.ts";
 import { changeRecorder } from "../changes.ts";
 import type { AttemptContext, AttemptId, FailureResolution } from "@usine/core/attempt";
-import type { OperatorRetryStart } from "@usine/core/attempt/start";
+import type { OperatorRetryStart, StartedAfterRestart } from "@usine/core/attempt/start";
 import type { Event, EventId } from "@usine/core/event";
 import type { ItemKey } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
@@ -171,7 +171,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     yield* changedAttempt(attemptId);
   });
 
-  /** Returns the operator retry for the Run's next Attempt, or `None`. */
+  /** Returns how the Run's next Attempt starts if an operator retry or a restart set it, or `None`. */
   const nextStart = Effect.fn("RunStoreQueries.nextStart")(function* (runId: RunId) {
     const rows = yield* database
       .select({ nextStart: runs.nextStartJson })
@@ -184,7 +184,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
 
   const setNextStart = Effect.fn("RunStoreQueries.setNextStart")(function* (
     runId: RunId,
-    start: Option.Option<OperatorRetryStart>,
+    start: Option.Option<OperatorRetryStart | StartedAfterRestart>,
   ) {
     const startJson = yield* Option.match(start, {
       onNone: () => Effect.succeed(null),

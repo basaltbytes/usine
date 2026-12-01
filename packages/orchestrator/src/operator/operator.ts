@@ -1152,8 +1152,9 @@ export class Operator extends Context.Service<
       RunGitHubChangesError | AccessDenied | BackendUnavailableError
     >;
     /**
-     * Pauses new work for a Loop; its existing Runs continue. `loop` is project-qualified, or a
-     * short name while it is unique. Fails with `LoopNotFoundError` if no loaded Loop has the name,
+     * Pauses a Loop: it opens no new Run, and its open Runs start no new Attempt until it is
+     * unpaused; an Attempt that already runs finishes. `loop` is project-qualified, or a short name
+     * while it is unique. Fails with `LoopNotFoundError` if no loaded Loop has the name,
      * or if the short name is ambiguous.
      */
     readonly pause: (
@@ -1163,8 +1164,8 @@ export class Operator extends Context.Service<
       LoopNotFoundError | EnginePersistenceError | AccessDenied | BackendUnavailableError
     >;
     /**
-     * Lets the Loop's triggers open new Runs again. `loop` is named as for `pause`, and fails the
-     * same way.
+     * Lets the Loop's triggers open new Runs again and starts the Runs that the pause held. `loop`
+     * is named as for `pause`, and fails the same way.
      */
     readonly unpause: (
       loop: LoopName,

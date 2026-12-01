@@ -146,7 +146,7 @@ export class RunDriver extends Context.Service<
       const crypto = yield* Crypto.Crypto;
       const fibers = yield* FiberMap.make<RunId>();
       const checkouts = yield* checkoutRecoveryFor(store, executor);
-      const pauseHold = loopPauseHoldFor(controls, capacity);
+      const pauseHold = loopPauseHoldFor(controls, capacity, store);
       // Pending stops block admission; reconcile retries failed stops after their run fiber ends.
       const unconfirmed = yield* Ref.make<ReadonlyMap<AttemptId, UnconfirmedStop>>(new Map());
       // The slot that each Run's fiber holds, unless `holdSlot` moved it to the Run's Attempt.
@@ -749,9 +749,12 @@ export class RunDriver extends Context.Service<
           // and one whose parent task already finished records its stored result. A held Run
           // left its capacity group, so it reads its Attempts and waits for its turn again; an
           // operator retry that ended its wait ends that one too.
-          if (startsNewAttempt(open) && (yield* pauseHold.awaitUnpaused(runId, submission, turn))) {
-            outcome = "WaitingForUnpause";
-            continue;
+          if (startsNewAttempt(open)) {
+            const hold = yield* pauseHold.awaitUnpaused(runId, submission, turn, open);
+            if (hold !== "NotPaused") {
+              outcome = hold === "Held" ? "WaitingForUnpause" : hold;
+              continue;
+            }
           }
           outcome = yield* admission.withAttempt(
             runId,
