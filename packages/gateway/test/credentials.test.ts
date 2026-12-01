@@ -50,7 +50,12 @@ import { GatewayAddresses, GatewayReload, gatewayLayer } from "../src/node/node.
 import { readSettingsSource, readStartupSettings } from "../src/node/environment.ts";
 import { gatewayReloadLayer } from "../src/node/reload.ts";
 import { GatewaySettings, SettingsInForce } from "../src/settings.ts";
-import { LoginSecret, ProviderCredential, StaticKey } from "../src/credentials/model.ts";
+import {
+  LoginSecret,
+  ProviderConnections,
+  ProviderCredential,
+  StaticKey,
+} from "../src/credentials/model.ts";
 import {
   AnthropicSubscriptionToken,
   ApiKey,
@@ -351,6 +356,7 @@ it.live(
           id: anthropic.id,
           label: "Anthropic",
           accepts: { apiKey: true, login: "claude" },
+          mark: Option.getOrNull(anthropic.mark),
           credential: "subscription",
           expiresAt: null,
           lastRefresh: null,
@@ -465,6 +471,7 @@ it.live(
           id: plan.id,
           label: "Test plan",
           accepts: { apiKey: true, login: null },
+          mark: null,
           credential: "api-key",
           expiresAt: null,
           lastRefresh: null,
@@ -759,6 +766,25 @@ it.effect("encodes each built-in credential with the kind that gateways up to 0.
       ["chatgpt-subscription", openai.slot],
       ["openai-api-key", openai.slot],
     ]);
+  }),
+);
+
+it.effect("decodes a report entry from a gateway before marks with a null mark", () =>
+  Effect.gen(function* () {
+    const entry = {
+      provider: "anthropic-messages",
+      id: "anthropic",
+      label: "Anthropic",
+      accepts: { apiKey: true, login: "claude" },
+      credential: null,
+      expiresAt: null,
+      lastRefresh: null,
+    };
+    const report = yield* Schema.decodeUnknownEffect(ProviderConnections)({
+      providers: [entry],
+      catalog: [entry],
+    });
+    assert.deepStrictEqual(report.catalog?.[0]?.mark, null);
   }),
 );
 
