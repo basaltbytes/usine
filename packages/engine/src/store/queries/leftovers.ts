@@ -18,8 +18,8 @@ export const leftoverQueries = (database: RunDatabaseClient) => {
     const rows = yield* database
       .select({
         worker: attempts.workerName,
-        attempts: sql<number>`count(*)`,
-        running: sql<number>`sum(case when ${open} then 1 else 0 end)`,
+        attempts: sql<number>`count(*)`.mapWith(Number),
+        running: sql<number>`sum(case when ${open} then 1 else 0 end)`.mapWith(Number),
       })
       .from(attempts)
       .where(tracked)

@@ -58,10 +58,16 @@ export const boardHistoryQueries = (database: RunDatabaseClient) => {
           const totals = yield* database
             .select({
               itemKey: triggerEvents.itemKey,
-              runCount: sql<number>`count(distinct ${runs.runId})`,
-              attemptCount: sql<number>`count(${attempts.attemptId})`,
-              durationMillis: sql<number>`coalesce(sum(case when ${attempts.endedAt} is not null then ${elapsedMillis(attempts.startedAt, attempts.endedAt)} else 0 end), 0)`,
-              unmeasured: sql<number>`count(case when ${attempts.outcomeJson} is not null and ${attempts.endedAt} is null then 1 end)`,
+              runCount: sql<number>`count(distinct ${runs.runId})`.mapWith(Number),
+              attemptCount: sql<number>`count(${attempts.attemptId})`.mapWith(Number),
+              durationMillis:
+                sql<number>`coalesce(sum(case when ${attempts.endedAt} is not null then ${elapsedMillis(attempts.startedAt, attempts.endedAt)} else 0 end), 0)`.mapWith(
+                  Number,
+                ),
+              unmeasured:
+                sql<number>`count(case when ${attempts.outcomeJson} is not null and ${attempts.endedAt} is null then 1 end)`.mapWith(
+                  Number,
+                ),
               runningSince: jsonGroupArray(
                 attempts.startedAt,
                 sql`${attempts.attemptId} is not null and ${attempts.outcomeJson} is null`,
@@ -89,9 +95,9 @@ export const boardHistoryQueries = (database: RunDatabaseClient) => {
                 ),
               latestOpenedAt: runs.openedAt,
               latestRunId: runs.runId,
-              rank: sql<number>`row_number() over (partition by ${triggerEvents.itemKey}, ${runs.loopName} order by ${runs.openedAt} desc, ${runs.runId} desc)`.as(
-                "rank",
-              ),
+              rank: sql<number>`row_number() over (partition by ${triggerEvents.itemKey}, ${runs.loopName} order by ${runs.openedAt} desc, ${runs.runId} desc)`
+                .mapWith(Number)
+                .as("rank"),
             })
             .from(runs)
             .innerJoin(triggerEvents, eq(triggerEvents.eventId, runs.eventId))

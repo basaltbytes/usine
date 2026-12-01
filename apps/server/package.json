@@ -41,7 +41,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
-    "@hyperjump/json-schema": "1.18.0",
+    "@hyperjump/json-schema": "1.18.1",
     "@usine/executor": "workspace:*",
     "@usine/tsconfig": "workspace:*",
     "@usine/web": "workspace:*",

@@ -9,6 +9,31 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # Effect minor releases move modules and add diagnostics that fail the
+      # build, so they land in their own PR with a hand-written migration.
+      # Dependabot puts a dependency in the first group that matches it.
+      effect:
+        patterns:
+          - "effect"
+          - "@effect/*"
+      # A harness SDK bump needs replay fixtures recorded against the new
+      # version, and the Claude Agent SDK fixes the Claude Code version that
+      # the worker images install.
+      harnesses:
+        patterns:
+          - "@anthropic-ai/claude-agent-sdk"
+          - "@earendil-works/*"
+      # The browser test container in .github/workflows/ci.yml pins the
+      # Playwright image by digest, which must match the playwright version.
+      playwright:
+        patterns:
+          - "playwright"
+      # babel-plugin-react-compiler must support each Babel major version
+      # before @babel/core moves to it.
+      babel:
+        patterns:
+          - "@babel/*"
+          - "babel-plugin-react-compiler"
       npm:
         patterns:
           - "*"
