@@ -214,6 +214,10 @@ export function emitDeclarations(definitions, roots) {
       case "object": {
         const fields = Object.entries(schema.properties ?? {}).map(([key, value]) => {
           // Single-value enums are tags, which stay literal.
+          if (!schema.required?.includes(key) && value.type === "array") {
+            // The pipe form satisfies the `missedPipeableOpportunity` diagnostic.
+            return `${JSON.stringify(key)}: ${emit(value.items)}.pipe(Schema.Array, Schema.optionalKey)`;
+          }
           const expression = isTag(value)
             ? `Schema.Literal(${JSON.stringify(value.enum[0])})`
             : emit(value);
