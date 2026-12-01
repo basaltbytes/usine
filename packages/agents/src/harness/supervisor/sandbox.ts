@@ -97,7 +97,9 @@ export interface SupervisorSandboxService {
    * harness, with the fix, or `None` when it has one or can tell only by calling the model. Reads
    * files at most; never calls the model or opens a connection.
    */
-  readonly missingCredential: (brain: BrainSpec) => Effect.Effect<Option.Option<SupervisorUnavailable>>;
+  readonly missingCredential: (
+    brain: BrainSpec,
+  ) => Effect.Effect<Option.Option<SupervisorUnavailable>>;
   /**
    * Starts the sandbox of one turn and returns the seat that the turn's session runs on, with the
    * sources under its `cwd` and the conversation's saved state restored. Closing the scope saves

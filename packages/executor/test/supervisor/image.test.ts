@@ -28,9 +28,9 @@ const sandboxAt = (root: string, imagePullTimeout?: Duration.Duration) =>
     image,
     runtime: Option.none(),
     route: gatewayRoute({
-        credential: () => Effect.succeedNone,
-        request: () => Effect.die("the test calls no model"),
-      }),
+      credential: () => Effect.succeedNone,
+      request: () => Effect.die("the test calls no model"),
+    }),
   }).pipe(
     Layer.build,
     Effect.map((context) => Context.get(context, SupervisorSandbox)),

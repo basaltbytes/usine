@@ -552,8 +552,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       return yield* Effect.logInfo("The supervisor sandbox reached the model relay", {
         container: name,
       });
-    const cause =
-      answered.stderr.trim().split("\n")[0] || `exit code ${String(answered.exitCode)}`;
+    const cause = answered.stderr.trim().split("\n")[0] || `exit code ${String(answered.exitCode)}`;
     yield* Effect.logWarning("The supervisor sandbox can't reach the model relay", {
       container: name,
       runtime: runtime.runtime,

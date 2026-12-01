@@ -9,7 +9,11 @@ import {
   hostLoginFor,
 } from "@usine/agents/harness";
 import type { Harness } from "@usine/core/agent/brain";
-import { CredentialUpstream, type GatewaySlot, type ModelProvider } from "@usine/core/agent/provider";
+import {
+  CredentialUpstream,
+  type GatewaySlot,
+  type ModelProvider,
+} from "@usine/core/agent/provider";
 import { CALLER_CREDENTIAL_HEADERS } from "@usine/gateway/admin";
 import {
   AnthropicSubscriptionToken,
@@ -140,11 +144,14 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
       const refreshed = yield* refreshChatGptTokens(tokenUrl, current).pipe(
         Effect.provideService(HttpClient.HttpClient, client),
         Effect.tapError((error) =>
-          Effect.logError("Could not refresh the ChatGPT login of the orchestrator host model route", {
-            authFile: file,
-            rejected: Option.isSome(error.rejected),
-            message: error.message,
-          }),
+          Effect.logError(
+            "Could not refresh the ChatGPT login of the orchestrator host model route",
+            {
+              authFile: file,
+              rejected: Option.isSome(error.rejected),
+              message: error.message,
+            },
+          ),
         ),
         Effect.mapError((error) =>
           failed(
@@ -200,8 +207,13 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
             Effect.mapError(() => failed(`${held.file} isn't an absolute path without spaces`)),
           );
           return LlmProvider.make({
-            upstream: Option.some(CredentialUpstream.make(options.chatGptUpstream ?? CHATGPT_UPSTREAM)),
-            credential: ChatGptLogin.make({ authFile, tokenUrl: CredentialUpstream.make(tokenUrl) }),
+            upstream: Option.some(
+              CredentialUpstream.make(options.chatGptUpstream ?? CHATGPT_UPSTREAM),
+            ),
+            credential: ChatGptLogin.make({
+              authFile,
+              tokenUrl: CredentialUpstream.make(tokenUrl),
+            }),
           });
         }
       }
@@ -279,11 +291,15 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
     const response =
       credential._tag === "ChatGptLogin"
         ? yield* sendChatGpt(credential.authFile, upstream, body, incoming)
-        : yield* send(upstream, body, withStaticCredential(credential, protocol.value.key, incoming));
-    return new Response(
-      Stream.toReadableStreamWith(response.stream, Context.empty(), { signal }),
-      { status: response.status, headers: response.headers },
-    );
+        : yield* send(
+            upstream,
+            body,
+            withStaticCredential(credential, protocol.value.key, incoming),
+          );
+    return new Response(Stream.toReadableStreamWith(response.stream, Context.empty(), { signal }), {
+      status: response.status,
+      headers: response.headers,
+    });
   });
 
   yield* Effect.logInfo("Opened the orchestrator host model route", {

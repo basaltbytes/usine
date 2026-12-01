@@ -27,12 +27,17 @@ export const claudeSettingsFile = (home: string) => `${home}/settings.json`;
 
 const Settings = Schema.fromJsonString(
   Schema.Struct({
-    env: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+    env: Schema.optionalKey(
+      Schema.Struct({
+        [CLAUDE_API_KEY_VARIABLE]: Schema.optionalKey(Schema.String),
+        [CLAUDE_SUBSCRIPTION_VARIABLE]: Schema.optionalKey(Schema.String),
+      }),
+    ),
   }),
 );
 const decodeSettings = Schema.decodeUnknownEffect(Settings);
-const Secret = Schema.NonEmptyString;
-const secretOf = (value: unknown) => Schema.decodeUnknownOption(Secret)(value);
+const secretOf = (value: string | undefined) =>
+  Option.fromUndefinedOr(value).pipe(Option.filter((text) => text !== ""));
 
 /**
  * The host login of Claude Code that an orchestrator route can use: the Anthropic API key or the
@@ -52,7 +57,9 @@ export const claudeHostLogin: HostLogin = {
       .pipe(Effect.mapError((error) => unreadable(error.message)));
     if (text.trim() === "") return Option.none();
     const settings = yield* decodeSettings(text).pipe(
-      Effect.mapError(() => unreadable("it isn't a JSON object with an optional env object")),
+      Effect.mapError(() =>
+        unreadable("it isn't a JSON object whose env holds its credential variables as strings"),
+      ),
     );
     const env = settings.env ?? {};
     const key = secretOf(env[CLAUDE_API_KEY_VARIABLE]);

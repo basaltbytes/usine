@@ -872,7 +872,10 @@ describe("a supervisor sandbox on the orchestrator host's model route", () => {
       const sandbox = yield* sandboxWith(root, route).pipe(Effect.provide(podman(calls)));
       const missing = yield* sandbox.missingCredential(brain("claude"));
       assert(Option.isSome(missing));
-      assert.include(missing.value.message, "has no Anthropic credential on this orchestrator host");
+      assert.include(
+        missing.value.message,
+        "has no Anthropic credential on this orchestrator host",
+      );
       assert.include(missing.value.message, "Settings > Provider connections");
       assert.include(missing.value.message, "`usine login claude`");
       assert.include(missing.value.message, "Claude Code's own login (`claude auth login`)");

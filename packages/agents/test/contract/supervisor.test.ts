@@ -692,45 +692,47 @@ describe("the supervisor role", () => {
     assert(Result.isSuccess(admitSupervisor(catalog, pi, "host-login")));
   });
 
-  it.effect("refuses a turn on a seat outside the supervisor's credential routes before it opens", () =>
-    Effect.gen(function* () {
-      const opened: Array<CredentialRoute> = [];
-      const unused = () => assert.fail("the supervisor turn calls only open");
-      const harnesses = Harnesses.layerFrom(HarnessCatalog.make({ descriptors: [claude] }), [
-        {
-          id: claudeBrain.harness,
-          open: (spec) => {
-            opened.push(spec.admitted.context.credential);
-            return Effect.die("a refused supervisor turn opens no session");
+  it.effect(
+    "refuses a turn on a seat outside the supervisor's credential routes before it opens",
+    () =>
+      Effect.gen(function* () {
+        const opened: Array<CredentialRoute> = [];
+        const unused = () => assert.fail("the supervisor turn calls only open");
+        const harnesses = Harnesses.layerFrom(HarnessCatalog.make({ descriptors: [claude] }), [
+          {
+            id: claudeBrain.harness,
+            open: (spec) => {
+              opened.push(spec.admitted.context.credential);
+              return Effect.die("a refused supervisor turn opens no session");
+            },
+            complete: unused,
+            stop: unused,
+            preflight: unused,
           },
-          complete: unused,
-          stop: unused,
-          preflight: unused,
-        },
-      ]);
-      for (const credential of ["api-key"] as const) {
-        const failure = yield* runSupervisorTurn(
-          SupervisorTurn.make({
-            session: conversation,
-            brain: claudeBrain,
-            seat: SupervisorSeat.make({ ...seat, credential }),
-            saved: Option.none(),
-            usage: Option.none(),
-            message: supervisorMessages[0],
-          }),
-          operatorTools,
-        ).pipe(Effect.flip, Effect.provide(Layer.merge(operatorToolHandlers, harnesses)));
-        assert(failure._tag === "SupervisorTurnError", credential);
-        assert.strictEqual(failure.reason._tag, "AgentResultError", credential);
-        assert.include(
-          failure.message,
-          "lacks credential-route (The supervisor uses the credential that the instance already has, which usine adds outside its sandbox)",
-          credential,
-        );
-        assert.deepStrictEqual(failure.usage, Option.none(), credential);
-      }
-      assert.deepStrictEqual(opened, [], "no refused turn opens a session");
-    }),
+        ]);
+        for (const credential of ["api-key"] as const) {
+          const failure = yield* runSupervisorTurn(
+            SupervisorTurn.make({
+              session: conversation,
+              brain: claudeBrain,
+              seat: SupervisorSeat.make({ ...seat, credential }),
+              saved: Option.none(),
+              usage: Option.none(),
+              message: supervisorMessages[0],
+            }),
+            operatorTools,
+          ).pipe(Effect.flip, Effect.provide(Layer.merge(operatorToolHandlers, harnesses)));
+          assert(failure._tag === "SupervisorTurnError", credential);
+          assert.strictEqual(failure.reason._tag, "AgentResultError", credential);
+          assert.include(
+            failure.message,
+            "lacks credential-route (The supervisor uses the credential that the instance already has, which usine adds outside its sandbox)",
+            credential,
+          );
+          assert.deepStrictEqual(failure.usage, Option.none(), credential);
+        }
+        assert.deepStrictEqual(opened, [], "no refused turn opens a session");
+      }),
   );
 
   it("runs only at the orchestrator placement", () => {

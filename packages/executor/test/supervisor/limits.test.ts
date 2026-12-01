@@ -25,13 +25,13 @@ it.live("passes configured message limits to the supervisor seat and its model r
           modelRequestMib: MessageSizeMib.make(1),
         }),
         route: gatewayRoute({
-            credential: () => Effect.succeedNone,
-            request: (_slot, _path, body) =>
-              Effect.sync(() => {
-                forwarded.push(body);
-                return new Response("ok");
-              }),
-          }),
+          credential: () => Effect.succeedNone,
+          request: (_slot, _path, body) =>
+            Effect.sync(() => {
+              forwarded.push(body);
+              return new Response("ok");
+            }),
+        }),
       }).pipe(Layer.provide(podman(calls))),
     );
     const seat = yield* Context.get(context, SupervisorSandbox).open(

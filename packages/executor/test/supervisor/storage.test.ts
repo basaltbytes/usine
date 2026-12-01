@@ -14,7 +14,13 @@ import { containerSandboxLayer } from "../../src/supervisor/container.ts";
 import { ConversationHomes } from "../../src/supervisor/homes/homes.ts";
 import { conversationKey } from "../../src/supervisor/names.ts";
 import { capBytes, memoryShortfall } from "../../src/supervisor/storage.ts";
-import { type Input, podman, type RuntimeState, turnRuns, gatewayRoute } from "./runtime-fixture.ts";
+import {
+  type Input,
+  podman,
+  type RuntimeState,
+  turnRuns,
+  gatewayRoute,
+} from "./runtime-fixture.ts";
 
 const conversation = AgentSessionId.make("bounded");
 const key = conversationKey(conversation);
@@ -32,9 +38,9 @@ const sandboxAt = (root: string, limits = SupervisorLimits.make({})) =>
     runtime: Option.some("podman"),
     limits,
     route: gatewayRoute({
-        credential: () => Effect.succeedNone,
-        request: () => Effect.die("the test calls no model"),
-      }),
+      credential: () => Effect.succeedNone,
+      request: () => Effect.die("the test calls no model"),
+    }),
   }).pipe(
     Layer.build,
     Effect.map((context) => Context.get(context, SupervisorSandbox)),

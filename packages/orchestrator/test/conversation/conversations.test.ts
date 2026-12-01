@@ -797,46 +797,48 @@ describe("conversations with the supervisor", () => {
       }
     }).pipe(Effect.scoped),
   );
-  it.live("reports setup required with the fix when the supervisor's provider has no credential", () =>
-    Effect.gen(function* () {
-      const store = yield* memoryStore;
-      const fix =
-        "The supervisor's harness, claude, has no Anthropic credential on this orchestrator host. To fix it, connect Claude in Settings > Provider connections or with `usine login claude`.";
-      const asked: Array<string> = [];
-      const sandbox: SupervisorSandboxService = {
-        ...available,
-        missingCredential: (configured) =>
-          Effect.sync(() => {
-            asked.push(configured.harness);
-            return Option.some(SupervisorUnavailable.make({ message: fix }));
-          }),
-      };
-      const { layer } = yield* conversations(store, { scripts: [], sandbox });
-      yield* Effect.gen(function* () {
-        const service = yield* Conversations;
-        const status = yield* service.status;
-        assert.deepStrictEqual(status, SupervisorSetupRequired.make({ reason: fix }));
-        assert.isNotEmpty(asked);
-        assert.isTrue(asked.every((harness) => harness === brain.harness));
-        const refused = yield* service.start(request("Hello"), as(ada)).pipe(Effect.flip);
-        assert.strictEqual(refused._tag, "SupervisorNotReady");
-      }).pipe(asOperator, Effect.provide(layer));
-      // The sandbox's own reason comes first, and the credential check doesn't run then.
-      const checks = asked.length;
-      const runtime = SupervisorUnavailable.make({ message: "Podman or Docker isn't installed" });
-      const both = yield* conversations(store, {
-        scripts: [],
-        sandbox: { ...sandbox, unavailable: Effect.succeedSome(runtime) },
-      });
-      yield* Effect.gen(function* () {
-        const status = yield* (yield* Conversations).status;
-        assert.deepStrictEqual(
-          status,
-          SupervisorSetupRequired.make({ reason: "Podman or Docker isn't installed" }),
-        );
-        assert.strictEqual(asked.length, checks);
-      }).pipe(asOperator, Effect.provide(both.layer));
-    }).pipe(Effect.scoped),
+  it.live(
+    "reports setup required with the fix when the supervisor's provider has no credential",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* memoryStore;
+        const fix =
+          "The supervisor's harness, claude, has no Anthropic credential on this orchestrator host. To fix it, connect Claude in Settings > Provider connections or with `usine login claude`.";
+        const asked: Array<string> = [];
+        const sandbox: SupervisorSandboxService = {
+          ...available,
+          missingCredential: (configured) =>
+            Effect.sync(() => {
+              asked.push(configured.harness);
+              return Option.some(SupervisorUnavailable.make({ message: fix }));
+            }),
+        };
+        const { layer } = yield* conversations(store, { scripts: [], sandbox });
+        yield* Effect.gen(function* () {
+          const service = yield* Conversations;
+          const status = yield* service.status;
+          assert.deepStrictEqual(status, SupervisorSetupRequired.make({ reason: fix }));
+          assert.isNotEmpty(asked);
+          assert.isTrue(asked.every((harness) => harness === brain.harness));
+          const refused = yield* service.start(request("Hello"), as(ada)).pipe(Effect.flip);
+          assert.strictEqual(refused._tag, "SupervisorNotReady");
+        }).pipe(asOperator, Effect.provide(layer));
+        // The sandbox's own reason comes first, and the credential check doesn't run then.
+        const checks = asked.length;
+        const runtime = SupervisorUnavailable.make({ message: "Podman or Docker isn't installed" });
+        const both = yield* conversations(store, {
+          scripts: [],
+          sandbox: { ...sandbox, unavailable: Effect.succeedSome(runtime) },
+        });
+        yield* Effect.gen(function* () {
+          const status = yield* (yield* Conversations).status;
+          assert.deepStrictEqual(
+            status,
+            SupervisorSetupRequired.make({ reason: "Podman or Docker isn't installed" }),
+          );
+          assert.strictEqual(asked.length, checks);
+        }).pipe(asOperator, Effect.provide(both.layer));
+      }).pipe(Effect.scoped),
   );
 
   for (const outcome of ["passed", "failed"] as const)
