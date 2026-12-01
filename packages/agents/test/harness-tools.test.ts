@@ -197,8 +197,8 @@ describe("usine tool sets", () => {
 
   it.effect("take parameters and return results in the JSON form of the tool's schemas", () =>
     Effect.gen(function* () {
-      // `from` and `page` have an encoded side that differs from their type, so `handle` only
-      // accepts them in the type-side encoded form; `budget` has a type-side form that isn't JSON.
+      // `at`, `from`, and `page` have a JSON form that differs from their type, which `handle`
+      // decodes from the model's input; `budget` has a type-side form that isn't JSON.
       const Window = Schema.Struct({
         at: Schema.DateTimeUtc,
         limit: Schema.Option(Schema.Finite),
