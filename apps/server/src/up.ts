@@ -73,6 +73,7 @@ import {
   volatileRoots,
 } from "./cli.ts";
 import { serverLayer } from "./http.ts";
+import { refuseWindowsDriveInstance } from "./instance/windows-drive.ts";
 import { instanceIdOf } from "./instance/id.ts";
 import { holdInstance } from "./instance/lock.ts";
 import { InstanceRecord, ProcessId, currentLaunch, instanceFiles } from "./instance/record.ts";
@@ -374,6 +375,7 @@ export const up = (command: UpCommand) =>
         yield* monitorEventLoop;
         const directory = InstanceDirectory.make(process.cwd());
         yield* refuseVolatileInstance(directory, command.allowVolatileInstance);
+        yield* refuseWindowsDriveInstance(directory);
         const configuredService = yield* configuredLaunchdService;
         const launchdService = yield* supervisingLaunchdService(
           ProcessId.make(process.pid),
