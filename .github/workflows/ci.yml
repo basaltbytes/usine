@@ -109,6 +109,11 @@ jobs:
             http://metadata.google.internal/computeMetadata/v1/instance/attributes/expected-env \
             -o /run/usine-runner-expected.env || exit 1
           chmod 0444 /run/usine-runner-expected.env
+          if [ -d /opt/hostedtoolcache/pnpm-store ]; then
+            mkdir -p /opt/actions-runner/_work
+            mv /opt/hostedtoolcache/pnpm-store /opt/actions-runner/_work/.pnpm-store
+            chown -R runner:runner /opt/actions-runner/_work
+          fi
           for _ in $(seq 1 30); do
             docker info >/dev/null 2>&1 && break
             sleep 1
@@ -276,7 +281,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           check-latest: true
-          cache: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs.static != 'ubuntu-latest' && '' || 'pnpm' }}
+          cache: ${{ (needs.prepare.outputs.attempt != github.run_attempt || needs.prepare.outputs.static == 'ubuntu-latest') && 'pnpm' || '' }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: turbo
         with:
@@ -286,8 +291,9 @@ jobs:
             turbo-builds-${{ runner.os }}-
       - name: Install dependencies
         run: |
-          if [ -d "${RUNNER_TOOL_CACHE}/pnpm-store" ]; then
-            export pnpm_config_store_dir="${RUNNER_TOOL_CACHE}/pnpm-store"
+          work_root=$(dirname "$(dirname "$GITHUB_WORKSPACE")")
+          if [ -d "${work_root}/.pnpm-store" ]; then
+            export pnpm_config_store_dir="${work_root}/.pnpm-store"
           fi
           pnpm install --frozen-lockfile
       - name: Validate changesets
@@ -362,7 +368,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           check-latest: true
-          cache: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs[matrix.leg] != 'ubuntu-latest' && '' || 'pnpm' }}
+          cache: ${{ (needs.prepare.outputs.attempt != github.run_attempt || needs.prepare.outputs[matrix.leg] == 'ubuntu-latest') && 'pnpm' || '' }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
@@ -371,8 +377,9 @@ jobs:
             turbo-builds-${{ runner.os }}-
       - name: Install dependencies
         run: |
-          if [ -d "${RUNNER_TOOL_CACHE}/pnpm-store" ]; then
-            export pnpm_config_store_dir="${RUNNER_TOOL_CACHE}/pnpm-store"
+          work_root=$(dirname "$(dirname "$GITHUB_WORKSPACE")")
+          if [ -d "${work_root}/.pnpm-store" ]; then
+            export pnpm_config_store_dir="${work_root}/.pnpm-store"
           fi
           pnpm install --frozen-lockfile
       # A cache saved by a pull request run is scoped to that pull request, so the
