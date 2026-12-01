@@ -307,6 +307,15 @@ export class RunStore extends Context.Service<
       attempt: Attempt,
       result: AttemptResult,
     ) => Effect.Effect<FinishDecision, RunStoreError>;
+    /**
+     * Fails the Run's open Attempt `attemptId`, whose parent task a restart ended, without starting
+     * a new one, as `beginAttempt` would. If the Run retries, its next Attempt starts after a
+     * restart unless an operator retry replaces that start. Returns the decision tag.
+     */
+    readonly interruptAttempt: (
+      runId: RunId,
+      attemptId: AttemptId,
+    ) => Effect.Effect<"RetryAttempt" | "RunFailed" | "Unchanged", RunStoreError>;
     /** Returns the queued Events of the Run's Loop and Item, newest first, or `None` during a suppression. */
     readonly nextQueued: (
       runId: RunId,

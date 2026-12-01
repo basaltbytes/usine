@@ -75,16 +75,39 @@ export const machineWaitLine = ({ worker, message }: MachineQuotaWait): string =
 export const upgradeWaitLine = ({ target }: UpgradeWait): string =>
   `Waiting for the upgrade restart to ${target}`;
 
-/** Returns the run state, including a stop or machine creation that prevents progress. */
+/** The state line of an open Run that a paused Loop keeps from starting an Attempt. */
+const heldByPauseLine = "Held while the loop is paused";
+
+/**
+ * Returns whether a pause of the Loop holds `run`: it is `Pending` or `Queued`, or `Running`
+ * without an Attempt that runs, such as between a failed Attempt and its retry.
+ */
+const heldByPause = (
+  run: Pick<RunSummaryView, "state"> & {
+    readonly attempts: ReadonlyArray<Pick<AttemptSummaryView, "outcome">>;
+  },
+): boolean =>
+  run.state === "Pending" ||
+  run.state === "Queued" ||
+  (run.state === "Running" && run.attempts.at(-1)?.outcome !== null);
+
+/**
+ * Returns the run state, including a paused Loop, a stop, or machine creation that prevents
+ * progress.
+ */
 export const runStateLine = (
-  run: Pick<RunSummaryView, "id" | "state" | "providerRetry" | "machineWait" | "upgradeWait"> & {
-    readonly attempts: ReadonlyArray<Pick<AttemptSummaryView, "number">>;
+  run: Pick<
+    RunSummaryView,
+    "id" | "state" | "providerRetry" | "machineWait" | "upgradeWait" | "loopPaused"
+  > & {
+    readonly attempts: ReadonlyArray<Pick<AttemptSummaryView, "number" | "outcome">>;
   },
   unconfirmedStop: UnconfirmedStopView | null = null,
   machine: MachineView | null = null,
 ): string => {
   if (unconfirmedStop !== null) return stopWaitLine(run.id, unconfirmedStop);
   if (run.upgradeWait !== null) return upgradeWaitLine(run.upgradeWait);
+  if (run.loopPaused && heldByPause(run)) return heldByPauseLine;
   if (run.machineWait !== null) return machineWaitLine(run.machineWait);
   if (run.state === "Queued" && machine?.state === "preparing") return preparingAttemptImage;
   if (run.state === "Queued" && machine?.state === "creating")

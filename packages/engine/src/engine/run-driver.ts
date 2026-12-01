@@ -18,7 +18,6 @@ import {
   Option,
   Ref,
   Result,
-  Schedule,
   Schema,
 } from "effect";
 import { ItemProjectionWriter } from "../item-projection/item-projection.ts";
@@ -45,6 +44,9 @@ import {
   type FinishDecision,
   RejectedCompletion,
 } from "./lifecycle.ts";
+import { loopPauseHoldFor } from "./loop-pause.ts";
+import { type OpenAttempt, reattaching, startsNewAttempt } from "./open-attempt.ts";
+import { retryingStore } from "./store-retry.ts";
 import { runIdFor, Submission } from "./submission.ts";
 import { UnconfirmedStop } from "./unconfirmed-stops.ts";
 
@@ -64,62 +66,14 @@ const asAttemptFailure = <A, R>(
     RunRetryBlockedError: (error: RunRetryBlockedError) => Effect.die(error),
   });
 
-/** The number of retries for a store operation that failed to persist. */
-const STORE_RETRIES = 4;
-
-/** The delay before the first retry; each later delay doubles. */
-const STORE_RETRY_DELAY = "100 millis";
-
-/**
- * Retries a store operation that fails with `EnginePersistenceError`, with exponential backoff.
- * Returns other errors and the last persistence error.
- */
-const retryingStore =
-  (runId: RunId, operation: string) =>
-  <A>(effect: Effect.Effect<A, RunStoreError>): Effect.Effect<A, RunStoreError> =>
-    effect.pipe(
-      Effect.tapError((error) =>
-        error._tag === "EnginePersistenceError"
-          ? Effect.logWarning("A Run store operation failed to persist", {
-              runId,
-              operation,
-              cause: error.cause,
-            })
-          : Effect.void,
-      ),
-      Effect.retry({
-        schedule: Schedule.exponential(STORE_RETRY_DELAY),
-        times: STORE_RETRIES,
-        while: (error) => error._tag === "EnginePersistenceError",
-      }),
-    );
-
-/**
- * The state of a Run's open Attempt when this process starts driving the Run: a live parent
- * task, a stored result, or neither.
- */
-type OpenAttempt =
-  | { readonly _tag: "Live"; readonly attempt: Attempt }
-  | {
-      readonly _tag: "Finished";
-      readonly attempt: Attempt;
-      readonly result: Result.Result<StepCompletion, AttemptFailure>;
-    }
-  | { readonly _tag: "Interrupted"; readonly attempt: Attempt };
-
-/** Returns the open Attempt if its parent task is live. */
-const reattaching = (open: Option.Option<OpenAttempt>): Option.Option<Attempt> =>
-  Option.flatMap(open, (found) =>
-    found._tag === "Live" ? Option.some(found.attempt) : Option.none(),
-  );
-
 /**
  * The service that drives open Runs in this process, one fiber per Run. A fiber parks a gated
- * Run for approval, then reserves a Worker, starts or reattaches the Attempt, records its
- * outcome, and repeats until the Run closes. The fiber that closes a Run gives the Item's newest
- * queued Event its turn; cancel, supersede, and revoke do that themselves. A fiber that ends
- * without closing its Run leaves it for `resume` or `reconcile`, as one does instead of starting
- * an Attempt while a parent task on its Item isn't confirmed stopped (#523).
+ * Run for approval, waits while the Run's Loop is paused, then reserves a Worker, starts or
+ * reattaches the Attempt, records its outcome, and repeats until the Run closes. The fiber that
+ * closes a Run gives the Item's newest queued Event its turn; cancel, supersede, and revoke do that
+ * themselves. A fiber that ends without closing its Run leaves it for `resume` or `reconcile`, as
+ * one does instead of starting an Attempt while a parent task on its Item isn't confirmed stopped
+ * (#523).
  */
 export class RunDriver extends Context.Service<
   RunDriver,
@@ -192,6 +146,7 @@ export class RunDriver extends Context.Service<
       const crypto = yield* Crypto.Crypto;
       const fibers = yield* FiberMap.make<RunId>();
       const checkouts = yield* checkoutRecoveryFor(store, executor);
+      const pauseHold = loopPauseHoldFor(controls, capacity, store);
       // Pending stops block admission; reconcile retries failed stops after their run fiber ends.
       const unconfirmed = yield* Ref.make<ReadonlyMap<AttemptId, UnconfirmedStop>>(new Map());
       // The slot that each Run's fiber holds, unless `holdSlot` moved it to the Run's Attempt.
@@ -670,7 +625,8 @@ export class RunDriver extends Context.Service<
        * Runs one Attempt of the Run of `submission` on the reserved Worker and returns the
        * resulting decision tag. `current` reads the open Attempt once the slot is held. A new
        * Attempt claims its capacity group first: while the group is at capacity, the Run starts no
-       * Attempt and returns `WaitingForCapacity`, unless its `turn` came.
+       * Attempt and returns `WaitingForCapacity`, unless its `turn` came. While the Run's Loop is
+       * paused, a new Attempt doesn't start and the Run returns `WaitingForUnpause`.
        */
       const executeAttempt = Effect.fn("RunDriver.attempt")(function* (
         runId: RunId,
@@ -699,15 +655,16 @@ export class RunDriver extends Context.Service<
         const ended = Option.flatMap(open, (found) =>
           found._tag === "Finished" ? Option.some(Result.succeed(found)) : Option.none(),
         );
+        const starts = startsNewAttempt(open);
+        if (starts && (yield* pauseHold.pausedAfterSlot(runId, submission, worker, turn)))
+          return "WaitingForUnpause" as const;
         const brain = store.snapshot(runId).pipe(
           Effect.map(({ agent }) => agent.brain),
           retryingStore(runId, "read the agent"),
         );
         const ran = yield* capacity.gate(
           runId,
-          Option.isNone(ended) && Option.isNone(reattaching(open))
-            ? Option.some({ loop: submission.loop, worker, turn, brain })
-            : Option.none(),
+          starts ? Option.some({ loop: submission.loop, worker, turn, brain }) : Option.none(),
           (observe) =>
             Option.match(ended, {
               onNone: () => runAttempt(runId, submission, lease, open, observe),
@@ -741,7 +698,11 @@ export class RunDriver extends Context.Service<
           return;
         }
 
-        let outcome: FinishDecision["_tag"] | "WaitingForStop" | "WaitingForCapacity";
+        let outcome:
+          | FinishDecision["_tag"]
+          | "WaitingForStop"
+          | "WaitingForCapacity"
+          | "WaitingForUnpause";
         do {
           const { attempts } = yield* store
             .snapshot(runId)
@@ -784,6 +745,17 @@ export class RunDriver extends Context.Service<
               return;
             }
           }
+          // A paused Loop starts no Attempt. One that already runs is reattached and finishes,
+          // and one whose parent task already finished records its stored result. A held Run
+          // left its capacity group, so it reads its Attempts and waits for its turn again; an
+          // operator retry that ended its wait ends that one too.
+          if (startsNewAttempt(open)) {
+            const hold = yield* pauseHold.awaitUnpaused(runId, submission, turn, open);
+            if (hold !== "NotPaused") {
+              outcome = hold === "Held" ? "WaitingForUnpause" : hold;
+              continue;
+            }
+          }
           outcome = yield* admission.withAttempt(
             runId,
             Effect.uninterruptibleMask((restore) =>
@@ -798,7 +770,11 @@ export class RunDriver extends Context.Service<
             ),
             ({ lease, open: current }) => executeAttempt(runId, submission, lease, current, turn),
           );
-        } while (outcome === "RetryAttempt" || outcome === "WaitingForCapacity");
+        } while (
+          outcome === "RetryAttempt" ||
+          outcome === "WaitingForCapacity" ||
+          outcome === "WaitingForUnpause"
+        );
 
         // Cancel, supersede, and revoke handle the Item's queued Events themselves and can
         // interrupt this fiber at any point.

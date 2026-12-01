@@ -17,4 +17,4 @@ A succeeded or canceled run, project operator access or a higher role, and no op
 
 ## Check the result
 
-A new run links to the original and records the actor and time. It follows the current loop’s approval condition and cycle budget. Run again works on a paused loop; the original outcome stays unchanged.
+A new run links to the original and records the actor and time. It follows the current loop’s approval condition and cycle budget. Run again opens a run on a paused loop too, but the run starts no attempt until you resume the loop. The original outcome stays unchanged.

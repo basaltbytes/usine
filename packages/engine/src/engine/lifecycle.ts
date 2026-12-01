@@ -305,16 +305,46 @@ const pushedPart = (salvage: AttemptSalvage): Option.Option<SalvagePushed> =>
 const newestPushedSalvage = (attempts: ReadonlyArray<Attempt>): Option.Option<SalvagePushed> =>
   EffectArray.findLast(attempts, (attempt) => Option.flatMap(attempt.salvage, pushedPart));
 
+/** Fails the open Attempt whose parent task is gone with its push failure or `interruption`. */
+const failInterrupted = (
+  current: RunProgress,
+  state: RunState.Running,
+  attempt: Attempt,
+  interruption: InfraFailure,
+): RetryAttempt | RunFailed =>
+  failRunningAttempt(
+    current,
+    state,
+    attempt,
+    Option.getOrElse(pushFailureOf(attempt), () => interruption),
+  );
+
+/**
+ * Returns the changes that close the open Attempt `attemptId` without a new Attempt, after an
+ * orchestrator restart left it without a parent task. The failure counts against the retry cap,
+ * as in `beginAttempt`. A closed Run or another open Attempt returns `Unchanged`.
+ */
+export const interruptAttempt = (
+  current: RunProgress,
+  attemptId: AttemptId,
+  interruption: InfraFailure,
+): RetryAttempt | RunFailed | Unchanged =>
+  Result.match(runningAttempt(current, attemptId), {
+    onFailure: (unchanged): RetryAttempt | RunFailed | Unchanged => unchanged,
+    onSuccess: ({ state, attempt }) => failInterrupted(current, state, attempt, interruption),
+  });
+
 /**
  * Returns how the next Attempt starts after a Worker reservation. If an open Attempt's parent
  * task is `live`, reattaches it without using a retry; otherwise fails it with `interruption`,
- * counted against the retry cap. `requested` is the operator retry that reopened the Run, if any.
+ * counted against the retry cap. `requested` is the operator retry that reopened the Run, or the
+ * restart that closed its previous Attempt before this reservation, if any.
  */
 export const beginAttempt = (
   current: RunProgress,
   interruption: InfraFailure,
   live: Option.Option<AttemptId>,
-  requested: Option.Option<OperatorRetryStart>,
+  requested: Option.Option<OperatorRetryStart | StartedAfterRestart>,
 ): StartDecision => {
   const state = current.run.state;
   if (!RunState.isStartable(state) && state._tag !== "Running") {
@@ -331,12 +361,7 @@ export const beginAttempt = (
         resume: newestPushedSalvage(current.attempts),
       };
     }
-    const recovery = failRunningAttempt(
-      current,
-      state,
-      attempt.value,
-      Option.getOrElse(pushFailureOf(attempt.value), () => interruption),
-    );
+    const recovery = failInterrupted(current, state, attempt.value, interruption);
     if (recovery._tag === "RunFailed") return recovery;
     interrupted = Option.some(recovery);
   }

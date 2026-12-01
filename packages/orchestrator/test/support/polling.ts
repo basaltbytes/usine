@@ -137,6 +137,7 @@ export const inertLabelReconcilerLayer = LabelReconciler.layer.pipe(
 
 export const loopControlLayer = (states: ReadonlyArray<LoopRuntimeState> = []) =>
   Layer.succeed(LoopControl)({
+    awaitUnpaused: () => Effect.die("polling waits for no unpause"),
     isPaused: (loop) => Effect.succeed(states.some((state) => state.loop === loop && state.paused)),
     pause: () => Effect.die("unused"),
     states: Effect.succeed(states),

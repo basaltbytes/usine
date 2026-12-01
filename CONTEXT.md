@@ -157,7 +157,7 @@ The state in which a loop opens no run for an item's current state, because an a
 _Avoid_: hold, pause
 
 **Pause**:
-A loop flag that stops new runs from the loop's triggers. The orchestrator stores it, not the loop file.
+A loop flag that stops the loop from opening runs and starting attempts. The orchestrator stores it, not the loop file.
 _Avoid_: disable, stop
 
 **Orchestrator**:

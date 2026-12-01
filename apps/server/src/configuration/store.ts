@@ -69,12 +69,23 @@ export const configurationLoopControlLayer = Layer.effect(
           return revision;
         }
         for (const change of revision.changes) {
-          if (
-            change.key.kind !== "loop" ||
-            Option.isSome(change.before) ||
-            Option.isNone(change.after)
-          )
+          if (change.key.kind !== "loop") continue;
+          if (Option.isSome(change.before) && Option.isNone(change.after)) {
+            // A removed Loop has no Resume control, so its held Runs would wait forever.
+            const removed = yield* controls
+              .unpause(LoopName.make(change.key.identifier))
+              .pipe(
+                Effect.mapError((cause) =>
+                  ConfigurationStoreError.make({ operation: "unpause removed loop", cause }),
+                ),
+              );
+            yield* Effect.logInfo("Removed loop is unpaused, so its held runs start", {
+              loop: removed.loop,
+              revision: revision.number,
+            });
             continue;
+          }
+          if (Option.isSome(change.before) || Option.isNone(change.after)) continue;
           yield* controls
             .pause(LoopName.make(change.key.identifier))
             .pipe(

@@ -1,7 +1,7 @@
 import { ChangeBus } from "@usine/core/changes";
 import { LoopName } from "@usine/core/loop";
 import { asc, eq } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { Context, Duration, Effect, Layer, TxRef } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import { loopRuntime } from "../database/schema.ts";
 import { EnginePersistenceError } from "../engine/error.ts";
@@ -12,9 +12,17 @@ const persistence =
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, EnginePersistenceError, R> =>
     effect.pipe(Effect.mapError((cause) => EnginePersistenceError.make({ operation, cause })));
 
+/**
+ * How often a wait for the unpause reads the Loop's state again, so a write through another
+ * instance or process, such as a configuration commit that removes the Loop, ends it.
+ */
+const recheckEvery = Duration.minutes(1);
+
 const makeLoopControl = Effect.gen(function* () {
   const database = yield* RunDatabase;
   const bus = yield* ChangeBus;
+  // Counts the state changes this service wrote, so a Run held by a pause wakes on each of them.
+  const writes = yield* TxRef.make(0);
 
   const stateFor = Effect.fn("LoopControl.stateFor")(function* (loop: LoopName) {
     yield* Effect.annotateCurrentSpan({ loop });
@@ -58,6 +66,7 @@ const makeLoopControl = Effect.gen(function* () {
       })
       .execute()
       .pipe(persistence("write loop runtime state"));
+    yield* TxRef.update(writes, (count) => count + 1);
     yield* bus.publish([
       {
         audience: { _tag: "Loop", loop: next.loop },
@@ -71,7 +80,22 @@ const makeLoopControl = Effect.gen(function* () {
     return next;
   });
 
+  const awaitUnpaused = Effect.fn("LoopControl.awaitUnpaused")(function* (loop: LoopName) {
+    yield* Effect.annotateCurrentSpan({ loop });
+    while (true) {
+      // Read before the state, so a write between the two wakes the wait below.
+      const seen = yield* TxRef.get(writes);
+      if (!(yield* stateFor(loop)).paused) return;
+      yield* Effect.tx(
+        Effect.gen(function* () {
+          if ((yield* TxRef.get(writes)) === seen) return yield* Effect.txRetry;
+        }),
+      ).pipe(Effect.timeoutOption(recheckEvery));
+    }
+  });
+
   return {
+    awaitUnpaused,
     isPaused: Effect.fn("LoopControl.isPaused")(function* (loop: LoopName) {
       return (yield* stateFor(loop)).paused;
     }),
@@ -85,17 +109,26 @@ const makeLoopControl = Effect.gen(function* () {
   } as const;
 });
 
-/** The service that records whether triggers can open new Runs for each Loop, without changing Runs or Loop files. */
+/**
+ * The service that records whether each Loop is paused, without changing Runs or Loop files. A
+ * paused Loop opens no new Run and starts no Attempt; an Attempt that already runs finishes.
+ */
 export class LoopControl extends Context.Service<
   LoopControl,
   {
-    /** Returns whether new Runs are paused; a Loop without recorded state isn't paused. */
+    /**
+     * Waits until the Loop isn't paused. Returns at once if it isn't. Wakes on each pause or
+     * unpause that this service writes, and reads the state again every minute, so a write
+     * through another instance or process ends the wait within a minute.
+     */
+    readonly awaitUnpaused: (loop: LoopName) => Effect.Effect<void, EnginePersistenceError>;
+    /** Returns whether the Loop is paused; a Loop without recorded state isn't paused. */
     readonly isPaused: (loop: LoopName) => Effect.Effect<boolean, EnginePersistenceError>;
-    /** Pauses new Runs for the Loop without stopping its existing Runs. */
+    /** Pauses the Loop: it opens no new Run and starts no Attempt until it is unpaused. */
     readonly pause: (loop: LoopName) => Effect.Effect<LoopRuntimeState, EnginePersistenceError>;
     /** Reads the recorded runtime states by Loop name, omitting Loops without stored state. */
     readonly states: Effect.Effect<ReadonlyArray<LoopRuntimeState>, EnginePersistenceError>;
-    /** Lets triggers open new Runs for the Loop again. */
+    /** Lets the Loop open new Runs and start Attempts again. */
     readonly unpause: (loop: LoopName) => Effect.Effect<LoopRuntimeState, EnginePersistenceError>;
   }
 >()("@usine/engine/loop-control/loop-control/LoopControl") {

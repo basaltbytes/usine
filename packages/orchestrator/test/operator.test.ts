@@ -617,6 +617,7 @@ const testLayer = (
     sightings: () => Effect.succeed([]),
   });
   const controls = Layer.succeed(LoopControl)({
+    awaitUnpaused: () => Effect.die("unused"),
     isPaused: () => Effect.succeed(true),
     pause: (loop) => Effect.succeed(LoopRuntimeState.make({ loop, paused: true })),
     states: Effect.succeed([LoopRuntimeState.make({ loop: loopName, paused: true })]),
