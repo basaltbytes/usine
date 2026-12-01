@@ -5,7 +5,7 @@
 # Required environment variables:
 #   GCP_PROJECT             Target Google Cloud project ID
 #   GCP_RUNNER_IMAGE        Baked GCE runner image name in GCP_PROJECT
-#   GCP_LAUNCHER_SA         Service account running Cloud Run (GCE launcher role)
+#   GCP_WEBHOOK_SA          Dedicated Cloud Run service account (no WIF binding)
 #   REAPER_SERVICE_ACCOUNT  Zero-privilege service account used by Cloud Scheduler OIDC
 #   GITHUB_REPOSITORY       Repository full name (e.g. org/repo)
 #
@@ -16,11 +16,12 @@
 #   SCHEDULER_SCHEDULE      Cron schedule for reaping/reconciling (default: */2 * * * *)
 #   GITHUB_TOKEN_SECRET     Secret Manager secret for GitHub token (default: ci-runner-github-token)
 #   WEBHOOK_SECRET_NAME     Secret Manager secret for webhook HMAC (default: ci-runner-webhook-secret)
+#   MAX_ACTIVE_VMS          Global active Spot VM cap (default: 8)
 set -euo pipefail
 
 : "${GCP_PROJECT:?Set GCP_PROJECT}"
 : "${GCP_RUNNER_IMAGE:?Set GCP_RUNNER_IMAGE}"
-: "${GCP_LAUNCHER_SA:?Set GCP_LAUNCHER_SA}"
+: "${GCP_WEBHOOK_SA:?Set GCP_WEBHOOK_SA}"
 : "${REAPER_SERVICE_ACCOUNT:?Set REAPER_SERVICE_ACCOUNT}"
 : "${GITHUB_REPOSITORY:?Set GITHUB_REPOSITORY}"
 
@@ -30,14 +31,26 @@ SCHEDULER_JOB_NAME=${SCHEDULER_JOB_NAME:-ci-runner-reconcile}
 SCHEDULER_SCHEDULE=${SCHEDULER_SCHEDULE:-*/2 * * * *}
 GITHUB_TOKEN_SECRET=${GITHUB_TOKEN_SECRET:-ci-runner-github-token}
 WEBHOOK_SECRET_NAME=${WEBHOOK_SECRET_NAME:-ci-runner-webhook-secret}
+MAX_ACTIVE_VMS=${MAX_ACTIVE_VMS:-8}
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+# Preserve REAPER_AUDIENCE across updates so /reconcile never drops its audience check.
+EXISTING_URL=$(gcloud run services describe "$SERVICE_NAME" \
+  --project="$GCP_PROJECT" \
+  --region="$GCP_REGION" \
+  --format="value(status.url)" 2>/dev/null || true)
+
+ENV_UPDATES="GITHUB_REPOSITORY=${GITHUB_REPOSITORY},GCP_PROJECT=${GCP_PROJECT},GCP_REGION=${GCP_REGION},GCP_RUNNER_IMAGE=${GCP_RUNNER_IMAGE},REAPER_SERVICE_ACCOUNT=${REAPER_SERVICE_ACCOUNT},MAX_ACTIVE_VMS=${MAX_ACTIVE_VMS}"
+if [ -n "$EXISTING_URL" ]; then
+  ENV_UPDATES="${ENV_UPDATES},REAPER_AUDIENCE=${EXISTING_URL}"
+fi
 
 gcloud run deploy "$SERVICE_NAME" \
   --project="$GCP_PROJECT" \
   --region="$GCP_REGION" \
   --source="$SCRIPT_DIR" \
-  --service-account="$GCP_LAUNCHER_SA" \
+  --service-account="$GCP_WEBHOOK_SA" \
   --allow-unauthenticated \
   --ingress=all \
   --min-instances=0 \
@@ -46,19 +59,20 @@ gcloud run deploy "$SERVICE_NAME" \
   --cpu=1 \
   --memory=256Mi \
   --timeout=60s \
-  --set-env-vars="GITHUB_REPOSITORY=${GITHUB_REPOSITORY},GCP_PROJECT=${GCP_PROJECT},GCP_REGION=${GCP_REGION},GCP_RUNNER_IMAGE=${GCP_RUNNER_IMAGE},REAPER_SERVICE_ACCOUNT=${REAPER_SERVICE_ACCOUNT}" \
-  --set-secrets="GITHUB_TOKEN=${GITHUB_TOKEN_SECRET}:latest,GITHUB_WEBHOOK_SECRET=${WEBHOOK_SECRET_NAME}:latest"
+  --update-env-vars="$ENV_UPDATES" \
+  --update-secrets="GITHUB_TOKEN=${GITHUB_TOKEN_SECRET}:latest,GITHUB_WEBHOOK_SECRET=${WEBHOOK_SECRET_NAME}:latest"
 
 SERVICE_URL=$(gcloud run services describe "$SERVICE_NAME" \
   --project="$GCP_PROJECT" \
   --region="$GCP_REGION" \
   --format="value(status.url)")
 
-# Pin REAPER_AUDIENCE to the canonical Cloud Run service URL.
-gcloud run services update "$SERVICE_NAME" \
-  --project="$GCP_PROJECT" \
-  --region="$GCP_REGION" \
-  --update-env-vars="REAPER_AUDIENCE=${SERVICE_URL}"
+if [ "$SERVICE_URL" != "$EXISTING_URL" ]; then
+  gcloud run services update "$SERVICE_NAME" \
+    --project="$GCP_PROJECT" \
+    --region="$GCP_REGION" \
+    --update-env-vars="REAPER_AUDIENCE=${SERVICE_URL}"
+fi
 
 if gcloud scheduler jobs describe "$SCHEDULER_JOB_NAME" \
   --project="$GCP_PROJECT" \

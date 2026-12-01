@@ -7,6 +7,8 @@ import { isTrustedRun } from "./github.mjs";
 const MAX_BODY_BYTES = 1024 * 1024;
 const ACTIVE_VM_STATUSES = new Set(["PROVISIONING", "STAGING", "RUNNING"]);
 const COMPLETED_JOB_CHECK_MIN_AGE_MS = 60 * 1000;
+const RUN_CACHE_TTL_MS = 30 * 1000;
+const RUN_CACHE_MAX_ENTRIES = 128;
 
 export const createJsonLogger =
   (writeLine = (line) => console.log(line)) =>
@@ -75,6 +77,38 @@ export const createRequestHandler = ({
   jwksCache = createJwksCache(),
 }) => {
   const inFlightKeys = new Set();
+  const runCache = new Map();
+
+  const getCachedWorkflowRun = async (runId) => {
+    const key = String(runId);
+    const now = nowImpl();
+    const cached = runCache.get(key);
+    if (cached && now - cached.fetchedAtMs < RUN_CACHE_TTL_MS) {
+      return cached.promise;
+    }
+    if (runCache.size >= RUN_CACHE_MAX_ENTRIES) {
+      runCache.clear();
+    }
+    const promise = github.getWorkflowRun(runId).catch((error) => {
+      runCache.delete(key);
+      throw error;
+    });
+    runCache.set(key, { fetchedAtMs: now, promise });
+    return promise;
+  };
+
+  const cleanupJitRunner = async (runnerId, context) => {
+    if (!runnerId) return;
+    try {
+      await github.deleteRunner(runnerId);
+    } catch (error) {
+      log("WARNING", "Failed to clean up unused JIT runner registration", {
+        ...context,
+        runnerId,
+        error: String(error?.message ?? error),
+      });
+    }
+  };
 
   const provisionJob = async ({
     parsedLabel,
@@ -83,6 +117,8 @@ export const createRequestHandler = ({
     existingVms = null,
     useRandomSuffix = false,
     operationWaitMs = config.operationWaitMs,
+    waitForOperation = true,
+    zoneOffset = 0,
   }) => {
     const { label, runId, runAttempt, job } = parsedLabel;
     const dedupeKey = `${runId}:${runAttempt}:${job}`;
@@ -97,12 +133,9 @@ export const createRequestHandler = ({
     }
     inFlightKeys.add(dedupeKey);
     try {
-      const [run, ghJob, vms] = await Promise.all([
-        runOverride ? Promise.resolve(runOverride) : github.getWorkflowRun(runId),
-        github.getWorkflowJob(jobId),
-        existingVms ? Promise.resolve(existingVms) : gce.listRunnerVms(),
-      ]);
-
+      // Verify trust before querying job details or GCE instances so untrusted
+      // webhooks cannot amplify downstream API calls.
+      const run = runOverride ?? (await getCachedWorkflowRun(runId));
       const trust = isTrustedRun(run, {
         repository: config.repository,
         workflowPath: config.workflowPath,
@@ -121,7 +154,22 @@ export const createRequestHandler = ({
         return { action: "rejected", reason: trust.reason };
       }
 
-      if (run.status === "completed" || ghJob?.status !== "queued") {
+      if (run.status === "completed") {
+        log("INFO", "Skipping job in completed workflow run", {
+          runId,
+          runAttempt,
+          job,
+          jobId,
+        });
+        return { action: "skipped", reason: "not_queued" };
+      }
+
+      const [ghJob, vms] = await Promise.all([
+        github.getWorkflowJob(jobId),
+        existingVms ? Promise.resolve(existingVms) : gce.listRunnerVms(),
+      ]);
+
+      if (ghJob?.status !== "queued") {
         log("INFO", "Skipping job that is no longer queued", {
           runId,
           runAttempt,
@@ -148,6 +196,20 @@ export const createRequestHandler = ({
         return { action: "skipped", reason: "vm_exists", vmName: activeVm.name };
       }
 
+      const maxActiveVms = config.maxActiveVms ?? 8;
+      const activeCount = vms.filter((vm) => ACTIVE_VM_STATUSES.has(vm.status)).length;
+      if (activeCount >= maxActiveVms) {
+        log("WARNING", "Global active VM cap reached; deferring job to reconciler", {
+          runId,
+          runAttempt,
+          job,
+          jobId,
+          activeCount,
+          maxActiveVms,
+        });
+        return { action: "deferred", reason: "max_active_vms_reached" };
+      }
+
       // If a terminated VM exists from a previous preemption, use a fresh name suffix.
       const needsSuffix = useRandomSuffix || matchingVms.length > 0;
       const vmName = vmNameForJob({
@@ -167,6 +229,8 @@ export const createRequestHandler = ({
         jobId,
         jitConfig: jit.encodedJitConfig,
         deadlineMs: nowImpl() + operationWaitMs,
+        waitForOperation,
+        zoneOffset,
       });
 
       if (createResult.status === "created" || createResult.status === "pending") {
@@ -186,7 +250,10 @@ export const createRequestHandler = ({
           try {
             const latestJob = await github.getWorkflowJob(jobId);
             if (latestJob?.status === "completed") {
-              await gce.deleteVm({ zone: createResult.zone, name: createResult.vmName });
+              await Promise.all([
+                gce.deleteVm({ zone: createResult.zone, name: createResult.vmName }),
+                cleanupJitRunner(jit.runnerId, { runId, runAttempt, job, jobId }),
+              ]);
               log("INFO", "Deleted VM because job completed during creation", {
                 runId,
                 runAttempt,
@@ -217,20 +284,7 @@ export const createRequestHandler = ({
         };
       }
 
-      if (jit.runnerId) {
-        try {
-          await github.deleteRunner(jit.runnerId);
-        } catch (error) {
-          log("WARNING", "Failed to clean up unused JIT runner registration", {
-            runId,
-            runAttempt,
-            job,
-            jobId,
-            runnerId: jit.runnerId,
-            error: String(error?.message ?? error),
-          });
-        }
-      }
+      await cleanupJitRunner(jit.runnerId, { runId, runAttempt, job, jobId });
 
       if (createResult.status === "already_exists") {
         log("INFO", "VM already existed in GCE; cleaned up duplicate JIT registration", {
@@ -296,77 +350,86 @@ export const createRequestHandler = ({
   };
 
   const handleReconcile = async () => {
-    const now = nowImpl();
+    const startMs = nowImpl();
+    const deadlineMs = startMs + (config.reconcileBudgetMs ?? 45_000);
     const staleThresholdMs = config.staleVmMinutes * 60 * 1000;
+    const minQueuedAgeMs = (config.minQueuedAgeSeconds ?? 60) * 1000;
     const maxQueuedAgeMs = config.maxQueuedAgeMinutes * 60 * 1000;
+    const maxActiveVms = config.maxActiveVms ?? 8;
+    const concurrency = Math.max(1, config.reconcileConcurrency ?? 4);
 
     const vms = await gce.listRunnerVms();
     const reaped = [];
     const remainingVms = [];
 
-    for (const vm of vms) {
-      const createdAtMs = parseTimestampMs(vm.creationTimestamp);
-      const ageMs = createdAtMs > 0 ? Math.max(0, now - createdAtMs) : 0;
-      let reapReason = "";
+    // Reap terminated, stale, and completed-job VMs in parallel.
+    await Promise.all(
+      vms.map(async (vm) => {
+        const createdAtMs = parseTimestampMs(vm.creationTimestamp);
+        const ageMs = createdAtMs > 0 ? Math.max(0, startMs - createdAtMs) : 0;
+        let reapReason = "";
 
-      if (vm.status === "TERMINATED") {
-        reapReason = "terminated";
-      } else if (createdAtMs > 0 && ageMs > staleThresholdMs) {
-        reapReason = "stale";
-      } else if (
-        ACTIVE_VM_STATUSES.has(vm.status) &&
-        ageMs >= COMPLETED_JOB_CHECK_MIN_AGE_MS &&
-        vm.labels?.["gh-job-id"]
-      ) {
-        try {
-          const ghJob = await github.getWorkflowJob(vm.labels["gh-job-id"]);
-          if (ghJob?.status === "completed") {
-            reapReason = "job_completed";
-          }
-        } catch (error) {
-          log("WARNING", "Could not inspect GitHub job during reconcile", {
-            vmName: vm.name,
-            zone: vm.zone,
-            jobId: vm.labels["gh-job-id"],
-            error: String(error?.message ?? error),
-          });
-        }
-      }
-
-      if (reapReason.length > 0) {
-        try {
-          const result = await gce.deleteVm({ zone: vm.zone, name: vm.name });
-          if (result.deleted) {
-            reaped.push({ name: vm.name, zone: vm.zone, reason: reapReason });
-            log("INFO", "Reaped ephemeral runner VM", {
+        if (vm.status === "TERMINATED") {
+          reapReason = "terminated";
+        } else if (createdAtMs > 0 && ageMs > staleThresholdMs) {
+          reapReason = "stale";
+        } else if (
+          ACTIVE_VM_STATUSES.has(vm.status) &&
+          ageMs >= COMPLETED_JOB_CHECK_MIN_AGE_MS &&
+          vm.labels?.["gh-job-id"]
+        ) {
+          try {
+            const ghJob = await github.getWorkflowJob(vm.labels["gh-job-id"]);
+            if (ghJob?.status === "completed") {
+              reapReason = "job_completed";
+            }
+          } catch (error) {
+            log("WARNING", "Could not inspect GitHub job during reconcile", {
               vmName: vm.name,
               zone: vm.zone,
-              status: vm.status,
-              reason: reapReason,
+              jobId: vm.labels["gh-job-id"],
+              error: String(error?.message ?? error),
             });
           }
-        } catch (error) {
-          log("ERROR", "Failed to reap runner VM", {
-            vmName: vm.name,
-            zone: vm.zone,
-            reason: reapReason,
-            error: String(error?.message ?? error),
-          });
+        }
+
+        if (reapReason.length > 0) {
+          try {
+            const result = await gce.deleteVm({ zone: vm.zone, name: vm.name });
+            if (result.deleted) {
+              reaped.push({ name: vm.name, zone: vm.zone, reason: reapReason });
+              log("INFO", "Reaped ephemeral runner VM", {
+                vmName: vm.name,
+                zone: vm.zone,
+                status: vm.status,
+                reason: reapReason,
+              });
+            }
+          } catch (error) {
+            log("ERROR", "Failed to reap runner VM", {
+              vmName: vm.name,
+              zone: vm.zone,
+              reason: reapReason,
+              error: String(error?.message ?? error),
+            });
+            remainingVms.push(vm);
+          }
+        } else {
           remainingVms.push(vm);
         }
-      } else {
-        remainingVms.push(vm);
-      }
-    }
+      }),
+    );
 
-    // Reconcile any trusted queued jobs that lack an active VM (e.g., quota saturation or preemption).
+    // Reconcile any trusted queued jobs that lack an active VM using bounded
+    // parallelism and non-blocking GCE inserts so reconcile stays under 60s.
     const provisioned = [];
     const skipped = [];
-    const activeRuns = await github.listActiveRuns();
-    let quotaExhausted = false;
+    const cancelledRuns = new Set();
+    const candidates = [];
 
+    const activeRuns = await github.listActiveRuns(config.workflowPath);
     for (const run of activeRuns) {
-      if (quotaExhausted) break;
+      if (nowImpl() >= deadlineMs) break;
       const trust = isTrustedRun(run, {
         repository: config.repository,
         workflowPath: config.workflowPath,
@@ -375,7 +438,6 @@ export const createRequestHandler = ({
 
       const jobs = await github.listAttemptJobs(run.id, run.run_attempt ?? 1);
       for (const ghJob of jobs) {
-        if (quotaExhausted) break;
         if (ghJob?.status !== "queued") continue;
         const parsedLabel = parseRunnerLabel(ghJob.labels);
         if (!parsedLabel) continue;
@@ -386,8 +448,32 @@ export const createRequestHandler = ({
           continue;
         }
         const queuedAtMs = parseTimestampMs(ghJob.created_at ?? run.updated_at);
-        if (queuedAtMs > 0 && now - queuedAtMs > maxQueuedAgeMs) {
+        const queuedAgeMs = queuedAtMs > 0 ? Math.max(0, startMs - queuedAtMs) : 0;
+        if (queuedAtMs > 0 && queuedAgeMs < minQueuedAgeMs) {
+          skipped.push({ jobId: ghJob.id, job: parsedLabel.job, reason: "too_young" });
+          continue;
+        }
+        if (queuedAtMs > 0 && queuedAgeMs > maxQueuedAgeMs) {
           skipped.push({ jobId: ghJob.id, job: parsedLabel.job, reason: "queued_too_long" });
+          if (!cancelledRuns.has(run.id) && github.cancelWorkflowRun) {
+            cancelledRuns.add(run.id);
+            try {
+              const cancelResult = await github.cancelWorkflowRun(run.id);
+              log("ERROR", "Queued job exceeded max age; attempted run cancellation", {
+                runId: String(run.id),
+                jobId: ghJob.id,
+                job: parsedLabel.job,
+                cancelled: cancelResult?.cancelled ?? false,
+                reason: cancelResult?.reason ?? "",
+              });
+            } catch (error) {
+              log("ERROR", "Failed to cancel expired queued run", {
+                runId: String(run.id),
+                jobId: ghJob.id,
+                error: String(error?.message ?? error),
+              });
+            }
+          }
           continue;
         }
         const alreadyActive = remainingVms.some(
@@ -404,18 +490,48 @@ export const createRequestHandler = ({
           skipped.push({ jobId: ghJob.id, job: parsedLabel.job, reason: "vm_exists" });
           continue;
         }
-        const result = await provisionJob({
-          parsedLabel,
-          jobId: ghJob.id,
-          runOverride: run,
-          existingVms: remainingVms,
-          useRandomSuffix: true,
-          operationWaitMs: Math.max(config.operationWaitMs, 15_000),
-        });
+        candidates.push({ run, ghJob, parsedLabel });
+      }
+    }
+
+    let quotaExhausted = false;
+    let activeCount = remainingVms.filter((vm) => ACTIVE_VM_STATUSES.has(vm.status)).length;
+    const baseZoneOffset = Math.floor(startMs / 60_000);
+
+    for (let index = 0; index < candidates.length; index += concurrency) {
+      if (quotaExhausted || nowImpl() >= deadlineMs) break;
+      const slots = Math.max(0, maxActiveVms - activeCount);
+      if (slots === 0) {
+        for (const item of candidates.slice(index)) {
+          skipped.push({
+            jobId: item.ghJob.id,
+            job: item.parsedLabel.job,
+            reason: "max_active_vms_reached",
+          });
+        }
+        break;
+      }
+      const batch = candidates.slice(index, index + Math.min(concurrency, slots));
+      const results = await Promise.all(
+        batch.map((item, batchIdx) =>
+          provisionJob({
+            parsedLabel: item.parsedLabel,
+            jobId: item.ghJob.id,
+            runOverride: item.run,
+            existingVms: remainingVms,
+            useRandomSuffix: true,
+            operationWaitMs: Math.max(1000, deadlineMs - nowImpl()),
+            waitForOperation: false,
+            zoneOffset: baseZoneOffset + index + batchIdx,
+          }).then((result) => ({ item, result })),
+        ),
+      );
+      for (const { item, result } of results) {
         if (result.action === "provisioned") {
+          activeCount += 1;
           provisioned.push({
-            jobId: ghJob.id,
-            job: parsedLabel.job,
+            jobId: item.ghJob.id,
+            job: item.parsedLabel.job,
             vmName: result.vmName,
             zone: result.zone,
           });
@@ -425,15 +541,19 @@ export const createRequestHandler = ({
             status: "PROVISIONING",
             labels: {
               "ci-runner": "true",
-              "gh-run-id": parsedLabel.runId,
-              "gh-run-attempt": parsedLabel.runAttempt,
-              "gh-job": parsedLabel.job,
-              "gh-job-id": String(ghJob.id),
+              "gh-run-id": item.parsedLabel.runId,
+              "gh-run-attempt": item.parsedLabel.runAttempt,
+              "gh-job": item.parsedLabel.job,
+              "gh-job-id": String(item.ghJob.id),
             },
           });
         } else {
-          skipped.push({ jobId: ghJob.id, job: parsedLabel.job, reason: result.reason });
-          if (result.reason === "quota_exhausted") {
+          skipped.push({
+            jobId: item.ghJob.id,
+            job: item.parsedLabel.job,
+            reason: result.reason,
+          });
+          if (result.reason === "quota_exhausted" || result.reason === "max_active_vms_reached") {
             quotaExhausted = true;
           }
         }
@@ -536,12 +656,11 @@ export const createRequestHandler = ({
       }
 
       if (req.method === "POST" && url.pathname === "/reconcile") {
-        const host = String(req.headers.host ?? "").trim();
-        const expectedAudience = config.reaperAudience || (host ? `https://${host}` : "");
+        // Never derive expected audience from untrusted request headers.
         const auth = await verifyGoogleOidcToken({
           authHeader: req.headers.authorization,
           expectedEmail: config.reaperServiceAccount,
-          expectedAudience,
+          expectedAudience: config.reaperAudience,
           fetchImpl,
           jwksCache,
           nowMs: nowImpl(),

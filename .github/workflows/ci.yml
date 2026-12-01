@@ -9,6 +9,14 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      hosted:
+        description: Run all jobs on GitHub-hosted ubuntu-latest
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -21,13 +29,13 @@ env:
 
 # The turbo cache holds build outputs only, so every check and test runs. The
 # static job on main saves its builds, and every job restores the latest save.
-# When CI_EPHEMERAL_RUNNERS is enabled, trusted same-repository runs route jobs
-# to single-use ephemeral runners provisioned from workflow_job webhooks;
-# external pull requests, Dependabot, and unconfigured forks fall back cleanly
-# to ubuntu-latest.
+# When CI_EPHEMERAL_RUNNERS is enabled, first-attempt trusted same-repository
+# runs route jobs to single-use ephemeral runners provisioned from workflow_job
+# webhooks; re-runs, hosted dispatches, external pull requests, Dependabot, and
+# unconfigured forks fall back cleanly to ubuntu-latest.
 jobs:
   watchdog:
-    if: vars.CI_EPHEMERAL_RUNNERS == 'true' && github.actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
@@ -49,11 +57,11 @@ jobs:
               exit 0
             fi
           done
-          echo "::error::${queued} job(s) remained queued after 6 minutes; cancelling run."
+          echo "::error::${queued} job(s) remained queued after 6 minutes; cancelling run. Re-run the workflow to fall back to ubuntu-latest."
           gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
 
   static:
-    runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-static', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
+    runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-static', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -111,7 +119,7 @@ jobs:
 
   test:
     name: test (${{ matrix.leg }})
-    runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.leg) || 'ubuntu-latest' }}
+    runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.leg) || 'ubuntu-latest' }}
     timeout-minutes: 15
     container: ${{ matrix.container }}
     strategy:

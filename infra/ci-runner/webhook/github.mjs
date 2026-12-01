@@ -79,10 +79,17 @@ export const createGitHubClient = ({
     getWorkflowJob: (jobId) =>
       requestJson(`/repos/${repository}/actions/jobs/${encodeURIComponent(String(jobId))}`),
 
-    listActiveRuns: async () => {
+    listActiveRuns: async (workflowPath = "") => {
+      const workflowFile = String(workflowPath ?? "")
+        .split("/")
+        .at(-1)
+        ?.trim();
+      const basePath = workflowFile
+        ? `/repos/${repository}/actions/workflows/${encodeURIComponent(workflowFile)}/runs`
+        : `/repos/${repository}/actions/runs`;
       const [queued, inProgress] = await Promise.all([
-        requestJson(`/repos/${repository}/actions/runs?status=queued&per_page=30`),
-        requestJson(`/repos/${repository}/actions/runs?status=in_progress&per_page=30`),
+        requestJson(`${basePath}?status=queued&per_page=30`),
+        requestJson(`${basePath}?status=in_progress&per_page=30`),
       ]);
       const byId = new Map();
       for (const run of [...(queued?.workflow_runs ?? []), ...(inProgress?.workflow_runs ?? [])]) {
@@ -91,6 +98,21 @@ export const createGitHubClient = ({
         }
       }
       return [...byId.values()];
+    },
+
+    cancelWorkflowRun: async (runId) => {
+      try {
+        await requestJson(
+          `/repos/${repository}/actions/runs/${encodeURIComponent(String(runId))}/cancel`,
+          { method: "POST" },
+        );
+        return { cancelled: true, reason: "cancelled" };
+      } catch (error) {
+        if (error?.status === 403 || error?.status === 409) {
+          return { cancelled: false, reason: `http_${error.status}` };
+        }
+        throw error;
+      }
     },
 
     listAttemptJobs: async (runId, runAttempt) => {

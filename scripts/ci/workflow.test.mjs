@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, execSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -422,17 +430,47 @@ test("the static job checks the built web bundle for operator services", () => {
 });
 
 test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and decoupled from workflow secrets", () => {
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  assert.equal(workflow.on.workflow_dispatch.inputs.hosted.type, "boolean");
+  assert.equal(workflow.on.workflow_dispatch.inputs.hosted.default, false);
   assert.equal(workflow.jobs.prepare, undefined, "prepare job is replaced by webhook provisioning");
   assert.equal(
     workflow.jobs.cleanup,
     undefined,
     "cleanup job is replaced by webhook/reaper deletion",
   );
-  assert.doesNotMatch(workflowText, /RUNNER_JIT_TOKEN/u);
-  assert.doesNotMatch(workflowText, /GCP_WIF_PROVIDER/u);
-  assert.doesNotMatch(workflowText, /GCP_LAUNCHER_SA/u);
-  assert.doesNotMatch(workflowText, /google-github-actions\/auth/u);
   assert.doesNotMatch(workflowText, /id-token:\s*write/u);
+
+  // CI references no secrets other than GITHUB_TOKEN, and no workflow references runner/WIF credentials.
+  const ciSecrets = [...workflowText.matchAll(/\bsecrets\.([A-Z0-9_]+)/gu)].map(([, name]) => name);
+  assert.ok(
+    ciSecrets.every((name) => name === "GITHUB_TOKEN"),
+    `ci.yml must not reference custom secrets: ${ciSecrets.join(", ")}`,
+  );
+  const workflowsDir = new URL("../../.github/workflows/", import.meta.url);
+  for (const filename of readdirSync(workflowsDir).filter((file) => file.endsWith(".yml"))) {
+    const content = readFileSync(new URL(filename, workflowsDir), "utf8");
+    assert.doesNotMatch(
+      content,
+      /RUNNER_JIT_TOKEN/u,
+      `${filename} must not reference RUNNER_JIT_TOKEN`,
+    );
+    assert.doesNotMatch(
+      content,
+      /GCP_WIF_PROVIDER/u,
+      `${filename} must not reference GCP_WIF_PROVIDER`,
+    );
+    assert.doesNotMatch(
+      content,
+      /GCP_LAUNCHER_SA/u,
+      `${filename} must not reference GCP_LAUNCHER_SA`,
+    );
+    assert.doesNotMatch(
+      content,
+      /google-github-actions\/auth/u,
+      `${filename} must not authenticate via GCP WIF`,
+    );
+  }
 
   for (const [name, expression] of [
     ["watchdog.if", workflow.jobs.watchdog.if],
@@ -444,8 +482,20 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
       `${name} gates on CI_EPHEMERAL_RUNNERS`,
     );
     assert.ok(
+      expression.includes("github.run_attempt == '1'"),
+      `${name} falls back to ubuntu-latest on re-runs`,
+    );
+    assert.ok(
+      expression.includes("inputs.hosted != true"),
+      `${name} honors manual hosted dispatch fallback`,
+    );
+    assert.ok(
       expression.includes("github.actor != 'dependabot[bot]'"),
-      `${name} excludes Dependabot`,
+      `${name} excludes Dependabot actor`,
+    );
+    assert.ok(
+      expression.includes("github.triggering_actor != 'dependabot[bot]'"),
+      `${name} excludes Dependabot triggering_actor`,
     );
     assert.ok(
       expression.includes("github.event_name == 'push' && github.ref == 'refs/heads/main'"),

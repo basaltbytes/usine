@@ -56,8 +56,12 @@ export const loadConfig = (env = process.env) => ({
   reaperServiceAccount: String(env.REAPER_SERVICE_ACCOUNT ?? "").trim(),
   reaperAudience: String(env.REAPER_AUDIENCE ?? env.SERVICE_URL ?? "").trim(),
   staleVmMinutes: readPositiveInt(env, "STALE_VM_MINUTES", 25),
+  minQueuedAgeSeconds: readPositiveInt(env, "MIN_QUEUED_AGE_SECONDS", 60),
   maxQueuedAgeMinutes: readPositiveInt(env, "MAX_QUEUED_AGE_MINUTES", 15),
+  maxActiveVms: readPositiveInt(env, "MAX_ACTIVE_VMS", 8),
   operationWaitMs: readPositiveInt(env, "OPERATION_WAIT_MS", 4500),
+  reconcileBudgetMs: readPositiveInt(env, "RECONCILE_BUDGET_MS", 45_000),
+  reconcileConcurrency: readPositiveInt(env, "RECONCILE_CONCURRENCY", 4),
   maxRunDurationSeconds: readPositiveInt(env, "MAX_RUN_DURATION_SECONDS", 1200),
 });
 

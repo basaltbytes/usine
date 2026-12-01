@@ -261,8 +261,14 @@ export const createGceClient = ({
     jobId,
     jitConfig,
     deadlineMs,
+    waitForOperation = true,
+    zoneOffset = 0,
   }) => {
     const machineTypes = machineTypesForJob(job);
+    const orderedZones =
+      zones.length > 1 && zoneOffset > 0
+        ? [...zones.slice(zoneOffset % zones.length), ...zones.slice(0, zoneOffset % zones.length)]
+        : zones;
     const expectedEnv = renderExpectedEnv({ repository, runId, runAttempt });
     const startupScript = renderStartupScript();
     const labels = {
@@ -274,8 +280,9 @@ export const createGceClient = ({
     };
 
     let lastError = "";
+    const deletedZones = new Set();
     for (const machineType of machineTypes) {
-      for (const zone of zones) {
+      for (const zone of orderedZones) {
         if (nowImpl() >= deadlineMs) {
           return { status: "deadline_exceeded", lastError };
         }
@@ -303,6 +310,10 @@ export const createGceClient = ({
           const errText = extractErrorText(insert.json) || insert.text;
           lastError = errText;
           if (isAlreadyExistsError(insert.status, errText)) {
+            if (deletedZones.has(zone)) {
+              // Prior failed operation left a deleting instance in this zone; try the next zone.
+              continue;
+            }
             return { status: "already_exists", zone, machineType, vmName };
           }
           if (isGlobalCpuQuotaError(errText)) {
@@ -336,6 +347,10 @@ export const createGceClient = ({
           continue;
         }
 
+        if (!waitForOperation) {
+          return { status: "pending", zone, machineType, vmName };
+        }
+
         const operationName = String(insert.json?.name ?? "");
         if (operationName.length === 0) {
           return { status: "created", zone, machineType, vmName };
@@ -350,6 +365,9 @@ export const createGceClient = ({
 
         lastError = waited.errorText;
         if (isAlreadyExistsError(0, waited.errorText)) {
+          if (deletedZones.has(zone)) {
+            continue;
+          }
           return { status: "already_exists", zone, machineType, vmName };
         }
         if (isGlobalCpuQuotaError(waited.errorText)) {
@@ -384,6 +402,7 @@ export const createGceClient = ({
           error: waited.errorText,
         });
         if (!/RESOURCE_POOL_EXHAUSTED/iu.test(waited.errorText)) {
+          deletedZones.add(zone);
           try {
             await deleteVm({ zone, name: vmName });
           } catch {

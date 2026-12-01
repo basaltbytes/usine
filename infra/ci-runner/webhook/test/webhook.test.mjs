@@ -48,8 +48,12 @@ const baseConfig = {
   reaperServiceAccount: "reaper@test-project.iam.gserviceaccount.com",
   reaperAudience: "https://webhook.example.test",
   staleVmMinutes: 25,
+  minQueuedAgeSeconds: 60,
   maxQueuedAgeMinutes: 15,
-  operationWaitMs: 7000,
+  maxActiveVms: 8,
+  operationWaitMs: 4500,
+  reconcileBudgetMs: 45_000,
+  reconcileConcurrency: 4,
   maxRunDurationSeconds: 1200,
 };
 
@@ -903,5 +907,533 @@ test("webhook handler deletes VM if job completes mid-boot and cleans up JIT run
   assert.equal(quotaRes.status, 200);
   assert.equal(quotaRes.json().action, "deferred");
   assert.equal(quotaRes.json().reason, "quota_exhausted");
-  assert.deepEqual(deletedRunners, [92]);
+  assert.deepEqual(deletedRunners, [91, 92]);
+});
+
+test("verifyGoogleOidcToken rejects forged signatures, bad audience/issuer/alg, unverified email, and throttles JWKS refreshes", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const otherKeyPair = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwk = { ...publicKey.export({ format: "jwk" }), kid: "kid-1", use: "sig", alg: "RS256" };
+  const nowMs = Date.parse("2026-12-01T12:00:00Z");
+  const nowSec = Math.floor(nowMs / 1000);
+  let jwksFetches = 0;
+  const fetchImpl = async () => {
+    jwksFetches += 1;
+    return new Response(JSON.stringify({ keys: [jwk] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const validPayload = {
+    iss: "https://accounts.google.com",
+    aud: baseConfig.reaperAudience,
+    email: baseConfig.reaperServiceAccount,
+    email_verified: true,
+    iat: nowSec - 10,
+    exp: nowSec + 300,
+  };
+
+  // Signed by a different RSA key -> invalid_signature.
+  const badSig = await verifyGoogleOidcToken({
+    authHeader: `Bearer ${makeSignedJwt({ privateKey: otherKeyPair.privateKey, kid: "kid-1", payload: validPayload })}`,
+    expectedEmail: baseConfig.reaperServiceAccount,
+    expectedAudience: baseConfig.reaperAudience,
+    fetchImpl,
+    jwksCache: createJwksCache(),
+    nowMs,
+  });
+  assert.equal(badSig.ok, false);
+  assert.equal(badSig.reason, "invalid_signature");
+
+  // Wrong audience -> invalid_audience.
+  const badAud = await verifyGoogleOidcToken({
+    authHeader: `Bearer ${makeSignedJwt({ privateKey, kid: "kid-1", payload: { ...validPayload, aud: "https://other.example" } })}`,
+    expectedEmail: baseConfig.reaperServiceAccount,
+    expectedAudience: baseConfig.reaperAudience,
+    fetchImpl,
+    jwksCache: createJwksCache(),
+    nowMs,
+  });
+  assert.equal(badAud.ok, false);
+  assert.equal(badAud.reason, "invalid_audience");
+
+  // Wrong issuer -> invalid_issuer.
+  const badIss = await verifyGoogleOidcToken({
+    authHeader: `Bearer ${makeSignedJwt({ privateKey, kid: "kid-1", payload: { ...validPayload, iss: "https://evil.example" } })}`,
+    expectedEmail: baseConfig.reaperServiceAccount,
+    expectedAudience: baseConfig.reaperAudience,
+    fetchImpl,
+    jwksCache: createJwksCache(),
+    nowMs,
+  });
+  assert.equal(badIss.ok, false);
+  assert.equal(badIss.reason, "invalid_issuer");
+
+  // Unverified email -> unauthorized_principal.
+  const unverified = await verifyGoogleOidcToken({
+    authHeader: `Bearer ${makeSignedJwt({ privateKey, kid: "kid-1", payload: { ...validPayload, email_verified: false } })}`,
+    expectedEmail: baseConfig.reaperServiceAccount,
+    expectedAudience: baseConfig.reaperAudience,
+    fetchImpl,
+    jwksCache: createJwksCache(),
+    nowMs,
+  });
+  assert.equal(unverified.ok, false);
+  assert.equal(unverified.reason, "unauthorized_principal");
+
+  // Unsupported algorithm (alg: none / HS256) -> unsupported_jwt_alg.
+  for (const alg of ["none", "HS256"]) {
+    const badAlg = await verifyGoogleOidcToken({
+      authHeader: `Bearer ${makeSignedJwt({ privateKey, kid: "kid-1", headerOverrides: { alg }, payload: validPayload })}`,
+      expectedEmail: baseConfig.reaperServiceAccount,
+      expectedAudience: baseConfig.reaperAudience,
+      fetchImpl,
+      jwksCache: createJwksCache(),
+      nowMs,
+    });
+    assert.equal(badAlg.ok, false);
+    assert.equal(badAlg.reason, "unsupported_jwt_alg");
+  }
+
+  // Unknown kid throttles forced JWKS refreshes within the cooldown window.
+  const sharedCache = createJwksCache();
+  jwksFetches = 0;
+  for (let i = 0; i < 5; i += 1) {
+    const unknownKid = await verifyGoogleOidcToken({
+      authHeader: `Bearer ${makeSignedJwt({ privateKey, kid: `unknown-${i}`, payload: validPayload })}`,
+      expectedEmail: baseConfig.reaperServiceAccount,
+      expectedAudience: baseConfig.reaperAudience,
+      fetchImpl,
+      jwksCache: sharedCache,
+      nowMs: nowMs + i * 1000,
+    });
+    assert.equal(unknownKid.ok, false);
+    assert.equal(unknownKid.reason, "unknown_signing_key");
+  }
+  assert.equal(jwksFetches, 2, "initial fetch + at most one forced refresh within cooldown");
+});
+
+test("isTrustedRun rejects fork workflow_dispatch and mismatched run repository", () => {
+  const scope = { repository: REPOSITORY, workflowPath: WORKFLOW_PATH };
+  const baseRun = {
+    repository: { full_name: REPOSITORY },
+    head_repository: { full_name: REPOSITORY },
+    path: WORKFLOW_PATH,
+    actor: { login: "alice" },
+    triggering_actor: { login: "alice" },
+  };
+  assert.equal(
+    isTrustedRun(
+      { ...baseRun, event: "workflow_dispatch", head_repository: { full_name: "fork/repo" } },
+      scope,
+    ).trusted,
+    false,
+  );
+  assert.equal(
+    isTrustedRun(
+      { ...baseRun, event: "push", head_branch: "main", repository: { full_name: "other/repo" } },
+      scope,
+    ).trusted,
+    false,
+  );
+});
+
+test("webhook rejects wrong payload repo, skips non-queued jobs, enforces MAX_ACTIVE_VMS, and checks trust before listing VMs", async () => {
+  let runCalls = 0;
+  let jobCalls = 0;
+  let listVmCalls = 0;
+  let jitCalls = 0;
+  let createCalls = 0;
+
+  let currentJobStatus = "in_progress";
+  let currentVms = [];
+  const runs = new Map([
+    [
+      "500",
+      {
+        id: 500,
+        run_attempt: 1,
+        status: "in_progress",
+        event: "push",
+        head_branch: "main",
+        path: WORKFLOW_PATH,
+        repository: { full_name: REPOSITORY },
+        head_repository: { full_name: REPOSITORY },
+        actor: { login: "alice" },
+        triggering_actor: { login: "alice" },
+      },
+    ],
+    [
+      "501",
+      {
+        id: 501,
+        run_attempt: 1,
+        status: "queued",
+        event: "pull_request",
+        head_branch: "fork",
+        path: WORKFLOW_PATH,
+        repository: { full_name: REPOSITORY },
+        head_repository: { full_name: "fork/repo" },
+        actor: { login: "outsider" },
+        triggering_actor: { login: "outsider" },
+      },
+    ],
+  ]);
+
+  const handler = createRequestHandler({
+    config: { ...baseConfig, maxActiveVms: 1 },
+    github: {
+      getWorkflowRun: async (id) => {
+        runCalls += 1;
+        return runs.get(String(id));
+      },
+      getWorkflowJob: async (id) => {
+        jobCalls += 1;
+        return { id: Number(id), status: currentJobStatus };
+      },
+      generateJitConfig: async () => {
+        jitCalls += 1;
+        return { encodedJitConfig: "jit", runnerId: 1 };
+      },
+      deleteRunner: async () => {},
+    },
+    gce: {
+      listRunnerVms: async () => {
+        listVmCalls += 1;
+        return currentVms;
+      },
+      createRunnerVm: async () => {
+        createCalls += 1;
+        return {
+          status: "created",
+          zone: "europe-west1-b",
+          machineType: "c3-standard-8",
+          vmName: "vm",
+        };
+      },
+      deleteVm: async () => ({ deleted: false, notFound: true }),
+    },
+    log: () => {},
+  });
+
+  // 1. Payload from another repository is ignored before any API calls.
+  const wrongRepoBody = JSON.stringify({
+    action: "queued",
+    repository: { full_name: "other/repo" },
+    workflow_job: { id: 700, run_id: 500, run_attempt: 1, labels: ["ci-500-1-static"] },
+  });
+  const wrongRepoRes = await invokeHandler(handler, {
+    method: "POST",
+    path: "/webhook",
+    headers: {
+      "x-github-event": "workflow_job",
+      "x-hub-signature-256": signWebhook(wrongRepoBody),
+    },
+    body: wrongRepoBody,
+  });
+  assert.equal(wrongRepoRes.json().ignored, "repository");
+  assert.equal(runCalls, 0);
+  assert.equal(listVmCalls, 0);
+
+  // 2. Untrusted fork run fails trust check before calling getWorkflowJob or listRunnerVms.
+  const forkBody = JSON.stringify({
+    action: "queued",
+    repository: { full_name: REPOSITORY },
+    workflow_job: { id: 701, run_id: 501, run_attempt: 1, labels: ["ci-501-1-static"] },
+  });
+  const forkRes = await invokeHandler(handler, {
+    method: "POST",
+    path: "/webhook",
+    headers: { "x-github-event": "workflow_job", "x-hub-signature-256": signWebhook(forkBody) },
+    body: forkBody,
+  });
+  assert.equal(forkRes.json().action, "rejected");
+  assert.equal(runCalls, 1);
+  assert.equal(jobCalls, 0);
+  assert.equal(listVmCalls, 0);
+
+  // 3. Trusted run whose job is already in_progress skips without JIT or GCE calls.
+  const startedBody = JSON.stringify({
+    action: "queued",
+    repository: { full_name: REPOSITORY },
+    workflow_job: { id: 702, run_id: 500, run_attempt: 1, labels: ["ci-500-1-static"] },
+  });
+  const startedRes = await invokeHandler(handler, {
+    method: "POST",
+    path: "/webhook",
+    headers: { "x-github-event": "workflow_job", "x-hub-signature-256": signWebhook(startedBody) },
+    body: startedBody,
+  });
+  assert.equal(startedRes.json().reason, "not_queued");
+  assert.equal(jitCalls, 0);
+  assert.equal(createCalls, 0);
+
+  // 4. MAX_ACTIVE_VMS cap defers provisioning without minting a JIT token; cached run avoids duplicate getWorkflowRun.
+  currentJobStatus = "queued";
+  currentVms = [{ name: "ci-1-1-web", zone: "europe-west1-b", status: "RUNNING", labels: {} }];
+  const cappedBody = JSON.stringify({
+    action: "queued",
+    repository: { full_name: REPOSITORY },
+    workflow_job: { id: 703, run_id: 500, run_attempt: 1, labels: ["ci-500-1-web"] },
+  });
+  const cappedRes = await invokeHandler(handler, {
+    method: "POST",
+    path: "/webhook",
+    headers: { "x-github-event": "workflow_job", "x-hub-signature-256": signWebhook(cappedBody) },
+    body: cappedBody,
+  });
+  assert.equal(cappedRes.json().reason, "max_active_vms_reached");
+  assert.equal(runCalls, 2, "second job for run 500 reuses cached workflow run");
+  assert.equal(jitCalls, 0);
+});
+
+test("reconcile enforces trust, skips young jobs, cancels expired runs, never falls back to Host header, and uses non-blocking inserts", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwk = {
+    ...publicKey.export({ format: "jwk" }),
+    kid: "kid-rec-2",
+    use: "sig",
+    alg: "RS256",
+  };
+  const nowMs = Date.parse("2026-12-01T12:30:00Z");
+  const nowSec = Math.floor(nowMs / 1000);
+
+  const created = [];
+  const cancelledRuns = [];
+  const oidcFetchImpl = async () =>
+    new Response(JSON.stringify({ keys: [jwk] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+
+  // 1. Missing REAPER_AUDIENCE fails closed even when Host header matches token audience.
+  const noAudHandler = createRequestHandler({
+    config: { ...baseConfig, reaperAudience: "" },
+    github: {},
+    gce: {},
+    log: () => {},
+    fetchImpl: oidcFetchImpl,
+    nowImpl: () => nowMs,
+  });
+  const hostToken = makeSignedJwt({
+    privateKey,
+    kid: "kid-rec-2",
+    payload: {
+      iss: "https://accounts.google.com",
+      aud: "https://spoofed.example",
+      email: baseConfig.reaperServiceAccount,
+      email_verified: true,
+      iat: nowSec - 5,
+      exp: nowSec + 300,
+    },
+  });
+  const noAudRes = await invokeHandler(noAudHandler, {
+    method: "POST",
+    path: "/reconcile",
+    headers: { host: "spoofed.example", authorization: `Bearer ${hostToken}` },
+  });
+  assert.equal(noAudRes.status, 401);
+  assert.equal(noAudRes.json().error, "reaper_auth_not_configured");
+
+  // 2. Reconcile rejects untrusted runs, skips <60s jobs, cancels >15m runs, and provisions eligible jobs non-blockingly.
+  const handler = createRequestHandler({
+    config: baseConfig,
+    github: {
+      listActiveRuns: async () => [
+        {
+          id: 800,
+          run_attempt: 1,
+          status: "queued",
+          event: "pull_request",
+          head_branch: "fork",
+          path: WORKFLOW_PATH,
+          repository: { full_name: REPOSITORY },
+          head_repository: { full_name: "fork/repo" },
+          actor: { login: "outsider" },
+          triggering_actor: { login: "outsider" },
+          updated_at: "2026-12-01T12:25:00Z",
+        },
+        {
+          id: 801,
+          run_attempt: 1,
+          status: "queued",
+          event: "push",
+          head_branch: "main",
+          path: WORKFLOW_PATH,
+          repository: { full_name: REPOSITORY },
+          head_repository: { full_name: REPOSITORY },
+          actor: { login: "alice" },
+          triggering_actor: { login: "alice" },
+          updated_at: "2026-12-01T12:25:00Z",
+        },
+      ],
+      listAttemptJobs: async (runId) => {
+        if (runId === 800) {
+          return [
+            {
+              id: 8001,
+              status: "queued",
+              labels: ["ci-800-1-static"],
+              created_at: "2026-12-01T12:25:00Z",
+            },
+          ];
+        }
+        return [
+          // 20s old (< 60s minQueuedAgeSeconds) -> skipped as too_young.
+          {
+            id: 8011,
+            status: "queued",
+            labels: ["ci-801-1-static"],
+            created_at: "2026-12-01T12:29:40Z",
+          },
+          // 20m old (> 15m maxQueuedAgeMinutes) -> skipped and run cancelled.
+          {
+            id: 8012,
+            status: "queued",
+            labels: ["ci-801-1-rest"],
+            created_at: "2026-12-01T12:10:00Z",
+          },
+          // 5m old -> provisioned with waitForOperation: false.
+          {
+            id: 8013,
+            status: "queued",
+            labels: ["ci-801-1-web"],
+            created_at: "2026-12-01T12:25:00Z",
+          },
+        ];
+      },
+      getWorkflowJob: async (id) => ({ id: Number(id), status: "queued" }),
+      generateJitConfig: async ({ name }) => ({ encodedJitConfig: `jit:${name}`, runnerId: 55 }),
+      deleteRunner: async () => {},
+      cancelWorkflowRun: async (runId) => {
+        cancelledRuns.push(runId);
+        return { cancelled: true, reason: "cancelled" };
+      },
+    },
+    gce: {
+      listRunnerVms: async () => [],
+      deleteVm: async () => ({ deleted: false, notFound: true }),
+      createRunnerVm: async (params) => {
+        created.push(params);
+        return {
+          status: "pending",
+          zone: "europe-west1-c",
+          machineType: "c3-standard-8",
+          vmName: params.vmName,
+        };
+      },
+    },
+    log: () => {},
+    fetchImpl: oidcFetchImpl,
+    nowImpl: () => nowMs,
+    randomSuffixImpl: () => "deadbe",
+  });
+
+  const validToken = makeSignedJwt({
+    privateKey,
+    kid: "kid-rec-2",
+    payload: {
+      iss: "https://accounts.google.com",
+      aud: baseConfig.reaperAudience,
+      email: baseConfig.reaperServiceAccount,
+      email_verified: true,
+      iat: nowSec - 5,
+      exp: nowSec + 300,
+    },
+  });
+  const res = await invokeHandler(handler, {
+    method: "POST",
+    path: "/reconcile",
+    headers: { authorization: `Bearer ${validToken}` },
+  });
+  assert.equal(res.status, 200);
+  const body = res.json();
+  assert.equal(created.length, 1);
+  assert.equal(created[0].job, "web");
+  assert.equal(created[0].waitForOperation, false);
+  assert.deepEqual(cancelledRuns, [801]);
+  assert.ok(body.skipped.some((entry) => entry.jobId === 8011 && entry.reason === "too_young"));
+  assert.ok(
+    body.skipped.some((entry) => entry.jobId === 8012 && entry.reason === "queued_too_long"),
+  );
+});
+
+test("createGceClient skips deleting zone on 409 after an unexpected zone operation failure", async () => {
+  let c2dZoneBSeen = false;
+  const fetchImpl = async (url, options = {}) => {
+    const target = String(url);
+    if (target.includes("metadata.google.internal")) {
+      return new Response(JSON.stringify({ access_token: "ya29.test", expires_in: 3600 }), {
+        status: 200,
+      });
+    }
+    if (options.method === "DELETE") {
+      return new Response("{}", { status: 200 });
+    }
+    if (options.method === "POST" && target.endsWith("/instances")) {
+      const body = JSON.parse(options.body);
+      const zone = target.match(/\/zones\/([^/]+)\/instances$/u)[1];
+      const machineType = body.machineType.split("/").at(-1);
+      if (machineType === "c3-standard-8" && zone === "europe-west1-b") {
+        return new Response(JSON.stringify({ name: "op-weird-fail" }), { status: 200 });
+      }
+      if (machineType === "c3-standard-8") {
+        return new Response(
+          JSON.stringify({
+            error: { errors: [{ code: "QUOTA_EXCEEDED", message: "Quota 'C3_CPUS' exceeded." }] },
+          }),
+          { status: 403 },
+        );
+      }
+      if (machineType === "c2d-standard-8" && zone === "europe-west1-b") {
+        c2dZoneBSeen = true;
+        return new Response(
+          JSON.stringify({
+            error: { errors: [{ code: "alreadyExists", message: "The resource already exists" }] },
+          }),
+          { status: 409 },
+        );
+      }
+      return new Response(JSON.stringify({ name: "op-ok" }), { status: 200 });
+    }
+    if (target.endsWith("/operations/op-weird-fail")) {
+      return new Response(
+        JSON.stringify({
+          status: "DONE",
+          error: { errors: [{ code: "INTERNAL_ERROR", message: "boom" }] },
+        }),
+        { status: 200 },
+      );
+    }
+    if (target.endsWith("/operations/op-ok")) {
+      return new Response(JSON.stringify({ status: "DONE" }), { status: 200 });
+    }
+    throw new Error(`Unexpected URL: ${target}`);
+  };
+
+  const gce = createGceClient({
+    project: "test-project",
+    region: "europe-west1",
+    zones: ["europe-west1-b", "europe-west1-c"],
+    network: "ci-runners",
+    subnet: "ci-runners-eu-west1",
+    runnerImage: "usine-runner-test",
+    fetchImpl,
+    sleepImpl: async () => {},
+  });
+
+  const result = await gce.createRunnerVm({
+    vmName: "ci-900-1-web",
+    job: "web",
+    repository: REPOSITORY,
+    runId: "900",
+    runAttempt: "1",
+    jobId: "999",
+    jitConfig: "jit",
+    deadlineMs: Date.now() + 10_000,
+  });
+  assert.equal(c2dZoneBSeen, true);
+  assert.equal(result.status, "created");
+  assert.equal(result.machineType, "c2d-standard-8");
+  assert.equal(result.zone, "europe-west1-c");
 });

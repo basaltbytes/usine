@@ -4,6 +4,7 @@ import { createHmac, createPublicKey, timingSafeEqual, verify } from "node:crypt
 const GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
 const GOOGLE_ISSUERS = new Set(["https://accounts.google.com", "accounts.google.com"]);
 const JWKS_TTL_MS = 5 * 60 * 1000;
+const JWKS_MIN_REFRESH_INTERVAL_MS = 60 * 1000;
 const HEX_SHA256_PATTERN = /^sha256=([0-9a-f]{64})$/iu;
 
 export const verifyGitHubSignature = ({ rawBody, signatureHeader, secret }) => {
@@ -27,11 +28,22 @@ const decodeBase64UrlJson = (segment) => {
 export const createJwksCache = () => ({
   keys: [],
   fetchedAtMs: 0,
+  lastForcedRefreshMs: 0,
 });
 
 const fetchJwks = async ({ fetchImpl, jwksUrl, jwksCache, nowMs, forceRefresh }) => {
   if (!forceRefresh && jwksCache.keys.length > 0 && nowMs - jwksCache.fetchedAtMs < JWKS_TTL_MS) {
     return jwksCache.keys;
+  }
+  if (
+    forceRefresh &&
+    jwksCache.keys.length > 0 &&
+    nowMs - jwksCache.lastForcedRefreshMs < JWKS_MIN_REFRESH_INTERVAL_MS
+  ) {
+    return jwksCache.keys;
+  }
+  if (forceRefresh) {
+    jwksCache.lastForcedRefreshMs = nowMs;
   }
   const response = await fetchImpl(jwksUrl, {
     headers: { accept: "application/json" },
