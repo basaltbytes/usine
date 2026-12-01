@@ -7,7 +7,8 @@ import {
   openai,
   SubscriptionLogin,
 } from "@usine/core/agent/provider";
-import { type Brand, Option, Schema, SchemaTransformation } from "effect";
+import { BrandMark } from "@usine/core/agent/mark";
+import { type Brand, Effect, Option, Schema, SchemaTransformation } from "effect";
 
 const Secret = Schema.Redacted(Schema.NonEmptyString);
 
@@ -105,6 +106,8 @@ const entryFields = {
   /** The provider's display name, such as `Anthropic`. */
   label: Schema.NonEmptyString,
   accepts: AcceptedCredentials,
+  /** The provider's mark, or `null`; a gateway from before marks omits it. */
+  mark: Schema.NullOr(BrandMark).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 };
 
 const connectionFields = {
@@ -116,11 +119,15 @@ const connectionFields = {
   refreshable: Schema.optionalKey(Schema.Boolean),
 };
 
-/** Returns the ID, display name, and accepted credentials of `provider`, as a destination lists them. */
+/**
+ * Returns the ID, display name, accepted credentials, and mark of `provider`, as a destination
+ * lists them.
+ */
 export const providerEntry = (provider: ModelProvider) => ({
   id: provider.id,
   label: provider.label,
   accepts: { apiKey: provider.accepts("api-key"), login: Option.getOrNull(provider.login) },
+  mark: Option.getOrNull(provider.mark),
 });
 
 /** A provider that a destination lists, and the state of its credential there. */

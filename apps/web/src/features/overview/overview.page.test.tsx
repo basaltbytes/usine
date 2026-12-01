@@ -11,8 +11,18 @@ import { WorkerName } from "@usine/core/worker";
 import { UpgradeWait } from "@usine/engine/engine";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { DateTime } from "effect";
+import { AgentName } from "@usine/core/agent";
+import { Harness, ModelId } from "@usine/core/agent/brain";
+import { CapacityGroup } from "@usine/core/attempt";
+import { WorkerCredentialHolder } from "@usine/core/worker";
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import {
+  ConfigurationFailureView,
+  ConfigurationHeldView,
   DegradedCheckView,
+  ProviderCapacityNeed,
+  RunFailureNeed,
   UnconfiguredWorkerNeed,
   UpgradeDrainNeed,
   WorkerPreflightNeed,
@@ -42,6 +52,7 @@ const { desk, empty, overview } = deskFixture(now);
 const render = (node: ReactNode) => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(overviewQuery().queryKey, overview);
+  queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -137,6 +148,52 @@ describe("Desk", () => {
       "Resume",
     ]);
     assert.include(html, 'href="/projects/basaltbytes-usine/runs/run-canceled-345"');
+  });
+
+  it("names the harness of a held Item by its label", () => {
+    const failed = desk.notMoving.find(({ reason }) => reason._tag === "RunFailed");
+    assert.isDefined(failed);
+    if (failed?.reason._tag !== "RunFailed") return;
+    const held = { ...failed, reason: ConfigurationHeldView.make({ run: failed.reason.run }) };
+    const visible = text(render(<NotMoving stalled={[held]} now={now} readOnly={false} polled />));
+    assert.include(visible, "Held: Claude Code refused agent developer");
+    assert.include(visible, "or update Claude Code on the worker and retry");
+  });
+
+  it("names the harness of a capacity group and of a refused agent by its label in Needs attention", () => {
+    const runFailure = overview.needsYou.find(({ _tag }) => _tag === "RunFailureNeed");
+    assert.isDefined(runFailure);
+    if (runFailure?._tag !== "RunFailureNeed") return;
+    const needs = [
+      RunFailureNeed.make({
+        ...runFailure,
+        id: "run-failure:refused",
+        failure: ConfigurationFailureView.make({
+          agent: AgentName.make("developer"),
+          harness: Harness.make("codex"),
+          model: ModelId.make("gpt-6.2-astra"),
+          message: 'Codex CLI has no model "gpt-6.2-astra".',
+        }),
+      }),
+      ProviderCapacityNeed.make({
+        id: "provider-capacity:local",
+        group: CapacityGroup.make({
+          harness: Harness.make("claude"),
+          model: ModelId.make("claude-sonnet-4-6"),
+          holder: WorkerCredentialHolder.make({ worker: WorkerName.make("local") }),
+        }),
+        message: "This request would exceed your account's rate limit.",
+        since: "2026-10-20T09:00:00.000Z",
+        nextTryAt: "2026-10-20T10:30:00.000Z",
+        waitingRuns: 2,
+      }),
+    ];
+    const markup = render(<DeskNeedsYou needs={needs} polls={desk.polls} now={now} />);
+    const visible = text(markup);
+    assert.include(markup, 'aria-description="start-dev: Codex refused agent developer: ');
+    assert.include(visible, "Agent developer (Codex · gpt-6.2-astra)");
+    assert.include(visible, "or update Codex on the worker and select Retry");
+    assert.include(visible, "Claude Code claude-sonnet-4-6 on local: at capacity since");
   });
 
   it("offers no action on stalled Items while the factory needs setup", () => {

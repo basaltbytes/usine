@@ -239,6 +239,7 @@ it.live("logs in and out through the authenticated provider API using FetchHttpC
               id: connection.id,
               label: connection.label,
               accepts: connection.accepts,
+              mark: connection.mark,
               error,
             }
           : connection,

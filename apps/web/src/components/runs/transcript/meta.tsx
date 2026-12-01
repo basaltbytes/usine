@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-type MetaProps = { readonly label: string; readonly value?: ReactNode };
+type MetaProps = { readonly label: ReactNode; readonly value?: ReactNode };
 
 export const Meta = ({ label, value }: MetaProps) => (
   <span>

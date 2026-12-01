@@ -1,4 +1,5 @@
 import type { RunSummaryView, StalledItemView } from "@usine/orchestrator/operator";
+import type { Harness } from "@usine/core/agent/brain";
 import { Match } from "effect";
 import { agoLabel } from "~/lib/strings";
 import { machineCreationLine } from "~/lib/workers/strings";
@@ -15,13 +16,17 @@ export const stallNamesLoop = ({ reason }: StalledItemView): boolean =>
   reason._tag === "LoopPaused";
 
 /** Returns a short fragment that states why a matched Item is stalled. */
-export const stallSentence = ({ loop, reason }: StalledItemView, now: number): string =>
+export const stallSentence = (
+  { loop, reason }: StalledItemView,
+  now: number,
+  harnessLabel: (id: Harness) => string,
+): string =>
   Match.valueTags(reason, {
     AwaitingApproval: ({ run }) => run.approvalReason ?? "Waiting for approval",
     SuppressedForOperator: ({ run }) =>
       isQuestion(run) ? "Question from the agent" : "Blocked by the agent",
     ConfigurationHeld: ({ run }) =>
-      `Held: ${run.agentBrain.harness} refused agent ${run.agent} ${agoLabel(runActivityAt(run), now)}. Edit agent ${run.agent}, or update ${run.agentBrain.harness} on the worker and retry`,
+      `Held: ${harnessLabel(run.agentBrain.harness)} refused agent ${run.agent} ${agoLabel(runActivityAt(run), now)}. Edit agent ${run.agent}, or update ${harnessLabel(run.agentBrain.harness)} on the worker and retry`,
     CycleBudgetUsedUp: ({ ask }) => `Cycle budget used, ${ask.limit} rounds`,
     RunFailed: ({ run }) => {
       const outcome = run.attempts.at(-1)?.outcome;

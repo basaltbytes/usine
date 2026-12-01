@@ -6,10 +6,12 @@ import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { dismissedAttentionTitle, needCopy } from "~/lib/needs-you/strings";
 import { useOpenRun } from "~/hooks/use-open-run";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type DismissedNeedsProps = { readonly needs: ReadonlyArray<NeedView> };
 
 export const DismissedNeeds = ({ needs }: DismissedNeedsProps) => {
+  const harnessLabel = useHarnessLabel();
   const openRun = useOpenRun();
   if (needs.length === 0) return null;
   return (
@@ -33,7 +35,7 @@ export const DismissedNeeds = ({ needs }: DismissedNeedsProps) => {
       <CollapsibleContent>
         <ul className="mt-2.5 divide-y divide-border">
           {needs.map((need) => {
-            const copy = needCopy(need);
+            const copy = needCopy(need, harnessLabel);
             const runId = copy.runId;
             return (
               <NeedItem

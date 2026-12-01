@@ -23,6 +23,7 @@ export const claudePlan = PoolDescriptor.make({
 export const claude = HarnessDescriptor.make({
   id: Harness.make("claude"),
   label: "Claude Code",
+  mark: Option.getOrNull(anthropic.mark),
   worker: WorkerRequirements.make({
     sessionDirectory: Option.some(".claude/projects"),
     install: [{ name: "@anthropic-ai/claude-code", version: "2.1.311" }],
