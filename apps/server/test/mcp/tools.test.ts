@@ -1,6 +1,7 @@
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Logger, Result, Schema } from "effect";
+import { McpSchema } from "effect/ai";
 import { operatorOpenApi } from "../../src/openapi.ts";
 import { PAGE_BYTES } from "@usine/orchestrator/operator";
 import {
@@ -396,6 +397,17 @@ describe("operator MCP tools", () => {
     Effect.gen(function* () {
       const document = yield* Schema.decodeUnknownEffect(PublishedApi)(operatorOpenApi());
       assert.isTrue(operatorTools(document).complete);
+    }).pipe(Effect.orDie),
+  );
+
+  it.effect("lists descriptors that the MCP protocol's JSON codec encodes", () =>
+    Effect.gen(function* () {
+      const descriptors = (yield* tools).map(({ descriptor }) => descriptor);
+      // Includes tools without required arguments, whose input schema has no `required` key.
+      assert.isTrue(descriptors.some(({ inputSchema }) => !("required" in inputSchema)));
+      yield* Schema.encodeEffect(Schema.toCodecJson(McpSchema.ListToolsResult))(
+        McpSchema.ListToolsResult.make({ tools: descriptors }),
+      );
     }).pipe(Effect.orDie),
   );
 });

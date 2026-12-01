@@ -1,8 +1,8 @@
 import { Source } from "@usine/expression/expression-engine";
 import { type Brand, Cron as EffectCron, DateTime, Effect, Option, Result, Schema } from "effect";
 
-// Uses the scheduler's Cron parser. `Cron.prev` and `Cron.next` can still fail in a DST gap; the
-// scheduler handles that per schedule.
+// Uses the scheduler's Cron parser. `Cron.prev` and `Cron.next` can still fail for an expression
+// that matches no date, such as `0 0 30 2 *`; the scheduler handles that per schedule.
 const isFiveFieldCron = (value: string): boolean =>
   value.trim().split(/\s+/u).length === 5 && Result.isSuccess(EffectCron.parse(value));
 

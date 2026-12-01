@@ -250,6 +250,7 @@ const tool = (
     ...queryParameters.filter(({ required }) => required === true).map(({ name }) => name),
   ];
   if (body !== undefined && operation.requestBody?.required === true) required.push("body");
+  const inputSchema = { type: "object", properties, additionalProperties: false } as const;
   const readOnly = method === "get";
   return {
     name,
@@ -264,12 +265,9 @@ const tool = (
       name,
       title: operation.summary,
       description: describe(operation),
-      inputSchema: {
-        type: "object",
-        properties,
-        required: required.length === 0 ? undefined : required,
-        additionalProperties: false,
-      },
+      // The protocol's JSON codec refuses an `undefined` value, so `required` is set only when
+      // present.
+      inputSchema: required.length === 0 ? inputSchema : { ...inputSchema, required },
       annotations: {
         title: operation.summary,
         readOnlyHint: readOnly,

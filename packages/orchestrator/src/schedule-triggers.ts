@@ -117,7 +117,8 @@ export class ScheduleTickFailure extends Schema.TaggedClass<
 
 /**
  * A schedule whose cron boundaries couldn't be computed at this instant. `Cron.prev` and
- * `Cron.next` fail inside a DST spring-forward gap; the schedule retries next cycle.
+ * `Cron.next` fail when the expression matches no date, such as February 30; the schedule
+ * retries next cycle.
  */
 export class ScheduleCronFailure extends Schema.TaggedClass<
   ScheduleCronFailure,
@@ -187,6 +188,7 @@ const watchedSchedules = (instance: LoadedInstance): ReadonlyArray<WatchedSchedu
 /**
  * Returns the latest occurrence at or before `now`, since `Cron.prev` alone excludes an exact
  * match. Across a DST fall-back, both UTC instants of the repeated local time are boundaries.
+ * A local time skipped by a DST spring-forward resolves to the instant after the gap.
  */
 const latestScheduledAt = (cron: Cron.Cron, now: DateTime.Utc): DateTime.Utc => {
   const minuteBoundary = DateTime.toDateUtc(now);
@@ -268,12 +270,12 @@ export class ScheduleTriggers extends Context.Service<
         ticks: new Map<LoopName, number>(),
       });
       // Cron sources were validated at the config boundary, so `parseUnsafe` is safe; results are
-      // cached per trigger.
+      // cached per trigger. A repeated local time fires at both of its instants.
       const parsedCrons = new WeakMap<ScheduleTrigger, Cron.Cron>();
       const cronFor = (trigger: ScheduleTrigger): Cron.Cron => {
         const cached = parsedCrons.get(trigger);
         if (cached !== undefined) return cached;
-        const parsed = Cron.parseUnsafe(trigger.cron, trigger.tz);
+        const parsed = Cron.parseUnsafe(trigger.cron, trigger.tz, { onDstOverlap: "both" });
         parsedCrons.set(trigger, parsed);
         return parsed;
       };
@@ -365,8 +367,8 @@ export class ScheduleTriggers extends Context.Service<
               loop: schedule.loop.name,
             });
           }
-          // Cron evaluation throws inside a DST spring-forward gap even for a valid expression, and
-          // one schedule's bad instant must not stop the others.
+          // Cron evaluation throws for a valid expression that matches no date, and one
+          // schedule's failure must not stop the others.
           const computed = yield* Effect.try({
             try: (): ScheduleBoundaries => {
               const cron = cronFor(schedule.trigger);
