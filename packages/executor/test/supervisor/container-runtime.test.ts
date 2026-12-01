@@ -20,7 +20,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { homedir } from "node:os";
 import { env } from "node:process";
 import { ContainerRuntime } from "../../src/remote/runtime.ts";
-import type { GatewayModelRoute } from "../../src/ssh/gateway/model-route.ts";
+import type { ModelRoute } from "../../src/supervisor/route.ts";
+import { gatewayRoute } from "./runtime-fixture.ts";
 import { containerSandboxLayer, MODEL_RELAY_PORT } from "../../src/supervisor/container.ts";
 import { fileHomesLayer } from "../../src/supervisor/homes/file.ts";
 import { conversationKey } from "../../src/supervisor/names.ts";
@@ -64,7 +65,7 @@ describe.skipIf(Option.isNone(runtime))(
             readonly body: string;
             readonly headers: Record<string, string>;
           }> = [];
-          const route: GatewayModelRoute = {
+          const route: ModelRoute = {
             credential: () => Effect.succeedSome("api-key"),
             request: (_slot, _path, body, headers) =>
               Effect.sync(() => {
@@ -203,7 +204,7 @@ describe.skipIf(Option.isNone(runtime))(
                 root: `${instance}/supervisor`,
                 image,
                 runtime,
-                route: Option.some(Effect.succeed(route)),
+                route: gatewayRoute(route),
               }),
             ),
           );
@@ -253,7 +254,7 @@ describe.skipIf(Option.isNone(runtime))(
                 root: `${instance}/supervisor`,
                 image,
                 runtime,
-                route: Option.some(Effect.succeed(route)),
+                route: gatewayRoute(route),
               }),
             ),
           );
@@ -282,7 +283,7 @@ describe.skipIf(Option.isNone(runtime))(
             prefix: "usine-lifecycle-",
           });
           const root = `${instance}/supervisor`;
-          const route: GatewayModelRoute = {
+          const route: ModelRoute = {
             credential: () => Effect.succeedNone,
             request: () => Effect.die("no model request"),
           };
@@ -290,7 +291,7 @@ describe.skipIf(Option.isNone(runtime))(
             root,
             image,
             runtime,
-            route: Option.some(Effect.succeed(route)),
+            route: gatewayRoute(route),
           });
           const turn = SandboxRequest.make({
             conversation: AgentSessionId.make("relay-stopped"),
@@ -400,7 +401,7 @@ describe.skipIf(Option.isNone(runtime))(
             tmpfsSizeMib: ContainerScratchMib.make(4),
             conversationSizeMib: ContainerScratchMib.make(16),
           });
-          const route: GatewayModelRoute = {
+          const route: ModelRoute = {
             credential: () => Effect.succeedNone,
             request: () => Effect.die("no model request"),
           };
@@ -409,7 +410,7 @@ describe.skipIf(Option.isNone(runtime))(
             image,
             runtime,
             limits,
-            route: Option.some(Effect.succeed(route)),
+            route: gatewayRoute(route),
           });
           const attacks = [
             {

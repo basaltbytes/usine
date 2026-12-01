@@ -7,7 +7,7 @@ import { ContainerImage, MessageSizeMib, SupervisorLimits } from "@usine/core/wo
 import { Context, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { containerSandboxLayer } from "../../src/supervisor/container.ts";
-import { podman, turnRuns } from "./runtime-fixture.ts";
+import { podman, turnRuns, gatewayRoute } from "./runtime-fixture.ts";
 
 it.live("passes configured message limits to the supervisor seat and its model relay", () =>
   Effect.gen(function* () {
@@ -24,8 +24,7 @@ it.live("passes configured message limits to the supervisor seat and its model r
           protocolFrameMib: MessageSizeMib.make(9),
           modelRequestMib: MessageSizeMib.make(1),
         }),
-        route: Option.some(
-          Effect.succeed({
+        route: gatewayRoute({
             credential: () => Effect.succeedNone,
             request: (_slot, _path, body) =>
               Effect.sync(() => {
@@ -33,7 +32,6 @@ it.live("passes configured message limits to the supervisor seat and its model r
                 return new Response("ok");
               }),
           }),
-        ),
       }).pipe(Layer.provide(podman(calls))),
     );
     const seat = yield* Context.get(context, SupervisorSandbox).open(

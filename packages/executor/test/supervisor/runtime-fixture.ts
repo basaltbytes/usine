@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { type Duration, Effect, Layer, PlatformError, Sink, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { memoryHomesLayer } from "../../src/supervisor/homes/memory.ts";
+import type { ModelRoute, SupervisorRoute } from "../../src/supervisor/route.ts";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -84,7 +85,13 @@ export const spawning = (
   );
 
 export interface RuntimeState {
+  /** Whether the model relay of a turn's sandbox, but not of the startup check's, accepts connections. */
   starts: boolean;
+  /**
+   * How the startup check's request through the model relay answers; by default it gets the
+   * relay's refusal and exits with 0.
+   */
+  relayCheck?: Answer;
   /** Whether `run` of a turn's sandbox, but not of the startup check's, never exits. */
   hangStart?: boolean;
   rejectLimits?: boolean;
@@ -103,8 +110,9 @@ const execCommand = (args: ReadonlyArray<string>) =>
 /**
  * A Podman that runs every command, and lists `left` as the containers that it still runs. As
  * Podman does, `run` refuses a `--mount` whose host path doesn't exist. `relay.starts` says
- * whether the sandbox's model relay accepts connections, and `removes` whether `rm` succeeds.
- * Provides saved homes in memory too.
+ * whether a turn's model relay accepts connections, `relay.relayCheck` how the startup check's
+ * request through its relay answers, and `removes` whether `rm` succeeds. Provides saved homes
+ * in memory too.
  */
 export const podman = (
   calls: Array<ReadonlyArray<string>>,
@@ -137,8 +145,14 @@ export const podman = (
           };
         }
         if (args[0] === "exec") {
-          const [, program, flag] = execCommand(args);
-          if (program === "node") return { stdout: "", exitCode: relay.starts ? 0 : 1 };
+          const [name, program, flag, , ...rest] = execCommand(args);
+          if (program === "node" && rest.length > 1)
+            return relay.relayCheck ?? { stdout: "", exitCode: 0 };
+          if (program === "node")
+            return {
+              stdout: "",
+              exitCode: relay.starts || containers.get(name!) === "usine-startup-check" ? 0 : 1,
+            };
           if (program === "sh" && flag === "-ec")
             return { stdout: "", exitCode: relay.rejectLimits === true ? 1 : 0 };
           if (program === "tar" && flag === "-c")
@@ -188,3 +202,10 @@ export const turnRuns = (calls: ReadonlyArray<ReadonlyArray<string>>) =>
     (args) =>
       args[1] === "run" && !args.includes("usine.supervisor.conversation=usine-startup-check"),
   );
+
+/** A route through a worker gateway that opens as `route` and can't tell which credentials it holds. */
+export const gatewayRoute = (route: ModelRoute): SupervisorRoute => ({
+  kind: "gateway",
+  open: Effect.succeed(route),
+  missing: () => Effect.succeedNone,
+});

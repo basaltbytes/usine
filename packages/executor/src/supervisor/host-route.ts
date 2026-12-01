@@ -1,0 +1,344 @@
+import {
+  catalog,
+  claudeHome,
+  codexHome,
+  type HostCredential,
+  hostCredential,
+  hostCredentialKind,
+  type HostEnvironment,
+  hostLoginFor,
+} from "@usine/agents/harness";
+import type { Harness } from "@usine/core/agent/brain";
+import { CredentialUpstream, type GatewaySlot, type ModelProvider } from "@usine/core/agent/provider";
+import { CALLER_CREDENTIAL_HEADERS } from "@usine/gateway/admin";
+import {
+  AnthropicSubscriptionToken,
+  ApiKey,
+  CHATGPT_TOKEN_URL,
+  CHATGPT_UPSTREAM,
+  type ChatGptTokens,
+  ChatGptLogin,
+  HostFilePath,
+  LlmProvider,
+  llmUpstream,
+  passingHeaders,
+  readAuthFile,
+  refreshChatGptTokens,
+  withChatGptAccess,
+  withStaticCredential,
+  writeAuthFile,
+} from "@usine/gateway/llm";
+import {
+  type Array as Arr,
+  Context,
+  Crypto,
+  DateTime,
+  Effect,
+  FileSystem,
+  Option,
+  Redacted,
+  Schema,
+  Semaphore,
+  Stream,
+} from "effect";
+import { Headers, HttpClient, HttpClientRequest } from "effect/http";
+import { type ModelRoute, ModelRouteError, type SupervisorRoute } from "./route.ts";
+
+/** Where the host route sends requests: the catalog's upstreams and the ChatGPT backend by default. */
+export interface HostRouteOptions {
+  /** The orchestrator's environment, which locates the harnesses' login files. */
+  readonly environment: HostEnvironment;
+  /** Base URLs that replace the catalog upstream of each protocol of a slot. */
+  readonly upstreams?: Readonly<Partial<Record<GatewaySlot, string>>>;
+  /** The base URL that replaces the ChatGPT backend for a ChatGPT login. */
+  readonly chatGptUpstream?: string;
+  /** The OAuth token endpoint at which a ChatGPT login refreshes. */
+  readonly tokenUrl?: string;
+}
+
+const failed = (message: string) => ModelRouteError.make({ message });
+
+/** Whether the access token of `tokens` has expired at `now`; a token without `exp` hasn't. */
+const expired = (tokens: ChatGptTokens, now: DateTime.Utc) =>
+  Option.exists(tokens.expiresAt, (expiresAt) => !DateTime.isGreaterThan(expiresAt, now));
+
+const decodeHostFile = Schema.decodeUnknownOption(HostFilePath);
+
+/**
+ * Opens the model route on the orchestrator host: each request goes to the provider with the
+ * credential of the host's harness login for its slot, which the route reads at each call, so a
+ * login connected or removed since the last call applies. It sends requests with the gateway's
+ * upstream and header rules and follows no redirect when the client follows none. A ChatGPT
+ * login's access token is used while it's valid; an expired one, or one that the upstream
+ * refuses with 401, is refreshed once, under a lock, unless the file already holds another.
+ */
+export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
+  options: HostRouteOptions,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const crypto = yield* Crypto.Crypto;
+  const client = yield* HttpClient.HttpClient;
+  const tokenUrl = options.tokenUrl ?? CHATGPT_TOKEN_URL;
+  const lock = yield* Semaphore.make(1);
+  /** The access tokens that a 401 already refreshed, so another 401 for one refreshes nothing. */
+  const refused = new Set<string>();
+  const withHost = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Crypto.Crypto>) =>
+    effect.pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Crypto.Crypto, crypto),
+    );
+
+  const read = (slot: GatewaySlot) =>
+    withHost(hostCredential(options.environment, slot)).pipe(
+      Effect.mapError((error) =>
+        failed(`Can't read the host login in ${error.file}: ${error.message}`),
+      ),
+    );
+
+  const credential = Effect.fn("HostModelRoute.credential")(function* (slot: GatewaySlot) {
+    yield* Effect.annotateCurrentSpan({ slot });
+    const found = yield* read(slot);
+    const kind = Option.map(found, hostCredentialKind);
+    yield* Effect.logInfo("The orchestrator host model route read the host login of a slot", {
+      slot,
+      credential: Option.getOrElse(kind, () => "none"),
+    });
+    return kind;
+  });
+
+  /** Reads the ChatGPT login in `file`, and refreshes it first if its access token expired. */
+  const chatGptTokens = Effect.fn("HostModelRoute.chatGptTokens")(function* (file: string) {
+    const tokens = yield* withHost(readAuthFile(file)).pipe(
+      Effect.mapError((error) => failed(error.message)),
+    );
+    const now = yield* DateTime.now;
+    if (!expired(tokens, now)) return tokens;
+    return yield* refresh(file, tokens.accessToken, "expired");
+  });
+
+  /**
+   * Refreshes the ChatGPT login in `file` under the lock, unless the file no longer holds
+   * `stale`, and writes the new tokens back. Runs uninterruptibly: once the token endpoint has
+   * rotated the refresh token, only writing the new one keeps the login usable.
+   */
+  const refresh = (file: string, stale: Redacted.Redacted<string>, reason: "expired" | "refused") =>
+    Effect.gen(function* () {
+      const current = yield* withHost(readAuthFile(file)).pipe(
+        Effect.mapError((error) => failed(error.message)),
+      );
+      if (Redacted.value(current.accessToken) !== Redacted.value(stale)) {
+        yield* Effect.logInfo(
+          "The ChatGPT login's file already holds another access token; the orchestrator host model route uses it",
+          { authFile: file },
+        );
+        return current;
+      }
+      yield* Effect.logInfo("Refreshing the ChatGPT login of the orchestrator host model route", {
+        authFile: file,
+        reason,
+      });
+      const refreshed = yield* refreshChatGptTokens(tokenUrl, current).pipe(
+        Effect.provideService(HttpClient.HttpClient, client),
+        Effect.tapError((error) =>
+          Effect.logError("Could not refresh the ChatGPT login of the orchestrator host model route", {
+            authFile: file,
+            rejected: Option.isSome(error.rejected),
+            message: error.message,
+          }),
+        ),
+        Effect.mapError((error) =>
+          failed(
+            Option.isSome(error.rejected)
+              ? `The token endpoint rejected the refresh token of the ChatGPT login in ${file}. Connect ChatGPT again.`
+              : `Could not refresh the ChatGPT login in ${file}: ${error.message}`,
+          ),
+        ),
+      );
+      const written = yield* withHost(
+        writeAuthFile(
+          file,
+          refreshed.tokens,
+          refreshed.idToken,
+          (inFile) => inFile === Redacted.value(current.refreshToken),
+        ),
+      ).pipe(
+        Effect.catchTag("ChatGptAuthFileError", (error) =>
+          Effect.logError(
+            "Could not write the refreshed ChatGPT login to its auth file; its refresh token may no longer work",
+            { authFile: file, message: error.message },
+          ).pipe(Effect.as(false)),
+        ),
+      );
+      yield* Effect.logInfo("Refreshed the ChatGPT login of the orchestrator host model route", {
+        authFile: file,
+        rotated: refreshed.rotated,
+        written,
+      });
+      return refreshed.tokens;
+    }).pipe(Effect.uninterruptible, lock.withPermits(1));
+
+  /** Returns the held provider for `credential`, with the upstream that serves it. */
+  const heldFor = (slot: GatewaySlot, held: HostCredential) =>
+    Effect.gen(function* () {
+      switch (held._tag) {
+        case "HostApiKey":
+          return LlmProvider.make({
+            upstream: Option.map(Option.fromUndefinedOr(options.upstreams?.[slot]), (url) =>
+              CredentialUpstream.make(url),
+            ),
+            credential: ApiKey.make({ key: held.key }),
+          });
+        case "HostSubscriptionToken":
+          return LlmProvider.make({
+            upstream: Option.map(Option.fromUndefinedOr(options.upstreams?.[slot]), (url) =>
+              CredentialUpstream.make(url),
+            ),
+            credential: AnthropicSubscriptionToken.make({ token: held.token }),
+          });
+        case "HostChatGptLogin": {
+          const authFile = yield* Effect.fromOption(decodeHostFile(held.file)).pipe(
+            Effect.mapError(() => failed(`${held.file} isn't an absolute path without spaces`)),
+          );
+          return LlmProvider.make({
+            upstream: Option.some(CredentialUpstream.make(options.chatGptUpstream ?? CHATGPT_UPSTREAM)),
+            credential: ChatGptLogin.make({ authFile, tokenUrl: CredentialUpstream.make(tokenUrl) }),
+          });
+        }
+      }
+    });
+
+  const send = (url: string, body: string, headers: Headers.Headers) =>
+    client
+      .execute(
+        HttpClientRequest.post(url).pipe(
+          HttpClientRequest.setHeaders(headers),
+          HttpClientRequest.bodyText(body, "application/json"),
+        ),
+      )
+      .pipe(
+        Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+        Effect.mapError((error) => failed(`The provider request failed (${error.reason._tag})`)),
+      );
+
+  /**
+   * Sends a request with the ChatGPT login in `file`. When the backend refuses its access token
+   * with 401 for the first time, refreshes the login and sends the request once more.
+   */
+  const sendChatGpt = Effect.fn("HostModelRoute.sendChatGpt")(function* (
+    file: string,
+    upstream: string,
+    body: string,
+    incoming: Headers.Headers,
+  ) {
+    const tokens = yield* chatGptTokens(file);
+    const first = yield* send(upstream, body, withChatGptAccess(tokens, incoming));
+    const presented = Redacted.value(tokens.accessToken);
+    if (first.status !== 401 || refused.has(presented)) return first;
+    refused.add(presented);
+    yield* Effect.logWarning(
+      "The ChatGPT backend refused the host login's access token; the orchestrator host model route refreshes it and sends the request again",
+      { authFile: file },
+    );
+    yield* first.text.pipe(Effect.ignore);
+    const renewed = yield* refresh(file, tokens.accessToken, "refused");
+    return yield* send(upstream, body, withChatGptAccess(renewed, incoming));
+  });
+
+  const request = Effect.fn("HostModelRoute.request")(function* (
+    slot: GatewaySlot,
+    path: string,
+    body: string,
+    headers: Readonly<Record<string, string>>,
+    signal?: AbortSignal,
+  ) {
+    yield* Effect.annotateCurrentSpan({ slot, path });
+    const provider = catalog.providers.find(slot);
+    if (Option.isNone(provider)) return yield* failed(`No provider serves the slot ${slot}`);
+    const protocol = provider.value.protocolFor(path);
+    if (Option.isNone(protocol) || !protocol.value.allows("POST", path))
+      return yield* failed(`${provider.value.label} doesn't serve POST ${path}`);
+    const found = yield* read(slot);
+    if (Option.isNone(found)) {
+      yield* Effect.logWarning(
+        "The orchestrator host model route refused a request: the host has no login for its slot",
+        { slot },
+      );
+      return yield* failed(`The orchestrator host has no credential for ${provider.value.label}`);
+    }
+    const held = yield* heldFor(slot, found.value);
+    const upstream = llmUpstream(held, protocol.value, path);
+    const incoming = passingHeaders(
+      provider.value,
+      Headers.removeMany(Headers.fromInput(headers), [
+        ...CALLER_CREDENTIAL_HEADERS,
+        ...catalog.providers.keyHeaders,
+        "chatgpt-account-id",
+      ]),
+    );
+    const credential = held.credential;
+    const response =
+      credential._tag === "ChatGptLogin"
+        ? yield* sendChatGpt(credential.authFile, upstream, body, incoming)
+        : yield* send(upstream, body, withStaticCredential(credential, protocol.value.key, incoming));
+    return new Response(
+      Stream.toReadableStreamWith(response.stream, Context.empty(), { signal }),
+      { status: response.status, headers: response.headers },
+    );
+  });
+
+  yield* Effect.logInfo("Opened the orchestrator host model route", {
+    claudeHome: claudeHome(options.environment),
+    codexHome: codexHome(options.environment),
+  });
+  const route: ModelRoute = { credential, request };
+  return route;
+});
+
+/**
+ * Returns why the host has no credential for any of `providers`, which `harness` calls, with
+ * the fix, or `None` when a host login holds one. Reads the login files only.
+ */
+export const missingHostCredential = Effect.fn("HostModelRoute.missing")(function* (
+  environment: HostEnvironment,
+  harness: Harness,
+  providers: Arr.NonEmptyReadonlyArray<ModelProvider>,
+) {
+  yield* Effect.annotateCurrentSpan({ harness });
+  const reasons: Array<string> = [];
+  for (const provider of providers) {
+    const login = hostLoginFor(provider.slot);
+    if (Option.isNone(login)) {
+      reasons.push(`No host login holds a ${provider.label} credential.`);
+      continue;
+    }
+    const file = login.value.file(environment);
+    const found = yield* login.value.read(file).pipe(Effect.result);
+    if (found._tag === "Success" && Option.isSome(found.success)) return Option.none<string>();
+    reasons.push(
+      found._tag === "Failure"
+        ? `usine can't read ${file} (${found.failure.message}). Fix the file, or ${login.value.missing}`
+        : `To fix it, ${login.value.missing}`,
+    );
+  }
+  const labels = providers.map(({ label }) => label).join(" or ");
+  return Option.some(
+    `The supervisor's harness, ${harness}, has no ${labels} credential on this orchestrator host. ${reasons.join(" ")}`,
+  );
+});
+
+/** The supervisor's route from the orchestrator host, in `options.environment`. */
+export const hostSupervisorRoute = Effect.fn("HostModelRoute.supervisorRoute")(function* (
+  options: HostRouteOptions,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const route = yield* hostModelRoute(options);
+  const supervisorRoute: SupervisorRoute = {
+    kind: "host",
+    open: Effect.succeed(route),
+    missing: (harness, providers) =>
+      missingHostCredential(options.environment, harness, providers).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+      ),
+  };
+  return supervisorRoute;
+});

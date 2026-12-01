@@ -1,12 +1,20 @@
-import { spawning, podman, turnRuns, type Answer, type Input } from "./runtime-fixture.ts";
+import {
+  gatewayRoute,
+  spawning,
+  podman,
+  turnRuns,
+  type Answer,
+  type Input,
+} from "./runtime-fixture.ts";
 import { conversationKey, directoryName } from "../../src/supervisor/names.ts";
 import { memoryHomesLayer } from "../../src/supervisor/homes/memory.ts";
 import { bindMount } from "../../src/bind-mount.ts";
-import { NodeFileSystem, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeFileSystem, NodeHttpClient, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { SandboxRequest, SupervisorSandbox, SupervisorSource } from "@usine/agents/supervisor";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId } from "@usine/core/agent/session";
+import { jsonKey } from "@usine/core/json-key";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import type { GatewaySlot } from "@usine/core/agent/provider";
 import { ContainerImage } from "@usine/core/worker";
@@ -28,7 +36,8 @@ import {
 import { HttpServerRequest } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
-import type { GatewayModelRoute } from "../../src/ssh/gateway/model-route.ts";
+import type { ModelRoute, SupervisorRoute } from "../../src/supervisor/route.ts";
+import { hostSupervisorRoute } from "../../src/supervisor/host-route.ts";
 import { containerSandboxLayer, sandboxRunArguments } from "../../src/supervisor/container.ts";
 import { detectSandboxRuntime } from "../../src/supervisor/detect.ts";
 import { relayModelRequest } from "../../src/supervisor/model-relay.ts";
@@ -45,7 +54,7 @@ const runtimes = (installed: Readonly<Record<string, Answer>>) =>
     return answer;
   });
 
-const unusedRoute: GatewayModelRoute = {
+const unusedRoute: ModelRoute = {
   credential: () => Effect.die("the test calls no model"),
   request: () => Effect.die("the test calls no model"),
 };
@@ -67,7 +76,7 @@ describe("the supervisor sandbox's container runtime", () => {
             root: "/unused",
             image: ContainerImage.make("docker.io/library/node:22-slim"),
             runtime: Option.none(),
-            route: Option.some(Effect.succeed(unusedRoute)),
+            route: gatewayRoute(unusedRoute),
           }),
         ),
       );
@@ -205,7 +214,7 @@ describe("the supervisor sandbox's container runtime", () => {
 });
 
 describe("a supervisor sandbox on a container runtime", () => {
-  const route: GatewayModelRoute = {
+  const route: ModelRoute = {
     credential: () => Effect.succeedNone,
     request: () => Effect.die("the test calls no model"),
   };
@@ -215,7 +224,7 @@ describe("a supervisor sandbox on a container runtime", () => {
       root,
       image: ContainerImage.make("docker.io/library/node:22-slim"),
       runtime: Option.none(),
-      route: Option.some(Effect.succeed(route)),
+      route: gatewayRoute(route),
     }).pipe(
       Layer.build,
       Effect.map((context) => Context.get(context, SupervisorSandbox)),
@@ -492,7 +501,7 @@ describe("a supervisor sandbox on a container runtime", () => {
 });
 
 describe("the supervisor model relay", () => {
-  const relay = (request: Request, route: GatewayModelRoute) =>
+  const relay = (request: Request, route: ModelRoute) =>
     relayModelRequest(route, ModelId.make("m")).pipe(
       Effect.provideService(
         HttpServerRequest.HttpServerRequest,
@@ -509,7 +518,7 @@ describe("the supervisor model relay", () => {
         readonly body: string;
         readonly headers: Readonly<Record<string, string>>;
       }> = [];
-      const route: GatewayModelRoute = {
+      const route: ModelRoute = {
         credential: () => Effect.succeedNone,
         request: (slot, path, body, headers) =>
           Effect.sync(() => {
@@ -777,5 +786,137 @@ describe("the supervisor's source", () => {
         /^Can't prepare the source of acme\/gone: git exited with code 128: /u,
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("a supervisor sandbox on the orchestrator host's model route", () => {
+  const image = ContainerImage.make("docker.io/library/node:22-slim");
+  const sandboxWith = (root: string, route: SupervisorRoute) =>
+    containerSandboxLayer({ root, image, runtime: Option.none(), route }).pipe(
+      Layer.build,
+      Effect.map((context) => Context.get(context, SupervisorSandbox)),
+    );
+  const turn = (harness: string, conversation: string) =>
+    SandboxRequest.make({
+      model: ModelId.make("m"),
+      conversation: AgentSessionId.make(conversation),
+      harness: Harness.make(harness),
+      sources: [],
+    });
+  const brain = (harness: string) =>
+    BrainSpec.make({ harness: Harness.make(harness), model: ModelId.make("m"), effort: "low" });
+  const hostServices = Layer.mergeAll(
+    NodeFileSystem.layer,
+    NodeCrypto.layer,
+    NodeHttpClient.layerUndici,
+  );
+  /** A home with Claude Code's and Codex's login files, as usine writes them. */
+  const homeWith = (files: Readonly<Record<string, string>>) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "usine-host-" });
+      for (const [path, text] of Object.entries(files)) {
+        yield* fs.makeDirectory(`${home}/${path.split("/")[0]}`, { recursive: true });
+        yield* fs.writeFileString(`${home}/${path}`, text);
+      }
+      return home;
+    });
+
+  it.live("opens Claude Code and Codex seats with the kind of the host's credential", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-supervisor-" });
+      const home = yield* homeWith({
+        ".claude/settings.json": '{"env":{"CLAUDE_CODE_OAUTH_TOKEN":"setup-token"}}',
+        ".codex/auth.json": '{"OPENAI_API_KEY":"sk-openai"}',
+      });
+      const route = yield* hostSupervisorRoute({ environment: { HOME: home } });
+      const sandbox = yield* sandboxWith(root, route);
+      const checked = yield* sandbox.checked;
+      assert.deepStrictEqual(checked, Option.none());
+      const claude = yield* sandbox.open(turn("claude", "c1")).pipe(Effect.scoped);
+      assert.strictEqual(claude.credential, "gateway-subscription");
+      assert.notInclude(jsonKey(claude.environment), "setup-token");
+      const codex = yield* sandbox.open(turn("codex", "c2")).pipe(Effect.scoped);
+      assert.strictEqual(codex.credential, "gateway-api-key");
+      assert.notInclude(jsonKey(codex.environment), "sk-openai");
+      const missing = yield* sandbox.missingCredential(brain("claude"));
+      assert.deepStrictEqual(missing, Option.none());
+    }).pipe(Effect.scoped, Effect.provide([hostServices, podman([])])),
+  );
+
+  it.live("opens a Pi seat on its host login without the instance's route", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-supervisor-" });
+      const sandbox = yield* sandboxWith(root, {
+        kind: "host",
+        open: Effect.die("a Pi turn opens no model route"),
+        missing: () => Effect.die("a Pi turn checks no model route"),
+      });
+      const seat = yield* sandbox.open(turn("pi", "p1")).pipe(Effect.scoped);
+      assert.strictEqual(seat.credential, "host-login");
+      assert.deepStrictEqual(seat.environment, {});
+      const missing = yield* sandbox.missingCredential(brain("pi"));
+      assert.deepStrictEqual(missing, Option.none());
+    }).pipe(Effect.scoped, Effect.provide([NodeFileSystem.layer, podman([])])),
+  );
+
+  it.live("refuses a turn without a host credential, with the provider and the fix", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-supervisor-" });
+      const home = yield* homeWith({});
+      const calls: Array<ReadonlyArray<string>> = [];
+      const route = yield* hostSupervisorRoute({ environment: { HOME: home } });
+      const sandbox = yield* sandboxWith(root, route).pipe(Effect.provide(podman(calls)));
+      const missing = yield* sandbox.missingCredential(brain("claude"));
+      assert(Option.isSome(missing));
+      assert.include(missing.value.message, "has no Anthropic credential on this orchestrator host");
+      assert.include(missing.value.message, "Settings > Provider connections");
+      assert.include(missing.value.message, "`usine login claude`");
+      assert.include(missing.value.message, "Claude Code's own login (`claude auth login`)");
+      const refused = yield* sandbox.open(turn("claude", "c1")).pipe(Effect.scoped, Effect.flip);
+      assert.deepStrictEqual(refused, missing.value);
+      assert.deepStrictEqual(turnRuns(calls), [], "a refused turn starts no sandbox");
+      const codex = yield* sandbox.missingCredential(brain("codex"));
+      assert(Option.isSome(codex));
+      assert.include(codex.value.message, "`usine login chatgpt`");
+    }).pipe(Effect.scoped, Effect.provide(hostServices)),
+  );
+
+  it.live("is unavailable with the cause when the startup check can't reach the relay", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-supervisor-" });
+      const calls: Array<ReadonlyArray<string>> = [];
+      const sandbox = yield* sandboxWith(root, gatewayRoute(unusedRoute)).pipe(
+        Effect.provide(
+          podman(calls, [], {
+            starts: true,
+            relayCheck: {
+              stdout: "",
+              stderr: "connecting to /run/usine/model.sock failed with ENOTSUP\n",
+              exitCode: 1,
+            },
+          }),
+        ),
+      );
+      const checked = yield* sandbox.checked;
+      assert(Option.isSome(checked));
+      assert.strictEqual(
+        checked.value.message,
+        "The supervisor's startup check failed: the sandbox can't reach the model relay: connecting to /run/usine/model.sock failed with ENOTSUP",
+      );
+      const run = calls.find(
+        (args) =>
+          args[1] === "run" && args.includes("usine.supervisor.conversation=usine-startup-check"),
+      );
+      assert(run !== undefined);
+      assert(
+        run.some((arg) => arg.includes("destination=/run/usine")),
+        "the check mounts the relay's directory",
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });

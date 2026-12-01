@@ -10,7 +10,7 @@ import {
   SupervisorSeat,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
-import type { Harness, ModelId } from "@usine/core/agent/brain";
+import { type BrainSpec, type Harness, ModelId } from "@usine/core/agent/brain";
 import type { ModelProvider } from "@usine/core/agent/provider";
 import { conversationKey, type ConversationKey } from "./names.ts";
 import { confinedDirectory } from "./confine.ts";
@@ -43,8 +43,8 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { collectCommand } from "../child-command.ts";
 import { type ContainerRuntime, runtimeOptions } from "../remote/runtime.ts";
-import type { GatewayModelError, GatewayModelRoute } from "../ssh/gateway/model-route.ts";
-import { modelRelayServer, relayModelRequest } from "./model-relay.ts";
+import { modelRelayServer, RELAY_CHECK_PATH, relayModelRequest } from "./model-relay.ts";
+import { type ModelRoute, ModelRouteError, type SupervisorRoute } from "./route.ts";
 import { noNewPrivileges, ROOTLESS_PODMAN_REFUSAL } from "./privileges.ts";
 import { detectSandboxRuntime, type SandboxRuntime } from "./detect.ts";
 
@@ -94,6 +94,61 @@ require("node:net")
   .on("error", () => process.exit(1));
 `;
 
+/**
+ * Sends one request through the model relay's port to a path that the relay refuses, and exits
+ * with 0 once the relay answers with its refusal. Otherwise prints the cause, such as the
+ * connection error to the relay's socket, and exits with 1.
+ */
+const RELAY_REQUEST_PROBE = String.raw`
+const net = require("node:net");
+const [port, socket, path] = process.argv.slice(1);
+const fail = (message) => {
+  process.stderr.write(message + "\n");
+  process.exit(1);
+};
+const throughSocket = (portError) =>
+  net
+    .connect(socket)
+    .on("connect", function () {
+      this.destroy();
+      fail(portError);
+    })
+    .on("error", (error) => fail("connecting to " + socket + " failed with " + (error.code ?? error.message)));
+require("node:http")
+  .get({ host: "127.0.0.1", port: Number(port), path }, (response) => {
+    let body = "";
+    response.setEncoding("utf8");
+    response.on("data", (chunk) => (body += chunk));
+    response.on("end", () =>
+      response.statusCode === 404 && body.includes("usine_model_relay")
+        ? process.exit(0)
+        : fail("the relay answered " + response.statusCode + " instead of its refusal"),
+    );
+  })
+  .on("error", (error) => throughSocket("the request through port " + port + " failed: " + error.message));
+`;
+
+/** The sandbox's main process with the model relay, as its arguments to `node`. */
+const relayMain = [
+  "-e",
+  RELAY_SCRIPT,
+  String(MODEL_RELAY_PORT),
+  `${RELAY_DIRECTORY}/model.sock`,
+  String(RELAY_CHECK_INTERVAL_MILLIS),
+];
+
+/** The model that the startup check's relay serves; the check requests none. */
+const CHECK_MODEL = ModelId.make("usine-startup-check");
+
+/** The route of a relay whose harness calls no model through it. */
+const noModelRoute: ModelRoute = {
+  credential: () => Effect.succeedNone,
+  request: () =>
+    Effect.fail(
+      ModelRouteError.make({ message: "This sandbox's harness calls no model through the relay" }),
+    ),
+};
+
 /** How long a new sandbox's model relay has to accept connections. */
 const RELAY_START_TIMEOUT = "30 seconds";
 
@@ -114,9 +169,6 @@ const CONVERSATION_LABEL = "usine.supervisor.conversation";
 
 /** The value of the conversation label on the startup check's container. */
 const CHECK_CONVERSATION = "usine-startup-check";
-
-/** The startup check container's main process, which waits until the check removes it. */
-const IDLE_SCRIPT = "setInterval(() => {}, 60_000);";
 
 /** The user that the container's processes run as, so that files they write belong to this host user. */
 const userOptions = ({ runtime, rootless }: SandboxRuntime): ReadonlyArray<string> => {
@@ -239,13 +291,7 @@ export const sandboxRunArguments = (options: {
       ),
       bindMount(options.relayDirectory, RELAY_DIRECTORY, "readonly"),
     ],
-    main: [
-      "-e",
-      RELAY_SCRIPT,
-      String(MODEL_RELAY_PORT),
-      `${RELAY_DIRECTORY}/model.sock`,
-      String(RELAY_CHECK_INTERVAL_MILLIS),
-    ],
+    main: relayMain,
   });
 
 /** Runs each command line with this host's shell, which enters the sandbox with `<runtime> exec`. */
@@ -282,8 +328,8 @@ export interface ContainerSandboxOptions {
   readonly limits?: SupervisorLimits;
   /** The container runtime; detected when `None`. */
   readonly runtime: Option.Option<ContainerRuntime>;
-  /** The instance's model route, or `None` when the instance has no gateway. */
-  readonly route: Option.Option<Effect.Effect<GatewayModelRoute, GatewayModelError>>;
+  /** The instance's model route: through a worker gateway, or from the orchestrator host. */
+  readonly route: SupervisorRoute;
 }
 
 /** The provider whose slot a supervisor turn's harness calls, and the turn's credential route. */
@@ -293,13 +339,15 @@ interface HeldProvider {
 }
 
 /**
- * Returns the first of `providers` that `route`'s gateway holds a credential for, with the turn's
- * credential route, or the first provider with the `gateway` route when it holds none. Logs the
- * choice at info level.
+ * Returns the first of `providers` that `opened` holds a credential for, with the turn's
+ * credential route. When it holds none, fails with the reason that `route` gives, or, for a route
+ * that can't tell, returns the first provider with the `gateway` route. Logs the choice at info
+ * level.
  */
 const heldProvider = Effect.fn("SupervisorSandbox.heldProvider")(function* (
   harness: Harness,
-  route: GatewayModelRoute,
+  route: SupervisorRoute,
+  opened: ModelRoute,
   providers: Arr.NonEmptyReadonlyArray<ModelProvider>,
 ) {
   yield* Effect.annotateCurrentSpan({ harness });
@@ -315,15 +363,23 @@ const heldProvider = Effect.fn("SupervisorSandbox.heldProvider")(function* (
       Effect.as(held),
     );
   for (const provider of providers) {
-    const kind = yield* route.credential(provider.slot);
+    const kind = yield* opened.credential(provider.slot);
     if (Option.isSome(kind))
       return yield* chosen(
         {
           provider,
           route: kind.value === "subscription" ? "gateway-subscription" : "gateway-api-key",
         },
-        "The supervisor's harness calls a provider slot that the gateway holds",
+        "The supervisor's harness calls a provider slot that the model route holds",
       );
+  }
+  const missing = yield* route.missing(harness, providers);
+  if (Option.isSome(missing)) {
+    yield* Effect.logWarning(
+      "Supervisor turn refused: the model route holds no credential for the harness",
+      { harness, route: route.kind },
+    );
+    return yield* SupervisorUnavailable.make({ message: missing.value });
   }
   return yield* chosen(
     { provider: providers[0], route: "gateway" },
@@ -366,13 +422,14 @@ interface OpenTurn {
 
 /**
  * Opens the sandboxes of supervisor turns on `runtime`, with the harness's model requests sent
- * through `openRoute`. Startup removes the containers and FUSE images that earlier processes left,
- * then prepares the image and checks a container in the background; turns wait for that check.
+ * through `route`. Startup removes the containers and FUSE images that earlier processes left,
+ * then prepares the image and checks a container and its model relay in the background; turns
+ * wait for that check.
  */
 const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
   options: Pick<ContainerSandboxOptions, "root" | "image" | "limits" | "imagePullTimeout">,
   runtime: SandboxRuntime,
-  openRoute: Effect.Effect<GatewayModelRoute, GatewayModelError>,
+  route: SupervisorRoute,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -418,7 +475,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
 
   const serveRelay = Effect.fn("SupervisorSandbox.serveRelay")(function* (
     socket: string,
-    route: GatewayModelRoute,
+    route: ModelRoute,
     model: ModelId,
   ) {
     // A model response streams for as long as the turn's longest answer.
@@ -478,6 +535,34 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
         }),
       ),
     );
+
+  /** Fails with the cause unless a request from inside `name` gets the model relay's refusal. */
+  const checkRelay = Effect.fn("SupervisorSandbox.checkRelay")(function* (name: string) {
+    const answered = yield* runtimeCommand([
+      "exec",
+      name,
+      "node",
+      "-e",
+      RELAY_REQUEST_PROBE,
+      String(MODEL_RELAY_PORT),
+      `${RELAY_DIRECTORY}/model.sock`,
+      RELAY_CHECK_PATH,
+    ]).pipe(Effect.mapError(unavailableBecause("check the model relay")));
+    if (answered.exitCode === 0)
+      return yield* Effect.logInfo("The supervisor sandbox reached the model relay", {
+        container: name,
+      });
+    const cause =
+      answered.stderr.trim().split("\n")[0] || `exit code ${String(answered.exitCode)}`;
+    yield* Effect.logWarning("The supervisor sandbox can't reach the model relay", {
+      container: name,
+      runtime: runtime.runtime,
+      cause,
+    });
+    return yield* SupervisorUnavailable.make({
+      message: `the sandbox can't reach the model relay: ${cause}`,
+    });
+  });
 
   /** Fails unless the runtime applied the configured CPU, memory, swap and PID limits to `name`. */
   const verifyLimits = Effect.fn("SupervisorSandbox.verifyLimits")(function* (name: string) {
@@ -564,8 +649,9 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
   );
 
   /**
-   * Starts a container with a turn's limits and in-memory home, and copies a home into it and back
-   * out, so that a host problem fails this check and not a member's turn.
+   * Starts a container with a turn's limits, in-memory home, and model relay, sends a request
+   * through the relay, and copies a home into the container and back out, so that a host problem
+   * fails this check and not a member's turn.
    */
   const checkContainer = Effect.fn("SupervisorSandbox.checkContainer")(
     function* () {
@@ -573,6 +659,12 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       yield* confinedDirectory(fs, options.root, paths.workspace);
       const suffix = (yield* Random.nextIntBetween(0, 0xffffffff)).toString(16);
       const container = { runtime: runtime.runtime, name: `usine-supervisor-check-${suffix}` };
+      const relayDirectory = yield* fs
+        .makeTempDirectoryScoped({ prefix: "usine-supervisor-" })
+        .pipe(Effect.mapError(unavailableBecause("create the model relay's directory")));
+      yield* serveRelay(`${relayDirectory}/model.sock`, noModelRoute, CHECK_MODEL).pipe(
+        Effect.mapError(unavailableBecause("serve the model relay")),
+      );
       yield* Effect.addFinalizer(() => cleanup(CHECK_CONVERSATION).pipe(Effect.asVoid));
       yield* startContainer(
         container.name,
@@ -584,10 +676,12 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
           image: options.image,
           paths,
           limits,
-          mounts: [],
-          main: ["-e", IDLE_SCRIPT],
+          mounts: [bindMount(relayDirectory, RELAY_DIRECTORY, "readonly")],
+          main: relayMain,
         }),
       );
+      yield* awaitRelay(container.name);
+      yield* checkRelay(container.name);
       yield* verifyLimits(container.name);
       yield* restoreHome(spawner, container, paths.root, Option.none(), [
         [`${paths.home}/check`, "usine startup check\n"],
@@ -803,29 +897,43 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       { discard: true },
     );
     const written = yield* checkWorkspaceSize(fs, paths.workspace, limits);
-    const route = yield* openRoute.pipe(
-      Effect.mapError(unavailableBecause("open the instance's model route")),
-    );
     const wired = yield* Option.match(credentialOf(request.harness), {
-      onNone: () => Effect.succeedNone,
+      onNone: () =>
+        Effect.logInfo(
+          "The supervisor's harness has no credential wiring; it calls its model from the orchestrator with its own login",
+          { harness: request.harness },
+        ).pipe(Effect.as(Option.none())),
       onSome: ({ credential: harnessCredential, providers }) =>
-        Effect.map(heldProvider(request.harness, route, providers), ({ provider, route: held }) =>
-          Option.some({
-            route: held,
-            wiring: wiringOf(request.harness, harnessCredential, provider, paths),
-          }),
-        ),
-    }).pipe(Effect.mapError(unavailableBecause("check the instance's model credential")));
+        Effect.gen(function* () {
+          const opened = yield* route.open.pipe(
+            Effect.mapError(unavailableBecause("open the instance's model route")),
+          );
+          const held = yield* heldProvider(request.harness, route, opened, providers).pipe(
+            Effect.catchTag("ModelRouteError", (error) =>
+              Effect.fail(unavailableBecause("check the instance's model credential")(error)),
+            ),
+          );
+          return Option.some({
+            opened,
+            route: held.route,
+            wiring: wiringOf(request.harness, harnessCredential, held.provider, paths),
+          });
+        }),
+    });
     const credential: CredentialRoute = Option.match(wired, {
-      onNone: () => "gateway",
+      onNone: () => "host-login",
       onSome: ({ route: held }) => held,
+    });
+    const relayRoute = Option.match(wired, {
+      onNone: () => noModelRoute,
+      onSome: ({ opened }) => opened,
     });
     const wiring = Option.map(wired, ({ wiring: rendered }) => rendered);
     // A socket path has a short length limit, so the relay's directory is in the system's.
     const relayDirectory = yield* fs
       .makeTempDirectoryScoped({ prefix: "usine-supervisor-" })
       .pipe(Effect.mapError(unavailableBecause("create the model relay's directory")));
-    yield* serveRelay(`${relayDirectory}/model.sock`, route, request.model).pipe(
+    yield* serveRelay(`${relayDirectory}/model.sock`, relayRoute, request.model).pipe(
       Effect.mapError(unavailableBecause("serve the model relay")),
     );
     const suffix = (yield* Random.nextIntBetween(0, 0xffffffff)).toString(16);
@@ -899,13 +1007,30 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
     });
   });
 
-  return { unavailable, checked, open, save } satisfies SupervisorSandboxService;
+  const missingCredential = Effect.fn("SupervisorSandbox.missingCredential")(function* (
+    brain: BrainSpec,
+  ) {
+    yield* Effect.annotateCurrentSpan({ harness: brain.harness, route: route.kind });
+    const wiring = credentialOf(brain.harness);
+    if (Option.isNone(wiring)) return Option.none();
+    const missing = yield* route.missing(brain.harness, wiring.value.providers);
+    return Option.map(missing, (message) => SupervisorUnavailable.make({ message }));
+  });
+
+  return {
+    unavailable,
+    checked,
+    missingCredential,
+    open,
+    save,
+  } satisfies SupervisorSandboxService;
 });
 
 /** A sandbox on which every turn fails with `reason`. */
 const refusing = (reason: SupervisorUnavailable): SupervisorSandboxService => ({
   unavailable: Effect.succeedSome(reason),
   checked: Effect.succeedSome(reason),
+  missingCredential: () => Effect.succeedNone,
   open: () => Effect.fail(reason),
   save: () => Effect.fail(reason),
 });
@@ -913,12 +1038,12 @@ const refusing = (reason: SupervisorUnavailable): SupervisorSandboxService => ({
 /**
  * The supervisor sandbox as one container per turn, on Podman or Docker on the orchestrator host.
  * The container has no network: a relay inside it forwards the harness's model requests over a
- * socket to the orchestrator, which sends them through the instance's model route with the
- * instance's credential. Each repository's source is mounted read-only under the working
+ * socket to the orchestrator, which sends them through the instance's model route, a worker
+ * gateway or the orchestrator host, which adds the instance's credential. Each repository's source is mounted read-only under the working
  * directory. The harness's home is an in-memory filesystem of `conversation_size_mib`, which each
  * turn restores from `ConversationHomes` and saves back when it ends; no instance file is
- * mounted. Without a container runtime, a model route, or limits that leave the harness memory,
- * every turn fails with the reason.
+ * mounted. Without a container runtime or limits that leave the harness memory, every turn fails
+ * with the reason.
  */
 export const containerSandboxLayer = (options: ContainerSandboxOptions) =>
   Layer.effect(
@@ -927,19 +1052,9 @@ export const containerSandboxLayer = (options: ContainerSandboxOptions) =>
       const limits = options.limits ?? SupervisorLimits.make({});
       const detected = yield* detectSandboxRuntime(options.runtime);
       const available = Result.flatMap(detected, (runtime) =>
-        Option.match(options.route, {
-          onNone: () =>
-            Result.fail(
-              SupervisorUnavailable.make({
-                message:
-                  "Supervisor sessions reach the model through the instance's gateway, and no worker gateway is configured",
-              }),
-            ),
-          onSome: (route) =>
-            Option.match(memoryShortfall(limits), {
-              onNone: () => Result.succeed({ runtime, route }),
-              onSome: (message) => Result.fail(SupervisorUnavailable.make({ message })),
-            }),
+        Option.match(memoryShortfall(limits), {
+          onNone: () => Result.succeed(runtime),
+          onSome: (message) => Result.fail(SupervisorUnavailable.make({ message })),
         }),
       );
       if (Result.isFailure(available)) {
@@ -949,8 +1064,9 @@ export const containerSandboxLayer = (options: ContainerSandboxOptions) =>
         });
         return refusing(reason);
       }
-      const { runtime, route } = available.success;
-      const prepared = yield* makeContainerSandbox(options, runtime, route).pipe(Effect.result);
+      const prepared = yield* makeContainerSandbox(options, available.success, options.route).pipe(
+        Effect.result,
+      );
       if (Result.isFailure(prepared)) {
         yield* Effect.logWarning("Supervisor sandbox preparation failed", {
           message: prepared.failure.message,
