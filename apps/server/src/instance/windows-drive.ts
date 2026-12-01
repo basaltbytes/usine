@@ -1,5 +1,6 @@
 import type { InstanceDirectory } from "@usine/core/instance";
 import { type Brand, Effect, FileSystem, Option, Schema } from "effect";
+import { isUnder } from "../path.ts";
 
 /** A mount of a Windows drive in WSL, such as `C:\` at `/mnt/c`. */
 export interface WindowsDriveMount {
@@ -52,11 +53,6 @@ const parseMount = (line: string): Option.Option<Mount> => {
   });
 };
 
-const contains = (mountPoint: string, directory: string): boolean =>
-  mountPoint === "/" ||
-  directory === mountPoint ||
-  directory.startsWith(mountPoint.endsWith("/") ? mountPoint : `${mountPoint}/`);
-
 const isWindowsDrive = ({ type, source, superOptions }: Mount): boolean =>
   type === "drvfs" ||
   superOptions.split(/[,;]/u).includes("aname=drvfs") ||
@@ -75,7 +71,7 @@ export const windowsDriveMount = (
   let containing: Mount | undefined;
   for (const line of mountinfo.split("\n")) {
     const mount = Option.getOrUndefined(parseMount(line));
-    if (mount === undefined || !contains(mount.mountPoint, directory)) continue;
+    if (mount === undefined || !isUnder(directory, mount.mountPoint)) continue;
     // A later line at the same mount point is mounted on top of the earlier one.
     if (containing === undefined || mount.mountPoint.length >= containing.mountPoint.length) {
       containing = mount;
@@ -88,17 +84,18 @@ export const windowsDriveMount = (
 
 /**
  * Fails with `WindowsDriveInstanceError` if `directory` is on a Windows drive that WSL mounts.
- * Reads `/proc/self/mountinfo` on Linux only, and passes if it can't be read.
+ * Reads `/proc/self/mountinfo` only when `platform` is `linux`, and passes if it can't be read.
  */
 export const refuseWindowsDriveInstance = Effect.fn("Server.refuseWindowsDriveInstance")(function* (
   directory: InstanceDirectory,
+  platform: NodeJS.Platform = process.platform,
 ) {
-  if (process.platform !== "linux") return;
+  if (platform !== "linux") return;
   yield* Effect.annotateCurrentSpan({ instanceDirectory: directory });
   const fileSystem = yield* FileSystem.FileSystem;
   const mountinfo = yield* fileSystem.readFileString("/proc/self/mountinfo").pipe(
     Effect.tapError((error) =>
-      Effect.logDebug("Could not read this process's mounts; usine skips the Windows drive check", {
+      Effect.logInfo("Could not read this process's mounts; usine skips the Windows drive check", {
         reason: error.message,
       }),
     ),

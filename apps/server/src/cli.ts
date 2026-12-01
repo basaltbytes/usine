@@ -5,7 +5,8 @@ import { ConfigCommand, parseConfigCommand } from "./configuration/command.ts";
 import { tmpdir } from "node:os";
 // volatileRoots and volatileRoot synchronously normalize paths for CLI validation.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
-import { resolve, sep } from "node:path";
+import { resolve } from "node:path";
+import { isUnder } from "./path.ts";
 import { RunId } from "@usine/core/run";
 import {
   type Brand,
@@ -601,9 +602,6 @@ export const volatileRoots = (environmentTmpdir: Option.Option<string>): Readonl
   ]
     .filter((root) => root.length > 0)
     .map((root) => resolve(root));
-
-const isUnder = (directory: string, root: string): boolean =>
-  directory === root || directory.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
 
 /** Returns the volatile root that contains `directory`, if any, without resolving symlinks. */
 export const volatileRoot = (
