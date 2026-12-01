@@ -51,7 +51,10 @@ const text = (markup: string) => markup.replace(/<[^>]+>/gu, "");
 describe("HarnessName", () => {
   it("shows the harness's mark before its label", () => {
     const markup = render("marked");
-    assert.isBelow(markup.indexOf('data-slot="brand-mark"'), markup.indexOf("Marked harness"));
+    const mark = markup.indexOf('data-slot="brand-mark"');
+    assert.isAtLeast(mark, 0);
+    assert.include(markup, '<path d="M0 0H24V24H0Z" fill="#111111"');
+    assert.isBelow(mark, markup.indexOf("Marked harness"));
     assert.strictEqual(text(markup), "Marked harness");
   });
 

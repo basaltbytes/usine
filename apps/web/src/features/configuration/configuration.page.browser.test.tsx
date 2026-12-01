@@ -158,6 +158,10 @@ it("compares the models of an agent by merged task and marks the configured mode
     )
     .toBeVisible();
   await expect.element(models.getByText("Configured", { exact: true })).toBeVisible();
+  // The chart's table names each model's harness by its label.
+  await expect
+    .element(models.getByRole("rowheader", { name: "gpt-5.6-sol (Codex)", exact: true }))
+    .toBeInTheDocument();
   expect(
     models
       .getByRole("listitem")

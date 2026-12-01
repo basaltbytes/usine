@@ -86,6 +86,7 @@ describe("BrandMark", () => {
       [0, 0, 24, 24, 1],
       ["0", 0, 24, 24],
       [0, 0, 0, 24],
+      [0, 0, 24, 0],
       "0 0 24 24",
     ]) {
       assert.isTrue(Exit.isFailure(decode(mark({}, { viewBox }))), String(viewBox));

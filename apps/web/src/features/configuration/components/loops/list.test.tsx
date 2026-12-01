@@ -153,6 +153,13 @@ describe("Agents page", () => {
     const page = text(markup);
     assert.include(page, "2 agents, 1 not loaded");
     assert.include(page, "Codex");
+    // The brain names its harness by its mark, then its label.
+    const name = markup.indexOf('data-slot="harness-name"');
+    assert.isAtLeast(name, 0);
+    const harness = markup.slice(name, markup.indexOf("</span></span>", name));
+    assert.include(harness, 'data-slot="brand-mark"');
+    assert.include(harness, "<svg");
+    assert.isBelow(harness.indexOf("<svg"), harness.indexOf("<span>Codex"));
     assert.include(page, "gpt-5.6-sol");
     assert.include(page, "Flow sequence in block collection");
     assert.include(markup, 'href="/configuration/agents/reviewer"');

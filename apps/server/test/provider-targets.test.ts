@@ -16,6 +16,7 @@ import {
   WireProtocol,
 } from "@usine/core/agent/provider";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { BrandMark, MarkPath } from "@usine/core/agent/mark";
 import { preflight } from "@usine/agents/preflight";
 import { harnessesLive, ProbeTarget } from "@usine/agents/harness/node";
 import { HostLoginLock } from "@usine/agents/runtime";
@@ -642,16 +643,43 @@ it.live("logs local provider availability changes once at info across repeated p
 );
 
 it.live(
-  "gives a provider that a gateway reports without a mark the mark of this orchestrator's catalog",
+  "gives a provider that a gateway reports without a mark the catalog's mark, and keeps a reported mark",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const directory = yield* fs.makeTempDirectoryScoped();
-        // A gateway from before marks reports each provider without one.
-        const entry =
-          '{"provider":"anthropic-messages","id":"anthropic","label":"Anthropic","accepts":{"apiKey":true,"login":"claude"},"credential":null,"expiresAt":null,"lastRefresh":null}';
-        const report = `{"providers":[${entry}],"catalog":[${entry}]}`;
+        // A gateway from before marks reports `anthropic` without one. A newer gateway reports its
+        // own marks, also for a provider that this orchestrator's catalog lacks.
+        const ownMark = BrandMark.make({
+          light: {
+            viewBox: [0, 0, 24, 24],
+            paths: [MarkPath.make({ d: "M0 0H24V24H0Z", fill: "#123456" })],
+          },
+          dark: "light",
+        });
+        const entry = (slot: string, id: string, mark?: BrandMark) => {
+          const fields = {
+            provider: slot,
+            id,
+            label: id,
+            accepts: { apiKey: true, login: null },
+            credential: null,
+            expiresAt: null,
+            lastRefresh: null,
+          };
+          return mark === undefined ? fields : { ...fields, mark };
+        };
+        const earlier = entry("anthropic-messages", "anthropic");
+        const report = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+          providers: [earlier],
+          catalog: [
+            earlier,
+            entry("openai-responses", "openai", ownMark),
+            entry("future", "future", ownMark),
+            entry("other", "other"),
+          ],
+        });
         yield* fs.writeFileString(
           `${directory}/ssh`,
           `#!/bin/sh\ncat >/dev/null\nprintf '%s\\n200' '${report}'\n`,
@@ -704,7 +732,12 @@ workers:
           );
         assert.deepStrictEqual(
           reported.providers.map((provider) => [provider.id, provider.mark]),
-          [[anthropic.id, Option.getOrNull(anthropic.mark)]],
+          [
+            [anthropic.id, Option.getOrNull(anthropic.mark)],
+            [openai.id, ownMark],
+            ["future", ownMark],
+            ["other", null],
+          ],
         );
       }),
     ).pipe(
