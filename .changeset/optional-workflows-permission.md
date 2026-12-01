@@ -1,0 +1,6 @@
+---
+"@usine/github": minor
+"@usine/server": patch
+---
+
+The GitHub App's **Workflows: read and write** permission is optional. An installation that withholds it no longer fails discovery, so polling, label updates, and webhook delivery polling run as usual, and attempt tokens with `permissions: write` omit `workflows`. GitHub then refuses any agent push that adds, changes, or deletes a file under `.github/workflows/`. GitHub can also refuse a push that brings workflow changes into a branch, such as a merge of the base branch after a workflow changed there, so a fix or rebase run on such a branch fails until a person updates the branch. An installation that grants the permission gets the same tokens as before. usine reads the installation's permissions before it mints each `write` token, so granting or removing Workflows later applies to the next token, including the hourly renewal inside a running attempt, without a restart; `read` tokens never include `workflows` and mint without that read. In `@usine/github/github-app`, `REQUIRED_REPOSITORY_PERMISSIONS` no longer lists `workflows`, `APP_REPOSITORY_PERMISSIONS` lists every permission the App requests, and `Installation.workflows` records whether the installation grants it.

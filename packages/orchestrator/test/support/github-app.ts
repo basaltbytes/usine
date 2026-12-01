@@ -27,6 +27,7 @@ export const testAppLayer = Layer.succeed(GitHubApp)({
       id: InstallationId.make(1),
       accountLogin: "acme",
       appSlug: AppSlug.make("usine-test"),
+      workflows: "granted",
     }),
   ),
   botAccount: Effect.succeed(testBotAccount),

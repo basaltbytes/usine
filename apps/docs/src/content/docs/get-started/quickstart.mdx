@@ -126,7 +126,7 @@ The terminal also prints a one-time sign-in link, and the browser opens setup. O
 
 ## 6. Connect a GitHub App and your credential
 
-The App requires **Contents**, **Issues**, **Pull requests**, and **Workflows** read and write, with **Checks** and **Metadata** read-only. Write-access attempts can push changes under `.github/workflows/`; read-access tokens omit Workflows and cannot push code. For an existing App, enable **Workflows: read and write** in its repository permissions and accept the permission update on its installation. Installation checks report `workflows:write` until the installation grants it.
+The App requires **Contents**, **Issues**, and **Pull requests** read and write, with **Checks** and **Metadata** read-only. Setup also requests **Workflows: read and write**, which lets write-access attempts push changes under `.github/workflows/`. Workflows is optional: if the App or its installation withholds it, GitHub refuses any agent push that adds, changes, or deletes a workflow file. GitHub can also refuse a push that brings workflow changes into a branch, such as a merge of the base branch after a workflow changed there, so a fix or rebase run on such a branch fails until a person updates the branch. Read-access tokens omit Workflows and cannot push code. usine reads the installation's permissions before it mints each write-access token, so granting or removing Workflows later applies to the next token, including the hourly renewal inside a running attempt, without a restart.
 
 In the setup screen:
 

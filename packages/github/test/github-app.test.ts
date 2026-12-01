@@ -26,7 +26,14 @@ const credentials = AppCredentials.make({
   privateKey: Redacted.make(PrivateKey.make(privatePem)),
 });
 
-const permissions = { ...REQUIRED_REPOSITORY_PERMISSIONS };
+const permissions = { ...REQUIRED_REPOSITORY_PERMISSIONS, workflows: "write" };
+const withoutWorkflows = {
+  checks: "read",
+  contents: "write",
+  issues: "write",
+  metadata: "read",
+  pull_requests: "write",
+};
 const TokenRequestBody = Schema.Struct({
   permissions: Schema.Record(Schema.String, Schema.String),
   repository_ids: Schema.OptionFromOptionalKey(Schema.Array(Schema.Int)),
@@ -77,6 +84,65 @@ const jwtJson = (part: string) =>
       Buffer.from(base64, "base64").toString("utf8"),
     );
   });
+
+const project = CoveredProject.make({
+  installationId: InstallationId.make(77),
+  repository: RepositoryName.make("basaltbytes/usine"),
+  repositoryId: RepositoryId.make(99),
+});
+
+/**
+ * Answers discovery with the permissions that `granted` returns at that moment and mints tokens
+ * as GitHub does: a request for a permission the installation doesn't grant gets HTTP 422.
+ * Appends each token request body to `bodies`, and each request's method and path to `requests`.
+ */
+const installationClient = (
+  granted: () => Readonly<Record<string, string>>,
+  bodies: Array<typeof TokenRequestBody.Type>,
+  requests: Array<string> = [],
+) =>
+  HttpClient.make((request) =>
+    Effect.gen(function* () {
+      requests.push(`${request.method} ${new URL(request.url).pathname}`);
+      if (request.method === "GET") {
+        return jsonResponse(request, [{ ...installation, permissions: granted() }]);
+      }
+      const body = yield* requestJson(request);
+      bodies.push(body);
+      const current = granted();
+      const ungranted = Object.entries(body.permissions).filter(
+        ([permission, level]) =>
+          current[permission] !== level && !(level === "read" && current[permission] === "write"),
+      );
+      if (ungranted.length > 0) {
+        return jsonResponse(
+          request,
+          { message: "The permissions requested are not granted to this installation." },
+          422,
+        );
+      }
+      const expiresAt = DateTime.formatIso(
+        DateTime.makeUnsafe((yield* Clock.currentTimeMillis) + 50 * 60 * 1_000),
+      );
+      return jsonResponse(
+        request,
+        Option.isSome(body.repository_ids)
+          ? {
+              token: "worker-secret",
+              expires_at: expiresAt,
+              repositories: [{ id: 99, full_name: "basaltbytes/usine" }],
+            }
+          : { token: "installation-secret", expires_at: expiresAt },
+      );
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.EncodeError({ request: request, cause }),
+          }),
+      ),
+    ),
+  );
 
 const appLayer = (client: HttpClient.HttpClient) =>
   GitHubApp.layer.pipe(
@@ -192,11 +258,12 @@ describe("GitHubApp", () => {
         assert.strictEqual(Redacted.value(worker.value), "worker-secret");
         yield* app.workerToken(covered, "write");
 
-        // Both orchestrator calls share one lease; each Worker call mints a new token.
+        // Both orchestrator calls share one lease; each worker call reads the installation's
+        // current permissions and mints a new token.
         const discoveries = requests.filter((request) =>
           request.url.endsWith("/app/installations?per_page=2"),
         );
-        assert.strictEqual(discoveries.length, 1);
+        assert.strictEqual(discoveries.length, 3);
         const tokenRequests = requests.filter((request) => request.method === "POST");
         const wideRequests = yield* Effect.filter(tokenRequests, (request) =>
           Effect.gen(function* () {
@@ -207,13 +274,11 @@ describe("GitHubApp", () => {
         assert.strictEqual(tokenRequests.length, 3);
         for (const request of tokenRequests) {
           const body = yield* requestJson(request);
-          assert.deepStrictEqual(body.permissions, REQUIRED_REPOSITORY_PERMISSIONS);
-          assert.strictEqual(body.permissions.workflows, "write");
+          assert.deepStrictEqual(body.permissions, permissions);
         }
         const workerRequest = tokenRequests.at(-1);
         assert(workerRequest !== undefined);
         const workerBody = yield* requestJson(workerRequest);
-        assert.deepStrictEqual(workerBody.permissions, REQUIRED_REPOSITORY_PERMISSIONS);
         assert(Option.isSome(workerBody.repository_ids));
         assert.deepStrictEqual(workerBody.repository_ids.value, [99]);
 
@@ -292,63 +357,136 @@ describe("GitHubApp", () => {
     }).pipe(Effect.provide(appLayer(client)));
   });
 
-  it.live("mints workflow push permission only for a write loop", () => {
-    const expiresAt = DateTime.formatIso(
-      DateTime.makeUnsafe(DateTime.toEpochMillis(DateTime.nowUnsafe()) + 50 * 60 * 1_000),
-    );
+  it.live.each([
+    {
+      grant: "grants",
+      granted: permissions,
+      write: {
+        checks: "read",
+        contents: "write",
+        issues: "write",
+        metadata: "read",
+        pull_requests: "write",
+        workflows: "write",
+      },
+    },
+    {
+      grant: "withholds",
+      granted: withoutWorkflows,
+      write: {
+        checks: "read",
+        contents: "write",
+        issues: "write",
+        metadata: "read",
+        pull_requests: "write",
+      },
+    },
+  ])(
+    "mints workflow push permission only for a write loop when the installation $grant it",
+    ({ granted, write }) => {
+      const bodies: Array<typeof TokenRequestBody.Type> = [];
+
+      return Effect.gen(function* () {
+        const app = yield* GitHubApp;
+        const readToken = yield* app.workerToken(project, "read");
+        const writeToken = yield* app.workerToken(project, "write");
+        assert(
+          readToken.scope._tag === "SingleRepository" &&
+            writeToken.scope._tag === "SingleRepository",
+        );
+        assert.strictEqual(readToken.scope.permissions, "read");
+        assert.strictEqual(writeToken.scope.permissions, "write");
+        assert.deepStrictEqual(
+          bodies.map(({ permissions }) => permissions),
+          [
+            {
+              checks: "read",
+              contents: "read",
+              issues: "write",
+              metadata: "read",
+              pull_requests: "write",
+            },
+            write,
+          ],
+        );
+      }).pipe(Effect.provide(appLayer(installationClient(() => granted, bodies))));
+    },
+  );
+
+  it.live("discovers an installation that withholds workflows and mints tokens without it", () => {
     const bodies: Array<typeof TokenRequestBody.Type> = [];
-    const client = HttpClient.make((request) =>
-      Effect.gen(function* () {
-        const decodedValue2 = yield* requestJson(request);
-        bodies.push(decodedValue2);
-        return jsonResponse(request, {
-          token: "worker-secret",
-          expires_at: expiresAt,
-          repositories: [{ id: 99, full_name: "basaltbytes/usine" }],
-        });
-      }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new HttpClientError.HttpClientError({
-              reason: new HttpClientError.EncodeError({ request: request, cause }),
-            }),
-        ),
-      ),
-    );
-    const project = CoveredProject.make({
-      installationId: InstallationId.make(77),
-      repository: RepositoryName.make("basaltbytes/usine"),
-      repositoryId: RepositoryId.make(99),
-    });
 
     return Effect.gen(function* () {
       const app = yield* GitHubApp;
-      const read = yield* app.workerToken(project, "read");
-      const write = yield* app.workerToken(project, "write");
-      assert(read.scope._tag === "SingleRepository" && write.scope._tag === "SingleRepository");
-      assert.strictEqual(read.scope.permissions, "read");
-      assert.strictEqual(write.scope.permissions, "write");
+      assert.strictEqual((yield* app.installation).workflows, "withheld");
+      const token = yield* app.installationToken;
+      assert.strictEqual(Redacted.value(token.value), "installation-secret");
       assert.deepStrictEqual(
         bodies.map(({ permissions }) => permissions),
-        [
-          {
-            checks: "read",
-            contents: "read",
-            issues: "write",
-            metadata: "read",
-            pull_requests: "write",
-          },
-          {
-            checks: "read",
-            contents: "write",
-            issues: "write",
-            metadata: "read",
-            pull_requests: "write",
-            workflows: "write",
-          },
-        ],
+        [withoutWorkflows],
       );
+    }).pipe(Effect.provide(appLayer(installationClient(() => withoutWorkflows, bodies))));
+  });
+
+  it.live("mints a read token without reading the installation", () => {
+    const requests: Array<string> = [];
+
+    return Effect.gen(function* () {
+      const app = yield* GitHubApp;
+      yield* app.workerToken(project, "read");
+      assert.deepStrictEqual(requests, ["POST /app/installations/77/access_tokens"]);
+    }).pipe(Effect.provide(appLayer(installationClient(() => permissions, [], requests))));
+  });
+
+  it.live.each([
+    {
+      discovery: "an outage",
+      answer: () => new Response("upstream timeout", { status: 503 }),
+      refusal: false,
+    },
+    {
+      discovery: "a suspended installation",
+      answer: () =>
+        new Response(jsonKey([{ ...installation, suspended_at: "2026-10-01T00:00:00Z" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      refusal: true,
+    },
+  ])("fails a write token without minting it after $discovery", ({ answer, refusal }) => {
+    const mints: Array<string> = [];
+    const client = HttpClient.make((request) =>
+      Effect.sync(() => {
+        if (request.method !== "POST") return HttpClientResponse.fromWeb(request, answer());
+        mints.push(request.url);
+        return jsonResponse(request, { message: "unexpected token request" }, 500);
+      }),
+    );
+
+    return Effect.gen(function* () {
+      const app = yield* GitHubApp;
+      const failure = yield* app.workerToken(project, "write").pipe(Effect.flip);
+      assert.strictEqual(isRefusal(failure), refusal);
+      assert.deepStrictEqual(mints, []);
     }).pipe(Effect.provide(appLayer(client)));
+  });
+
+  it.live("follows a later workflows grant or withdrawal on the next worker token", () => {
+    const bodies: Array<typeof TokenRequestBody.Type> = [];
+    let granted: typeof permissions | typeof withoutWorkflows = withoutWorkflows;
+
+    return Effect.gen(function* () {
+      const app = yield* GitHubApp;
+      yield* app.workerToken(project, "write");
+      granted = permissions;
+      yield* app.workerToken(project, "write");
+      granted = withoutWorkflows;
+      yield* app.workerToken(project, "write");
+      assert.deepStrictEqual(
+        bodies.map(({ permissions }) => permissions.workflows),
+        [undefined, "write", undefined],
+      );
+    }).pipe(Effect.provide(appLayer(installationClient(() => granted, bodies))));
   });
 
   it.live("renews the shared lease once its token is about to expire", () => {
@@ -381,30 +519,26 @@ describe("GitHubApp", () => {
     );
     const client = HttpClient.make((request) =>
       Effect.succeed(
-        jsonResponse(request, {
-          token: "wrong-scope",
-          expires_at: expiresAt,
-          repositories: [
-            { id: 99, full_name: "basaltbytes/usine" },
-            { id: 100, full_name: "basaltbytes/other" },
-          ],
-        }),
+        request.method === "GET"
+          ? jsonResponse(request, [installation])
+          : jsonResponse(request, {
+              token: "wrong-scope",
+              expires_at: expiresAt,
+              repositories: [
+                { id: 99, full_name: "basaltbytes/usine" },
+                { id: 100, full_name: "basaltbytes/other" },
+              ],
+            }),
       ),
     );
 
     return Effect.gen(function* () {
       const app = yield* GitHubApp;
-      const failure = yield* app
-        .workerToken(
-          CoveredProject.make({
-            installationId: InstallationId.make(77),
-            repository: RepositoryName.make("basaltbytes/usine"),
-            repositoryId: RepositoryId.make(99),
-          }),
-          "write",
-        )
-        .pipe(Effect.flip);
+      const failure = yield* app.workerToken(project, "write").pipe(Effect.flip);
       assert.strictEqual(failure._tag, "InvalidGitHubResponseError");
+      if (failure._tag === "InvalidGitHubResponseError") {
+        assert.strictEqual(failure.operation, "mint-worker-token");
+      }
     }).pipe(Effect.provide(appLayer(client)));
   });
 
@@ -452,26 +586,19 @@ describe("GitHubApp", () => {
     );
     const client = HttpClient.make((request) =>
       Effect.succeed(
-        jsonResponse(request, {
-          token: "long-lived",
-          expires_at: expiresAt,
-          repositories: [{ id: 99, full_name: "basaltbytes/usine" }],
-        }),
+        request.method === "GET"
+          ? jsonResponse(request, [installation])
+          : jsonResponse(request, {
+              token: "long-lived",
+              expires_at: expiresAt,
+              repositories: [{ id: 99, full_name: "basaltbytes/usine" }],
+            }),
       ),
     );
 
     return Effect.gen(function* () {
       const app = yield* GitHubApp;
-      const failure = yield* app
-        .workerToken(
-          CoveredProject.make({
-            installationId: InstallationId.make(77),
-            repository: RepositoryName.make("basaltbytes/usine"),
-            repositoryId: RepositoryId.make(99),
-          }),
-          "write",
-        )
-        .pipe(Effect.flip);
+      const failure = yield* app.workerToken(project, "write").pipe(Effect.flip);
       assert.strictEqual(failure._tag, "InvalidGitHubResponseError");
       if (failure._tag === "InvalidGitHubResponseError") {
         assert.match(failure.message, /one-hour lifetime/u);
@@ -500,16 +627,12 @@ describe("GitHubApp", () => {
     ];
     const client = HttpClient.make((request) =>
       Effect.sync(() => {
+        if (request.method === "GET") return jsonResponse(request, [installation]);
         const answer = answers.shift();
         if (answer === undefined) return assert.fail("unexpected request");
         return HttpClientResponse.fromWeb(request, answer);
       }),
     );
-    const project = CoveredProject.make({
-      installationId: InstallationId.make(77),
-      repository: RepositoryName.make("basaltbytes/usine"),
-      repositoryId: RepositoryId.make(99),
-    });
 
     return Effect.gen(function* () {
       const app = yield* GitHubApp;
@@ -543,21 +666,13 @@ describe("GitHubApp", () => {
     }).pipe(Effect.provide(appLayer(client)));
   });
 
-  it.live.each([
-    { granted: { ...permissions, contents: "read" }, missing: ["contents:write"] },
-    {
-      granted: Object.fromEntries(
-        Object.entries(permissions).filter(([permission]) => permission !== "workflows"),
-      ),
-      missing: ["workflows:write"],
-    },
-  ])("reports missing $missing before minting a token", ({ granted, missing }) => {
+  it.live("reports a missing required permission before minting a token", () => {
     const client = HttpClient.make((request) =>
       Effect.succeed(
         jsonResponse(request, [
           {
             ...installation,
-            permissions: granted,
+            permissions: { ...permissions, contents: "read" },
           },
         ]),
       ),
@@ -568,7 +683,7 @@ describe("GitHubApp", () => {
       const failure = yield* app.installation.pipe(Effect.flip);
       assert.strictEqual(failure._tag, "AppPermissionError");
       if (failure._tag === "AppPermissionError") {
-        assert.deepStrictEqual(failure.missing, missing);
+        assert.deepStrictEqual(failure.missing, ["contents:write"]);
       }
       assert.isTrue(isRefusal(failure));
     }).pipe(Effect.provide(appLayer(client)));
