@@ -1,6 +1,6 @@
 import type { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
-import { type Brand, Schema } from "effect";
+import { type Brand, Effect, Schema } from "effect";
 import { InstallationId, RepositoryId, Installation, type TokenScope } from "./installation.ts";
 
 /** The repository permissions required for polling, label updates, and agent-authored changes. */
@@ -23,7 +23,7 @@ export type RequiredRepositoryPermission = keyof typeof REQUIRED_REPOSITORY_PERM
 /**
  * The repository permissions that the App requests: the required ones and `workflows`, which an
  * installation may withhold. Tokens then omit `workflows`, so GitHub refuses agent pushes that
- * change GitHub workflow files.
+ * add, change, or delete GitHub workflow files.
  */
 export const APP_REPOSITORY_PERMISSIONS = {
   ...REQUIRED_REPOSITORY_PERMISSIONS,
@@ -31,7 +31,8 @@ export const APP_REPOSITORY_PERMISSIONS = {
   workflows: "write",
 } as const;
 
-type TokenPermissions = Readonly<
+/** The repository permissions that one installation token requests. */
+export type TokenPermissions = Readonly<
   Partial<Record<keyof typeof APP_REPOSITORY_PERMISSIONS, "read" | "write">>
 >;
 
@@ -76,20 +77,22 @@ export const WORKER_TOKEN_PERMISSIONS = {
 /**
  * Returns the repository permissions to request for a token of `scope`: the shared token gets
  * `APP_REPOSITORY_PERMISSIONS`, and an attempt token gets its level's `WORKER_TOKEN_PERMISSIONS`.
- * Omits `workflows` when the installation withholds it, because GitHub refuses a token request
- * for a permission that the installation doesn't grant.
+ * Runs `workflows` for the installation's grant only when that set includes `workflows`, so a
+ * `read` token never runs it. Omits `workflows` when the installation withholds it, because
+ * GitHub refuses a token request for a permission that the installation doesn't grant.
  */
-export const tokenPermissions = (
+export const tokenPermissions = <E>(
   scope: TokenScope,
-  workflows: Installation["workflows"],
-): TokenPermissions => {
-  const { workflows: level, ...granted }: TokenPermissions =
+  workflows: Effect.Effect<Installation["workflows"], E>,
+): Effect.Effect<TokenPermissions, E> => {
+  const { workflows: level, ...others }: TokenPermissions =
     scope._tag === "InstallationWide"
       ? APP_REPOSITORY_PERMISSIONS
       : WORKER_TOKEN_PERMISSIONS[scope.permissions];
-  return workflows === "granted" && level !== undefined
-    ? { ...granted, workflows: level }
-    : granted;
+  if (level === undefined) return Effect.succeed(others);
+  return Effect.map(workflows, (grant) =>
+    grant === "granted" ? { ...others, workflows: level } : others,
+  );
 };
 
 const grants = (actual: string | undefined, required: "read" | "write"): boolean =>

@@ -29,6 +29,7 @@ import {
   type CoveredProject,
   type InstalledRepository,
   type ProjectAccess,
+  type TokenPermissions,
   deriveProjectAccess,
   missingPermissions,
   tokenPermissions,
@@ -94,25 +95,19 @@ const TokenResponse = Schema.Struct({
   repositories: Schema.OptionFromOptionalKey(Schema.Array(RepositoryResponse)),
 }).pipe(Schema.encodeKeys({ expiresAt: "expires_at" }));
 
-/**
- * Returns the operation name and request body for minting a token of `scope` from an
- * installation whose `workflows` grant is `workflows`.
- */
+/** Returns the operation name and request body for minting a token of `scope` with `permissions`. */
 const mintPlan = (
   scope: TokenScope,
-  workflows: Installation["workflows"],
+  permissions: TokenPermissions,
 ): { operation: GitHubOperation; body: Schema.Json } =>
   scope._tag === "InstallationWide"
     ? {
         operation: "mint-installation-token",
-        body: { permissions: tokenPermissions(scope, workflows) },
+        body: { permissions },
       }
     : {
         operation: "mint-worker-token",
-        body: {
-          permissions: tokenPermissions(scope, workflows),
-          repository_ids: [scope.repositoryId],
-        },
+        body: { permissions, repository_ids: [scope.repositoryId] },
       };
 
 /**
@@ -162,9 +157,10 @@ export class GitHubApp extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<ProjectAccess>, GitHubAppError>;
     /**
      * Mints a new token for `project` on every call, using `permissions` to select the loop's
-     * `WORKER_TOKEN_PERMISSIONS` (ADR 0011). Reads the installation again first and omits
-     * `workflows` if the installation now withholds it. Fails with `InvalidGitHubResponseError`
-     * if GitHub does not confirm exactly the covered repository ID or returns an invalid expiry.
+     * `WORKER_TOKEN_PERMISSIONS` (ADR 0011). For `write`, reads the installation again first and
+     * omits `workflows` if the installation now withholds it; a failed read fails the mint.
+     * Fails with `InvalidGitHubResponseError` if GitHub does not confirm exactly the covered
+     * repository ID or returns an invalid expiry.
      */
     readonly workerToken: (
       project: CoveredProject,
@@ -296,7 +292,7 @@ export class GitHubApp extends Context.Service<
         yield* Effect.annotateCurrentSpan({ installationId: found.id, workflows });
         if (workflows === "withheld") {
           yield* Effect.logInfo(
-            "The GitHub App installation withholds workflows: write; tokens omit it, so GitHub refuses pushes that change workflow files",
+            "The GitHub App installation withholds workflows: write; tokens omit it, so GitHub refuses pushes that add, change, or delete workflow files",
             { installationId: found.id },
           );
         }
@@ -308,18 +304,23 @@ export class GitHubApp extends Context.Service<
         });
       });
 
+      /**
+       * Mints a token of `scope`. Runs `workflows` for the installation's grant only if the
+       * scope's permissions include `workflows`; its failure fails the mint before any request.
+       */
       const mintToken = Effect.fn("GitHubApp.mintToken")(function* (
         installationId: InstallationId,
         scope: TokenScope,
-        workflows: Installation["workflows"],
+        workflows: Effect.Effect<Installation["workflows"], GitHubAppError>,
       ) {
-        const { operation, body } = mintPlan(scope, workflows);
+        const permissions = yield* tokenPermissions(scope, workflows);
+        const { operation, body } = mintPlan(scope, permissions);
         yield* Effect.annotateCurrentSpan({
           installationId,
           operation,
           scope: scope._tag,
           permissions: scope._tag === "SingleRepository" ? scope.permissions : "installation",
-          workflows,
+          workflows: permissions.workflows !== undefined,
         });
         const jwt = yield* sign();
         const response = yield* fetchJson(
@@ -407,7 +408,7 @@ export class GitHubApp extends Context.Service<
             const token = yield* mintToken(
               installation.id,
               InstallationWide.make(),
-              installation.workflows,
+              Effect.succeed(installation.workflows),
             );
             const renewed: Lease = { installation, token };
             const stored: [Lease, Option.Option<Lease>] = [renewed, Option.some(renewed)];
@@ -501,23 +502,20 @@ export class GitHubApp extends Context.Service<
           const installed = yield* installedRepositories(token);
           return deriveProjectAccess(installation, registry, installed);
         }),
-        workerToken: Effect.fn("GitHubApp.workerToken")(function* (
-          project: CoveredProject,
-          permissions: LoopPermissions,
-        ) {
-          // Reads the installation's current grants instead of the lease's, so a change to the
-          // optional workflows permission applies to the next attempt token.
-          const installation = yield* discoverInstallation();
-          return yield* mintToken(
-            project.installationId,
-            SingleRepository.make({
-              repository: project.repository,
-              repositoryId: project.repositoryId,
-              permissions,
-            }),
-            installation.workflows,
-          );
-        }),
+        workerToken: Effect.fn("GitHubApp.workerToken")(
+          (project: CoveredProject, permissions: LoopPermissions) =>
+            mintToken(
+              project.installationId,
+              SingleRepository.make({
+                repository: project.repository,
+                repositoryId: project.repositoryId,
+                permissions,
+              }),
+              // The installation's current grant, not the lease's, so a later change to
+              // `workflows` applies to the next token.
+              discoverInstallation().pipe(Effect.map(({ workflows }) => workflows)),
+            ),
+        ),
       };
     }),
   );

@@ -94,14 +94,16 @@ const project = CoveredProject.make({
 /**
  * Answers discovery with the permissions that `granted` returns at that moment and mints tokens
  * as GitHub does: a request for a permission the installation doesn't grant gets HTTP 422.
- * Appends each token request body to `bodies`.
+ * Appends each token request body to `bodies`, and each request's method and path to `requests`.
  */
 const installationClient = (
   granted: () => Readonly<Record<string, string>>,
   bodies: Array<typeof TokenRequestBody.Type>,
+  requests: Array<string> = [],
 ) =>
   HttpClient.make((request) =>
     Effect.gen(function* () {
+      requests.push(`${request.method} ${new URL(request.url).pathname}`);
       if (request.method === "GET") {
         return jsonResponse(request, [{ ...installation, permissions: granted() }]);
       }
@@ -424,6 +426,49 @@ describe("GitHubApp", () => {
         [withoutWorkflows],
       );
     }).pipe(Effect.provide(appLayer(installationClient(() => withoutWorkflows, bodies))));
+  });
+
+  it.live("mints a read token without reading the installation", () => {
+    const requests: Array<string> = [];
+
+    return Effect.gen(function* () {
+      const app = yield* GitHubApp;
+      yield* app.workerToken(project, "read");
+      assert.deepStrictEqual(requests, ["POST /app/installations/77/access_tokens"]);
+    }).pipe(Effect.provide(appLayer(installationClient(() => permissions, [], requests))));
+  });
+
+  it.live.each([
+    {
+      discovery: "an outage",
+      answer: () => new Response("upstream timeout", { status: 503 }),
+      refusal: false,
+    },
+    {
+      discovery: "a suspended installation",
+      answer: () =>
+        new Response(jsonKey([{ ...installation, suspended_at: "2026-10-01T00:00:00Z" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      refusal: true,
+    },
+  ])("fails a write token without minting it after $discovery", ({ answer, refusal }) => {
+    const mints: Array<string> = [];
+    const client = HttpClient.make((request) =>
+      Effect.sync(() => {
+        if (request.method !== "POST") return HttpClientResponse.fromWeb(request, answer());
+        mints.push(request.url);
+        return jsonResponse(request, { message: "unexpected token request" }, 500);
+      }),
+    );
+
+    return Effect.gen(function* () {
+      const app = yield* GitHubApp;
+      const failure = yield* app.workerToken(project, "write").pipe(Effect.flip);
+      assert.strictEqual(isRefusal(failure), refusal);
+      assert.deepStrictEqual(mints, []);
+    }).pipe(Effect.provide(appLayer(client)));
   });
 
   it.live("follows a later workflows grant or withdrawal on the next worker token", () => {

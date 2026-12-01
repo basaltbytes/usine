@@ -32,7 +32,8 @@ export class Installation extends Schema.Class<
   appSlug: AppSlug,
   /**
    * Whether the installation grants `workflows: write`. Tokens minted from an installation that
-   * withholds it omit `workflows`, so GitHub refuses pushes that change GitHub workflow files.
+   * withholds it omit `workflows`, so GitHub refuses pushes that add, change, or delete GitHub
+   * workflow files.
    */
   workflows: Schema.Literals(["granted", "withheld"]),
 }) {}
