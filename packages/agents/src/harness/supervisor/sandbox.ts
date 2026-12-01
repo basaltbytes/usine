@@ -115,6 +115,20 @@ export interface SupervisorSandboxService {
   readonly save: (seat: SupervisorSeat) => Effect.Effect<void, SupervisorUnavailable>;
 }
 
+/**
+ * Returns why turns of the supervisor that runs `brain` can't run on `sandbox` now: the sandbox's
+ * reason first, then why the instance's model route has no credential for the provider of
+ * `brain`'s harness; or `None` when they can.
+ */
+export const supervisorUnavailable = Effect.fn("SupervisorSandbox.unavailableFor")(function* (
+  sandbox: SupervisorSandboxService,
+  brain: BrainSpec,
+) {
+  const unavailable = yield* sandbox.unavailable;
+  if (Option.isSome(unavailable)) return unavailable;
+  return yield* sandbox.missingCredential(brain);
+});
+
 const noSandbox = SupervisorUnavailable.make({
   message: "This orchestrator provides no supervisor sandbox",
 });

@@ -1,6 +1,6 @@
 import { NodeCrypto, NodeFileSystem } from "@effect/platform-node";
 import { Harness } from "@usine/core/agent/brain";
-import { openai } from "@usine/core/agent/provider";
+import { anthropic, openai } from "@usine/core/agent/provider";
 import { WorkerName } from "@usine/core/worker";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
@@ -8,6 +8,13 @@ import { InstanceDirectory, InstanceId } from "@usine/core/instance";
 import { SupervisorSandbox } from "@usine/agents/supervisor";
 import { ConfigProvider, Context, FileSystem, Layer, Schema, Stream } from "effect";
 import { spawning } from "../../executor/test/supervisor/runtime-fixture.ts";
+import {
+  fakeUpstream,
+  type Received,
+  redirectingUpstream,
+} from "../../executor/test/supervisor/upstream-fixture.ts";
+import { hostModelRoute } from "@usine/executor/supervisor";
+import { hostHttpClientLayer } from "../src/http-client.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { supervisorSandboxLayer } from "../src/supervisor-sandbox.ts";
 import { TestClock } from "effect/testing";
@@ -94,6 +101,35 @@ describe("the supervisor's model route", () => {
         ConfigProvider.layer(ConfigProvider.fromUnknown({ HOME: "/nonexistent-usine-home" })),
       ]),
     ),
+  );
+});
+
+describe("the supervisor's host model route on this orchestrator's HTTP client", () => {
+  it.live("keeps the host credential off a redirect's host", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "usine-host-" });
+      yield* fs.makeDirectory(`${home}/.claude`);
+      yield* fs.writeFileString(
+        `${home}/.claude/settings.json`,
+        '{"env":{"ANTHROPIC_API_KEY":"sk-ant-host"}}',
+      );
+      const received: Array<Received> = [];
+      const elsewhere = yield* fakeUpstream(received);
+      const upstream = yield* redirectingUpstream(elsewhere);
+      const http = yield* Layer.build(hostHttpClientLayer);
+      const route = yield* hostModelRoute({
+        environment: { HOME: home },
+        upstreams: { [anthropic.slot]: upstream },
+      }).pipe(Effect.provideContext(http));
+      const failure = yield* route
+        .request(anthropic.slot, "/v1/messages", '{"model":"m"}', {
+          "content-type": "application/json",
+        })
+        .pipe(Effect.flip);
+      assert.include(failure.message, "with a redirect");
+      assert.deepStrictEqual(received, [], "the redirect's host received nothing");
+    }).pipe(Effect.scoped, Effect.provide([NodeFileSystem.layer, NodeCrypto.layer])),
   );
 });
 

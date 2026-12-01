@@ -7,6 +7,8 @@ import {
   CODEX_API_KEY_FIELD,
   codexAuthFile,
   codexHome as codexHomeIn,
+  hostCredential,
+  hostCredentialKind,
   hostEnvironment,
 } from "@usine/agents/harness";
 import {
@@ -340,34 +342,32 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
       );
     if (Number(exit) !== 0)
       return yield* failed("Could not run Codex. Check its installation and try again.");
-    const codex = yield* read(codexFile);
-    const tokenFields = Schema.decodeUnknownOption(
-      Schema.Struct({
-        last_refresh: Schema.optionalKey(Schema.String),
-        tokens: Schema.Struct({ access_token: Schema.String }),
-      }),
-    )(codex);
-    const codexTokens = Option.isSome(tokenFields)
+    // The kind that the supervisor's host route reads from the same file.
+    const credential = yield* hostCredential(hostLogins, openai.slot).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.mapBoth({ onFailure: localFailure, onSuccess: Option.map(hostCredentialKind) }),
+    );
+    const subscription = Option.contains(credential, "subscription");
+    const codexTokens = subscription
       ? yield* readAuthFile(codexFile).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
           Effect.mapError(localFailure),
           Effect.asSome,
         )
       : Option.none();
+    const lastRefresh = subscription
+      ? yield* read(codexFile).pipe(
+          Effect.map(Schema.decodeUnknownOption(Schema.Struct({ last_refresh: Schema.String }))),
+        )
+      : Option.none();
     return {
       provider: openai.slot,
       ...providerEntry(openai),
-      credential: Option.isSome(tokenFields)
-        ? ("subscription" as const)
-        : Option.isSome(
-              Schema.decodeUnknownOption(Schema.NonEmptyString)(codex[CODEX_API_KEY_FIELD]),
-            )
-          ? ("api-key" as const)
-          : null,
+      credential: Option.getOrNull(credential),
       expiresAt: Option.getOrNull(
         Option.flatMap(codexTokens, (tokens) => Option.map(tokens.expiresAt, DateTime.formatIso)),
       ),
-      lastRefresh: Option.isSome(tokenFields) ? (tokenFields.value.last_refresh ?? null) : null,
+      lastRefresh: Option.getOrNull(Option.map(lastRefresh, (fields) => fields.last_refresh)),
     };
   });
   const statusErrors = new Map<string, string>();

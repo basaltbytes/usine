@@ -1,6 +1,6 @@
 import { jsonKey } from "@usine/core/json-key";
 import { catalog } from "@usine/agents/harness";
-import { SupervisorSandbox } from "@usine/agents/supervisor";
+import { SupervisorSandbox, SupervisorUnavailable } from "@usine/agents/supervisor";
 import { EnginePersistenceError } from "@usine/engine/engine";
 import { NodeCrypto, NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
@@ -609,6 +609,36 @@ describe("Configuration view", () => {
         unavailable: null,
       });
     }),
+  );
+
+  it.effect(
+    "reports the missing model credential after the sandbox's own reason, as the conversations' status does",
+    () =>
+      Effect.gen(function* () {
+        const credential = SupervisorUnavailable.make({
+          message:
+            "The supervisor's harness, claude, has no Anthropic credential on this orchestrator host.",
+        });
+        const sandboxReason = SupervisorUnavailable.make({
+          message:
+            "The supervisor isn't ready yet: usine is checking a test container. Retry the turn later.",
+        });
+        const sandboxWith = (unavailable: Option.Option<SupervisorUnavailable>) =>
+          Layer.succeed(SupervisorSandbox)({
+            unavailable: Effect.succeed(unavailable),
+            checked: Effect.succeed(unavailable),
+            missingCredential: () => Effect.succeedSome(credential),
+            open: () => Effect.die("the view opens no sandbox"),
+            save: () => Effect.die("the view opens no sandbox"),
+          });
+        const missing = yield* readConfigurationOf(supervisorFiles, sandboxWith(Option.none()));
+        assert.strictEqual(missing.settings.supervisor?.unavailable, credential.message);
+        const preparing = yield* readConfigurationOf(
+          supervisorFiles,
+          sandboxWith(Option.some(sandboxReason)),
+        );
+        assert.strictEqual(preparing.settings.supervisor?.unavailable, sandboxReason.message);
+      }),
   );
 
   it.effect(

@@ -45,7 +45,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import { Headers, HttpClient, HttpClientRequest } from "effect/http";
+import { FetchHttpClient, Headers, HttpClient, HttpClientRequest } from "effect/http";
 import { type ModelRoute, ModelRouteError, type SupervisorRoute } from "./route.ts";
 
 /** Where the host route sends requests: the catalog's upstreams and the ChatGPT backend by default. */
@@ -72,7 +72,7 @@ const decodeHostFile = Schema.decodeUnknownOption(HostFilePath);
  * Opens the model route on the orchestrator host: each request goes to the provider with the
  * credential of the host's harness login for its slot, which the route reads at each call, so a
  * login connected or removed since the last call applies. It sends requests with the gateway's
- * upstream and header rules and follows no redirect when the client follows none. A ChatGPT
+ * upstream and header rules, and fails on a redirect, which it doesn't follow. A ChatGPT
  * login's access token is used while it's valid; an expired one, or one that the upstream
  * refuses with 401, is refreshed once, under a lock, unless the file already holds another.
  */
@@ -219,6 +219,11 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
       }
     });
 
+  /**
+   * Posts `body` to `url`. Fails on a redirect, which the route doesn't follow: a client that
+   * follows redirects itself, such as `fetch`, is told not to, so the credential never goes to
+   * the redirect's host.
+   */
   const send = (url: string, body: string, headers: Headers.Headers) =>
     client
       .execute(
@@ -229,7 +234,24 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
       )
       .pipe(
         Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
         Effect.mapError((error) => failed(`The provider request failed (${error.reason._tag})`)),
+        Effect.tap((response) =>
+          response.status >= 300 && response.status < 400
+            ? Effect.logWarning(
+                "The orchestrator host model route refused a provider's redirect, which it doesn't follow",
+                { status: response.status },
+              ).pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    failed(
+                      `The provider answered ${response.status} with a redirect, which the orchestrator host model route doesn't follow`,
+                    ),
+                  ),
+                ),
+              )
+            : Effect.void,
+        ),
       );
 
   /**

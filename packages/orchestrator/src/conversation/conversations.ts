@@ -4,6 +4,7 @@ import {
   SupervisorSandbox,
   SupervisorTurn,
   type SupervisorUnavailable,
+  supervisorUnavailable,
 } from "@usine/agents/supervisor";
 import {
   type AccessScope,
@@ -351,11 +352,8 @@ export const conversationsLayer = Layer.effect(
     const status = Effect.gen(function* () {
       const configured = yield* brain;
       if (Option.isNone(configured)) return SupervisorSetupRequired.make({ reason: notConfigured });
-      const unavailable = yield* sandbox.unavailable;
-      if (Option.isSome(unavailable))
-        return SupervisorSetupRequired.make({ reason: unavailable.value.message });
-      const missing = yield* sandbox.missingCredential(configured.value);
-      return Option.match(missing, {
+      const unavailable = yield* supervisorUnavailable(sandbox, configured.value);
+      return Option.match(unavailable, {
         onNone: (): SupervisorStatus => SupervisorReady.make({}),
         onSome: ({ message }) => SupervisorSetupRequired.make({ reason: message }),
       });

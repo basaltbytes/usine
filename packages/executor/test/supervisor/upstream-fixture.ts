@@ -52,6 +52,28 @@ export const fakeUpstream = (
     return `http://127.0.0.1:${address.port}`;
   });
 
+/**
+ * Serves an upstream on a loopback port for the scope that answers every request with a `307`
+ * to the same path at `target`. Returns its base URL.
+ */
+export const redirectingUpstream = (target: string) =>
+  Effect.gen(function* () {
+    const server = yield* NodeHttpServer.make(() => createServer(), {
+      host: "127.0.0.1",
+      port: 0,
+    });
+    yield* server.serve(
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const path = new URL(request.url, "http://upstream").pathname;
+        return HttpServerResponse.empty({ status: 307, headers: { location: `${target}${path}` } });
+      }),
+    );
+    const address = server.address;
+    assert(address._tag === "InetAddressV4");
+    return `http://127.0.0.1:${address.port}`;
+  });
+
 /** Returns an unsigned JWT that expires at `exp`, in seconds since the epoch, for `account`. */
 export const accessToken = (exp: number, account = "account-1", nonce = "") =>
   [

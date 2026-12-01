@@ -9,7 +9,13 @@ import {
   hostModelRoute,
   missingHostCredential,
 } from "../../src/supervisor/host-route.ts";
-import { accessToken, fakeUpstream, type Received } from "./upstream-fixture.ts";
+import { FetchHttpClient } from "effect/http";
+import {
+  accessToken,
+  fakeUpstream,
+  type Received,
+  redirectingUpstream,
+} from "./upstream-fixture.ts";
 
 const services = Layer.mergeAll(NodeFileSystem.layer, NodeCrypto.layer, NodeHttpClient.layerUndici);
 const encodeJson = jsonKey;
@@ -242,6 +248,31 @@ describe("the orchestrator host model route's requests", () => {
       assert.deepStrictEqual(received, []);
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
+
+  for (const [name, client] of [
+    ["undici", NodeHttpClient.layerUndici],
+    ["fetch, which follows redirects itself", FetchHttpClient.layer],
+  ] as const)
+    it.live(`keeps the credential off a redirect's host, on ${name}`, () =>
+      Effect.gen(function* () {
+        const received: Array<Received> = [];
+        const elsewhere = yield* fakeUpstream(received);
+        const upstream = yield* redirectingUpstream(elsewhere);
+        const home = yield* homeWith({
+          ".claude/settings.json": '{"env":{"ANTHROPIC_API_KEY":"sk-ant-host"}}',
+        });
+        const failure = yield* post(
+          { environment: { HOME: home }, upstreams: { [anthropic.slot]: upstream } },
+          anthropic.slot,
+          "/v1/messages",
+        ).pipe(Effect.flip);
+        assert.strictEqual(
+          failure.message,
+          "The provider answered 307 with a redirect, which the orchestrator host model route doesn't follow",
+        );
+        assert.deepStrictEqual(received, [], "the redirect's host received nothing");
+      }).pipe(Effect.scoped, Effect.provide([NodeFileSystem.layer, NodeCrypto.layer, client])),
+    );
 });
 
 describe("the orchestrator host model route's ChatGPT login", () => {

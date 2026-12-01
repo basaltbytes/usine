@@ -7,7 +7,7 @@ Ask the supervisor about runs, tasks, and the source of a project or the whole i
 
 ## Prerequisites
 
-- A [supervisor](/reference/configuration/settings/#supervisor) configured on a Linux orchestrator host with Docker or Podman that can run its container. See [Host requirements](/reference/configuration/settings/#host-requirements).
+- A [supervisor](/reference/configuration/settings/#supervisor) configured on an orchestrator host that can run its container: Linux with Docker or Podman, macOS with Docker Desktop, or Windows through WSL2. See [Host requirements](/reference/configuration/settings/#host-requirements).
 - A credential for the supervisor's harness: on a worker gateway, or, without one, a provider that you connected in **Settings > Provider connections** or with [`usine login`](/reference/cli/#usine-login-and-usine-logout), as for local attempts. See [Model route](/reference/configuration/settings/#model-route).
 - Project operator access or a higher role to post. Project viewers can read a project's conversations.
 

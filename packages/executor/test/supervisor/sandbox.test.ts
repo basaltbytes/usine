@@ -32,6 +32,7 @@ import {
   Result,
   Schema,
   Scope,
+  Stream,
 } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -168,7 +169,6 @@ describe("the supervisor sandbox's container runtime", () => {
           directory: `/source:${repository},tree`,
         }),
       ),
-      relayDirectory: "/tmp/usine-supervisor-1",
     });
     const pairs = args.slice(0, -1).map((arg, index) => `${arg} ${args[index + 1]}`);
     for (const pair of [
@@ -185,8 +185,6 @@ describe("the supervisor sandbox's container runtime", () => {
       '--mount type=bind,"source=/instance/.usine/supervisor/conversations/c1/workspace","destination=/instance/.usine/supervisor/conversations/c1/workspace",readonly',
       // The conversation's directory in the sandbox is in memory, bounded by the kernel.
       '--mount type=tmpfs,"destination=/instance/.usine/supervisor/conversations/c1",tmpfs-size=134217728,tmpfs-mode=1777',
-      // A writable relay directory would let a shell replace the socket that ends the container.
-      '--mount type=bind,"source=/tmp/usine-supervisor-1","destination=/run/usine",readonly',
     ])
       assert.include(pairs, pair);
     assert.include(args, "--read-only");
@@ -208,6 +206,12 @@ describe("the supervisor sandbox's container runtime", () => {
     );
     const sourceMounts = args.filter((arg) => arg.includes('"source=/source:'));
     assert.lengthOf(sourceMounts, 2);
+    // The relay goes over the runtime's exec channel: the workspace and the sources are the only
+    // host paths in the sandbox.
+    assert.lengthOf(
+      args.filter((arg) => arg.startsWith("type=bind")),
+      3,
+    );
     assert.isTrue(sourceMounts.every((mount) => mount.endsWith(",readonly")));
     assert.include(sourceMounts[0]!, '"source=/source:acme/one,tree"');
   });
@@ -467,14 +471,17 @@ describe("a supervisor sandbox on a container runtime", () => {
         const turn = yield* sandbox
           .open(codexTurn("supervisor:c1"))
           .pipe(Effect.scoped, Effect.flip, Effect.forkChild);
-        // The sandbox starts on the host's clock; its relay's wait runs on the test clock.
+        // The sandbox starts on the host's clock; its relay's wait runs on the test clock. The
+        // startup check probes its own relay first, so the wait is for the turn's probe.
+        const turnProbed = () => {
+          const started = turnRuns(calls).map((args) => args[args.indexOf("--name") + 1]);
+          return calls.some(
+            ([, command, name, program]) =>
+              command === "exec" && program === "node" && started.includes(name),
+          );
+        };
         yield* TestClock.withLive(
-          Effect.sleep("10 millis").pipe(
-            Effect.repeat({
-              until: () =>
-                calls.some(([, command, , program]) => command === "exec" && program === "node"),
-            }),
-          ),
+          Effect.sleep("10 millis").pipe(Effect.repeat({ until: turnProbed })),
         );
         yield* TestClock.adjust("30 seconds");
         const failure = yield* Fiber.join(turn);
@@ -895,12 +902,65 @@ describe("a supervisor sandbox on the orchestrator host's model route", () => {
       const calls: Array<ReadonlyArray<string>> = [];
       const sandbox = yield* sandboxWith(root, gatewayRoute(unusedRoute)).pipe(
         Effect.provide(
+          // The relay main listens for the harness only after the bridge connects.
           podman(calls, [], {
             starts: true,
+            checkStarts: false,
+            bridge: () => ({
+              stdout: "",
+              stderr: "Error response from daemon: container is not running\n",
+              exitCode: 126,
+            }),
+          }),
+        ),
+      );
+      const checked = yield* sandbox.checked;
+      assert(Option.isSome(checked));
+      assert.strictEqual(
+        checked.value.message,
+        "The supervisor's startup check failed: The supervisor sandbox's model relay didn't start: the relay's bridge ended with exit code 126: Error response from daemon: container is not running",
+      );
+      const run = calls.find(
+        (args) =>
+          args[1] === "run" && args.includes("usine.supervisor.conversation=usine-startup-check"),
+      );
+      assert(run !== undefined);
+      assert.isFalse(
+        run.some((arg) => arg.startsWith("type=bind") && !arg.includes("startup-check")),
+        "the check mounts nothing for the relay",
+      );
+      const check = run[run.indexOf("--name") + 1];
+      assert.deepStrictEqual(
+        calls
+          .find(
+            (args) => args[1] === "exec" && args[2] === "--interactive" && args.includes(check!),
+          )
+          ?.slice(0, 6),
+        ["podman", "exec", "--interactive", "--detach-keys", "", check],
+        "the check carries the relay over the runtime's exec channel",
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.live("gives the relay check's cause with the exit of a bridge that ended", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-supervisor-" });
+      const sandbox = yield* sandboxWith(root, gatewayRoute(unusedRoute)).pipe(
+        Effect.provide(
+          podman([], [], {
+            starts: true,
+            // The bridge ends after the relay started, while the check's request runs.
+            bridge: () => ({
+              stdout: Stream.fromEffect(Effect.sleep("100 millis")).pipe(Stream.drain),
+              stderr: "Error: read EPIPE\n",
+              exitCode: 137,
+            }),
             relayCheck: {
               stdout: "",
-              stderr: "connecting to /run/usine/model.sock failed with ENOTSUP\n",
+              stderr: "the request through port 8787 failed with ECONNRESET\n",
               exitCode: 1,
+              duration: "1 second",
             },
           }),
         ),
@@ -909,16 +969,7 @@ describe("a supervisor sandbox on the orchestrator host's model route", () => {
       assert(Option.isSome(checked));
       assert.strictEqual(
         checked.value.message,
-        "The supervisor's startup check failed: the sandbox can't reach the model relay: connecting to /run/usine/model.sock failed with ENOTSUP",
-      );
-      const run = calls.find(
-        (args) =>
-          args[1] === "run" && args.includes("usine.supervisor.conversation=usine-startup-check"),
-      );
-      assert(run !== undefined);
-      assert(
-        run.some((arg) => arg.includes("destination=/run/usine")),
-        "the check mounts the relay's directory",
+        "The supervisor's startup check failed: the sandbox can't reach the model relay: the request through port 8787 failed with ECONNRESET; the relay's bridge ended with exit code 137: Error: read EPIPE",
       );
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );

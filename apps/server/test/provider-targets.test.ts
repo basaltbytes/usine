@@ -588,9 +588,16 @@ it.live("manages ChatGPT on a local host without Claude Code", () =>
       yield* logins.disconnect("local", "chatgpt");
       assert.equal((yield* providers).credential, null);
 
-      // A key or a disconnect replaces an auth file that the status can't read.
       const authFile = `${directory}/.codex/auth.json`;
       yield* fs.makeDirectory(`${directory}/.codex`, { recursive: true });
+      // An empty access token next to an API key is the key, as the supervisor's host route reads it.
+      yield* fs.writeFileString(
+        authFile,
+        '{"OPENAI_API_KEY":"fixture-openai-key","tokens":{"access_token":""}}',
+      );
+      assert.equal((yield* providers).credential, "api-key");
+
+      // A key or a disconnect replaces an auth file that the status can't read.
       yield* fs.writeFileString(authFile, "{malformed");
       yield* logins.apiKey("local", "openai", Redacted.make("fixture-repaired-key"));
       const repaired = yield* fs.readFileString(authFile);

@@ -1,5 +1,4 @@
 import { CONTAINER_LIMITS_SCRIPT } from "../container-limits.ts";
-import { NodeHttpServer } from "@effect/platform-node";
 import { ExecShell, type ExecTransport } from "@usine/agents/child-host";
 import { catalog, type CredentialRoute, type HarnessCredential } from "@usine/agents/harness";
 import { WorkingDirectory } from "@usine/agents/runtime";
@@ -43,114 +42,22 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { collectCommand } from "../child-command.ts";
 import { type ContainerRuntime, runtimeOptions } from "../remote/runtime.ts";
-import { modelRelayServer, RELAY_CHECK_PATH, relayModelRequest } from "./model-relay.ts";
-import { type ModelRoute, ModelRouteError, type SupervisorRoute } from "./route.ts";
+import type { ModelRoute, SupervisorRoute } from "./route.ts";
+import {
+  checkRelay,
+  connectRelay,
+  MODEL_RELAY_PORT,
+  noModelRoute,
+  relayMain,
+} from "./relay-channel.ts";
 import { noNewPrivileges, ROOTLESS_PODMAN_REFUSAL } from "./privileges.ts";
 import { detectSandboxRuntime, type SandboxRuntime } from "./detect.ts";
-
-/** The port inside the sandbox on which the model relay listens, on the loopback address. */
-export const MODEL_RELAY_PORT = 8787;
-
-/** The directory inside the sandbox that holds the model relay's socket. */
-const RELAY_DIRECTORY = "/run/usine";
 
 /** The value of the harness's token variable: the route adds the instance's credential. */
 const SANDBOX_TOKEN = "usine-supervisor-sandbox";
 
-/** How often the sandbox's main process checks that the orchestrator still serves the relay. */
-const RELAY_CHECK_INTERVAL_MILLIS = 5_000;
-
-/**
- * The sandbox's main process: forwards each connection to the model relay port to the relay's
- * socket, which the orchestrator serves. The container has no other network. The heartbeat is
- * best effort; label-based cleanup owns container removal even if a session stops this process.
- */
-const RELAY_SCRIPT = String.raw`
-const net = require("node:net");
-const [port, socket, interval] = process.argv.slice(1);
-net
-  .createServer((client) => {
-    const upstream = net.connect(socket);
-    client.pipe(upstream).pipe(client);
-    client.on("error", () => upstream.destroy());
-    upstream.on("error", () => client.destroy());
-  })
-  .listen(Number(port), "127.0.0.1");
-setInterval(() => {
-  net
-    .connect(socket)
-    .on("connect", function () {
-      this.destroy();
-    })
-    .on("error", () => process.exit(0));
-}, Number(interval));
-`;
-
-/** Exits with 0 once the model relay accepts connections, and with 1 if it refuses them. */
-const RELAY_PROBE = String.raw`
-require("node:net")
-  .connect(Number(process.argv[1]), "127.0.0.1")
-  .on("connect", () => process.exit(0))
-  .on("error", () => process.exit(1));
-`;
-
-/**
- * Sends one request through the model relay's port to a path that the relay refuses, and exits
- * with 0 once the relay answers with its refusal. Otherwise prints the cause, such as the
- * connection error to the relay's socket, and exits with 1.
- */
-const RELAY_REQUEST_PROBE = String.raw`
-const net = require("node:net");
-const [port, socket, path] = process.argv.slice(1);
-const fail = (message) => {
-  process.stderr.write(message + "\n");
-  process.exit(1);
-};
-const throughSocket = (portError) =>
-  net
-    .connect(socket)
-    .on("connect", function () {
-      this.destroy();
-      fail(portError);
-    })
-    .on("error", (error) => fail("connecting to " + socket + " failed with " + (error.code ?? error.message)));
-require("node:http")
-  .get({ host: "127.0.0.1", port: Number(port), path }, (response) => {
-    let body = "";
-    response.setEncoding("utf8");
-    response.on("data", (chunk) => (body += chunk));
-    response.on("end", () =>
-      response.statusCode === 404 && body.includes("usine_model_relay")
-        ? process.exit(0)
-        : fail("the relay answered " + response.statusCode + " instead of its refusal"),
-    );
-  })
-  .on("error", (error) => throughSocket("the request through port " + port + " failed: " + error.message));
-`;
-
-/** The sandbox's main process with the model relay, as its arguments to `node`. */
-const relayMain = [
-  "-e",
-  RELAY_SCRIPT,
-  String(MODEL_RELAY_PORT),
-  `${RELAY_DIRECTORY}/model.sock`,
-  String(RELAY_CHECK_INTERVAL_MILLIS),
-];
-
 /** The model that the startup check's relay serves; the check requests none. */
 const CHECK_MODEL = ModelId.make("usine-startup-check");
-
-/** The route of a relay whose harness calls no model through it. */
-const noModelRoute: ModelRoute = {
-  credential: () => Effect.succeedNone,
-  request: () =>
-    Effect.fail(
-      ModelRouteError.make({ message: "This sandbox's harness calls no model through the relay" }),
-    ),
-};
-
-/** How long a new sandbox's model relay has to accept connections. */
-const RELAY_START_TIMEOUT = "30 seconds";
 
 /** How long a turn waits for the startup check before it asks the member to retry. */
 const READY_TIMEOUT = "30 seconds";
@@ -279,18 +186,14 @@ export const sandboxRunArguments = (options: {
   readonly image: ContainerImage;
   readonly paths: ConversationPaths;
   readonly sources: SandboxRequest["sources"];
-  readonly relayDirectory: string;
   readonly limits?: SupervisorLimits;
 }): ReadonlyArray<string> =>
   containerArguments({
     ...options,
     limits: options.limits ?? SupervisorLimits.make({}),
-    mounts: [
-      ...options.sources.map(({ repository, directory }) =>
-        bindMount(directory, `${options.paths.workspace}/${repository}`, "readonly"),
-      ),
-      bindMount(options.relayDirectory, RELAY_DIRECTORY, "readonly"),
-    ],
+    mounts: options.sources.map(({ repository, directory }) =>
+      bindMount(directory, `${options.paths.workspace}/${repository}`, "readonly"),
+    ),
     main: relayMain,
   });
 
@@ -473,15 +376,19 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
     };
   };
 
-  const serveRelay = Effect.fn("SupervisorSandbox.serveRelay")(function* (
-    socket: string,
-    route: ModelRoute,
-    model: ModelId,
-  ) {
-    // A model response streams for as long as the turn's longest answer.
-    const server = yield* NodeHttpServer.make(modelRelayServer, { path: socket });
-    yield* server.serve(relayModelRequest(route, model, limits));
-  });
+  /** Connects the model relay of the running sandbox `container` for the scope. */
+  const relay = (container: string, relayRoute: ModelRoute, model: ModelId) =>
+    connectRelay({
+      runtime: runtime.runtime,
+      container,
+      route: relayRoute,
+      model,
+      limits,
+      run: runtimeCommand,
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
 
   const startContainer = Effect.fn("SupervisorSandbox.startContainer")(function* (
     name: string,
@@ -518,50 +425,6 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
         }).pipe(Effect.as(false)),
       ),
     );
-
-  const awaitRelay = (name: string) =>
-    runtimeCommand(["exec", name, "node", "-e", RELAY_PROBE, String(MODEL_RELAY_PORT)]).pipe(
-      Effect.filterOrFail(({ exitCode }) => exitCode === 0),
-      Effect.tapError(() =>
-        Effect.logInfo("Waiting for the supervisor sandbox's model relay to start", {
-          container: name,
-        }),
-      ),
-      Effect.retry({ schedule: Schedule.spaced("200 millis") }),
-      Effect.timeout(RELAY_START_TIMEOUT),
-      Effect.mapError(() =>
-        SupervisorUnavailable.make({
-          message: `The supervisor sandbox's model relay didn't start within ${RELAY_START_TIMEOUT}`,
-        }),
-      ),
-    );
-
-  /** Fails with the cause unless a request from inside `name` gets the model relay's refusal. */
-  const checkRelay = Effect.fn("SupervisorSandbox.checkRelay")(function* (name: string) {
-    const answered = yield* runtimeCommand([
-      "exec",
-      name,
-      "node",
-      "-e",
-      RELAY_REQUEST_PROBE,
-      String(MODEL_RELAY_PORT),
-      `${RELAY_DIRECTORY}/model.sock`,
-      RELAY_CHECK_PATH,
-    ]).pipe(Effect.mapError(unavailableBecause("check the model relay")));
-    if (answered.exitCode === 0)
-      return yield* Effect.logInfo("The supervisor sandbox reached the model relay", {
-        container: name,
-      });
-    const cause = answered.stderr.trim().split("\n")[0] || `exit code ${String(answered.exitCode)}`;
-    yield* Effect.logWarning("The supervisor sandbox can't reach the model relay", {
-      container: name,
-      runtime: runtime.runtime,
-      cause,
-    });
-    return yield* SupervisorUnavailable.make({
-      message: `the sandbox can't reach the model relay: ${cause}`,
-    });
-  });
 
   /** Fails unless the runtime applied the configured CPU, memory, swap and PID limits to `name`. */
   const verifyLimits = Effect.fn("SupervisorSandbox.verifyLimits")(function* (name: string) {
@@ -658,12 +521,6 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       yield* confinedDirectory(fs, options.root, paths.workspace);
       const suffix = (yield* Random.nextIntBetween(0, 0xffffffff)).toString(16);
       const container = { runtime: runtime.runtime, name: `usine-supervisor-check-${suffix}` };
-      const relayDirectory = yield* fs
-        .makeTempDirectoryScoped({ prefix: "usine-supervisor-" })
-        .pipe(Effect.mapError(unavailableBecause("create the model relay's directory")));
-      yield* serveRelay(`${relayDirectory}/model.sock`, noModelRoute, CHECK_MODEL).pipe(
-        Effect.mapError(unavailableBecause("serve the model relay")),
-      );
       yield* Effect.addFinalizer(() => cleanup(CHECK_CONVERSATION).pipe(Effect.asVoid));
       yield* startContainer(
         container.name,
@@ -675,12 +532,12 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
           image: options.image,
           paths,
           limits,
-          mounts: [bindMount(relayDirectory, RELAY_DIRECTORY, "readonly")],
+          mounts: [],
           main: relayMain,
         }),
       );
-      yield* awaitRelay(container.name);
-      yield* checkRelay(container.name);
+      const bridge = yield* relay(container.name, noModelRoute, CHECK_MODEL);
+      yield* checkRelay(runtimeCommand, runtime.runtime, container.name, bridge);
       yield* verifyLimits(container.name);
       yield* restoreHome(spawner, container, paths.root, Option.none(), [
         [`${paths.home}/check`, "usine startup check\n"],
@@ -928,13 +785,6 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       onSome: ({ opened }) => opened,
     });
     const wiring = Option.map(wired, ({ wiring: rendered }) => rendered);
-    // A socket path has a short length limit, so the relay's directory is in the system's.
-    const relayDirectory = yield* fs
-      .makeTempDirectoryScoped({ prefix: "usine-supervisor-" })
-      .pipe(Effect.mapError(unavailableBecause("create the model relay's directory")));
-    yield* serveRelay(`${relayDirectory}/model.sock`, relayRoute, request.model).pipe(
-      Effect.mapError(unavailableBecause("serve the model relay")),
-    );
     const suffix = (yield* Random.nextIntBetween(0, 0xffffffff)).toString(16);
     const container = {
       runtime: runtime.runtime,
@@ -951,11 +801,10 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
         image: options.image,
         paths,
         sources: request.sources,
-        relayDirectory,
         limits,
       }),
     );
-    yield* awaitRelay(container.name);
+    yield* relay(container.name, relayRoute, request.model);
     yield* verifyLimits(container.name);
     const saved = yield* homes
       .load(key)
@@ -1036,10 +885,10 @@ const refusing = (reason: SupervisorUnavailable): SupervisorSandboxService => ({
 
 /**
  * The supervisor sandbox as one container per turn, on Podman or Docker on the orchestrator host.
- * The container has no network: a relay inside it forwards the harness's model requests over a
- * socket to the orchestrator, which sends them through the instance's model route, a worker
- * gateway or the orchestrator host, which adds the instance's credential. Each repository's source is mounted read-only under the working
- * directory. The harness's home is an in-memory filesystem of `conversation_size_mib`, which each
+ * The container has no network: a relay inside it carries the harness's model requests over the
+ * runtime's exec channel to the orchestrator, which sends them through the instance's model
+ * route, a worker gateway or the orchestrator host, which adds the instance's credential. Each
+ * repository's source is mounted read-only under the working directory. The harness's home is an in-memory filesystem of `conversation_size_mib`, which each
  * turn restores from `ConversationHomes` and saves back when it ends; no instance file is
  * mounted. Without a container runtime or limits that leave the harness memory, every turn fails
  * with the reason.

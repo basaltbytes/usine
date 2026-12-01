@@ -8,13 +8,18 @@ import type { ModelRoute, SupervisorRoute } from "../../src/supervisor/route.ts"
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** What a fake command prints and its exit code, or `hang` for one that never exits. */
+/**
+ * What a fake command prints and its exit code, and where its stdin goes, or `hang` for one that
+ * never exits.
+ */
 export type Answer =
   | {
       readonly stdout: string | Stream.Stream<Uint8Array>;
       readonly stderr?: string | Stream.Stream<Uint8Array>;
       readonly exitCode: number;
       readonly duration?: Duration.Input;
+      /** Takes the command's stdin instead of `inputs`. */
+      readonly stdin?: Sink.Sink<void, Uint8Array>;
     }
   | "hang";
 
@@ -62,11 +67,14 @@ export const spawning = (
                 ),
           isRunning: Effect.succeed(answered === "hang"),
           kill: () => Effect.void,
-          stdin: Sink.forEach((chunk: Uint8Array) =>
-            Effect.sync(() => {
-              read += decoder.decode(chunk);
-            }),
-          ),
+          stdin:
+            answered !== "hang" && answered.stdin !== undefined
+              ? answered.stdin
+              : Sink.forEach((chunk: Uint8Array) =>
+                  Effect.sync(() => {
+                    read += decoder.decode(chunk);
+                  }),
+                ),
           stdout: answered === "hang" ? Stream.never : output(answered.stdout),
           stderr: answered === "hang" ? Stream.never : output(answered.stderr ?? ""),
           all: Stream.empty,
@@ -87,11 +95,18 @@ export const spawning = (
 export interface RuntimeState {
   /** Whether the model relay of a turn's sandbox, but not of the startup check's, accepts connections. */
   starts: boolean;
+  /** Whether the model relay of the startup check's sandbox accepts connections; by default it does. */
+  checkStarts?: boolean;
   /**
    * How the startup check's request through the model relay answers; by default it gets the
    * relay's refusal and exits with 0.
    */
   relayCheck?: Answer;
+  /**
+   * How the bridge of the model relay of a sandbox for `conversation` answers; by default it
+   * stays open until its scope closes, as a bridge that carries no request.
+   */
+  bridge?: (conversation: string) => Answer;
   /** Whether `run` of a turn's sandbox, but not of the startup check's, never exits. */
   hangStart?: boolean;
   rejectLimits?: boolean;
@@ -104,14 +119,17 @@ export interface RuntimeState {
 }
 
 /** The arguments of a `podman exec` after its options: the container and the command. */
-const execCommand = (args: ReadonlyArray<string>) =>
-  args.slice(1).filter((arg) => arg !== "--interactive");
+const execCommand = (args: ReadonlyArray<string>) => {
+  const command = args.slice(1).filter((arg) => arg !== "--interactive");
+  return command[0] === "--detach-keys" ? command.slice(2) : command;
+};
 
 /**
  * A Podman that runs every command, and lists `left` as the containers that it still runs. As
  * Podman does, `run` refuses a `--mount` whose host path doesn't exist. `relay.starts` says
  * whether a turn's model relay accepts connections, `relay.relayCheck` how the startup check's
- * request through its relay answers, and `removes` whether `rm` succeeds. Provides saved homes
+ * request through its relay answers, `relay.bridge` how each relay's bridge answers, and
+ * `removes` whether `rm` succeeds. Provides saved homes
  * in memory too.
  */
 export const podman = (
@@ -146,12 +164,20 @@ export const podman = (
         }
         if (args[0] === "exec") {
           const [name, program, flag, , ...rest] = execCommand(args);
+          if (program === "node" && args.includes("--interactive"))
+            return relay.bridge?.(containers.get(name!) ?? "") ?? "hang";
           if (program === "node" && rest.length > 1)
             return relay.relayCheck ?? { stdout: "", exitCode: 0 };
           if (program === "node")
             return {
               stdout: "",
-              exitCode: relay.starts || containers.get(name!) === "usine-startup-check" ? 0 : 1,
+              exitCode: (
+                containers.get(name!) === "usine-startup-check"
+                  ? (relay.checkStarts ?? true)
+                  : relay.starts
+              )
+                ? 0
+                : 1,
             };
           if (program === "sh" && flag === "-ec")
             return { stdout: "", exitCode: relay.rejectLimits === true ? 1 : 0 };
