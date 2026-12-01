@@ -76,10 +76,10 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 const RELAY_URL = `http://127.0.0.1:${MODEL_RELAY_PORT}/anthropic-messages/v1/messages`;
 
 /**
- * Kills the bridge's process from inside the sandbox: the process whose arguments end with the
- * bridge socket, which isn't the relay main.
+ * Prints the process ID of the bridge, seen from inside the sandbox: each process whose arguments
+ * end with the bridge socket, except the relay main and this script.
  */
-const KILL_BRIDGE = String.raw`
+const FIND_BRIDGE = String.raw`
 const fs = require("node:fs");
 const main = Number(fs.readFileSync("/proc/1/task/1/children", "utf8").trim().split(" ")[0]);
 for (const pid of fs.readdirSync("/proc").filter((entry) => /^\d+$/.test(entry)).map(Number)) {
@@ -88,10 +88,7 @@ for (const pid of fs.readdirSync("/proc").filter((entry) => /^\d+$/.test(entry))
   try {
     args = fs.readFileSync("/proc/" + pid + "/cmdline", "utf8").split("\0").filter(Boolean);
   } catch {}
-  if (args[1] === "-e" && args.at(-1) === process.argv[1]) {
-    process.kill(pid, "SIGKILL");
-    console.log(pid);
-  }
+  if (args[1] === "-e" && args.at(-1) === process.argv[1]) console.log(pid);
 }
 `;
 const REVISION = CommitSha.make("0123456789abcdef0123456789abcdef01234567");
@@ -448,9 +445,14 @@ describe.skipIf(Option.isNone(runtime))(
             // A bridge that ends stops its sandbox, and usine doesn't restart it.
             yield* Effect.gen(function* () {
               const seat = yield* sandbox.open(turn("bridge-killed"));
-              const killed = yield* inSeat(seat, "node", ["-e", KILL_BRIDGE, RELAY_BRIDGE_SOCKET]);
-              assert.strictEqual(killed.exitCode, 0, killed.stderr);
-              assert.notStrictEqual(killed.stdout.trim(), "", "the session found the bridge");
+              const found = yield* inSeat(seat, "node", ["-e", FIND_BRIDGE, RELAY_BRIDGE_SOCKET]);
+              assert.strictEqual(found.exitCode, 0, found.stderr);
+              const pids = found.stdout.trim().split("\n").filter(Boolean);
+              assert.lengthOf(pids, 1, "the session finds the bridge");
+              // The killed bridge stops the container, and the runtime then kills this exec too
+              // (137) if it hasn't exited yet.
+              const killed = yield* inSeat(seat, "sh", ["-c", 'kill -KILL "$1"', "sh", pids[0]!]);
+              assert.include([0, 137], killed.exitCode, killed.stderr);
               yield* running(seat.host.container.name).pipe(
                 Effect.repeat({ until: (up) => !up, schedule: Schedule.spaced("100 millis") }),
                 Effect.timeout("5 seconds"),

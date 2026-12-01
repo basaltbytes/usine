@@ -1,6 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createHash } from "node:crypto";
 import { connect, createServer as createNetServer } from "node:net";
+import { platform } from "node:process";
 import { NodeHttpClient, NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ModelId } from "@usine/core/agent/brain";
@@ -311,15 +312,12 @@ describe("the relay main and bridge, run on this host", () => {
     }).pipe(Effect.scoped, Effect.provide(services)),
   );
 
-  it.live("runs 8 requests at once, and passes a 5 MiB body each way", () =>
+  it.live("runs 8 requests at once", () =>
     Effect.gen(function* () {
-      const large = "y".repeat(5 * 1024 ** 2);
       const socket = yield* relayServer({
         credential: () => Effect.succeedSome("api-key"),
-        request: (_slot, _path, body) =>
-          body.length > 1024
-            ? Effect.succeed(new Response(`${sha256(body)}\n${large}`, { status: 200 }))
-            : Effect.sleep("1 second").pipe(Effect.as(new Response("slow", { status: 200 }))),
+        request: () =>
+          Effect.sleep("1 second").pipe(Effect.as(new Response("slow", { status: 200 }))),
       });
       const { port } = yield* hostRelay(socket);
       const started = yield* Clock.currentTimeMillis;
@@ -334,7 +332,18 @@ describe("the relay main and bridge, run on this host", () => {
       );
       const elapsed = (yield* Clock.currentTimeMillis) - started;
       assert.isBelow(elapsed, 4000, `8 requests of 1 second each took ${elapsed} ms`);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  );
 
+  // A relay of its own: after the 8 requests above, the client may open a ninth connection beside
+  // its 8 idle ones, which the relay refuses by design.
+  it.live("passes a 5 MiB body each way", () =>
+    Effect.gen(function* () {
+      const large = "y".repeat(5 * 1024 ** 2);
+      const socket = yield* relayServer(
+        answering((body) => new Response(`${sha256(body)}\n${large}`, { status: 200 })),
+      );
+      const { port } = yield* hostRelay(socket);
       const body = `{"model":"m","input":"${"x".repeat(5 * 1024 ** 2)}"}`;
       const response = yield* post(port, body);
       const text = yield* response.text;
@@ -359,9 +368,11 @@ describe("the relay main and bridge, run on this host", () => {
       );
       const ended = yield* bridge.ended.pipe(Effect.timeout("10 seconds"));
       assert.deepStrictEqual(ended.exitCode, Option.some(2));
+      // The bridge runs in a Linux sandbox; this test runs it on the host, and macOS answers a
+      // connection to a file that isn't a socket with ENOTSOCK.
       assert.strictEqual(
         ended.stderr,
-        `connecting to ${directory}/relay.sock failed with ECONNREFUSED`,
+        `connecting to ${directory}/relay.sock failed with ${platform === "darwin" ? "ENOTSOCK" : "ECONNREFUSED"}`,
       );
       const exit = yield* bridge.exit;
       assert.deepStrictEqual(exit, Option.some(ended));
