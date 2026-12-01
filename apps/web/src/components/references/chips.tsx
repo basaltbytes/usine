@@ -13,6 +13,7 @@ import type { ReferencePlace } from "~/lib/references/syntax";
 import { taskNumber, taskRow } from "~/lib/tasks/model";
 import { statusLine } from "~/lib/tasks/status";
 import { cn } from "~/lib/utils";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 const CHIP = "max-w-full align-text-bottom";
 // A title in a sentence stops at 160px, about 24 characters, so a sentence with two chips takes at
@@ -36,8 +37,9 @@ type TaskChipProps = {
 export const TaskChip = ({ project, task, item, place }: TaskChipProps) => {
   const now = useNow(30_000);
   const { data: desk } = useQuery(deskQuery());
+  const harnessLabel = useHarnessLabel();
   const row = taskRow(task, desk?.notMoving ?? []);
-  const status = row === undefined ? undefined : statusLine(row, now);
+  const status = row === undefined ? undefined : statusLine(row, now, harnessLabel);
   const cell = place === "cell";
   // A done task shows its done item's icon, unless `item` is that item and its mark shows it.
   const mark =

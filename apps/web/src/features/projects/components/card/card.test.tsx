@@ -60,6 +60,8 @@ import { currentRun, itemFailure, runLineSince } from "~/lib/projects/card";
 import { laneFlows } from "~/features/projects/components/flow";
 import { elapsedLabel } from "~/lib/strings";
 import { WithRouter } from "~/lib/testing/memory-router";
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { boardOverview, taskUsageOf } from "~/lib/projects/fixture";
 
 // @ts-expect-error needsYou controls the attention ring
@@ -168,6 +170,7 @@ describe("Board Run failure copy", () => {
           ...boardRunSummary([...boardTaskRuns(card), review], review, card.items),
           run: review,
         }),
+        (harness) => harness,
       ),
       "new review failure",
     );
@@ -179,6 +182,7 @@ describe("Board Run failure copy", () => {
           ...boardRunSummary([...boardTaskRuns(card), resolved], resolved, card.items),
           run: resolved,
         }),
+        (harness) => harness,
       ),
       "old development failure",
     );
@@ -189,6 +193,7 @@ describe("Board Run failure copy", () => {
           ...boardRunSummary([resolved], resolved, card.items),
           run: resolved,
         }),
+        (harness) => harness,
       ),
       null,
     );
@@ -204,7 +209,10 @@ describe("Board Run failure copy", () => {
       items: [BoardItemLink.make({ ...issue, state: "issue-closed" })],
       needsYou: false,
     });
-    assert.strictEqual(itemFailure(closed), null);
+    assert.strictEqual(
+      itemFailure(closed, (harness) => harness),
+      null,
+    );
     assert.isNull(currentRun(closed));
   });
 });
@@ -468,10 +476,12 @@ describe("Board card stall note", () => {
     disabled: boolean,
     items: ReadonlyArray<BoardTaskView> = [suppressed, canceled, paused],
     stalled: ReadonlyArray<StalledItemView> = noted,
-  ) =>
-    renderToStaticMarkup(
+  ) => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
+    return renderToStaticMarkup(
       <PermissionsContext.Provider value={administratorPermissions}>
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={queryClient}>
           <WithRouter>
             <ProjectBoard
               project={ProjectView.make({
@@ -502,6 +512,7 @@ describe("Board card stall note", () => {
         </QueryClientProvider>
       </PermissionsContext.Provider>,
     );
+  };
 
   it("answers a suppressing Run's question from its failure note, and runs a canceled one again from the reason", () => {
     const markup = render(false);
@@ -528,7 +539,7 @@ describe("Board card stall note", () => {
     const markup = render(false, [held], heldStall(ConfigurationHeldView.make({ run: heldRun })));
     assert.match(
       markup,
-      />Held: codex refused agent developer \d+d ago\. Edit agent developer, or update codex on the worker and retry</u,
+      />Held: Codex refused agent developer \d+d ago\. Edit agent developer, or update Codex on the worker and retry</u,
     );
     // The unchanged Agent would fail again, so the card offers no Retry with current agent.
     assert.notInclude(markup, ">Retry with current agent<");

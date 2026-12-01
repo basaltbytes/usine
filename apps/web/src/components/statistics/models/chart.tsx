@@ -7,6 +7,7 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from "~/components/ui/chart";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 import { firstReviewLabel, firstReviewTitle } from "~/lib/statistics/models";
 
 const config = {
@@ -17,8 +18,9 @@ type FirstReviewChartProps = { readonly models: ReadonlyArray<ModelOutcomeView> 
 
 /** The share of each model's tasks that passed the first review, as horizontal bars. */
 export const FirstReviewChart = ({ models }: FirstReviewChartProps) => {
+  const harnessLabel = useHarnessLabel();
   const data = models.map((outcome) => ({
-    key: `${outcome.model} (${outcome.harness})`,
+    key: `${outcome.model} (${harnessLabel(outcome.harness)})`,
     model: outcome.model,
     share: Math.round((outcome.firstTimeRight / outcome.tasks) * 100),
     label: firstReviewLabel(outcome),

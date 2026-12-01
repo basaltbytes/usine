@@ -13,6 +13,8 @@ import { PageCommandsProvider } from "~/components/command-palette/context";
 import { WithRouter } from "~/lib/testing/memory-router";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { AgentName } from "@usine/core/agent";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { AttemptId } from "@usine/core/attempt";
@@ -98,6 +100,7 @@ beforeEach(async () => {
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   host = document.createElement("div");
   host.style.cssText = "width:700px;padding:24px";
   document.body.append(host);
@@ -243,7 +246,7 @@ it("retries with the current definition, describes the saved retry brain, and ed
   await expect
     .element(retry)
     .toHaveAccessibleDescription(
-      "Retry uses claude · claude-opus-4-7 from the saved agent definition.",
+      "Retry uses Claude Code · claude-opus-4-7 from the saved agent definition.",
     );
   await retry.click();
   await expect.poll(async () => (await commands.recordedInterventions()).length).toBe(2);

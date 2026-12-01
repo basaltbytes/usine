@@ -19,6 +19,7 @@ import { cardLabels, currentRun, type LabelCatalog } from "~/lib/projects/card";
 import { stallNamesLoop } from "~/lib/stall/strings";
 import { runAgainBlocked } from "~/lib/runs/strings";
 import { stallRun } from "~/lib/tasks/model";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type CardFaceProps = {
   readonly project?: ProjectId | undefined;
@@ -47,7 +48,7 @@ export const CardFace = ({
   again,
   progress,
 }: CardFaceProps) => {
-  const failure = failedRun(item);
+  const failure = failedRun(item, useHarnessLabel());
   const run = currentRun(item);
   const source =
     run === null

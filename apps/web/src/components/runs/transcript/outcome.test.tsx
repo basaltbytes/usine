@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AgentFailureView } from "@usine/orchestrator/operator";
 import { Option } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -8,7 +9,9 @@ const failure = AgentFailureView.make({ message: "The run added no outcome label
 
 const markup = (report: Option.Option<string>) =>
   renderToStaticMarkup(
-    <Outcome end={{ _tag: "Failed", failure, report, salvage: null }} outOfMemory={null} />,
+    <QueryClientProvider client={new QueryClient()}>
+      <Outcome end={{ _tag: "Failed", failure, report, salvage: null }} outOfMemory={null} />
+    </QueryClientProvider>,
   );
 
 describe("failed outcome", () => {

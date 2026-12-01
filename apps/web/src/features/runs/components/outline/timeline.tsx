@@ -9,6 +9,7 @@ import {
   type Checkpoint,
   type TurnsEntry,
 } from "~/lib/runs/transcript/document/model";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 import { observeResize } from "~/lib/observe-resize";
 import { cn } from "~/lib/utils";
 
@@ -24,7 +25,7 @@ type TimelineProps = {
  * one fold. The reading mark is on the checkpoint being read, or on its fold while the fold is closed.
  */
 export const Timeline = ({ chapter, current, onCheckpoint }: TimelineProps) => {
-  const entries = outlineEntries(chapter);
+  const entries = outlineEntries(chapter, useHarnessLabel());
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const marked =
     entries.find(

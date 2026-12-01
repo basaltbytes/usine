@@ -151,8 +151,13 @@ it.each([390])(
         await commands.configurationEditorScreenshot(`638-attention-${device}-${theme}`);
         await actions.click();
         await page.getByRole("menuitem", { name: "Details", exact: true }).click();
-        const dialog = page.getByRole("dialog", { name: needCopy(need).title, exact: true });
-        const description = dialog.getByText(needCopy(need).detail, { exact: true });
+        const dialog = page.getByRole("dialog", {
+          name: needCopy(need, (harness) => harness).title,
+          exact: true,
+        });
+        const description = dialog.getByText(needCopy(need, (harness) => harness).detail, {
+          exact: true,
+        });
         await expect.element(description).toBeVisible();
         const text = description.element();
         expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);

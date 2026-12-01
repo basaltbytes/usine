@@ -116,7 +116,7 @@ describe("Loops page", () => {
       "Condition uses an undeclared label: urgent. usine creates only the labels in Configuration > Labels.",
     );
     assert.include(markup, 'href="/configuration/agents/developer"');
-    assert.include(page, "codex · gpt-5.6-sol · high");
+    assert.include(page, "Codex · gpt-5.6-sol · high");
     assert.include(markup, 'href="/configuration/repositories/basaltbytes/site"');
     assert.include(page, "Required");
     assert.include(page, "3 runs per item before a reset");
@@ -402,7 +402,7 @@ describe("Settings page", () => {
         />
       )),
     );
-    assert.include(page, "settings.supervisor claude claude-sonnet-5-5 medium");
+    assert.include(page, "settings.supervisor Claude Code · claude-sonnet-5-5 · medium");
     assert.include(page, "Supervisor tools Read and search The harness lists only its tools");
     assert.include(
       page,
@@ -461,6 +461,19 @@ const selectLabeled = (markup: string, label: string): string => {
   return markup.slice(start, end);
 };
 
+/**
+ * Returns the markup of the choice control labeled `label`, from its label to the end of the hidden
+ * input that holds its value.
+ */
+const choiceLabeled = (markup: string, label: string): string => {
+  const start = markup.indexOf(`>${label}</label>`);
+  assert.isAtLeast(start, 0, `the form has a ${label} field`);
+  const trigger = markup.indexOf('role="combobox"', start);
+  assert.isAtLeast(trigger, 0, `the ${label} field is a choice control`);
+  const input = markup.indexOf("<input", trigger);
+  return markup.slice(start, markup.indexOf(">", input) + 1);
+};
+
 /** Returns the markup of the input labeled `label`, from its label to the end of the input tag. */
 const inputLabeled = (markup: string, label: string): string => {
   const start = markup.indexOf(`>${label}</label>`);
@@ -490,10 +503,10 @@ describe("Configuration forms", () => {
         problems={[]}
       />
     ));
-    assert.include(
-      selectLabeled(markup, "Supervisor harness"),
-      '<option value="claude" selected="">',
-    );
+    const harness = choiceLabeled(markup, "Supervisor harness");
+    assert.include(harness, 'data-slot="brand-mark"');
+    assert.include(harness, ">Claude Code</span>");
+    assert.include(harness, 'value="claude"');
     assert.include(inputLabeled(markup, "Supervisor model"), 'value="claude-sonnet-5-5"');
     assert.include(
       selectLabeled(markup, "Supervisor effort"),

@@ -1,4 +1,5 @@
 import type { ModelOutcomeView } from "@usine/orchestrator/operator";
+import { HarnessName } from "~/components/harness-name";
 import { FirstReviewChart } from "~/components/statistics/models/chart";
 import { comparisonLine, firstReviewTitle, modelLines, sameModel } from "~/lib/statistics/models";
 
@@ -9,9 +10,11 @@ type ModelEntryProps = {
 
 const ModelEntry = ({ outcome, configured }: ModelEntryProps) => (
   <li className="flex min-w-0 flex-col gap-0.5">
-    <p className="flex flex-wrap items-baseline gap-x-2">
+    <p className="flex flex-wrap items-center gap-x-2">
       <code className="font-mono text-xs text-foreground">{outcome.model}</code>
-      <span className="text-xs text-muted-foreground">{outcome.harness}</span>
+      <span className="text-xs text-muted-foreground">
+        <HarnessName harness={outcome.harness} />
+      </span>
       {configured && <span className="text-xs font-medium text-foreground">Configured</span>}
     </p>
     {modelLines(outcome).map((line) => (

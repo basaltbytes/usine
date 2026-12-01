@@ -12,6 +12,7 @@ import {
 import { needCopy, needDetailsLabel } from "~/lib/needs-you/strings";
 import { NeedItem } from "./need-item";
 import { OpenWorker } from "./open-worker";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type WorkerQuotaAskProps = {
   readonly need: WorkerQuotaNeed;
@@ -19,8 +20,9 @@ type WorkerQuotaAskProps = {
 };
 
 export const WorkerQuotaAsk = ({ need, dismiss }: WorkerQuotaAskProps) => {
+  const harnessLabel = useHarnessLabel();
   const [showDetails, setShowDetails] = useState(false);
-  const copy = needCopy(need);
+  const copy = needCopy(need, harnessLabel);
   return (
     <>
       <NeedItem

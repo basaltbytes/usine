@@ -66,9 +66,8 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
       },
     });
 
-    await page
-      .getByRole("combobox", { name: "Supervisor harness", exact: true })
-      .selectOptions("claude");
+    await page.getByRole("combobox", { name: "Supervisor harness", exact: true }).click();
+    await page.getByRole("option", { name: "Claude Code", exact: true }).click();
     await page
       .getByRole("textbox", { name: "Supervisor model", exact: true })
       .fill("claude-sonnet-5-5");

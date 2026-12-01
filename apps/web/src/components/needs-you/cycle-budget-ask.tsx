@@ -24,6 +24,7 @@ import {
 } from "~/lib/needs-you/strings";
 import { overviewQuery } from "~/lib/overview";
 import { NeedItem } from "~/components/needs-you/need-item";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type CycleBudgetAskProps = {
   readonly need: CycleBudgetNeed;
@@ -32,6 +33,7 @@ type CycleBudgetAskProps = {
 
 /** Renders the cycle budget Ask of an Item; resetting the budget does not create a Run. */
 export const CycleBudgetAsk = ({ need, dismiss }: CycleBudgetAskProps) => {
+  const harnessLabel = useHarnessLabel();
   const permitted = useCanOperateRepository(need.ask.repository);
   const [showDetails, setShowDetails] = useState(false);
   const queries = useQueryClient();
@@ -47,7 +49,7 @@ export const CycleBudgetAsk = ({ need, dismiss }: CycleBudgetAskProps) => {
   const item = Option.flatMap(taskCard(useOverview(), need.ask.itemKey), ({ items }) =>
     Option.fromNullishOr(items.find(({ itemKey }) => itemKey === need.ask.itemKey)),
   );
-  const copy = needCopy(need);
+  const copy = needCopy(need, harnessLabel);
   return (
     <>
       <NeedItem

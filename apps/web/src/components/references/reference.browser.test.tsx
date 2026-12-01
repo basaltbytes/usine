@@ -211,7 +211,7 @@ it("gives a task the mark, tone, and status that the Tasks list gives it, stalls
         .poll(() => tone(chip.element().querySelector("[data-slot=state-mark]")))
         .toEqual([expected]);
       expect(tone(listed.querySelector("[data-slot=state-mark]"))).toEqual([expected]);
-      const { words } = statusLine(row, Date.now());
+      const { words } = statusLine(row, Date.now(), (harness) => harness);
       expect(listed.textContent).toContain(words);
       expect(chip.element().textContent).toContain(words);
     } finally {
