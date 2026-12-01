@@ -14,6 +14,7 @@ import {
   SubscriptionCredential,
   WireProtocol,
 } from "./provider.ts";
+import { claudeSpark, openaiBlossom, opencodeLogo } from "./marks.ts";
 
 /** The Anthropic API, for Claude Code. Its slot keeps the name it had before providers were entries. */
 export const anthropic = ModelProvider.make({
@@ -45,6 +46,7 @@ export const anthropic = ModelProvider.make({
     }),
   ],
   upstreamVariable: Option.some(GatewayVariable.make("USINE_GATEWAY_ANTHROPIC_UPSTREAM")),
+  mark: Option.some(claudeSpark),
 });
 
 /**
@@ -78,6 +80,7 @@ export const openai = ModelProvider.make({
     }),
   ],
   upstreamVariable: Option.some(GatewayVariable.make("USINE_GATEWAY_OPENAI_UPSTREAM")),
+  mark: Option.some(openaiBlossom),
 });
 
 /** The `{model}` route of a Google Generative Language API stream. */
@@ -138,6 +141,7 @@ export const opencodeGo = ModelProvider.make({
       (header) => HeaderName.make(header),
     ),
   ),
+  mark: Option.some(opencodeLogo),
 });
 
 /**

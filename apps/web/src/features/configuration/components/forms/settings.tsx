@@ -11,6 +11,7 @@ import {
   supervisorCopy,
 } from "~/features/configuration/strings";
 import { Fields } from "./fields";
+import { harnessChoices } from "./harness-choices";
 
 export const SettingsFields = (fields: FormFieldsProps) => {
   const capabilities = useQuery(capabilitiesQuery());
@@ -86,7 +87,7 @@ export const SettingsFields = (fields: FormFieldsProps) => {
             {
               path: "settings.supervisor.harness",
               label: settingsExtraCopy.supervisorHarness,
-              options: capabilities.data?.harnesses ?? [],
+              labeledOptions: harnessChoices(capabilities.data?.harnessDetails),
               description: settingsExtraCopy.supervisorHarnessHint,
             },
             { path: "settings.supervisor.model", label: settingsExtraCopy.supervisorModel },

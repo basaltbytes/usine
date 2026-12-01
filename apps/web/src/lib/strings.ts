@@ -1,8 +1,11 @@
-import { BrainSpec } from "@usine/core/agent/brain";
+import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { LoopView, StatisticsWindow } from "@usine/orchestrator/operator";
 
-export const brainLine = (brain: Pick<BrainSpec, "harness" | "model" | "effort">): string =>
-  `${brain.harness} · ${brain.model} · ${brain.effort}`;
+/** Returns a brain as text: its harness's label, model, and effort, separated by " · ". */
+export const brainLine = (
+  brain: Pick<BrainSpec, "harness" | "model" | "effort">,
+  harnessLabel: (id: Harness) => string,
+): string => `${harnessLabel(brain.harness)} · ${brain.model} · ${brain.effort}`;
 
 /** Returns the label of a Loop trigger, using the Item kind names from Board cards. */
 export const triggerLabel = (trigger: LoopView["trigger"]): string => {

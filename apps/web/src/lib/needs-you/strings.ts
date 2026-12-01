@@ -1,3 +1,4 @@
+import type { Harness } from "@usine/core/agent/brain";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import type {
@@ -30,7 +31,8 @@ const credentialPlace = (holder: ProviderCapacityNeed["group"]["holder"]): strin
     Gateway: ({ destination }) => `through gateway ${destination}`,
   });
 
-export const needCopy = (need: NeedView): NeedCopy =>
+/** Returns a need's title and detail; `harnessLabel` names the harnesses they mention. */
+export const needCopy = (need: NeedView, harnessLabel: (id: Harness) => string): NeedCopy =>
   Match.valueTags(need, {
     UpgradeDrainNeed: ({ wait, deferredRuns }) => ({
       title: `Upgrade to ${wait.target} is deferring runs`,
@@ -39,7 +41,7 @@ export const needCopy = (need: NeedView): NeedCopy =>
       runId: null,
     }),
     ProviderCapacityNeed: ({ group, message, since, nextTryAt, waitingRuns }) => ({
-      title: `${group.harness} ${group.model} ${credentialPlace(group.holder)}: at capacity since ${timestampLabel(since)}`,
+      title: `${harnessLabel(group.harness)} ${group.model} ${credentialPlace(group.holder)}: at capacity since ${timestampLabel(since)}`,
       detail: `Next try at ${timestampLabel(nextTryAt)}. ${waitingRuns} ${waitingRuns === 1 ? "run waits" : "runs wait"} without failing; retry a run to try now. ${message}`,
       repository: null,
       runId: null,
@@ -75,9 +77,9 @@ export const needCopy = (need: NeedView): NeedCopy =>
           : failure._tag === "BlockedFailure"
             ? `${loop}: blocked`
             : failure._tag === "ConfigurationFailure"
-              ? `${loop}: ${failure.harness} refused agent ${failure.agent}`
+              ? `${loop}: ${harnessLabel(failure.harness)} refused agent ${failure.agent}`
               : `${loop}: ${failureReason(failure).toLowerCase()}`,
-      detail: failureMessage(failure),
+      detail: failureMessage(failure, harnessLabel),
       repository,
       runId,
     }),

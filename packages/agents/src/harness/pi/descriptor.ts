@@ -5,10 +5,12 @@ import { CapabilityProfile, Lacking } from "../capability.ts";
 import { HarnessDescriptor, WorkerRequirements } from "../harness.ts";
 import { apiKeys, HarnessPool } from "../pool.ts";
 import { piLoginPools } from "./authentication.ts";
+import { piMark } from "./mark.ts";
 
 export const pi = HarnessDescriptor.make({
   id: Harness.make("pi"),
   label: "Pi",
+  mark: piMark,
   worker: WorkerRequirements.make({
     install: [],
     versions: [],

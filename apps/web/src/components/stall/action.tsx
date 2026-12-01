@@ -18,6 +18,7 @@ import {
   runAgainBlocked,
 } from "~/lib/runs/strings";
 import { type RunActionRequest, useRunAction, useRunAgain } from "~/hooks/runs/actions";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 /** The placement: at the end of a desk row, or under the reason on a Board card. */
 type StallActionAppearance = "row" | "card";
@@ -93,12 +94,15 @@ type RunActionProps = {
  * blocks the Item.
  */
 const RunAction = ({ appearance, run, request, label }: RunActionProps) => {
+  const harnessLabel = useHarnessLabel();
   const action = useRunAction();
   return (
     <ActionButton
       appearance={appearance}
       label={action.isPending ? runActionProgress[request.action] : label}
-      {...(request.action === "retry" ? { description: retryDescription(run.agentBrain) } : {})}
+      {...(request.action === "retry"
+        ? { description: retryDescription(run.agentBrain, harnessLabel) }
+        : {})}
       disabled={action.isPending}
       error={action.error?.message ?? null}
       onClick={() => action.mutate({ runId: run.id, request })}

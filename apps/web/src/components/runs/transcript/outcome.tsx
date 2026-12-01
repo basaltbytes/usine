@@ -15,23 +15,27 @@ import {
   finalReportLabel,
 } from "~/lib/runs/strings";
 import type { AttemptEnd } from "~/lib/runs/transcript/document/model";
+import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type FailureNoteProps = {
   readonly failure: FailureView;
   readonly className?: string;
 };
 
-const FailureNote = ({ failure, className }: FailureNoteProps) => (
-  <div
-    className={cn(
-      "rounded-lg border border-destructive/25 bg-destructive/8 px-3 pt-2 pb-2.5 text-sm",
-      className,
-    )}
-  >
-    <p className="font-medium text-destructive">{failureReason(failure)}</p>
-    <Markdown className="wrap-anywhere">{failureMessage(failure)}</Markdown>
-  </div>
-);
+const FailureNote = ({ failure, className }: FailureNoteProps) => {
+  const harnessLabel = useHarnessLabel();
+  return (
+    <div
+      className={cn(
+        "rounded-lg border border-destructive/25 bg-destructive/8 px-3 pt-2 pb-2.5 text-sm",
+        className,
+      )}
+    >
+      <p className="font-medium text-destructive">{failureReason(failure)}</p>
+      <Markdown className="wrap-anywhere">{failureMessage(failure, harnessLabel)}</Markdown>
+    </div>
+  );
+};
 
 type SalvageLineProps = { readonly salvage: AttemptSalvage | null };
 

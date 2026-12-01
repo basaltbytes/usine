@@ -1,4 +1,5 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import type { HarnessPresentation } from "@usine/agents/harness";
 import type { Harness } from "@usine/core/agent/brain";
 import { type BillingPool, declaredPool } from "@usine/core/agent/pool";
 import { Option } from "effect";
@@ -11,10 +12,23 @@ export const capabilitiesQuery = () =>
     staleTime: Infinity,
   });
 
-export const useHarnessLabel = () => {
+/** How a client shows a harness: its label and its mark, if any. */
+export type HarnessShown = Pick<HarnessPresentation, "label" | "mark">;
+
+/**
+ * Returns a harness's label and mark: its ID and no mark until the capabilities load, or for a
+ * harness that they don't list, such as a removed harness on an old run.
+ */
+export const useHarnessShown = () => {
   const { data } = useQuery(capabilitiesQuery());
-  return (id: Harness): string =>
-    data?.harnessDetails.find((descriptor) => descriptor.id === id)?.label ?? id;
+  return (id: Harness): HarnessShown =>
+    data?.harnessDetails.find((descriptor) => descriptor.id === id) ?? { label: id, mark: null };
+};
+
+/** Returns a harness's label, or its ID until the capabilities load or for an unlisted harness. */
+export const useHarnessLabel = () => {
+  const shown = useHarnessShown();
+  return (id: Harness): string => shown(id).label;
 };
 
 /**

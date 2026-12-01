@@ -154,8 +154,8 @@ const tools = (
   events: ReadonlyArray<TranscriptEventView>,
   attempts = [liveAttempt],
 ): ReadonlyArray<TranscriptTool> =>
-  projectTranscript(events, attempts, [], new Set()).sessions.flatMap(({ entries }) =>
-    entries.filter((entry) => entry._tag === "Tool"),
+  projectTranscript(events, attempts, [], new Set(), (harness) => harness).sessions.flatMap(
+    ({ entries }) => entries.filter((entry) => entry._tag === "Tool"),
   );
 
 const event = (
@@ -243,7 +243,7 @@ const reader = (
       <MessageScrollerProvider>
         <Transcript
           document={readerDocument(
-            projectTranscript(events, attempts, [], new Set()),
+            projectTranscript(events, attempts, [], new Set(), (harness) => harness),
             attempts,
             events,
           )}
@@ -293,7 +293,7 @@ describe("run transcript", () => {
     const comment = "https://github.com/basaltbytes/usine/issues/247#issuecomment-6216970836";
     const document = withGitHubChanges(
       readerDocument(
-        projectTranscript(events, [liveAttempt], [], new Set()),
+        projectTranscript(events, [liveAttempt], [], new Set(), (harness) => harness),
         [liveAttempt],
         events,
       ),
@@ -389,7 +389,13 @@ describe("run transcript", () => {
       }),
     );
     const finished = sessionEvent(2, SessionFinished.make({ session: child }));
-    const projection = projectTranscript([finished], [liveAttempt], [started, finished], new Set());
+    const projection = projectTranscript(
+      [finished],
+      [liveAttempt],
+      [started, finished],
+      new Set(),
+      (harness) => harness,
+    );
     const session = projection.sessions[0];
     assert(session !== undefined);
     assert.strictEqual(session.status, "Finished");
@@ -401,6 +407,7 @@ describe("run transcript", () => {
       [liveAttempt],
       [],
       new Set(),
+      (harness) => harness,
     );
     const legacySession = legacy.sessions[0];
     assert(legacySession !== undefined);
@@ -477,7 +484,13 @@ describe("run transcript", () => {
       input: { path: "README.md" },
     });
     const events = [sessionEvent(1, start), sessionEvent(2, start, retried.id)];
-    const projection = projectTranscript(events, [failed, retried], [], new Set());
+    const projection = projectTranscript(
+      events,
+      [failed, retried],
+      [],
+      new Set(),
+      (harness) => harness,
+    );
     assert.strictEqual(projection.sessions.length, 2);
     assert.notEqual(projection.sessions[0]?.key, projection.sessions[1]?.key);
     const calls = tools(events, [failed, retried]);
@@ -519,7 +532,13 @@ describe("run transcript", () => {
         ),
         record(2, terminal),
       ];
-      const projection = projectTranscript(events, [liveAttempt], [], new Set());
+      const projection = projectTranscript(
+        events,
+        [liveAttempt],
+        [],
+        new Set(),
+        (harness) => harness,
+      );
       assert.strictEqual(projection.sessions[0]?.status, "Stopped");
       assert.strictEqual(tools(events)[0]?.state._tag, "Stopped");
       assert.isFalse(readerDocument(projection, [liveAttempt], events).chapters[0]?.live);
@@ -537,7 +556,13 @@ describe("run transcript", () => {
       ),
       sessionEvent(2, SessionFinished.make({ session: child })),
     ];
-    const projection = projectTranscript(events, [liveAttempt], [], new Set());
+    const projection = projectTranscript(
+      events,
+      [liveAttempt],
+      [],
+      new Set(),
+      (harness) => harness,
+    );
     assert.strictEqual(projection.sessions[0]?.status, "Finished");
     assert.strictEqual(tools(events)[0]?.state._tag, "Stopped");
     const markup = reader(events);
@@ -551,13 +576,13 @@ describe("run transcript", () => {
       sessionEvent(2, TextOutput.make({ session: child, text: "Child explanation" })),
     ];
     const document = readerDocument(
-      projectTranscript(events, [liveAttempt], [], new Set()),
+      projectTranscript(events, [liveAttempt], [], new Set(), (harness) => harness),
       [liveAttempt],
       events,
     );
     assert.deepStrictEqual(document.chapters[0]?.parent, { _tag: "NoSession" });
     const markup = reader(events);
-    assert.include(markup, "Child reviewer on Codex,");
+    assert.include(markup.replace(/<[^>]+>/gu, ""), "Child reviewer on Codex,");
     assert.include(markup, "Child explanation");
     assert.notInclude(markup, "Parent on");
     assert.notInclude(markup, "Parent model");
@@ -569,7 +594,7 @@ describe("run transcript", () => {
       sessionEvent(2, TextOutput.make({ session: child, text: "Child explanation" })),
     ];
     const document = readerDocument(
-      projectTranscript(events, [liveAttempt], [], new Set()),
+      projectTranscript(events, [liveAttempt], [], new Set(), (harness) => harness),
       [liveAttempt],
       events,
     );
@@ -577,7 +602,7 @@ describe("run transcript", () => {
     const markup = reader(events);
     assert.include(markup, "Parent model");
     assert.include(markup, brain.model);
-    assert.include(markup, "Child reviewer on Codex,");
+    assert.include(markup.replace(/<[^>]+>/gu, ""), "Child reviewer on Codex,");
     assert.notInclude(markup, "Parent on");
   });
 
@@ -599,8 +624,8 @@ describe("run transcript", () => {
     const markup = reader(events);
     assert.include(markup, "A useful explanation");
     assert.include(markup, "Child explanation");
-    assert.include(markup, "Parent on Codex,");
-    assert.include(markup, "Child reviewer on Codex,");
+    assert.include(markup.replace(/<[^>]+>/gu, ""), "Parent on Codex,");
+    assert.include(markup.replace(/<[^>]+>/gu, ""), "Child reviewer on Codex,");
     assert.include(markup, brain.model);
     assert.notInclude(markup, "Attempt started");
     assert.match(

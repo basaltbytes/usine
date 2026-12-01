@@ -513,7 +513,19 @@ it("offers only unregistered installation repositories when creating a repositor
 it("uses supported harnesses, accepts a custom model, and previews the edited Markdown persona", async () => {
   await mount("/configuration/agents/developer");
   await button("Edit").click();
-  await page.getByRole("combobox", { name: "Harness", exact: true }).selectOptions("claude");
+  const harness = page.getByRole("combobox", { name: "Harness", exact: true }).element();
+  await userEvent.click(harness);
+  const { harnessPresentations } = await import("@usine/agents/harness");
+  for (const { label } of harnessPresentations) {
+    const option = page.getByRole("option", { name: label, exact: true });
+    await expect.element(option).toBeVisible();
+    expect(option.element().querySelector("[data-slot=brand-mark] svg")).not.toBeNull();
+  }
+  await page.getByRole("option", { name: "Claude Code", exact: true }).click();
+  await expect
+    .poll(() => harness.querySelector("[data-slot=select-value]")?.textContent)
+    .toBe("Claude Code");
+  expect(harness.querySelector("[data-slot=brand-mark]")).not.toBeNull();
   await page.getByRole("combobox", { name: "Effort", exact: true }).selectOptions("high");
   await page.getByRole("combobox", { name: "Model", exact: true }).fill("new-provider-model");
   await page
