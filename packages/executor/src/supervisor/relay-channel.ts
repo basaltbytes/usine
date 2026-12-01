@@ -320,13 +320,30 @@ export const frameDecoder = () => {
   };
 };
 
-/** How a relay channel ended: its input closed, or a frame broke the protocol. */
+/**
+ * How a relay channel ended: its input closed, a frame broke the protocol, or the sandbox stopped
+ * reading the channel and its input closed later.
+ */
 export type ChannelEnd =
   | { readonly _tag: "Closed" }
-  | { readonly _tag: "ProtocolError"; readonly message: string };
+  | { readonly _tag: "ProtocolError"; readonly message: string }
+  | { readonly _tag: "Stalled"; readonly message: string };
 
-/** The bytes of outbound frames above which the channel pauses every stream's connection. */
+/**
+ * The bytes of outbound frames above which the channel pauses every stream's connection and stops
+ * reading frames, each frame counted with `FRAME_OVERHEAD_BYTES`.
+ */
 const OUTBOUND_HIGH_WATER = 1024 ** 2;
+
+/** The memory that a queued frame holds beyond its bytes, such as a 9-byte `reset`'s buffer. */
+const FRAME_OVERHEAD_BYTES = 256;
+
+/**
+ * How long the channel stays above the high-water mark, with the bridge taking no frame, before it
+ * ends the channel. Model responses stream at a few kilobytes per second, so the channel falls a
+ * mebibyte behind only when the sandbox has stopped reading.
+ */
+export const OUTBOUND_STALL_TIMEOUT = "60 seconds";
 
 /** Waits until `socket` can take more data, or closes. */
 const drained = (socket: Duplex) =>
@@ -348,7 +365,9 @@ const drained = (socket: Duplex) =>
  * Carries the streams of one relay channel: reads frames from `input`, opens an upstream connection
  * for each stream that the relay main opens, and writes the frames of every stream to `output`. Answers a stream beyond `MAX_RELAY_CONNECTIONS` with
  * `reset`. Returns when `input` ends or a frame breaks the protocol, after it destroys every
- * stream's connection, so the relay server sees their requests end, and ends `output`.
+ * stream's connection, so the relay server sees their requests end, and ends `output`. When
+ * `output` takes no frame for `OUTBOUND_STALL_TIMEOUT`, it closes the streams then, and reads the
+ * rest of `input` without handling it until `input` ends.
  */
 export const demultiplex = Effect.fn("SupervisorRelayChannel.demultiplex")(function* <E1, E2>(
   input: Stream.Stream<Uint8Array, E1>,
@@ -359,16 +378,16 @@ export const demultiplex = Effect.fn("SupervisorRelayChannel.demultiplex")(funct
   const upstreams = new Map<number, Duplex>();
   let pending = 0;
   const writable = yield* Latch.make(true);
-  let warnedAboutCapacity = false;
+  let refusedStreams = 0;
   const send = (frame: Uint8Array) => {
     if (!Queue.offerUnsafe(outbound, frame)) return;
-    pending += frame.byteLength;
+    pending += frame.byteLength + FRAME_OVERHEAD_BYTES;
     if (pending <= OUTBOUND_HIGH_WATER || !writable.closeUnsafe()) return;
     for (const upstream of upstreams.values()) upstream.pause();
   };
   const sent = (frame: Uint8Array) =>
     Effect.sync(() => {
-      pending -= frame.byteLength;
+      pending -= frame.byteLength + FRAME_OVERHEAD_BYTES;
       if (pending > OUTBOUND_HIGH_WATER / 2 || !writable.openUnsafe()) return;
       for (const upstream of upstreams.values()) upstream.resume();
     });
@@ -402,8 +421,8 @@ export const demultiplex = Effect.fn("SupervisorRelayChannel.demultiplex")(funct
       case FrameType.open:
         if (upstream !== undefined) return Option.some(`stream ${frame.stream} opened twice`);
         if (upstreams.size >= MAX_RELAY_CONNECTIONS) {
-          if (!warnedAboutCapacity) {
-            warnedAboutCapacity = true;
+          // The first refusal is logged here, and the count when the channel ends.
+          if (refusedStreams++ === 0) {
             yield* Effect.logWarning(
               "The supervisor model relay refused a stream: its connections are all in use",
               { stream: frame.stream, connections: MAX_RELAY_CONNECTIONS },
@@ -426,11 +445,37 @@ export const demultiplex = Effect.fn("SupervisorRelayChannel.demultiplex")(funct
     }
   });
 
+  /**
+   * Waits until the output is below the high-water mark again. Returns why the channel ends when
+   * the output takes no frame for `OUTBOUND_STALL_TIMEOUT`: a bridge that the sandbox stopped, or
+   * whose exit can't reach the host while the host reads no frames.
+   */
+  const outputResumed = Effect.gen(function* () {
+    const resumed = yield* writable.await.pipe(Effect.timeoutOption(OUTBOUND_STALL_TIMEOUT));
+    if (Option.isSome(resumed)) return Option.none<string>();
+    yield* Effect.logWarning(
+      "The supervisor model relay ends its channel: the sandbox stopped reading it",
+      { queuedBytes: pending, streams: upstreams.size, waited: OUTBOUND_STALL_TIMEOUT },
+    );
+    return Option.some(
+      `the sandbox stopped reading the relay channel: it took no frame for ${OUTBOUND_STALL_TIMEOUT}`,
+    );
+  });
+
+  const closeStreams = Effect.gen(function* () {
+    const open = [...upstreams.values()];
+    upstreams.clear();
+    for (const upstream of open) upstream.destroy();
+    yield* Queue.end(outbound);
+  });
+
   const decode = frameDecoder();
   const outcome = yield* Ref.make<ChannelEnd>({ _tag: "Closed" });
+  let discarding = false;
   yield* input.pipe(
     Stream.runForEachWhile(
       Effect.fnUntraced(function* (chunk: Uint8Array) {
+        if (discarding) return true;
         const frames = decode(chunk);
         if (Result.isFailure(frames)) {
           yield* Ref.set(outcome, { _tag: "ProtocolError", message: frames.failure });
@@ -443,23 +488,28 @@ export const demultiplex = Effect.fn("SupervisorRelayChannel.demultiplex")(funct
             return false;
           }
         }
-        yield* writable.await;
+        const stalled = yield* outputResumed;
+        if (Option.isSome(stalled)) {
+          yield* Ref.set(outcome, { _tag: "Stalled", message: stalled.value });
+          // The rest of the bridge's output is read and dropped: a runtime can't deliver the exit
+          // of an exec whose output nobody reads, and that holds the sandbox's other execs open.
+          discarding = true;
+          yield* closeStreams;
+        }
         return true;
       }),
     ),
     Effect.exit,
     Effect.raceFirst(Fiber.await(writer)),
-    Effect.ensuring(
-      Effect.gen(function* () {
-        const open = [...upstreams.values()];
-        upstreams.clear();
-        for (const upstream of open) upstream.destroy();
-        yield* Queue.end(outbound);
-      }),
-    ),
+    Effect.ensuring(closeStreams),
   );
   // A bridge that reads no more frames can't hold the channel open.
   yield* Fiber.join(writer).pipe(Effect.timeout("5 seconds"), Effect.ignore);
+  if (refusedStreams > 0)
+    yield* Effect.logInfo(
+      "The supervisor model relay refused streams while its connections were all in use",
+      { refused: refusedStreams },
+    );
   const ended = yield* Ref.get(outcome);
   if (ended._tag === "ProtocolError")
     yield* Effect.logWarning("The supervisor model relay's channel broke the frame protocol", {
@@ -521,7 +571,7 @@ export const startBridge = Effect.fn("SupervisorRelayChannel.startBridge")(funct
   yield* Effect.gen(function* () {
     const channel = yield* demultiplex(handle.stdout, handle.stdin, () =>
       connect({ path: target, allowHalfOpen: true }),
-    );
+    ).pipe(Effect.annotateLogs({ container }));
     if (channel._tag === "ProtocolError") yield* handle.kill().pipe(Effect.ignore);
     const exitCode = yield* handle.exitCode.pipe(Effect.map(Number), Effect.option);
     const text = yield* Fiber.join(stderr);

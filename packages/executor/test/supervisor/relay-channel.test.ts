@@ -34,6 +34,7 @@ import {
   Stream,
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
+import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { modelRelayServer, relayModelRequest } from "../../src/supervisor/model-relay.ts";
 import {
@@ -43,6 +44,7 @@ import {
   frameDecoder,
   FrameType,
   MAX_FRAME_PAYLOAD,
+  OUTBOUND_STALL_TIMEOUT,
   relayMainArguments,
   startBridge,
 } from "../../src/supervisor/relay-channel.ts";
@@ -144,6 +146,11 @@ const post = (port: number, body: string) =>
     HttpClientRequest.bodyText(body, "application/json"),
     HttpClient.execute,
   );
+
+/** Waits for one turn of Node's event loop, in which stream events run. */
+const nextTurn = Effect.callback<void>((resume) => {
+  setImmediate(() => resume(Effect.void));
+});
 
 const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 
@@ -247,6 +254,89 @@ describe("the relay channel's host demultiplexer", () => {
       assert.deepStrictEqual(end, { _tag: "Closed" });
       assert.strictEqual(pulls, 38);
       assert.strictEqual(warnings, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "counts each queued frame's memory, not only its bytes, against the high-water mark",
+    () =>
+      Effect.gen(function* () {
+        const reading = yield* Deferred.make<void>();
+        let pulls = 0;
+        // Eight streams that stay open, then chunks of 1,000 refused opens: 9 KB each, whose
+        // 1,000 `reset` answers hold far more memory than their 9 KB.
+        const input = Stream.make(
+          Buffer.concat(
+            Array.from({ length: 8 }, (_, index) => encodeFrame(FrameType.open, index + 1)),
+          ),
+        ).pipe(
+          Stream.concat(
+            Stream.paginate(9, (first) =>
+              Effect.sync(() => {
+                pulls++;
+                const frames = Array.from({ length: 1000 }, (_, index) =>
+                  encodeFrame(FrameType.open, first + index),
+                );
+                return [[Buffer.concat(frames)], Option.some(first + 1000)] as const;
+              }),
+            ),
+          ),
+        );
+        const sink = Sink.forEach(() =>
+          Deferred.succeed(reading, undefined).pipe(Effect.andThen(Effect.never)),
+        );
+        yield* demultiplex(input, sink, () => new PassThrough()).pipe(Effect.forkScoped);
+        yield* Deferred.await(reading);
+        // Until the input stays unread for 20 turns of the event loop, or 1 MiB of opens is read.
+        for (
+          let still = 0, last = -1;
+          still < 20 && pulls < 120;
+          still = pulls === last ? still + 1 : 0
+        ) {
+          last = pulls;
+          yield* nextTurn;
+        }
+        // 1 MiB over 1,000 frames of 9 bytes and 256 of overhead each is 4 chunks.
+        assert.isAtMost(pulls, 5, `the channel stopped reading after ${pulls} chunks of opens`);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("ends the channel when its output takes no frame for the stall timeout", () =>
+    Effect.gen(function* () {
+      const reading = yield* Deferred.make<void>();
+      const upstream = new PassThrough();
+      // The bridge's stdout: a stream whose 2 MiB answer fills the output that the sandbox stopped
+      // reading, bytes that aren't frames, then the end of the bridge, which the host sees only if
+      // it reads on.
+      const input = Stream.make(encodeFrame(FrameType.open, 1)).pipe(
+        Stream.concat(
+          Stream.fromEffect(
+            Effect.sync(() => upstream.write(Buffer.alloc(2 * 1024 ** 2))).pipe(
+              Effect.andThen(nextTurn.pipe(Effect.repeat({ until: () => upstream.isPaused() }))),
+              Effect.as(encodeFrame(FrameType.data, 1, encoder.encode("request"))),
+            ),
+          ),
+        ),
+        Stream.concat(Stream.make(new Uint8Array(64).fill(0xff))),
+      );
+      const sink = Sink.forEach(() =>
+        Deferred.succeed(reading, undefined).pipe(Effect.andThen(Effect.never)),
+      );
+      const channel = yield* demultiplex(input, sink, () => upstream).pipe(Effect.forkScoped);
+      yield* Deferred.await(reading);
+      // The channel now waits on its output, with the stall timer started.
+      for (let turn = 0; turn < 5; turn++) yield* nextTurn;
+      yield* TestClock.adjust("59 seconds");
+      assert.strictEqual(channel.pollUnsafe(), undefined, "a stalled output ends no channel early");
+      yield* TestClock.adjust("1 second");
+      // The writer that the stalled output holds gets 5 seconds to finish.
+      yield* TestClock.adjust("5 seconds");
+      const end = yield* Fiber.join(channel);
+      assert.deepStrictEqual(end, {
+        _tag: "Stalled",
+        message: `the sandbox stopped reading the relay channel: it took no frame for ${OUTBOUND_STALL_TIMEOUT}`,
+      });
+      assert.isTrue(upstream.destroyed, "the stream's connection closes with the channel");
     }).pipe(Effect.scoped),
   );
 
