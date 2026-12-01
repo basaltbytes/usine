@@ -65,7 +65,7 @@ Both commands read connection status from the running instance and authenticate 
 
 `--target <SSH destination>` selects one gateway when several are configured; a `--target` that matches no destination fails with a list of the instance's destinations. With one gateway, usine selects it automatically, and lists every provider that the gateway serves. With none, it stores credentials where the local Claude Code and Codex harnesses read them, honoring `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, and lists their two providers.
 
-Local preflight and attempt children use the same credential directories. If one gateway is unavailable, Settings shows its error while other gateways remain usable. `--target` can select a healthy gateway independently.
+Local preflight and attempt children use the same credential directories, and without a gateway, so does the [supervisor](/reference/configuration/settings/#model-route): the orchestrator adds the credential that usine stored there to the supervisor's model requests, and reads it again at each request. If one gateway is unavailable, Settings shows its error while other gateways remain usable. `--target` can select a healthy gateway independently.
 
 Local preflight and children accept subscription credentials and API keys. Claude setup tokens count as subscription credentials. Children report API-key usage in the API keys pool and subscription usage in the matching plan pool.
 
