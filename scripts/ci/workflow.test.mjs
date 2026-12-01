@@ -1,10 +1,24 @@
 import assert from "node:assert/strict";
 import { execFileSync, execSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
+import { ALLOWED_JOBS, parseRunnerLabel } from "../../infra/ci-runner/webhook/config.mjs";
+import {
+  buildInstanceBody,
+  renderExpectedEnv,
+  renderStartupScript,
+} from "../../infra/ci-runner/webhook/gce.mjs";
 
 const workflowText = readFileSync(
   new URL("../../.github/workflows/ci.yml", import.meta.url),
@@ -415,65 +429,159 @@ test("the static job checks the built web bundle for operator services", () => {
   assert.equal(steps[bundleCheck].if, undefined, "the bundle check runs on every event");
 });
 
-test("ephemeral GCP runners are scoped to same-repo runs, isolated, and bounded", () => {
-  const prepare = workflow.jobs.prepare;
-  const trustStep = prepare.steps.find(({ id }) => id === "trust");
-  assert.match(
-    trustStep.env.IS_SAME_REPO_EVENT,
-    /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/u,
+test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and decoupled from workflow secrets", () => {
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  assert.equal(workflow.on.workflow_dispatch.inputs.hosted.type, "boolean");
+  assert.equal(workflow.on.workflow_dispatch.inputs.hosted.default, false);
+  assert.equal(workflow.jobs.prepare, undefined, "prepare job is replaced by webhook provisioning");
+  assert.equal(
+    workflow.jobs.cleanup,
+    undefined,
+    "cleanup job is replaced by webhook/reaper deletion",
   );
-  assert.equal(trustStep.env.IS_DEPENDABOT, "${{ github.actor == 'dependabot[bot]' }}");
-  assert.equal(trustStep.env.HAS_JIT_TOKEN, "${{ secrets.RUNNER_JIT_TOKEN != '' }}");
-  assert.equal(trustStep.env.GCP_PROJECT, "${{ vars.GCP_PROJECT }}");
-  assert.equal(trustStep.env.GCP_WIF_PROVIDER, "${{ vars.GCP_WIF_PROVIDER }}");
-  assert.equal(trustStep.env.GCP_LAUNCHER_SA, "${{ vars.GCP_LAUNCHER_SA }}");
-  assert.equal(trustStep.env.GCP_RUNNER_IMAGE, "${{ vars.GCP_RUNNER_IMAGE }}");
-  const provisionStep = prepare.steps.find(({ id }) => id === "provision");
-  assert.equal(provisionStep["continue-on-error"], true);
-  assert.ok(provisionStep.if.includes("steps.trust.outputs.enabled == 'true'"));
-  for (const leg of workflow.jobs.test.strategy.matrix.include) {
-    assert.ok(
-      prepare.outputs[leg.leg],
-      `prepare must expose a runner output for test matrix leg ${leg.leg}`,
+  assert.doesNotMatch(workflowText, /id-token:\s*write/u);
+
+  // CI references no secrets other than GITHUB_TOKEN, and no workflow references runner/WIF credentials.
+  const ciSecrets = [...workflowText.matchAll(/\bsecrets\.([A-Z0-9_]+)/gu)].map(([, name]) => name);
+  assert.ok(
+    ciSecrets.every((name) => name === "GITHUB_TOKEN"),
+    `ci.yml must not reference custom secrets: ${ciSecrets.join(", ")}`,
+  );
+  const workflowsDir = new URL("../../.github/workflows/", import.meta.url);
+  for (const filename of readdirSync(workflowsDir).filter((file) => file.endsWith(".yml"))) {
+    const content = readFileSync(new URL(filename, workflowsDir), "utf8");
+    assert.doesNotMatch(
+      content,
+      /RUNNER_JIT_TOKEN/u,
+      `${filename} must not reference RUNNER_JIT_TOKEN`,
+    );
+    assert.doesNotMatch(
+      content,
+      /GCP_WIF_PROVIDER/u,
+      `${filename} must not reference GCP_WIF_PROVIDER`,
+    );
+    assert.doesNotMatch(
+      content,
+      /GCP_LAUNCHER_SA/u,
+      `${filename} must not reference GCP_LAUNCHER_SA`,
+    );
+    assert.doesNotMatch(
+      content,
+      /google-github-actions\/auth/u,
+      `${filename} must not authenticate via GCP WIF`,
     );
   }
+
+  for (const [name, expression] of [
+    ["watchdog.if", workflow.jobs.watchdog.if],
+    ["static.runs-on", workflow.jobs.static["runs-on"]],
+    ["test.runs-on", workflow.jobs.test["runs-on"]],
+  ]) {
+    assert.ok(
+      expression.includes("vars.CI_EPHEMERAL_RUNNERS == 'true'"),
+      `${name} gates on CI_EPHEMERAL_RUNNERS`,
+    );
+    assert.ok(
+      expression.includes("github.run_attempt == '1'"),
+      `${name} falls back to ubuntu-latest on re-runs`,
+    );
+    assert.ok(
+      expression.includes("inputs.hosted != true"),
+      `${name} honors manual hosted dispatch fallback`,
+    );
+    assert.ok(
+      expression.includes("github.actor != 'dependabot[bot]'"),
+      `${name} excludes Dependabot actor`,
+    );
+    assert.ok(
+      expression.includes("github.triggering_actor != 'dependabot[bot]'"),
+      `${name} excludes Dependabot triggering_actor`,
+    );
+    assert.ok(
+      expression.includes("github.event_name == 'push' && github.ref == 'refs/heads/main'"),
+      `${name} restricts push runs to main`,
+    );
+    assert.ok(
+      expression.includes("github.event_name == 'workflow_dispatch'"),
+      `${name} allows workflow_dispatch`,
+    );
+    assert.ok(
+      expression.includes(
+        "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
+      ),
+      `${name} restricts pull_request runs to the same repository`,
+    );
+  }
+
+  assert.match(
+    workflow.jobs.static["runs-on"],
+    /format\('ci-\{0\}-\{1\}-static', github\.run_id, github\.run_attempt\) \|\| 'ubuntu-latest'/u,
+  );
+  assert.match(
+    workflow.jobs.test["runs-on"],
+    /format\('ci-\{0\}-\{1\}-\{2\}', github\.run_id, github\.run_attempt, matrix\.leg\) \|\| 'ubuntu-latest'/u,
+  );
+  assert.equal(workflow.jobs.static.needs, undefined, "static queues immediately without prepare");
+  assert.equal(
+    workflow.jobs.test.needs,
+    undefined,
+    "test matrix queues immediately without prepare",
+  );
+
+  // Every CI leg matches the webhook service's job allowlist and label parser.
+  const ciLegs = ["static", ...workflow.jobs.test.strategy.matrix.include.map(({ leg }) => leg)];
+  assert.deepEqual([...ALLOWED_JOBS].sort(), [...ciLegs].sort());
+  for (const leg of ciLegs) {
+    assert.deepEqual(parseRunnerLabel([`ci-98765-2-${leg}`]), {
+      label: `ci-98765-2-${leg}`,
+      runId: "98765",
+      runAttempt: "2",
+      job: leg,
+    });
+  }
+
   const runTestsStep = workflow.jobs.test.steps.find(({ name }) => name === "Run tests");
   assert.match(
     runTestsStep.env.USINE_SANDBOX_TEST_RUNTIME,
     /matrix\.leg == 'executor' && 'docker'/u,
     "the executor leg runs sandbox container tests on Docker",
   );
-  for (const flag of [
-    '--image="$GCP_RUNNER_IMAGE"',
-    "--network=ci-runners",
-    "--subnet=ci-runners-eu-west1",
-    "--provisioning-model=SPOT",
-    "--max-run-duration=20m",
-    "--instance-termination-action=DELETE",
-    "--no-service-account",
-    "--no-scopes",
-    "block-project-ssh-keys=true",
-    "ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/actions-runner/hooks/job-started.sh",
-  ]) {
-    assert.ok(provisionStep.run.includes(flag), `provision step must include ${flag}`);
-  }
+
+  // Verify GCE instance template produced by the webhook service keeps all Spot isolation guarantees.
+  const instance = buildInstanceBody({
+    project: "example-project",
+    region: "europe-west1",
+    zone: "europe-west1-b",
+    machineType: "c3-standard-8",
+    runnerImage: "example-image",
+    network: "ci-runners",
+    subnet: "ci-runners-eu-west1",
+    vmName: "ci-98765-2-web",
+    labels: { "ci-runner": "true" },
+    jitConfig: "jit",
+    expectedEnv: renderExpectedEnv({ repository: "org/repo", runId: "98765", runAttempt: "2" }),
+    startupScript: renderStartupScript(),
+  });
+  assert.deepEqual(instance.serviceAccounts, []);
+  assert.equal(instance.scheduling.provisioningModel, "SPOT");
+  assert.equal(instance.scheduling.maxRunDuration.seconds, "1200");
+  assert.equal(instance.scheduling.instanceTerminationAction, "DELETE");
+  assert.match(instance.networkInterfaces[0].network, /\/networks\/ci-runners$/u);
+  assert.match(instance.networkInterfaces[0].subnetwork, /\/subnetworks\/ci-runners-eu-west1$/u);
+  const meta = new Map(instance.metadata.items.map(({ key, value }) => [key, value]));
+  assert.equal(meta.get("block-project-ssh-keys"), "true");
+  assert.equal(meta.get("enable-oslogin"), "false");
   assert.ok(
-    workflow.jobs.static["runs-on"].includes("needs.prepare.outputs.attempt == github.run_attempt"),
-    "static falls back to ubuntu-latest on partial re-runs",
+    meta
+      .get("startup-script")
+      .includes("ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/actions-runner/hooks/job-started.sh"),
   );
-  assert.ok(
-    workflow.jobs.test["runs-on"].includes("needs.prepare.outputs.attempt == github.run_attempt"),
-    "test falls back to ubuntu-latest on partial re-runs",
-  );
+
   const watchdog = workflow.jobs.watchdog;
   assert.ok(watchdog, "watchdog job exists to bound queued runs");
-  assert.ok(watchdog.if.includes("needs.prepare.outputs.any_gcp == 'true'"));
-  const cleanup = workflow.jobs.cleanup;
-  assert.match(cleanup.if, /^always\(\)/u);
-  assert.match(
-    cleanup.if,
-    /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/u,
-  );
+  assert.equal(watchdog.needs, undefined);
+  assert.deepEqual(workflow.jobs.ci.needs, ["static", "test", "latency"]);
+
   const workerImage = parse(
     readFileSync(new URL("../../.github/workflows/worker-image.yml", import.meta.url), "utf8"),
   );
