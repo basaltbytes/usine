@@ -1,5 +1,6 @@
 import { Duration, Effect, Option } from "effect";
 import {
+  existsSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
@@ -164,6 +165,21 @@ describe("instance startup lifecycle", { timeout: SCENARIO_TIMEOUT_MS }, () => {
       assert.deepStrictEqual(error.exit, Option.some("status 1"));
       assert.include(error.tail, "fixture migration failed");
       assert.isFalse(alive(first.pid));
+    }),
+  );
+});
+
+describe("usine up", { timeout: SCENARIO_TIMEOUT_MS }, () => {
+  it.live("refuses a volatile instance folder before it takes the instance lock", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const port = yield* freePort;
+      const { USINE_ALLOW_VOLATILE_INSTANCE: _, ...environment } = process.env;
+      const failed = yield* runCli(directory, ["up", "--port", String(port)], environment).pipe(
+        Effect.flip,
+      );
+      assert.include(failed.message, `usine up did not start: ${directory} is inside`);
+      assert.isFalse(existsSync(instanceFiles(directory).folder), "usine up created .usine/");
     }),
   );
 });
