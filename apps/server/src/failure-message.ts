@@ -187,6 +187,8 @@ export const failureMessage = (failure: CliFailure): string =>
       ),
     VolatileInstanceDirectoryError: ({ directory, root }) =>
       `usine up did not start: ${directory} is inside ${root}, which the OS clears. The runtime store in it is the only copy of every run and transcript. Move the instance folder, or pass --allow-volatile-instance (or set USINE_ALLOW_VOLATILE_INSTANCE=1) to start anyway.`,
+    WindowsDriveInstanceError: ({ directory, mountPoint, source }) =>
+      `usine up did not start: ${directory} is on the Windows drive ${source}, mounted at ${mountPoint}. usine needs a Linux filesystem for its database and for its credential files, which have mode 0600. Create the instance folder in your Linux home directory, such as ~/usine-instance, and run usine up there.`,
     InstanceInUseError: ({ directory, holder }) =>
       `usine up did not start: another usine process${holderOf(holder)} is running in ${directory}. It might still be finishing its attempts. Wait for it to exit, or stop it, then run usine up again.`,
     InstanceLockError: ({ directory, reason }) =>

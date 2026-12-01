@@ -8,6 +8,7 @@ export const guideGroups = [
     items: [
       { label: "Overview", slug: "guides/run-usine" },
       { slug: "guides/run-usine-locally" },
+      { slug: "guides/run-usine-on-windows" },
       { slug: "guides/host-usine-on-linux" },
       { slug: "guides/host-usine-on-macos" },
       { slug: "guides/keep-the-orchestrator-running" },
