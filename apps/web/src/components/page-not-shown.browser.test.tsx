@@ -45,9 +45,14 @@ const notReady: SupervisorStatus = {
 
 /**
  * The server that each test drives. The API client keeps the first `fetch` it sees, so every test
- * installs the same `serverFetch` and changes this state instead.
+ * installs the same `serverFetch` and changes this state instead. A `failing` status read answers
+ * with a 500.
  */
-type Server = { webPages: WebPages; status: SupervisorStatus; requests: Array<string> };
+type Server = {
+  webPages: WebPages;
+  status: SupervisorStatus | "failing";
+  requests: Array<string>;
+};
 
 const server: Server = { webPages: "essential", status: notReady, requests: [] };
 
@@ -61,7 +66,9 @@ const serverFetch = async (input: RequestInfo | URL) => {
     case "/api/overview":
       return Response.json(Schema.encodeSync(FactoryOverview)(overviewWith(server.webPages)));
     case "/api/conversations/status":
-      return Response.json(server.status);
+      return server.status === "failing"
+        ? Response.json({ message: "The status read failed" }, { status: 500 })
+        : Response.json(server.status);
     case "/api/conversations":
       return Response.json({ conversations: [] });
     default:
@@ -242,6 +249,78 @@ describe("each page that the essential pages hide", () => {
     } finally {
       unmount();
     }
+  });
+
+  describe("when the status read fails", () => {
+    const statusRequests = () =>
+      server.requests.filter((path) => path === "/api/conversations/status").length;
+
+    it("shows Page not shown at /conversations without a reason, and reads the status a bounded number of times", async () => {
+      server.status = "failing";
+      const { router, unmount } = await mount("/conversations");
+      try {
+        await expect
+          .element(page.getByText("Conversations show when the supervisor is ready."))
+          .toBeVisible();
+        await expect
+          .element(page.getByText("An instance admin sets up the supervisor at /setup."))
+          .toBeVisible();
+        expect(
+          [...document.querySelectorAll('[data-slot="empty-description"]')].map(
+            ({ textContent }) => textContent,
+          ),
+        ).toEqual([
+          "Conversations show when the supervisor is ready.",
+          "An instance admin sets up the supervisor at /setup.",
+        ]);
+        expect(router.state.location.pathname).toBe("/conversations");
+        await settle();
+        const reads = statusRequests();
+        await settle();
+        expect(statusRequests()).toBe(reads);
+        expect(reads).toBeLessThanOrEqual(3);
+        expect(listRequests()).toEqual([]);
+      } finally {
+        unmount();
+      }
+    });
+
+    it("opens no inbox at ?conversation=inbox", async () => {
+      server.status = "failing";
+      await import("~/components/conversations/panel");
+      const { router, unmount } = await mount("/?conversation=inbox");
+      try {
+        await expect.element(overviewHeading()).toBeInTheDocument();
+        await settle();
+        expect(page.getByRole("dialog").elements()).toHaveLength(0);
+        expect(inboxButton().elements()).toHaveLength(0);
+        expect(router.state.location.search).toEqual({ conversation: "inbox" });
+        expect(listRequests()).toEqual([]);
+      } finally {
+        unmount();
+      }
+    });
+
+    it("closes an open inbox when a refetch after ready fails, keeps the URL, and opens it again on recovery", async () => {
+      server.status = ready;
+      await import("~/components/conversations/panel");
+      const { router, unmount } = await mount("/?conversation=inbox");
+      try {
+        await expect.element(page.getByRole("dialog")).toBeVisible();
+
+        server.status = "failing";
+        configurationNotice(1);
+        await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+        await expect.element(inboxButton()).not.toBeInTheDocument();
+        expect(router.state.location.search).toEqual({ conversation: "inbox" });
+
+        server.status = ready;
+        configurationNotice(2);
+        await expect.element(page.getByRole("dialog")).toBeVisible();
+      } finally {
+        unmount();
+      }
+    });
   });
 
   it("opens the supervisor inbox for ?conversation=inbox with all pages, without its status at /", async () => {

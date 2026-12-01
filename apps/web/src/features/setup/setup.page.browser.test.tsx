@@ -8,7 +8,9 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
+import { Harness } from "@usine/core/agent/brain";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
+import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { SetupPage } from "./setup.page";
 import { setupQuery, activateInstance } from "./queries";
 import "~/index.css";
@@ -35,11 +37,27 @@ type Instance = {
   status: Status;
   /** The response to the next settings write, instead of saving it. */
   refusal: Response | undefined;
+  /** The agent roster, in the order that the configuration lists it. */
+  agents: ReadonlyArray<(typeof configurationJson.agents)[number]>;
   requests: Array<string>;
   writes: Array<unknown>;
 };
 
 let instance: Instance;
+
+/** An agent whose harness can't run the supervisor. */
+const helper = {
+  name: "helper",
+  file: "agents/helper.md",
+  harness: Harness.make("opencode"),
+  model: "openai/gpt-5.6-terra",
+  effort: "low",
+  persona: "You answer questions.",
+  loops: [],
+} satisfies (typeof configurationJson.agents)[number];
+
+/** The agents of `configurationJson`, after one that the supervisor can't use. */
+const roster = [helper, ...configurationJson.agents];
 
 const developer: Brain = { harness: "codex", model: "gpt-5.6-sol", effort: "high" };
 
@@ -84,6 +102,7 @@ const instanceServer = async (request: Request): Promise<Response> => {
     case "GET /api/configuration":
       return Response.json({
         ...configurationJson,
+        agents: instance.agents,
         settings: {
           ...configurationJson.settings,
           supervisor:
@@ -177,10 +196,13 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       number: 1,
       status: { state: "setup-required", reason: "Not in this test" },
       refusal: undefined,
+      agents: roster,
       requests: [],
       writes: [],
     };
     const submitted: string[] = [];
+    // The checks of activateInstance; the Supervisor section reads the runtime before then.
+    let activating = false;
     let runtimeChecks = 0;
     const stopNavigation = (event: SubmitEvent) => {
       if (
@@ -194,6 +216,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
     document.addEventListener("submit", stopNavigation);
     respond = async (request) => {
       if (request.url.endsWith("/runtime")) {
+        if (!activating) return Response.json({ ready: false });
         runtimeChecks += 1;
         if (runtimeChecks === 1) throw new TypeError("Server is restarting");
         return Response.json({ ready: runtimeChecks >= 3 });
@@ -250,6 +273,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       await client.invalidateQueries(setupQuery());
       await expect.element(page.getByRole("button", { name: "Add repositories" })).toBeVisible();
       await capture("repository-handoff");
+      activating = true;
       await activateInstance();
       expect(runtimeChecks).toBe(3);
       instance.state = { _tag: "Ready" };
@@ -282,12 +306,16 @@ describe("the Supervisor section", () => {
         reason: "Conversations are unavailable until GitHub App setup is complete.",
       },
       refusal: undefined,
+      agents: roster,
       requests: [],
       writes: [],
       ...changes,
     };
     respond = instanceServer;
   };
+
+  /** Returns the text of the element that has the focus. */
+  const focused = () => document.activeElement?.textContent;
 
   it("saves the brain of the first agent that the supervisor can use before Open usine", async () => {
     await page.viewport(1280, 900);
@@ -296,11 +324,13 @@ describe("the Supervisor section", () => {
     await expect.poll(() => harness().query()?.textContent).toContain("Codex");
     await expect.element(model()).toHaveValue(developer.model);
     await expect.element(effort()).toHaveValue(developer.effort);
+    await expect.element(section().getByText(beforeActivation)).toBeVisible();
     await model().fill("gpt-5.6-terra");
     await section().getByRole("button", { name: "Save supervisor" }).click();
     await expect.element(section().getByText("gpt-5.6-terra", { exact: false })).toBeVisible();
     await expect.element(section().getByText(beforeActivation)).toBeVisible();
     await expect.element(section().getByRole("button", { name: "Change" })).toBeVisible();
+    await expect.poll(focused).toBe("Change");
     expect(instance.writes).toHaveLength(1);
     expect(instance.writes[0]).toMatchObject({
       expected: 4,
@@ -356,19 +386,44 @@ describe("the Supervisor section", () => {
     expect(instance.writes).toHaveLength(1);
   });
 
-  it("lists only the harnesses that saving admits, by label", async () => {
+  it("shows a refusal that names no field, and expects the newer revision at the next save", async () => {
     await page.viewport(1280, 900);
-    ready();
+    const stale = "The configuration changed since you read it. Read it again.";
+    ready({
+      refusal: Response.json(
+        { error: "StaleRevision", message: stale, expected: 4, current: 5 },
+        { status: 409 },
+      ),
+    });
     mount();
-    await harness().click();
-    await expect.element(page.getByRole("option", { name: "Pi", exact: true })).toBeVisible();
-    expect(
-      page
-        .getByRole("listbox")
-        .getByRole("option")
-        .elements()
-        .map((option) => option.textContent),
-    ).toEqual(["Choose…", "Claude Code", "Codex", "Pi"]);
+    await expect.poll(() => harness().query()?.textContent).toContain("Codex");
+    await section().getByRole("button", { name: "Save supervisor" }).click();
+    await expect.element(section().getByRole("alert")).toHaveTextContent(stale);
+    expect(instance.supervisor).toBeNull();
+    // Another member saved meanwhile.
+    instance.number = 5;
+    await section().getByRole("button", { name: "Save supervisor" }).click();
+    await expect.element(section().getByRole("button", { name: "Change" })).toBeVisible();
+    expect(instance.writes).toHaveLength(2);
+    expect(instance.writes[1]).toMatchObject({ expected: 5 });
+  });
+
+  it("starts empty with effort medium without an agent that the supervisor can use, and asks for a harness", async () => {
+    await page.viewport(390, 844);
+    ready({ agents: [helper] });
+    mount();
+    await expect.poll(() => harness().query()?.textContent).toContain("Choose…");
+    await expect.element(model()).toHaveValue("");
+    await expect.element(effort()).toHaveValue("medium");
+    // Phones get 16px inputs, which iOS doesn't zoom into, and 44px targets.
+    expect(getComputedStyle(model().element()).fontSize).toBe("16px");
+    expect(harness().element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await section().getByRole("button", { name: "Save supervisor" }).click();
+    await expect
+      .element(section().getByRole("alert"))
+      .toHaveTextContent("Choose the harness that runs the supervisor.");
+    await expect.element(harness()).toHaveAttribute("aria-invalid", "true");
+    expect(instance.writes).toEqual([]);
   });
 
   it("shows a supervisor from the bootstrap usine.yaml as configured, and changes it", async () => {
@@ -380,9 +435,11 @@ describe("the Supervisor section", () => {
     await expect.element(section().getByText(beforeActivation)).toBeVisible();
     await section().getByRole("button", { name: "Change" }).click();
     await expect.poll(() => harness().query()?.textContent).toContain("Claude Code");
+    await expect.poll(() => document.activeElement).toBe(harness().element());
     await expect.element(model()).toHaveValue("claude-sonnet-5-5");
     await section().getByRole("button", { name: "Cancel" }).click();
     await expect.element(section().getByRole("button", { name: "Change" })).toBeVisible();
+    await expect.poll(focused).toBe("Change");
     expect(instance.writes).toEqual([]);
     expect(instance.requests).not.toContain("GET /api/conversations/status");
   });
@@ -401,7 +458,7 @@ describe("the Supervisor section", () => {
     await expect.element(section().getByText(reason, { exact: false })).toBeVisible();
     expect(section().getByText(beforeActivation).elements()).toHaveLength(0);
     instance.status = { state: "ready", reason: null };
-    await client.invalidateQueries({ queryKey: ["conversation-status"] });
+    await client.invalidateQueries(conversationStatusQuery());
     await expect.element(section().getByText("Ready. Open it from the page header.")).toBeVisible();
   });
 });
