@@ -74,7 +74,7 @@ export const SetupPage = ({ error }: SetupPageProps) => {
   const failure = create.error ?? save.error ?? activate.error ?? query.error;
   const heading = steps[state._tag];
   return (
-    <main className="min-h-svh bg-background px-6 py-12 sm:py-20">
+    <main data-slot="setup" className="min-h-svh bg-background px-6 py-12 sm:py-20">
       <section className="mx-auto w-full max-w-lg space-y-8" aria-labelledby="setup-title">
         <h1 id="setup-title" className="text-xl font-semibold">
           {pageTitle}

@@ -55,6 +55,7 @@ export const supervisorCopy = {
   change: "Change",
   cancel: "Cancel",
   saveMessage: "Configure the supervisor in setup",
+  chooseHarness: "Choose the harness that runs the supervisor.",
   beforeActivation:
     "usine checks this host when you select Open usine. The supervisor appears in the page header once it's ready.",
   ready: "Ready. Open it from the page header.",
