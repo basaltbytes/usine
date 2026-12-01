@@ -2,7 +2,7 @@ import { jsonKey } from "@usine/core/json-key";
 // This synchronous Node crypto boundary requires native key operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { generateKeyPairSync } from "node:crypto";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { BillingPools } from "@usine/core/agent/pool";
 import { InstanceDirectory, InstanceId } from "@usine/core/instance";
@@ -87,5 +87,5 @@ it.live("installs the HTTP dispatcher before it reads the instance for the paren
     // Pi's global `httpProxy` setting is the proxy default.
     const httpsProxy = yield* Config.String("HTTPS_PROXY");
     assert.strictEqual(httpsProxy, "http://127.0.0.1:9");
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
 );

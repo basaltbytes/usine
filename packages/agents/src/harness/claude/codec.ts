@@ -54,14 +54,14 @@ export const ClaudeResultMessage = Schema.Struct({
   type: Schema.Literal("result"),
   subtype: Schema.String,
   result: Schema.optionalKey(Schema.String),
-  errors: Schema.optionalKey(Schema.Array(Schema.String)),
+  errors: Schema.String.pipe(Schema.Array, Schema.optionalKey),
   queued_turn_count: Schema.optionalKey(Schema.Finite),
   /** On a `success` result, marks a turn that ended on an API error; `result` is the error text. */
   is_error: Schema.optionalKey(Schema.Boolean),
   /** The HTTP status of the API error that ended the turn, or `null` without a response. */
-  api_error_status: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  api_error_status: Schema.Finite.pipe(Schema.NullOr, Schema.optionalKey),
   /** Why the model stopped, such as `refusal`, or `null` when Claude Code didn't report it. */
-  stop_reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  stop_reason: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   /** The value of a turn with an output format, as its `StructuredOutput` tool received it. */
   structured_output: Schema.optionalKey(Schema.Json),
 });

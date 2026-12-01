@@ -79,11 +79,11 @@ const spanExport = <A, E>(
   effect: Effect.Effect<A, E>,
   options: SpanExportOptions = {},
 ) =>
-  Effect.scoped(
-    Effect.flatMap(Layer.build(tracingLayer(Option.some(tracing))), (context) =>
-      Effect.provideContext(effect, context),
-    ),
-  ).pipe(
+  Option.some(tracing).pipe(
+    tracingLayer,
+    Layer.build,
+    Effect.flatMap((context) => Effect.provideContext(effect, context)),
+    Effect.scoped,
     Effect.withLogger(Logger.make(({ message }) => options.logs?.push(jsonKey(message)))),
     Effect.provide(
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: options.environment ?? {} })).pipe(

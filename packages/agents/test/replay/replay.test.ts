@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Harness } from "@usine/core/agent/brain";
 import type { AgentSessionEvent, HarnessSession } from "@usine/core/agent/session";
@@ -160,7 +160,7 @@ describe("recorded harness transports", () => {
               yield* fixture.save;
             }),
           ).pipe(
-            Effect.provide(NodeServices.layer),
+            Effect.provide([NodeServices.layer, NodeCrypto.layer]),
             clocked ? wallClockTimeout("15 seconds") : Effect.timeout("15 seconds"),
           ),
         20_000,
@@ -231,7 +231,7 @@ describe("recorded harness transports", () => {
           );
           yield* fixture.save;
         }),
-      ).pipe(Effect.provide(NodeServices.layer), Effect.timeout("15 seconds")),
+      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("15 seconds")),
     20_000,
   );
 });
@@ -514,7 +514,7 @@ for (const state of [
             assert.isFalse(retained);
           }
         }),
-      ).pipe(Effect.provide(NodeServices.layer), Effect.timeout("15 seconds")),
+      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("15 seconds")),
     20_000,
   );
 
@@ -652,7 +652,7 @@ for (const checkpointState of ["caught-up", "pending-hook"] as const)
           ).pipe(Effect.provide(fixture.backend));
           yield* fixture.save;
         }),
-      ).pipe(Effect.provide(NodeServices.layer), Effect.timeout("15 seconds")),
+      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("15 seconds")),
     20_000,
   );
 
@@ -756,7 +756,7 @@ it.live.skipIf(process.platform !== "linux")(
         const launches = yield* fileWithLines(`${fixture.cwd}/launches`, 2);
         assert.lengthOf(launches, 2, "reattachment retains the replacement process");
       }),
-    ).pipe(Effect.provide(NodeServices.layer), Effect.timeout("15 seconds")),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("15 seconds")),
   20_000,
 );
 
@@ -821,7 +821,7 @@ it.live.skipIf(process.platform !== "linux")(
           assert.lengthOf(launches, 1, "the retained process receives the task");
         }).pipe(Effect.provide([fixture.backend, journal]), Effect.scoped);
       }),
-    ).pipe(Effect.provide(NodeServices.layer), Effect.timeout("15 seconds")),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("15 seconds")),
   20_000,
 );
 
@@ -981,6 +981,6 @@ for (const outcome of [
           const retained = yield* fs.exists(childPidFile(fixture.cwd, fixture.request.session.id));
           assert.isFalse(retained);
         }),
-      ).pipe(Effect.provide(NodeServices.layer), Effect.timeout("15 seconds")),
+      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("15 seconds")),
     20_000,
   );

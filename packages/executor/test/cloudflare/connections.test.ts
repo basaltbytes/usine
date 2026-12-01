@@ -1,6 +1,6 @@
 import type { CloudflareWorkerAddress } from "../../src/cloudflare/model.ts";
 import type { AttemptId } from "@usine/core/attempt";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { codexConfigArgs } from "@usine/agents/codex";
 import { unsupportedCodexVersion } from "@usine/agents/preflight";
@@ -236,7 +236,7 @@ describe("sandbox shell", () => {
         { concurrency: "unbounded" },
       );
       return { stdout, stderr, exitCode: Number(exitCode) };
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]));
 
   it.live("attaches to a command's output after its stream drops, and keeps its exit code", () =>
     Effect.gen(function* () {
@@ -332,7 +332,7 @@ it.live(
         assert(original.state.requests.some((request) => request.startsWith("DELETE ")));
         assert.isFalse(next.state.requests.some((request) => request.startsWith("DELETE ")));
       }).pipe(Effect.provide(executor(original, mintingProvider())));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   SANDBOX_TEST_TIMEOUT,
 );
 

@@ -41,7 +41,7 @@ import {
 import { OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { DateTime, Effect, Layer, Option, type Scope } from "effect";
 import { ConversationStore, ReadMarker } from "../../src/conversation/store.ts";
 
@@ -146,7 +146,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             Option.map(read, ({ conversation }) => conversation.anchor),
             Option.some(Option.some(anchor)),
           );
-        }).pipe(Effect.provide(NodeServices.layer)),
+        }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
       ),
     );
 
@@ -206,7 +206,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             Option.map(all[0]?.lastTurn ?? Option.none(), ({ id }) => id),
             Option.some(second.turn.id),
           );
-        }).pipe(Effect.provide(NodeServices.layer)),
+        }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
       ),
     );
 

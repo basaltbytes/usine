@@ -277,7 +277,7 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
     if (Option.exists(work, Arr.isReadonlyArrayEmpty)) {
       if (Option.isSome(timers.grace)) return;
       const grace = yield* startTimer("grace", BACKGROUND_TURN_GRACE);
-      yield* setGrace(Option.some(grace));
+      yield* grace.pipe(Option.some, setGrace);
       yield* Effect.logInfo(
         "Session's background work ended; it returns its answer unless a turn starts within the grace period",
         { ...(yield* backgroundFields), grace: Duration.format(BACKGROUND_TURN_GRACE) },

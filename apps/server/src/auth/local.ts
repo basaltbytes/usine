@@ -1,5 +1,6 @@
 import { InstanceDirectory } from "@usine/core/instance";
-import { Effect, FileSystem, Option, Redacted, Schema, Crypto } from "effect";
+import { Effect, FileSystem, Option, Redacted, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { authFailure } from "./model.ts";
 import { randomSecret } from "./crypto.ts";
 
@@ -39,7 +40,7 @@ export const writeAdminToken = Effect.fn("Authentication.writeAdminToken")(funct
 ) {
   const fs = yield* FileSystem.FileSystem;
   const token = randomSecret();
-  const suffix = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
+  const suffix = yield* (yield* SecureRandom.SecureRandom).uuidV4();
   const temporary = `${file(directory)}.${suffix}`;
   yield* fs.writeFileString(temporary, Redacted.value(token), { mode: 0o600, flag: "wx" }).pipe(
     Effect.andThen(fs.rename(temporary, file(directory))),

@@ -2,7 +2,7 @@ import { harnessesLive } from "@usine/agents/harness/node";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { jsonKey } from "@usine/core/json-key";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Settings, UsineConfig } from "@usine/config/factory";
 import { githubSignature } from "@usine/core/agent";
@@ -170,7 +170,7 @@ const pullRequestParent =
       });
       yield* fileSystem.writeFileString(`${request.cwd}/.test-pull-request.json`, json1);
       return handoff === undefined ? `Completed: ${request.spec.task}` : handoff(head);
-    }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
 
 /** A parent whose last turn answered the operator, after it posted the review on pull request 71 that the fake `gh` reports. */
 const reviewedParent: StubParent = ({ request }) =>
@@ -190,7 +190,7 @@ const reviewedParent: StubParent = ({ request }) =>
       message: "Posted the review on pull request 71.",
       answeredOperator: true,
     });
-  }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
 
 /**
  * Runs `use` on the local composition, built as in `../../src/local.ts`, with `gh` answered by the
@@ -231,7 +231,7 @@ const withGitHubEngine = <A, E, R>(
       Layer.provide(stubAttemptRuntime(new StubStorage(), parent)),
       Layer.provide(hostLoginLockLayer),
       Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, github)),
-      Layer.provide(NodeServices.layer),
+      Layer.provide([NodeServices.layer, NodeCrypto.layer]),
     );
     const decodedValue2 = yield* config;
     const decodedValue3 = yield* config;
@@ -251,7 +251,7 @@ const withGitHubEngine = <A, E, R>(
     return yield* Effect.gen(function* () {
       return yield* use({ engine: yield* RunEngine, remote });
     }).pipe(Effect.provide(engine));
-  }).pipe(Effect.provide(NodeServices.layer));
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
 
 describe("local worker", () => {
   it.live(
@@ -449,7 +449,7 @@ describe("local worker", () => {
           Layer.provide(harnessesLive),
           Layer.provide(
             Layer.succeed(CredentialProvider)({
-              issue: () => Effect.succeed(workerCredential(credential)),
+              issue: () => credential.pipe(workerCredential, Effect.succeed),
             }),
           ),
           Layer.provide(stubAttemptRuntime(new StubStorage())),
@@ -530,7 +530,7 @@ describe("local worker", () => {
           const entries = yield* fileSystem.readDirectory(`${root}/.usine/workers/local/attempts`);
           assert.deepStrictEqual(entries, []);
         }).pipe(Effect.provide(runtime));
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 
@@ -588,7 +588,7 @@ describe("local worker", () => {
                   issue: () =>
                     phase === "credential"
                       ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never))
-                      : Effect.succeed(workerCredential(credential)),
+                      : credential.pipe(workerCredential, Effect.succeed),
                 }),
                 stubAttemptRuntime(new StubStorage()),
                 hostLoginLockLayer,
@@ -648,7 +648,7 @@ describe("local worker", () => {
             assert.deepStrictEqual(entries, []);
           }).pipe(Effect.provide(runtime));
         }
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 
@@ -751,7 +751,7 @@ describe("local worker", () => {
             .pipe(Effect.flip);
           assert.strictEqual(reused._tag, "InfraFailure");
         }).pipe(Effect.provide(runtime));
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 
@@ -848,7 +848,7 @@ describe("local worker", () => {
         // the message says.
         const alarming = logs.filter(({ level }) => ["Warn", "Error", "Fatal"].includes(level));
         assert.deepStrictEqual(alarming, []);
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 
@@ -939,7 +939,7 @@ describe("local worker", () => {
               assert(!json3.includes(TOKEN));
             }),
         );
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 

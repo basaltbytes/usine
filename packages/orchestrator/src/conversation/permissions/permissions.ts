@@ -41,18 +41,8 @@ import {
   StandingGrant,
   StandingGrantId,
 } from "@usine/core/permission-request";
-import {
-  type Brand,
-  Clock,
-  Context,
-  Crypto,
-  DateTime,
-  Effect,
-  Fiber,
-  Layer,
-  Option,
-  Schema,
-} from "effect";
+import { type Brand, Clock, Context, DateTime, Effect, Fiber, Layer, Option, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { covers, isGrantable } from "../../operator/operations/permissions.ts";
 import { ConversationNotFound, ConversationStore, type ConversationStoreError } from "../store.ts";
 import { ActingCalls, type ActorAccess, type Actor } from "./acting.ts";
@@ -221,9 +211,9 @@ export const permissionsLayer = Layer.effect(
     const conversations = yield* ConversationStore;
     const acting = yield* ActingCalls;
     const bus = yield* ChangeBus;
-    const crypto = yield* Crypto.Crypto;
+    const random = yield* SecureRandom.SecureRandom;
     const scope = yield* Effect.scope;
-    const newId = crypto.randomUUIDv4().pipe(Effect.orDie);
+    const newId = random.uuidV4();
     const now = Effect.map(Clock.currentTimeMillis, (millis) => DateTime.makeUnsafe(millis));
 
     const notify = (request: PermissionRequest, grant: Option.Option<StandingGrantId>) => {

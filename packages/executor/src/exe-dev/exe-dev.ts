@@ -2,7 +2,8 @@ import type { Harnesses } from "@usine/agents/harness/node";
 import { RepositoryName, safeSegment } from "@usine/core/repository";
 import type { WorkerName } from "@usine/core/worker";
 import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
-import { type Crypto, Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
+import type { Digest } from "effect/crypto";
 import type { ChildProcessSpawner } from "effect/process";
 import { CredentialUnavailableError, Executor } from "../executor.ts";
 import type { RemoteAccess, RemoteGrant, RemoteMachine } from "../remote/machine.ts";
@@ -114,7 +115,7 @@ export const layer = (
 ): Layer.Layer<
   Executor,
   never,
-  AttemptRuntime | Harnesses | ChildProcessSpawner.ChildProcessSpawner | Crypto.Crypto
+  AttemptRuntime | Harnesses | ChildProcessSpawner.ChildProcessSpawner | Digest.Digest
 > => Layer.effect(Executor, makeExeDevExecutor(options));
 
 export {

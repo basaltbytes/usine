@@ -21,8 +21,8 @@ const ItemSnapshot = Schema.Struct({
   title: Schema.String,
   url: Schema.String,
   state: Schema.String,
-  body: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  author: Schema.optionalKey(Schema.NullOr(Schema.Struct({ login: Schema.String }))),
+  body: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+  author: Schema.Struct({ login: Schema.String }).pipe(Schema.NullOr, Schema.optionalKey),
   labels: Schema.optionalKey(
     Schema.Struct({ nodes: Schema.Array(Schema.Struct({ name: Schema.String })) }),
   ),

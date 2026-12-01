@@ -1115,7 +1115,7 @@ describe("Pi child backend", () => {
         const backend = yield* ChildBackend;
         const launchFiber = yield* Effect.forkChild(backend.launch(childRequest));
         yield* Effect.promise(() => delayed.startCalled);
-        const interruptFiber = yield* Effect.forkChild(Fiber.interrupt(launchFiber));
+        const interruptFiber = yield* launchFiber.pipe(Fiber.interrupt, Effect.forkChild);
         yield* Effect.yieldNow;
         delayed.resolve({
           _tag: "Started",

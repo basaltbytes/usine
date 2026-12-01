@@ -2,7 +2,7 @@ import { catalog } from "@usine/agents/harness";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto } from "@effect/platform-node";
-import { type ChildProcess, ChildProcessSpawner } from "effect/process";
+import { type ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
 import {
   CHILD_KILL_SCRIPT,
   type ChildHost,
@@ -72,6 +72,10 @@ import {
   type SshWorkerAddress,
 } from "../../src/ssh/ssh.ts";
 import { claudeVersionOutput } from "../claude-code.ts";
+
+/** Returns the command's arguments with any `Redacted` value revealed. */
+const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
 const ATTEMPT_ID = AttemptId.make("remote-run/execute/1");
 
@@ -347,8 +351,8 @@ const meminfo = (memoryGib: number, swapGib: number): string => {
 
 /** Returns the remote command line after `--` in an SSH invocation. */
 const remoteLine = (command: ChildProcess.StandardCommand): string => {
-  const separator = command.args.indexOf("--");
-  return separator < 0 ? "" : (command.args[separator + 1] ?? "");
+  const separator = plainArgs(command).indexOf("--");
+  return separator < 0 ? "" : (plainArgs(command)[separator + 1] ?? "");
 };
 
 const quote = (value: string): string => `'${value.replaceAll("'", `'"'"'`)}'`;
@@ -802,13 +806,15 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
     input: string,
     stdinEnvironment: Readonly<Record<string, string>>,
   ) => {
-    const configIndex = command.args.indexOf("-F");
-    const config = state.localFiles.get(command.args[configIndex + 1] ?? "") ?? "";
-    const destination = command.args[command.args.indexOf("--") - 1] ?? "";
+    const configIndex = plainArgs(command).indexOf("-F");
+    const config = state.localFiles.get(plainArgs(command)[configIndex + 1] ?? "") ?? "";
+    const destination = plainArgs(command)[plainArgs(command).indexOf("--") - 1] ?? "";
     const host = /^  HostName (\S+)$/mu.exec(config)?.[1] ?? destination.split("@").at(-1);
-    const portIndex = command.args.indexOf("-p");
+    const portIndex = plainArgs(command).indexOf("-p");
     const port =
-      portIndex < 0 ? (/^  Port (\d+)$/mu.exec(config)?.[1] ?? "22") : command.args[portIndex + 1];
+      portIndex < 0
+        ? (/^  Port (\d+)$/mu.exec(config)?.[1] ?? "22")
+        : plainArgs(command)[portIndex + 1];
     if (state.closedSshEndpoints.has(`${host}:${port}`))
       return oneShotHandle(
         "",
@@ -1004,9 +1010,12 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
         255,
         "ssh: connect to host 203.0.113.30 port 22: Connection refused",
       );
-    const [, port] = (command.args[command.args.indexOf("-L") + 1] ?? "").split(":");
+    const [, port] = (plainArgs(command)[plainArgs(command).indexOf("-L") + 1] ?? "").split(":");
     const echo = "LocalCommand=echo ";
-    const opened = command.args.find((arg) => arg.startsWith(echo))?.slice(echo.length) ?? "";
+    const opened =
+      plainArgs(command)
+        .find((arg) => arg.startsWith(echo))
+        ?.slice(echo.length) ?? "";
     const exited = yield* Deferred.make<{ readonly code: number; readonly stderr: string }>();
     const end = (code: number, stderr: string) =>
       Effect.suspend(() => {
@@ -1027,7 +1036,7 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
       pid: ChildProcessSpawner.ProcessId(2),
       stdin: Sink.drain,
       stdout: Stream.make(encoder.encode(`${opened}\n`)).pipe(
-        Stream.concat(Stream.drain(Stream.fromEffect(finished))),
+        Stream.concat(finished.pipe(Stream.fromEffect, Stream.drain)),
       ),
       stderr: Stream.fromEffect(finished).pipe(Stream.map(({ stderr }) => encoder.encode(stderr))),
       all: Stream.empty,
@@ -1060,7 +1069,7 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
           return oneShotHandle("", 255, "Connection to 203.0.113.7 closed by remote host.\n");
         }
       }
-      if (command.args.includes("-N")) {
+      if (plainArgs(command).includes("-N")) {
         state.calls.push({ command, line, input, stdinEnvironment });
         return yield* startForward(command);
       }

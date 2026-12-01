@@ -87,8 +87,10 @@ const fixture = Effect.gen(function* () {
     );
   });
   const source = loadLocalSecrets(directory).pipe(Effect.provide(NodeServices.layer));
-  const githubContext = yield* Layer.build(
-    githubSignInLayer(source).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, client))),
+  const githubContext = yield* source.pipe(
+    githubSignInLayer,
+    Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+    Layer.build,
   );
   const github = Context.get(githubContext, GitHubSignIn);
   const setupContext = yield* Layer.build(
@@ -177,202 +179,181 @@ const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 it("resumes all setup states, exchanges the redirect once, and saves complete owner-only secrets", () =>
-  Effect.runPromise(
-    run(
-      Effect.gen(function* () {
-        const f = yield* fixture;
-        const currentStatus = yield* f.setup.status;
-        assert.deepEqual(currentStatus, { _tag: "NoApp" });
-
-        assert.equal((yield* f.request("/api/setup/activate", {})).status, 409);
-        const currentAvailable = yield* f.github.available;
-        assert.equal(currentAvailable, false);
-        const begun = yield* f.begin;
-        const json1 = yield* Schema.decodeEffect(
-          Schema.fromJsonString(
-            Schema.Struct({
-              default_permissions: Schema.Record(Schema.String, Schema.String),
-              callback_urls: Schema.Array(Schema.String),
-              hook_attributes: Schema.Struct({ url: Schema.String }),
-            }),
-          ),
-        )(begun.manifest).pipe(Effect.orDie);
-        const manifest = json1;
-        assert.deepEqual(manifest.default_permissions, {
-          ...REQUIRED_REPOSITORY_PERMISSIONS,
-          workflows: "write",
-        });
-        assert.deepEqual(manifest.callback_urls, ["https://usine.example/api/auth/callback"]);
-        assert.equal(manifest.hook_attributes.url, "https://usine.example/webhooks/github");
-
-        assert.equal((yield* (yield* f.resume).status)._tag, "MissingKey");
-        const rejected = yield* f.request(
-          `/api/setup/callback?state=${begun.state}&code=code`,
-          undefined,
-          {},
-        );
-        assert.match(rejected.headers.get("location") ?? "", /could%20not%20be%20verified/);
-        assert.equal(f.requests.length, 0);
-        const callback = `/api/setup/callback?state=${begun.state}&code=code`;
-        const response = yield* f.request(callback, undefined, { cookie: begun.cookie });
-        assert.equal(response.headers.get("location"), "/setup");
-        assert.equal(response.headers.get("x-content-type-options"), "nosniff");
-        assert.include(response.headers.get("content-security-policy") ?? "", "script-src 'self'");
-        assert.match(response.headers.get("set-cookie") ?? "", /Max-Age=0/);
-        const target = `${f.directory}/${GITHUB_APP_SECRETS_PATH}`;
-
-        assert.equal((yield* f.fs.stat(target)).mode & 0o777, 0o600);
-        const contents = yield* f.fs.readFileString(target);
-        const json2 = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(contents).pipe(
-          Effect.orDie,
-        );
-        assert.deepEqual(json2, {
-          app_id: 123,
-          private_key: pem,
-          client_id: conversion.client_id,
-          client_secret: conversion.client_secret,
-          webhook_secret: conversion.webhook_secret,
-        });
-        const nextAvailable = yield* f.github.available;
-        assert.equal(nextAvailable, true);
-        const authorizationUrl = yield* f.github.authorizeUrl(
-          "state",
-          "https://usine.example/api/auth/callback",
-        );
-        assert.match(authorizationUrl, /client_id=Iv1.created/);
-        const decodedValue4 = yield* f.github.web(
-          "user-code",
-          "https://usine.example/api/auth/callback",
-        );
-        assert.equal(decodedValue4.login, alice.login);
-        const replay = yield* f.request(callback, undefined, { cookie: begun.cookie });
-        assert.match(replay.headers.get("location") ?? "", /already%20completed/);
-        assert.equal(f.requests.filter((url) => url.includes("/conversions")).length, 1);
-        const installation = yield* (yield* f.resume).status;
-        assert.equal(installation._tag, "NeedsInstallation");
-        if (installation._tag === "NeedsInstallation")
-          assert.equal(installation.url, "https://github.com/apps/created-app/installations/new");
-        f.install();
-        const nextStatus = yield* f.setup.status;
-        assert.deepEqual(nextStatus, {
-          _tag: "Repositories",
-          signIn: true,
-          github: true,
-        });
-        yield* f.auth.store.add(alice, true);
-        const updatedStatus = yield* f.setup.status;
-        assert.deepEqual(updatedStatus, {
-          _tag: "Repositories",
-          signIn: false,
-          github: true,
-        });
-        f.register();
-        const latestStatus = yield* f.setup.status;
-        assert.deepEqual(latestStatus, { _tag: "Ready" });
-
-        assert.equal((yield* f.request("/api/setup/manifest", { name: "overwrite" })).status, 409);
-      }),
-    ),
-  ));
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const currentStatus = yield* f.setup.status;
+    assert.deepEqual(currentStatus, { _tag: "NoApp" });
+    assert.equal((yield* f.request("/api/setup/activate", {})).status, 409);
+    const currentAvailable = yield* f.github.available;
+    assert.equal(currentAvailable, false);
+    const begun = yield* f.begin;
+    const json1 = yield* Schema.decodeEffect(
+      Schema.fromJsonString(
+        Schema.Struct({
+          default_permissions: Schema.Record(Schema.String, Schema.String),
+          callback_urls: Schema.Array(Schema.String),
+          hook_attributes: Schema.Struct({ url: Schema.String }),
+        }),
+      ),
+    )(begun.manifest).pipe(Effect.orDie);
+    const manifest = json1;
+    assert.deepEqual(manifest.default_permissions, {
+      ...REQUIRED_REPOSITORY_PERMISSIONS,
+      workflows: "write",
+    });
+    assert.deepEqual(manifest.callback_urls, ["https://usine.example/api/auth/callback"]);
+    assert.equal(manifest.hook_attributes.url, "https://usine.example/webhooks/github");
+    assert.equal((yield* (yield* f.resume).status)._tag, "MissingKey");
+    const rejected = yield* f.request(
+      `/api/setup/callback?state=${begun.state}&code=code`,
+      undefined,
+      {},
+    );
+    assert.match(rejected.headers.get("location") ?? "", /could%20not%20be%20verified/);
+    assert.equal(f.requests.length, 0);
+    const callback = `/api/setup/callback?state=${begun.state}&code=code`;
+    const response = yield* f.request(callback, undefined, { cookie: begun.cookie });
+    assert.equal(response.headers.get("location"), "/setup");
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.include(response.headers.get("content-security-policy") ?? "", "script-src 'self'");
+    assert.match(response.headers.get("set-cookie") ?? "", /Max-Age=0/);
+    const target = `${f.directory}/${GITHUB_APP_SECRETS_PATH}`;
+    assert.equal((yield* f.fs.stat(target)).mode & 511, 384);
+    const contents = yield* f.fs.readFileString(target);
+    const json2 = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(contents).pipe(
+      Effect.orDie,
+    );
+    assert.deepEqual(json2, {
+      app_id: 123,
+      private_key: pem,
+      client_id: conversion.client_id,
+      client_secret: conversion.client_secret,
+      webhook_secret: conversion.webhook_secret,
+    });
+    const nextAvailable = yield* f.github.available;
+    assert.equal(nextAvailable, true);
+    const authorizationUrl = yield* f.github.authorizeUrl(
+      "state",
+      "https://usine.example/api/auth/callback",
+    );
+    assert.match(authorizationUrl, /client_id=Iv1.created/);
+    const decodedValue4 = yield* f.github.web(
+      "user-code",
+      "https://usine.example/api/auth/callback",
+    );
+    assert.equal(decodedValue4.login, alice.login);
+    const replay = yield* f.request(callback, undefined, { cookie: begun.cookie });
+    assert.match(replay.headers.get("location") ?? "", /already%20completed/);
+    assert.equal(f.requests.filter((url) => url.includes("/conversions")).length, 1);
+    const installation = yield* (yield* f.resume).status;
+    assert.equal(installation._tag, "NeedsInstallation");
+    if (installation._tag === "NeedsInstallation")
+      assert.equal(installation.url, "https://github.com/apps/created-app/installations/new");
+    f.install();
+    const nextStatus = yield* f.setup.status;
+    assert.deepEqual(nextStatus, {
+      _tag: "Repositories",
+      signIn: true,
+      github: true,
+    });
+    yield* f.auth.store.add(alice, true);
+    const updatedStatus = yield* f.setup.status;
+    assert.deepEqual(updatedStatus, {
+      _tag: "Repositories",
+      signIn: false,
+      github: true,
+    });
+    f.register();
+    const latestStatus = yield* f.setup.status;
+    assert.deepEqual(latestStatus, { _tag: "Ready" });
+    assert.equal((yield* f.request("/api/setup/manifest", { name: "overwrite" })).status, 409);
+  }).pipe(run, Effect.runPromise));
 
 it("keeps failed exchange recoverable, rejects unsafe requests, and restores legacy credentials", () =>
-  Effect.runPromise(
-    run(
-      Effect.gen(function* () {
-        const f = yield* fixture;
-
-        assert.equal((yield* f.request("/api/setup/manifest", { name: "usine" }, {})).status, 401);
-        const crossSite = yield* f.request(
-          "/api/setup/manifest",
-          { name: "usine" },
-          {
-            authorization: `Bearer ${localSecret}`,
-            origin: "https://evil.example",
-          },
-        );
-        assert.equal(crossSite.status, 403);
-        assert.isNull(crossSite.headers.get("access-control-allow-origin"));
-        const currentStatus = yield* f.setup.status;
-        assert.deepEqual(currentStatus, { _tag: "NoApp" });
-        const currentLink = yield* f.auth.authentication.link;
-        const session = yield* f.auth.authentication.consumeLink(
-          new URLSearchParams(new URL(currentLink).hash.slice(1)).get("link") ?? "",
-        );
-
-        assert.equal(
-          (yield* f.request(
-            "/api/setup/manifest",
-            { name: "usine" },
-            { cookie: `usine_session=${Redacted.value(session.secret)}` },
-          )).status,
-          403,
-        );
-        const begun = yield* f.begin;
-        f.failExchange();
-        const response = yield* f.request(
-          `/api/setup/callback?state=${begun.state}&code=unavailable`,
-          undefined,
-          { cookie: begun.cookie },
-        );
-        assert.match(response.headers.get("location") ?? "", /GitHub%20could%20not/);
-        const currentExists = yield* f.fs.exists(`${f.directory}/${GITHUB_APP_SECRETS_PATH}`);
-        assert.equal(currentExists, false);
-
-        assert.equal((yield* (yield* f.resume).status)._tag, "MissingKey");
-        const json3 = jsonKey({
-          app_id: 123,
-          private_key: pem,
-        });
-        const restored = yield* f.request("/api/setup/restore", {
-          credentials: json3,
-        });
-        assert.equal(restored.status, 200);
-        const saved = yield* loadLocalSecrets(f.directory);
-        assert.ok(Option.isSome(saved));
-        if (Option.isSome(saved)) assert.equal(Option.isNone(saved.value.clientId), true);
-
-        assert.equal((yield* f.setup.status)._tag, "NeedsInstallation");
-      }),
-    ),
-  ));
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    assert.equal((yield* f.request("/api/setup/manifest", { name: "usine" }, {})).status, 401);
+    const crossSite = yield* f.request(
+      "/api/setup/manifest",
+      { name: "usine" },
+      {
+        authorization: `Bearer ${localSecret}`,
+        origin: "https://evil.example",
+      },
+    );
+    assert.equal(crossSite.status, 403);
+    assert.isNull(crossSite.headers.get("access-control-allow-origin"));
+    const currentStatus = yield* f.setup.status;
+    assert.deepEqual(currentStatus, { _tag: "NoApp" });
+    const currentLink = yield* f.auth.authentication.link;
+    const session = yield* f.auth.authentication.consumeLink(
+      new URLSearchParams(new URL(currentLink).hash.slice(1)).get("link") ?? "",
+    );
+    assert.equal(
+      (yield* f.request(
+        "/api/setup/manifest",
+        { name: "usine" },
+        { cookie: `usine_session=${Redacted.value(session.secret)}` },
+      )).status,
+      403,
+    );
+    const begun = yield* f.begin;
+    f.failExchange();
+    const response = yield* f.request(
+      `/api/setup/callback?state=${begun.state}&code=unavailable`,
+      undefined,
+      { cookie: begun.cookie },
+    );
+    assert.match(response.headers.get("location") ?? "", /GitHub%20could%20not/);
+    const currentExists = yield* f.fs.exists(`${f.directory}/${GITHUB_APP_SECRETS_PATH}`);
+    assert.equal(currentExists, false);
+    assert.equal((yield* (yield* f.resume).status)._tag, "MissingKey");
+    const json3 = jsonKey({
+      app_id: 123,
+      private_key: pem,
+    });
+    const restored = yield* f.request("/api/setup/restore", {
+      credentials: json3,
+    });
+    assert.equal(restored.status, 200);
+    const saved = yield* loadLocalSecrets(f.directory);
+    assert.ok(Option.isSome(saved));
+    if (Option.isSome(saved)) assert.equal(Option.isNone(saved.value.clientId), true);
+    assert.equal((yield* f.setup.status)._tag, "NeedsInstallation");
+  }).pipe(run, Effect.runPromise));
 
 it("drains the activation response before closing setup HTTP and preserves its authentication session", () =>
-  Effect.runPromise(
-    run(
-      Effect.gen(function* () {
-        const f = yield* fixture;
-        const currentLink = yield* f.auth.authentication.link;
-        const token = new URLSearchParams(new URL(currentLink).hash.slice(1)).get("link") ?? "";
-        const session = yield* f.auth.authentication.consumeLink(token);
-        const ready = yield* Deferred.make<HttpClient.HttpClient>();
-        const json4 = jsonKey({
-          app_id: 123,
-          private_key: pem,
-        });
-        yield* f.setup.restore(json4);
-        const server = HttpRouter.serve(f.transportRoutes).pipe(
-          Layer.provideMerge(NodeHttpServer.layerTest),
-        );
-        const serving = Effect.gen(function* () {
-          const httpClient = yield* HttpClient.HttpClient;
-          yield* Deferred.succeed(ready, httpClient);
-          return yield* Effect.never;
-        }).pipe(Effect.provide(server), Effect.raceFirst(f.setup.changed));
-        const running = yield* serving.pipe(Effect.forkScoped);
-        const client = yield* Deferred.await(ready);
-        const response = yield* client.execute(
-          HttpClientRequest.post("/api/setup/activate").pipe(
-            HttpClientRequest.bearerToken(session.secret),
-          ),
-        );
-        assert.equal(response.status, 200);
-        const currentJson = yield* response.json;
-        assert.deepEqual(currentJson, { ok: true });
-        yield* Fiber.join(running);
-        const access = yield* f.auth.authentication.authenticate(Redacted.value(session.secret));
-        assert.equal(access.credential, "bootstrap");
-
-        assert.equal((yield* (yield* f.resume).status)._tag, "NeedsInstallation");
-      }),
-    ),
-  ));
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const currentLink = yield* f.auth.authentication.link;
+    const token = new URLSearchParams(new URL(currentLink).hash.slice(1)).get("link") ?? "";
+    const session = yield* f.auth.authentication.consumeLink(token);
+    const ready = yield* Deferred.make<HttpClient.HttpClient>();
+    const json4 = jsonKey({
+      app_id: 123,
+      private_key: pem,
+    });
+    yield* f.setup.restore(json4);
+    const server = HttpRouter.serve(f.transportRoutes).pipe(
+      Layer.provideMerge(NodeHttpServer.layerTest),
+    );
+    const serving = Effect.gen(function* () {
+      const httpClient = yield* HttpClient.HttpClient;
+      yield* Deferred.succeed(ready, httpClient);
+      return yield* Effect.never;
+    }).pipe(Effect.provide(server), Effect.raceFirst(f.setup.changed));
+    const running = yield* serving.pipe(Effect.forkScoped);
+    const client = yield* Deferred.await(ready);
+    const response = yield* client.execute(
+      HttpClientRequest.post("/api/setup/activate").pipe(
+        HttpClientRequest.bearerToken(session.secret),
+      ),
+    );
+    assert.equal(response.status, 200);
+    const currentJson = yield* response.json;
+    assert.deepEqual(currentJson, { ok: true });
+    yield* Fiber.join(running);
+    const access = yield* f.auth.authentication.authenticate(Redacted.value(session.secret));
+    assert.equal(access.credential, "bootstrap");
+    assert.equal((yield* (yield* f.resume).status)._tag, "NeedsInstallation");
+  }).pipe(run, Effect.runPromise));

@@ -22,7 +22,7 @@ export const connectionError = (cause: unknown) =>
     }),
   });
 const Rows = Schema.Array(Schema.Record(Schema.String, Schema.Unknown));
-const Values = Schema.Array(Schema.Array(Schema.Unknown));
+const Values = Schema.Unknown.pipe(Schema.Array, Schema.Array);
 
 export interface ReadQueries {
   readonly rows: (
@@ -56,13 +56,13 @@ export const readConnection = Effect.fn("LocalSqlite.readConnection")(function* 
   const failure = yield* Deferred.make<never, SqlError.SqlError>();
   const sequence = yield* Ref.make(0);
   const stop = (cause: unknown) => {
-    if (Option.isSome(Ref.getUnsafe(stopped))) return;
+    if (stopped.pipe(Ref.getUnsafe, Option.isSome)) return;
     const error = connectionError(cause);
     run(Ref.set(stopped, Option.some(error)));
     // Publish fallback before resuming failed reads.
     run(onStopped);
     Deferred.doneUnsafe(failure, Effect.fail(error));
-    for (const resume of pending.values()) resume(Effect.fail(error));
+    for (const resume of pending.values()) error.pipe(Effect.fail, resume);
     pending.clear();
   };
   const worker = yield* Effect.acquireRelease(

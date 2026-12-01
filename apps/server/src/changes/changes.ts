@@ -144,26 +144,28 @@ const makeChanges = Effect.gen(function* () {
               send,
             ).pipe(Effect.map((frames) => frames.join("") + ": heartbeat\n\n"));
         // Fails with `ChangeStreamClosed` when the routes close, which ends the merge with `live`.
-        const heartbeat = Stream.fromEffectRepeat(
-          Deferred.await(closing).pipe(
-            Effect.andThen(Effect.fail(ChangeStreamClosed.make({}))),
-            Effect.timeoutOrElse({
-              duration: "15 seconds",
-              orElse: () => verify.pipe(Effect.as(": heartbeat\n\n")),
-            }),
-          ),
+        const heartbeat = closing.pipe(
+          Deferred.await,
+          Effect.andThen(Effect.fail(ChangeStreamClosed.make({}))),
+          Effect.timeoutOrElse({
+            duration: "15 seconds",
+            orElse: () => verify.pipe(Effect.as(": heartbeat\n\n")),
+          }),
+          Stream.fromEffectRepeat,
         );
         return Stream.concat(
           Stream.fromEffect(initial),
           Stream.merge(live.pipe(Stream.mapEffect(send)), heartbeat),
         ).pipe(
           Stream.catchTag("ChangeStreamClosed", () =>
-            Stream.fromEffectDrain(
-              Effect.flatMap(Ref.get(cursor), (current) =>
+            cursor.pipe(
+              Ref.get,
+              Effect.flatMap((current) =>
                 Effect.logInfo("Change stream ended because its routes closed", {
                   resume: Number.isSafeInteger(current) ? current : "initial",
                 }),
               ),
+              Stream.fromEffectDrain,
             ),
           ),
         );

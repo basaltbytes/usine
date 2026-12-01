@@ -48,13 +48,13 @@ export const addUsage = (total: SessionUsage, message: SessionUsage): SessionUsa
 
 const ClaudeAssistantUsage = Schema.Struct({
   type: Schema.Literal("assistant"),
-  parent_tool_use_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  parent_tool_use_id: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   message: Schema.Struct({
     id: Schema.NonEmptyString,
     usage: Schema.Struct({
       input_tokens: UsageCount,
       output_tokens: UsageCount,
-      cache_creation_input_tokens: Schema.optionalKey(Schema.NullOr(UsageCount)),
+      cache_creation_input_tokens: UsageCount.pipe(Schema.NullOr, Schema.optionalKey),
     }),
   }),
 });

@@ -9,7 +9,8 @@ import {
   StepOutputSha256,
   StepOutputType,
 } from "@usine/core/step/output";
-import { type Crypto, Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
+import { Digest } from "effect/crypto";
 import { Hex } from "effect/encoding";
 import { CommandOutputLimitExceeded } from "./child-command.ts";
 import { ExecutorOperationError } from "./executor.ts";
@@ -106,7 +107,7 @@ export const readOutputs = Effect.fn("Executor.readOutputs")(
   function* <E>(
     spec: Pick<RunSpec, "attemptId" | "baseCommit">,
     run: OutputCommand<E>,
-    crypto: Crypto.Crypto,
+    digests: Digest.Digest["Service"],
   ) {
     yield* Effect.annotateCurrentSpan({ attemptId: spec.attemptId, baseCommit: spec.baseCommit });
     const response = yield* run("node", ["-e", readScript], MAX_COLLECTION_BYTES).pipe(
@@ -171,7 +172,7 @@ export const readOutputs = Effect.fn("Executor.readOutputs")(
           return yield* AgentFailure.make({
             message: `${file}: content exceeds ${MAX_STEP_OUTPUT_BYTES} bytes (8 MiB)`,
           });
-        const digest = yield* crypto.digest("SHA-256", bytes).pipe(Effect.orDie);
+        const digest = yield* digests.digest(Digest.sha256, bytes);
         return StepOutput.make({
           name,
           ...envelope,

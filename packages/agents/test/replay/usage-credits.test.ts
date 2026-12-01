@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, expect, it } from "@effect/vitest";
 import type { AgentSessionEvent } from "@usine/core/agent/session";
 import { DateTime, Effect, Fiber, Option, Schema, Stream } from "effect";
@@ -33,7 +33,7 @@ const replay = (allowUsageCredits: boolean) =>
       yield* fixture.save;
       return outcome;
     }),
-  ).pipe(Effect.provide(NodeServices.layer), Effect.timeout("15 seconds"));
+  ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("15 seconds"));
 
 describe("recorded usage credits", () => {
   it.live("claude: stops the child at its first request on usage credits", () =>

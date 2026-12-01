@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { Agent, AgentName, AgentPersona, githubSignature } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
@@ -34,7 +34,7 @@ import {
   Path,
   Redacted,
 } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
 import { allowlistedEnvironment } from "../../src/child-command.ts";
 import {
   type AttemptPlace,
@@ -51,6 +51,10 @@ import {
 } from "../../src/executor.ts";
 import type { CheckoutDisposition } from "../../src/provision.ts";
 import { localPlacesFor } from "../../src/local/place.ts";
+
+/** Returns the command's arguments with any `Redacted` value revealed. */
+const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
 export const COMMIT_AUTHOR = BotAccount.make({
   login: BotLogin.make("usine-test[bot]"),
@@ -179,7 +183,7 @@ export interface SpawnedCommand {
   readonly args: ReadonlyArray<string>;
   /** Whether the command also receives this process's environment. */
   readonly inheritsEnvironment: boolean;
-  readonly environment: Readonly<Record<string, string | undefined>>;
+  readonly environment: Readonly<Record<string, string | Redacted.Redacted<string> | undefined>>;
 }
 
 /** A temporary instance: a bare origin with one commit on `main`, and the Workers' directory. */
@@ -230,14 +234,14 @@ export const expectPath = (path: string, expected: boolean, message?: string) =>
       return yield* Effect.die(
         message ?? `${path} ${expected ? "is missing" : "is still on disk"}`,
       );
-  }).pipe(Effect.provide(NodeServices.layer));
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
 
 /** Writes `content` to `file` in the checkout at `cwd`, so that salvage finds uncommitted work. */
 export const writeWork = (cwd: string, file = "work.txt", content = "work\n") =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     yield* fs.writeFileString(`${cwd}/${file}`, content);
-  }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
 
 /** A parent that writes uncommitted work in its checkout, then fails like a crash. */
 export const failsWithWork: StubParent = (context) =>
@@ -303,14 +307,14 @@ export const withStand = <A, E, R>(use: (stand: Stand) => Effect.Effect<A, E, R>
       if (command._tag === "StandardCommand")
         stand.spawned.push({
           command: command.command,
-          args: command.args,
+          args: plainArgs(command),
           inheritsEnvironment:
             command.options.extendEnv === true || command.options.env === undefined,
           environment: command.options.env ?? {},
         });
       if (command._tag !== "StandardCommand" || command.command !== "gh")
         return spawner.spawn(command);
-      const listsComments = command.args.some((arg) =>
+      const listsComments = plainArgs(command).some((arg) =>
         arg.startsWith("repos/acme/demo/issues/42/comments?"),
       );
       return spawner.spawn(
@@ -322,7 +326,7 @@ export const withStand = <A, E, R>(use: (stand: Stand) => Effect.Effect<A, E, R>
     return yield* use(stand).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, github),
     );
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+  }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]));
 
 export interface ProcessOptions {
   readonly parent?: StubParent;

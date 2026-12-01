@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ExecShell } from "@usine/agents/child-host";
 import { catalog, HarnessCatalog, supervisor, supervisorAgent } from "@usine/agents/harness";
@@ -304,6 +304,7 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
           }),
           changeBusLayer,
           NodeServices.layer,
+          NodeCrypto.layer,
         ),
       ),
       Layer.provide(Layer.succeed(SupervisorSandbox, setup.sandbox ?? available)),

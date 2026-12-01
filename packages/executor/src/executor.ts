@@ -365,7 +365,7 @@ export interface PreparedAttempt {
  */
 const IssuedToken = Schema.declare(
   (input): input is Redacted.Redacted<string> =>
-    Redacted.isRedacted(input) && Predicate.isString(Redacted.value(input)),
+    Redacted.isRedacted(input) && input.pipe(Redacted.value, Predicate.isString),
   { expected: "Redacted<string>" },
 );
 

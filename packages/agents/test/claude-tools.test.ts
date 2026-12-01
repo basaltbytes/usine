@@ -1,7 +1,7 @@
 // The fake Claude session calls its tool server through the SDK's Promise callbacks.
 // @effect-diagnostics asyncFunction:off
 // @effect-diagnostics newPromise:off
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
@@ -230,6 +230,7 @@ describe("Claude Code usine tool sets", () => {
         loginLock,
         logs.layer,
         NodeServices.layer,
+        NodeCrypto.layer,
       ]),
     );
   });
@@ -310,7 +311,10 @@ describe("Claude Code usine tool sets", () => {
         "the relaunched process lists the same usine tools",
       );
       assert.deepStrictEqual(results, [{ isError: false, text: "note greeting" }]);
-    }).pipe(Effect.scoped, Effect.provide([lostOnce, handlers, loginLock, NodeServices.layer]));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([lostOnce, handlers, loginLock, NodeServices.layer, NodeCrypto.layer]),
+    );
   });
 
   it.effect("launch a structured completion without the usine tool server", () => {
@@ -361,6 +365,9 @@ describe("Claude Code usine tool sets", () => {
       assert(Option.isNone(launch.server), "a completion serves no usine tools");
       assert.deepStrictEqual(launch.options.tools, []);
       assert.strictEqual(launch.options.strictMcpConfig, true, "no MCP server from the worker");
-    }).pipe(Effect.scoped, Effect.provide([answering, loginLock, NodeServices.layer]));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([answering, loginLock, NodeServices.layer, NodeCrypto.layer]),
+    );
   });
 });

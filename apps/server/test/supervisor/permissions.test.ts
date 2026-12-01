@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import {
   type AccessScope,
@@ -172,7 +172,7 @@ const fixture = (
       Layer.provide(actingCallsLayer),
       Layer.provide(Layer.succeedContext(stores)),
       Layer.provide(Layer.succeed(Authentication, services.authentication)),
-      Layer.provide(NodeServices.layer),
+      Layer.provide([NodeServices.layer, NodeCrypto.layer]),
     );
     // Answers go to the permissions, as the orchestrator's conversations send them.
     const conversations = Layer.unwrap(

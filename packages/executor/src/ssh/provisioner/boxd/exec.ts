@@ -162,16 +162,12 @@ export const boxdExecLayer = (
             discard: true,
           });
         yield* Effect.addFinalizer(() =>
-          settle(
-            Exit.fail(
-              BoxdCallError.make({
-                operation: "exec",
-                url: endpoint,
-                code: "CANCELLED",
-                message: "the call's scope closed before the command exited",
-              }),
-            ),
-          ),
+          BoxdCallError.make({
+            operation: "exec",
+            url: endpoint,
+            code: "CANCELLED",
+            message: "the call's scope closed before the command exited",
+          }).pipe(Exit.fail, settle),
         );
         const requests = Stream.concat(
           Stream.succeed<ExecRequest>({ vmId: machine, command }),

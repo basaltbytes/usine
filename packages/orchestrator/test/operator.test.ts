@@ -23,7 +23,7 @@ import { CapacityWait, UpgradeDrain, UpgradeWait } from "@usine/engine/engine";
 import { WebhookHealth } from "../src/webhooks.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { pollingTestLayer } from "./support/polling.ts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { GitHubApp, InstallationToken, InstallationWide } from "@usine/github/github-app";
 import { GitHubPolling } from "@usine/github/polling";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -875,7 +875,7 @@ describe("Operator", () => {
     "refreshes pool warnings on a cached overview, supports dismissal and undo, and clears at reset",
     () =>
       Effect.gen(function* () {
-        yield* TestClock.setTime(DateTime.toEpochMillis(now));
+        yield* now.pipe(DateTime.toEpochMillis, TestClock.setTime);
         const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
         const moved = yield* Ref.make<ItemLabelMutation | null>(null);
         const reads = yield* Ref.make(0);
@@ -1326,7 +1326,7 @@ describe("Operator", () => {
                 }),
               ),
               Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
-              Layer.provide(NodeServices.layer),
+              Layer.provide([NodeServices.layer, NodeCrypto.layer]),
             ),
           ),
         );
@@ -2566,7 +2566,7 @@ describe("Operator", () => {
             yield* Ref.set(currentInstance, conditional);
             yield* operator.runAgain(runId, edit);
             assert.strictEqual(requests.at(-1)?.[1].approval, expected);
-            assert(Option.isSome(requests.at(-1)?.[1].approvalReason ?? Option.none()));
+            (requests.at(-1)?.[1].approvalReason ?? Option.none()).pipe(Option.isSome, assert);
           }
           yield* Ref.set(currentInstance, configured);
           const unknownAgent = yield* Effect.flip(
@@ -3440,7 +3440,7 @@ it.effect(
         yield* waitUntil(sooner, 1);
         const answered = yield* retries;
         assert.deepStrictEqual(answered, [
-          { retryAt: Option.some(DateTime.toEpochMillis(sooner)), canRetry: true },
+          { retryAt: sooner.pipe(DateTime.toEpochMillis, Option.some), canRetry: true },
         ]);
 
         // Other Runs' refusals lengthened the group's wait past the Run's own backoff.
@@ -3448,7 +3448,7 @@ it.effect(
         yield* waitUntil(nextTryAt, 5);
         const grouped = yield* retries;
         assert.deepStrictEqual(grouped, [
-          { retryAt: Option.some(DateTime.toEpochMillis(nextTryAt)), canRetry: true },
+          { retryAt: nextTryAt.pipe(DateTime.toEpochMillis, Option.some), canRetry: true },
         ]);
         const view = yield* operator.overview;
         const needs = view.needsYou.filter(({ _tag }) => _tag === "ProviderCapacityNeed");
@@ -3534,7 +3534,7 @@ it.effect(
           ({ retryAt }) => DateTime.toEpochMillis(retryAt),
         );
       const after = (minutes: number) =>
-        Option.some(DateTime.toEpochMillis(DateTime.add(refusedAt, { minutes })));
+        refusedAt.pipe(DateTime.add({ minutes }), DateTime.toEpochMillis, Option.some);
       // The Gateway's group counts all four refusals.
       assert.deepStrictEqual(retryAt(declaredWorkers(workers)), after(60));
       // Undeclared Workers hold their own credentials, so the group counts the two on `west`.
@@ -3587,7 +3587,7 @@ it.effect("shows the group's next try on a Run that waits for it without an Atte
         [
           {
             nextAttempt: AttemptNumber.make(1),
-            retryAt: Option.some(DateTime.toEpochMillis(nextTryAt)),
+            retryAt: nextTryAt.pipe(DateTime.toEpochMillis, Option.some),
             message: "You've hit your limit",
             canRetry: true,
           },
@@ -4566,7 +4566,7 @@ describe("Operator.setup", () => {
         const operator = yield* Operator;
         // Fails the test with a defect if the call succeeds.
         const refusal = <A, E>(call: Effect.Effect<A, E>): Effect.Effect<E> =>
-          Effect.orDie(Effect.flip(call));
+          call.pipe(Effect.flip, Effect.orDie);
         const refusals: ReadonlyArray<
           readonly [string, Effect.Effect<unknown>, Readonly<Record<string, string | number>>]
         > = [

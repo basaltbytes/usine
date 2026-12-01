@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
 import { completionScenarios, openCompletionFixture, recordedValues } from "./completion.ts";
@@ -31,7 +31,7 @@ export const recordContracts = (harness: RecordedHarness): void => {
               );
               yield* fixture.save;
             }),
-          ).pipe(Effect.provide(NodeServices.layer)),
+          ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
         240_000,
       );
     it.live.skipIf(recordingModel(harness) === undefined)(
@@ -46,7 +46,7 @@ export const recordContracts = (harness: RecordedHarness): void => {
             );
             yield* fixture.save;
           }),
-        ).pipe(Effect.provide(NodeServices.layer)),
+        ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
       240_000,
     );
     recordTools(harness);
@@ -65,7 +65,7 @@ const recordTools = (harness: RecordedHarness): void => {
           () =>
             runToolScenario(tools, scenario, "record").pipe(
               Effect.scoped,
-              Effect.provide(NodeServices.layer),
+              Effect.provide([NodeServices.layer, NodeCrypto.layer]),
             ),
           240_000,
         );
@@ -88,7 +88,7 @@ const recordProvider = (provider: Provider): void => {
             );
             yield* fixture.save;
           }),
-        ).pipe(Effect.provide(NodeServices.layer)),
+        ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
       240_000,
     );
   recordTools(provider);
@@ -99,7 +99,7 @@ const recordProvider = (provider: Provider): void => {
         () =>
           runSupervisorScenario(supervised, "record").pipe(
             Effect.scoped,
-            Effect.provide(NodeServices.layer),
+            Effect.provide([NodeServices.layer, NodeCrypto.layer]),
           ),
         240_000,
       );
@@ -115,7 +115,7 @@ const recordProvider = (provider: Provider): void => {
             assert.deepStrictEqual(completion.success.value, recordedValues[scenario]);
             yield* fixture.save;
           }),
-        ).pipe(Effect.provide(NodeServices.layer)),
+        ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
       240_000,
     );
 };

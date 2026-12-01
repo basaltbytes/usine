@@ -2,7 +2,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { webRequest } from "../../../../tooling/test/http.mts";
 import { idleCiMonitor } from "../support/ci.ts";
-import { NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentName, AgentPersona } from "@usine/core/agent";
@@ -40,8 +40,8 @@ import {
   Schema,
   Scope,
   Clock,
-  Crypto,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
 import { LabelReconciler } from "../../src/label-reconciler.ts";
 import { PollingTriggers } from "../../src/polling-triggers.ts";
@@ -144,7 +144,7 @@ const runtimeLayer = (directory: InstanceDirectory, app: GitHubApp["Service"]) =
   const polling = GitHubPolling.layer.pipe(
     Layer.provide(Layer.succeed(GitHubApp, app)),
     Layer.provide(FetchHttpClient.layer),
-    Layer.provide(NodeServices.layer),
+    Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
   const labelWriter = GitHubLabelWriter.layer.pipe(
     Layer.provide(Layer.succeed(GitHubApp, app)),
@@ -197,7 +197,7 @@ describe("live GitHub polling", () => {
         issueNumber: Config.schema(PositiveIntFromString, "USINE_GITHUB_INTEGRATION_ISSUE_NUMBER"),
       });
       const repository = RepositoryName.make(settings.repository);
-      const uuid1 = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
+      const uuid1 = yield* (yield* SecureRandom.SecureRandom).uuidV4();
       const label = `usine-poll-${uuid1}`;
       const instance = yield* makeInstance(repository, label);
       const fileSystem = yield* FileSystem.FileSystem;
@@ -307,7 +307,7 @@ describe("live GitHub polling", () => {
         );
       }).pipe(Effect.provide(appLayer));
     }).pipe(
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped,
       Effect.provide(FetchHttpClient.layer),
     ),

@@ -27,7 +27,7 @@ const Totals = Schema.Struct({
   attemptCount: ItemRunHistory.fields.attemptCount,
   durationMillis: ItemRunHistory.fields.durationMillis,
   unmeasured: ItemRunHistory.fields.unmeasured,
-  runningSince: Schema.fromJsonString(Schema.Array(Schema.String)),
+  runningSince: Schema.String.pipe(Schema.Array, Schema.fromJsonString),
 });
 const LoopHistory = Schema.Struct({
   itemKey: ItemKey,

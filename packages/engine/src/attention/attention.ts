@@ -76,7 +76,7 @@ export class AttentionAcknowledgements extends Context.Service<
         ) {
           yield* Effect.annotateCurrentSpan({ currentEntries: current.length });
           const currentKeys = yield* Schema.encodeEffect(
-            Schema.fromJsonString(Schema.Array(AttentionKey)),
+            AttentionKey.pipe(Schema.Array, Schema.fromJsonString),
           )(current).pipe(Effect.orDie);
           const removed = yield* database
             .delete(attentionAcknowledgements)

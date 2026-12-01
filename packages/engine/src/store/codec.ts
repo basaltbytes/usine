@@ -102,8 +102,8 @@ export const AttemptRow = Schema.Struct({
   start: Schema.NullOr(AttemptStart),
   failureResolution: Schema.NullOr(FailureResolution),
   reattachedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
-  comments: Schema.NullOr(Schema.Array(Comment)),
-  outOfMemory: Schema.NullOr(Schema.Array(ContainerOutOfMemoryKills)),
+  comments: Comment.pipe(Schema.Array, Schema.NullOr),
+  outOfMemory: ContainerOutOfMemoryKills.pipe(Schema.Array, Schema.NullOr),
 });
 export type AttemptRow = typeof AttemptRow.Type;
 
@@ -171,7 +171,7 @@ export const encodeOutOfMemory = flow(
 );
 export const decodeOutOfMemory = Schema.decodeUnknownEffect(
   Schema.Array(
-    Schema.Struct({ outOfMemory: Schema.NullOr(Schema.Array(ContainerOutOfMemoryKills)) }),
+    Schema.Struct({ outOfMemory: ContainerOutOfMemoryKills.pipe(Schema.Array, Schema.NullOr) }),
   ),
 );
 export const encodeFailureResolution = flow(Schema.encodeEffect(FailureResolution), Effect.orDie);

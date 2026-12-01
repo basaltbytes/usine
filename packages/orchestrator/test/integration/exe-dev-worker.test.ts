@@ -1,7 +1,7 @@
 import { harnessesLive } from "@usine/agents/harness/node";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
@@ -19,7 +19,8 @@ import { GitHubIntegration, IntegrationName } from "@usine/executor/exe-dev";
 import { RunEngine, Submission } from "@usine/engine/engine";
 import { localSqliteLayer } from "@usine/engine/local-sqlite";
 import { TranscriptAllQuery } from "@usine/engine/transcript";
-import { Config, DateTime, Effect, FileSystem, Layer, Option, Schema, Crypto } from "effect";
+import { Config, DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { layer as exeDevLayer } from "../../src/exe-dev.ts";
 import { fixedConfigLayer } from "../support/current-instance.ts";
@@ -130,8 +131,8 @@ describe("live exe.dev Worker", () => {
       yield* Effect.gen(function* () {
         const engine = yield* RunEngine;
 
-        const uuid1 = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
-        const uuid2 = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
+        const uuid1 = yield* (yield* SecureRandom.SecureRandom).uuidV4();
+        const uuid2 = yield* (yield* SecureRandom.SecureRandom).uuidV4();
         const accepted = yield* engine.submit(
           Submission.make({
             event: Event.make({
@@ -199,6 +200,6 @@ describe("live exe.dev Worker", () => {
         ]);
         assert.strictEqual(currentCommandExitCode, 0);
       }).pipe(Effect.provide(runtime));
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
   );
 });

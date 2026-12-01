@@ -148,7 +148,7 @@ export class BoxdProvisionerView extends Schema.TaggedClass<
   snapshot: BoxdSnapshotName,
   isolated: Schema.Boolean,
   /** The egress allowlist each machine gets, or null when egress is unrestricted. */
-  egress: Schema.NullOr(Schema.Array(BoxdEgressEntry)),
+  egress: BoxdEgressEntry.pipe(Schema.Array, Schema.NullOr),
   /** The variable with each provider's API key for each Attempt, by provider ID. */
   apiKeys: Schema.Record(Schema.String, Schema.String),
 }) {}

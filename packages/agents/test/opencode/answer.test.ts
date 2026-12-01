@@ -276,8 +276,10 @@ describe("OpenCode answer", () => {
       yield* bridge.holdNext("jobs");
       for (const line of firstExecutionEnds) yield* bridge.emit(line);
       // The retries wait on the test clock.
-      yield* Effect.forkScoped(
-        Effect.forever(TestClock.adjust("1 second").pipe(Effect.andThen(Effect.yieldNow))),
+      yield* TestClock.adjust("1 second").pipe(
+        Effect.andThen(Effect.yieldNow),
+        Effect.forever,
+        Effect.forkScoped,
       );
       for (let attempt = 0; attempt < 3; attempt++) {
         const jobs = yield* bridge.request;
@@ -313,8 +315,10 @@ describe("OpenCode answer", () => {
       const jobs = yield* bridge.request;
       assert(jobs.path.startsWith("/api/experimental/job"));
       // The request timeout and the retry wait on the test clock.
-      yield* Effect.forkScoped(
-        Effect.forever(TestClock.adjust("1 second").pipe(Effect.andThen(Effect.yieldNow))),
+      yield* TestClock.adjust("1 second").pipe(
+        Effect.andThen(Effect.yieldNow),
+        Effect.forever,
+        Effect.forkScoped,
       );
       const result = yield* running.result;
       assert.strictEqual(result.message, "FIRST");

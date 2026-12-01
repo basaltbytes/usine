@@ -1,5 +1,5 @@
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { BillingPools } from "@usine/core/agent/pool";
@@ -235,7 +235,7 @@ export const withInstance = <A, E, R>(
     });
     const directory = InstanceDirectory.make(currentDirectory);
     return yield* use(directory);
-  }).pipe(Effect.provide(NodeServices.layer));
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
 
 /**
  * Writes state through the store only, as a process would before stopping, so a test can then

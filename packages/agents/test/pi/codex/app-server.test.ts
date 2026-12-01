@@ -11,13 +11,14 @@ import {
   Logger,
   Option,
   Queue,
+  Redacted,
   Result,
   Schema,
   Sink,
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { ChildProcessSpawner } from "effect/process";
+import { ChildProcessSpawner, type CommandLine } from "effect/process";
 import {
   childPidFile,
   type ChildHost,
@@ -32,6 +33,10 @@ import {
 } from "../../../src/harness/codex/app-server.ts";
 
 import { request, fakeProcess, spawnerFor } from "./transport-fixture.ts";
+
+/** Returns the command's arguments with any `Redacted` value revealed. */
+const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
 const encoder = new TextEncoder();
 const line = (value: Schema.Json): Uint8Array => encoder.encode(`${jsonKey(value)}\n`);
@@ -86,9 +91,11 @@ describe("Codex app-server transport", () => {
           .request("launch", "thread/resume", {})
           .pipe(Effect.forkChild);
         yield* awaitStdinLines(process, 1);
-        const rpc = yield* Schema.decodeUnknownEffect(
+        const resume = process.stdinLines[0];
+        assert(resume !== undefined);
+        const rpc = yield* Schema.decodeEffect(
           Schema.fromJsonString(Schema.Struct({ id: Schema.Int })),
-        )(process.stdinLines[0]);
+        )(resume);
         const history = "x".repeat(5 * 1024 ** 2);
         yield* Queue.offer(process.stdout, line({ id: rpc.id, result: { history } }));
         const response = yield* Fiber.join(pending);
@@ -198,7 +205,7 @@ describe("Codex app-server transport", () => {
             Effect.gen(function* () {
               assert.strictEqual(command._tag, "StandardCommand");
               if (command._tag !== "StandardCommand") return yield* base.spawn(command);
-              const shell = command.args.at(-1) ?? "";
+              const shell = plainArgs(command).at(-1) ?? "";
               for (const pidFile of [original]) {
                 for (const mode of ["stop", "remove"]) {
                   if (!shell.includes(`'${mode}' '${pidFile}' '0'`)) continue;
@@ -392,8 +399,10 @@ describe("Codex app-server transport", () => {
     Effect.gen(function* () {
       const process = yield* fakeProcess;
       const readOutput = yield* Deferred.make<void>();
-      const stdout = Stream.unwrap(
-        Deferred.await(readOutput).pipe(Effect.as(Stream.fromQueue(process.stdout))),
+      const stdout = readOutput.pipe(
+        Deferred.await,
+        Effect.as(Stream.fromQueue(process.stdout)),
+        Stream.unwrap,
       );
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -556,7 +565,10 @@ describe("Codex app-server transport", () => {
             environment: request.environment,
             host: request.host,
           });
-          const notifications = yield* Effect.forkChild(Stream.runHead(connection.notifications));
+          const notifications = yield* connection.notifications.pipe(
+            Stream.runHead,
+            Effect.forkChild,
+          );
           yield* Queue.offer(process.stdout, line({ id: 9, method: "item/approval" }));
           yield* Queue.offer(process.stdout, line({ method: "turn/started", params: {} }));
           yield* awaitStdinLines(process, 1);
@@ -589,10 +601,13 @@ describe("Codex app-server transport", () => {
             host: request.host,
             serve: ({ method, params }) =>
               method === "item/tool/call"
-                ? Option.some(Deferred.await(release).pipe(Effect.as({ answered: params })))
+                ? release.pipe(Deferred.await, Effect.as({ answered: params }), Option.some)
                 : Option.none(),
           });
-          const notifications = yield* Effect.forkChild(Stream.runHead(connection.notifications));
+          const notifications = yield* connection.notifications.pipe(
+            Stream.runHead,
+            Effect.forkChild,
+          );
           yield* Queue.offer(process.stdout, line({ id: 3, method: "item/tool/call", params: 1 }));
           yield* Queue.offer(process.stdout, line({ id: 4, method: "item/approval" }));
           yield* Queue.offer(process.stdout, line({ method: "turn/started", params: {} }));
@@ -656,8 +671,10 @@ describe("Codex app-server transport", () => {
     return Effect.gen(function* () {
       const process = yield* fakeProcess;
       const readOutput = yield* Deferred.make<void>();
-      const stdout = Stream.unwrap(
-        Deferred.await(readOutput).pipe(Effect.as(Stream.fromQueue(process.stdout))),
+      const stdout = readOutput.pipe(
+        Deferred.await,
+        Effect.as(Stream.fromQueue(process.stdout)),
+        Stream.unwrap,
       );
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -707,7 +724,7 @@ describe("Codex app-server transport", () => {
           const pending = yield* Effect.forkChild(connection.request("launch", "initialize", {}));
           yield* awaitStdinLines(process, 1);
           yield* Deferred.succeed(process.exit, ChildProcessSpawner.ExitCode(1));
-          const error = yield* Effect.flip(Fiber.join(pending));
+          const error = yield* pending.pipe(Fiber.join, Effect.flip);
           const matchesError = Schema.is(SessionOperationError)(error);
           assert(matchesError);
           assert.match(error.message, /exited with code 1/u);
@@ -738,7 +755,7 @@ describe("Codex app-server transport", () => {
           const pending = yield* Effect.forkChild(connection.request("launch", "initialize", {}));
           yield* awaitStdinLines(process, 1);
           yield* TestClock.adjust("61 seconds");
-          const error = yield* Effect.flip(Fiber.join(pending));
+          const error = yield* pending.pipe(Fiber.join, Effect.flip);
           const matchesError = Schema.is(SessionOperationError)(error);
           assert(matchesError);
           assert.match(error.message, /didn't respond to initialize/u);

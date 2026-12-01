@@ -1,5 +1,5 @@
 import { jsonKey } from "@usine/core/json-key";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { RepositoryName } from "@usine/core/repository";
 import { Clock, DateTime, Effect, Fiber, Layer, Logger, Option, Redacted, Schema } from "effect";
@@ -56,7 +56,7 @@ for (const mode of ["rest", "graphql"] as const) {
         const polling = GitHubPolling.layer.pipe(
           Layer.provide(app),
           Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
-          Layer.provide(NodeServices.layer),
+          Layer.provide([NodeServices.layer, NodeCrypto.layer]),
         );
         return Effect.gen(function* () {
           const request =

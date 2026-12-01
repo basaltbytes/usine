@@ -34,7 +34,8 @@ const elsewhere = CapacityGroup.make({
   holder: WorkerCredentialHolder.make({ worker: WorkerName.make("remote") }),
 });
 const sonnet = CapacityGroup.make({ ...claude, model: ModelId.make("sonnet") });
-const at = (minutes: number) => DateTime.makeUnsafe(Duration.toMillis(Duration.minutes(minutes)));
+const at = (minutes: number) =>
+  Duration.minutes(minutes).pipe(Duration.toMillis, DateTime.makeUnsafe);
 const run = (name: string) => RunId.make(name);
 
 /** A refusal of an Attempt of `runId` in `group` that ran from `startedAt` to `endedAt`. */

@@ -9,7 +9,7 @@ Patterns from [effect-solutions](https://effect.solutions) and the [Effect sourc
 
 ## Version Pin
 
-Every API name in this skill is verified against `effect@4.0.6`, the version pinned by this workspace. Names have churned during v4: `ServiceMap.Service` and `Schema.TaggedErrorClass` existed on earlier v4 RCs and were renamed back to `Context.Service` and `Schema.TaggedError`, the stable 4.0 releases moved the `effect/unstable/*` modules to `effect/*` (`effect/unstable/httpapi` is `effect/http-api`), and `Config`'s constructors are capitalized (`Config.String`). So if this skill and the source mirror ever disagree, the mirror wins (see Source-First Rule) and this skill must be updated in the same change.
+Every API name in this skill is verified against `effect@4.1.7`, the version pinned by this workspace. Names have churned during v4: `ServiceMap.Service` and `Schema.TaggedErrorClass` existed on earlier v4 RCs and were renamed back to `Context.Service` and `Schema.TaggedError`, the stable 4.0 releases moved the `effect/unstable/*` modules to `effect/*` (`effect/unstable/httpapi` is `effect/http-api`), `Config`'s constructors are capitalized (`Config.String`), and 4.1 split `Crypto` into the `effect/crypto` services (`SecureRandom`, `Digest`, `Mac`, …). So if this skill and the source mirror ever disagree, the mirror wins (see Source-First Rule) and this skill must be updated in the same change.
 
 ## Source-First Rule
 
@@ -304,6 +304,7 @@ Write logs so that a reader can tell from them why nothing happened, not just wh
 | `Encoding.encodeBase64(...)` (v4 RC) | `Base64.encode(...)` from `effect/encoding`; `Base64Url` and `Hex` likewise |
 | `.annotate({ parseOptions: { onExcessProperty: "error" } })` (v4 RC; 4.0 parsing ignores it) | `{ onExcessProperty: "error" }` at the decode site, or `HttpApi.PayloadParseOptions` on an `HttpApi` group |
 | Wiping the `Redacted` you passed to a `Schema.Redacted` field | Wipe the field's value: decoding and construction store a copy. To keep the instance, declare the field with `Schema.declare` over `Redacted.isRedacted` |
+| `Crypto.Crypto` with `randomUUIDv4` / `digest("SHA-256", …)` (4.0) | `SecureRandom.uuidV4()` and `Digest.digest(Digest.sha256, …)` from `effect/crypto`; provide `NodeCrypto.layer`, because `NodeServices.layer` no longer includes them |
 | Scatter `Effect.provide` calls | Provide once at app entry |
 | Call parameterized layer constructors inline | Store layers in constants (memoization) |
 

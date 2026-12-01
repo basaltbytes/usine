@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import { afterEach } from "@effect/vitest";
@@ -69,7 +69,7 @@ export const freePort = Effect.callback<Port>((resume) => {
   });
 });
 
-export const services = Layer.merge(NodeServices.layer, FetchHttpClient.layer);
+export const services = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer);
 
 export const run = <A, E>(
   effect: Effect.Effect<A, E, NodeServices.NodeServices | HttpClient.HttpClient>,

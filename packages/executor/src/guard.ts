@@ -335,7 +335,7 @@ const wallClockWatcher = Effect.fn("AttemptGuard.wallClockWatcher")(function* (
     return yield* RunawayFailure.make({ ceiling: "wall-clock" });
   }).pipe(
     Effect.raceFirst(
-      Effect.forever(Effect.sleep(RECORD_INTERVAL).pipe(Effect.andThen(recordCounted()))),
+      RECORD_INTERVAL.pipe(Effect.sleep, Effect.andThen(recordCounted()), Effect.forever),
     ),
     Effect.onInterrupt(() => lastRecord),
     Effect.withSpan("AttemptGuard.watch"),

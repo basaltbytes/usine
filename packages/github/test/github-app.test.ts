@@ -36,7 +36,7 @@ const withoutWorkflows = {
 };
 const TokenRequestBody = Schema.Struct({
   permissions: Schema.Record(Schema.String, Schema.String),
-  repository_ids: Schema.OptionFromOptionalKey(Schema.Array(Schema.Int)),
+  repository_ids: Schema.Int.pipe(Schema.Array, Schema.OptionFromOptionalKey),
 });
 const JwtHeader = Schema.Struct({
   alg: Schema.Literal("RS256"),
@@ -773,7 +773,7 @@ describe("GitHubApp webhook deliveries", () => {
         summaries.map(({ id }) => id),
         ["12", "11", "10"],
       );
-      assert(Option.isNone(summaries[0]?.repositoryId ?? Option.some(RepositoryId.make(1))));
+      (summaries[0]?.repositoryId ?? Option.some(RepositoryId.make(1))).pipe(Option.isNone, assert);
       assert.strictEqual(requests.length, 2);
     }).pipe(Effect.provide(appLayer(client)));
   });

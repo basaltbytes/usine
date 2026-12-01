@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import type { ConfigCommand } from "./configuration/command.ts";
-import { NodeRuntime, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { Config, ConfigProvider, Console, Effect, Match, References } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -121,7 +121,7 @@ const main = Effect.gen(function* () {
     Effect.provideService(ConfigProvider.ConfigProvider, environment),
   );
 }).pipe(
-  Effect.provide([NodeServices.layer, FetchHttpClient.layer, loggerLayer]),
+  Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer, loggerLayer]),
   // Only typed failures are caught: a defect still crashes with its full cause.
   Effect.catch((failure) => failure.pipe(failureMessage, exitWith)),
 );

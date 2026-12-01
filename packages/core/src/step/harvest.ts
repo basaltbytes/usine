@@ -141,7 +141,7 @@ const ReviewResponse = Schema.Struct({
   user: Author,
   body: Schema.String,
   state: Schema.String,
-  submittedAt: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  submittedAt: Schema.DateTimeUtcFromString.pipe(Schema.NullOr, Schema.optionalKey),
 }).pipe(Schema.encodeKeys({ url: "html_url", submittedAt: "submitted_at" }));
 const decodeReviewPages = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(Schema.Array(ReviewResponse))),

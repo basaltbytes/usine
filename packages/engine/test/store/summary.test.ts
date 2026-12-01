@@ -1,5 +1,5 @@
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { assert, it } from "@effect/vitest";
 import { CycleLimit } from "@usine/core/cycle-budget";
@@ -122,7 +122,10 @@ it.live("board stays coherent when completion commits before reading loop histor
     );
   }).pipe(
     Effect.scoped,
-    Effect.provide(NodeServices.layer.pipe(Layer.provideMerge(Reactivity.layer))),
+    Effect.provide([
+      NodeServices.layer.pipe(Layer.provideMerge(Reactivity.layer)),
+      NodeCrypto.layer,
+    ]),
   ),
 );
 
@@ -288,5 +291,5 @@ it.effect(
           ),
         ),
       );
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
 );

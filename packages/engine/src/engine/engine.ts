@@ -18,7 +18,6 @@ import type { WorkerName } from "@usine/core/worker";
 import {
   Array as EffectArray,
   Context,
-  Crypto,
   type Duration,
   Effect,
   Layer,
@@ -26,6 +25,7 @@ import {
   Option,
   Result,
 } from "effect";
+import { Digest } from "effect/crypto";
 import { RunDatabase } from "../database/database.ts";
 import {
   AttemptCancellationError,
@@ -77,11 +77,11 @@ const makeRunEngine = Effect.gen(function* () {
   const admission = yield* AttemptAdmission;
   const capacity = yield* ProviderCapacity;
   const stepExecutor = yield* StepExecutor;
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
 
   const submit = Effect.fn("RunEngine.submit")(function* (submission: Submission) {
     const requestedRunId = yield* runIdFor(submission).pipe(
-      Effect.provideService(Crypto.Crypto, crypto),
+      Effect.provideService(Digest.Digest, digests),
     );
     const claim = yield* store.recordAndClaim(submission, requestedRunId);
     // Stop the superseded Run's fiber before starting the new one, so the Item never has two
@@ -467,7 +467,7 @@ export class RunEngine extends Context.Service<
 >()("@usine/engine/engine/engine/RunEngine") {}
 
 /**
- * Returns the engine layers on `database`, which stores all durable Run state. Requires `Crypto`
+ * Returns the engine layers on `database`, which stores all durable Run state. Requires `Digest`
  * for Run IDs, `StepExecutor` for Workers, `TriggerCondition` to re-check queued Events, and
  * `CompletionCheck` to verify outcome labels.
  */
@@ -493,7 +493,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   | UnconfirmedStops,
   RunEngineError | DatabaseError,
   | BillingPools
-  | Crypto.Crypto
+  | Digest.Digest
   | CompletionCheck
   | StepExecutor
   | TriggerCondition

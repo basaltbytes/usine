@@ -485,9 +485,10 @@ const makeOpenCodeSessions = Effect.gen(function* () {
       pause: pauseExecution,
     });
 
-    const consumeEvents = Stream.unwrap(
-      Effect.map(Ref.get(state), (latest) => latest.connection.events),
-    ).pipe(
+    const consumeEvents = state.pipe(
+      Ref.get,
+      Effect.map((latest) => latest.connection.events),
+      Stream.unwrap,
       Stream.runForEach((event) => {
         const decoded = decodeEvent(event);
         if (Option.isSome(decoded.event)) return handle(decoded.event.value);

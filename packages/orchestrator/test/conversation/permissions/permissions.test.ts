@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import {
   type AccessScope,
@@ -134,7 +134,7 @@ const fixture = (hold: Effect.Effect<void> = Effect.void) =>
     });
     const open = permissionsLayer.pipe(
       Layer.provideMerge(Layer.succeedContext(stores)),
-      Layer.provide(Layer.merge(acting, NodeServices.layer)),
+      Layer.provide(Layer.mergeAll(acting, NodeServices.layer, NodeCrypto.layer)),
     );
     return { access, ran, open };
   });

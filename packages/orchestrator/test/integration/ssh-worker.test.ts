@@ -2,7 +2,7 @@ import { harnessesLive } from "@usine/agents/harness/node";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { jsonKey } from "@usine/core/json-key";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { childPidFile, type RemoteShell, sshArguments } from "@usine/agents/child-host";
 import { UsineConfig } from "@usine/config/factory";
@@ -40,8 +40,8 @@ import {
   Schedule,
   Schema,
   Stream,
-  Crypto,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -269,12 +269,12 @@ describe.skipIf(destination === undefined)("live SSH Worker", () => {
               }),
             );
             return "The SSH Worker ran the Attempt's commands";
-          }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+          }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
 
         const app = GitHubApp.layer.pipe(
           Layer.provide(
             localSecretsLayer(InstanceDirectory.make(values.credentialsDirectory)).pipe(
-              Layer.provide(NodeServices.layer),
+              Layer.provide([NodeServices.layer, NodeCrypto.layer]),
             ),
           ),
           Layer.provide(FetchHttpClient.layer),
@@ -304,8 +304,8 @@ describe.skipIf(destination === undefined)("live SSH Worker", () => {
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
 
-          const uuid1 = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
-          const uuid2 = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
+          const uuid1 = yield* (yield* SecureRandom.SecureRandom).uuidV4();
+          const uuid2 = yield* (yield* SecureRandom.SecureRandom).uuidV4();
           const accepted = yield* engine.submit(
             Submission.make({
               event: Event.make({
@@ -329,7 +329,7 @@ describe.skipIf(destination === undefined)("live SSH Worker", () => {
           const finished = yield* waitForTerminal(engine, accepted.runId);
           const attempt = finished.attempts[0];
           assert(attempt !== undefined);
-          const decodedValue2 = jsonKey(Option.getOrNull(attempt.outcome));
+          const decodedValue2 = attempt.outcome.pipe(Option.getOrNull, jsonKey);
           assert.strictEqual(finished.run.state._tag, "Succeeded", decodedValue2);
           assert.strictEqual(attempt.worker, WORKER);
           assert.strictEqual(observed.ghRepository, repository);
@@ -394,7 +394,7 @@ describe.skipIf(destination === undefined)("live SSH Worker", () => {
             "the child that outlived its SSH client is stopped",
           );
         }).pipe(Effect.provide(runtime));
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
     { timeout: 300_000 },
   );
 
@@ -426,7 +426,7 @@ describe.skipIf(destination === undefined)("live SSH Worker", () => {
           Layer.provide(unused),
           Layer.provide(stubAttemptRuntime(new StubStorage())),
           Layer.provide(hostLoginLockLayer),
-          Layer.provide(NodeServices.layer),
+          Layer.provide([NodeServices.layer, NodeCrypto.layer]),
           Layer.provide(FetchHttpClient.layer),
         );
         yield* Effect.gen(function* () {
@@ -576,7 +576,7 @@ describe.skipIf(gatewayDestination === undefined)("live SSH Worker behind a Gate
         const values = yield* gatewaySettings;
         const config = yield* gatewayConfigFor(values);
         const repository = RepositoryName.make(values.repository);
-        const uuid3 = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
+        const uuid3 = yield* (yield* SecureRandom.SecureRandom).uuidV4();
         const branch = `usine-gateway-test/${uuid3}`;
         const fileSystem = yield* FileSystem.FileSystem;
         const directory = yield* fileSystem.makeTempDirectoryScoped({
@@ -659,12 +659,12 @@ describe.skipIf(gatewayDestination === undefined)("live SSH Worker behind a Gate
               ],
             });
             return "The Worker reached GitHub through its Gateway";
-          }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+          }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
 
         const app = GitHubApp.layer.pipe(
           Layer.provide(
             localSecretsLayer(InstanceDirectory.make(values.credentialsDirectory)).pipe(
-              Layer.provide(NodeServices.layer),
+              Layer.provide([NodeServices.layer, NodeCrypto.layer]),
             ),
           ),
           Layer.provide(FetchHttpClient.layer),
@@ -694,8 +694,8 @@ describe.skipIf(gatewayDestination === undefined)("live SSH Worker behind a Gate
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
 
-          const uuid4 = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
-          const uuid5 = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
+          const uuid4 = yield* (yield* SecureRandom.SecureRandom).uuidV4();
+          const uuid5 = yield* (yield* SecureRandom.SecureRandom).uuidV4();
           const accepted = yield* engine.submit(
             Submission.make({
               event: Event.make({
@@ -719,7 +719,7 @@ describe.skipIf(gatewayDestination === undefined)("live SSH Worker behind a Gate
           const finished = yield* waitForTerminal(engine, accepted.runId);
           const attempt = finished.attempts[0];
           assert(attempt !== undefined);
-          const decodedValue1 = jsonKey(Option.getOrNull(attempt.outcome));
+          const decodedValue1 = attempt.outcome.pipe(Option.getOrNull, jsonKey);
           assert.strictEqual(finished.run.state._tag, "Succeeded", decodedValue1);
           assert.strictEqual(observed.callerTokenFormat, "ugw1", "the child has a caller token");
           assert.match(observed.advertisedHead ?? "", /^[0-9a-f]{40}\tHEAD$/u);
@@ -751,7 +751,7 @@ describe.skipIf(gatewayDestination === undefined)("live SSH Worker behind a Gate
             "the Attempt's attachment is detached",
           );
         }).pipe(Effect.provide(runtime.pipe(Layer.provideMerge(FetchHttpClient.layer))));
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
     { timeout: 300_000 },
   );
 
@@ -783,7 +783,7 @@ describe.skipIf(gatewayDestination === undefined)("live SSH Worker behind a Gate
           Layer.provide(unused),
           Layer.provide(stubAttemptRuntime(new StubStorage())),
           Layer.provide(hostLoginLockLayer),
-          Layer.provide(NodeServices.layer),
+          Layer.provide([NodeServices.layer, NodeCrypto.layer]),
           Layer.provide(FetchHttpClient.layer),
         );
         yield* Effect.gen(function* () {

@@ -2,19 +2,16 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { NodeFileSystem, NodeCrypto, NodePath } from "@effect/platform-node";
-import { Effect, Exit, FileSystem, Layer, Option, Redacted, Schema, Crypto, Path } from "effect";
+import { Effect, Exit, FileSystem, Layer, Option, Redacted, Schema, Path } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { AttachmentPersistenceError, LiveAttachment } from "../attachment/attachment.ts";
 import { Attachments, type AttachmentPersistence } from "../attachment/store.ts";
 import { GatewaySettings } from "../settings.ts";
 
-const Snapshot = Schema.fromJsonString(
-  Schema.toCodecJson(
-    Schema.Struct({
-      version: Schema.Literal(1),
-      entries: Schema.Array(LiveAttachment),
-    }),
-  ),
-);
+const Snapshot = Schema.Struct({
+  version: Schema.Literal(1),
+  entries: Schema.Array(LiveAttachment),
+}).pipe(Schema.toCodecJson, Schema.fromJsonString);
 const encode = Schema.encodeEffect(Snapshot);
 const decode = Schema.decodeUnknownEffect(Snapshot, { onExcessProperty: "error" });
 
@@ -23,7 +20,7 @@ export const fileAttachmentsLayer = (directory: string) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const crypto = yield* Crypto.Crypto;
+      const random = yield* SecureRandom.SecureRandom;
       const { callerKey } = yield* GatewaySettings;
       const paths = yield* Path.Path;
       const path = paths.join(directory, "attachments.enc");
@@ -77,7 +74,7 @@ export const fileAttachmentsLayer = (directory: string) =>
         const cipher = createCipheriv("aes-256-gcm", key, nonce);
         const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
         const bytes = Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]);
-        const suffix = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
+        const suffix = yield* random.uuidV4();
         const temporary = `${path}.${suffix}.tmp`;
         yield* fs.writeFile(temporary, bytes, { mode: 0o600, flag: "wx" }).pipe(
           Effect.andThen(fs.rename(temporary, path)),

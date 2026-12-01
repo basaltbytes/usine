@@ -36,8 +36,8 @@ export const accessGranted = Effect.fn("SandboxWorker.accessGranted")(function* 
   const [presentedId, presentedSecret, expectedId, expectedSecret] = yield* Effect.all([
     digest(clientId),
     digest(clientSecret),
-    digest(Redacted.value(token.clientId)),
-    digest(Redacted.value(token.clientSecret)),
+    token.clientId.pipe(Redacted.value, digest),
+    token.clientSecret.pipe(Redacted.value, digest),
   ]);
   // Both comparisons run, so the response time doesn't tell which header was wrong.
   const idMatches = sameDigest(presentedId, expectedId);

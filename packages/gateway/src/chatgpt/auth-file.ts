@@ -1,5 +1,4 @@
 import {
-  Crypto,
   type Brand,
   DateTime,
   Effect,
@@ -10,6 +9,7 @@ import {
   Result,
   Schema,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 
 import { Base64Url } from "effect/encoding";
 
@@ -57,10 +57,10 @@ const AuthFileFields = Schema.Struct({
   tokens: Schema.Struct({
     access_token: Schema.NonEmptyString,
     refresh_token: Schema.NonEmptyString,
-    id_token: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    account_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    id_token: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+    account_id: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   }),
-  last_refresh: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  last_refresh: Schema.DateTimeUtcFromString.pipe(Schema.NullOr, Schema.optionalKey),
 });
 const decodeAuthFileFields = Schema.decodeUnknownOption(AuthFileFields);
 
@@ -186,7 +186,7 @@ export const writeAuthFile = Effect.fn("ChatGptAuthFile.write")(function* (
       onSome: DateTime.formatIso,
     }),
   };
-  const uuid = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
+  const uuid = yield* (yield* SecureRandom.SecureRandom).uuidV4();
   const temporary = besides(path, uuid, "tmp");
   const serialized = yield* Schema.encodeEffect(Schema.fromJsonString(JsonObject, { space: 2 }))(
     next,
@@ -211,7 +211,7 @@ export const checkAuthFileWritable = Effect.fn("ChatGptAuthFile.checkWritable")(
 ) {
   yield* Effect.annotateCurrentSpan({ authFile: path });
   const fs = yield* FileSystem.FileSystem;
-  const uuid = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
+  const uuid = yield* (yield* SecureRandom.SecureRandom).uuidV4();
   const probe = besides(path, uuid, "check");
   yield* fs.writeFileString(probe, "", { mode: 0o600 }).pipe(
     Effect.andThen(fs.remove(probe)),

@@ -56,6 +56,11 @@ const typing = (text: string) =>
   Terminal.make({
     columns: Effect.succeed(80),
     rows: Effect.succeed(24),
+    size: Effect.gen(function* () {
+      const sizes = yield* Queue.make<Terminal.Size, Cause.Done>();
+      yield* Queue.offer(sizes, { columns: 80, rows: 24 });
+      return sizes;
+    }),
     readInput: Effect.gen(function* () {
       const input = yield* Queue.make<Terminal.UserInput, Cause.Done>();
       const key = (name: string) => ({ name, ctrl: false, meta: false, shift: false });
@@ -108,42 +113,41 @@ it.live("logs in and out through the authenticated provider API using FetchHttpC
       ];
       const calls: string[] = [];
       let logins: readonly ProviderLoginView[] = [];
-      const server = yield* Layer.build(
-        HttpRouter.serve(
-          providerRoutes.pipe(
-            Layer.provide(authenticatedRoutes(services).guard.layer),
-            HttpRouter.provideRequest(
-              Layer.succeed(ProviderLogins, {
-                status: Effect.sync(() => ({
-                  targets: destinations.map((destination) => ({ ...destination, providers })),
-                  logins,
-                })),
-                begin: (target, provider) =>
-                  Effect.sync(() => {
-                    const login: ProviderLoginView = {
-                      id: `login-${provider}`,
-                      target,
-                      provider,
-                      state: { status: "connected" },
-                    };
-                    calls.push(`begin ${target}/${provider}`);
-                    logins = [login];
-                    return login;
-                  }),
-                disconnect: (target, provider) =>
-                  Effect.sync(() => {
-                    calls.push(`disconnect ${target}/${provider}`);
-                  }),
-                submit: () => Effect.die("unexpected code submission"),
-                cancel: () => Effect.die("unexpected cancellation"),
-                apiKey: (target, provider, key) =>
-                  Effect.sync(() => {
-                    calls.push(`key ${target}/${provider} ${Redacted.value(key)}`);
-                  }),
+      const server = yield* providerRoutes.pipe(
+        Layer.provide(authenticatedRoutes(services).guard.layer),
+        HttpRouter.provideRequest(
+          Layer.succeed(ProviderLogins, {
+            status: Effect.sync(() => ({
+              targets: destinations.map((destination) => ({ ...destination, providers })),
+              logins,
+            })),
+            begin: (target, provider) =>
+              Effect.sync(() => {
+                const login: ProviderLoginView = {
+                  id: `login-${provider}`,
+                  target,
+                  provider,
+                  state: { status: "connected" },
+                };
+                calls.push(`begin ${target}/${provider}`);
+                logins = [login];
+                return login;
               }),
-            ),
-          ),
-        ).pipe(Layer.provideMerge(NodeHttpServer.layerTest)),
+            disconnect: (target, provider) =>
+              Effect.sync(() => {
+                calls.push(`disconnect ${target}/${provider}`);
+              }),
+            submit: () => Effect.die("unexpected code submission"),
+            cancel: () => Effect.die("unexpected cancellation"),
+            apiKey: (target, provider, key) =>
+              Effect.sync(() => {
+                calls.push(`key ${target}/${provider} ${Redacted.value(key)}`);
+              }),
+          }),
+        ),
+        HttpRouter.serve,
+        Layer.provideMerge(NodeHttpServer.layerTest),
+        Layer.build,
       );
       const address = Context.get(server, HttpServer.HttpServer).address;
       assert(address._tag !== "UnixPathAddress");

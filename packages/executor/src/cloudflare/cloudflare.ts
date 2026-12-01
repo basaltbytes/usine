@@ -21,7 +21,6 @@ import {
   Array as Arr,
   Cache,
   Context,
-  Crypto,
   DateTime,
   Effect,
   Layer,
@@ -30,6 +29,7 @@ import {
   Ref,
   Result,
 } from "effect";
+import type { Digest } from "effect/crypto";
 import type { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import { fileURLToPath } from "node:url";
@@ -900,7 +900,7 @@ export const layer = (
   | Harnesses
   | ChildProcessSpawner.ChildProcessSpawner
   | CredentialProvider
-  | Crypto.Crypto
+  | Digest.Digest
   | HttpClient.HttpClient
 > => Layer.effectContext(makeCloudflareExecutor(options));
 

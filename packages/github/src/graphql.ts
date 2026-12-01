@@ -18,14 +18,10 @@ const GRAPHQL_RATE_LIMIT_FALLBACK_MS = 60_000;
 /** The GraphQL response envelope. `errors` can arrive with HTTP 200. */
 const GraphqlEnvelope = Schema.Struct({
   data: Schema.optionalKey(Schema.Unknown),
-  errors: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        message: Schema.String,
-        type: Schema.optionalKey(Schema.String),
-      }),
-    ),
-  ),
+  errors: Schema.Struct({
+    message: Schema.String,
+    type: Schema.optionalKey(Schema.String),
+  }).pipe(Schema.Array, Schema.optionalKey),
 });
 
 /**

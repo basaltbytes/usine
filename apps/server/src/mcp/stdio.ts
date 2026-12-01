@@ -61,7 +61,7 @@ export class McpStartError extends Schema.TaggedError<
 
 const Session = Schema.Struct({
   permissions: Schema.Array(PermissionGrant),
-  operations: Schema.optionalKey(Schema.Array(OperationId)),
+  operations: OperationId.pipe(Schema.Array, Schema.optionalKey),
 });
 
 /**

@@ -198,7 +198,7 @@ const program = Effect.gen(function* () {
 
 `backup(instanceDirectory, destination)` (`/local-sqlite`) requires `FileSystem` and `Path`; provide `NodeServices.layer` at the application entry point. It copies every runtime table and committed WAL data while other connections stay open. It opens the source read-only, without migrations. The destination must be a new file in an existing directory that supports hard links; the copy is complete, owner-only, and never overwrites a file. `RuntimeStoreBackupError` gives the failed operation (`open`, `stage`, `copy`, or `publish`), both paths, and the underlying message or code. Logs report failures or the compact copy's byte size. The adapter completes `VACUUM INTO`, syncs the staged file, creates the destination hard link, and syncs the destination directory before reporting success.
 
-`layerWithDatabase` (`/engine`) takes another SQLite-compatible layer providing `RunDatabase` with atomic transactions, `StepOutputStore`, and `TranscriptCodec` (`/database`), plus the platform `Crypto` layer that hashes dedup keys into run ids. Cloudflare D1 doesn't work with Drizzle RC.4, because its Effect driver can't run the store's transactions.
+`layerWithDatabase` (`/engine`) takes another SQLite-compatible layer providing `RunDatabase` with atomic transactions, `StepOutputStore`, and `TranscriptCodec` (`/database`), plus a `Digest` layer from `effect/crypto`, such as `NodeCrypto.layerDigest`, that hashes dedup keys into run ids. Cloudflare D1 doesn't work with Drizzle RC.4, because its Effect driver can't run the store's transactions.
 
 The Drizzle schema defines usine's tables. After changing it, generate and review a migration:
 

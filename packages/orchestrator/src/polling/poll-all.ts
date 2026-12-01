@@ -182,7 +182,7 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
               canonicalRepositoryName(repository.name),
           ),
         ]);
-      const changed = findings(Option.getOrUndefined(previous)) !== findings(cycle);
+      const changed = previous.pipe(Option.getOrUndefined, findings) !== findings(cycle);
       return changed ? [{ audience, target: { kind: "attention", id: "instance" } as const }] : [];
     }),
   );

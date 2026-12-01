@@ -114,7 +114,7 @@ export const preparedAttemptsFor = (
           const resources = yield* Scope.fork(scope);
           const acquiring = yield* Effect.forkIn(Scope.provide(acquire, resources), scope);
           const prepared = yield* restore(Fiber.join(acquiring)).pipe(
-            Effect.onError((cause) => release(Exit.failCause(cause))),
+            Effect.onError((cause) => cause.pipe(Exit.failCause, release)),
           );
 
           /** Releases the Attempt's resources, then fails if its salvage couldn't be recorded. */

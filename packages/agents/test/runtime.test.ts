@@ -171,7 +171,7 @@ it("does not treat ordinary narration or an embedded harness failure as a reserv
     "See the [[usine:blocked]](https://example.com) marker docs.",
     "Published.[usine:blocked] was the earlier outcome, now resolved.",
   ]) {
-    assert(Option.isNone(reportedOutcome(Option.none(), answer)));
+    reportedOutcome(Option.none(), answer).pipe(Option.isNone, assert);
   }
 });
 
@@ -189,7 +189,7 @@ const quotedReports = [
 ] as const;
 
 it.each(quotedReports)("treats a quoted marker as ordinary text: %j", (answer) => {
-  assert(Option.isNone(reportedOutcome(Option.none(), answer)));
+  reportedOutcome(Option.none(), answer).pipe(Option.isNone, assert);
 });
 
 it("recognizes a report header after a closed code fence", () => {

@@ -310,7 +310,7 @@ describe("RunGitHubChanges", () => {
       });
       const current = yield* Ref.make(snapshot([settled]));
       const requests = yield* Ref.make<ReadonlyArray<string>>([]);
-      yield* TestClock.setTime(DateTime.toEpochMillis(time("2026-10-16T13:10:00Z")));
+      yield* time("2026-10-16T13:10:00Z").pipe(DateTime.toEpochMillis, TestClock.setTime);
       yield* Effect.gen(function* () {
         const changes = yield* RunGitHubChanges;
         const snapshot = yield* changes.read([exeWorker], runId);
@@ -351,7 +351,7 @@ describe("RunGitHubChanges", () => {
       Effect.gen(function* () {
         const current = yield* Ref.make(snapshot([first, second, third]));
         const requests = yield* Ref.make<ReadonlyArray<string>>([]);
-        yield* TestClock.setTime(DateTime.toEpochMillis(time("2026-10-16T13:10:00Z")));
+        yield* time("2026-10-16T13:10:00Z").pipe(DateTime.toEpochMillis, TestClock.setTime);
         yield* Effect.gen(function* () {
           const changes = yield* RunGitHubChanges;
           const read = yield* changes.read(workers, runId);

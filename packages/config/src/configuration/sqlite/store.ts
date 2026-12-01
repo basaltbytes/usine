@@ -18,8 +18,8 @@ import { watchRevisions } from "../watch.ts";
 import { migrations } from "./migrations.ts";
 import { configurationEntitiesTable, configurationRevisionsTable } from "./schema.ts";
 
-const EntityJson = Schema.fromJsonString(Schema.toCodecJson(ConfigurationEntity));
-const RevisionJson = Schema.fromJsonString(Schema.toCodecJson(ConfigurationRevision));
+const EntityJson = ConfigurationEntity.pipe(Schema.toCodecJson, Schema.fromJsonString);
+const RevisionJson = ConfigurationRevision.pipe(Schema.toCodecJson, Schema.fromJsonString);
 const Row = Schema.Struct({ value: Schema.String });
 const entityTable = getTableName(configurationEntitiesTable);
 const revisionTable = getTableName(configurationRevisionsTable);
@@ -228,7 +228,7 @@ export const sqliteConfigurationLayer = Layer.effect(
             sql.withTransaction,
             Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
             Effect.catchTag("SqlError", (cause) =>
-              Effect.fail(failure("commit configuration")(cause)),
+              cause.pipe(failure("commit configuration"), Effect.fail),
             ),
           );
           yield* Effect.logInfo("Configuration revision committed", {

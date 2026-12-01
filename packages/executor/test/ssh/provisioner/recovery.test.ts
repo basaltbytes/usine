@@ -2,7 +2,8 @@ import { assert, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";
 import type { AttemptRecovery } from "@usine/core/attempt/salvage";
 import { WorkerRoot } from "@usine/core/worker";
-import { Effect, Option, DateTime } from "effect";
+import { DateTime, Effect, Option, Redacted } from "effect";
+import type { CommandLine } from "effect/process";
 import {
   type AttemptConnections,
   Executor,
@@ -15,6 +16,10 @@ import { SshWorkers } from "../../../src/ssh/ssh.ts";
 import { ADDRESS, fakeMachine, INSTANCE, request, WORKER } from "../support.ts";
 import { hetznerAddress, RUN, runtimeOf, sink, pinnedEarlier } from "./fixtures.ts";
 import { fakeProviders } from "./fake-providers.ts";
+
+/** Returns the command's arguments with any `Redacted` value revealed. */
+const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
 /** A failed Attempt of an earlier process, which ran on the retained server 21. */
 const attempt: AttemptRecovery = {
@@ -214,8 +219,8 @@ it.live("keeps the machine of an Attempt whose checkout the recovery can't inspe
     assert.isFalse(
       machine.state.calls.some(
         ({ command }) =>
-          command.args.some((arg) => arg.includes("'rm'")) ||
-          command.args.some((arg) => arg.includes("'worktree' 'remove'")),
+          plainArgs(command).some((arg) => arg.includes("'rm'")) ||
+          plainArgs(command).some((arg) => arg.includes("'worktree' 'remove'")),
       ),
       "nothing removes the checkout",
     );

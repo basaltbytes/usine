@@ -1,7 +1,7 @@
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto } from "@effect/platform-node";
-import { type ChildProcess, ChildProcessSpawner } from "effect/process";
+import { type ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { ChildSessionBudget } from "@usine/core/agent/session";
@@ -22,9 +22,13 @@ import {
 import { CheckoutRequest, hostLoginLockLayer } from "../../src/executor.ts";
 import { layer as exeDevLayer } from "../../src/exe-dev/exe-dev.ts";
 import { GitHubIntegration, IntegrationName } from "../../src/exe-dev/model.ts";
-import { DateTime, Deferred, Effect, Layer, Option, Ref, Sink, Stream } from "effect";
+import { DateTime, Deferred, Effect, Layer, Option, Redacted, Ref, Sink, Stream } from "effect";
 
 import { claudeVersionOutput } from "../claude-code.ts";
+
+/** Returns the command's arguments with any `Redacted` value revealed. */
+const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
 export const ATTEMPT_ID = AttemptId.make("remote-run/execute/1");
 
@@ -162,8 +166,8 @@ const hangingHandle = Effect.gen(function* () {
 
 /** Returns the remote command line after `--` in an SSH invocation. */
 export const remoteLine = (command: ChildProcess.StandardCommand): string => {
-  const separator = command.args.indexOf("--");
-  return separator < 0 ? "" : (command.args[separator + 1] ?? "");
+  const separator = plainArgs(command).indexOf("--");
+  return separator < 0 ? "" : (plainArgs(command)[separator + 1] ?? "");
 };
 
 /** Returns a fake local SSH client for the exe.dev lobby and the commands on the Worker's VM. */

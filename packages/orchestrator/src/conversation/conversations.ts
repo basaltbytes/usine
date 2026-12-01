@@ -68,7 +68,6 @@ import {
   Cause,
   Clock,
   Context,
-  Crypto,
   DateTime,
   Deferred,
   Effect,
@@ -81,6 +80,7 @@ import {
   Stream,
   SynchronizedRef,
 } from "effect";
+import { Digest, SecureRandom } from "effect/crypto";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
 import { visibleRepository } from "../operator/access.ts";
 import { SupervisorSourceTrees } from "../supervisor-sandbox.ts";
@@ -335,7 +335,8 @@ export const conversationsLayer = Layer.effect(
     const sources = yield* SupervisorSourceTrees;
     const instances = yield* CurrentInstance;
     const bus = yield* ChangeBus;
-    const crypto = yield* Crypto.Crypto;
+    const random = yield* SecureRandom.SecureRandom;
+    const digest = yield* Digest.Digest;
     const harnesses = yield* Effect.context<Harnesses>();
     const scope = yield* Effect.scope;
     const workers = yield* SynchronizedRef.make(new Map<ConversationId, Worker>());
@@ -344,7 +345,7 @@ export const conversationsLayer = Layer.effect(
       bus.publish([
         { audience: conversation.scope, target: { kind: "conversation", id: conversation.id } },
       ]);
-    const newId = crypto.randomUUIDv4().pipe(Effect.orDie);
+    const newId = random.uuidV4();
     const now = Effect.map(Clock.currentTimeMillis, (millis) => DateTime.makeUnsafe(millis));
     const brain = Effect.map(instances.get, ({ config }) => config.settings.supervisor);
 
@@ -793,7 +794,7 @@ export const conversationsLayer = Layer.effect(
         yield* requireReady;
         const anchor = yield* Effect.transposeOption(
           Option.map(request.anchor, ({ kind, reference }) => anchorOf(kind, reference)),
-        ).pipe(Effect.provideService(Crypto.Crypto, crypto));
+        ).pipe(Effect.provideService(Digest.Digest, digest));
         const at = yield* now;
         const text = yield* bodyText(request.message.body);
         const newConversation = yield* newId;

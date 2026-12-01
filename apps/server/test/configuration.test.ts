@@ -149,7 +149,7 @@ it.live(
               // @effect-diagnostics-next-line schemaSync:off
               Schema.decodeUnknownSync(
                 Schema.Struct({
-                  value: Schema.fromJsonString(Schema.toCodecJson(ConfigurationEntity)),
+                  value: ConfigurationEntity.pipe(Schema.toCodecJson, Schema.fromJsonString),
                 }),
               )(row).value,
           );

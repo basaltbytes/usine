@@ -348,7 +348,7 @@ const run = (observed: Observed) =>
       Effect.provideService(ChildSessionJournal, ChildSessionJournal.noop),
     );
     const native = yield* runtime.open(spec, StartPrompt.make({ text: "Probe" }), policy, tools);
-    const events = yield* Effect.forkScoped(Stream.runCollect(native.running.events));
+    const events = yield* native.running.events.pipe(Stream.runCollect, Effect.forkScoped);
     yield* native.running.result;
     return yield* Fiber.join(events);
   }).pipe(
@@ -433,7 +433,10 @@ describe("usine tool sets on Codex", () => {
         contentItems: text("usine couldn't read the tool call"),
         success: false,
       });
-      assert(Option.isNone(serve({ method: "item/commandExecution/requestApproval", params: {} })));
+      serve({ method: "item/commandExecution/requestApproval", params: {} }).pipe(
+        Option.isNone,
+        assert,
+      );
     }),
   );
 
@@ -581,7 +584,7 @@ describe("usine tool sets on Codex", () => {
         yield* Queue.offer(inbox, readNoteItem("item/completed", "failed"));
         yield* Deferred.await(finished);
         const answered = yield* Effect.exit(answer);
-        assert(Exit.hasInterrupts(answered));
+        answered.pipe(Exit.hasInterrupts, assert);
         const started = yield* Deferred.isDone(gate.started);
         assert.isFalse(started, "the handler never runs");
       }).pipe(
@@ -680,7 +683,7 @@ describe("usine tool sets on Codex", () => {
         const interrupted = yield* Deferred.isDone(gate.interrupted);
         assert.isTrue(interrupted);
         const answered = yield* Fiber.await(orphaned);
-        assert(Exit.hasInterrupts(answered));
+        answered.pipe(Exit.hasInterrupts, assert);
         yield* Deferred.succeed(gate.release, undefined);
         // The resumed thread sends the call again on the replacement connection.
         const answer = yield* serveReadNote(observed, 1);

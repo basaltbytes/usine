@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptNumber, pendingProviderRetry } from "@usine/core/attempt";
@@ -67,7 +67,7 @@ const usageLimit = (harness: "claude" | "codex" | "pi", options: FixtureOptions)
       yield* fixture.save;
       return failure;
     }),
-  ).pipe(Effect.provide(NodeServices.layer), Effect.timeout("15 seconds"));
+  ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("15 seconds"));
 
 /** Runs `usageLimit` and asserts that the harness logged its refusal and reset at Warning. */
 const loggedUsageLimit = (

@@ -138,7 +138,7 @@ const dayLabel = (date: Date) =>
 const byDay = (revisions: readonly ConfigurationRevisionSummaryView[]) => {
   const days: Array<{ label: string; revisions: ConfigurationRevisionSummaryView[] }> = [];
   for (const revision of revisions) {
-    const label = dayLabel(DateTime.toDateUtc(revision.time));
+    const label = revision.time.pipe(DateTime.toDateUtc, dayLabel);
     const last = days.at(-1);
     if (last?.label === label) last.revisions.push(revision);
     else days.push({ label, revisions: [revision] });

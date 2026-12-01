@@ -22,7 +22,7 @@ it("decodes a strict CI handoff and preserves ordinary final answers", () => {
     { ...handoff, timeout_seconds: 0 },
     { ...handoff, on_green: [{ item: 1, add: [], remove: [], extra: true }] },
   ]) {
-    assert(Result.isFailure(ciHandoff(`[usine:awaiting-ci]\n${jsonKey(value)}`)));
+    ciHandoff(`[usine:awaiting-ci]\n${jsonKey(value)}`).pipe(Result.isFailure, assert);
   }
-  assert(Result.isFailure(ciHandoff("[usine:awaiting-ci]\ninvalid json")));
+  ciHandoff("[usine:awaiting-ci]\ninvalid json").pipe(Result.isFailure, assert);
 });

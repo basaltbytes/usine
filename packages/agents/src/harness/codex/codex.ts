@@ -575,10 +575,11 @@ const makeCodexSessions = Effect.gen(function* () {
       }));
       return restored;
     });
-    const tokens = codexTokenMeter(Option.getOrUndefined(policy.restored.usage));
-    const consumeNotifications = Stream.unwrap(
-      Effect.map(Ref.get(state), ({ connection }) => connection.notifications),
-    ).pipe(
+    const tokens = policy.restored.usage.pipe(Option.getOrUndefined, codexTokenMeter);
+    const consumeNotifications = state.pipe(
+      Ref.get,
+      Effect.map(({ connection }) => connection.notifications),
+      Stream.unwrap,
       Stream.runForEach(({ method, params }) =>
         Effect.gen(function* () {
           if (method === "error") {
@@ -677,7 +678,6 @@ const makeCodexSessions = Effect.gen(function* () {
             }
             const tool = yield* decodeNotifiedToolItem(session.id, item);
             if (Option.isNone(tool)) return;
-            // Codex completes the item of a call that it cancelled without waiting for the answer.
             yield* tools.cancel(tool.value.id);
             yield* channel.emit(
               ToolFinished.make({
@@ -759,11 +759,6 @@ const makeCodexSessions = Effect.gen(function* () {
               });
             }
             if (isTurnStatus(completed.turn.status, "completed")) yield* reportModelOutput();
-            // The turn's unrecorded own inputs leave `submitted` below, and the conversation drops
-            // them too while activating any inputs held for the next turn, atomically with
-            // clearing `interrupting` so no concurrent input is stranded in `after-turn`. Every
-            // input reaches `submit` under the conversation's lock or from this fiber, so that
-            // lock is all that the reset needs.
             const { wasInterrupted, hasNewGuidance, unread } = yield* conversation.turnEnded(
               Ref.modify(state, (current) => {
                 const unread = current.submitted.filter((input) => input.kind === "operator");
@@ -797,7 +792,6 @@ const makeCodexSessions = Effect.gen(function* () {
                 ((yield* conversation.isPaused) || hasNewGuidance))
             ) {
               if (hasNewGuidance) {
-                // `submit` sends the inputs still pending before the last one, oldest first.
                 const nextMessage = yield* Ref.modify(state, (current) => [
                   Option.map(Arr.last(current.pending), (last) => ({
                     last,
@@ -839,7 +833,6 @@ const makeCodexSessions = Effect.gen(function* () {
               sessionId: session.id,
             });
           }
-          // Streaming deltas duplicate the content of completed items.
           if (method.toLowerCase().includes("delta")) return;
           yield* Effect.logDebug("Ignoring an unhandled Codex notification", {
             method,

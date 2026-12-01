@@ -486,10 +486,9 @@ describe("label events", () => {
       const logged = logs.find(([message]) => String(message).includes("item key"));
       assert(logged !== undefined);
       const [, fields] = logged;
-      assert(
-        Option.isSome(
-          Schema.decodeUnknownOption(Schema.Struct({ cause: Schema.NonEmptyString }))(fields),
-        ),
+      Schema.decodeUnknownOption(Schema.Struct({ cause: Schema.NonEmptyString }))(fields).pipe(
+        Option.isSome,
+        assert,
       );
       assert.strictEqual(fake.reads.labels, 0);
     }),

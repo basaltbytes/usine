@@ -7,6 +7,7 @@ import {
   HttpClientError,
   HttpClientRequest,
   HttpClientResponse,
+  type HttpMethod,
 } from "effect/http";
 import { AnonymousCredential, Attachment } from "../src/attachment/attachment.ts";
 import { githubDownloadClient } from "../src/github/download.ts";
@@ -27,7 +28,7 @@ const LOGS = "/api/v3/repos/acme/demo/actions/runs/42/logs";
 const download = (
   path: string,
   answer: (url: string) => Response,
-  method: HttpClientRequest.HttpClientRequest["method"] = "GET",
+  method: HttpMethod.HttpMethod = "GET",
   host: GitHubHost = "gateway",
 ) => {
   const requests: Array<HttpClientRequest.HttpClientRequest> = [];

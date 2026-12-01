@@ -77,7 +77,7 @@ export class SandboxCredentials extends Schema.Class<
    */
   issuedAt: Schema.DateTimeUtc,
   /** The Attempt's installation token, added to requests for `github.com` and `api.github.com`. */
-  github: Schema.OptionFromOptionalKey(Schema.Redacted(Schema.NonEmptyString)),
+  github: Schema.NonEmptyString.pipe(Schema.Redacted, Schema.OptionFromOptionalKey),
   providers: Schema.Array(ProviderGrant).check(uniqueProviders),
 }) {}
 

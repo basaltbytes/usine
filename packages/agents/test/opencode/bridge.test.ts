@@ -678,7 +678,7 @@ describe("OpenCode bridge", () => {
         generation: yield* handle.generation,
       });
       yield* client.ready;
-      const events = yield* Effect.forkScoped(Stream.runCollect(client.events));
+      const events = yield* client.events.pipe(Stream.runCollect, Effect.forkScoped);
       const answer = yield* client.request("launch", {
         method: "POST",
         path: OpenCodePath.make("/api/echo"),

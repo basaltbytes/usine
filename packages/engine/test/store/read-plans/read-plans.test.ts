@@ -1,5 +1,5 @@
 import { TranscriptCodec } from "../../../src/store/transcript/codec.ts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";
 import { DedupKey } from "@usine/core/event";
@@ -260,6 +260,6 @@ it.live(
             `${reader}: ${detail}\n${sql}`,
           );
       }
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   120_000,
 );

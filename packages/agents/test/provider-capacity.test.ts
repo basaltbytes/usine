@@ -125,7 +125,7 @@ it.effect("dates a Codex API-key rate limit with the latest snapshot's reset", (
         : Option.none();
     };
     assert.deepStrictEqual(
-      reset(Option.some(snapshot(window(100, Option.some("2026-11-12T05:00:00Z"))))),
+      window(100, Option.some("2026-11-12T05:00:00Z")).pipe(snapshot, Option.some, reset),
       Option.some("2026-11-12T05:00:00.000Z"),
     );
     assert.deepStrictEqual(reset(Option.none()), Option.none());

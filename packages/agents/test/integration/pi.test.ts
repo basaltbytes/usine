@@ -1,5 +1,5 @@
 import { recordContracts } from "../replay/record.ts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { describe, it } from "@effect/vitest";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { env } from "node:process";
@@ -32,7 +32,10 @@ describe("Pi child live contract", () => {
         return yield* steeringContract(piChildBackend, fixtureBrain);
       }).pipe(
         Effect.provide(
-          piChild.pipe(Layer.provideMerge(piSdkLive), Layer.provideMerge(NodeServices.layer)),
+          piChild.pipe(
+            Layer.provideMerge(piSdkLive),
+            Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+          ),
         ),
       ),
     210_000,
@@ -48,7 +51,10 @@ describe("Pi child live contract", () => {
         return yield* interruptionContract(piChildBackend, fixtureBrain);
       }).pipe(
         Effect.provide(
-          piChild.pipe(Layer.provideMerge(piSdkLive), Layer.provideMerge(NodeServices.layer)),
+          piChild.pipe(
+            Layer.provideMerge(piSdkLive),
+            Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+          ),
         ),
       ),
     150_000,

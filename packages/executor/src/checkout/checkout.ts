@@ -11,7 +11,8 @@ import type {
 import type { RepositoryName } from "@usine/core/repository";
 import { harvestFacts, harvestPostedComments } from "@usine/core/step/harvest";
 import type { BotAccount, GatewayCredentialKind, MachineId } from "@usine/core/worker";
-import { Crypto, Deferred, Effect, Exit, Option, Ref, Scope } from "effect";
+import { Deferred, Effect, Exit, Option, Ref, Scope } from "effect";
+import { Digest } from "effect/crypto";
 import { childEnvironment } from "../child-environment.ts";
 import {
   durableSessionFor,
@@ -252,7 +253,7 @@ const lines = (stdout: string): ReadonlyArray<string> =>
 export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function* (
   options: CheckoutLifecycleOptions,
 ) {
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
   const session = yield* durableSessionFor({ interruptGrace: options.interruptGrace });
   const clones = yield* keyedLockFor<RepositoryName>();
   const { label } = options;
@@ -672,7 +673,7 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
                       }),
                     ),
                   ),
-                readOutputs: readOutputs(spec, inCheckout("launch", access), crypto),
+                readOutputs: readOutputs(spec, inCheckout("launch", access), digests),
                 harvestComments: (windows) =>
                   harvestPostedComments(spec, harvestCommand("launch", access), windows),
                 harvestKeptComments: (windows) => recoveryComments(place)(spec, windows),

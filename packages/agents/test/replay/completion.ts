@@ -1,6 +1,7 @@
 import { assert } from "@effect/vitest";
 import { AgentSessionId, RoleName, RoleSession } from "@usine/core/agent/session";
-import { type Crypto, Effect, FileSystem, Option, Result, Schema } from "effect";
+import { Effect, FileSystem, Option, Result, Schema } from "effect";
+import type { SecureRandom } from "effect/crypto";
 import { admitBrain, AdmissionContext } from "../../src/harness/admission.ts";
 import type { CredentialRoute, Placement } from "../../src/harness/capability.ts";
 import { catalog } from "../../src/harness/catalog.ts";
@@ -163,7 +164,7 @@ export const openCompletionFixture = (
       | CodexAppServer
       | HostLoginLock
       | ChildProcessSpawner.ChildProcessSpawner
-      | Crypto.Crypto
+      | SecureRandom.SecureRandom
     > = provider === "claude" ? claudeRuntime : codexRuntime;
     return {
       save: fixture.save,

@@ -37,7 +37,7 @@ export const localCredentialsFor = Effect.gen(function* () {
           yield* fs.rename(`${directory}/token.next`, `${directory}/token`);
           yield* fs.writeFileString(
             `${directory}/hosts.next`,
-            ghHostsConfig(Redacted.value(value)),
+            value.pipe(Redacted.value, ghHostsConfig),
             {
               mode: 0o600,
             },

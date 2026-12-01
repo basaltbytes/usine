@@ -288,7 +288,7 @@ export const runToolScenario = (
         policy,
         contractTools,
       );
-      const collected = yield* Effect.forkScoped(Stream.runCollect(native.running.events));
+      const collected = yield* native.running.events.pipe(Stream.runCollect, Effect.forkScoped);
       const result = yield* native.running.result;
       return { message: result.message, events: yield* Fiber.join(collected) };
     }).pipe(

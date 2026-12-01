@@ -161,7 +161,7 @@ const makeWriter = Effect.gen(function* () {
       goneAt: DateTime.Utc,
     ) {
       yield* Effect.annotateCurrentSpan({ itemKey });
-      const goneAtJson = yield* encodeGoneAt(Option.some(goneAt));
+      const goneAtJson = yield* goneAt.pipe(Option.some, encodeGoneAt);
       const marked = yield* database
         .update(itemProjections)
         .set({ goneAt: goneAtJson })

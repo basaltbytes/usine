@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { Effect, FileSystem, Option, Redacted } from "effect";
 import { assert, it } from "@effect/vitest";
@@ -26,5 +26,5 @@ it.live("reads an owned admin token and rejects a different or unknown owner", (
       assert.include(error.message, `uid ${process.getuid?.()}`);
       assert.include(error.message, "0600");
     }
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
 );

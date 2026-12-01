@@ -168,7 +168,7 @@ export const migrateProjectLoops = Effect.fn("RunDatabase.migrateProjectLoops")(
         let id = saved.id;
         if (id.startsWith("schedule-failure:")) {
           const parts = yield* Schema.decodeEffect(
-            Schema.fromJsonString(Schema.Array(Schema.Json)),
+            Schema.Json.pipe(Schema.Array, Schema.fromJsonString),
           )(id.slice("schedule-failure:".length));
           if (Predicate.isString(parts[0]) && !parts[0].includes("/")) {
             const qualifiedKey = jsonKey([`${project}/${parts[0]}`, ...parts.slice(1)]);

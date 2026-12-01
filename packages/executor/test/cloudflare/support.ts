@@ -2,7 +2,7 @@ import { anthropic, openai } from "@usine/core/agent/provider";
 import { harnessesLive } from "@usine/agents/harness/node";
 import type { AttemptConnections } from "../../src/executor.ts";
 import type { CloudflareWorkerAddress } from "../../src/cloudflare/model.ts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert } from "@effect/vitest";
 import { RemoteShell, sshArguments } from "@usine/agents/child-host";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
@@ -128,7 +128,7 @@ export const executor = (
     Layer.provide(runtime),
     Layer.provide(hostLoginLockLayer),
     Layer.provide(FetchHttpClient.layer),
-    Layer.provide(NodeServices.layer),
+    Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
 
 export const runningSandbox = (
@@ -196,4 +196,4 @@ export const echoingParent =
       const currentStdout = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString);
       output.push(currentStdout);
       return yield* completes(context);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie);
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);

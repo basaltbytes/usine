@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { BillingPools, type PoolDescriptor } from "@usine/core/agent/pool";
 import { InstanceDirectory } from "@usine/core/instance";
 import { Effect, FileSystem, Layer } from "effect";
@@ -75,12 +75,12 @@ export const sqliteAdapter: PersistenceAdapter = {
           failures,
         ).pipe(
           Layer.provide([localSqliteLayer(directory), Layer.succeed(BillingPools)(pools)]),
-          Layer.provide(NodeServices.layer),
+          Layer.provide([NodeServices.layer, NodeCrypto.layer]),
         ),
       );
     return { open: openDeclaring([]), openDeclaring };
   }).pipe(
-    Effect.provide(NodeServices.layer),
+    Effect.provide([NodeServices.layer, NodeCrypto.layer]),
     Effect.mapError((cause) =>
       EnginePersistenceError.make({ operation: "prepare persistence contract fixture", cause }),
     ),

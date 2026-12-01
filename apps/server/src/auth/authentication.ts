@@ -8,7 +8,8 @@ import {
 } from "@usine/core/access";
 import { type UiOrigin } from "@usine/config/factory";
 import { OperatorLogin } from "@usine/core/operator";
-import { Clock, Context, Effect, Layer, Option, Redacted, Crypto, type Scope } from "effect";
+import { Clock, Context, Effect, Layer, Option, Redacted, type Scope } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { type PostingCredential, turnGrants } from "@usine/core/conversation";
 import { HttpServerRequest } from "effect/http";
 import type { IpNetwork } from "effect/net";
@@ -172,7 +173,7 @@ export const authenticationLayer = (options: {
     Authentication,
     Effect.gen(function* () {
       const store = yield* AuthStore;
-      const crypto = yield* Crypto.Crypto;
+      const random = yield* SecureRandom.SecureRandom;
       const access = yield* MemberAccess;
       const github = yield* GitHubSignIn;
       const links = new Map<
@@ -201,7 +202,7 @@ export const authenticationLayer = (options: {
           readonly operation: OperationId;
         }
       >();
-      const localHash = secretHash(Redacted.value(options.localToken));
+      const localHash = options.localToken.pipe(Redacted.value, secretHash);
       const csrf = (secret: string) => secretHash(`csrf:${secret}`);
       const callback = `${options.origin}/api/auth/callback`;
       const prune = (now: number) => {
@@ -226,11 +227,11 @@ export const authenticationLayer = (options: {
         yield* Effect.annotateCurrentSpan({ memberId: member.id, kind });
         const secret = randomSecret();
         const now = yield* Clock.currentTimeMillis;
-        const tokenId = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
+        const tokenId = yield* random.uuidV4();
         const token = InstanceToken.make({
           id: TokenId.make(tokenId),
           memberId: member.id,
-          hash: secretHash(Redacted.value(secret)),
+          hash: secret.pipe(Redacted.value, secretHash),
           name,
           scopes:
             kind === "session"
@@ -259,7 +260,7 @@ export const authenticationLayer = (options: {
           operationCeiling: Option.isSome(token.operations),
           expires: token.expiresAt !== NO_EXPIRY,
         });
-        return { secret, csrf: csrf(Redacted.value(secret)) };
+        return { secret, csrf: secret.pipe(Redacted.value, csrf) };
       });
       const memberFor = Effect.fn("Authentication.memberFor")(function* (
         identity: GitHubIdentity,
@@ -579,7 +580,7 @@ export const authenticationLayer = (options: {
         link: Effect.gen(function* () {
           yield* limit("link");
           const secret = randomSecret();
-          links.set(secretHash(Redacted.value(secret)), {
+          links.set(secret.pipe(Redacted.value, secretHash), {
             expires: (yield* Clock.currentTimeMillis) + TEN_MINUTES,
             memberId: Option.fromUndefinedOr((yield* store.members)[0]?.id),
           });
@@ -607,17 +608,17 @@ export const authenticationLayer = (options: {
           if (members.length > 0) return yield* authFailure("Setup has already completed.");
           const session = randomSecret();
           bootstrapSessions.set(
-            secretHash(Redacted.value(session)),
+            session.pipe(Redacted.value, secretHash),
             (yield* Clock.currentTimeMillis) + SESSION_LIFETIME,
           );
           yield* Effect.logInfo("Setup session opened with a one-time link");
-          return { secret: session, csrf: csrf(Redacted.value(session)) };
+          return { secret: session, csrf: session.pipe(Redacted.value, csrf) };
         }),
         startWeb: Effect.fn("Authentication.startWeb")(function* (bootstrap) {
           yield* limit("web");
           const state = randomSecret();
           const url = yield* github.authorizeUrl(Redacted.value(state), callback);
-          states.set(secretHash(Redacted.value(state)), {
+          states.set(state.pipe(Redacted.value, secretHash), {
             expires: (yield* Clock.currentTimeMillis) + TEN_MINUTES,
             bootstrap,
           });
@@ -641,7 +642,7 @@ export const authenticationLayer = (options: {
           const response = yield* github.device;
           const id = randomSecret();
           const now = yield* Clock.currentTimeMillis;
-          devices.set(secretHash(Redacted.value(id)), {
+          devices.set(id.pipe(Redacted.value, secretHash), {
             expires: now + response.expires_in * 1000,
             code: response.device_code,
             nextPoll: now + response.interval * 1000,
@@ -693,7 +694,7 @@ export const authenticationLayer = (options: {
           Effect.acquireRelease(
             Effect.sync(() => {
               const secret = randomSecret();
-              turnCredentials.set(secretHash(Redacted.value(secret)), {
+              turnCredentials.set(secret.pipe(Redacted.value, secretHash), {
                 member,
                 scope,
                 credential,
@@ -702,7 +703,7 @@ export const authenticationLayer = (options: {
             }),
             (secret) =>
               Effect.sync(() => {
-                turnCredentials.delete(secretHash(Redacted.value(secret)));
+                turnCredentials.delete(secret.pipe(Redacted.value, secretHash));
                 Redacted.wipeUnsafe(secret);
               }),
           ),
@@ -710,7 +711,7 @@ export const authenticationLayer = (options: {
           Effect.acquireRelease(
             Effect.sync(() => {
               const secret = randomSecret();
-              callCredentials.set(secretHash(Redacted.value(secret)), {
+              callCredentials.set(secret.pipe(Redacted.value, secretHash), {
                 member,
                 credential,
                 ceiling,
@@ -720,7 +721,7 @@ export const authenticationLayer = (options: {
             }),
             (secret) =>
               Effect.sync(() => {
-                callCredentials.delete(secretHash(Redacted.value(secret)));
+                callCredentials.delete(secret.pipe(Redacted.value, secretHash));
                 Redacted.wipeUnsafe(secret);
               }),
           ),

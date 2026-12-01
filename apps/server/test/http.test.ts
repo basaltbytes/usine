@@ -585,15 +585,24 @@ it.live(
         Effect.orDie,
       );
       assert.deepEqual(document, json1);
-      const documentedRoutes = Object.entries(generated.paths).flatMap(([path, methods]) =>
-        Object.entries(methods).map(([method, operation]) => {
+      const methods = [
+        "get",
+        "put",
+        "post",
+        "delete",
+        "options",
+        "head",
+        "patch",
+        "trace",
+      ] as const;
+      const documentedRoutes = Object.entries(generated.paths).flatMap(([path, item]) =>
+        methods.flatMap((method) => {
+          const operation = item[method];
+          if (operation === undefined) return [];
           assert.property(operation, "summary", `${method} ${path}`);
           assert.property(operation, "description", `${method} ${path}`);
-          assert.isTrue(
-            "responses" in operation && Option.isSome(operationPermission(operation)),
-            `${method} ${path}`,
-          );
-          return `${method.toUpperCase()} ${path}`;
+          assert.isTrue(Option.isSome(operationPermission(operation)), `${method} ${path}`);
+          return [`${method.toUpperCase()} ${path}`];
         }),
       );
       assert.sameMembers(

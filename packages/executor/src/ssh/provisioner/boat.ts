@@ -28,8 +28,8 @@ const Sandbox = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   state: Schema.String,
-  error: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  createdAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  error: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+  createdAt: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
 });
 
 const SavedSnapshot = Schema.Struct({
@@ -49,39 +49,35 @@ const SandboxList = Schema.Struct({
 });
 
 const SshKey = Schema.Struct({
-  machineIp: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  machineIp: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   sshUser: Schema.optionalKey(Schema.String),
-  sshEndpoint: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  sshEndpoint: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   hostKey: Schema.optionalKey(Schema.String),
 });
 
 const SandboxConnection = Schema.Struct({
   sandbox: Schema.Struct({
     state: Schema.String,
-    ip: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    sshEndpoint: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    ip: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+    sshEndpoint: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   }),
 });
 
 const Limits = Schema.Struct({
   canStart: Schema.optionalKey(Schema.Boolean),
   activeSandboxes: Schema.optionalKey(Schema.Int),
-  maxActiveSandboxes: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  maxActiveSandboxes: Schema.Int.pipe(Schema.NullOr, Schema.optionalKey),
   starts: Schema.optionalKey(
     Schema.Struct({
       unlimited: Schema.optionalKey(Schema.Boolean),
       day: Schema.optionalKey(Schema.Struct({ remaining: Schema.NullOr(Schema.Int) })),
     }),
   ),
-  machineTypes: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        type: Schema.String,
-        available: Schema.Boolean,
-        reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
-      }),
-    ),
-  ),
+  machineTypes: Schema.Struct({
+    type: Schema.String,
+    available: Schema.Boolean,
+    reason: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+  }).pipe(Schema.Array, Schema.optionalKey),
 });
 
 /** The states in which a sandbox accepts SSH. */
@@ -388,10 +384,9 @@ export const boatDriverFor = (
           Effect.timeoutOrElse({
             duration: "30 seconds",
             orElse: () =>
-              Effect.fail(
-                apiError("refresh the sandbox connection")(
-                  ProviderUnanswered.make({ detail: "lookup did not finish within 30 seconds" }),
-                ),
+              ProviderUnanswered.make({ detail: "lookup did not finish within 30 seconds" }).pipe(
+                apiError("refresh the sandbox connection"),
+                Effect.fail,
               ),
           }),
         ),

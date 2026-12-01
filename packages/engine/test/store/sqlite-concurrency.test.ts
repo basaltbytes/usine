@@ -1,6 +1,6 @@
 import { FetchHttpClient } from "effect/http";
 import { webRequest } from "../../../../tooling/test/http.mts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { assert, it } from "@effect/vitest";
@@ -159,7 +159,10 @@ it.live(
       );
     }).pipe(
       Effect.scoped,
-      Effect.provide(Layer.provideMerge(NodeServices.layer, FetchHttpClient.layer)),
+      Effect.provide([
+        Layer.provideMerge(NodeServices.layer, FetchHttpClient.layer),
+        NodeCrypto.layer,
+      ]),
     ),
 );
 

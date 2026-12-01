@@ -164,7 +164,7 @@ describe("RunUsageReader", () => {
         pool: Option.some(BillingPool.make("apiKeys")),
       });
       const entry = report(1, session, 1.5, Option.some(breakdown));
-      const codec = Schema.fromJsonString(Schema.toCodecJson(TranscriptEntry));
+      const codec = TranscriptEntry.pipe(Schema.toCodecJson, Schema.fromJsonString);
       const stored = yield* Schema.encodeEffect(codec)(entry);
       const restored = yield* Schema.decodeEffect(codec)(stored);
       const usage = yield* Effect.gen(function* () {
@@ -182,7 +182,7 @@ describe("RunUsageReader", () => {
     Effect.gen(function* () {
       const session = child("long-codex", Harness.make("codex"), "gpt-5.6-terra", true);
       const entry = report(1, session, null, Option.some(breakdown), Option.some(breakdown));
-      const codec = Schema.fromJsonString(Schema.toCodecJson(TranscriptEntry));
+      const codec = TranscriptEntry.pipe(Schema.toCodecJson, Schema.fromJsonString);
       const stored = yield* Schema.encodeEffect(codec)(entry);
       const restored = yield* Schema.decodeEffect(codec)(stored);
       const usage = yield* Effect.gen(function* () {

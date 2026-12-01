@@ -971,7 +971,7 @@ describe("OperatorStatistics", () => {
           generation: (itemKey) =>
             Effect.succeed(CycleGeneration.make(itemKey === gitHubItemKey(repository, 1) ? 1 : 0)),
         });
-        yield* TestClock.setTime(DateTime.toEpochMillis(now));
+        yield* now.pipe(DateTime.toEpochMillis, TestClock.setTime);
         const [tasksDone, runsClosed] = yield* OperatorStatistics.use(
           ({ statistics, runStatistics }) =>
             Effect.gen(function* () {

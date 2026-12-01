@@ -7,7 +7,7 @@ export const configurationHistoryResponses = async (
 ) => {
   const { ConfigurationRevisionView } = await import("@usine/orchestrator/operator/http");
   const codec = Schema.toCodecJson(ConfigurationRevisionView);
-  const revisions = Schema.decodeSync(Schema.fromJsonString(Schema.Array(codec)))(json);
+  const revisions = Schema.decodeSync(codec.pipe(Schema.Array, Schema.fromJsonString))(json);
   await page.route("**/api/configuration/revisions**", (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const url = new URL(route.request().url());

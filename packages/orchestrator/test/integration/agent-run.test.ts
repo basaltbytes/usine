@@ -2,7 +2,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { webRequest } from "../../../../tooling/test/http.mts";
 import { idleCiMonitor } from "../support/ci.ts";
-import { NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { RepositoryName } from "@usine/core/repository";
@@ -38,8 +38,8 @@ import {
   Redacted,
   Schema,
   Scope,
-  Crypto,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
 import { gitHubCredentialLayer } from "../../src/credentials.ts";
 import { LabelReconciler } from "../../src/label-reconciler.ts";
@@ -205,7 +205,7 @@ const runtimeLayer = (
   const polling = GitHubPolling.layer.pipe(
     Layer.provide(app),
     Layer.provide(FetchHttpClient.layer),
-    Layer.provide(NodeServices.layer),
+    Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
   const triggerCondition = triggerConditionLayer.pipe(
     Layer.provide(polling),
@@ -233,7 +233,7 @@ const runtimeLayer = (
         Layer.provide(database),
         Layer.provideMerge(harnessesLive),
         Layer.provideMerge(hostLoginLockLayer),
-        Layer.provide(NodeServices.layer),
+        Layer.provide([NodeServices.layer, NodeCrypto.layer]),
       ),
     ),
     Layer.provide(current),
@@ -309,9 +309,9 @@ describe("live agent loop", () => {
           repository: Config.String("USINE_GITHUB_INTEGRATION_REPO"),
         });
         const repository = RepositoryName.make(settings.repository);
-        const uuid1 = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
+        const uuid1 = yield* (yield* SecureRandom.SecureRandom).uuidV4();
         const marker = `usine live agent contract ${uuid1}`;
-        const uuid2 = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
+        const uuid2 = yield* (yield* SecureRandom.SecureRandom).uuidV4();
         const kick = `usine live agent kick ${uuid2}`;
         const instance = yield* makeInstance({
           childModel: ModelId.make(settings.childModel),
@@ -428,7 +428,7 @@ describe("live agent loop", () => {
           () => removeTestComments,
         );
       }).pipe(
-        Effect.provide(NodeServices.layer),
+        Effect.provide([NodeServices.layer, NodeCrypto.layer]),
         Effect.scoped,
         Effect.provide(FetchHttpClient.layer),
       ),

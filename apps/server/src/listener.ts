@@ -49,7 +49,7 @@ export const startupListener = Effect.fnUntraced(function* (version: string) {
   yield* server.serve(
     Effect.flatMap(Ref.get(isStarted), (started) =>
       started
-        ? Effect.flatten(Ref.get(handler))
+        ? handler.pipe(Ref.get, Effect.flatten)
         : Effect.succeed(startupResponse("Startup is in progress.")),
     ),
     HttpMiddleware.logger,

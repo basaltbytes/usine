@@ -26,13 +26,17 @@ import {
   Scope,
 } from "effect";
 import { HttpServerRequest } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
 import { TestClock } from "effect/testing";
 import type { GatewayModelRoute } from "../../src/ssh/gateway/model-route.ts";
 import { containerSandboxLayer, sandboxRunArguments } from "../../src/supervisor/container.ts";
 import { detectSandboxRuntime } from "../../src/supervisor/detect.ts";
 import { relayModelRequest } from "../../src/supervisor/model-relay.ts";
 import { makeSupervisorSources, type SourceOrigin } from "../../src/supervisor/sources.ts";
+
+/** Returns the command's arguments with any `Redacted` value revealed. */
+const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
 /**
  * A spawner on which `installed` runtimes answer `info` with their output, and every other
@@ -615,7 +619,7 @@ describe("the supervisor's source", () => {
         const commands: Array<ReadonlyArray<string>> = [];
         const audited = ChildProcessSpawner.make((command) => {
           assert(command._tag === "StandardCommand");
-          commands.push(command.args);
+          commands.push(plainArgs(command));
           return native.spawn(command);
         });
         const sources = yield* makeSupervisorSources(root, origin.origin).pipe(
@@ -688,7 +692,7 @@ describe("the supervisor's source", () => {
         Schema.Struct({
           sid: Schema.String,
           event: Schema.String,
-          argv: Schema.optionalKey(Schema.Array(Schema.String)),
+          argv: Schema.String.pipe(Schema.Array, Schema.optionalKey),
         }),
       );
       const lines = (yield* fs.readFileString(events)).trim().split("\n");

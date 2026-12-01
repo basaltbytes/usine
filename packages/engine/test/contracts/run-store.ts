@@ -610,7 +610,10 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
       () =>
         Effect.gen(function* () {
           const fixture = yield* adapter.fixture;
-          yield* TestClock.setTime(DateTime.toEpochMillis(lifecycleSubmission.event.receivedAt));
+          yield* lifecycleSubmission.event.receivedAt.pipe(
+            DateTime.toEpochMillis,
+            TestClock.setTime,
+          );
           const runId = RunId.make("resolved-failure");
           const operator = Option.some(OperatorLogin.make("Philippe"));
           const resolution = Option.some(

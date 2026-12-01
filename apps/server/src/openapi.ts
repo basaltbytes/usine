@@ -98,6 +98,17 @@ const addForbiddenResponse = (
   };
 };
 
+const operationMethods: ReadonlyArray<OpenApi.OpenAPISpecMethodName> = [
+  "get",
+  "put",
+  "post",
+  "delete",
+  "options",
+  "head",
+  "patch",
+  "trace",
+];
+
 export const operatorOpenApi = () => {
   const document = OpenApi.fromApi(
     OperatorApi.add(AuthApi, SetupApi, ProviderApi, DocumentationApi),
@@ -116,9 +127,10 @@ export const operatorOpenApi = () => {
       description: "Browser session. Writes also require X-Usine-CSRF.",
     },
   };
-  for (const [path, methods] of Object.entries(document.paths)) {
-    for (const [method, operation] of Object.entries(methods)) {
-      if (!("responses" in operation)) continue;
+  for (const [path, item] of Object.entries(document.paths)) {
+    for (const method of operationMethods) {
+      const operation = item[method];
+      if (operation === undefined) continue;
       const permission = operationPermissions.get(operation.operationId);
       if (permission !== undefined)
         Object.assign(operation, { [PERMISSION_EXTENSION]: permission });

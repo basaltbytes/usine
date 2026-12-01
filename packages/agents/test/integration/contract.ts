@@ -15,8 +15,8 @@ import {
   Schedule,
   Scope,
   Stream,
-  Crypto,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import {
@@ -204,7 +204,7 @@ export const steeringContract = (
 ) =>
   controlledChild(backend, brain, child, (running, release) =>
     Effect.gen(function* () {
-      const uuid1 = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
+      const uuid1 = yield* (yield* SecureRandom.SecureRandom).uuidV4();
       const marker = `STEER_${uuid1.replaceAll("-", "")}`;
       yield* running.steer(
         `Change the final reply: after the command exits, reply with exactly ${marker}.`,

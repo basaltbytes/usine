@@ -111,9 +111,9 @@ export const InitializeResponse = Schema.Struct({
 });
 
 export const ModelListParams = Schema.Struct({
-  cursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  limit: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
-  includeHidden: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  cursor: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+  limit: Schema.Finite.pipe(Schema.NullOr, Schema.optionalKey),
+  includeHidden: Schema.Boolean.pipe(Schema.NullOr, Schema.optionalKey),
 });
 export type ModelListParams = typeof ModelListParams.Type;
 
@@ -121,11 +121,13 @@ export interface GetAccountParams {
   readonly refreshToken?: boolean;
 }
 
-const ApprovalPolicy = Schema.optionalKey(
-  Schema.NullOr(Schema.Literals(["never", "on-request", "untrusted"])),
+const ApprovalPolicy = Schema.Literals(["never", "on-request", "untrusted"]).pipe(
+  Schema.NullOr,
+  Schema.optionalKey,
 );
-const Sandbox = Schema.optionalKey(
-  Schema.NullOr(Schema.Literals(["read-only", "workspace-write", "danger-full-access"])),
+const Sandbox = Schema.Literals(["read-only", "workspace-write", "danger-full-access"]).pipe(
+  Schema.NullOr,
+  Schema.optionalKey,
 );
 
 /** A tool that the client serves, which Codex calls with `item/tool/call`. */
@@ -150,22 +152,22 @@ export const DynamicToolNamespace = Schema.Struct({
 export type DynamicToolNamespace = typeof DynamicToolNamespace.Type;
 
 export const ThreadStartParams = Schema.Struct({
-  model: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  model: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   allowProviderModelFallback: Schema.optionalKey(Schema.Boolean),
-  cwd: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  cwd: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   approvalPolicy: ApprovalPolicy,
   sandbox: Sandbox,
-  serviceName: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  ephemeral: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  serviceName: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+  ephemeral: Schema.Boolean.pipe(Schema.NullOr, Schema.optionalKey),
   /** Experimental: requires `experimentalApi`. A resumed thread restores the tools it started with. */
-  dynamicTools: Schema.optionalKey(Schema.Array(DynamicToolNamespace)),
+  dynamicTools: DynamicToolNamespace.pipe(Schema.Array, Schema.optionalKey),
 });
 export type ThreadStartParams = typeof ThreadStartParams.Type;
 
 export const ThreadResumeParams = Schema.Struct({
   threadId: Schema.String,
-  model: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  cwd: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  model: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+  cwd: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   approvalPolicy: ApprovalPolicy,
   sandbox: Sandbox,
   excludeTurns: Schema.optionalKey(Schema.Boolean),
@@ -181,12 +183,13 @@ const TextInput = Schema.Struct({
 export const TurnStartParams = Schema.Struct({
   threadId: Schema.String,
   input: Schema.Array(TextInput),
-  cwd: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  cwd: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   approvalPolicy: ApprovalPolicy,
-  sandboxPolicy: Schema.optionalKey(
-    Schema.NullOr(Schema.Struct({ type: Schema.Literal("dangerFullAccess") })),
+  sandboxPolicy: Schema.Struct({ type: Schema.Literal("dangerFullAccess") }).pipe(
+    Schema.NullOr,
+    Schema.optionalKey,
   ),
-  effort: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  effort: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   /** The JSON Schema that constrains the turn's final assistant message. */
   outputSchema: Schema.optionalKey(Schema.Json),
 });
@@ -228,14 +231,10 @@ export const AccountResponse = GetAccountResponse.mapFields(({ requiresOpenaiAut
   requiresOpenaiAuth,
   account: replaces(
     account,
-    Schema.optionalKey(
-      Schema.NullOr(
-        Schema.Struct({
-          type: Schema.String,
-          email: Schema.optionalKey(ChatgptAccount.fields.email),
-        }),
-      ),
-    ),
+    Schema.Struct({
+      type: Schema.String,
+      email: Schema.optionalKey(ChatgptAccount.fields.email),
+    }).pipe(Schema.NullOr, Schema.optionalKey),
   ),
 }));
 export const AccountUpdated = AccountUpdatedNotification.mapFields(({ authMode }) => ({
@@ -250,11 +249,9 @@ export const ModelListResponse = GeneratedModelListResponse.mapFields(({ nextCur
       id,
       model,
       hidden: Schema.optionalKey(hidden),
-      supportedReasoningEfforts: Schema.optionalKey(
-        Schema.Array(
-          supportedReasoningEfforts.value.mapFields(({ reasoningEffort }) => ({ reasoningEffort })),
-        ),
-      ),
+      supportedReasoningEfforts: supportedReasoningEfforts.value
+        .mapFields(({ reasoningEffort }) => ({ reasoningEffort }))
+        .pipe(Schema.Array, Schema.optionalKey),
     })),
   ),
 }));
@@ -344,23 +341,17 @@ export const TurnCompleted = TurnCompletedNotification.mapFields(({ turn }) => (
     status,
     error: replaces(
       error,
-      Schema.optionalKey(
-        Schema.NullOr(
-          TurnError.mapFields(({ message, additionalDetails, codexErrorInfo }) => ({
-            message,
-            additionalDetails,
-            // Error objects can gain new variants; turnFailure classifies only known capacity errors.
-            codexErrorInfo: replaces(
-              codexErrorInfo,
-              Schema.optionalKey(
-                Schema.NullOr(
-                  Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.Unknown)]),
-                ),
-              ),
-            ),
-          })),
+      TurnError.mapFields(({ message, additionalDetails, codexErrorInfo }) => ({
+        message,
+        additionalDetails,
+        codexErrorInfo: replaces(
+          codexErrorInfo,
+          Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.Unknown)]).pipe(
+            Schema.NullOr,
+            Schema.optionalKey,
+          ),
         ),
-      ),
+      })).pipe(Schema.NullOr, Schema.optionalKey),
     ),
   })),
 }));

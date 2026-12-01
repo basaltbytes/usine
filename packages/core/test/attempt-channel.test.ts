@@ -201,7 +201,10 @@ describe("attempt channel", () => {
         const { login: _, ...legacy } = yield* Schema.encodeEffect(PoolRateLimitsUpdated)(
           envelope.payload.event,
         );
-        assert(Option.isNone((yield* Schema.decodeEffect(PoolRateLimitsUpdated)(legacy)).login));
+        (yield* Schema.decodeEffect(PoolRateLimitsUpdated)(legacy)).login.pipe(
+          Option.isNone,
+          assert,
+        );
         assert.throws(() => PoolLogin.make(""));
       }),
   );
@@ -230,8 +233,11 @@ describe("attempt channel", () => {
         brain: agent.brain,
       });
       const legacy = yield* Schema.encodeEffect(SessionStarted)(SessionStarted.make({ session }));
-      assert(Option.isNone((yield* Schema.decodeEffect(SessionStarted)(legacy)).harnessSession));
-      assert(Option.isNone((yield* Schema.decodeEffect(SessionStarted)(legacy)).prompt));
+      (yield* Schema.decodeEffect(SessionStarted)(legacy)).harnessSession.pipe(
+        Option.isNone,
+        assert,
+      );
+      (yield* Schema.decodeEffect(SessionStarted)(legacy)).prompt.pipe(Option.isNone, assert);
       const decodedValue2 = yield* Schema.encodeEffect(AttemptChannel.RunSpec)(spec);
       const storedSpec = yield* Schema.decodeUnknownEffect(AttemptChannel.RunSpec)(
         Object.fromEntries(

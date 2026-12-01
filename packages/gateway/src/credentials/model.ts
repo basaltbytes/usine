@@ -148,7 +148,7 @@ export const SLOTS_BEFORE_CATALOG: ReadonlyArray<GatewaySlot> = [anthropic.slot,
  */
 export const ProviderConnections = Schema.Struct({
   providers: Schema.Array(Schema.Union([ProviderConnection, Schema.Struct(connectionFields)])),
-  catalog: Schema.optionalKey(Schema.Array(ProviderConnection)),
+  catalog: ProviderConnection.pipe(Schema.Array, Schema.optionalKey),
 });
 export type ProviderConnections = typeof ProviderConnections.Type;
 

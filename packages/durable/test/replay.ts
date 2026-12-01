@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { Agent, AgentPersona } from "@usine/core/agent";
 import { AttemptTask } from "@usine/core/attempt";
@@ -263,7 +263,10 @@ export const restartReplays = (mode: "record" | "replay"): void => {
               );
               yield* fixture.save;
             }),
-          ).pipe(Effect.provide(NodeServices.layer), Effect.timeout("180 seconds")),
+          ).pipe(
+            Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+            Effect.timeout("180 seconds"),
+          ),
         240_000,
       );
 };

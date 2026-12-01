@@ -46,7 +46,12 @@ const fakeSocket = Effect.gen(function* () {
 const running = () => {
   const sandbox = fakeSandbox();
   sandbox.state.running = true;
-  sandbox.state.stored = Option.some(storedSandbox(DateTime.makeUnsafe(Duration.toMillis(LEASE))));
+  sandbox.state.stored = LEASE.pipe(
+    Duration.toMillis,
+    DateTime.makeUnsafe,
+    storedSandbox,
+    Option.some,
+  );
   return sandbox;
 };
 

@@ -617,7 +617,7 @@ describe("the OpenCode Go slot", () => {
           gatewayCredential: credential,
         });
         assert.strictEqual(context.credential, "gateway-api-key");
-        assert(Result.isSuccess(admitBrain(catalog, codingAgent, GO_BRAIN, context)));
+        admitBrain(catalog, codingAgent, GO_BRAIN, context).pipe(Result.isSuccess, assert);
         const wired = logs.infos.filter((line) =>
           line.includes("Wired the harness to the Gateway slot of the model's provider"),
         );

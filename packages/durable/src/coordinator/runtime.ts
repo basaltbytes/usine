@@ -537,7 +537,7 @@ const make = Effect.gen(function* () {
     (effect, request) =>
       effect.pipe(
         Effect.catchTags({
-          JournalError: (error) => Effect.fail(infra(error)),
+          JournalError: (error) => error.pipe(infra, Effect.fail),
           UnreadableRecord: unreadable,
         }),
         Effect.annotateLogs({ attemptId: request.spec.attemptId }),
@@ -559,7 +559,7 @@ const make = Effect.gen(function* () {
       });
       return live;
     },
-    Effect.catchTag("JournalError", (error) => Effect.fail(infra(error))),
+    Effect.catchTag("JournalError", (error) => error.pipe(infra, Effect.fail)),
   );
 
   const finishedAttempt = Effect.fn("CoordinatorRuntime.finished")(
@@ -579,7 +579,7 @@ const make = Effect.gen(function* () {
             ),
       );
     },
-    Effect.catchTag("JournalError", (error) => Effect.fail(infra(error))),
+    Effect.catchTag("JournalError", (error) => error.pipe(infra, Effect.fail)),
   );
 
   const recordResult = Effect.fn("CoordinatorRuntime.recordResult")(
@@ -592,7 +592,7 @@ const make = Effect.gen(function* () {
         outputs: result.outputs.length,
       });
     },
-    Effect.catchTag("JournalError", (error) => Effect.fail(infra(error))),
+    Effect.catchTag("JournalError", (error) => error.pipe(infra, Effect.fail)),
   );
 
   const recordUnsupervised = Effect.fn("CoordinatorRuntime.recordUnsupervised")(
@@ -600,7 +600,7 @@ const make = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ attemptId });
       yield* journal.recordUnsupervised(attemptId, unsupervised);
     },
-    Effect.catchTag("JournalError", (error) => Effect.fail(infra(error))),
+    Effect.catchTag("JournalError", (error) => error.pipe(infra, Effect.fail)),
   );
 
   const unsupervised = Effect.fn("CoordinatorRuntime.unsupervised")(
@@ -609,7 +609,7 @@ const make = Effect.gen(function* () {
       const snapshot = yield* journal.load(attemptId);
       return Option.flatMap(snapshot, (found) => found.unsupervised);
     },
-    Effect.catchTag("JournalError", (error) => Effect.fail(infra(error))),
+    Effect.catchTag("JournalError", (error) => error.pipe(infra, Effect.fail)),
   );
 
   const storedRequest = Effect.fn("CoordinatorRuntime.request")(
@@ -618,7 +618,7 @@ const make = Effect.gen(function* () {
       const snapshot = yield* journal.load(attemptId);
       return Option.map(snapshot, ({ request }) => request);
     },
-    Effect.catchTag("JournalError", (error) => Effect.fail(infra(error))),
+    Effect.catchTag("JournalError", (error) => error.pipe(infra, Effect.fail)),
   );
 
   const intervene = Effect.fn("CoordinatorRuntime.intervene")(
@@ -635,7 +635,7 @@ const make = Effect.gen(function* () {
     },
     (effect, attemptId) =>
       effect.pipe(
-        Effect.catchTag("JournalError", (error) => Effect.fail(infra(error))),
+        Effect.catchTag("JournalError", (error) => error.pipe(infra, Effect.fail)),
         Effect.annotateLogs({ attemptId }),
       ),
   );
@@ -679,7 +679,7 @@ const make = Effect.gen(function* () {
     },
     (effect, attemptId) =>
       effect.pipe(
-        Effect.catchTag("JournalError", (error) => Effect.fail(infra(error))),
+        Effect.catchTag("JournalError", (error) => error.pipe(infra, Effect.fail)),
         Effect.annotateLogs({ attemptId }),
       ),
   );
@@ -691,7 +691,7 @@ const make = Effect.gen(function* () {
       yield* Effect.logInfo("The attempt is settled; no relay will resume it", { attemptId });
       yield* retire(attemptId, Effect.succeed(true));
     },
-    Effect.catchTag("JournalError", (error) => Effect.fail(infra(error))),
+    Effect.catchTag("JournalError", (error) => error.pipe(infra, Effect.fail)),
   );
 
   const notify = Effect.fn("CoordinatorRuntime.notify")(

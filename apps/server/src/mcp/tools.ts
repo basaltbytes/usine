@@ -29,7 +29,7 @@ const Operation = Schema.Struct({
   operationId: Schema.String,
   summary: Schema.optionalKey(Schema.String),
   description: Schema.optionalKey(Schema.String),
-  parameters: Schema.optionalKey(Schema.Array(Parameter)),
+  parameters: Parameter.pipe(Schema.Array, Schema.optionalKey),
   requestBody: Schema.optionalKey(
     Schema.Struct({
       required: Schema.optionalKey(Schema.Boolean),

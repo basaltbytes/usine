@@ -27,11 +27,12 @@
         "barrelImportPackages": ["effect"],
         "allowedUnstableApis": [
           "@effect/platform-node",
+          "@effect/platform-node-shared",
           "@effect/sql-sqlite-node",
           "@effect/vitest",
           "effect/ai",
           "effect/ByteSize",
-          "effect/Crypto",
+          "effect/crypto",
           "effect/FileSystem",
           "effect/Path",
           "effect/PlatformError",

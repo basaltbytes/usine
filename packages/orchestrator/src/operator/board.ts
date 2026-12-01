@@ -225,7 +225,7 @@ export class BoardView extends Schema.Class<
   /** The configured or proposed lanes, including the unmapped lane when needed. */
   lanes: Schema.Array(BoardLaneView),
   /** All linked item keys with cards, including cards omitted from paginated lanes. */
-  cardedItemKeys: Schema.optionalKey(Schema.Array(ItemKey)),
+  cardedItemKeys: ItemKey.pipe(Schema.Array, Schema.optionalKey),
   /** Items excluded from projection because their stored data could not be decoded. */
   failures: Schema.Array(BoardProjectionError),
 }) {}

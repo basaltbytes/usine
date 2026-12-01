@@ -3,7 +3,7 @@ import { claudePlan } from "../../src/harness/claude/descriptor.ts";
 import { chatgptPlan } from "../../src/harness/codex/descriptor.ts";
 import { CodexAppServer } from "../../src/harness/codex/app-server.ts";
 import { codexRuntime } from "../../src/harness/codex/codex.ts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import type { BillingPool } from "@usine/core/agent/pool";
@@ -406,7 +406,10 @@ describe("the supervisor role", () => {
       ).pipe(Effect.flip);
       assert.include(failure.message, "Stopped at the connection boundary");
       assert.deepStrictEqual(opened, [12]);
-    }).pipe(Effect.provide([harnesses, operatorToolHandlers]), Effect.provide(NodeServices.layer));
+    }).pipe(
+      Effect.provide([harnesses, operatorToolHandlers]),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+    );
   });
 
   for (const provider of supervisorProviders)
@@ -474,7 +477,10 @@ describe("the supervisor role", () => {
             }
             assertProvenCapabilities(Harness.make(provider), "supervisor", reply.events);
           }
-        }).pipe(Effect.provide(NodeServices.layer), Effect.timeout("20 seconds")),
+        }).pipe(
+          Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+          Effect.timeout("20 seconds"),
+        ),
       30_000,
     );
 
@@ -487,7 +493,7 @@ describe("the supervisor role", () => {
         });
         for (const reply of replies)
           assertProvenCapabilities(Harness.make("codex"), "supervisor", reply.events);
-      }).pipe(Effect.provide(NodeServices.layer), Effect.timeout("20 seconds")),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("20 seconds")),
     30_000,
   );
 
@@ -569,7 +575,7 @@ describe("the supervisor role", () => {
           yield* Stream.runDrain(replayedProcess.stdout);
           replayTape.assertComplete();
         }),
-      ).pipe(Effect.provide(NodeServices.layer), Effect.timeout("15 seconds")),
+      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("15 seconds")),
     20_000,
   );
 
@@ -592,7 +598,7 @@ describe("the supervisor role", () => {
           ),
           [["Info", "Claude child runs on usage credits, which its spec allows"]],
         );
-      }).pipe(Effect.provide(NodeServices.layer), Effect.timeout("20 seconds")),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("20 seconds")),
     30_000,
   );
 
@@ -659,7 +665,7 @@ describe("the supervisor role", () => {
   );
 
   it("refuses a harness that can't reopen the saved session", () => {
-    assert(Result.isSuccess(admitSupervisor(catalog, claudeBrain, "gateway")));
+    admitSupervisor(catalog, claudeBrain, "gateway").pipe(Result.isSuccess, assert);
     const refused = admitSupervisor(unresumable, claudeBrain, "gateway");
     assert(Result.isFailure(refused));
     assert.deepStrictEqual(

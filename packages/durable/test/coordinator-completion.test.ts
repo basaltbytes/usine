@@ -411,8 +411,9 @@ describe("structured completion wake-up", () => {
 
   it.effect("keeps string length keywords out of the answer's JSON Schema", () =>
     Effect.gen(function* () {
-      const document = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
-        Schema.toJsonSchemaDocument(CompletionAnswer),
+      const document = yield* CompletionAnswer.pipe(
+        Schema.toJsonSchemaDocument,
+        Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown)),
       );
 
       assert.include(document, '"type"');

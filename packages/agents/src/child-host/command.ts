@@ -109,8 +109,10 @@ export const hostOutput = Effect.fn("ChildHost.output")(function* (
       );
       const exitCode = yield* handle.exitCode.pipe(
         Effect.catchTag("PlatformError", (error) =>
-          Effect.fail<PlatformError.PlatformError | HostUnreachable>(
-            Option.getOrElse(unreachableCause(error), () => error),
+          error.pipe(
+            unreachableCause,
+            Option.getOrElse(() => error),
+            Effect.fail,
           ),
         ),
       );

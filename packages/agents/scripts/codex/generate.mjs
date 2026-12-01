@@ -51,7 +51,7 @@ const fetchUpstream = async (consequence) => {
 
 const text =
   upstream && !check ? await fetchUpstream("nothing was written") : await readFile(copy, "utf8");
-const document = Schema.decodeUnknownSync(
+const document = Schema.decodeSync(
   Schema.fromJsonString(
     Schema.Struct({
       $schema: Schema.Literal("http://json-schema.org/draft-07/schema#"),

@@ -1,5 +1,6 @@
 import { selectProvider } from "@usine/core/agent/provider";
-import { Context, Crypto, Effect, Fiber, Layer, Redacted, Semaphore } from "effect";
+import { Context, Effect, Fiber, Layer, Redacted, Semaphore } from "effect";
+import { SecureRandom } from "effect/crypto";
 import {
   type LoginProvider,
   type ProviderLoginView,
@@ -46,7 +47,7 @@ export class ProviderLogins extends Context.Service<
     ProviderLogins,
     Effect.gen(function* () {
       const targets = yield* ProviderTargets;
-      const random = yield* Crypto.Crypto;
+      const random = yield* SecureRandom.SecureRandom;
       const runner = yield* ProviderLoginRunner;
       const scope = yield* Effect.scope;
       const lock = yield* Semaphore.make(1);
@@ -134,7 +135,7 @@ export class ProviderLogins extends Context.Service<
                 }
                 sessions.delete(id);
               }
-              const id = yield* random.randomUUIDv4().pipe(Effect.orDie);
+              const id = yield* random.uuidV4();
               const view: ProviderLoginView = {
                 id,
                 target,

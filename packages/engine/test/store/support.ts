@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { Effect, FileSystem, Layer } from "effect";
 import { SqlClient } from "effect/sql";
@@ -26,4 +26,4 @@ export const withRunStore = <A, E>(effect: Effect.Effect<A, E, RunStore | SqlCli
         ),
       ),
     );
-  }).pipe(Effect.provide(NodeServices.layer));
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));

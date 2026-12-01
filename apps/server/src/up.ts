@@ -35,7 +35,7 @@ import { localSqliteLayer, SqliteReader } from "@usine/engine/local-sqlite";
 import type { RunDatabase, TranscriptCodec } from "@usine/engine/database";
 import type { EnginePersistenceError } from "@usine/engine/engine";
 import { configurationLayer, initializeConfiguration } from "./configuration/runtime.ts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory, type InstanceId } from "@usine/core/instance";
 import type { ReleaseVersion } from "@usine/core/upgrade";
 import { RunEngine, RunEngineShutdown } from "@usine/engine/engine";
@@ -155,7 +155,7 @@ const refuseVolatileInstance = Effect.fn("Server.refuseVolatileInstance")(functi
   const realDirectory = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
     fileSystem.realPath(directory),
   ).pipe(Effect.orElseSucceed(() => directory));
-  const tempDirectory = yield* Effect.orDie(Config.option(Config.String("TMPDIR")));
+  const tempDirectory = yield* Config.String("TMPDIR").pipe(Config.option, Effect.orDie);
   const roots = volatileRoots(tempDirectory);
   const root = Option.orElse(volatileRoot(directory, roots), () =>
     volatileRoot(realDirectory, roots),
@@ -332,6 +332,7 @@ const start = Effect.fnUntraced(function* (
                 Layer.succeed(CurrentInstance, instances),
                 database,
                 NodeServices.layer,
+                NodeCrypto.layer,
               ),
             ),
             Layer.orDie,
@@ -417,10 +418,11 @@ export const up = (command: UpCommand) =>
         const configurationEditor = Context.get(editorContext, ConfigurationEditor);
         const { config } = yield* instances.get;
         const authStoreContext = yield* Layer.build(sqliteAuthLayer.pipe(Layer.provide(database)));
-        const githubContext = yield* Layer.build(
-          githubSignInLayer(loadLocalSecrets(directory).pipe(Effect.provideContext(services))).pipe(
-            Layer.provide(FetchHttpClient.layer),
-          ),
+        const localSecrets = loadLocalSecrets(directory).pipe(Effect.provideContext(services));
+        const githubContext = yield* localSecrets.pipe(
+          githubSignInLayer,
+          Layer.provide(FetchHttpClient.layer),
+          Layer.build,
         );
         const authDependencies = Layer.mergeAll(
           Layer.succeedContext(authStoreContext),
@@ -457,7 +459,7 @@ export const up = (command: UpCommand) =>
           sqliteReader: Context.get(databaseContext, SqliteReader),
         };
         // Built before the runtime, so the exporter flushes the runtime's last spans when it closes.
-        const tracer = yield* Layer.build(tracingLayer(config.tracing));
+        const tracer = yield* config.tracing.pipe(tracingLayer, Layer.build);
         return yield* start(
           directory,
           instanceId,

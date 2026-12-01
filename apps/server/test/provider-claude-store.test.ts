@@ -1,5 +1,5 @@
 import { anthropic } from "@usine/core/agent/provider";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { ConfigurationStore } from "@usine/config/configuration";
 import { memoryConfigurationLayer } from "@usine/config/memory";
@@ -139,7 +139,7 @@ it.live("reads native Claude logins and clears an overridden Keychain login on d
     Effect.provide(
       memoryConfigurationLayer.pipe(
         Layer.provide(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
-        Layer.provideMerge(NodeServices.layer),
+        Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
       ),
     ),
   ),
@@ -194,7 +194,7 @@ it.live("checks a default Claude login with USER and without CLAUDE_CONFIG_DIR",
     Effect.provide(
       memoryConfigurationLayer.pipe(
         Layer.provide(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
-        Layer.provideMerge(NodeServices.layer),
+        Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
       ),
     ),
   ),

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import * as SQLiteDrizzle from "drizzle-orm/effect-sqlite-node";
 import { migrate } from "drizzle-orm/effect-sqlite-node/migrator";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 
 import { Agent } from "@usine/core/agent";
@@ -226,7 +226,7 @@ describe("Attempt migrations", () => {
             ),
           ),
         );
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 
   it.live("an attempt's completion replaces an incorrect backfilled result", () =>
@@ -332,7 +332,7 @@ describe("Run driver migration", () => {
           ),
         ),
       );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 });
 
@@ -405,7 +405,7 @@ describe("Event reopening migration", () => {
             ),
           ),
         );
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 });
 
@@ -493,7 +493,7 @@ describe("Attempt salvage check migration", () => {
             ),
           ),
         );
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 });
 
@@ -563,7 +563,7 @@ describe("Attempt start migration", () => {
             ),
           ),
         );
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 });
 
@@ -600,7 +600,7 @@ describe("Run approval source migration", () => {
             assert.deepStrictEqual(currentRows, []);
           }).pipe(Effect.provide(localSqliteLayer(directory))),
         );
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
   );
 
   for (const recorded of [false, true])
@@ -696,7 +696,7 @@ describe("Run approval source migration", () => {
               ),
             ),
           );
-        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+        }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     );
 });
 
@@ -763,7 +763,7 @@ describe("Run close time migration", () => {
           ),
         ),
       );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 });
 
@@ -924,6 +924,6 @@ describe("Transcript read model migration", () => {
 
           assert.strictEqual((yield* sql`PRAGMA foreign_keys`)[0]?.foreign_keys, 1);
         }).pipe(Effect.provide(localSqliteLayer(directory)));
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 });

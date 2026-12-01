@@ -24,7 +24,7 @@ const attachment = (id: AttachmentId, token: string, minutes: number) =>
 /** Sets the clock before the store starts, so its sweep timer starts at the test's time. */
 const at = <A, E>(time: DateTime.Utc, body: Effect.Effect<A, E, Attachments>) =>
   Effect.gen(function* () {
-    yield* TestClock.setTime(DateTime.toEpochMillis(time));
+    yield* time.pipe(DateTime.toEpochMillis, TestClock.setTime);
     return yield* body.pipe(Effect.provide(Attachments.layer));
   });
 

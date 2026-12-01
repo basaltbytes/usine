@@ -1,9 +1,13 @@
 // The fake command boundary synchronously checks mount sources.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { existsSync } from "node:fs";
-import { type Duration, Effect, Layer, PlatformError, Sink, Stream } from "effect";
-import { ChildProcessSpawner } from "effect/process";
+import { type Duration, Effect, Layer, PlatformError, Redacted, Sink, Stream } from "effect";
+import { ChildProcessSpawner, type CommandLine } from "effect/process";
 import { memoryHomesLayer } from "../../src/supervisor/homes/memory.ts";
+
+/** Returns the command's arguments with any `Redacted` value revealed. */
+const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -38,9 +42,9 @@ export const spawning = (
     ChildProcessSpawner.make((command) =>
       Effect.gen(function* () {
         if (command._tag !== "StandardCommand") return yield* Effect.die("unexpected pipeline");
-        const line = [command.command, ...command.args];
+        const line = [command.command, ...plainArgs(command)];
         calls.push(line);
-        const answered = answer(command.command, command.args);
+        const answered = answer(command.command, plainArgs(command));
         if (answered === undefined)
           return yield* PlatformError.systemError({
             _tag: "NotFound",

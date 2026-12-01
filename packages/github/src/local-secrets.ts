@@ -66,8 +66,8 @@ export class GitHubAppSecrets extends Schema.Class<
 >("GitHubAppSecrets")({
   ...AppCredentials.fields,
   clientId: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
-  clientSecret: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString)),
-  webhookSecret: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString)),
+  clientSecret: Schema.NonEmptyString.pipe(Schema.RedactedFromValue, Schema.OptionFromOptionalKey),
+  webhookSecret: Schema.NonEmptyString.pipe(Schema.RedactedFromValue, Schema.OptionFromOptionalKey),
 }) {}
 
 const secretsFileKeys = {

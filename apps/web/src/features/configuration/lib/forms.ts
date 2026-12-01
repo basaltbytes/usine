@@ -41,9 +41,9 @@ export const withField = (
 };
 
 export const readForm = (key: ConfigurationEntityKey, text: string) =>
-  Effect.runSync(Effect.result(parseConfigurationForm(key, text)));
+  parseConfigurationForm(key, text).pipe(Effect.result, Effect.runSync);
 export const validateForm = (key: ConfigurationEntityKey, value: Schema.JsonObject) =>
-  Effect.runSync(Effect.result(validateConfigurationForm(key, value)));
+  validateConfigurationForm(key, value).pipe(Effect.result, Effect.runSync);
 
 const encodeCiDraft = Schema.encodeSync(
   Schema.Struct({

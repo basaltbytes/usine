@@ -1,10 +1,11 @@
 import { apiKeys } from "../../src/harness/pool.ts";
 import { claudePlan } from "../../src/harness/claude/descriptor.ts";
 import { chatgptPlan } from "../../src/harness/codex/descriptor.ts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import type { BillingPool } from "@usine/core/agent/pool";
 import { DateTime, Effect, Option, Predicate, Result, type Schema, type Scope } from "effect";
+import type { SecureRandom } from "effect/crypto";
 import type { CompletionError, CompletionFailure } from "../../src/harness/contract.ts";
 import { openCompletionFixture, recordedValues } from "../replay/completion.ts";
 import type { Provider } from "../replay/fixture.ts";
@@ -379,8 +380,14 @@ const assertFailedWithUsage = (
   assert.deepStrictEqual(failure.usage.value.session.pool, Option.some(pools[harness]));
 };
 
-const replay = <A, E>(test: Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
-  test.pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.timeout("15 seconds"));
+const replay = <A, E>(
+  test: Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices | SecureRandom.SecureRandom>,
+) =>
+  test.pipe(
+    Effect.scoped,
+    Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+    Effect.timeout("15 seconds"),
+  );
 
 describe("structured completion contract", () => {
   for (const harness of harnesses) {

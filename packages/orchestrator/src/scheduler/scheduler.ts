@@ -1084,7 +1084,7 @@ export const stepExecutorLayer = (
             .recover(attempt, record, app.botAccount.pipe(Effect.mapError(botAccountFailure)))
             .pipe(
               Effect.catchIf(Schema.is(ExecutorError), (error) =>
-                Effect.fail(asAttemptFailure(error)),
+                error.pipe(asAttemptFailure, Effect.fail),
               ),
             ),
       });

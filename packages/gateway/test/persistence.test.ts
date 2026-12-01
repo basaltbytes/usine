@@ -52,7 +52,7 @@ describe("encrypted attachments", () => {
     () =>
       Effect.gen(function* () {
         const path = yield* directory;
-        yield* TestClock.setTime(DateTime.toEpochMillis(START));
+        yield* START.pipe(DateTime.toEpochMillis, TestClock.setTime);
         yield* Effect.gen(function* () {
           const store = yield* Attachments;
           yield* Effect.all(
@@ -98,7 +98,7 @@ describe("encrypted attachments", () => {
     Effect.gen(function* () {
       const path = yield* directory;
       const state = join(path, "state");
-      yield* TestClock.setTime(DateTime.toEpochMillis(START));
+      yield* START.pipe(DateTime.toEpochMillis, TestClock.setTime);
       yield* Effect.gen(function* () {
         const store = yield* Attachments;
         yield* store.attach(attachment());
@@ -147,7 +147,7 @@ describe("encrypted attachments", () => {
     () =>
       Effect.gen(function* () {
         const path = yield* directory;
-        yield* TestClock.setTime(DateTime.toEpochMillis(START));
+        yield* START.pipe(DateTime.toEpochMillis, TestClock.setTime);
         yield* Effect.flatMap(Attachments, (store) => store.attach(attachment())).pipe(
           Effect.provide(persisted(path)),
         );

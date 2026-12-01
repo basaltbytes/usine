@@ -5,7 +5,7 @@ import { StepOutputStore } from "../step-outputs/store.ts";
 import { sqliteStepOutputLayer } from "../step-outputs/sqlite.ts";
 import { type SqlError, SqlClient } from "effect/sql";
 import { AttentionAcknowledgements } from "../attention/attention.ts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { fileURLToPath } from "node:url";
 import * as SQLiteDrizzle from "drizzle-orm/effect-sqlite-node";
@@ -193,7 +193,7 @@ export const layer = (
         Layer.provide(database),
       ),
     ),
-    Layer.provide(NodeServices.layer),
+    Layer.provide([NodeServices.layer, NodeCrypto.layerDigest]),
   );
 
 /**
