@@ -1,7 +1,9 @@
 import type { Harnesses } from "@usine/agents/harness/registry";
 import {
-  SandboxRequest,
-  SupervisorSandbox,
+  SeatRequest,
+  SupervisorPlacement,
+  type SupervisorPlacementKind,
+  type SupervisorTools,
   SupervisorTurn,
   type SupervisorUnavailable,
   supervisorUnavailable,
@@ -149,6 +151,12 @@ export class UnknownProject extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
+/** Where the supervisor runs, and the harness tools that a member's turn keeps there. */
+export interface SupervisorPlacementFacts {
+  readonly kind: SupervisorPlacementKind;
+  readonly tools: SupervisorTools;
+}
+
 /** Who posts a message: the member, and the credential they post with. */
 export interface Poster {
   readonly member: TurnMember;
@@ -183,6 +191,11 @@ export class Conversations extends Context.Service<
   Conversations,
   {
     readonly status: Effect.Effect<SupervisorStatus>;
+    /**
+     * Where the supervisor runs, and which of the harness's own tools a turn of the caller keeps
+     * there.
+     */
+    readonly placement: Effect.Effect<SupervisorPlacementFacts>;
     /**
      * The conversations that the caller can read, with the anchor `key` or all, latest activity
      * first. With a `reader`, each says whether it is unread for that member.
@@ -350,7 +363,7 @@ export const conversationsLayer = Layer.effect(
     const store = yield* ConversationStore;
     const permissions = yield* Permissions;
     const access = yield* TurnAccess;
-    const sandbox = yield* SupervisorSandbox;
+    const placement = yield* SupervisorPlacement;
     const sources = yield* SupervisorSourceTrees;
     const instances = yield* CurrentInstance;
     const bus = yield* ChangeBus;
@@ -370,7 +383,7 @@ export const conversationsLayer = Layer.effect(
     const status = Effect.gen(function* () {
       const configured = yield* brain;
       if (Option.isNone(configured)) return SupervisorSetupRequired.make({ reason: notConfigured });
-      const unavailable = yield* supervisorUnavailable(sandbox, configured.value);
+      const unavailable = yield* supervisorUnavailable(placement, configured.value);
       return Option.match(unavailable, {
         onNone: (): SupervisorStatus => SupervisorReady.make({}),
         onSome: ({ message }) => SupervisorSetupRequired.make({ reason: message }),
@@ -379,7 +392,7 @@ export const conversationsLayer = Layer.effect(
 
     // The status changes without a configuration revision when the startup check ends.
     yield* Effect.gen(function* () {
-      const checked = yield* sandbox.checked;
+      const checked = yield* placement.checked;
       const current = yield* status;
       yield* bus.publish([
         { audience: { _tag: "Readers" }, target: { kind: "configuration", id: "instance" } },
@@ -429,9 +442,9 @@ export const conversationsLayer = Layer.effect(
       });
 
     /**
-     * Runs `running` in the supervisor sandbox with the member's access and passes each session
-     * event to `observe`. Returns the answer and the source that the turn mounted. Interrupting it
-     * stops the session and removes the sandbox.
+     * Runs `running` on the instance's supervisor placement with the member's access and passes each
+     * session event to `observe`. Returns the answer and the source that the turn read. Interrupting
+     * it stops the session and releases its seat.
      */
     const execute = (
       record: ConversationRecord,
@@ -457,13 +470,18 @@ export const conversationsLayer = Layer.effect(
           );
         const repositories = yield* repositoriesFor(conversation.scope, member.grants);
         const trees = yield* sources.prepare(repositories).pipe(Effect.mapError(unavailable));
-        const seat = yield* sandbox
+        const resume = resumePoint(
+          record.turns.filter(({ message: sequence }) => sequence < running.message),
+        );
+        const seat = yield* placement
           .open(
-            SandboxRequest.make({
+            SeatRequest.make({
               conversation: AgentSessionId.make(conversation.id),
               harness: supervisorBrain.harness,
               model: supervisorBrain.model,
               sources: trees,
+              grants: member.posterGrants,
+              saved: resume.session,
             }),
           )
           .pipe(Effect.mapError(unavailable));
@@ -494,9 +512,6 @@ export const conversationsLayer = Layer.effect(
           reply: running.reply,
           input,
         });
-        const resume = resumePoint(
-          record.turns.filter(({ message: sequence }) => sequence < running.message),
-        );
         if (Option.isSome(resume.session) && !seat.restored)
           yield* Effect.logWarning(
             "Starting a new supervisor session: the conversation has no saved state",
@@ -524,7 +539,7 @@ export const conversationsLayer = Layer.effect(
             ),
           );
         // The next turn reopens this turn's session only if its state was saved.
-        yield* sandbox
+        yield* placement
           .save(seat)
           .pipe(
             Effect.mapError(({ message }) =>
@@ -809,6 +824,10 @@ export const conversationsLayer = Layer.effect(
 
     return Conversations.of({
       status,
+      placement: Effect.gen(function* () {
+        const grants = yield* RequestPermissions;
+        return { kind: placement.kind, tools: placement.tools(grants) };
+      }).pipe(Effect.withSpan("Conversations.placement")),
       list: Effect.fn("Conversations.list")(function* (key, reader) {
         const grants = yield* RequestPermissions;
         const all = yield* store.list(key, reader);

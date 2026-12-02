@@ -217,11 +217,15 @@ What a session does for usine, such as the coordinator, the coding agent, or the
 _Avoid_: agent type, mode, persona
 
 **Supervisor**:
-The role that observes and operates the factory for a member: it reads through the operator tools that the member's token allows, and each operation that changes the factory runs only under a standing grant or after a member answers a permission request. It reads the instance's source, runs in the supervisor sandbox with the instance's `supervisor` brain, and keeps its conversation between turns.
+The role that observes and operates the factory for a member: it reads through the operator tools that the member's token allows, and each operation that changes the factory runs only under a standing grant or after a member answers a permission request. It reads the instance's source, runs at the instance's supervisor placement with the instance's `supervisor` brain, and keeps its conversation between turns.
 _Avoid_: orchestrator agent, assistant, operator agent
 
+**Supervisor placement**:
+Where supervisor turns run, and which of the harness's own tools they keep there: on the orchestrator host, as local attempts run, for an instance with a local worker; in the supervisor sandbox otherwise. The instance's workers decide it at startup.
+_Avoid_: supervisor mode, supervisor location
+
 **Supervisor sandbox**:
-The container on the orchestrator host that each supervisor turn runs in, with the instance's source read-only, no instance secret, and no network but the instance's model route.
+The supervisor placement of an instance without a local worker: a container on the orchestrator host for each turn, with the instance's source read-only, no instance secret, and no network but the instance's model route.
 _Avoid_: jail, supervisor VM
 
 **Conversation**:

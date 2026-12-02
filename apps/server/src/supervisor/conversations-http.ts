@@ -195,11 +195,18 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
     .handle("conversationStatus", () =>
       Effect.gen(function* () {
         const found = yield* Effect.serviceOption(Conversations);
-        if (Option.isNone(found)) return { state: "setup-required" as const, reason: unavailable };
+        if (Option.isNone(found))
+          return {
+            state: "setup-required" as const,
+            reason: unavailable,
+            placement: null,
+            tools: null,
+          };
         const status = yield* found.value.status;
+        const { kind, tools } = yield* found.value.placement;
         return status._tag === "SupervisorReady"
-          ? { state: "ready" as const, reason: null }
-          : { state: "setup-required" as const, reason: status.reason };
+          ? { state: "ready" as const, reason: null, placement: kind, tools }
+          : { state: "setup-required" as const, reason: status.reason, placement: kind, tools };
       }),
     )
     .handle("conversations", ({ query }) =>

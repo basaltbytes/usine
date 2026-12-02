@@ -1,15 +1,15 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ExecShell } from "@usine/agents/child-host";
 import { catalog, HarnessCatalog, supervisor, supervisorAgent } from "@usine/agents/harness";
 import type { NativeSession, Start } from "@usine/agents/harness/contract";
 import { Harnesses } from "@usine/agents/harness/registry";
-import type { HarnessRuntime } from "@usine/agents/harness/node";
+import type { HarnessRuntime, ProbeTarget } from "@usine/agents/harness/node";
 import { SessionResult, WorkingDirectory } from "@usine/agents/runtime";
 import {
   runSupervisorTurn,
-  SupervisorSandbox,
-  type SupervisorSandboxService,
+  SupervisorPlacement,
+  type SupervisorPlacementService,
   SupervisorSeat,
   SupervisorSource,
   SupervisorUnavailable,
@@ -18,12 +18,15 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import {
   GitHubUserId,
+  InstanceScope,
   PermissionGrant,
   permits,
   ProjectScope,
   RequestPermissions,
 } from "@usine/core/access";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
+import { HarnessReady } from "@usine/core/agent/capability";
+import { InstanceDirectory, InstanceId } from "@usine/core/instance";
 import {
   type AgentSessionEvent,
   HarnessSession,
@@ -54,9 +57,11 @@ import { ProjectId } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import {
+  Context,
   Deferred,
   Effect,
   Exit,
+  FileSystem,
   Layer,
   Logger,
   Option,
@@ -67,6 +72,7 @@ import {
   Stream,
 } from "effect";
 import { Toolkit } from "effect/ai";
+import { ChildProcessSpawner } from "effect/process";
 import { TurnAccess, TurnAccessError } from "../../src/conversation/access.ts";
 import {
   type ConversationRequest,
@@ -80,6 +86,7 @@ import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/m
 import { Permissions, permissionsLayer } from "../../src/conversation/permissions/permissions.ts";
 import { PermissionStore } from "../../src/conversation/permissions/store.ts";
 import { ConversationStore } from "../../src/conversation/store.ts";
+import { supervisorPlacementLayer } from "../../src/supervisor-placement.ts";
 import { SupervisorSourceTrees } from "../../src/supervisor-sandbox.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
 
@@ -221,10 +228,12 @@ const scriptedHarness = (scripts: Array<Script>, starts: Array<Start>) => {
   );
 };
 
-const available: SupervisorSandboxService = {
+const available: SupervisorPlacementService = {
+  kind: "container",
+  tools: () => "read",
   unavailable: Effect.succeedNone,
   checked: Effect.succeedNone,
-  missingCredential: () => Effect.succeedNone,
+  brainUnavailable: () => Effect.succeedNone,
   open: () => Effect.succeed(seat),
   save: () => Effect.void,
 };
@@ -232,13 +241,14 @@ const available: SupervisorSandboxService = {
 /**
  * Gives every turn the poster's `grants`, three needs, and no operator tools, or refuses it with
  * `refused`, as for a revoked token. A turn's session first sends each of `calls` to the turn's
- * requests, as a tool call would, and `prompts` collects each turn's message.
+ * requests, as a tool call would, `prompts` collects each turn's message, and `seats` its seat.
  */
 const access = (
   grants: Ref.Ref<ReadonlyArray<PermissionGrant>>,
   refused: Ref.Ref<Option.Option<string>>,
   calls: Ref.Ref<ReadonlyArray<OperationCall>>,
   prompts: Array<string>,
+  seats: Array<SupervisorSeat> = [],
 ) =>
   Layer.succeed(TurnAccess)({
     open: (_member, _credential, scope, requests) =>
@@ -254,6 +264,7 @@ const access = (
           run: (turn, observe) =>
             Effect.gen(function* () {
               prompts.push(turn.message);
+              seats.push(turn.seat);
               const pending = yield* Ref.getAndSet(calls, []);
               yield* Effect.forEach(pending, (call, index) =>
                 requests.call(call, Option.some(`call-${index}`)).pipe(Effect.orDie),
@@ -267,9 +278,11 @@ const access = (
 interface Setup {
   readonly scripts: Array<Script>;
   readonly settings?: Settings;
-  readonly sandbox?: SupervisorSandboxService;
+  readonly sandbox?: SupervisorPlacementService;
   /** Records the change notices instead of a change bus, when given. */
   readonly published?: Array<ScopedChange>;
+  /** The directory that holds each repository's exported source; `/sources` by default. */
+  readonly sources?: string;
 }
 
 /** Runs each allowed call as a success, records it, and gives each member `grants`. */
@@ -294,6 +307,7 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
   Effect.gen(function* () {
     const starts: Array<Start> = [];
     const prompts: Array<string> = [];
+    const seats: Array<SupervisorSeat> = [];
     const ran: Array<OperationCall> = [];
     const grants = yield* Ref.make<ReadonlyArray<PermissionGrant>>(operator);
     const refused = yield* Ref.make(Option.none<string>());
@@ -304,7 +318,7 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
       Layer.provide(
         Layer.mergeAll(
           store,
-          access(grants, refused, calls, prompts),
+          access(grants, refused, calls, prompts, seats),
           acting(grants, ran),
           scriptedHarness(setup.scripts, starts),
           fixedInstanceLayer(loaded),
@@ -315,7 +329,7 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
                   SupervisorSource.make({
                     repository,
                     revision: head,
-                    directory: `/sources/${repository}`,
+                    directory: `${setup.sources ?? "/sources"}/${repository}`,
                   }),
                 ),
               ),
@@ -332,9 +346,9 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
           NodeServices.layer,
         ),
       ),
-      Layer.provide(Layer.succeed(SupervisorSandbox, setup.sandbox ?? available)),
+      Layer.provide(Layer.succeed(SupervisorPlacement, setup.sandbox ?? available)),
     );
-    return { layer, starts, grants, refused, calls, prompts, ran };
+    return { layer, starts, grants, refused, calls, prompts, ran, seats };
   });
 
 const message = (text: string) => ({
@@ -698,7 +712,7 @@ describe("conversations with the supervisor", () => {
           "The conversation's home is larger than supervisor_limits.conversation_size_mib (128 MiB), so usine kept the state that the previous turn saved";
         const saves = yield* Ref.make(0);
         const opened = yield* Ref.make(0);
-        const sandbox: SupervisorSandboxService = {
+        const sandbox: SupervisorPlacementService = {
           ...available,
           // The second turn finds no saved state, as after the removal of an old image.
           open: () =>
@@ -837,10 +851,12 @@ describe("conversations with the supervisor", () => {
     Effect.gen(function* () {
       const store = yield* memoryStore;
       const missing = SupervisorUnavailable.make({ message: "Podman or Docker isn't installed" });
-      const noSandbox: SupervisorSandboxService = {
+      const noSandbox: SupervisorPlacementService = {
+        kind: "container",
+        tools: () => "read",
         unavailable: Effect.succeedSome(missing),
         checked: Effect.succeedSome(missing),
-        missingCredential: () => Effect.die("A sandbox that can't run checks no credential"),
+        brainUnavailable: () => Effect.die("A sandbox that can't run checks no credential"),
         open: () => Effect.die("The test opens no sandbox"),
         save: () => Effect.die("The test opens no sandbox"),
       };
@@ -871,9 +887,9 @@ describe("conversations with the supervisor", () => {
         const fix =
           "The supervisor's harness, claude, has no Anthropic credential on this orchestrator host. To fix it, connect Claude in Settings > Provider connections or with `usine login claude`.";
         const asked: Array<string> = [];
-        const sandbox: SupervisorSandboxService = {
+        const sandbox: SupervisorPlacementService = {
           ...available,
-          missingCredential: (configured) =>
+          brainUnavailable: (configured) =>
             Effect.sync(() => {
               asked.push(configured.harness);
               return Option.some(SupervisorUnavailable.make({ message: fix }));
@@ -943,4 +959,102 @@ describe("conversations with the supervisor", () => {
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped),
     );
+});
+
+describe("the supervisor on an instance with a local worker", () => {
+  it.live(
+    "is ready with the harness's own login and no container runtime, and answers a turn on this host",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "supervisor-local-" });
+        // The instance's workers default to one local worker.
+        const loaded = yield* instance({ supervisor: brain });
+        assert.deepStrictEqual(
+          loaded.config.workers.map(({ kind }) => kind),
+          ["local"],
+        );
+        const checked: Array<ProbeTarget> = [];
+        // Claude Code is signed in with its own login, so its preflight passes.
+        const signedIn: HarnessRuntime = {
+          id: brain.harness,
+          open: () => Effect.die("The placement opens no session"),
+          complete: () => Effect.die("The placement runs no completion"),
+          stop: () => Effect.die("The placement stops no session"),
+          preflight: (checkedBrain, target) =>
+            Effect.sync(() => {
+              checked.push(target);
+              return HarnessReady.make({ harness: checkedBrain.harness });
+            }),
+        };
+        // No container runtime runs: any command fails the test.
+        const noCommands = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(
+          ChildProcessSpawner.make(() => Effect.die("The host placement runs no command")),
+        );
+        const placementContext = yield* Layer.build(
+          supervisorPlacementLayer(
+            InstanceDirectory.make(directory),
+            InstanceId.make("00000000-0000-4000-8000-000000000001"),
+          ).pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Harnesses.layerFrom(
+                  HarnessCatalog.make({
+                    descriptors: catalog.descriptors.filter(({ id }) => id === brain.harness),
+                  }),
+                  [signedIn],
+                ),
+                fixedInstanceLayer(loaded),
+                noCommands,
+                NodeFileSystem.layer,
+                NodeCrypto.layer,
+              ),
+            ),
+          ),
+        );
+        const hostPlacement = Context.get(placementContext, SupervisorPlacement);
+        const store = yield* memoryStore;
+        yield* fs.makeDirectory(`${directory}/sources/acme/app`, { recursive: true });
+        yield* fs.writeFileString(`${directory}/sources/acme/app/README.md`, "# acme/app\n");
+        const { layer, seats } = yield* conversations(store, {
+          scripts: [script("Nothing waits for you.")],
+          sandbox: hostPlacement,
+          sources: `${directory}/sources`,
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* Conversations;
+          const status = yield* service.status;
+          assert.strictEqual(status._tag, "SupervisorReady");
+          const [target] = checked;
+          assert(target !== undefined, "the status ran the preflight of local attempts");
+          assert.strictEqual(target.host._tag, "LocalProcess");
+          assert.strictEqual(target.credential, "host-login");
+          const facts = yield* service.placement;
+          assert.deepStrictEqual(facts, { kind: "host", tools: "read" });
+          const started = yield* service.start(request("What needs me?"), as(ada));
+          const done = yield* until(started.conversation.id, (turns) =>
+            turns.every(({ state }) => state._tag === "Succeeded"),
+          );
+          assert.deepStrictEqual<ReadonlyArray<unknown>>(
+            done.messages.flatMap(({ role, body }) => (role === "supervisor" ? [body] : [])),
+            ["Nothing waits for you."],
+          );
+          const [seat] = seats;
+          assert(seat !== undefined);
+          assert.strictEqual(seat.host._tag, "LocalProcess");
+          assert.strictEqual(seat.credential, "host-login");
+          assert.strictEqual(seat.worker, WorkerName.make("local"));
+          assert.strictEqual(seat.tools, "read", "a project operator's turn keeps its read tools");
+        }).pipe(asOperator, Effect.provide(layer));
+        const asAdmin = Effect.provideService(RequestPermissions, [
+          PermissionGrant.make({ permission: "admin", scope: InstanceScope.make() }),
+        ]);
+        yield* Effect.gen(function* () {
+          const service = yield* Conversations;
+          const facts = yield* service.placement;
+          assert.deepStrictEqual(facts, { kind: "host", tools: "all" });
+        }).pipe(asAdmin, Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.timeout("20 seconds")),
+    30_000,
+  );
 });

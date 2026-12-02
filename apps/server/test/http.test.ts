@@ -418,6 +418,7 @@ const configurationView = ConfigurationView.make({
     maxBackgroundWaitMinutes: null,
     allowUsageCredits: false,
     webPages: "all",
+    supervisorPlacement: "container",
     supervisor: null,
     operator: null,
     webhooks: "off",
@@ -1977,6 +1978,8 @@ it.live(
       assert.deepStrictEqual(body, {
         state: "setup-required",
         reason: "Conversations are unavailable until GitHub App setup is complete.",
+        placement: null,
+        tools: null,
       });
     }),
 );

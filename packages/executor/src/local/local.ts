@@ -10,6 +10,7 @@ import { Crypto, Effect, FileSystem, Layer, Option, Path, Result } from "effect"
 import { ChildProcessSpawner } from "effect/process";
 import { platform, totalmem } from "node:os";
 import { allowlistedEnvironment } from "../child-command.ts";
+import { HOST_ENVIRONMENT_ALLOWLIST } from "../child-environment.ts";
 import { checkoutLifecycleFor } from "../checkout/checkout.ts";
 import {
   CheckoutRequest,
@@ -44,19 +45,6 @@ export interface LocalExecutorOptions {
   /** Defaults to the `@usine/agents/preflight` checks, which send no prompt. */
   readonly harnessReadiness?: HarnessProbe;
 }
-
-/** The only process variables passed to an Attempt's git and gh commands (ADR 0011). */
-const HOST_ENVIRONMENT_ALLOWLIST = [
-  "HOME",
-  "CLAUDE_CONFIG_DIR",
-  "CODEX_HOME",
-  "LANG",
-  "LC_ALL",
-  "PATH",
-  "SHELL",
-  "TMPDIR",
-  "USER",
-] as const;
 
 const makeLocalExecutor = (options: LocalExecutorOptions) =>
   Effect.gen(function* () {

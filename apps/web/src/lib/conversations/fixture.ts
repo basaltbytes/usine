@@ -356,7 +356,12 @@ const summaryOf = (
   };
 };
 
-const readyStatus: typeof ConversationStatusView.Type = { state: "ready", reason: null };
+const readyStatus: typeof ConversationStatusView.Type = {
+  state: "ready",
+  reason: null,
+  placement: "container",
+  tools: "read",
+};
 
 /** Returns a fake operator API for the conversation group, with `fallback` for other paths. */
 export const conversationServer = (

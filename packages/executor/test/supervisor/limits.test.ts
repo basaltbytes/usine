@@ -1,6 +1,6 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
-import { SandboxRequest, SupervisorSandbox } from "@usine/agents/supervisor";
+import { SeatRequest, SupervisorPlacement } from "@usine/agents/supervisor";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { ContainerImage, MessageSizeMib, SupervisorLimits } from "@usine/core/worker";
@@ -42,8 +42,8 @@ it.live("passes configured message limits to the supervisor seat and its model r
         ),
       ),
     );
-    const seat = yield* Context.get(context, SupervisorSandbox).open(
-      SandboxRequest.make({
+    const seat = yield* Context.get(context, SupervisorPlacement).open(
+      SeatRequest.make({
         model: ModelId.make("m"),
         conversation: AgentSessionId.make("configured-limits"),
         harness: Harness.make("codex"),

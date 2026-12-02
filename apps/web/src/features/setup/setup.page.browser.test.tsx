@@ -36,6 +36,8 @@ type Instance = {
   supervisor: Brain | null;
   number: number;
   status: Status;
+  /** Where the instance runs the supervisor. */
+  placement: "host" | "container";
   /** The response to the next settings write, instead of saving it. */
   refusal: Response | undefined;
   /** The agent roster, in the order that the configuration lists it. */
@@ -106,6 +108,7 @@ const instanceServer = async (request: Request): Promise<Response> => {
         agents: instance.agents,
         settings: {
           ...configurationJson.settings,
+          supervisorPlacement: instance.placement,
           supervisor:
             instance.supervisor === null
               ? null
@@ -138,7 +141,7 @@ const instanceServer = async (request: Request): Promise<Response> => {
       });
     }
     case "GET /api/conversations/status":
-      return Response.json(instance.status);
+      return Response.json({ ...instance.status, placement: instance.placement, tools: "read" });
     case "POST /api/setup/activate":
       return Response.json({ ok: true });
     default:
@@ -198,6 +201,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       supervisor: null,
       number: 1,
       status: { state: "setup-required", reason: "Not in this test" },
+      placement: "container",
       refusal: undefined,
       agents: roster,
       requests: [],
@@ -307,6 +311,7 @@ describe("the Supervisor section", () => {
         state: "setup-required",
         reason: "Conversations are unavailable until GitHub App setup is complete.",
       },
+      placement: "container",
       refusal: undefined,
       agents: roster,
       requests: [],
@@ -320,6 +325,31 @@ describe("the Supervisor section", () => {
   const focused = () =>
     document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
   const change = () => section().getByRole("button", { name: "Change supervisor", exact: true });
+
+  it("says the supervisor runs on this host with the harness's login on an instance with a local worker", async () => {
+    await page.viewport(1280, 900);
+    ready({ placement: "host" });
+    mount();
+    await expect.poll(() => harness().query()?.textContent).toContain("Codex");
+    await section().getByRole("button", { name: "About the harness" }).click();
+    await expect
+      .element(
+        page.getByText(
+          "Runs on this host with the harness's login and tools, like local runs. No extra credential.",
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "This harness keeps its own tools. Its read-only mode limits them for members who aren't instance admins.",
+        ),
+      )
+      .toBeVisible();
+    expect(page.getByText("Runs in a read-only container on this host.").elements()).toHaveLength(
+      0,
+    );
+  });
 
   it("saves the brain of the first agent that the supervisor can use before Open usine", async () => {
     await page.viewport(1280, 900);

@@ -42217,11 +42217,41 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "placement": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "host",
+                            "container"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tools": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "read",
+                            "all"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
                     "state",
-                    "reason"
+                    "reason",
+                    "placement",
+                    "tools"
                   ],
                   "additionalProperties": false,
                   "title": "Supervisor status"
@@ -42895,7 +42925,7 @@
             }
           }
         },
-        "description": "Returns `ready`, or `setup-required` with the reason, such as a host without a container runtime.",
+        "description": "Returns `ready`, or `setup-required` with the reason, such as a harness that isn't signed in or a host without a container runtime. `placement` says where the supervisor runs: `host`, on the orchestrator host as local attempts run, or `container`, in the read-only supervisor sandbox. `tools` says which of the harness's own tools the caller's turns keep: `all` for an instance admin on `host`, else `read`.",
         "summary": "Read the supervisor's status",
         "x-usine-permission": "read"
       }
@@ -67516,6 +67546,13 @@
               "essential"
             ]
           },
+          "supervisorPlacement": {
+            "type": "string",
+            "enum": [
+              "host",
+              "container"
+            ]
+          },
           "supervisor": {
             "anyOf": [
               {
@@ -67649,6 +67686,7 @@
           "maxBackgroundWaitMinutes",
           "allowUsageCredits",
           "webPages",
+          "supervisorPlacement",
           "supervisor",
           "operator",
           "webhooks",

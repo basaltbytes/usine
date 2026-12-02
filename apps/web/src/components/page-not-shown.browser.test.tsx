@@ -37,10 +37,17 @@ const overviewWith = (webPages: WebPages) =>
 
 type SupervisorStatus = typeof ConversationStatusView.Type;
 
-const ready: SupervisorStatus = { state: "ready", reason: null };
+const ready: SupervisorStatus = {
+  state: "ready",
+  reason: null,
+  placement: "container",
+  tools: "read",
+};
 const notReady: SupervisorStatus = {
   state: "setup-required",
   reason: "Supervisor sessions run in a container, and Podman or Docker isn't installed",
+  placement: "container",
+  tools: "read",
 };
 
 /**

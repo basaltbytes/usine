@@ -1,6 +1,6 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { SandboxRequest, SupervisorSandbox } from "@usine/agents/supervisor";
+import { SeatRequest, SupervisorPlacement } from "@usine/agents/supervisor";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { ContainerImage } from "@usine/core/worker";
@@ -33,11 +33,11 @@ const sandboxAt = (root: string, imagePullTimeout?: Duration.Duration) =>
     }),
   }).pipe(
     Layer.build,
-    Effect.map((context) => Context.get(context, SupervisorSandbox)),
+    Effect.map((context) => Context.get(context, SupervisorPlacement)),
   );
 
 const codexTurn = (conversation: string) =>
-  SandboxRequest.make({
+  SeatRequest.make({
     model: ModelId.make("m"),
     conversation: AgentSessionId.make(conversation),
     harness: Harness.make("codex"),

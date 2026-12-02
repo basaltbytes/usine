@@ -297,6 +297,15 @@ export class HarnessDescriptor extends Schema.Class<
       Schema.withConstructorDefault(Effect.succeed([])),
       Schema.withDecodingDefaultKey(Effect.succeed([])),
     ),
+    /**
+     * How the harness limits its own tools to reading on a host without a container, for a role
+     * that keeps only its read tools on a harness that can't list only those; `None` when it
+     * can't.
+     */
+    readOnlyMode: Schema.Option(Schema.NonEmptyString).pipe(
+      Schema.withConstructorDefault(Effect.succeedNone),
+      Schema.withDecodingDefaultKey(Effect.succeedNone),
+    ),
     capabilities: Schema.NonEmptyArray(CapabilityProfile).check(
       Schema.makeFilter(
         (profiles) => {

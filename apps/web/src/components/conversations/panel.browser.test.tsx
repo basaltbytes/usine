@@ -447,7 +447,12 @@ it("links a source line in each answer to GitHub at the commit that its turn rea
 });
 
 it("shows the setup reason and no composer while the supervisor isn't set up", async () => {
-  server.status = { state: "setup-required", reason: "Podman or Docker isn't installed" };
+  server.status = {
+    state: "setup-required",
+    reason: "Podman or Docker isn't installed",
+    placement: "container",
+    tools: "read",
+  };
   server.conversations.set(
     conversationId,
     conversationOf([
@@ -477,6 +482,38 @@ it("lets a member who can read but not operate read the conversation, with no co
   expect(panel().getByRole("button", { name: "Cancel turn" }).elements()).toHaveLength(0);
   expect(panel().getByRole("button", { name: "Stop" }).elements()).toHaveLength(0);
   expect(list().getByRole("button", { name: "New conversation" }).elements()).toHaveLength(0);
+});
+
+it("says what a new conversation reads and changes where the supervisor runs", async () => {
+  const container =
+    "Answers come from read access to runs, tasks, and the source. A change runs only after a member allows it.";
+  await mount("/tokens?conversation=new");
+  await expect.element(panel().getByText(container)).toBeVisible();
+  flushSync(() => root.unmount());
+  queryClient.clear();
+  root = createRoot(host);
+  server.status = { state: "ready", reason: null, placement: "host", tools: "all" };
+  await mount("/tokens?conversation=new");
+  await expect
+    .element(
+      panel().getByText(
+        "The supervisor runs on this host with the harness's login and tools, like local runs. A change through usine runs only after a member allows it.",
+      ),
+    )
+    .toBeVisible();
+  flushSync(() => root.unmount());
+  queryClient.clear();
+  root = createRoot(host);
+  server.status = { state: "ready", reason: null, placement: "host", tools: "read" };
+  await mount("/tokens?conversation=new");
+  await expect
+    .element(
+      panel().getByText(
+        "The supervisor runs on this host and only reads: runs, tasks, and the source. A change runs only after a member allows it.",
+      ),
+    )
+    .toBeVisible();
+  expect(panel().getByText(container).elements()).toHaveLength(0);
 });
 
 it("shows a posted message at once and rolls it back with the refusal", async () => {

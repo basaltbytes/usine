@@ -234,6 +234,8 @@ const scenes: ReadonlyArray<Scene> = [
         state: "setup-required",
         reason:
           "Supervisor sessions run in a container, and Podman or Docker isn't installed on the orchestrator host",
+        placement: "container",
+        tools: "read",
       };
       server.conversations.set(conversationId, finished());
     },

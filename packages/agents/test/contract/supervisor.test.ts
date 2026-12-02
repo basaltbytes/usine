@@ -31,7 +31,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { ExecShell, LocalProcess } from "../../src/child-host/child-host.ts";
+import { ExecShell, LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
 import { AdmissionContext, admitBrain } from "../../src/harness/admission.ts";
 import {
   type Capability,
@@ -621,13 +621,48 @@ describe("the supervisor role", () => {
     ]);
   });
 
-  it.effect("refuses own-tool admission on an actual host without a container", () =>
+  it.effect(
+    "admits own tools for a read-only role on this host only in the harness's read-only mode",
+    () =>
+      Effect.gen(function* () {
+        const brain = BrainSpec.make({ ...claudeBrain, harness: Harness.make("codex") });
+        const admitted = admitSupervisor(catalog, brain, "gateway-subscription");
+        assert(Result.isSuccess(admitted));
+        const spec = SessionSpec.make({
+          session: RoleSession.make({
+            id: conversation,
+            role: supervisor.name,
+            agent: supervisorAgent,
+            brain,
+          }),
+          admitted: admitted.success,
+          host: LocalProcess.make(),
+          worker: seat.worker,
+          machine: Option.none(),
+          cwd: seat.cwd,
+          environment: {},
+        });
+        const onHost = yield* admitSession(catalog, spec, StartPrompt.make({ text: "read" }), true);
+        assert(Option.isSome(onHost.ownToolsKept));
+        const withoutMode = HarnessCatalog.make({
+          descriptors: [HarnessDescriptor.make({ ...codex, readOnlyMode: Option.none() })],
+        });
+        const error = yield* admitSession(
+          withoutMode,
+          spec,
+          StartPrompt.make({ text: "read" }),
+          true,
+        ).pipe(Effect.flip);
+        assert.include(error.message, "requires a container, or a read-only mode");
+      }),
+  );
+
+  it.effect("refuses own-tool admission on a remote host without a container", () =>
     Effect.gen(function* () {
       const brain = BrainSpec.make({ ...claudeBrain, harness: Harness.make("codex") });
       const admitted = admitSupervisor(catalog, brain, "gateway-subscription");
       assert(Result.isSuccess(admitted));
       for (const host of [
-        LocalProcess.make({}),
         ExecShell.make({
           destination: "host",
           transport: { run: () => Effect.die("refused hosts never run commands") },
@@ -928,12 +963,20 @@ describe("the supervisor role", () => {
   );
 });
 
-it("refuses supervisor seats without a container", () => {
+it("takes a supervisor seat on this host or in a container, and refuses any other host", () => {
+  assert.strictEqual(
+    SupervisorSeat.make({ ...seat, host: LocalProcess.make() }).host._tag,
+    "LocalProcess",
+  );
   for (const host of [
-    LocalProcess.make(),
     ExecShell.make({
       destination: "host",
       transport: { run: () => Effect.die("must not execute") },
+    }),
+    RemoteShell.make({
+      ssh: { command: "ssh", args: [] },
+      destination: "worker",
+      sshEnvironment: {},
     }),
   ]) {
     const decoded = Schema.decodeUnknownResult(SupervisorSeat)({ ...seat, host });

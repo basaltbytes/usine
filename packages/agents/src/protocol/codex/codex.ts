@@ -184,7 +184,12 @@ export const TurnStartParams = Schema.Struct({
   cwd: Schema.optionalKey(Schema.NullOr(Schema.String)),
   approvalPolicy: ApprovalPolicy,
   sandboxPolicy: Schema.optionalKey(
-    Schema.NullOr(Schema.Struct({ type: Schema.Literal("dangerFullAccess") })),
+    Schema.NullOr(
+      Schema.Union([
+        Schema.Struct({ type: Schema.Literal("dangerFullAccess") }),
+        Schema.Struct({ type: Schema.Literal("readOnly"), networkAccess: Schema.Boolean }),
+      ]),
+    ),
   ),
   effort: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** The JSON Schema that constrains the turn's final assistant message. */

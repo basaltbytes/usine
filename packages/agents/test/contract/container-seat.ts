@@ -4,10 +4,9 @@ import { isJsonObject, type Tape } from "../replay/transcript.ts";
 import { processTransport } from "../replay/process.ts";
 import type { Provider } from "../replay/fixture.ts";
 import { assert } from "@effect/vitest";
-import { Effect, FileSystem, Schema, Stream } from "effect";
+import { Effect, FileSystem, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { ExecShell } from "../../src/child-host/child-host.ts";
-import { SupervisorSeat } from "../../src/harness/supervisor/sandbox.ts";
 
 const shellQuote = (value: string): string => `'${value.replaceAll("'", `'"'"'`)}'`;
 
@@ -81,10 +80,11 @@ export const replayContainerHost = (
       );
       yield* fs.chmod(runtime, 0o700);
     }
-    return yield* Schema.decodeEffect(SupervisorSeat.fields.host)(
+    const container = { runtime, name };
+    return Object.assign(
       ExecShell.make({
         destination: name,
-        container: { runtime, name },
+        container,
         transport: nativeCodexTraffic
           ? recordedContainerTransport(tape)
           : {
@@ -107,5 +107,6 @@ export const replayContainerHost = (
                 }),
             },
       }),
-    ).pipe(Effect.orDie);
+      { container },
+    );
   });

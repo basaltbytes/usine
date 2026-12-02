@@ -1,3 +1,4 @@
+import { SupervisorPlacementKind, SupervisorTools } from "@usine/agents/harness";
 import { AccessScope } from "@usine/core/access";
 import {
   AnchorKind,
@@ -39,6 +40,16 @@ export const ConversationStatusView = Schema.Struct({
   state: Schema.Literals(["ready", "setup-required"]),
   /** What to set up before the supervisor takes messages, or null when it is ready. */
   reason: Schema.NullOr(Schema.String),
+  /**
+   * Where the supervisor runs: `host`, on the orchestrator host as local attempts run, or
+   * `container`, in the read-only supervisor sandbox; null before usine opens.
+   */
+  placement: Schema.NullOr(SupervisorPlacementKind),
+  /**
+   * The harness tools that the caller's turns keep: `all`, as a local attempt's session has them,
+   * or `read`, the tools that read and search; null before usine opens.
+   */
+  tools: Schema.NullOr(SupervisorTools),
 }).annotate({ title: "Supervisor status" });
 
 /** A member message. `format` and `reply.format` default to `markdown`. */

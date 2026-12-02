@@ -15,6 +15,8 @@ import {
   startReference,
 } from "../adapter.ts";
 import { HarnessCatalog } from "../harness.ts";
+import { inReadOnlyMode } from "../launch.ts";
+import { codexSandbox } from "./sandbox.ts";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import type { BillingPool } from "@usine/core/agent/pool";
 import {
@@ -196,6 +198,12 @@ const makeCodexSessions = Effect.gen(function* () {
 
     const effort = yield* checkCodexModel(connection, client, spec, cliVersion);
     const requestedModel = spec.session.brain.model;
+    const sandbox = codexSandbox(spec);
+    if (inReadOnlyMode(spec))
+      yield* Effect.logInfo("Codex runs its own tools under its read-only sandbox policy", {
+        sessionId: spec.session.id,
+        role: spec.admitted.role.name,
+      });
     const thread = yield* Option.match(startReference(start), {
       onNone: () =>
         Effect.gen(function* () {
@@ -204,7 +212,7 @@ const makeCodexSessions = Effect.gen(function* () {
             allowProviderModelFallback: false,
             cwd: spec.cwd,
             approvalPolicy: "never",
-            sandbox: "danger-full-access",
+            sandbox: sandbox.thread,
             ephemeral: false,
             serviceName: "usine",
             ...Option.match(tools.dynamicTools, {
@@ -286,7 +294,7 @@ const makeCodexSessions = Effect.gen(function* () {
       threadId: thread.id,
       cwd: spec.cwd,
       approvalPolicy: "never",
-      sandboxPolicy: { type: "dangerFullAccess" },
+      sandboxPolicy: sandbox.turn,
       effort,
     };
     const { items, inFlight, ...fromThread } = yield* restoredState(

@@ -141,7 +141,7 @@ Then connect the credential for your harness in **Provider connections**:
     Skip **Provider connections**. Pi children use the credential that you saved in step 2.
   </TabItem>
   <TabItem label="Claude Code">
-    Select **Connect Claude**. Open the displayed authorization page, sign in with your Claude account, and paste the resulting code into usine. Wait for the green check and **Subscription** on the provider's row. For an Anthropic API key, select the key icon, **Use an API key**, instead. On a headless host, run `usine login claude` from the instance folder in a second terminal.
+    If Claude Code is already signed in on this host, the provider's row shows a green check and **Subscription**; continue with the next step. Otherwise, select **Connect Claude**. Open the displayed authorization page, sign in with your Claude account, and paste the resulting code into usine. Wait for the green check and **Subscription** on the provider's row. For an Anthropic API key, select the key icon, **Use an API key**, instead. On a headless host, run `usine login claude` from the instance folder in a second terminal.
 
     Local preflight and children use the same `CLAUDE_CONFIG_DIR` as the orchestrator. Set it before starting `usine up` when you use a custom credential directory.
 
@@ -154,7 +154,7 @@ Then connect the credential for your harness in **Provider connections**:
   </TabItem>
 </Tabs>
 
-The optional **Supervisor** section sets up the supervisor, which answers questions about runs, tasks, and the source. Its fields start from the developer agent's harness, model, and effort; select **Save** to keep them, or skip the section. The pencil icon, **Change supervisor**, reopens them. usine checks this host after **Open usine**, and the supervisor answers from the inbox in the page header once its status is **Ready**. See [Host requirements](/reference/configuration/settings/#host-requirements) for what the host needs.
+The optional **Supervisor** section sets up the supervisor, which answers questions about runs, tasks, and the source. Its fields start from the developer agent's harness, model, and effort; select **Save** to keep them, or skip the section. The pencil icon, **Change supervisor**, reopens them. On this instance, which has a local worker, the supervisor runs on this host with the harness's own login, as the local worker's attempts do, so it needs no container runtime and no other sign-in; with Claude Code, it uses the login that you already have. usine checks the harness after **Open usine**, and the supervisor answers from the inbox in the page header once its status is **Ready**. See [Where the supervisor runs](/reference/configuration/settings/#where-the-supervisor-runs).
 
 Finally, select **Open usine** to activate the runtime. The bootstrap already registered `usine-scratch` and created the **Scratch** project.
 

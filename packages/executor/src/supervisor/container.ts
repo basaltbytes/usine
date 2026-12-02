@@ -3,9 +3,10 @@ import { ExecShell, type ExecTransport } from "@usine/agents/child-host";
 import { catalog, type CredentialRoute, type HarnessCredential } from "@usine/agents/harness";
 import { WorkingDirectory } from "@usine/agents/runtime";
 import {
-  type SandboxRequest,
-  SupervisorSandbox,
-  type SupervisorSandboxService,
+  refusingPlacement,
+  type SeatRequest,
+  SupervisorPlacement,
+  type SupervisorPlacementService,
   SupervisorSeat,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
@@ -184,7 +185,7 @@ export const sandboxRunArguments = (options: {
   readonly runtime: SandboxRuntime;
   readonly image: ContainerImage;
   readonly paths: ConversationPaths;
-  readonly sources: SandboxRequest["sources"];
+  readonly sources: SeatRequest["sources"];
   readonly limits?: SupervisorLimits;
 }): ReadonlyArray<string> =>
   containerArguments({
@@ -315,7 +316,7 @@ const unavailableWhile = (readiness: Readiness): Option.Option<SupervisorUnavail
 
 /** A turn whose sandbox runs, and whether a save of its state was tried. */
 interface OpenTurn {
-  readonly conversation: SandboxRequest["conversation"];
+  readonly conversation: SeatRequest["conversation"];
   readonly key: ConversationKey;
   readonly container: SandboxContainer;
   readonly paths: ConversationPaths;
@@ -702,17 +703,22 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
   });
 
   const save = (seat: SupervisorSeat) =>
-    Option.match(Option.fromUndefinedOr(turns.get(seat.host.container.name)), {
-      onNone: () =>
-        Effect.fail(
-          SupervisorUnavailable.make({
-            message: "Can't save the conversation: its turn's sandbox is closed",
-          }),
-        ),
-      onSome: saveTurn,
-    });
+    Option.match(
+      Option.fromUndefinedOr(
+        seat.host._tag === "ExecShell" ? turns.get(seat.host.container.name) : undefined,
+      ),
+      {
+        onNone: () =>
+          Effect.fail(
+            SupervisorUnavailable.make({
+              message: "Can't save the conversation: its turn's sandbox is closed",
+            }),
+          ),
+        onSome: saveTurn,
+      },
+    );
 
-  const open = Effect.fn("SupervisorSandbox.open")(function* (request: SandboxRequest) {
+  const open = Effect.fn("SupervisorSandbox.open")(function* (request: SeatRequest) {
     yield* Effect.annotateCurrentSpan({
       conversation: request.conversation,
       harness: request.harness,
@@ -865,22 +871,19 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
   });
 
   return {
+    kind: "container",
+    // The read-only container limits every turn to reading, whoever posted it.
+    tools: () => "read",
     unavailable,
     checked,
-    missingCredential,
+    brainUnavailable: missingCredential,
     open,
     save,
-  } satisfies SupervisorSandboxService;
+  } satisfies SupervisorPlacementService;
 });
 
 /** A sandbox on which every turn fails with `reason`. */
-const refusing = (reason: SupervisorUnavailable): SupervisorSandboxService => ({
-  unavailable: Effect.succeedSome(reason),
-  checked: Effect.succeedSome(reason),
-  missingCredential: () => Effect.succeedNone,
-  open: () => Effect.fail(reason),
-  save: () => Effect.fail(reason),
-});
+const refusing = (reason: SupervisorUnavailable) => refusingPlacement("container", reason);
 
 /**
  * The supervisor sandbox as one container per turn, on Podman or Docker on the orchestrator host.
@@ -894,7 +897,7 @@ const refusing = (reason: SupervisorUnavailable): SupervisorSandboxService => ({
  */
 export const containerSandboxLayer = (options: ContainerSandboxOptions) =>
   Layer.effect(
-    SupervisorSandbox,
+    SupervisorPlacement,
     Effect.gen(function* () {
       const limits = options.limits ?? SupervisorLimits.make({});
       const detected = yield* detectSandboxRuntime(options.runtime);

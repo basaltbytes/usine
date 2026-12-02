@@ -1,3 +1,4 @@
+import { NodeServices } from "@effect/platform-node";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
@@ -82,6 +83,7 @@ await Effect.runPromise(
     }),
   ).pipe(
     Effect.provide(piSdkLive),
+    Effect.provide(NodeServices.layer),
     Effect.provide(ChildSessionJournal.layerNoop),
     Effect.provide(Logger.layer([Logger.make(() => {})])),
   ),

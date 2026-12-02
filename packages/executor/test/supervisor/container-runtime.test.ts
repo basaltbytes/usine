@@ -6,8 +6,8 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { remoteCommandLine } from "@usine/agents/child-host";
 import {
-  SandboxRequest,
-  SupervisorSandbox,
+  SeatRequest,
+  SupervisorPlacement,
   type SupervisorSeat,
   SupervisorSource,
 } from "@usine/agents/supervisor";
@@ -48,6 +48,12 @@ const selected = Option.getOrElse(runtime, (): ContainerRuntime => "docker");
 const image = ContainerImage.make(env.USINE_SANDBOX_TEST_IMAGE ?? "docker.io/library/node:22-slim");
 
 const SECRET = "instance-secret-7431";
+
+/** The name of the container that `seat` enters. */
+const enteredContainer = (seat: SupervisorSeat) => {
+  assert(seat.host._tag === "ExecShell");
+  return seat.host.container.name;
+};
 
 /** Runs `command` with `args` in the sandbox of `seat`, in the session's directory, as its harness does. */
 const inSeat = (seat: SupervisorSeat, command: string, args: ReadonlyArray<string>) =>
@@ -126,11 +132,11 @@ describe.skipIf(Option.isNone(runtime))(
           };
           const conversation = AgentSessionId.make("supervisor:conversation-1");
           const containerName = yield* Effect.gen(function* () {
-            const sandbox = yield* SupervisorSandbox;
+            const sandbox = yield* SupervisorPlacement;
             const checked = yield* sandbox.checked;
             assert.deepStrictEqual(checked, Option.none());
             const seat = yield* sandbox.open(
-              SandboxRequest.make({
+              SeatRequest.make({
                 model: ModelId.make("m"),
                 conversation,
                 harness: Harness.make("claude"),
@@ -258,11 +264,11 @@ describe.skipIf(Option.isNone(runtime))(
             ),
           );
           yield* Effect.gen(function* () {
-            const sandbox = yield* SupervisorSandbox;
+            const sandbox = yield* SupervisorPlacement;
             const missing = `${instance}/missing-source`;
             const refused = yield* sandbox
               .open(
-                SandboxRequest.make({
+                SeatRequest.make({
                   model: ModelId.make("m"),
                   conversation,
                   harness: Harness.make("claude"),
@@ -280,7 +286,7 @@ describe.skipIf(Option.isNone(runtime))(
             const created = yield* fs.exists(missing);
             assert.isFalse(created, "a bind mount never creates its missing source");
             const seat = yield* sandbox.open(
-              SandboxRequest.make({
+              SeatRequest.make({
                 model: ModelId.make("m"),
                 conversation,
                 harness: Harness.make("claude"),
@@ -291,7 +297,7 @@ describe.skipIf(Option.isNone(runtime))(
               spawner,
               "prepare",
               selected,
-              ["exec", seat.host.container.name, "sh", "-c", 'test -f "$HOME/saved-session"'],
+              ["exec", enteredContainer(seat), "sh", "-c", 'test -f "$HOME/saved-session"'],
               {},
             );
             assert.strictEqual(result.exitCode, 0, "the next turn restores the saved home");
@@ -359,7 +365,7 @@ describe.skipIf(Option.isNone(runtime))(
               }),
           };
           const turn = (conversation: string) =>
-            SandboxRequest.make({
+            SeatRequest.make({
               model: ModelId.make("m"),
               conversation: AgentSessionId.make(conversation),
               harness: Harness.make("claude"),
@@ -370,7 +376,7 @@ describe.skipIf(Option.isNone(runtime))(
               .string(ChildProcess.make(selected, ["ps", "--quiet", "--filter", `name=${name}`]))
               .pipe(Effect.map((listed) => listed.trim() !== ""));
           yield* Effect.gen(function* () {
-            const sandbox = yield* SupervisorSandbox;
+            const sandbox = yield* SupervisorPlacement;
             yield* Effect.gen(function* () {
               const seat = yield* sandbox.open(turn("channel"));
               // The relay main removed its bridge socket once the bridge connected.
@@ -453,7 +459,7 @@ describe.skipIf(Option.isNone(runtime))(
               // (137) if it hasn't exited yet.
               const killed = yield* inSeat(seat, "sh", ["-c", 'kill -KILL "$1"', "sh", pids[0]!]);
               assert.include([0, 137], killed.exitCode, killed.stderr);
-              yield* running(seat.host.container.name).pipe(
+              yield* running(enteredContainer(seat)).pipe(
                 Effect.repeat({ until: (up) => !up, schedule: Schedule.spaced("100 millis") }),
                 Effect.timeout("5 seconds"),
               );
@@ -475,7 +481,7 @@ describe.skipIf(Option.isNone(runtime))(
                 spawner,
                 "prepare",
                 selected,
-                ["rm", "--force", seat.host.container.name],
+                ["rm", "--force", enteredContainer(seat)],
                 {},
               );
               assert.strictEqual(removed.exitCode, 0, removed.stderr);
@@ -520,16 +526,16 @@ describe.skipIf(Option.isNone(runtime))(
             runtime,
             route: gatewayRoute(route),
           });
-          const turn = SandboxRequest.make({
+          const turn = SeatRequest.make({
             conversation: AgentSessionId.make("relay-stopped"),
             harness: Harness.make("claude"),
             model: ModelId.make("m"),
             sources: [],
           });
           const first = yield* Effect.gen(function* () {
-            const sandbox = yield* SupervisorSandbox;
+            const sandbox = yield* SupervisorPlacement;
             const seat = yield* sandbox.open(turn);
-            const name = seat.host.container.name;
+            const name = enteredContainer(seat);
             const stopped = yield* collectCommand(
               spawner,
               "prepare",
@@ -595,7 +601,7 @@ describe.skipIf(Option.isNone(runtime))(
             ),
           );
           yield* Effect.gen(function* () {
-            const sandbox = yield* SupervisorSandbox;
+            const sandbox = yield* SupervisorPlacement;
             const old = yield* spawner.string(
               ChildProcess.make(selected, ["ps", "-aq", "--filter", `id=${orphan.stdout.trim()}`]),
             );
@@ -662,12 +668,12 @@ describe.skipIf(Option.isNone(runtime))(
             },
           ];
           yield* Effect.gen(function* () {
-            const sandbox = yield* SupervisorSandbox;
+            const sandbox = yield* SupervisorPlacement;
             for (const [index, attack] of attacks.entries()) {
               const result = yield* Effect.gen(function* () {
                 // Opening verifies cgroup limits before any exhaustion workload runs.
                 const seat = yield* sandbox.open(
-                  SandboxRequest.make({
+                  SeatRequest.make({
                     conversation: AgentSessionId.make(attack.name),
                     harness: Harness.make("claude"),
                     model: ModelId.make("m"),
@@ -678,7 +684,7 @@ describe.skipIf(Option.isNone(runtime))(
                   spawner,
                   "prepare",
                   selected,
-                  ["exec", seat.host.container.name, "node", "-e", attack.code],
+                  ["exec", enteredContainer(seat), "node", "-e", attack.code],
                   {},
                   8192,
                 ).pipe(Effect.timeout("20 seconds"));

@@ -1,6 +1,6 @@
 import {
-  SupervisorSandbox,
-  type SupervisorSandboxService,
+  SupervisorPlacement,
+  type SupervisorPlacementService,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
 import type { InstanceDirectory, InstanceId } from "@usine/core/instance";
@@ -25,7 +25,7 @@ import { instanceModelRoute } from "./model-route.ts";
  */
 export const reportSupervisorAvailability = Effect.fn("Supervisor.reportAvailability")(function* (
   configured: boolean,
-  sandbox: SupervisorSandboxService,
+  sandbox: SupervisorPlacementService,
 ) {
   if (!configured) return;
   const unavailable = yield* sandbox.checked;
@@ -67,7 +67,7 @@ export const supervisorSandboxLayer = (
         Layer.tap((context) =>
           reportSupervisorAvailability(
             Option.isSome(startup.config.settings.supervisor),
-            Context.get(context, SupervisorSandbox),
+            Context.get(context, SupervisorPlacement),
           ).pipe(Effect.forkScoped({ startImmediately: true })),
         ),
       );
