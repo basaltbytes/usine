@@ -30,15 +30,17 @@ const BLOSSOM =
  *
  * Source: https://cdn.openai.com/brand/openai-logos.zip, linked from https://openai.com/brand/,
  * `OpenAI-logos/SVGs/OAI_OpenAI-Blossom_Black.svg` and `OAI_OpenAI-Blossom_White.svg`, copied on
- * 2026-12-01.
+ * 2026-12-01. Those files are 716 units wide and draw the Blossom in the middle half, from 180.5 to
+ * 535.2 on both axes. The view box here leaves that margin out, so the Blossom fills its box like
+ * the other marks.
  */
 export const openaiBlossom = BrandMark.make({
   light: {
-    viewBox: [0, 0, 716, 716],
+    viewBox: [180, 180, 356, 356],
     paths: [MarkPath.make({ d: BLOSSOM, fill: "#000000" })],
   },
   dark: {
-    viewBox: [0, 0, 716, 716],
+    viewBox: [180, 180, 356, 356],
     paths: [MarkPath.make({ d: BLOSSOM, fill: "#FFFFFF" })],
   },
 });
