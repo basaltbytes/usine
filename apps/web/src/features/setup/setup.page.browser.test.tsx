@@ -453,8 +453,11 @@ describe("the Supervisor section", () => {
     });
     const client = mount();
     const tone = (words: string) =>
-      section().getByText(words, { exact: true }).element().closest('[data-slot="status-note"]')
-        ?.dataset["tone"];
+      section()
+        .getByText(words, { exact: true })
+        .element()
+        .closest('[data-slot="status-note"]')
+        ?.getAttribute("data-tone");
     await expect.element(section().getByText("Not ready", { exact: true })).toBeVisible();
     expect(tone("Not ready")).toBe("warning");
     await expect.element(section().getByText(reason, { exact: false })).toBeVisible();
