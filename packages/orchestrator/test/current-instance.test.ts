@@ -8,7 +8,7 @@ import { InstanceDirectory } from "@usine/core/instance";
 import { WorkerName } from "@usine/core/worker";
 import { LoopName } from "@usine/core/loop";
 import { Executor, WorkerCapabilityError, fullPreflight } from "@usine/executor";
-import { ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path } from "effect";
+import { ConfigProvider, Effect, FileSystem, Layer, Logger, Path } from "effect";
 import { TestClock } from "effect/testing";
 import { instanceModelRoute } from "../src/model-route.ts";
 import { fakeMachine } from "../../executor/test/ssh/support.ts";
@@ -291,8 +291,8 @@ it.effect("retries opening the selected gateway after a cached setup failure", (
       Effect.gen(function* () {
         const startup = yield* (yield* CurrentInstance).get;
         const route = yield* instanceModelRoute(startup, WorkerName.make("coordinator-test"));
-        assert(Option.isSome(route));
-        const open = route.value;
+        assert.strictEqual(route.kind, "gateway");
+        const open = route.open;
         const first = yield* open.pipe(Effect.flip);
         assert.include(first.message, "Set FIRST_GATEWAY_TOKEN");
         assert.notInclude(first.message, "SECOND_GATEWAY_TOKEN");

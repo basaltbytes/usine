@@ -1,8 +1,8 @@
 import { jsonKey } from "@usine/core/json-key";
 import { catalog } from "@usine/agents/harness";
-import { SupervisorSandbox } from "@usine/agents/supervisor";
+import { SupervisorSandbox, SupervisorUnavailable } from "@usine/agents/supervisor";
 import { EnginePersistenceError } from "@usine/engine/engine";
-import { NodeFileSystem, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { GitHubLabelName } from "@usine/core/label";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
@@ -588,6 +588,7 @@ describe("Configuration view", () => {
       const available = Layer.succeed(SupervisorSandbox)({
         unavailable: Effect.succeedNone,
         checked: Effect.succeedNone,
+        missingCredential: () => Effect.succeedNone,
         open: () => Effect.die("the view opens no sandbox"),
         save: () => Effect.die("the view opens no sandbox"),
       });
@@ -611,6 +612,36 @@ describe("Configuration view", () => {
   );
 
   it.effect(
+    "reports the missing model credential after the sandbox's own reason, as the conversations' status does",
+    () =>
+      Effect.gen(function* () {
+        const credential = SupervisorUnavailable.make({
+          message:
+            "The supervisor's harness, claude, has no Anthropic credential on this orchestrator host.",
+        });
+        const sandboxReason = SupervisorUnavailable.make({
+          message:
+            "The supervisor isn't ready yet: usine is checking a test container. Retry the turn later.",
+        });
+        const sandboxWith = (unavailable: Option.Option<SupervisorUnavailable>) =>
+          Layer.succeed(SupervisorSandbox)({
+            unavailable: Effect.succeed(unavailable),
+            checked: Effect.succeed(unavailable),
+            missingCredential: () => Effect.succeedSome(credential),
+            open: () => Effect.die("the view opens no sandbox"),
+            save: () => Effect.die("the view opens no sandbox"),
+          });
+        const missing = yield* readConfigurationOf(supervisorFiles, sandboxWith(Option.none()));
+        assert.strictEqual(missing.settings.supervisor?.unavailable, credential.message);
+        const preparing = yield* readConfigurationOf(
+          supervisorFiles,
+          sandboxWith(Option.some(sandboxReason)),
+        );
+        assert.strictEqual(preparing.settings.supervisor?.unavailable, sandboxReason.message);
+      }),
+  );
+
+  it.effect(
     "reports the orchestrator's supervisor as unavailable, with the reason, on a host without a container runtime",
     () =>
       Effect.gen(function* () {
@@ -624,7 +655,11 @@ describe("Configuration view", () => {
               supervisorSandboxLayer(
                 InstanceDirectory.make("/srv/instance"),
                 InstanceId.make("6f0d2a8e-3b9c-4f1e-9a7d-2c5b8e1f4a3d"),
-              ).pipe(Layer.provide(Layer.mergeAll(withoutContainerRuntime, NodeFileSystem.layer))),
+              ).pipe(
+                Layer.provide(
+                  Layer.mergeAll(withoutContainerRuntime, NodeFileSystem.layer, NodeCrypto.layer),
+                ),
+              ),
             ).pipe(Effect.withLogger(warningsIn(warnings)));
             return { view, warnings };
           });

@@ -17,7 +17,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { containerSandboxLayer } from "../../src/supervisor/container.ts";
-import { podman, type RuntimeState } from "./runtime-fixture.ts";
+import { podman, type RuntimeState, gatewayRoute } from "./runtime-fixture.ts";
 
 const image = ContainerImage.make("docker.io/library/node:22-slim");
 const pullCommand = ["podman", "pull", image];
@@ -27,12 +27,10 @@ const sandboxAt = (root: string, imagePullTimeout?: Duration.Duration) =>
     imagePullTimeout,
     image,
     runtime: Option.none(),
-    route: Option.some(
-      Effect.succeed({
-        credential: () => Effect.succeedNone,
-        request: () => Effect.die("the test calls no model"),
-      }),
-    ),
+    route: gatewayRoute({
+      credential: () => Effect.succeedNone,
+      request: () => Effect.die("the test calls no model"),
+    }),
   }).pipe(
     Layer.build,
     Effect.map((context) => Context.get(context, SupervisorSandbox)),

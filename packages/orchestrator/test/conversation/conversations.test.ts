@@ -35,7 +35,7 @@ import {
   TokenCount,
 } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { changeBusLayer } from "@usine/core/changes";
+import { ChangeBus, changeBusLayer, type ScopedChange } from "@usine/core/changes";
 import {
   PostedWithSession,
   turnGrants,
@@ -71,6 +71,7 @@ import {
   type ConversationRequest,
   Conversations,
   conversationsLayer,
+  SupervisorSetupRequired,
 } from "../../src/conversation/conversations.ts";
 import { memoryConversationStoreLayer } from "../../src/conversation/memory.ts";
 import { ActingCalls } from "../../src/conversation/permissions/acting.ts";
@@ -209,6 +210,7 @@ const scriptedHarness = (scripts: Array<Script>, starts: Array<Start>) => {
 const available: SupervisorSandboxService = {
   unavailable: Effect.succeedNone,
   checked: Effect.succeedNone,
+  missingCredential: () => Effect.succeedNone,
   open: () => Effect.succeed(seat),
   save: () => Effect.void,
 };
@@ -252,6 +254,8 @@ interface Setup {
   readonly scripts: Array<Script>;
   readonly settings?: Settings;
   readonly sandbox?: SupervisorSandboxService;
+  /** Records the change notices instead of a change bus, when given. */
+  readonly published?: Array<ScopedChange>;
 }
 
 /** Runs each allowed call as a success, records it, and gives each member `grants`. */
@@ -302,7 +306,15 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
                 ),
               ),
           }),
-          changeBusLayer,
+          setup.published === undefined
+            ? changeBusLayer
+            : Layer.succeed(ChangeBus, {
+                publish: (changes) =>
+                  Effect.sync(() => {
+                    setup.published?.push(...changes);
+                  }),
+                open: Effect.die("The test reads no change notices"),
+              }),
           NodeServices.layer,
         ),
       ),
@@ -762,6 +774,7 @@ describe("conversations with the supervisor", () => {
       const noSandbox: SupervisorSandboxService = {
         unavailable: Effect.succeedSome(missing),
         checked: Effect.succeedSome(missing),
+        missingCredential: () => Effect.die("A sandbox that can't run checks no credential"),
         open: () => Effect.die("The test opens no sandbox"),
         save: () => Effect.die("The test opens no sandbox"),
       };
@@ -784,4 +797,84 @@ describe("conversations with the supervisor", () => {
       }
     }).pipe(Effect.scoped),
   );
+  it.live(
+    "reports setup required with the fix when the supervisor's provider has no credential",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* memoryStore;
+        const fix =
+          "The supervisor's harness, claude, has no Anthropic credential on this orchestrator host. To fix it, connect Claude in Settings > Provider connections or with `usine login claude`.";
+        const asked: Array<string> = [];
+        const sandbox: SupervisorSandboxService = {
+          ...available,
+          missingCredential: (configured) =>
+            Effect.sync(() => {
+              asked.push(configured.harness);
+              return Option.some(SupervisorUnavailable.make({ message: fix }));
+            }),
+        };
+        const { layer } = yield* conversations(store, { scripts: [], sandbox });
+        yield* Effect.gen(function* () {
+          const service = yield* Conversations;
+          const status = yield* service.status;
+          assert.deepStrictEqual(status, SupervisorSetupRequired.make({ reason: fix }));
+          assert.isNotEmpty(asked);
+          assert.isTrue(asked.every((harness) => harness === brain.harness));
+          const refused = yield* service.start(request("Hello"), as(ada)).pipe(Effect.flip);
+          assert.strictEqual(refused._tag, "SupervisorNotReady");
+        }).pipe(asOperator, Effect.provide(layer));
+        // The sandbox's own reason comes first, and the credential check doesn't run then.
+        const checks = asked.length;
+        const runtime = SupervisorUnavailable.make({ message: "Podman or Docker isn't installed" });
+        const both = yield* conversations(store, {
+          scripts: [],
+          sandbox: { ...sandbox, unavailable: Effect.succeedSome(runtime) },
+        });
+        yield* Effect.gen(function* () {
+          const status = yield* (yield* Conversations).status;
+          assert.deepStrictEqual(
+            status,
+            SupervisorSetupRequired.make({ reason: "Podman or Docker isn't installed" }),
+          );
+          assert.strictEqual(asked.length, checks);
+        }).pipe(asOperator, Effect.provide(both.layer));
+      }).pipe(Effect.scoped),
+  );
+
+  for (const outcome of ["passed", "failed"] as const)
+    it.live(`publishes the status to readers once the startup check has ${outcome}`, () =>
+      Effect.gen(function* () {
+        const store = yield* memoryStore;
+        const ended = yield* Deferred.make<Option.Option<SupervisorUnavailable>>();
+        const failure = SupervisorUnavailable.make({
+          message: "The supervisor's startup check failed: the sandbox can't reach the model relay",
+        });
+        const published: Array<ScopedChange> = [];
+        const { layer } = yield* conversations(store, {
+          scripts: [],
+          published,
+          sandbox: { ...available, checked: Deferred.await(ended) },
+        });
+        yield* Effect.gen(function* () {
+          yield* Conversations;
+          const configuration = () =>
+            published.filter(({ target }) => target.kind === "configuration");
+          yield* Effect.sleep("20 millis");
+          assert.deepStrictEqual(configuration(), [], "no notice before the check ends");
+          yield* Deferred.succeed(
+            ended,
+            outcome === "passed" ? Option.none() : Option.some(failure),
+          );
+          yield* Effect.sync(configuration).pipe(
+            Effect.filterOrFail((notices) => notices.length > 0),
+            Effect.retry(Schedule.spaced("5 millis")),
+            Effect.timeout("5 seconds"),
+            Effect.orDie,
+          );
+          assert.deepStrictEqual(configuration(), [
+            { audience: { _tag: "Readers" }, target: { kind: "configuration", id: "instance" } },
+          ]);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+    );
 });
