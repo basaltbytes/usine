@@ -2,13 +2,23 @@
 // @effect-diagnostics asyncFunction:off
 // @effect-diagnostics newPromise:off
 import { connect } from "node:net";
-import { NodeHttpClient, NodeHttpServer, NodeServices } from "@effect/platform-node";
+import {
+  NodeCrypto,
+  NodeFileSystem,
+  NodeHttpClient,
+  NodeHttpServer,
+  NodeServices,
+} from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { MessageSizeMib, SupervisorLimits } from "@usine/core/worker";
 import { ModelId } from "@usine/core/agent/brain";
-import { Effect, Logger, Result, Schema } from "effect";
+import { anthropic } from "@usine/core/agent/provider";
+import { jsonKey } from "@usine/core/json-key";
+import { Effect, FileSystem, Logger, Result, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { GatewayModelError, type GatewayModelRoute } from "../../src/ssh/gateway/model-route.ts";
+import { type ModelRoute, ModelRouteError } from "../../src/supervisor/route.ts";
+import { hostModelRoute } from "../../src/supervisor/host-route.ts";
+import { fakeUpstream, type Received } from "./upstream-fixture.ts";
 import {
   modelRelayServer,
   MAX_RELAY_CONNECTIONS,
@@ -18,7 +28,7 @@ import {
 const limits = SupervisorLimits.make({ modelRequestMib: MessageSizeMib.make(2) });
 const MAX_RELAY_BODY_BYTES = 2 * 1024 ** 2;
 const model = ModelId.make("allowed");
-const unused: GatewayModelRoute = {
+const unused: ModelRoute = {
   credential: () => Effect.succeedNone,
   request: () => Effect.die("A refused request must not reach the gateway"),
 };
@@ -85,7 +95,7 @@ describe("supervisor relay limits", () => {
           credential: () => Effect.succeedNone,
           request: () =>
             Effect.fail(
-              GatewayModelError.make({ message: "Failed to connect to secret.gateway:3210" }),
+              ModelRouteError.make({ message: "Failed to connect to secret.gateway:3210" }),
             ),
         },
         model,
@@ -150,7 +160,7 @@ describe("supervisor relay limits", () => {
         model,
         input: "x".repeat(3 * 1024 ** 2),
       });
-      const route: GatewayModelRoute = {
+      const route: ModelRoute = {
         credential: () => Effect.succeedNone,
         request: (_slot, _path, received) =>
           Effect.sync(() => {
@@ -179,7 +189,7 @@ describe("supervisor relay limits", () => {
     ]);
     return Effect.gen(function* () {
       const counted: Array<{ body: string; headers: Readonly<Record<string, string>> }> = [];
-      const route: GatewayModelRoute = {
+      const route: ModelRoute = {
         credential: () => Effect.succeedNone,
         request: (slot, path, body, headers) =>
           slot === "anthropic-messages" && path === "/v1/messages/count_tokens"
@@ -225,7 +235,7 @@ describe("supervisor relay limits", () => {
   it.effect("refuses a route outside the slot's routes and a provider ID prefix", () =>
     Effect.gen(function* () {
       const forwarded: Array<string> = [];
-      const route: GatewayModelRoute = {
+      const route: ModelRoute = {
         credential: () => Effect.succeedNone,
         request: (slot, path) =>
           Effect.sync(() => {
@@ -294,4 +304,51 @@ describe("supervisor relay limits", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+});
+
+describe("the supervisor relay on the orchestrator host's route", () => {
+  it.live("sends a request with the host's credential and without the session's token", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "usine-relay-host-" });
+      yield* fs.makeDirectory(`${home}/.claude`);
+      yield* fs.writeFileString(
+        `${home}/.claude/settings.json`,
+        '{"env":{"ANTHROPIC_API_KEY":"sk-ant-host"}}',
+      );
+      const received: Array<Received> = [];
+      const upstream = yield* fakeUpstream(received);
+      const route = yield* hostModelRoute({
+        environment: { HOME: home },
+        upstreams: { [anthropic.slot]: upstream },
+      });
+      const response = yield* relayModelRequest(route, model, limits).pipe(
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(
+            new Request("http://relay/anthropic-messages/v1/messages", {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "x-api-key": "usine-supervisor-sandbox",
+                authorization: "Bearer usine-supervisor-sandbox",
+              },
+              body: '{"model":"allowed"}',
+            }),
+          ),
+        ),
+      );
+      assert.strictEqual(response.status, 200);
+      assert.deepStrictEqual(
+        received.map(({ path, body }) => [path, body]),
+        [["/v1/messages", '{"model":"allowed"}']],
+      );
+      assert.strictEqual(received[0]?.headers["x-api-key"], "sk-ant-host");
+      assert.isUndefined(received[0]?.headers.authorization);
+      assert.notInclude(jsonKey(received[0]?.headers), "usine-supervisor-sandbox");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([NodeFileSystem.layer, NodeCrypto.layer, NodeHttpClient.layerUndici]),
+    ),
+  );
 });

@@ -18,3 +18,9 @@ export const externalHttpClientLayer = withoutTracePropagation(FetchHttpClient.l
 
 /** Preserves the explicit Host header used to probe a gateway by its tailnet address. */
 export const sshHttpClientLayer = withoutTracePropagation(NodeHttpClient.layerNodeHttp);
+
+/**
+ * Sends model requests from this host with undici, which leaves `content-encoding` as it is and
+ * follows no redirect, so a credential never goes to a redirect's host.
+ */
+export const hostHttpClientLayer = withoutTracePropagation(NodeHttpClient.layerUndici);

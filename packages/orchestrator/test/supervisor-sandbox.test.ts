@@ -1,10 +1,20 @@
-import { NodeFileSystem } from "@effect/platform-node";
+import { NodeCrypto, NodeFileSystem } from "@effect/platform-node";
+import { Harness } from "@usine/core/agent/brain";
+import { anthropic, openai } from "@usine/core/agent/provider";
+import { WorkerName } from "@usine/core/worker";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { InstanceDirectory, InstanceId } from "@usine/core/instance";
 import { SupervisorSandbox } from "@usine/agents/supervisor";
-import { Context, FileSystem, Layer, Schema, Stream } from "effect";
+import { ConfigProvider, Context, FileSystem, Layer, Schema, Stream } from "effect";
 import { spawning } from "../../executor/test/supervisor/runtime-fixture.ts";
+import {
+  fakeUpstream,
+  type Received,
+  redirectingUpstream,
+} from "../../executor/test/supervisor/upstream-fixture.ts";
+import { hostModelRoute } from "@usine/executor/supervisor";
+import { hostHttpClientLayer } from "../src/http-client.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { supervisorSandboxLayer } from "../src/supervisor-sandbox.ts";
 import { TestClock } from "effect/testing";
@@ -12,6 +22,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { type SupervisorSandboxService, SupervisorUnavailable } from "@usine/agents/supervisor";
 import { Effect, Logger, Option } from "effect";
 import { reportSupervisorAvailability } from "../src/supervisor-sandbox.ts";
+import { instanceModelRoute } from "../src/model-route.ts";
 
 const warningsIn = (warnings: Array<unknown>) =>
   Logger.make<unknown, void>(({ logLevel, message }) => {
@@ -26,9 +37,101 @@ const missing = SupervisorUnavailable.make({
 const unavailable: SupervisorSandboxService = {
   unavailable: Effect.succeedSome(missing),
   checked: Effect.succeedSome(missing),
+  missingCredential: () => Effect.die("the test checks no credential"),
   open: () => Effect.die("the test opens no sandbox"),
   save: () => Effect.die("the test opens no sandbox"),
 };
+
+/** The configuration of an instance with `workers`. */
+const instanceWith = (workers: ReadonlyArray<unknown>) =>
+  Effect.gen(function* () {
+    const config = yield* Schema.decodeUnknownEffect(UsineConfig)({
+      version: 1,
+      repos: [],
+      settings: {},
+      workers,
+    });
+    return LoadedInstance.make({
+      config,
+      agents: [],
+      invalidAgents: [],
+      loops: [],
+      quarantinedLoops: [],
+      warnings: [],
+    });
+  });
+
+describe("the supervisor's model route", () => {
+  it.effect("is the host's without a worker gateway, and the gateway's with one", () =>
+    Effect.gen(function* () {
+      const worker = WorkerName.make("supervisor-test");
+      const local = yield* instanceWith([
+        { name: "local", kind: "local", root: "/srv/usine", max_concurrent_attempts: 1 },
+      ]);
+      const host = yield* instanceModelRoute(local, worker);
+      assert.strictEqual(host.kind, "host");
+      const missing = yield* host.missing(Harness.make("codex"), [openai]);
+      assert(Option.isSome(missing));
+      assert.include(missing.value, "has no OpenAI credential on this orchestrator host");
+      const gateway = yield* instanceWith([
+        {
+          name: "remote",
+          kind: "ssh",
+          destination: "worker",
+          root: "/srv/usine",
+          max_concurrent_attempts: 1,
+          gateway: {
+            domain: "gw.internal",
+            destination: "gateway",
+            admin_token_env: "TEST_GATEWAY_TOKEN",
+          },
+        },
+      ]);
+      // Neither the route nor its credential check opens an SSH forward before a turn.
+      const remote = yield* instanceModelRoute(gateway, worker);
+      assert.strictEqual(remote.kind, "gateway");
+      const unknown = yield* remote.missing(Harness.make("codex"), [openai]);
+      assert.deepStrictEqual(unknown, Option.none());
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([
+        NodeFileSystem.layer,
+        NodeCrypto.layer,
+        spawning(() => assert.fail("the route runs no command")),
+        ConfigProvider.layer(ConfigProvider.fromUnknown({ HOME: "/nonexistent-usine-home" })),
+      ]),
+    ),
+  );
+});
+
+describe("the supervisor's host model route on this orchestrator's HTTP client", () => {
+  it.live("keeps the host credential off a redirect's host", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "usine-host-" });
+      yield* fs.makeDirectory(`${home}/.claude`);
+      yield* fs.writeFileString(
+        `${home}/.claude/settings.json`,
+        '{"env":{"ANTHROPIC_API_KEY":"sk-ant-host"}}',
+      );
+      const received: Array<Received> = [];
+      const elsewhere = yield* fakeUpstream(received);
+      const upstream = yield* redirectingUpstream(elsewhere);
+      const http = yield* Layer.build(hostHttpClientLayer);
+      const route = yield* hostModelRoute({
+        environment: { HOME: home },
+        upstreams: { [anthropic.slot]: upstream },
+      }).pipe(Effect.provideContext(http));
+      const failure = yield* route
+        .request(anthropic.slot, "/v1/messages", '{"model":"m"}', {
+          "content-type": "application/json",
+        })
+        .pipe(Effect.flip);
+      assert.include(failure.message, "with a redirect");
+      assert.deepStrictEqual(received, [], "the redirect's host received nothing");
+    }).pipe(Effect.scoped, Effect.provide([NodeFileSystem.layer, NodeCrypto.layer])),
+  );
+});
 
 describe("the supervisor's availability at startup", () => {
   it.effect("warns, with the reason, when the configured supervisor can't run", () =>
@@ -142,6 +245,6 @@ for (const settings of [
         assert.deepStrictEqual(checked, Option.none());
         const check = calls.find(([, command]) => command === "run") ?? [];
         assert.isTrue(check.some((arg) => arg.includes(`tmpfs-size=${73 * 1024 ** 2}`)));
-      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+      }).pipe(Effect.scoped, Effect.provide([NodeFileSystem.layer, NodeCrypto.layer])),
   );
 }

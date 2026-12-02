@@ -103,7 +103,7 @@ If the orchestrator is upgraded first, attempts keep running. While the gateway 
 
 ## Orchestrator credentials
 
-The supervisor runs on the orchestrator host and sends model requests through an SSH forward to the first gateway declared by the instance's SSH workers, so the orchestrator host needs no provider login. Restart usine after changing which gateway appears first.
+The supervisor runs on the orchestrator host and sends model requests through an SSH forward to the first gateway declared by the instance's SSH workers, so the orchestrator host needs no provider login. Restart usine after changing which gateway appears first. Without a gateway, the orchestrator adds the credential of its own host's harness logins instead; see [Model route](/reference/configuration/settings/#model-route).
 
 ## Manual credential configuration
 

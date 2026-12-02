@@ -10,7 +10,7 @@ import { RoleCredentials, RolePlacements, RoleSpec } from "../role.ts";
 /**
  * The supervisor: observes and operates the factory for a member, through the operator tools that
  * the member's token allows, and reads the instance's source. It runs on the orchestrator, in the
- * supervisor sandbox, with the gateway credential that the instance already has, and keeps its
+ * supervisor sandbox, with the credential that the instance already has, and keeps its
  * conversation between turns. It keeps the harness's read and search tools; a harness that can't
  * list only those keeps all its own tools, and the sandbox limits what they reach.
  */
@@ -22,8 +22,9 @@ export const supervisor = RoleSpec.make({
   }),
   credential: Option.some(
     RoleCredentials.make({
-      credentials: ["gateway", "gateway-subscription", "gateway-api-key"],
-      reason: "The supervisor uses the gateway credential that the instance already has",
+      credentials: ["host-login", "gateway", "gateway-subscription", "gateway-api-key"],
+      reason:
+        "The supervisor uses the credential that the instance already has, which usine adds outside its sandbox",
     }),
   ),
   nativeTools: "read",

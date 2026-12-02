@@ -1,4 +1,4 @@
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { type BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { MessageSizeMib, WorkerName } from "@usine/core/worker";
@@ -27,7 +27,7 @@ export class SupervisorSeat extends Schema.Class<
   ),
   /** The directory that the conversation's harness process starts in. */
   cwd: WorkingDirectory,
-  /** The complete environment of the harness process, with the gateway credential (ADR 0011). */
+  /** The complete environment of the harness process, with its credential wiring (ADR 0011). */
   environment: Schema.Record(Schema.String, Schema.String),
   credential: CredentialRoute,
   /**
@@ -93,6 +93,14 @@ export interface SupervisorSandboxService {
   /** Waits for the startup check to end, then returns `unavailable`. */
   readonly checked: Effect.Effect<Option.Option<SupervisorUnavailable>>;
   /**
+   * Returns why the instance's model route has no credential for the provider of `brain`'s
+   * harness, with the fix, or `None` when it has one or can tell only by calling the model. Reads
+   * files at most; never calls the model or opens a connection.
+   */
+  readonly missingCredential: (
+    brain: BrainSpec,
+  ) => Effect.Effect<Option.Option<SupervisorUnavailable>>;
+  /**
    * Starts the sandbox of one turn and returns the seat that the turn's session runs on, with the
    * sources under its `cwd` and the conversation's saved state restored. Closing the scope saves
    * that state unless `save` ran, and removes the sandbox.
@@ -107,6 +115,20 @@ export interface SupervisorSandboxService {
   readonly save: (seat: SupervisorSeat) => Effect.Effect<void, SupervisorUnavailable>;
 }
 
+/**
+ * Returns why turns of the supervisor that runs `brain` can't run on `sandbox` now: the sandbox's
+ * reason first, then why the instance's model route has no credential for the provider of
+ * `brain`'s harness; or `None` when they can.
+ */
+export const supervisorUnavailable = Effect.fn("SupervisorSandbox.unavailableFor")(function* (
+  sandbox: SupervisorSandboxService,
+  brain: BrainSpec,
+) {
+  const unavailable = yield* sandbox.unavailable;
+  if (Option.isSome(unavailable)) return unavailable;
+  return yield* sandbox.missingCredential(brain);
+});
+
 const noSandbox = SupervisorUnavailable.make({
   message: "This orchestrator provides no supervisor sandbox",
 });
@@ -118,6 +140,7 @@ export const SupervisorSandbox = Context.Reference<SupervisorSandboxService>(
     defaultValue: () => ({
       unavailable: Effect.succeedSome(noSandbox),
       checked: Effect.succeedSome(noSandbox),
+      missingCredential: () => Effect.succeedNone,
       open: () => Effect.fail(noSandbox),
       save: () => Effect.fail(noSandbox),
     }),

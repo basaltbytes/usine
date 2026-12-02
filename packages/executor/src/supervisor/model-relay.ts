@@ -7,9 +7,12 @@ import { SupervisorLimits } from "@usine/core/worker";
 import { CALLER_CREDENTIAL_HEADERS } from "@usine/gateway/admin";
 import { Effect, Option, Result, Schema, Stream } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
-import type { GatewayModelRoute } from "../ssh/gateway/model-route.ts";
+import type { ModelRoute } from "./route.ts";
 
 export const MAX_RELAY_CONNECTIONS = 8;
+
+/** The path that the sandbox's startup check requests, which the relay refuses as any other. */
+export const RELAY_CHECK_PATH = "/usine-startup-check";
 
 export const modelRelayServer = () => {
   const server = createServer({
@@ -49,17 +52,20 @@ const decodeModel = Schema.decodeUnknownResult(
 
 /** Forwards bounded requests for the configured model without caller credentials. */
 export const relayModelRequest = Effect.fn("SupervisorModelRelay.request")(
-  function* (route: GatewayModelRoute, model: ModelId, limits = SupervisorLimits.make({})) {
+  function* (route: ModelRoute, model: ModelId, limits = SupervisorLimits.make({})) {
     const maxBodyBytes = limits.modelRequestMib * 1024 ** 2;
     const request = yield* HttpServerRequest.HttpServerRequest;
     const path = new URL(request.url, "http://model-relay").pathname;
     const forward =
       request.method === "POST" ? relayedRoute(catalog.providers, path) : Option.none();
     if (Option.isNone(forward)) {
-      yield* Effect.logWarning("The supervisor model relay refused a path", {
-        method: request.method,
-        path,
-      });
+      if (path === RELAY_CHECK_PATH)
+        yield* Effect.logInfo("The supervisor model relay answered the startup check's request");
+      else
+        yield* Effect.logWarning("The supervisor model relay refused a path", {
+          method: request.method,
+          path,
+        });
       return refusal(404, "The model relay serves model requests only");
     }
     let bytes = 0;
@@ -114,7 +120,7 @@ export const relayModelRequest = Effect.fn("SupervisorModelRelay.request")(
   (effect) =>
     effect.pipe(
       Effect.catchTags({
-        GatewayModelError: (error) =>
+        ModelRouteError: (error) =>
           Effect.logWarning("The supervisor model route failed", {
             message: error.message,
           }).pipe(Effect.as(refusal(502, "The model route is unavailable"))),

@@ -28,6 +28,7 @@ export {
   SupervisorSeat,
   SupervisorSource,
   SupervisorUnavailable,
+  supervisorUnavailable,
 } from "./sandbox.ts";
 
 /** One member message to a supervisor conversation. */

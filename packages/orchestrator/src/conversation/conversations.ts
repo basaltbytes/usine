@@ -4,6 +4,7 @@ import {
   SupervisorSandbox,
   SupervisorTurn,
   type SupervisorUnavailable,
+  supervisorUnavailable,
 } from "@usine/agents/supervisor";
 import {
   type AccessScope,
@@ -351,12 +352,26 @@ export const conversationsLayer = Layer.effect(
     const status = Effect.gen(function* () {
       const configured = yield* brain;
       if (Option.isNone(configured)) return SupervisorSetupRequired.make({ reason: notConfigured });
-      const unavailable = yield* sandbox.unavailable;
+      const unavailable = yield* supervisorUnavailable(sandbox, configured.value);
       return Option.match(unavailable, {
         onNone: (): SupervisorStatus => SupervisorReady.make({}),
         onSome: ({ message }) => SupervisorSetupRequired.make({ reason: message }),
       });
     }).pipe(Effect.withSpan("Conversations.status"));
+
+    // The status changes without a configuration revision when the startup check ends.
+    yield* Effect.gen(function* () {
+      const checked = yield* sandbox.checked;
+      const current = yield* status;
+      yield* bus.publish([
+        { audience: { _tag: "Readers" }, target: { kind: "configuration", id: "instance" } },
+      ]);
+      yield* Effect.logInfo("The supervisor's startup check ended; published its status", {
+        check: Option.isNone(checked) ? "passed" : "failed",
+        state: current._tag === "SupervisorReady" ? "ready" : "setup-required",
+        reason: current._tag === "SupervisorReady" ? null : current.reason,
+      });
+    }).pipe(Effect.withSpan("Conversations.publishCheckedStatus"), Effect.forkScoped);
     const requireReady = Effect.gen(function* () {
       const current = yield* status;
       if (current._tag === "SupervisorReady") return;
