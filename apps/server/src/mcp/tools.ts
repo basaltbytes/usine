@@ -250,6 +250,17 @@ const tool = (
     ...queryParameters.filter(({ required }) => required === true).map(({ name }) => name),
   ];
   if (body !== undefined && operation.requestBody?.required === true) required.push("body");
+  // A harness decodes the input schema as JSON, which has no `undefined`, so a schema without
+  // required parameters has no `required`.
+  const parametersSchema = {
+    type: "object" as const,
+    properties,
+    additionalProperties: false,
+  } satisfies JsonSchema;
+  const inputSchema =
+    required.length === 0
+      ? parametersSchema
+      : ({ ...parametersSchema, required } satisfies JsonSchema);
   const readOnly = method === "get";
   return {
     name,
@@ -264,12 +275,7 @@ const tool = (
       name,
       title: operation.summary,
       description: describe(operation),
-      inputSchema: {
-        type: "object",
-        properties,
-        required: required.length === 0 ? undefined : required,
-        additionalProperties: false,
-      },
+      inputSchema,
       annotations: {
         title: operation.summary,
         readOnlyHint: readOnly,
