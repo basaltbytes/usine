@@ -58,6 +58,7 @@ import {
   Effect,
   Exit,
   Layer,
+  Logger,
   Option,
   Ref,
   Schedule,
@@ -138,13 +139,23 @@ const seat = SupervisorSeat.make({
   restored: true,
 });
 
-/** One scripted turn: its events, its answer, and a gate that holds the answer until opened. */
+/**
+ * One scripted turn: its events, its answer, and a gate that holds the answer until opened. A
+ * turn that `dies` dies once its gate opens instead of answering.
+ */
 interface Script {
   readonly events: ReadonlyArray<string>;
   readonly answer: string;
   readonly tokens: number;
   readonly gate: Option.Option<Deferred.Deferred<void>>;
+  readonly dies: boolean;
 }
+
+/** Dies as a Codex session did on an operator tool whose input schema held `undefined`. */
+const notJson = Schema.decodeUnknownEffect(Schema.Json)({ required: undefined }).pipe(
+  Effect.orDie,
+  Effect.asVoid,
+);
 
 /**
  * A Claude Code runtime whose sessions play `scripts` in order. Each session reports its saved
@@ -185,7 +196,10 @@ const scriptedHarness = (scripts: Array<Script>, starts: Array<Start>) => {
             result: Option.match(script.gate, {
               onNone: () => Effect.void,
               onSome: Deferred.await,
-            }).pipe(Effect.as(SessionResult.make({ message: script.answer }))),
+            }).pipe(
+              Effect.andThen(script.dies ? notJson : Effect.void),
+              Effect.as(SessionResult.make({ message: script.answer })),
+            ),
             steer: () => Effect.void,
             interrupt: Effect.void,
             intervene: () =>
@@ -343,6 +357,7 @@ const script = (answer: string, gate = Option.none<Deferred.Deferred<void>>()): 
   answer,
   tokens: answer.length * 10,
   gate,
+  dies: false,
 });
 
 /** Waits until the stored conversation satisfies `done`. */
@@ -535,6 +550,57 @@ describe("conversations with the supervisor", () => {
         after.starts.map(({ _tag }) => _tag),
         ["StartPrompt"],
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("fails a turn whose run dies, logs the defect, and runs the queued turn", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const gate = yield* Deferred.make<void>();
+      const errors: Array<ReadonlyArray<unknown>> = [];
+      const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+        if (logLevel === "Error") errors.push(Array.isArray(message) ? message : [message]);
+      });
+      const { layer } = yield* conversations(store, {
+        scripts: [{ ...script("never sent", Option.some(gate)), dies: true }, script("answered")],
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const started = yield* service.start(request("First"), as(ada));
+        const id = started.conversation.id;
+        yield* until(id, (turns) => turns[0]?.state._tag === "Running");
+        yield* service.post(id, message("Second"), as(ada));
+        yield* Deferred.succeed(gate, undefined);
+        const done = yield* until(id, (turns) => turns[1]?.state._tag === "Succeeded");
+        const died = done.turns[0];
+        assert.deepStrictEqual(
+          died?.state._tag === "Failed" && died.state.failure._tag === "TurnError"
+            ? died.state.failure.message
+            : died?.state._tag,
+          "The supervisor stopped on an unexpected error. The orchestrator log has the cause.",
+        );
+        assert.deepStrictEqual<ReadonlyArray<ReadonlyArray<unknown>>>(
+          done.messages.map(({ role, body }) => [role, body]),
+          [
+            ["member", "First"],
+            ["member", "Second"],
+            ["supervisor", "answered"],
+          ],
+        );
+        const logged = errors.find(([text]) => text === "Supervisor turn died");
+        const fields = yield* Schema.decodeUnknownEffect(
+          Schema.Struct({ turn: Schema.String, defect: Schema.String, message: Schema.String }),
+        )(logged?.[1]);
+        assert.deepStrictEqual(fields, {
+          turn: died?.id ?? "",
+          defect: "SchemaError",
+          message: "Expected JSON value",
+        });
+        assert.notInclude(
+          errors.map(([text]) => text),
+          "Conversation worker stopped",
+        );
+      }).pipe(asOperator, Effect.provide(layer), Effect.withLogger(logger));
     }).pipe(Effect.scoped),
   );
 
