@@ -11,7 +11,6 @@ import {
   SupervisorPlacement,
   type SupervisorPlacementService,
   SupervisorSeat,
-  type SupervisorTools,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
 import { InstanceScope, type PermissionGrant, permits } from "@usine/core/access";
@@ -56,18 +55,24 @@ const copyTree = (from: string, to: string) =>
       }),
   });
 
+/** Why a member who isn't an instance admin can't ask the supervisor on this host. */
+const HOST_REFUSAL =
+  "On this instance the supervisor runs on its host with the harness's tools. Only instance admins can ask it.";
+
 /**
- * The tools of a member's turn on this host: an instance admin's turn has the harness's tools, as
- * a local attempt's session has them, since its calls run as the orchestrator's user; every other
- * member's turn keeps its read tools.
+ * Refuses a member who isn't an instance admin: on this host, a turn's tools run as the
+ * orchestrator's user, who can read the instance database and the GitHub App key, and a later
+ * turn resumes the session that earlier turns shaped.
  */
-const toolsOf = (grants: ReadonlyArray<PermissionGrant>): SupervisorTools =>
-  permits(grants, "admin", InstanceScope.make()) ? "all" : "read";
+const refusalOf = (grants: ReadonlyArray<PermissionGrant>) =>
+  permits(grants, "admin", InstanceScope.make())
+    ? Option.none()
+    : Option.some(SupervisorUnavailable.make({ message: HOST_REFUSAL }));
 
 /**
  * The supervisor on the orchestrator host, as local attempts run: each turn's session runs as a
- * process of this host with the harness's own login, the environment that local attempts get, and
- * the login lock of the local worker `worker`. A conversation's working directory under `root`
+ * process of this host with the harness's own login and tools, the environment that local attempts
+ * get, and the login lock of the local worker `worker`. Only instance admins can post turns. A conversation's working directory under `root`
  * stays the same across its turns, and holds a copy of the turn's source while the turn runs. The
  * harness keeps its own saved sessions. Turns are ready when the harness passes the preflight that
  * local attempts run; nothing needs a container runtime.
@@ -121,12 +126,10 @@ export const hostPlacementLayer = (options: HostPlacementOptions) =>
       const held = new Set<string>();
 
       const open = Effect.fn("SupervisorHost.open")(function* (request: SeatRequest) {
-        const tools = toolsOf(request.grants);
         yield* Effect.annotateCurrentSpan({
           conversation: request.conversation,
           harness: request.harness,
           sources: request.sources.length,
-          tools,
         });
         const key = conversationKey(request.conversation);
         yield* Effect.acquireRelease(
@@ -195,7 +198,6 @@ export const hostPlacementLayer = (options: HostPlacementOptions) =>
           conversation: request.conversation,
           harness: request.harness,
           worker: options.worker,
-          tools,
           sources: request.sources.length,
           session,
         });
@@ -205,14 +207,15 @@ export const hostPlacementLayer = (options: HostPlacementOptions) =>
           cwd: WorkingDirectory.make(cwd),
           environment: { ...environment, ...harnessDefaults },
           credential: "host-login",
-          tools,
+          tools: "all",
           restored,
         });
       });
 
       return {
         kind: "host",
-        tools: toolsOf,
+        tools: "all",
+        refusal: refusalOf,
         unavailable: Effect.succeedNone,
         checked: Effect.succeedNone,
         brainUnavailable: (brain) => Cache.get(checks, brain),

@@ -37,7 +37,7 @@ const supervisorToolsRow = (
     return {
       key: supervisorCopy.toolsKey,
       value: supervisorCopy.hostTools,
-      effect: supervisorCopy.hostToolsEffect(ownTools !== null),
+      effect: supervisorCopy.hostToolsEffect,
     };
   return ownTools === null
     ? {

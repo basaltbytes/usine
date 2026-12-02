@@ -42,12 +42,14 @@ const ready: SupervisorStatus = {
   reason: null,
   placement: "container",
   tools: "read",
+  refusal: null,
 };
 const notReady: SupervisorStatus = {
   state: "setup-required",
   reason: "Supervisor sessions run in a container, and Podman or Docker isn't installed",
   placement: "container",
   tools: "read",
+  refusal: null,
 };
 
 /**

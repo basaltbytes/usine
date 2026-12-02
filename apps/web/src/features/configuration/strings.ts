@@ -309,11 +309,9 @@ export const supervisorCopy = {
   readToolsEffect:
     "The harness lists only its tools that read and search files, in the supervisor's read-only container.",
   ownTools: "All of the harness's own tools",
-  hostTools: "Harness tools for instance admins",
-  hostToolsEffect: (ownTools: boolean) =>
-    ownTools
-      ? "An instance admin's turns have the harness's tools, like local runs. Other members' turns run them in the harness's read-only mode."
-      : "An instance admin's turns have the harness's tools, like local runs. Other members' turns have only its tools that read and search files.",
+  hostTools: "All of the harness's tools",
+  hostToolsEffect:
+    "Supervisor turns have the harness's tools, like local runs. Only instance admins can ask the supervisor.",
   placementKey: {
     host: "Supervisor host",
     container: "Supervisor container",

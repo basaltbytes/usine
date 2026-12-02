@@ -230,7 +230,8 @@ const scriptedHarness = (scripts: Array<Script>, starts: Array<Start>) => {
 
 const available: SupervisorPlacementService = {
   kind: "container",
-  tools: () => "read",
+  tools: "read",
+  refusal: () => Option.none(),
   unavailable: Effect.succeedNone,
   checked: Effect.succeedNone,
   brainUnavailable: () => Effect.succeedNone,
@@ -853,7 +854,8 @@ describe("conversations with the supervisor", () => {
       const missing = SupervisorUnavailable.make({ message: "Podman or Docker isn't installed" });
       const noSandbox: SupervisorPlacementService = {
         kind: "container",
-        tools: () => "read",
+        tools: "read",
+        refusal: () => Option.none(),
         unavailable: Effect.succeedSome(missing),
         checked: Effect.succeedSome(missing),
         brainUnavailable: () => Effect.die("A sandbox that can't run checks no credential"),
@@ -963,7 +965,7 @@ describe("conversations with the supervisor", () => {
 
 describe("the supervisor on an instance with a local worker", () => {
   it.live(
-    "is ready with the harness's own login and no container runtime, and answers a turn on this host",
+    "is ready with the harness's own login and no container runtime, answers an instance admin's turn on this host, and refuses every other member with the reason",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -1016,12 +1018,15 @@ describe("the supervisor on an instance with a local worker", () => {
         const store = yield* memoryStore;
         yield* fs.makeDirectory(`${directory}/sources/acme/app`, { recursive: true });
         yield* fs.writeFileString(`${directory}/sources/acme/app/README.md`, "# acme/app\n");
-        const { layer, seats } = yield* conversations(store, {
+        const { layer, seats, grants } = yield* conversations(store, {
           scripts: [script("Nothing waits for you.")],
           sandbox: hostPlacement,
           sources: `${directory}/sources`,
         });
-        yield* Effect.gen(function* () {
+        const admin = [PermissionGrant.make({ permission: "admin", scope: InstanceScope.make() })];
+        const asAdmin = Effect.provideService(RequestPermissions, admin);
+        yield* Ref.set(grants, admin);
+        const answered = yield* Effect.gen(function* () {
           const service = yield* Conversations;
           const status = yield* service.status;
           assert.strictEqual(status._tag, "SupervisorReady");
@@ -1030,7 +1035,7 @@ describe("the supervisor on an instance with a local worker", () => {
           assert.strictEqual(target.host._tag, "LocalProcess");
           assert.strictEqual(target.credential, "host-login");
           const facts = yield* service.placement;
-          assert.deepStrictEqual(facts, { kind: "host", tools: "read" });
+          assert.deepStrictEqual(facts, { kind: "host", tools: "all", refusal: Option.none() });
           const started = yield* service.start(request("What needs me?"), as(ada));
           const done = yield* until(started.conversation.id, (turns) =>
             turns.every(({ state }) => state._tag === "Succeeded"),
@@ -1044,16 +1049,38 @@ describe("the supervisor on an instance with a local worker", () => {
           assert.strictEqual(seat.host._tag, "LocalProcess");
           assert.strictEqual(seat.credential, "host-login");
           assert.strictEqual(seat.worker, WorkerName.make("local"));
-          assert.strictEqual(seat.tools, "read", "a project operator's turn keeps its read tools");
-        }).pipe(asOperator, Effect.provide(layer));
-        const asAdmin = Effect.provideService(RequestPermissions, [
-          PermissionGrant.make({ permission: "admin", scope: InstanceScope.make() }),
-        ]);
+          assert.strictEqual(seat.tools, "all", "an instance admin's turn has the harness's tools");
+          return done;
+        }).pipe(asAdmin, Effect.provide(layer));
+        // A project operator, who isn't an instance admin, can't ask the supervisor on the host.
+        yield* Ref.set(grants, operator);
         yield* Effect.gen(function* () {
           const service = yield* Conversations;
+          const reason =
+            "On this instance the supervisor runs on its host with the harness's tools. Only instance admins can ask it.";
           const facts = yield* service.placement;
-          assert.deepStrictEqual(facts, { kind: "host", tools: "all" });
-        }).pipe(asAdmin, Effect.provide(layer));
+          assert.deepStrictEqual(facts, {
+            kind: "host",
+            tools: "all",
+            refusal: Option.some(reason),
+          });
+          const refusedStart = yield* service
+            .start(request("And me?"), as(grace))
+            .pipe(Effect.flip);
+          assert.strictEqual(refusedStart._tag, "SupervisorNotReady");
+          assert.strictEqual(refusedStart.message, reason);
+          const id = answered.conversation.id;
+          const refusedPost = yield* service
+            .post(id, message("And now?"), as(grace))
+            .pipe(Effect.flip);
+          assert.strictEqual(refusedPost._tag, "SupervisorNotReady");
+          assert.strictEqual(refusedPost.message, reason);
+          const after = yield* service.read(id);
+          assert.deepStrictEqual(states(after.turns), ["Succeeded"], "no turn was queued");
+          const listed = yield* service.list(Option.none(), Option.none());
+          assert.lengthOf(listed, 1, "no conversation was stored");
+          assert.lengthOf(seats, 1, "no seat was opened");
+        }).pipe(asOperator, Effect.provide(layer));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.timeout("20 seconds")),
     30_000,
   );

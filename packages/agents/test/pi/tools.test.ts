@@ -14,12 +14,7 @@ import { WorkerName } from "@usine/core/worker";
 import { Effect, FileSystem, Layer, Option, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Tool, Toolkit } from "effect/ai";
-import {
-  ExecShell,
-  type ExecTransport,
-  LocalProcess,
-  RemoteShell,
-} from "../../src/child-host/child-host.ts";
+import { ExecShell, type ExecTransport, LocalProcess } from "../../src/child-host/child-host.ts";
 import { AdmissionContext, AdmittedBrain } from "../../src/harness/admission.ts";
 import { continuationPolicy } from "../../src/harness/continuation.ts";
 import { SessionSpec, StartPrompt } from "../../src/harness/contract.ts";
@@ -147,15 +142,10 @@ const toolContext = {} as ExtensionToolContext;
 const CANCELLED = "Usine tool call was cancelled";
 
 describe("Pi usine tool sets", () => {
-  it.effect("refuses a read-only role on a remote host without an exec shell", () =>
+  it.effect("refuses a read-only role without a host runner", () =>
     Effect.gen(function* () {
       const opened = SessionSpec.make({
         ...spec,
-        host: RemoteShell.make({
-          ssh: { command: "ssh", args: [] },
-          destination: "worker",
-          sshEnvironment: {},
-        }),
         admitted: AdmittedBrain.make({
           ...spec.admitted,
           role: RoleSpec.make({ ...role, nativeTools: "read" }),

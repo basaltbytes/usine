@@ -72,6 +72,10 @@ export const SupervisorFields = ({
 }: SupervisorFieldsProps) => {
   const { data } = useQuery(capabilitiesQuery());
   const placement = useQuery(configurationQuery()).data?.settings.supervisorPlacement;
+  const ownToolsShort =
+    placement === undefined ? null : supervisorFieldsCopy.ownToolsShort[placement];
+  const ownToolsEffect =
+    placement === undefined ? null : supervisorFieldsCopy.ownToolsEffect[placement];
   const ids = { harness: useId(), model: useId(), effort: useId() };
   const errors = (field: SupervisorField) =>
     problems.filter((problem) => problem.field === field).map(({ message }) => message);
@@ -99,7 +103,7 @@ export const SupervisorFields = ({
             row && placement !== undefined ? (
               <InfoHint label={supervisorFieldsCopy.aboutHarness}>
                 <p>{supervisorFieldsCopy.harnessShortHint[placement]}</p>
-                {ownTools !== null && <p>{supervisorFieldsCopy.ownToolsShort[placement]}</p>}
+                {ownTools !== null && ownToolsShort !== null && <p>{ownToolsShort}</p>}
               </InfoHint>
             ) : undefined
           }
@@ -145,10 +149,8 @@ export const SupervisorFields = ({
           </NativeSelect>
         </LabeledField>
       </div>
-      {!row && ownTools !== null && placement !== undefined && (
-        <p className="text-xs text-muted-foreground">
-          {supervisorFieldsCopy.ownToolsEffect[placement](ownTools)}
-        </p>
+      {!row && ownTools !== null && ownToolsEffect !== null && (
+        <p className="text-xs text-muted-foreground">{ownToolsEffect(ownTools)}</p>
       )}
     </>
   );

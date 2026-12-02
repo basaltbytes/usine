@@ -554,7 +554,7 @@ const conversationGroup = HttpApiGroup.make("conversation")
       .annotate(OpenApi.Summary, "Read the supervisor's status")
       .annotate(
         OpenApi.Description,
-        "Returns `ready`, or `setup-required` with the reason, such as a harness that isn't signed in or a host without a container runtime. `placement` says where the supervisor runs: `host`, on the orchestrator host as local attempts run, or `container`, in the read-only supervisor sandbox. `tools` says which of the harness's own tools the caller's turns keep: `all` for an instance admin on `host`, else `read`.",
+        "Returns `ready`, or `setup-required` with the reason, such as a harness that isn't signed in or a host without a container runtime. `placement` says where the supervisor runs: `host`, on the orchestrator host as local attempts run, or `container`, in the read-only supervisor sandbox. `tools` says which of the harness's own tools its turns keep: `all` on `host`, `read` in the `container`. `refusal` says why the caller can't post there, such as a member who isn't an instance admin on `host`, or is null.",
       ),
     HttpApiEndpoint.get("conversations", "/api/conversations", {
       query: Schema.Struct({

@@ -872,8 +872,9 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
 
   return {
     kind: "container",
-    // The read-only container limits every turn to reading, whoever posted it.
-    tools: () => "read",
+    // The read-only container limits every turn to reading, so every member who can post can ask.
+    tools: "read",
+    refusal: () => Option.none(),
     unavailable,
     checked,
     brainUnavailable: missingCredential,

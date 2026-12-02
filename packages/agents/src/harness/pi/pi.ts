@@ -44,8 +44,6 @@ import {
 import { failedPiTurn } from "./refusal.ts";
 import type { PiHostCommand, PiHostOutput } from "./host-files.ts";
 import { execHandle } from "../../child-host/exec.ts";
-import { hostCommand as hostLocalCommand } from "../../child-host/command.ts";
-import { ChildProcessSpawner } from "effect/process";
 import { piMessageUsage } from "../usage.ts";
 import { CompletionReply, type CompletionRequest, structuredCompletion } from "../completion.ts";
 import { piPauseGate, piTurns } from "./turns.ts";
@@ -171,48 +169,29 @@ const serveTools = Effect.fn("PiRuntime.serveTools")(function* (tools: HostToolS
 });
 
 /**
- * Runs Pi's file commands in the session's working directory: on `spec`'s exec shell host, or, for
- * a role that keeps only its read tools, as processes of this host with the session's environment
- * and this process's Node.js. Returns `None` for any other session: Pi's tools then run in this
+ * Runs Pi's file commands on `spec`'s exec shell host, in the session's working directory, with
+ * the calling scope's services. Returns `None` for any other host: Pi's tools then run in this
  * process.
  */
-const hostCommand = Effect.fn("PiRuntime.hostCommand")(function* (
-  spec: SessionSpec,
-  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
-) {
+const hostCommand = Effect.fn("PiRuntime.hostCommand")(function* (spec: SessionSpec) {
   const host = spec.host;
-  if (host._tag === "RemoteShell") {
+  if (host._tag !== "ExecShell") {
     if (spec.admitted.role.nativeTools === "read")
       return yield* AgentResultError.make({
         sessionId: Option.some(spec.session.id),
-        message: "Pi's read-only tools require an exec-shell host runner or this host",
+        message: "Pi's read-only tools require an exec-shell host runner",
       });
     return Option.none<PiHostCommand>();
   }
-  if (host._tag === "LocalProcess" && spec.admitted.role.nativeTools !== "read")
-    return Option.none<PiHostCommand>();
   const run = yield* FiberSet.makeRuntimePromise();
-  const where = host._tag === "ExecShell" ? host.destination : "this host";
-  const start = (command: string, args: ReadonlyArray<string>) =>
-    host._tag === "ExecShell"
-      ? execHandle(host, { cwd: spec.cwd, command, args, environment: {} }, {})
-      : spawner.spawn(
-          hostLocalCommand(
-            host,
-            {
-              cwd: spec.cwd,
-              // The host's Node.js may not be on the session's command path.
-              command: command === "node" ? process.execPath : command,
-              args,
-              environment: spec.environment,
-            },
-            {},
-          ),
-        );
   const output = (command: string, args: ReadonlyArray<string>) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const handle = yield* start(command, args);
+        const handle = yield* execHandle(
+          host,
+          { cwd: spec.cwd, command, args, environment: {} },
+          {},
+        );
         let bytes = 0;
         const bounded = <E>(stream: Stream.Stream<Uint8Array, E>) =>
           stream.pipe(
@@ -242,7 +221,7 @@ const hostCommand = Effect.fn("PiRuntime.hostCommand")(function* (
       Effect.tapError((error) =>
         Effect.logWarning("Pi could not run a file command on the session's host", {
           sessionId: spec.session.id,
-          host: where,
+          host: host.destination,
           command,
           message: error.message,
         }),
@@ -250,7 +229,7 @@ const hostCommand = Effect.fn("PiRuntime.hostCommand")(function* (
     );
   yield* Effect.logInfo("Pi runs its file tools on the session's host", {
     sessionId: spec.session.id,
-    host: where,
+    host: host.destination,
     nativeTools: spec.admitted.role.nativeTools,
   });
   return Option.some<PiHostCommand>((command, args, signal) =>
@@ -260,7 +239,6 @@ const hostCommand = Effect.fn("PiRuntime.hostCommand")(function* (
 
 const makePiSessions = Effect.gen(function* () {
   const sdk = yield* PiSdk;
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
   const startSession = Effect.fn("PiRuntime.start")(
     function* (
@@ -288,7 +266,7 @@ const makePiSessions = Effect.gen(function* () {
       );
       const gate = yield* piPauseGate;
       const served = yield* serveTools(hostTools);
-      const host = yield* hostCommand(spec, spawner);
+      const host = yield* hostCommand(spec);
       return yield* usePiStart(
         (signal) =>
           sdk.start({

@@ -170,7 +170,7 @@ describe("the supervisor on the orchestrator host", () => {
   );
 
   it.effect(
-    "gives an instance admin's turns the harness's tools, and every other member's turns its read tools",
+    "admits only instance admins, whose turns have the harness's tools, and tells every other member why",
     () =>
       Effect.gen(function* () {
         const { placement } = yield* placementIn(
@@ -182,25 +182,27 @@ describe("the supervisor on the orchestrator host", () => {
           PermissionGrant.make({ permission: "operate", scope: project }),
           PermissionGrant.make({ permission: "maintain", scope: project }),
         ];
-        assert.strictEqual(placement.tools(admin), "all");
-        assert.strictEqual(placement.tools(operator), "read");
-        assert.strictEqual(placement.tools([]), "read");
-        const seat = (grants: ReadonlyArray<PermissionGrant>) =>
-          placement
-            .open(
-              SeatRequest.make({
-                conversation,
-                harness: brain.harness,
-                model: brain.model,
-                sources: [],
-                grants,
-              }),
-            )
-            .pipe(Effect.scoped);
-        const adminSeat = yield* seat(admin);
-        const operatorSeat = yield* seat(operator);
-        assert.strictEqual(adminSeat.tools, "all");
-        assert.strictEqual(operatorSeat.tools, "read");
+        assert.deepStrictEqual(placement.refusal(admin), Option.none());
+        for (const grants of [operator, []]) {
+          const refused = placement.refusal(grants);
+          assert(Option.isSome(refused));
+          assert.strictEqual(
+            refused.value.message,
+            "On this instance the supervisor runs on its host with the harness's tools. Only instance admins can ask it.",
+          );
+        }
+        assert.strictEqual(placement.tools, "all");
+        const seat = yield* placement
+          .open(
+            SeatRequest.make({
+              conversation,
+              harness: brain.harness,
+              model: brain.model,
+              sources: [],
+            }),
+          )
+          .pipe(Effect.scoped);
+        assert.strictEqual(seat.tools, "all");
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 

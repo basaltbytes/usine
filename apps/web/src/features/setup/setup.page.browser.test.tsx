@@ -141,7 +141,12 @@ const instanceServer = async (request: Request): Promise<Response> => {
       });
     }
     case "GET /api/conversations/status":
-      return Response.json({ ...instance.status, placement: instance.placement, tools: "read" });
+      return Response.json({
+        ...instance.status,
+        placement: instance.placement,
+        tools: instance.placement === "host" ? "all" : "read",
+        refusal: null,
+      });
     case "POST /api/setup/activate":
       return Response.json({ ok: true });
     default:
@@ -335,17 +340,14 @@ describe("the Supervisor section", () => {
     await expect
       .element(
         page.getByText(
-          "Runs on this host with the harness's login and tools, like local runs. No extra credential.",
+          "Runs on this host with the harness's login and tools, like local runs. Only instance admins can ask it.",
         ),
       )
       .toBeVisible();
-    await expect
-      .element(
-        page.getByText(
-          "This harness keeps its own tools. Its read-only mode limits them for members who aren't instance admins.",
-        ),
-      )
-      .toBeVisible();
+    // Every turn on the host has the harness's tools, so Codex's own tools need no note.
+    expect(
+      page.getByText("This harness keeps its own tools.", { exact: false }).elements(),
+    ).toHaveLength(0);
     expect(page.getByText("Runs in a read-only container on this host.").elements()).toHaveLength(
       0,
     );

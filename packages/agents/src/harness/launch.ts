@@ -31,14 +31,6 @@ export const codingAgent = RoleSpec.make({
 export const hostPlacement = (host: ChildHost): Placement =>
   host._tag === "LocalProcess" ? "local" : host.container === undefined ? "ssh" : "container";
 
-/**
- * Whether the session's harness runs its own tools in its read-only mode: it keeps all of them for
- * a role that keeps only its read tools, and runs on this host, where no container limits them.
- * Admission refuses such a session for a harness without a read-only mode.
- */
-export const inReadOnlyMode = (spec: Pick<SessionSpec, "admitted" | "host">): boolean =>
-  Option.isSome(spec.admitted.ownToolsKept) && hostPlacement(spec.host) === "local";
-
 /** What `workerAdmissionContext` reads of a session that runs on a worker. */
 export interface WorkerSession {
   readonly harness: Harness;
@@ -185,19 +177,9 @@ export const admitSession = Effect.fn("HarnessAdmission.session")(function* (
       AgentResultError.make({ sessionId: Option.some(spec.session.id), message: error.message }),
     ),
   );
-  const placement = hostPlacement(spec.host);
-  if (
-    Option.isSome(admitted.ownToolsKept) &&
-    placement !== "container" &&
-    !(
-      placement === "local" &&
-      Option.isSome(
-        Option.flatMap(catalog.get(spec.session.brain.harness), (harness) => harness.readOnlyMode),
-      )
-    )
-  )
+  if (Option.isSome(admitted.ownToolsKept) && hostPlacement(spec.host) !== "container")
     return yield* refuse(
-      "A harness that keeps all its own tools for a read-only role requires a container, or a read-only mode of its own on this host",
+      "A harness that keeps all its own tools for a read-only role requires a container",
     );
   yield* Effect.logInfo("Harness session admitted", {
     sessionId: spec.session.id,

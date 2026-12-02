@@ -1,4 +1,3 @@
-import { NodeServices } from "@effect/platform-node";
 import { apiKeys } from "../../src/harness/pool.ts";
 import { chatgptPlan } from "../../src/harness/codex/descriptor.ts";
 import { jsonKey } from "@usine/core/json-key";
@@ -62,10 +61,7 @@ import {
 import { resolvePiPool } from "../../src/harness/pi/authentication.ts";
 
 /** The Pi backend, whose children save nothing. */
-const piChild = piChildLayer.pipe(
-  Layer.provideMerge(ChildSessionJournal.layerNoop),
-  Layer.provide(NodeServices.layer),
-);
+const piChild = piChildLayer.pipe(Layer.provideMerge(ChildSessionJournal.layerNoop));
 
 /** Fails a Pi completion that the test doesn't expect. */
 const noCompletion = () => Promise.reject(new Error("The test runs no completion"));
@@ -454,9 +450,7 @@ describe("Pi child backend", () => {
           received: () => Effect.void,
           delivered: () => Effect.void,
         }),
-        Effect.provide(
-          piChildLayer.pipe(Layer.provideMerge(sdk), Layer.provide(NodeServices.layer)),
-        ),
+        Effect.provide(piChildLayer.pipe(Layer.provideMerge(sdk))),
       );
       for (let spin = 0; spin < 100; spin += 1) yield* Effect.yieldNow;
       assert.strictEqual(result.message, "Pi child done.");

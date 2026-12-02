@@ -361,6 +361,7 @@ const readyStatus: typeof ConversationStatusView.Type = {
   reason: null,
   placement: "container",
   tools: "read",
+  refusal: null,
 };
 
 /** Returns a fake operator API for the conversation group, with `fallback` for other paths. */

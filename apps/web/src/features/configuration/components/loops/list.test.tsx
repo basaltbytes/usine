@@ -420,7 +420,7 @@ describe("Settings page", () => {
     );
   });
 
-  it("says a supervisor on the orchestrator host runs with the harness's login and, for instance admins, its tools", async () => {
+  it("says a supervisor on the orchestrator host runs with the harness's login and tools, for instance admins only", async () => {
     const configuration = configurationFixture();
     const onHost = (ownTools: string | null) =>
       render(() => (
@@ -441,10 +441,10 @@ describe("Settings page", () => {
           })}
         />
       )).then(text);
-    const page = await onHost(null);
+    const page = await onHost("Codex lists apply_patch in every thread");
     assert.include(
       page,
-      "Supervisor tools Harness tools for instance admins An instance admin's turns have the harness's tools, like local runs. Other members' turns have only its tools that read and search files.",
+      "Supervisor tools All of the harness's tools Supervisor turns have the harness's tools, like local runs. Only instance admins can ask the supervisor.",
     );
     assert.include(
       page,
@@ -452,8 +452,7 @@ describe("Settings page", () => {
     );
     assert.notInclude(page, "Supervisor container");
     assert.notInclude(page, "read-only container");
-    const ownTools = await onHost("Codex lists apply_patch in every thread");
-    assert.include(ownTools, "Other members' turns run them in the harness's read-only mode.");
+    assert.notInclude(page, "Read and search");
   });
 
   it("lists settings, the operator, the webhooks mode, and tracing with what each does", async () => {

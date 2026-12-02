@@ -36,7 +36,8 @@ const missing = SupervisorUnavailable.make({
 
 const unavailable: SupervisorPlacementService = {
   kind: "container",
-  tools: () => "read",
+  tools: "read",
+  refusal: () => Option.none(),
   unavailable: Effect.succeedSome(missing),
   checked: Effect.succeedSome(missing),
   brainUnavailable: () => Effect.die("the test checks no credential"),

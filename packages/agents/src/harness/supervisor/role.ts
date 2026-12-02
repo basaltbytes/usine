@@ -16,8 +16,8 @@ export type SupervisorPlacementKind = typeof SupervisorPlacementKind.Type;
 
 /**
  * The harness's own tools that a supervisor session keeps: `read`, its read and search tools, or,
- * on a harness that can't list only those, all its tools limited to reading; `all`, every tool,
- * as an attempt's session has them.
+ * on a harness that can't list only those, all its tools in the read-only supervisor sandbox;
+ * `all`, every tool, as an attempt's session has them.
  */
 export const SupervisorTools = Schema.Literals(["read", "all"]);
 export type SupervisorTools = typeof SupervisorTools.Type;
@@ -27,7 +27,8 @@ export type SupervisorTools = typeof SupervisorTools.Type;
  * the member's token allows, and reads the instance's source. It runs on the orchestrator, at the
  * instance's supervisor placement, with the credential that the instance already has, and keeps
  * its conversation between turns. It keeps the harness's read and search tools; a harness that
- * can't list only those keeps all its own tools, which its placement limits to reading.
+ * can't list only those keeps all its own tools, which the supervisor sandbox limits to reading.
+ * On the orchestrator host, a turn keeps all the harness's tools (`supervisorWith("all")`).
  */
 export const supervisor = RoleSpec.make({
   name: RoleName.make("supervisor"),

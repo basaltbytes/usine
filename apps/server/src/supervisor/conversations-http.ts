@@ -201,12 +201,18 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
             reason: unavailable,
             placement: null,
             tools: null,
+            refusal: null,
           };
         const status = yield* found.value.status;
-        const { kind, tools } = yield* found.value.placement;
+        const placement = yield* found.value.placement;
+        const facts = {
+          placement: placement.kind,
+          tools: placement.tools,
+          refusal: Option.getOrNull(placement.refusal),
+        };
         return status._tag === "SupervisorReady"
-          ? { state: "ready" as const, reason: null, placement: kind, tools }
-          : { state: "setup-required" as const, reason: status.reason, placement: kind, tools };
+          ? { state: "ready" as const, reason: null, ...facts }
+          : { state: "setup-required" as const, reason: status.reason, ...facts };
       }),
     )
     .handle("conversations", ({ query }) =>

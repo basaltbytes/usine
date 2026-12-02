@@ -592,7 +592,8 @@ describe("Configuration view", () => {
       );
       const available = Layer.succeed(SupervisorPlacement)({
         kind: "container",
-        tools: () => "read",
+        tools: "read",
+        refusal: () => Option.none(),
         unavailable: Effect.succeedNone,
         checked: Effect.succeedNone,
         brainUnavailable: () => Effect.succeedNone,
@@ -633,7 +634,8 @@ describe("Configuration view", () => {
         const sandboxWith = (unavailable: Option.Option<SupervisorUnavailable>) =>
           Layer.succeed(SupervisorPlacement)({
             kind: "container",
-            tools: () => "read",
+            tools: "read",
+            refusal: () => Option.none(),
             unavailable: Effect.succeed(unavailable),
             checked: Effect.succeed(unavailable),
             brainUnavailable: () => Effect.succeedSome(credential),

@@ -1,4 +1,4 @@
-import { PermissionGrant } from "@usine/core/access";
+import type { PermissionGrant } from "@usine/core/access";
 import { type BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, HarnessSession } from "@usine/core/agent/session";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
@@ -83,22 +83,27 @@ export class SeatRequest extends Schema.Class<
   model: ModelId,
   /** The repositories that the session reads, each in its own directory under the seat's `cwd`. */
   sources: Schema.Array(SupervisorSource),
-  /** The current grants of the member who posted the turn's message, which set its tools. */
-  grants: Schema.Array(PermissionGrant).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
   /** The session that the conversation's previous turn saved, if any. */
   saved: Schema.Option(HarnessSession).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 }) {}
 
 /**
  * Where the instance's supervisor turns run, and what they can do there: on the orchestrator host,
- * as the orchestrator's user with the harness's own login, or in the supervisor sandbox. It opens
- * each turn's seat, reports whether turns can run and why not, sets each turn's own tools, and
- * keeps what a turn saves. Callers never ask which placement runs.
+ * as the orchestrator's user with the harness's own login and tools, or in the supervisor sandbox.
+ * It says which members can post turns, opens each turn's seat, reports whether turns can run and
+ * why not, and keeps what a turn saves. Callers never ask which placement runs.
  */
 export interface SupervisorPlacementService {
   readonly kind: SupervisorPlacementKind;
-  /** The harness tools that a turn of the member with `grants` keeps. */
-  readonly tools: (grants: ReadonlyArray<PermissionGrant>) => SupervisorTools;
+  /** The harness tools that every turn keeps here. */
+  readonly tools: SupervisorTools;
+  /**
+   * Why a member with `grants` can't post turns here, or `None` when they can. A member who can
+   * post still needs `operate` on the conversation's scope.
+   */
+  readonly refusal: (
+    grants: ReadonlyArray<PermissionGrant>,
+  ) => Option.Option<SupervisorUnavailable>;
   /**
    * Why sessions can't run on this orchestrator now, or `None` when they can. Sessions are
    * unavailable until the placement's startup check passes.
@@ -148,7 +153,8 @@ export const refusingPlacement = (
   reason: SupervisorUnavailable,
 ): SupervisorPlacementService => ({
   kind,
-  tools: () => "read",
+  tools: "read",
+  refusal: () => Option.none(),
   unavailable: Effect.succeedSome(reason),
   checked: Effect.succeedSome(reason),
   brainUnavailable: () => Effect.succeedNone,

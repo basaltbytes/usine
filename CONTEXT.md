@@ -221,7 +221,7 @@ The role that observes and operates the factory for a member: it reads through t
 _Avoid_: orchestrator agent, assistant, operator agent
 
 **Supervisor placement**:
-Where supervisor turns run, and which of the harness's own tools they keep there: on the orchestrator host, as local attempts run, for an instance with a local worker; in the supervisor sandbox otherwise. The instance's workers decide it at startup.
+Where supervisor turns run, which of the harness's own tools they keep, and which members can ask: on the orchestrator host, as local attempts run and for instance admins only, on an instance with a local worker; in the supervisor sandbox otherwise. The instance's workers decide it at startup.
 _Avoid_: supervisor mode, supervisor location
 
 **Supervisor sandbox**:

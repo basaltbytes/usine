@@ -78,9 +78,7 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
   return (
     <>
       <PaneHeader back={back} title={newConversationLabel}>
-        <p className="text-sm text-muted-foreground">
-          {accessNotice(status?.placement ?? null, status?.tools ?? null)}
-        </p>
+        <p className="text-sm text-muted-foreground">{accessNotice(status?.placement ?? null)}</p>
       </PaneHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl space-y-6 px-5 py-5">

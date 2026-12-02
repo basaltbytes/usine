@@ -1,6 +1,7 @@
 // SDK sessions answer through Promises, including the test's.
 // @effect-diagnostics newPromise:off
-// @effect-diagnostics asyncFunction:off
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import { readFile } from "node:fs/promises";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ExecShell, LocalProcess } from "@usine/agents/child-host";
@@ -29,7 +30,6 @@ import {
   SupervisorSource,
   SupervisorTurn,
 } from "@usine/agents/supervisor";
-import { InstanceScope, PermissionGrant, ProjectScope } from "@usine/core/access";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
@@ -39,7 +39,6 @@ import {
   HarnessSession,
   HarnessSessionId,
 } from "@usine/core/agent/session";
-import { ProjectId } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import {
@@ -59,12 +58,6 @@ import { hostLoginLockLayer } from "../../src/executor.ts";
 import { hostPlacementLayer } from "../../src/supervisor/supervisor.ts";
 
 const local = WorkerName.make("local");
-const project = ProjectScope.make({ project: ProjectId.make("factory") });
-const admin = [PermissionGrant.make({ permission: "admin", scope: InstanceScope.make() })];
-const member = [
-  PermissionGrant.make({ permission: "read", scope: project }),
-  PermissionGrant.make({ permission: "operate", scope: project }),
-];
 
 const brainOf = (harness: string, model: string) =>
   BrainSpec.make({ harness: Harness.make(harness), model: ModelId.make(model), effort: "medium" });
@@ -133,11 +126,10 @@ const exportedTree = (root: string) =>
 /** The conversations whose seats the tests opened. */
 let conversations = 0;
 
-/** Opens the host seat of a turn of `brain`, in a new conversation, posted by a member with `grants`. */
+/** Opens the host seat of a turn of `brain`, in a new conversation. */
 const hostSeat = (
   placement: SupervisorPlacementService,
   brain: BrainSpec,
-  grants: ReadonlyArray<PermissionGrant>,
   sources: ReadonlyArray<SupervisorSource> = [],
 ) =>
   placement.open(
@@ -146,7 +138,6 @@ const hostSeat = (
       harness: brain.harness,
       model: brain.model,
       sources,
-      grants,
     }),
   );
 
@@ -249,7 +240,7 @@ describe("supervisor sessions on the orchestrator host", () => {
             backend.launch(localAttempt(claudeBrain, `${root}/attempt`)),
           );
           yield* launched(launches, 1);
-          const seat = yield* hostSeat(placement, claudeBrain, member);
+          const seat = yield* hostSeat(placement, claudeBrain);
           const turn = yield* Effect.forkChild(turnOn(seat, claudeBrain));
           yield* Effect.sleep("200 millis");
           assert.strictEqual(
@@ -271,7 +262,7 @@ describe("supervisor sessions on the orchestrator host", () => {
   );
 
   it.live(
-    "give an instance admin's Claude Code session the tool set of a local attempt's, and other members' sessions the read tools",
+    "give a Claude Code session the tool set of a local attempt's, where the sandbox keeps the read tools",
     () => {
       const launches: Array<ClaudeLaunch> = [];
       return withClaude(launches, (root) =>
@@ -293,10 +284,8 @@ describe("supervisor sessions on the orchestrator host", () => {
           const attempt = yield* optionsOf(
             backend.launch(localAttempt(claudeBrain, `${root}/attempt`)),
           );
-          const adminSeat = yield* hostSeat(placement, claudeBrain, admin);
-          const ofAdmin = yield* optionsOf(turnOn(adminSeat, claudeBrain));
-          const memberSeat = yield* hostSeat(placement, claudeBrain, member);
-          const ofMember = yield* optionsOf(turnOn(memberSeat, claudeBrain));
+          const onHost = yield* hostSeat(placement, claudeBrain);
+          const ofHost = yield* optionsOf(turnOn(onHost, claudeBrain));
           const inContainer = yield* optionsOf(turnOn(containerSeat, claudeBrain));
           const tools = (options: ClaudeQueryOptions) => ({
             tools: options.tools,
@@ -308,13 +297,12 @@ describe("supervisor sessions on the orchestrator host", () => {
             permissionMode: "bypassPermissions",
             strictMcpConfig: undefined,
           });
-          assert.deepStrictEqual(tools(ofAdmin), tools(attempt));
+          assert.deepStrictEqual(tools(ofHost), tools(attempt));
           const readTools: ReturnType<typeof tools> = {
             tools: ["Read", "Grep", "Glob"],
             permissionMode: "bypassPermissions",
             strictMcpConfig: true,
           };
-          assert.deepStrictEqual(tools(ofMember), readTools);
           assert.deepStrictEqual(tools(inContainer), readTools, "container sessions are unchanged");
         }),
       ).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.timeout("20 seconds"));
@@ -323,7 +311,7 @@ describe("supervisor sessions on the orchestrator host", () => {
   );
 
   it.live(
-    "run Codex with the attempts' sandbox policy for an instance admin, and with its read-only policy for other members",
+    "run Codex with the attempts' sandbox policy, as the sandbox's container does",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -413,42 +401,35 @@ describe("supervisor sessions on the orchestrator host", () => {
           const attempt = yield* sandboxOf(
             Effect.flatMap(backend.launch(localAttempt(codexBrain, root)), ({ result }) => result),
           );
-          const adminSeat = yield* hostSeat(placement, codexBrain, admin);
-          const ofAdmin = yield* sandboxOf(turnOn(adminSeat, codexBrain));
-          const memberSeat = yield* hostSeat(placement, codexBrain, member);
-          const ofMember = yield* sandboxOf(turnOn(memberSeat, codexBrain));
+          const onHost = yield* hostSeat(placement, codexBrain);
+          const ofHost = yield* sandboxOf(turnOn(onHost, codexBrain));
           const inContainer = yield* sandboxOf(turnOn(containerSeat, codexBrain));
           assert.deepStrictEqual(
             { thread: attempt.thread, turn: attempt.turn },
             { thread: "danger-full-access", turn: "dangerFullAccess" },
           );
           assert.deepStrictEqual(
-            { thread: ofAdmin.thread, turn: ofAdmin.turn },
+            { thread: ofHost.thread, turn: ofHost.turn },
             { thread: attempt.thread, turn: attempt.turn },
-          );
-          assert.deepStrictEqual(
-            { thread: ofMember.thread, turn: ofMember.turn },
-            { thread: "read-only", turn: "readOnly" },
           );
           assert.deepStrictEqual(
             { thread: inContainer.thread, turn: inContainer.turn },
             { thread: "danger-full-access", turn: "dangerFullAccess" },
             "container sessions are unchanged",
           );
-          assert.strictEqual(ofAdmin.result.message, "Nothing waits for you.");
-          assert.strictEqual(ofMember.result.message, "Nothing waits for you.");
+          assert.strictEqual(ofHost.result.message, "Nothing waits for you.");
         }).pipe(Effect.scoped, Effect.provideContext(context));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.timeout("20 seconds")),
     30_000,
   );
 
   it.live(
-    "answer a Pi turn with Pi's read tools on this host for a member, and its own tools for an instance admin",
+    "answer a Pi turn with Pi's own tools in the working directory that holds the source",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "supervisor-host-" });
-        const starts: Array<{ readonly options: PiStartOptions; readonly read: string }> = [];
+        const starts: Array<{ readonly options: PiStartOptions; readonly readme: string }> = [];
         const sdk = Layer.succeed(PiSdk)({
           complete: () => Promise.reject(new Error("The test runs no completion")),
           start: (options) =>
@@ -466,20 +447,11 @@ describe("supervisor sessions on the orchestrator host", () => {
                 abort: () => Promise.resolve(),
                 subscribe: () => () => {},
                 steer: () => Promise.resolve("handled" as const),
-                // A read tool's file operation, run as Pi's read tools run theirs.
-                prompt: async () => {
-                  const read = Option.isNone(options.host)
-                    ? ""
-                    : new TextDecoder().decode(
-                        (
-                          await options.host.value("node", [
-                            "-e",
-                            "process.stdout.write(require('node:fs').readFileSync('acme/app/README.md', 'utf8'))",
-                          ])
-                        ).stdout,
-                      );
-                  starts.push({ options, read });
-                },
+                // Pi's own `read` reads the working directory from this process.
+                prompt: () =>
+                  readFile(`${options.cwd}/acme/app/README.md`, "utf8").then((readme) => {
+                    starts.push({ options, readme });
+                  }),
               },
             }),
         });
@@ -496,22 +468,14 @@ describe("supervisor sessions on the orchestrator host", () => {
         yield* Effect.gen(function* () {
           const placement = yield* SupervisorPlacement;
           const source = yield* exportedTree(root);
-          const memberSeat = yield* hostSeat(placement, piBrain, member, [source]);
-          const ofMember = yield* turnOn(memberSeat, piBrain);
-          const adminSeat = yield* hostSeat(placement, piBrain, admin, [source]);
-          const ofAdmin = yield* turnOn(adminSeat, piBrain);
-          assert.strictEqual(ofMember.message, ofAdmin.message);
-          assert.isNotEmpty(ofMember.message);
-          const [memberStart, adminStart] = starts;
-          assert(memberStart !== undefined && adminStart !== undefined);
-          assert.strictEqual(memberStart.options.nativeTools, "read");
-          assert.strictEqual(
-            memberStart.read,
-            "# acme/app\n",
-            "Pi's read tools read the source in the working directory on this host",
-          );
-          assert.strictEqual(adminStart.options.nativeTools, "all");
-          assert(Option.isNone(adminStart.options.host), "Pi's own tools run in this process");
+          const seat = yield* hostSeat(placement, piBrain, [source]);
+          const reply = yield* turnOn(seat, piBrain);
+          assert.isNotEmpty(reply.message);
+          const [started] = starts;
+          assert(started !== undefined);
+          assert.strictEqual(started.options.nativeTools, "all");
+          assert(Option.isNone(started.options.host), "Pi's own tools run in this process");
+          assert.strictEqual(started.readme, "# acme/app\n");
         }).pipe(Effect.scoped, Effect.provideContext(context));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.timeout("20 seconds")),
     30_000,

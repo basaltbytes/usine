@@ -1980,6 +1980,7 @@ it.live(
         reason: "Conversations are unavailable until GitHub App setup is complete.",
         placement: null,
         tools: null,
+        refusal: null,
       });
     }),
 );

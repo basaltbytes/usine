@@ -157,9 +157,6 @@ export const codex = HarnessDescriptor.make({
     ),
   }),
   providers: [openai],
-  readOnlyMode: Option.some(
-    "Codex runs its commands under its read-only sandbox policy, which reads files and writes none",
-  ),
   capabilities: [
     CapabilityProfile.make({
       placements: ["orchestrator", "local", "ssh", "container", "sandbox"],

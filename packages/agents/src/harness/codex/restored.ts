@@ -15,7 +15,6 @@ import { checkContinuation } from "../continuation.ts";
 import type { SessionSpec, Start } from "../contract.ts";
 import type { RestoredItems } from "../conversation/conversation.ts";
 import { type CodexClient, type CodexConnection, operationError } from "./app-server.ts";
-import { codexSandbox } from "./sandbox.ts";
 import {
   AgentMessageKindItem,
   type CodexInput,
@@ -46,7 +45,7 @@ export const resumeThread = Effect.fn("CodexRuntime.resumeThread")(function* (
     model: spec.session.brain.model,
     cwd: spec.cwd,
     approvalPolicy: "never",
-    sandbox: codexSandbox(spec).thread,
+    sandbox: "danger-full-access",
     excludeTurns: false,
   };
   const encoded = yield* Schema.encodeEffect(Schema.toCodecJson(ThreadResumeParams))(params).pipe(

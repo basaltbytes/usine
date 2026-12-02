@@ -126,7 +126,7 @@ export class SupervisorSetupRequired extends Schema.TaggedClass<
 export const SupervisorStatus = Schema.Union([SupervisorReady, SupervisorSetupRequired]);
 export type SupervisorStatus = typeof SupervisorStatus.Type;
 
-/** The supervisor can't take a new message on this orchestrator. */
+/** The supervisor can't take a new message on this orchestrator, or from this member. */
 export class SupervisorNotReady extends Schema.TaggedError<
   SupervisorNotReady,
   Brand.Brand<"@usine/orchestrator/conversation/conversations/SupervisorNotReady">
@@ -151,10 +151,12 @@ export class UnknownProject extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
-/** Where the supervisor runs, and the harness tools that a member's turn keeps there. */
+/** Where the supervisor runs, the harness tools that its turns keep, and whether a member can ask. */
 export interface SupervisorPlacementFacts {
   readonly kind: SupervisorPlacementKind;
   readonly tools: SupervisorTools;
+  /** Why the member can't post to the supervisor there, or `None` when they can. */
+  readonly refusal: Option.Option<string>;
 }
 
 /** Who posts a message: the member, and the credential they post with. */
@@ -192,8 +194,8 @@ export class Conversations extends Context.Service<
   {
     readonly status: Effect.Effect<SupervisorStatus>;
     /**
-     * Where the supervisor runs, and which of the harness's own tools a turn of the caller keeps
-     * there.
+     * Where the supervisor runs, which of the harness's own tools its turns keep there, and why
+     * the caller can't post to it, if they can't.
      */
     readonly placement: Effect.Effect<SupervisorPlacementFacts>;
     /**
@@ -411,6 +413,17 @@ export const conversationsLayer = Layer.effect(
       });
       return yield* SupervisorNotReady.make({ message: current.reason });
     });
+    /** Refuses a member whom the supervisor's placement doesn't admit, before anything is stored. */
+    const requireAdmitted = Effect.gen(function* () {
+      const grants = yield* RequestPermissions;
+      const refusal = placement.refusal(grants);
+      if (Option.isNone(refusal)) return;
+      yield* Effect.logInfo("Supervisor message refused: the placement doesn't admit the member", {
+        placement: placement.kind,
+        reason: refusal.value.message,
+      });
+      return yield* SupervisorNotReady.make({ message: refusal.value.message });
+    });
     const requireOn = Effect.fn("Conversations.requireOn")(function* (
       permission: Permission,
       conversation: Conversation,
@@ -468,6 +481,18 @@ export const conversationsLayer = Layer.effect(
           return yield* stopped(
             `${running.member.login} can no longer operate on ${conversation.scope._tag === "Project" ? `project ${conversation.scope.project}` : "the instance"}, so the turn didn't run.`,
           );
+        const refused = placement.refusal(member.posterGrants);
+        if (Option.isSome(refused)) {
+          yield* Effect.logWarning(
+            "Supervisor turn refused: the placement doesn't admit its member",
+            {
+              conversation: conversation.id,
+              turn: running.id,
+              placement: placement.kind,
+            },
+          );
+          return yield* stopped(refused.value.message);
+        }
         const repositories = yield* repositoriesFor(conversation.scope, member.grants);
         const trees = yield* sources.prepare(repositories).pipe(Effect.mapError(unavailable));
         const resume = resumePoint(
@@ -480,7 +505,6 @@ export const conversationsLayer = Layer.effect(
               harness: supervisorBrain.harness,
               model: supervisorBrain.model,
               sources: trees,
-              grants: member.posterGrants,
               saved: resume.session,
             }),
           )
@@ -826,7 +850,11 @@ export const conversationsLayer = Layer.effect(
       status,
       placement: Effect.gen(function* () {
         const grants = yield* RequestPermissions;
-        return { kind: placement.kind, tools: placement.tools(grants) };
+        return {
+          kind: placement.kind,
+          tools: placement.tools,
+          refusal: Option.map(placement.refusal(grants), ({ message }) => message),
+        };
       }).pipe(Effect.withSpan("Conversations.placement")),
       list: Effect.fn("Conversations.list")(function* (key, reader) {
         const grants = yield* RequestPermissions;
@@ -865,6 +893,7 @@ export const conversationsLayer = Layer.effect(
             return yield* UnknownProject.make({ message: `Project ${project} doesn't exist.` });
         }
         yield* requireReady;
+        yield* requireAdmitted;
         const anchor = yield* Effect.transposeOption(
           Option.map(request.anchor, ({ kind, reference }) => anchorOf(kind, reference)),
         ).pipe(Effect.provideService(Crypto.Crypto, crypto));
@@ -916,6 +945,7 @@ export const conversationsLayer = Layer.effect(
         const record = yield* readable(id);
         yield* requireOn("operate", record.conversation);
         yield* requireReady;
+        yield* requireAdmitted;
         const newTurn = yield* newId;
         const turnId = TurnId.make(newTurn);
         const at = yield* now;

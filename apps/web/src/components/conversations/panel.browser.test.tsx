@@ -452,6 +452,7 @@ it("shows the setup reason and no composer while the supervisor isn't set up", a
     reason: "Podman or Docker isn't installed",
     placement: "container",
     tools: "read",
+    refusal: null,
   };
   server.conversations.set(
     conversationId,
@@ -484,7 +485,7 @@ it("lets a member who can read but not operate read the conversation, with no co
   expect(list().getByRole("button", { name: "New conversation" }).elements()).toHaveLength(0);
 });
 
-it("says what a new conversation reads and changes where the supervisor runs", async () => {
+it("says what a new conversation reads and changes where the supervisor runs, and who can ask it there", async () => {
   const container =
     "Answers come from read access to runs, tasks, and the source. A change runs only after a member allows it.";
   await mount("/tokens?conversation=new");
@@ -492,7 +493,13 @@ it("says what a new conversation reads and changes where the supervisor runs", a
   flushSync(() => root.unmount());
   queryClient.clear();
   root = createRoot(host);
-  server.status = { state: "ready", reason: null, placement: "host", tools: "all" };
+  server.status = {
+    state: "ready",
+    reason: null,
+    placement: "host",
+    tools: "all",
+    refusal: null,
+  };
   await mount("/tokens?conversation=new");
   await expect
     .element(
@@ -504,15 +511,12 @@ it("says what a new conversation reads and changes where the supervisor runs", a
   flushSync(() => root.unmount());
   queryClient.clear();
   root = createRoot(host);
-  server.status = { state: "ready", reason: null, placement: "host", tools: "read" };
+  const refusal =
+    "On this instance the supervisor runs on its host with the harness's tools. Only instance admins can ask it.";
+  server.status = { state: "ready", reason: null, placement: "host", tools: "all", refusal };
   await mount("/tokens?conversation=new");
-  await expect
-    .element(
-      panel().getByText(
-        "The supervisor runs on this host and only reads: runs, tasks, and the source. A change runs only after a member allows it.",
-      ),
-    )
-    .toBeVisible();
+  await expect.element(panel().getByText(refusal)).toBeVisible();
+  expect(composer().elements()).toHaveLength(0);
   expect(panel().getByText(container).elements()).toHaveLength(0);
 });
 
