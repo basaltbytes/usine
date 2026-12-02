@@ -323,6 +323,9 @@ Compact and quiet, mostly 28px tall.
 - **Destructive:** red text on red at 15%, 25% on hover.
 - **Focus / press:** a 2px mauve ring at 70%; pressing moves the button down 1px; 100ms transitions.
 
+### Status note
+The status of something the operator sets up, such as a provider connection or the supervisor in setup: a 14px Phosphor icon in the tone's colour, 6px before the status in 12px medium words. A filled check circle in green says that it works, a filled warning triangle in yellow that it needs a fix, and a dashed circle in subtext0, with the words in subtext0, that usine hasn't checked yet. The reason of a warning is a 12px subtext0 line under it. Run, attempt, project, and loop states stay dots (the State Tone Rule).
+
 ### Chips
 - **Label chip:** a 20px pill in the GitHub label's colour: text in the colour (dark ones lifted toward white for contrast), border at 40% alpha, fill at 12%. Used for lane sources, card labels (three, then a muted `+n` chip), and GitHub change lines.
 - **Plain chip:** hairline outline, muted text, for item states as lane sources.

@@ -1,3 +1,4 @@
+import { WarningIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { OperatorView } from "~/components/app-sidebar";
 import {
@@ -5,6 +6,7 @@ import {
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
+  EmptyMedia,
   EmptyTitle,
 } from "~/components/ui/empty";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
@@ -34,14 +36,19 @@ export const PageNotShown = ({ view }: PageNotShownProps) =>
     </Empty>
   );
 
-/** The conversations' Page not shown, with the reason of the supervisor's status once it reads. */
+/**
+ * The conversations' Page not shown: that the supervisor isn't ready, the reason of its status once
+ * that reads, and where an admin sets it up.
+ */
 const ConversationsNotShown = () => {
   const { data } = useQuery(conversationStatusQuery());
   return (
     <Empty>
       <EmptyHeader>
-        <EmptyTitle>{pageNotShownCopy.title}</EmptyTitle>
-        <EmptyDescription>{pageNotShownCopy.supervisor}</EmptyDescription>
+        <EmptyMedia>
+          <WarningIcon aria-hidden="true" weight="fill" className="size-5 text-warning" />
+        </EmptyMedia>
+        <EmptyTitle>{pageNotShownCopy.supervisor}</EmptyTitle>
         {data?.reason !== null && data?.reason !== undefined && (
           <EmptyDescription>{data.reason}</EmptyDescription>
         )}

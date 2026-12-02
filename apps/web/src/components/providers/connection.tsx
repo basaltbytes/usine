@@ -7,6 +7,7 @@ import {
 } from "@usine/gateway/credentials";
 import type { BrandMark } from "@usine/core/agent/mark";
 import { BrandMarkIcon } from "~/components/brand-mark";
+import { StatusNote } from "~/components/status-note";
 import { CommandButton } from "~/components/command-palette/button";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -159,10 +160,14 @@ export const ProviderConnectionRow = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <RowHeading name={name} mark={connection.mark} />
-          <p className="text-xs text-muted-foreground" role="status">
-            {connection.credential === null
-              ? disconnected
-              : `${connected} · ${connection.credential === "api-key" ? keyKind : subscriptionKind}`}
+          <p className="flex text-xs" role="status">
+            {connection.credential === null ? (
+              <StatusNote tone="pending">{disconnected}</StatusNote>
+            ) : (
+              <StatusNote tone="success">
+                {`${connected} · ${connection.credential === "api-key" ? keyKind : subscriptionKind}`}
+              </StatusNote>
+            )}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

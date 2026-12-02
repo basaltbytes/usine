@@ -74,10 +74,11 @@ export const SupervisorForm = ({ initial, saved, cancel, harnessRef }: Superviso
         }}
         problems={problems}
         disabled={save.isPending}
+        layout="row"
         harnessRef={harnessRef}
       />
       {failure !== undefined && <ErrorAlert message={failure} />}
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="outline" disabled={save.isPending}>
           {save.isPending ? supervisorCopy.saving : supervisorCopy.save}
         </Button>

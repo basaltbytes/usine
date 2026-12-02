@@ -157,16 +157,14 @@ describe("each page that the essential pages hide", () => {
   });
 
   describe("while the supervisor isn't ready", () => {
-    it("shows Page not shown at /conversations with the status reason and /setup", async () => {
+    it("shows Supervisor not ready at /conversations with the status reason and /setup", async () => {
       server.status = notReady;
       const { router, unmount } = await mount("/conversations");
       try {
-        await expect
-          .element(page.getByText("Conversations show when the supervisor is ready."))
-          .toBeVisible();
+        await expect.element(page.getByText("Supervisor not ready")).toBeVisible();
         await expect.element(page.getByText(notReady.reason ?? "")).toBeVisible();
         await expect
-          .element(page.getByText("An instance admin sets up the supervisor at /setup."))
+          .element(page.getByText("An instance admin sets it up at /setup."))
           .toBeVisible();
         expect(page.getByText("usine config edit settings instance").elements()).toHaveLength(0);
         expect(router.state.location.pathname).toBe("/conversations");
@@ -255,24 +253,19 @@ describe("each page that the essential pages hide", () => {
     const statusRequests = () =>
       server.requests.filter((path) => path === "/api/conversations/status").length;
 
-    it("shows Page not shown at /conversations without a reason, and reads the status a bounded number of times", async () => {
+    it("shows Supervisor not ready at /conversations without a reason, and reads the status a bounded number of times", async () => {
       server.status = "failing";
       const { router, unmount } = await mount("/conversations");
       try {
+        await expect.element(page.getByText("Supervisor not ready")).toBeVisible();
         await expect
-          .element(page.getByText("Conversations show when the supervisor is ready."))
-          .toBeVisible();
-        await expect
-          .element(page.getByText("An instance admin sets up the supervisor at /setup."))
+          .element(page.getByText("An instance admin sets it up at /setup."))
           .toBeVisible();
         expect(
           [...document.querySelectorAll('[data-slot="empty-description"]')].map(
             ({ textContent }) => textContent,
           ),
-        ).toEqual([
-          "Conversations show when the supervisor is ready.",
-          "An instance admin sets up the supervisor at /setup.",
-        ]);
+        ).toEqual(["An instance admin sets it up at /setup."]);
         expect(router.state.location.pathname).toBe("/conversations");
         await settle();
         const reads = statusRequests();

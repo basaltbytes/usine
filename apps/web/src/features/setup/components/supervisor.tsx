@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Harness } from "@usine/core/agent/brain";
+import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { ConfigurationView } from "@usine/orchestrator/operator";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { BrainLine } from "~/components/brain-line";
 import type { SupervisorDraft } from "~/components/configuration/supervisor-fields";
 import { ErrorAlert } from "~/components/error-alert";
+import { StatusNote } from "~/components/status-note";
 import { Button } from "~/components/ui/button";
 import { SupervisorForm } from "~/features/setup/components/supervisor-form";
 import { runtimeQuery } from "~/features/setup/queries";
@@ -29,32 +30,54 @@ const startingBrain = (
 };
 
 type SupervisorStatusProps = {
-  /** Whether `settings.supervisor` is set, so that the status says something about it. */
-  readonly configured: boolean;
+  /** Whether the supervisor is ready, or `undefined` until its status has been read. */
+  readonly ready: boolean | undefined;
+  /** Whether the runtime is active, or `undefined` while that reads. */
+  readonly runtime: boolean | undefined;
 };
 
 /**
- * Before the runtime is active, says that usine checks the host then. Once it is, which runs the
- * host's checks, the status of a configured supervisor.
+ * The configured supervisor's status as an icon and a word. Before the runtime is active, which
+ * runs the host's checks, it says when usine checks.
  */
-const SupervisorStatus = ({ configured }: SupervisorStatusProps) => {
-  const runtime = useQuery(runtimeQuery());
-  const status = useQuery({
-    ...conversationStatusQuery(),
-    enabled: configured && runtime.data === true,
-  });
-  if (runtime.data === false)
-    return <p className="text-muted-foreground">{supervisorCopy.beforeActivation}</p>;
-  if (!configured) return null;
-  if (status.error !== null) return <ErrorAlert message={rejectionMessage(status.error)} />;
-  if (status.data === undefined) return null;
-  return status.data.state === "ready" ? (
-    <p>{supervisorCopy.ready}</p>
+const SupervisorStatus = ({ ready, runtime }: SupervisorStatusProps) => {
+  if (runtime === false)
+    return <StatusNote tone="pending">{supervisorCopy.beforeActivation}</StatusNote>;
+  if (ready === undefined) return null;
+  return ready ? (
+    <StatusNote tone="success">{supervisorCopy.ready}</StatusNote>
   ) : (
-    <p className="text-muted-foreground">
-      <span className="font-medium text-foreground">{supervisorCopy.notReady}</span>{" "}
-      {status.data.reason}
-    </p>
+    <StatusNote tone="warning">{supervisorCopy.notReady}</StatusNote>
+  );
+};
+
+type ConfiguredSupervisorProps = {
+  readonly brain: Pick<BrainSpec, "harness" | "model" | "effort">;
+  /** The **Change** button, which the caller focuses. */
+  readonly change: ReactNode;
+};
+
+/**
+ * The configured supervisor on one line: its brain, its status, and **Change**. A status that
+ * isn't ready has its reason under the line.
+ */
+const ConfiguredSupervisor = ({ brain, change }: ConfiguredSupervisorProps) => {
+  const runtime = useQuery(runtimeQuery());
+  const status = useQuery({ ...conversationStatusQuery(), enabled: runtime.data === true });
+  const reason = status.data?.state === "ready" ? null : (status.data?.reason ?? null);
+  return (
+    <div className="space-y-2">
+      <div className="flex min-h-7 flex-wrap items-center gap-x-4 gap-y-2">
+        <BrainLine brain={brain} />
+        <SupervisorStatus
+          ready={status.data === undefined ? undefined : status.data.state === "ready"}
+          runtime={runtime.data}
+        />
+        <span className="ml-auto">{change}</span>
+      </div>
+      {status.error !== null && <ErrorAlert message={rejectionMessage(status.error)} />}
+      {reason !== null && <p className="text-xs text-muted-foreground">{reason}</p>}
+    </div>
   );
 };
 
@@ -79,30 +102,25 @@ const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) =
     setEditing(false);
   };
   const configured = configuration.settings.supervisor;
-  if (configured === null || editing)
+  if (configured === null)
+    return <SupervisorForm initial={startingBrain(configuration, harnesses)} saved={close} />;
+  if (editing)
     return (
-      <div className="space-y-4">
-        {configured === null ? (
-          <SupervisorForm initial={startingBrain(configuration, harnesses)} saved={close} />
-        ) : (
-          <SupervisorForm
-            initial={{
-              harness: configured.harness,
-              model: configured.model,
-              effort: configured.effort,
-            }}
-            saved={close}
-            cancel={close}
-            harnessRef={focusOnMount("harness")}
-          />
-        )}
-        <SupervisorStatus configured={false} />
-      </div>
+      <SupervisorForm
+        initial={{
+          harness: configured.harness,
+          model: configured.model,
+          effort: configured.effort,
+        }}
+        saved={close}
+        cancel={close}
+        harnessRef={focusOnMount("harness")}
+      />
     );
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <BrainLine brain={configured} />
+    <ConfiguredSupervisor
+      brain={configured}
+      change={
         <Button
           ref={focusOnMount("change")}
           variant="outline"
@@ -113,9 +131,8 @@ const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) =
         >
           {supervisorCopy.change}
         </Button>
-      </div>
-      <SupervisorStatus configured />
-    </div>
+      }
+    />
   );
 };
 
@@ -129,10 +146,15 @@ export const SupervisorSetup = () => {
   const failure = configuration.error ?? capabilities.error;
   return (
     <section className="space-y-3" aria-labelledby="supervisor-title">
-      <h2 id="supervisor-title" className="text-md font-semibold">
-        {supervisorCopy.title}
-      </h2>
-      <p className="text-muted-foreground">{supervisorCopy.help}</p>
+      <div className="space-y-1">
+        <div className="flex items-baseline gap-2">
+          <h2 id="supervisor-title" className="text-md font-semibold">
+            {supervisorCopy.title}
+          </h2>
+          <span className="text-xs text-muted-foreground">{supervisorCopy.optional}</span>
+        </div>
+        <p className="text-muted-foreground">{supervisorCopy.help}</p>
+      </div>
       {failure !== null && <ErrorAlert message={rejectionMessage(failure)} />}
       {configuration.data !== undefined && capabilities.data !== undefined && (
         <SupervisorChoice

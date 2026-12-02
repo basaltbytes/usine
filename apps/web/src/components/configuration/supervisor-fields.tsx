@@ -3,6 +3,7 @@ import { Effort } from "@usine/core/agent/brain";
 import { type Ref, useId } from "react";
 import { ChoiceSelect } from "~/components/configuration/choice-select";
 import { harnessChoices } from "~/components/configuration/harness-choices";
+import { InfoHint } from "~/components/info-hint";
 import { LabeledField } from "~/components/configuration/labeled-field";
 import { Input } from "~/components/ui/input";
 import { NativeSelect } from "~/components/ui/native-select";
@@ -45,12 +46,18 @@ type SupervisorFieldsProps = {
   readonly onChange: (value: SupervisorDraft) => void;
   readonly problems: ReadonlyArray<SupervisorProblem>;
   readonly disabled?: boolean;
+  /**
+   * `row` puts the three fields on one line under a heading that names the supervisor, with short
+   * labels and the harness's description in a tooltip. `grid`, the default, is the settings form's
+   * two columns, with full labels and the descriptions on screen.
+   */
+  readonly layout?: "grid" | "row";
   /** Receives the harness choice's trigger. */
   readonly harnessRef?: Ref<HTMLButtonElement> | undefined;
 };
 
 /**
- * The supervisor's harness, model, and effort, then why the chosen harness keeps all its own tools,
+ * The supervisor's harness, model, and effort, and why the chosen harness keeps all its own tools,
  * if it does. The harness choices are those that saving `settings.supervisor` admits.
  */
 export const SupervisorFields = ({
@@ -58,6 +65,7 @@ export const SupervisorFields = ({
   onChange,
   problems,
   disabled,
+  layout = "grid",
   harnessRef,
 }: SupervisorFieldsProps) => {
   const { data } = useQuery(capabilitiesQuery());
@@ -66,14 +74,34 @@ export const SupervisorFields = ({
     problems.filter((problem) => problem.field === field).map(({ message }) => message);
   const change = (field: SupervisorField) => (next: string) =>
     onChange({ ...value, [field]: next });
-  const ownTools = data?.harnessDetails.find(({ id }) => id === value.harness)?.ownTools;
+  const ownTools = data?.harnessDetails.find(({ id }) => id === value.harness)?.ownTools ?? null;
+  const row = layout === "row";
+  const labels = row ? supervisorFieldsCopy.short : supervisorFieldsCopy;
   return (
     <>
-      <div className="grid min-w-0 gap-x-8 gap-y-5 sm:grid-cols-2">
+      <div
+        className={
+          row
+            ? "grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,0.9fr)]"
+            : "grid min-w-0 gap-x-8 gap-y-5 sm:grid-cols-2"
+        }
+      >
         <LabeledField
           id={ids.harness}
-          label={supervisorFieldsCopy.harness}
-          description={supervisorFieldsCopy.harnessHint}
+          label={labels.harness}
+          description={row ? undefined : supervisorFieldsCopy.harnessHint}
+          hint={
+            row ? (
+              <InfoHint
+                label={supervisorFieldsCopy.aboutHarness}
+                text={
+                  ownTools === null
+                    ? supervisorFieldsCopy.harnessShortHint
+                    : `${supervisorFieldsCopy.harnessShortHint}\n\n${supervisorFieldsCopy.ownToolsEffect(ownTools)}`
+                }
+              />
+            ) : undefined
+          }
           errors={errors("harness")}
         >
           <ChoiceSelect
@@ -86,7 +114,7 @@ export const SupervisorFields = ({
             triggerRef={harnessRef}
           />
         </LabeledField>
-        <LabeledField id={ids.model} label={supervisorFieldsCopy.model} errors={errors("model")}>
+        <LabeledField id={ids.model} label={labels.model} errors={errors("model")}>
           <Input
             id={ids.model}
             value={value.model}
@@ -98,7 +126,7 @@ export const SupervisorFields = ({
             onChange={(event) => change("model")(event.target.value)}
           />
         </LabeledField>
-        <LabeledField id={ids.effort} label={supervisorFieldsCopy.effort} errors={errors("effort")}>
+        <LabeledField id={ids.effort} label={labels.effort} errors={errors("effort")}>
           <NativeSelect
             id={ids.effort}
             className="w-full"
@@ -116,7 +144,7 @@ export const SupervisorFields = ({
           </NativeSelect>
         </LabeledField>
       </div>
-      {ownTools !== null && ownTools !== undefined && (
+      {!row && ownTools !== null && (
         <p className="text-xs text-muted-foreground">
           {supervisorFieldsCopy.ownToolsEffect(ownTools)}
         </p>

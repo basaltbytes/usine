@@ -151,6 +151,6 @@ export const pageNotShownCopy = {
   title: "Page not shown",
   description: "Hidden by web_pages: essential.",
   command: "usine config edit settings instance",
-  supervisor: "Conversations show when the supervisor is ready.",
-  supervisorSetup: "An instance admin sets up the supervisor at /setup.",
+  supervisor: "Supervisor not ready",
+  supervisorSetup: "An instance admin sets it up at /setup.",
 };

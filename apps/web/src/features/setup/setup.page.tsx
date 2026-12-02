@@ -1,4 +1,5 @@
 import { ProviderConnections } from "~/components/providers/connections";
+import { CheckCircleIcon } from "@phosphor-icons/react";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
@@ -80,7 +81,16 @@ export const SetupPage = ({ error }: SetupPageProps) => {
           {pageTitle}
         </h1>
         <div className="space-y-2">
-          <h2 className="text-lg font-semibold">{heading.title}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            {state._tag === "Ready" && (
+              <CheckCircleIcon
+                aria-hidden="true"
+                weight="fill"
+                className="size-5 shrink-0 text-run-succeeded"
+              />
+            )}
+            {heading.title}
+          </h2>
           <p className="text-sm text-muted-foreground">{heading.description}</p>
         </div>
         {error !== undefined && <ErrorAlert message={error} />}

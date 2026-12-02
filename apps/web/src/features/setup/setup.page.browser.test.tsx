@@ -288,11 +288,10 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
 
 describe("the Supervisor section", () => {
   const section = () => page.getByRole("region", { name: "Supervisor", exact: true });
-  const harness = () => section().getByRole("combobox", { name: "Supervisor harness" });
-  const model = () => section().getByRole("textbox", { name: "Supervisor model" });
-  const effort = () => section().getByRole("combobox", { name: "Supervisor effort" });
-  const beforeActivation =
-    "usine checks this host when you select Open usine. The supervisor appears in the page header once it's ready.";
+  const harness = () => section().getByRole("combobox", { name: "Harness" });
+  const model = () => section().getByRole("textbox", { name: "Model" });
+  const effort = () => section().getByRole("combobox", { name: "Effort" });
+  const beforeActivation = "Checked when usine opens";
 
   /** Sets up an instance in setup's last step, before Open usine, with `changes`. */
   const ready = (changes: Partial<Instance> = {}) => {
@@ -324,9 +323,10 @@ describe("the Supervisor section", () => {
     await expect.poll(() => harness().query()?.textContent).toContain("Codex");
     await expect.element(model()).toHaveValue(developer.model);
     await expect.element(effort()).toHaveValue(developer.effort);
-    await expect.element(section().getByText(beforeActivation)).toBeVisible();
+    // The fields say nothing about a status: there's no supervisor to check yet.
+    expect(section().getByText(beforeActivation).elements()).toHaveLength(0);
     await model().fill("gpt-5.6-terra");
-    await section().getByRole("button", { name: "Save supervisor" }).click();
+    await section().getByRole("button", { name: "Save", exact: true }).click();
     await expect.element(section().getByText("gpt-5.6-terra", { exact: false })).toBeVisible();
     await expect.element(section().getByText(beforeActivation)).toBeVisible();
     await expect.element(section().getByRole("button", { name: "Change" })).toBeVisible();
@@ -368,7 +368,7 @@ describe("the Supervisor section", () => {
     });
     mount();
     await expect.poll(() => harness().query()?.textContent).toContain("Codex");
-    await section().getByRole("button", { name: "Save supervisor" }).click();
+    await section().getByRole("button", { name: "Save", exact: true }).click();
     await expect
       .element(section().getByRole("alert"))
       .toHaveTextContent("settings.supervisor: codex cannot run as supervisor at orchestrator");
@@ -397,12 +397,12 @@ describe("the Supervisor section", () => {
     });
     mount();
     await expect.poll(() => harness().query()?.textContent).toContain("Codex");
-    await section().getByRole("button", { name: "Save supervisor" }).click();
+    await section().getByRole("button", { name: "Save", exact: true }).click();
     await expect.element(section().getByRole("alert")).toHaveTextContent(stale);
     expect(instance.supervisor).toBeNull();
     // Another member saved meanwhile.
     instance.number = 5;
-    await section().getByRole("button", { name: "Save supervisor" }).click();
+    await section().getByRole("button", { name: "Save", exact: true }).click();
     await expect.element(section().getByRole("button", { name: "Change" })).toBeVisible();
     expect(instance.writes).toHaveLength(2);
     expect(instance.writes[1]).toMatchObject({ expected: 5 });
@@ -418,10 +418,8 @@ describe("the Supervisor section", () => {
     // Phones get 16px inputs, which iOS doesn't zoom into, and 44px targets.
     expect(getComputedStyle(model().element()).fontSize).toBe("16px");
     expect(harness().element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await section().getByRole("button", { name: "Save supervisor" }).click();
-    await expect
-      .element(section().getByRole("alert"))
-      .toHaveTextContent("Choose the harness that runs the supervisor.");
+    await section().getByRole("button", { name: "Save", exact: true }).click();
+    await expect.element(section().getByRole("alert")).toHaveTextContent("Choose a harness.");
     await expect.element(harness()).toHaveAttribute("aria-invalid", "true");
     expect(instance.writes).toEqual([]);
   });
@@ -454,11 +452,16 @@ describe("the Supervisor section", () => {
       status: { state: "setup-required", reason },
     });
     const client = mount();
-    await expect.element(section().getByText("Not ready:")).toBeVisible();
+    const tone = (words: string) =>
+      section().getByText(words, { exact: true }).element().closest('[data-slot="status-note"]')
+        ?.dataset["tone"];
+    await expect.element(section().getByText("Not ready", { exact: true })).toBeVisible();
+    expect(tone("Not ready")).toBe("warning");
     await expect.element(section().getByText(reason, { exact: false })).toBeVisible();
     expect(section().getByText(beforeActivation).elements()).toHaveLength(0);
     instance.status = { state: "ready", reason: null };
     await client.invalidateQueries(conversationStatusQuery());
-    await expect.element(section().getByText("Ready. Open it from the page header.")).toBeVisible();
+    await expect.element(section().getByText("Ready", { exact: true })).toBeVisible();
+    expect(tone("Ready")).toBe("success");
   });
 });

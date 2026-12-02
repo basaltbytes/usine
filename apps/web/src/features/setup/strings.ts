@@ -49,17 +49,17 @@ export const continueToInstance = "Open usine";
 
 export const supervisorCopy = {
   title: "Supervisor",
-  help: "Optional. The supervisor answers questions about runs, tasks, and the source of your repositories, in the inbox of the page header.",
-  save: "Save supervisor",
+  optional: "Optional",
+  help: "Answers questions about runs, tasks, and code, from the page header.",
+  save: "Save",
   saving: "Saving…",
   change: "Change",
   cancel: "Cancel",
   saveMessage: "Configure the supervisor in setup",
-  chooseHarness: "Choose the harness that runs the supervisor.",
-  beforeActivation:
-    "usine checks this host when you select Open usine. The supervisor appears in the page header once it's ready.",
-  ready: "Ready. Open it from the page header.",
-  notReady: "Not ready:",
+  chooseHarness: "Choose a harness.",
+  beforeActivation: "Checked when usine opens",
+  ready: "Ready",
+  notReady: "Not ready",
 };
 
 export const openingInstance = "Opening usine…";
