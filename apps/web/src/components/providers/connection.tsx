@@ -157,19 +157,21 @@ export const ProviderConnectionRow = ({
   );
   return (
     <section className="flex flex-col gap-3 border-t py-4" aria-label={name}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <RowHeading name={name} mark={connection.mark} />
-          <p className="flex text-xs" role="status">
-            {connection.credential === null ? (
-              <StatusNote tone="pending">{disconnected}</StatusNote>
-            ) : (
-              <StatusNote tone="success">
-                {`${connected} · ${connection.credential === "api-key" ? keyKind : subscriptionKind}`}
-              </StatusNote>
-            )}
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-3">
+        <RowHeading name={name} mark={connection.mark} />
+        <p className="flex shrink-0 text-xs" role="status">
+          {connection.credential === null ? (
+            <StatusNote tone="pending">{disconnected}</StatusNote>
+          ) : (
+            <StatusNote tone="success">
+              {/* The check says connected; the word is for a reader who can't see it. */}
+              <span className="sr-only">{`${connected} · `}</span>
+              {connection.credential === "api-key" ? keyKind : subscriptionKind}
+            </StatusNote>
+          )}
+        </p>
+      </div>
+      {(signIn !== null || connection.credential !== null) && (
         <div className="flex flex-wrap gap-2">
           {signIn !== null && (
             <CommandButton
@@ -198,7 +200,7 @@ export const ProviderConnectionRow = ({
             </CommandButton>
           )}
         </div>
-      </div>
+      )}
       {connection.credential === "subscription" && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <dt>{expires}</dt>

@@ -7,7 +7,7 @@ import { Suspense } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
-import { commands, page } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 import { Harness } from "@usine/core/agent/brain";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
@@ -325,6 +325,15 @@ describe("the Supervisor section", () => {
     await expect.element(effort()).toHaveValue(developer.effort);
     // The fields say nothing about a status: there's no supervisor to check yet.
     expect(section().getByText(beforeActivation).elements()).toHaveLength(0);
+    // A click opens the harness's detail, so a tap on a phone does too.
+    const detail = page.getByText(
+      "Runs in a read-only container on this host. No extra credential.",
+    );
+    expect(detail.elements()).toHaveLength(0);
+    await section().getByRole("button", { name: "About the harness" }).click();
+    await expect.element(detail).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => detail.elements()).toHaveLength(0);
     await model().fill("gpt-5.6-terra");
     await section().getByRole("button", { name: "Save", exact: true }).click();
     await expect.element(section().getByText("gpt-5.6-terra", { exact: false })).toBeVisible();
@@ -466,5 +475,32 @@ describe("the Supervisor section", () => {
     await client.invalidateQueries(conversationStatusQuery());
     await expect.element(section().getByText("Ready", { exact: true })).toBeVisible();
     expect(tone("Ready")).toBe("success");
+    // The mark, the harness's name, the model, the status, and Change share one centre line.
+    await document.fonts.ready;
+    const line = section().element().querySelector('[data-slot="brain-line"]');
+    const row = line?.parentElement;
+    const mark = line?.querySelector('[data-slot="brand-mark"]');
+    const note = row?.querySelector('[data-slot="status-note"]');
+    const change = section().getByRole("button", { name: "Change" }).element();
+    if (line === null || line === undefined || mark === null || mark === undefined)
+      throw new Error("The supervisor's line has no mark");
+    if (note === null || note === undefined) throw new Error("The supervisor's line has no status");
+    const centre = (box: DOMRect) => (box.top + box.bottom) / 2;
+    const words = [...line.querySelectorAll("*"), line]
+      .flatMap((element) => [...element.childNodes])
+      .filter((node) => node.nodeType === Node.TEXT_NODE)
+      .map((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return centre(range.getBoundingClientRect());
+      });
+    expect(words).toHaveLength(2);
+    const centres = [
+      ...words,
+      centre(mark.getBoundingClientRect()),
+      centre(note.getBoundingClientRect()),
+      centre(change.getBoundingClientRect()),
+    ];
+    expect(Math.max(...centres) - Math.min(...centres)).toBeLessThan(0.5);
   });
 });

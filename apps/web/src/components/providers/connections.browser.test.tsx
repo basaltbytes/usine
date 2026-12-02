@@ -153,7 +153,18 @@ it.each([{ width: 390, height: 844, device: "phone" }])(
       details.open = true;
       await page.getByLabelText("API key", { exact: true }).first().fill("private-test-api-key");
       await page.getByRole("button", { name: "Save API key", exact: true }).first().click();
-      await expect.element(page.getByText("Connected · API key", { exact: true })).toBeVisible();
+      const status = page.getByText("Connected · API key", { exact: true });
+      await expect.element(status).toBeVisible();
+      // On screen, the check stands for "Connected", and the status ends the provider's row.
+      expect(status.element().querySelector(".sr-only")?.textContent).toBe("Connected · ");
+      const row = status.element().closest("section");
+      const name = row?.querySelector("h3")?.getBoundingClientRect();
+      const note = status.element().getBoundingClientRect();
+      if (row === null || row === undefined || name === undefined) throw new Error("Row missing");
+      expect(Math.abs((name.top + name.bottom) / 2 - (note.top + note.bottom) / 2)).toBeLessThan(1);
+      const content =
+        row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight);
+      expect(Math.abs(note.right - content)).toBeLessThan(1);
       await expect.element(page.getByLabelText("API key", { exact: true }).first()).toHaveValue("");
       expect(host.textContent).not.toContain("private-test-api-key");
     } finally {

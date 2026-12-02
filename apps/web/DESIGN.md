@@ -324,7 +324,10 @@ Compact and quiet, mostly 28px tall.
 - **Focus / press:** a 2px mauve ring at 70%; pressing moves the button down 1px; 100ms transitions.
 
 ### Status note
-The status of something the operator sets up, such as a provider connection or the supervisor in setup: a 14px Phosphor icon in the tone's colour, 6px before the status in 12px medium words. A filled check circle in green says that it works, a filled warning triangle in yellow that it needs a fix, and a dashed circle in subtext0, with the words in subtext0, that usine hasn't checked yet. The reason of a warning is a 12px subtext0 line under it. Run, attempt, project, and loop states stay dots (the State Tone Rule).
+The status of something the operator sets up, such as a provider connection or the supervisor in setup: a 14px Phosphor icon in the tone's colour, 6px before the status in 12px medium words. A filled check circle in green says that it works, a filled warning triangle in yellow that it needs a fix, and a dashed circle in subtext0, with the words in subtext0, that usine hasn't checked yet. The reason of a warning is a 12px subtext0 line under it. A provider's status ends the row of the provider's name; a connected one is the check and the credential's kind (`API key`, `Subscription`), with `Connected` for screen readers only. Run, attempt, project, and loop states stay dots (the State Tone Rule).
+
+### Info hint
+A detail a reader can do without, behind a 20px ghost info icon after a field's label, with a 36px target. It opens a 256px popover on the popover ground with 12px padding and 12px text on 20px lines, 8px between paragraphs, on hover, keyboard activation, and a tap. At most two short sentences per paragraph; anything a reader must know stays on screen.
 
 ### Chips
 - **Label chip:** a 20px pill in the GitHub label's colour: text in the colour (dark ones lifted toward white for contrast), border at 40% alpha, fill at 12%. Used for lane sources, card labels (three, then a muted `+n` chip), and GitHub change lines.

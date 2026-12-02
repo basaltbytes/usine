@@ -92,14 +92,10 @@ export const SupervisorFields = ({
           description={row ? undefined : supervisorFieldsCopy.harnessHint}
           hint={
             row ? (
-              <InfoHint
-                label={supervisorFieldsCopy.aboutHarness}
-                text={
-                  ownTools === null
-                    ? supervisorFieldsCopy.harnessShortHint
-                    : `${supervisorFieldsCopy.harnessShortHint}\n\n${supervisorFieldsCopy.ownToolsEffect(ownTools)}`
-                }
-              />
+              <InfoHint label={supervisorFieldsCopy.aboutHarness}>
+                <p>{supervisorFieldsCopy.harnessShortHint}</p>
+                {ownTools !== null && <p>{supervisorFieldsCopy.ownToolsShort}</p>}
+              </InfoHint>
             ) : undefined
           }
           errors={errors("harness")}
