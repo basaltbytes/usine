@@ -289,6 +289,23 @@ const EVENT_PAGE = 500;
 
 const notConfigured = "No supervisor is configured. Set settings.supervisor.";
 
+/** The failure that a member reads for a turn whose run died. */
+const died = "The supervisor stopped on an unexpected error. The orchestrator log has the cause.";
+
+/**
+ * The name, such as a tag, and the message of the first failure or defect of `cause`, and the
+ * whole cause, as strings: a log line prints them in full, where it prints a nested cause as
+ * `[Object]`.
+ */
+const causeFields = <E>(cause: Cause.Cause<E>) => {
+  const [first] = Cause.prettyErrors(cause);
+  return {
+    error: first?.name ?? "Empty",
+    message: first?.message ?? "",
+    cause: Cause.pretty(cause),
+  };
+};
+
 /** The first non-blank line of `text`, at most 80 characters. */
 const titleOf = (text: string) => {
   const line = text
@@ -324,7 +341,8 @@ const storedUsage = Effect.fn("Conversations.storedUsage")(function* (
 
 /**
  * Runs members' conversations with the supervisor. At startup, a turn that was running ends as
- * `failed` with the interrupted marker, and queued turns run.
+ * `failed` with the interrupted marker, and queued turns run. A turn whose run dies ends as
+ * `failed`, and the conversation's next queued turn runs.
  */
 export const conversationsLayer = Layer.effect(
   Conversations,
@@ -580,6 +598,25 @@ export const conversationsLayer = Layer.effect(
           Effect.andThen(isUsage(event) ? Ref.set(seen, Option.some(event)) : Effect.void),
         );
       const outcome = yield* execute(record, running, observe).pipe(
+        // A defect ends this turn as failed, and the worker goes on with the next queued turn.
+        Effect.catchDefect((defect) => {
+          const { error, ...fields } = causeFields(Cause.die(defect));
+          return Effect.logError("Supervisor turn died", {
+            conversation: conversation.id,
+            turn: running.id,
+            defect: error,
+            ...fields,
+          }).pipe(
+            Effect.andThen(
+              Effect.fail(
+                TurnStopped.make({
+                  failure: TurnError.make({ message: died }),
+                  usage: Option.none(),
+                }),
+              ),
+            ),
+          );
+        }),
         Effect.result,
         Effect.map((result) => ({ _tag: "Ended" as const, result })),
         Effect.raceFirst(
@@ -700,7 +737,10 @@ export const conversationsLayer = Layer.effect(
             Effect.andThen(
               Cause.hasInterruptsOnly(cause)
                 ? Effect.void
-                : Effect.logError("Conversation worker stopped", { conversation: id, cause }),
+                : Effect.logError("Conversation worker stopped", {
+                    conversation: id,
+                    ...causeFields(cause),
+                  }),
               SynchronizedRef.update(workers, (current) => {
                 const copy = new Map(current);
                 copy.delete(id);
