@@ -1,4 +1,5 @@
 import { ProviderConnections } from "~/components/providers/connections";
+import { CheckCircleIcon } from "@phosphor-icons/react";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
@@ -8,6 +9,7 @@ import { Label } from "~/components/ui/label";
 import { ErrorAlert } from "~/components/error-alert";
 import { Acknowledged, authRequest } from "~/lib/auth";
 import { rejectionMessage } from "~/lib/api";
+import { SupervisorSetup } from "~/features/setup/components/supervisor";
 import { prepareManifest, setupQuery, activateInstance } from "./queries";
 import {
   steps,
@@ -73,13 +75,22 @@ export const SetupPage = ({ error }: SetupPageProps) => {
   const failure = create.error ?? save.error ?? activate.error ?? query.error;
   const heading = steps[state._tag];
   return (
-    <main className="min-h-svh bg-background px-6 py-12 sm:py-20">
+    <main data-slot="setup" className="min-h-svh bg-background px-6 py-12 sm:py-20">
       <section className="mx-auto w-full max-w-lg space-y-8" aria-labelledby="setup-title">
         <h1 id="setup-title" className="text-xl font-semibold">
           {pageTitle}
         </h1>
         <div className="space-y-2">
-          <h2 className="text-lg font-semibold">{heading.title}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            {state._tag === "Ready" && (
+              <CheckCircleIcon
+                aria-hidden="true"
+                weight="fill"
+                className="size-5 shrink-0 text-run-succeeded"
+              />
+            )}
+            {heading.title}
+          </h2>
           <p className="text-sm text-muted-foreground">{heading.description}</p>
         </div>
         {error !== undefined && <ErrorAlert message={error} />}
@@ -189,7 +200,10 @@ export const SetupPage = ({ error }: SetupPageProps) => {
             </Button>
           ))}
         {(state._tag === "Ready" || (state._tag === "Repositories" && !state.signIn)) && (
-          <ProviderConnections />
+          <>
+            <ProviderConnections />
+            <SupervisorSetup />
+          </>
         )}
         {state._tag === "Ready" && (
           <Button disabled={activate.isPending} onClick={() => activate.mutate("/")}>

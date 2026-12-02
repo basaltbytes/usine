@@ -141,18 +141,20 @@ Then connect the credential for your harness in **Provider connections**:
     Skip **Provider connections**. Pi children use the credential that you saved in step 2.
   </TabItem>
   <TabItem label="Claude Code">
-    Select **Connect Claude**. Open the displayed authorization page, sign in with your Claude account, and paste the resulting code into usine. Wait for **Connected · Subscription**. For an Anthropic API key, select **Use an API key** instead. On a headless host, run `usine login claude` from the instance folder in a second terminal.
+    Select **Connect Claude**. Open the displayed authorization page, sign in with your Claude account, and paste the resulting code into usine. Wait for the green check and **Subscription** on the provider's row. For an Anthropic API key, select the key icon, **Use an API key**, instead. On a headless host, run `usine login claude` from the instance folder in a second terminal.
 
     Local preflight and children use the same `CLAUDE_CONFIG_DIR` as the orchestrator. Set it before starting `usine up` when you use a custom credential directory.
 
   </TabItem>
   <TabItem label="Codex">
-    Select **Connect ChatGPT**. Open the displayed sign-in page and enter its device code. Enable device authorization in ChatGPT security settings if required. Wait for **Connected · Subscription**. For an OpenAI API key, select **Use an API key** instead. On a headless host, run `usine login chatgpt` from the instance folder in a second terminal.
+    Select **Connect ChatGPT**. Open the displayed sign-in page and enter its device code. Enable device authorization in ChatGPT security settings if required. Wait for the green check and **Subscription** on the provider's row. For an OpenAI API key, select the key icon, **Use an API key**, instead. On a headless host, run `usine login chatgpt` from the instance folder in a second terminal.
 
     usine saves the local worker's Codex login in `~/.codex/auth.json` (`CODEX_HOME` when set). Local preflight and children use the same `CODEX_HOME` as the orchestrator; set it before starting `usine up` when you use a custom credential directory. Local Codex preflight and children use file credential storage, overriding `cli_auth_credentials_store` in Codex configuration, and ignore keyring credentials. To sign in directly for usine, run `codex -c 'cli_auth_credentials_store="file"' login --device-auth`.
 
   </TabItem>
 </Tabs>
+
+The optional **Supervisor** section sets up the supervisor, which answers questions about runs, tasks, and the source. Its fields start from the developer agent's harness, model, and effort; select **Save** to keep them, or skip the section. The pencil icon, **Change supervisor**, reopens them. usine checks this host after **Open usine**, and the supervisor answers from the inbox in the page header once its status is **Ready**. See [Host requirements](/reference/configuration/settings/#host-requirements) for what the host needs.
 
 Finally, select **Open usine** to activate the runtime. The bootstrap already registered `usine-scratch` and created the **Scratch** project.
 

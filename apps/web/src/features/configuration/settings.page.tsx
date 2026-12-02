@@ -7,7 +7,9 @@ import { entityKey } from "~/features/configuration/lib/entities";
 import type { ConfigurationView, SettingsView } from "@usine/orchestrator/operator";
 import type { ReactNode } from "react";
 import { BrainLine } from "~/components/brain-line";
+import { supervisorFieldsCopy } from "~/lib/configuration/strings";
 import { ConfigurationPage } from "~/features/configuration/components/section";
+import { cn } from "~/lib/utils";
 
 interface Setting {
   readonly key: string;
@@ -15,6 +17,9 @@ interface Setting {
   /** A one-sentence description of what the value does. */
   readonly effect: string;
 }
+
+/** The group whose keys sit in a panel, like the supervisor's row in setup. The others are flat. */
+const panelGroup = "Supervisor";
 
 const unset = (text: string) => <span className="text-muted-foreground">{text}</span>;
 
@@ -90,7 +95,7 @@ const groups = (
     ],
   ],
   [
-    "Supervisor",
+    panelGroup,
     settings.supervisor === null
       ? [
           {
@@ -114,7 +119,7 @@ const groups = (
             : {
                 key: supervisorCopy.toolsKey,
                 value: supervisorCopy.ownTools,
-                effect: supervisorCopy.ownToolsEffect(settings.supervisor.ownTools),
+                effect: supervisorFieldsCopy.ownToolsEffect(settings.supervisor.ownTools),
               },
           settings.supervisor.unavailable === null
             ? {
@@ -210,11 +215,20 @@ export const SettingsPage = ({ configuration, children }: SettingsPageProps) => 
       {groups(configuration.settings).map(([group, settings]) => (
         <section key={group} className="flex flex-col gap-3">
           <h2 className="text-md font-semibold">{group}</h2>
-          <dl className="border-t">
+          <dl
+            className={
+              group === panelGroup
+                ? "divide-y overflow-hidden rounded-lg border bg-card"
+                : "border-t"
+            }
+          >
             {settings.map(({ key, value, effect }) => (
               <div
                 key={key}
-                className="grid gap-x-6 gap-y-1 border-b py-3 sm:grid-cols-[16rem_minmax(0,1fr)]"
+                className={cn(
+                  "grid gap-x-6 gap-y-1 py-3 sm:grid-cols-[16rem_minmax(0,1fr)]",
+                  group === panelGroup ? "px-3" : "border-b",
+                )}
               >
                 <dt className="font-mono text-xs leading-5 text-muted-foreground">{key}</dt>
                 <dd className="flex flex-col gap-0.5 wrap-anywhere">

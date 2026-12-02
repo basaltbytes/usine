@@ -65,7 +65,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from "~/components/ui/s
 import { ConfigurationCrumbs } from "~/components/configuration/navigation";
 import { NotificationTray } from "~/components/needs-you/notification-tray";
 import { PageNotShown } from "~/components/page-not-shown";
-import { showsView } from "~/hooks/use-web-pages";
+import { loadShowsConversations, showsView, useSupervisorReady } from "~/hooks/use-web-pages";
 import { rejectionMessage } from "~/lib/api";
 import {
   attentionQuery,
@@ -287,11 +287,13 @@ const Shell = () => {
     ...attentionQuery(),
     select: (view) => view.needsYou,
   });
-  const inbox = showsView(data.webPages, "conversations");
+  // With the essential pages, this observes the supervisor's status, so a notice refetches it.
+  const supervisorReady = useSupervisorReady(true);
+  const inbox = showsView(data.webPages, "conversations", supervisorReady);
   const { run, conversation: requested } = Route.useSearch();
   const conversation = inbox ? requested : undefined;
   const view = useOperatorView();
-  const hidden = !showsView(data.webPages, view);
+  const hidden = !showsView(data.webPages, view, supervisorReady);
   // Plain useNavigate resolves "." against the current route; Route.useNavigate would pin it to "/".
   const navigate = useNavigate();
   const params = useParams({ strict: false });
@@ -379,7 +381,9 @@ const Shell = () => {
               <PageCommandsScope
                 active={run === undefined && (conversation === undefined || inboxPage)}
               >
-                <RefreshProvider>{hidden ? <PageNotShown /> : <Outlet />}</RefreshProvider>
+                <RefreshProvider>
+                  {hidden ? <PageNotShown view={view} /> : <Outlet />}
+                </RefreshProvider>
               </PageCommandsScope>
             </div>
             <PageCommandsScope active={run !== undefined}>
@@ -434,13 +438,9 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     const session = await queryClient.ensureQueryData(sessionQuery());
     if (!canReadOverview(session.permissions)) return;
     await Promise.all([
-      queryClient
-        .ensureQueryData(overviewQuery())
-        .then(({ webPages }) =>
-          showsView(webPages, "conversations")
-            ? loadConversations(queryClient, conversation)
-            : undefined,
-        ),
+      loadShowsConversations(queryClient).then((shown) =>
+        shown ? loadConversations(queryClient, conversation) : undefined,
+      ),
       queryClient.ensureQueryData(attentionQuery()),
       // A rejected drawer query is displayed inside the drawer.
       Promise.allSettled(

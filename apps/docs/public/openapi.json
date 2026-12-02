@@ -32543,6 +32543,13 @@
                         "$ref": "#/components/schemas/_usine_agents_HarnessPresentationEncoded"
                       }
                     },
+                    "supervisorHarnesses": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                      }
+                    },
                     "efforts": {
                       "type": "array",
                       "items": {
@@ -32568,6 +32575,7 @@
                   "required": [
                     "harnesses",
                     "harnessDetails",
+                    "supervisorHarnesses",
                     "efforts",
                     "pools"
                   ],
@@ -33242,7 +33250,7 @@
             }
           }
         },
-        "description": "Returns supported harnesses, reasoning efforts, and the billing pools that the harnesses declare.",
+        "description": "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, and the billing pools that the harnesses declare.",
         "summary": "List configuration capabilities",
         "x-usine-permission": "read"
       }

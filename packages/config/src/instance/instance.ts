@@ -54,3 +54,5 @@ export {
 } from "./diagnostics.ts";
 
 export { referenceIndex } from "./references.ts";
+
+export { supervisorHarnesses } from "./admission.ts";

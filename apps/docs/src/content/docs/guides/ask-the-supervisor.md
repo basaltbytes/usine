@@ -10,6 +10,7 @@ Ask the supervisor about runs, tasks, and the source of a project or the whole i
 - A [supervisor](/reference/configuration/settings/#supervisor) configured on an orchestrator host that can run its container: Linux with Docker or Podman, macOS with Docker Desktop, or Windows through WSL2. See [Host requirements](/reference/configuration/settings/#host-requirements).
 - A credential for the supervisor's harness: on a worker gateway, or, without one, a provider that you connected in **Settings > Provider connections** or with [`usine login`](/reference/cli/#usine-login-and-usine-logout), as for local attempts. See [Model route](/reference/configuration/settings/#model-route).
 - Project operator access or a higher role to post. Project viewers can read a project's conversations.
+- To configure the supervisor, use the **Supervisor** section of setup, `/setup` after setup, or `usine config edit settings instance`. With [`web_pages: essential`](/reference/configuration/settings/#web-pages), the inbox appears only while the supervisor is ready.
 
 ## Procedure
 
@@ -44,7 +45,7 @@ A permission request appears in the turn at the place of the call that made it, 
    - **Allow always for** the project runs the call and stores a standing grant: later calls of the same operation in that project, from any conversation, run without a request.
    - **Deny** runs nothing.
 
-   An operation outside a project, such as an upgrade, an operation that sends text to a coding agent, such as an operator message, and a configuration write offer **Allow once** and **Deny** only. A loop check is in the project of the draft's loop, so in a project it also offers **Allow always for** the project. Without the access that the operation needs, the request says what answering needs and has no answers.
+   An operation outside a project, such as an upgrade, an operation that sends text to a coding agent, such as an operator message, and a configuration write offer **Allow once** and **Deny** only. A loop check is in the project of the draft's loop, so in a project it also offers **Allow always for** the project. Without the access that the operation needs, the request says what answering needs and has no answers. With `web_pages: essential`, every request offers only **Allow once** and **Deny**.
 3. Check the outcome under the request: who answered, then **Ran** with the operation's **Result**, **Failed** with its error, or **Interrupted by a restart, outcome unknown**. A call that a standing grant covered shows **Allowed by a standing grant from** the member who created it.
 
 When every request of the turn has an answer, a message from usine lists the outcomes, and the supervisor's next turn starts with them. A request that another member answered first returns an error and changes nothing.
@@ -52,6 +53,8 @@ When every request of the turn has an answer, a message from usine lists the out
 ## Review standing grants
 
 Open **Configuration** > **Standing grants**. The page lists each grant in the projects you can read, with its operation, its project, the member who allowed it, when, and when a call last ran under it. **Inactive** marks a grant whose member lacks the access that the operation needs; calls of that operation wait for an answer again. To revoke a grant, select **Revoke**, then **Confirm revocation**. **Allowed calls** lists the calls that supervisor turns ran, latest first, with who allowed each, the grant that covered it, and its outcome; **Open** opens its conversation.
+
+With `web_pages: essential`, the page is hidden, and grants created earlier still apply. To revoke one, find its ID in the response of `GET /api/supervisor/grants` and send `DELETE /api/supervisor/grants/:grant` with it, or set `web_pages: all` and use the page.
 
 ## Check the result
 

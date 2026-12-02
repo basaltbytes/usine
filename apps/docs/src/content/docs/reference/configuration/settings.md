@@ -71,7 +71,9 @@ settings:
     effort: medium
 ```
 
-Without `supervisor`, the instance starts and **Configuration > Settings** reports the supervisor as not configured. Saving refuses a harness that can't serve the role and names what it lacks: the harness must serve usine tool sets, reopen a saved conversation, take steering and interrupts, and report token usage. Claude Code, Codex, and Pi serve the role.
+Without `supervisor`, the instance starts and **Configuration > Settings** reports the supervisor as not configured. Saving refuses a harness that can't serve the role and names what it lacks: the harness must serve usine tool sets, reopen a saved conversation, take steering and interrupts, and report token usage. Claude Code, Codex, and Pi serve the role. The supervisor choices in the web UI list only these harnesses.
+
+The **Supervisor** section of setup saves `supervisor` before **Open usine**, starting from the harness, model, and effort of the first agent whose harness can serve the role. Setup doesn't check the host: usine checks it after **Open usine**. An instance admin can open `/setup` later to see the supervisor's status, with the reason when it isn't ready, and to change the supervisor; with [`web_pages: essential`](#web-pages), `/setup` is the page for this. A save in setup creates a configuration revision and leaves the bootstrap `usine.yaml` as it is.
 
 ### Where the supervisor runs
 
@@ -180,8 +182,11 @@ With `essential`, every member, including instance admins, sees these pages:
 - **Overview**, without **Statistics**.
 - Each project's **Board** and **Tasks** list.
 - Task pages and run pages, with their actions, such as **Approve**.
+- The supervisor inbox in the page header and **Conversations**, while `GET /api/conversations/status` reports the [supervisor](#supervisor) as `ready`.
 
-The web UI hides **Configuration**, **Members**, **Tokens**, **Conversations** and the supervisor inbox, and **Statistics**. It also hides the links into those pages, such as **Open worker** on a Needs attention entry and the links on loop, agent, and worker names. A hidden page opened by its URL shows **Page not shown**, which names this setting and the command that changes it; the URL stays as it is. A saved change applies to open pages without a reload.
+The web UI hides **Configuration**, **Members**, **Tokens**, and **Statistics**. It also hides the links into those pages, such as **Open worker** on a Needs attention entry and the links on loop, agent, and worker names. A hidden page opened by its URL shows **Page not shown**, and the URL stays as it is. For these pages, **Page not shown** names this setting and the command that changes it; for `/conversations`, it gives the supervisor's status instead, as the next paragraph says. A saved change applies to open pages without a reload.
+
+While the supervisor isn't ready, the web UI also hides the supervisor inbox, with the existing conversations and their permission requests, and ignores the `conversation` parameter of a URL. `/conversations` then shows **Supervisor not ready** with the status's reason and says that an instance admin sets it up at `/setup`. The inbox appears without a reload when the status changes to `ready`, and an inbox that is open closes when it changes back. A permission request offers **Allow once** and **Deny**, without **Allow always for**, because the page that lists and revokes standing grants is hidden; standing grants created earlier still apply.
 
 **Configuration > Settings** is one of the hidden pages. To show every page again, run this command in the instance folder, with the orchestrator running or stopped, and change `web_pages: essential` to `web_pages: all`:
 
@@ -191,7 +196,7 @@ usine config edit settings instance
 
 Manage provider logins with `usine login <provider>` and `usine logout <provider>`.
 
-`essential` expects the bootstrap `usine.yaml` to register the repositories and a project. When setup finishes without a registered repository, it opens **Configuration > Repositories**, which shows **Page not shown**. The sign-in and setup pages work with either value.
+`essential` expects the bootstrap `usine.yaml` to register the repositories and a project. When setup finishes without a registered repository, it opens **Configuration > Repositories**, which shows **Page not shown**. The sign-in and setup pages work with either value, and an instance admin sees the supervisor's status and changes the supervisor at `/setup`.
 
 ## Instance metadata
 

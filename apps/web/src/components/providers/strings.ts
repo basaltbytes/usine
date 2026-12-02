@@ -14,6 +14,8 @@ export const connect = (name: string) => `Connect ${name}`;
 export const replace = (name: string) => `Replace ${name} login`;
 export const disconnect = (name: string) => `Disconnect ${name}`;
 export const apiKeyChoice = "Use an API key";
+export const cancelKey = "Cancel";
+export const aboutSubscription = (name: string) => `About the ${name} subscription`;
 export const keyLabel = "API key";
 export const saveKey = "Save API key";
 export const cancelLogin = "Cancel sign-in";

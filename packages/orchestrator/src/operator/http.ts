@@ -1136,6 +1136,8 @@ export const OperatorApi = operatorApi.add(
         success: Schema.Struct({
           harnesses: Schema.Array(Harness),
           harnessDetails: Schema.Array(HarnessPresentation),
+          /** The harnesses, in catalog order, that saving `settings.supervisor` admits. */
+          supervisorHarnesses: Schema.Array(Harness),
           efforts: Schema.Array(Effort),
           pools: Schema.Array(PoolDescriptor),
         }),
@@ -1143,7 +1145,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "List configuration capabilities")
         .annotate(
           OpenApi.Description,
-          "Returns supported harnesses, reasoning efforts, and the billing pools that the harnesses declare.",
+          "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, and the billing pools that the harnesses declare.",
         ),
       HttpApiEndpoint.get("configurationRepositories", "/api/configuration/repositories", {
         success: Schema.Array(RepositoryName),

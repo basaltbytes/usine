@@ -1,14 +1,8 @@
-import { type ReactNode, useId } from "react";
+import { useId } from "react";
+import { ChoiceSelect, type LabeledOption } from "~/components/configuration/choice-select";
+import { LabeledField } from "~/components/configuration/labeled-field";
 import { Input } from "~/components/ui/input";
-import { Label } from "~/components/ui/label";
 import { NativeSelect } from "~/components/ui/native-select";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "~/components/ui/select";
 import { Textarea } from "~/components/ui/textarea";
 import {
   fieldValue,
@@ -17,12 +11,6 @@ import {
   type FormFieldsProps,
 } from "~/features/configuration/lib/forms";
 import { formCopy } from "~/features/configuration/strings";
-
-export type LabeledOption = {
-  readonly value: string;
-  readonly label: string;
-  readonly leading?: ReactNode;
-};
 
 export type FieldDefinition = {
   readonly path: string;
@@ -79,8 +67,12 @@ export const FormField = ({
     ) => change(event.target.value),
   };
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <Label htmlFor={id}>{label}</Label>
+    <LabeledField
+      id={id}
+      label={label}
+      description={description === "" ? undefined : description}
+      errors={errors.map(({ message }) => message)}
+    >
       {choices?.some(({ leading }) => leading !== undefined) === true ? (
         <ChoiceSelect
           id={id}
@@ -116,67 +108,9 @@ export const FormField = ({
           ))}
         </datalist>
       )}
-      <div id={`${id}-help`} className="space-y-1 text-xs wrap-anywhere">
-        {description && <p className="text-muted-foreground">{description}</p>}
-        {errors.map((error, index) => (
-          <p role="alert" key={index} className="text-destructive">
-            {error.message}
-          </p>
-        ))}
-      </div>
-    </div>
+    </LabeledField>
   );
 };
-
-type ChoiceProps = { readonly choice: LabeledOption };
-
-/** Renders a choice's leading node, if any, then its label. */
-const Choice = ({ choice }: ChoiceProps) => (
-  <span className="flex min-w-0 items-center gap-2">
-    {choice.leading}
-    <span className="truncate">{choice.label}</span>
-  </span>
-);
-
-type ChoiceSelectProps = {
-  readonly id: string;
-  readonly value: string;
-  readonly choices: readonly LabeledOption[];
-  readonly disabled: boolean | undefined;
-  readonly invalid: boolean;
-  /** Receives the chosen value, or "" for no choice. */
-  readonly onChange: (value: string) => void;
-};
-
-/** A choice field whose choices show a leading node, which an `<option>` can't contain. */
-const ChoiceSelect = ({ id, value, choices, disabled, invalid, onChange }: ChoiceSelectProps) => (
-  <Select<string>
-    value={value === "" ? null : value}
-    onValueChange={(next) => onChange(next ?? "")}
-    disabled={disabled}
-    items={[
-      { value: null, label: formCopy.choose },
-      ...choices.map((choice) => ({ value: choice.value, label: <Choice choice={choice} /> })),
-    ]}
-  >
-    <SelectTrigger
-      id={id}
-      className="w-full"
-      aria-invalid={invalid}
-      aria-describedby={`${id}-help`}
-    >
-      <SelectValue />
-    </SelectTrigger>
-    <SelectContent>
-      <SelectItem value={null}>{formCopy.choose}</SelectItem>
-      {choices.map((choice) => (
-        <SelectItem key={choice.value} value={choice.value} label={choice.label}>
-          <Choice choice={choice} />
-        </SelectItem>
-      ))}
-    </SelectContent>
-  </Select>
-);
 
 type FieldsProps = FormFieldsProps & { readonly definitions: readonly FieldDefinition[] };
 export const Fields = ({ definitions, ...fields }: FieldsProps) => (
