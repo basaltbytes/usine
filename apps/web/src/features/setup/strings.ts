@@ -53,7 +53,7 @@ export const supervisorCopy = {
   help: "Answers questions about runs, tasks, and code, from the page header.",
   save: "Save",
   saving: "Saving…",
-  change: "Change",
+  change: "Change supervisor",
   cancel: "Cancel",
   saveMessage: "Configure the supervisor in setup",
   chooseHarness: "Choose a harness.",

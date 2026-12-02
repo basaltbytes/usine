@@ -1,3 +1,4 @@
+import { ArrowsClockwiseIcon, KeyIcon, LinkBreakIcon } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -7,72 +8,59 @@ import {
 } from "@usine/gateway/credentials";
 import type { BrandMark } from "@usine/core/agent/mark";
 import { BrandMarkIcon } from "~/components/brand-mark";
-import { StatusNote } from "~/components/status-note";
 import { CommandButton } from "~/components/command-palette/button";
+import { IconAction } from "~/components/icon-action";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemFooter,
+  ItemMedia,
+  ItemTitle,
+} from "~/components/ui/item";
 import { Label } from "~/components/ui/label";
-import { ErrorAlert } from "~/components/error-alert";
 import { Acknowledged, authRequest } from "~/lib/auth";
 import { rejectionMessage } from "~/lib/api";
 import { providersQuery } from "~/lib/providers/queries";
-import { timestampLabel } from "~/lib/strings";
+import { ProviderPanel, providerPanelShown } from "./panel";
+import { ProviderStatus } from "./status";
 import {
-  cancelLogin,
-  cancelled,
-  codeLabel,
+  apiKeyChoice,
+  cancelKey,
   connect,
-  connected,
   disconnect,
-  disconnected,
-  expires,
-  keyKind,
   keyLabel,
-  lastRefresh,
-  noRefresh,
-  opening,
-  pending,
   providerName,
   replace,
   saveKey,
-  starting,
-  submitCode,
-  subscriptionKind,
-  tokenExpiryUnknown,
-  tokenReplacementHelp,
-  unknownTime,
-  apiKeyChoice,
   working,
 } from "./strings";
 
-type RowHeadingProps = {
-  readonly name: string;
-  readonly mark: BrandMark | null;
-};
-
-/** Renders a row's provider name, after the provider's mark if it has one. */
-const RowHeading = ({ name, mark }: RowHeadingProps) => (
-  <h3 className="flex items-center gap-2 font-medium">
-    {mark !== null && <BrandMarkIcon mark={mark} />}
-    {name}
-  </h3>
-);
-
-export const ProviderUnavailableRow = ({
-  name,
-  mark,
-  message,
-}: {
+type ProviderUnavailableRowProps = {
   readonly name: string;
   readonly mark: BrandMark | null;
   readonly message: string;
-}) => (
-  <section className="flex flex-col gap-1 border-t py-4" aria-label={name}>
-    <RowHeading name={name} mark={mark} />
-    <p className="text-xs text-muted-foreground" role="status">
-      {message}
-    </p>
-  </section>
+};
+
+/** The row of a provider whose status couldn't be read: its name and why. */
+export const ProviderUnavailableRow = ({ name, mark, message }: ProviderUnavailableRowProps) => (
+  <Item variant="row" role="listitem" aria-label={name}>
+    {mark !== null && (
+      <ItemMedia>
+        <BrandMarkIcon mark={mark} />
+      </ItemMedia>
+    )}
+    <ItemContent>
+      <ItemTitle>
+        <h3>{name}</h3>
+      </ItemTitle>
+      <p className="text-xs text-muted-foreground" role="status">
+        {message}
+      </p>
+    </ItemContent>
+  </Item>
 );
 
 type ProviderConnectionRowProps = {
@@ -80,6 +68,12 @@ type ProviderConnectionRowProps = {
   readonly connection: ProviderConnection;
   readonly login: ProviderLoginView | undefined;
 };
+
+/**
+ * One provider on one line: its mark and name, its status, and its actions. A connected provider's
+ * actions are icons; one that isn't connected has a labelled button. A sign-in in progress and the
+ * API key form open under the line.
+ */
 export const ProviderConnectionRow = ({
   target,
   connection,
@@ -88,6 +82,7 @@ export const ProviderConnectionRow = ({
   const queries = useQueryClient();
   const [key, setKey] = useState("");
   const [code, setCode] = useState("");
+  const [keyOpen, setKeyOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const name = providerName(connection);
   const { provider } = connection;
@@ -126,10 +121,9 @@ export const ProviderConnectionRow = ({
   const state = login?.state;
   const waiting = state?.status === "starting" || state?.status === "authorizing";
   const busy = action.isPending || begin.isPending;
-  const failure = actionError ?? (begin.error === null ? null : rejectionMessage(begin.error));
-  const unreportedExpiry = connection.refreshable === false ? tokenExpiryUnknown : unknownTime;
-  const unreportedRefresh = connection.refreshable === false ? noRefresh : unknownTime;
-  const keyForm = (
+  const connected = connection.credential !== null;
+  const id = `${target}-${provider}`;
+  const keyForm = keyOpen ? (
     <form
       className="space-y-2"
       onSubmit={(event) => {
@@ -139,174 +133,125 @@ export const ProviderConnectionRow = ({
           method: "PUT",
           body: { target, provider, key },
         });
+        setKeyOpen(false);
       }}
     >
-      <Label htmlFor={`${target}-${provider}-key`}>{keyLabel}</Label>
+      <Label htmlFor={`${id}-key`}>{keyLabel}</Label>
       <Input
-        id={`${target}-${provider}-key`}
+        id={`${id}-key`}
         type="password"
         autoComplete="off"
+        autoFocus
         value={key}
         onChange={(event) => setKey(event.target.value)}
         required
       />
-      <Button type="submit" disabled={busy}>
-        {busy ? working : saveKey}
-      </Button>
-    </form>
-  );
-  return (
-    <section className="flex flex-col gap-3 border-t py-4" aria-label={name}>
-      <div className="flex items-center justify-between gap-3">
-        <RowHeading name={name} mark={connection.mark} />
-        <p className="flex shrink-0 text-xs" role="status">
-          {connection.credential === null ? (
-            <StatusNote tone="pending">{disconnected}</StatusNote>
-          ) : (
-            <StatusNote tone="success">
-              {/* The check says connected; the word is for a reader who can't see it. */}
-              <span className="sr-only">{`${connected} · `}</span>
-              {connection.credential === "api-key" ? keyKind : subscriptionKind}
-            </StatusNote>
-          )}
-        </p>
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy}>
+          {busy ? working : saveKey}
+        </Button>
+        <Button type="button" variant="ghost" onClick={() => setKeyOpen(false)}>
+          {cancelKey}
+        </Button>
       </div>
-      {(signIn !== null || connection.credential !== null) && (
-        <div className="flex flex-wrap gap-2">
-          {signIn !== null && (
+    </form>
+  ) : null;
+  const panel = {
+    login,
+    failure: actionError ?? (begin.error === null ? null : rejectionMessage(begin.error)),
+    keyForm,
+  };
+  return (
+    <Item variant="row" role="listitem" aria-label={name}>
+      {connection.mark !== null && (
+        <ItemMedia>
+          <BrandMarkIcon mark={connection.mark} />
+        </ItemMedia>
+      )}
+      {/* On a phone, the status goes under the name, so the name keeps its width. */}
+      <ItemContent className="sm:flex-row sm:items-center sm:justify-between">
+        <ItemTitle>
+          <h3>{name}</h3>
+        </ItemTitle>
+        <ProviderStatus connection={connection} name={name} />
+      </ItemContent>
+      <ItemActions className="ml-auto">
+        {signIn !== null &&
+          (connected ? (
+            <IconAction
+              command
+              label={replace(name)}
+              disabled={busy || waiting}
+              onClick={() => begin.mutate(signIn)}
+            >
+              <ArrowsClockwiseIcon aria-hidden="true" />
+            </IconAction>
+          ) : (
             <CommandButton
-              command={connection.credential === null ? connect(name) : replace(name)}
+              command={connect(name)}
               variant="outline"
               disabled={busy || waiting}
               onClick={() => begin.mutate(signIn)}
             >
-              {connection.credential === null ? connect(name) : replace(name)}
+              {connect(name)}
             </CommandButton>
-          )}
-          {connection.credential !== null && (
-            <CommandButton
-              command={disconnect(name)}
-              variant="ghost"
-              disabled={busy}
-              onClick={() =>
-                action.mutate({
-                  path: "/api/providers/disconnect",
-                  method: "POST",
-                  body: { target, provider },
-                })
-              }
-            >
-              {disconnect(name)}
-            </CommandButton>
-          )}
-        </div>
-      )}
-      {connection.credential === "subscription" && (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <dt>{expires}</dt>
-          <dd>
-            {connection.expiresAt === null ? (
-              unreportedExpiry
-            ) : (
-              <time dateTime={connection.expiresAt} className="font-mono tabular-nums">
-                {timestampLabel(connection.expiresAt)}
-              </time>
-            )}
-          </dd>
-          <dt>{lastRefresh}</dt>
-          <dd>
-            {connection.lastRefresh === null ? (
-              unreportedRefresh
-            ) : (
-              <time dateTime={connection.lastRefresh} className="font-mono tabular-nums">
-                {timestampLabel(connection.lastRefresh)}
-              </time>
-            )}
-          </dd>
-        </dl>
-      )}
-      {connection.credential === "subscription" && connection.refreshable === false && (
-        <p className="text-xs text-muted-foreground">{tokenReplacementHelp}</p>
-      )}
-      {state?.status === "starting" && (
-        <p role="status" className="text-muted-foreground">
-          {starting}
-        </p>
-      )}
-      {state?.status === "authorizing" && (
-        <div className="space-y-3">
-          <Button
-            nativeButton={false}
-            variant="outline"
-            render={<a href={state.url} target="_blank" rel="noreferrer" />}
-          >
-            {opening}
-          </Button>
-          {state.code !== null && <p className="font-mono text-md select-all">{state.code}</p>}
-          {signIn === "claude" ? (
-            <form
-              className="space-y-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (login !== undefined)
-                  action.mutate({
-                    path: "/api/providers/code",
-                    method: "POST",
-                    body: { id: login.id, code },
-                  });
-              }}
-            >
-              <Label htmlFor={`${target}-${provider}-code`}>{codeLabel}</Label>
-              <Input
-                id={`${target}-${provider}-code`}
-                type="password"
-                autoComplete="off"
-                value={code}
-                onChange={(event) => setCode(event.target.value)}
-                required
-              />
-              <Button type="submit" disabled={busy}>
-                {busy ? working : submitCode}
-              </Button>
-            </form>
-          ) : (
-            <p role="status" className="text-muted-foreground">
-              {pending}
-            </p>
-          )}
-        </div>
-      )}
-      {waiting && login !== undefined && (
-        <Button
-          className="w-fit"
-          variant="ghost"
-          disabled={busy}
-          onClick={() =>
-            action.mutate({ path: `/api/providers/login/${login.id}`, method: "DELETE" })
-          }
-        >
-          {cancelLogin}
-        </Button>
-      )}
-      {state?.status === "failed" && <ErrorAlert message={state.message} />}
-      {state?.status === "cancelled" && (
-        <p role="status" className="text-muted-foreground">
-          {cancelled}
-        </p>
-      )}
-      {!waiting &&
-        connection.accepts.apiKey &&
-        (signIn === null ? (
-          keyForm
-        ) : (
-          <details className="space-y-3">
-            <summary className="w-fit cursor-pointer text-xs text-muted-foreground">
+          ))}
+        {connection.accepts.apiKey &&
+          (signIn === null && !connected ? (
+            <Button variant="outline" aria-expanded={keyOpen} onClick={() => setKeyOpen(!keyOpen)}>
               {apiKeyChoice}
-            </summary>
-            {keyForm}
-          </details>
-        ))}
-      {failure !== null && <ErrorAlert message={failure} />}
-    </section>
+            </Button>
+          ) : (
+            <IconAction
+              label={apiKeyChoice}
+              aria-expanded={keyOpen}
+              disabled={waiting}
+              onClick={() => setKeyOpen(!keyOpen)}
+            >
+              <KeyIcon aria-hidden="true" />
+            </IconAction>
+          ))}
+        {connected && (
+          <IconAction
+            command
+            label={disconnect(name)}
+            disabled={busy}
+            onClick={() =>
+              action.mutate({
+                path: "/api/providers/disconnect",
+                method: "POST",
+                body: { target, provider },
+              })
+            }
+          >
+            <LinkBreakIcon aria-hidden="true" />
+          </IconAction>
+        )}
+      </ItemActions>
+      {providerPanelShown(panel) && (
+        <ItemFooter>
+          <ProviderPanel
+            id={id}
+            {...panel}
+            pastesCode={signIn === "claude"}
+            code={code}
+            onCode={setCode}
+            submitCode={() => {
+              if (login !== undefined)
+                action.mutate({
+                  path: "/api/providers/code",
+                  method: "POST",
+                  body: { id: login.id, code },
+                });
+            }}
+            cancel={() => {
+              if (login !== undefined)
+                action.mutate({ path: `/api/providers/login/${login.id}`, method: "DELETE" });
+            }}
+            busy={busy}
+          />
+        </ItemFooter>
+      )}
+    </Item>
   );
 };

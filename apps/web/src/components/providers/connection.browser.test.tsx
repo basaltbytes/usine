@@ -3,8 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { expect, it } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { ProviderConnections } from "./connections";
+import { TextTooltipProvider } from "~/components/text-tooltip";
 import { timestampLabel } from "~/lib/strings";
 import {
   providerEntry,
@@ -92,17 +93,23 @@ it.each(cases)(
       flushSync(() =>
         root.render(
           <QueryClientProvider client={client}>
-            <ProviderConnections />
+            <TextTooltipProvider>
+              <ProviderConnections />
+            </TextTooltipProvider>
           </QueryClientProvider>,
         ),
       );
       await expect.element(page.getByRole("button", { name: /Replace .* login/u })).toBeVisible();
-      expect(Array.from(host.querySelectorAll("dd"), (cell) => cell.textContent)).toEqual(
-        expectedTimes,
-      );
-      expect(host.textContent?.includes("Replace the login before it expires.")).toBe(
+      // The dates are behind the status's info button, so the row keeps one line.
+      expect(host.querySelectorAll("dd")).toHaveLength(0);
+      await page.getByRole("button", { name: /^About the .* subscription$/u }).click();
+      await expect
+        .poll(() => Array.from(document.querySelectorAll("dd"), (cell) => cell.textContent))
+        .toEqual(expectedTimes);
+      expect(document.body.textContent?.includes("Replace the login before it expires.")).toBe(
         manualReplacement,
       );
+      await userEvent.keyboard("{Escape}");
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
     } finally {
       root.unmount();

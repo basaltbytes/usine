@@ -323,7 +323,8 @@
     min-height: 44px;
   }
 
-  :is([data-slot="configuration"], [data-slot="setup"]) button:has(> svg:only-child) {
+  :is([data-slot="configuration"], [data-slot="setup"])
+    button:has(> svg:only-child):not([data-slot="info-hint"]) {
     min-width: 44px;
   }
 }

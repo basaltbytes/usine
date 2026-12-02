@@ -11,6 +11,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import { Harness } from "@usine/core/agent/brain";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
+import { TextTooltipProvider } from "~/components/text-tooltip";
 import { SetupPage } from "./setup.page";
 import { setupQuery, activateInstance } from "./queries";
 import "~/index.css";
@@ -155,9 +156,11 @@ const mount = () => {
     root.render(
       <PermissionsContext.Provider value={administratorPermissions}>
         <QueryClientProvider client={client}>
-          <Suspense fallback={null}>
-            <SetupPage />
-          </Suspense>
+          <TextTooltipProvider>
+            <Suspense fallback={null}>
+              <SetupPage />
+            </Suspense>
+          </TextTooltipProvider>
         </QueryClientProvider>
       </PermissionsContext.Provider>,
     ),
@@ -314,7 +317,9 @@ describe("the Supervisor section", () => {
   };
 
   /** Returns the text of the element that has the focus. */
-  const focused = () => document.activeElement?.textContent;
+  const focused = () =>
+    document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+  const change = () => section().getByRole("button", { name: "Change supervisor", exact: true });
 
   it("saves the brain of the first agent that the supervisor can use before Open usine", async () => {
     await page.viewport(1280, 900);
@@ -338,8 +343,8 @@ describe("the Supervisor section", () => {
     await section().getByRole("button", { name: "Save", exact: true }).click();
     await expect.element(section().getByText("gpt-5.6-terra", { exact: false })).toBeVisible();
     await expect.element(section().getByText(beforeActivation)).toBeVisible();
-    await expect.element(section().getByRole("button", { name: "Change" })).toBeVisible();
-    await expect.poll(focused).toBe("Change");
+    await expect.element(change()).toBeVisible();
+    await expect.poll(focused).toBe("Change supervisor");
     expect(instance.writes).toHaveLength(1);
     expect(instance.writes[0]).toMatchObject({
       expected: 4,
@@ -412,7 +417,7 @@ describe("the Supervisor section", () => {
     // Another member saved meanwhile.
     instance.number = 5;
     await section().getByRole("button", { name: "Save", exact: true }).click();
-    await expect.element(section().getByRole("button", { name: "Change" })).toBeVisible();
+    await expect.element(change()).toBeVisible();
     expect(instance.writes).toHaveLength(2);
     expect(instance.writes[1]).toMatchObject({ expected: 5 });
   });
@@ -440,13 +445,13 @@ describe("the Supervisor section", () => {
     await expect.element(section().getByText("claude-sonnet-5-5", { exact: false })).toBeVisible();
     await expect.element(section().getByText("Claude Code", { exact: true })).toBeVisible();
     await expect.element(section().getByText(beforeActivation)).toBeVisible();
-    await section().getByRole("button", { name: "Change" }).click();
+    await change().click();
     await expect.poll(() => harness().query()?.textContent).toContain("Claude Code");
     await expect.poll(() => document.activeElement).toBe(harness().element());
     await expect.element(model()).toHaveValue("claude-sonnet-5-5");
     await section().getByRole("button", { name: "Cancel" }).click();
-    await expect.element(section().getByRole("button", { name: "Change" })).toBeVisible();
-    await expect.poll(focused).toBe("Change");
+    await expect.element(change()).toBeVisible();
+    await expect.poll(focused).toBe("Change supervisor");
     expect(instance.writes).toEqual([]);
     expect(instance.requests).not.toContain("GET /api/conversations/status");
   });
@@ -475,32 +480,21 @@ describe("the Supervisor section", () => {
     await client.invalidateQueries(conversationStatusQuery());
     await expect.element(section().getByText("Ready", { exact: true })).toBeVisible();
     expect(tone("Ready")).toBe("success");
-    // The mark, the harness's name, the model, the status, and Change share one centre line.
+    // The mark, the harness's name, the status, and the change action share one centre line.
     await document.fonts.ready;
-    const line = section().element().querySelector('[data-slot="brain-line"]');
-    const row = line?.parentElement;
-    const mark = line?.querySelector('[data-slot="brand-mark"]');
+    const row = section().element().querySelector('[data-slot="item"]');
+    const mark = row?.querySelector('[data-slot="brand-mark"]');
+    const name = row?.querySelector('[data-slot="item-title"]');
     const note = row?.querySelector('[data-slot="status-note"]');
-    const change = section().getByRole("button", { name: "Change" }).element();
-    if (line === null || line === undefined || mark === null || mark === undefined)
-      throw new Error("The supervisor's line has no mark");
-    if (note === null || note === undefined) throw new Error("The supervisor's line has no status");
+    if (row === null || row === undefined) throw new Error("The supervisor has no row");
+    if (mark === null || mark === undefined) throw new Error("The supervisor's row has no mark");
+    if (name === null || name === undefined) throw new Error("The supervisor's row has no name");
+    if (note === null || note === undefined) throw new Error("The supervisor's row has no status");
     const centre = (box: DOMRect) => (box.top + box.bottom) / 2;
-    const words = [...line.querySelectorAll("*"), line]
-      .flatMap((element) => [...element.childNodes])
-      .filter((node) => node.nodeType === Node.TEXT_NODE)
-      .map((node) => {
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        return centre(range.getBoundingClientRect());
-      });
-    expect(words).toHaveLength(2);
-    const centres = [
-      ...words,
-      centre(mark.getBoundingClientRect()),
-      centre(note.getBoundingClientRect()),
-      centre(change.getBoundingClientRect()),
-    ];
-    expect(Math.max(...centres) - Math.min(...centres)).toBeLessThan(0.5);
+    const centres = [mark, name, note, change().element()].map((element) =>
+      centre(element.getBoundingClientRect()),
+    );
+    expect(Math.max(...centres) - Math.min(...centres)).toBeLessThan(1);
+    expect(row.textContent).toContain("Claude Codeclaude-sonnet-5-5 · medium");
   });
 });

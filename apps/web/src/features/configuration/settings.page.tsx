@@ -211,11 +211,11 @@ export const SettingsPage = ({ configuration, children }: SettingsPageProps) => 
       {groups(configuration.settings).map(([group, settings]) => (
         <section key={group} className="flex flex-col gap-3">
           <h2 className="text-md font-semibold">{group}</h2>
-          <dl className="border-t">
+          <dl className="divide-y overflow-hidden rounded-lg border bg-card">
             {settings.map(({ key, value, effect }) => (
               <div
                 key={key}
-                className="grid gap-x-6 gap-y-1 border-b py-3 sm:grid-cols-[16rem_minmax(0,1fr)]"
+                className="grid gap-x-6 gap-y-1 px-3 py-3 sm:grid-cols-[16rem_minmax(0,1fr)]"
               >
                 <dt className="font-mono text-xs leading-5 text-muted-foreground">{key}</dt>
                 <dd className="flex flex-col gap-0.5 wrap-anywhere">

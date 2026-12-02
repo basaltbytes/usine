@@ -20,14 +20,16 @@ export const InfoHint = ({ label, children }: InfoHintProps) => (
       openOnHover
       delay={100}
       render={
-        // The icon is 20px; the pseudo-element makes its target 36px without reaching the label
-        // before it or the control under it.
+        // The icon stays 20px, so it doesn't change its line's height; the pseudo-element makes
+        // its target 36px, 40px on a phone, without reaching the label before it or the control
+        // under it. Its own slot keeps it out of the phone rule that widens icon buttons.
         <Button
           type="button"
           tone="muted"
           variant="ghost"
           size="icon-xs"
-          className="relative before:absolute before:-top-2.5 before:-right-2.5 before:-bottom-1.5 before:-left-1.5"
+          data-slot="info-hint"
+          className="relative before:absolute before:-top-2.5 before:-right-2.5 before:-bottom-1.5 before:-left-1.5 max-sm:before:-top-3 max-sm:before:-right-3 max-sm:before:-bottom-2"
         />
       }
       aria-label={label}

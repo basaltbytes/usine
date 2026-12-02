@@ -1,17 +1,27 @@
+import { PencilSimpleIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { ConfigurationView } from "@usine/orchestrator/operator";
 import { type ReactNode, useRef, useState } from "react";
-import { BrainLine } from "~/components/brain-line";
+import { BrandMarkIcon } from "~/components/brand-mark";
 import type { SupervisorDraft } from "~/components/configuration/supervisor-fields";
 import { ErrorAlert } from "~/components/error-alert";
 import { StatusNote } from "~/components/status-note";
-import { Button } from "~/components/ui/button";
+import { IconAction } from "~/components/icon-action";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemFooter,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "~/components/ui/item";
 import { SupervisorForm } from "~/features/setup/components/supervisor-form";
 import { runtimeQuery } from "~/features/setup/queries";
 import { supervisorCopy } from "~/features/setup/strings";
 import { rejectionMessage } from "~/lib/api";
-import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { capabilitiesQuery, useHarnessShown } from "~/lib/configuration/capabilities";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 
@@ -53,31 +63,52 @@ const SupervisorStatus = ({ ready, runtime }: SupervisorStatusProps) => {
 
 type ConfiguredSupervisorProps = {
   readonly brain: Pick<BrainSpec, "harness" | "model" | "effort">;
-  /** The **Change** button, which the caller focuses. */
+  /** The action that opens the fields, which the caller focuses. */
   readonly change: ReactNode;
 };
 
 /**
- * The configured supervisor on one line: its brain, its status, and **Change**. A status that
- * isn't ready has its reason under the line.
+ * The configured supervisor as the one row of a panel: its harness's mark and name, its model and
+ * effort, its status, and the action that changes it. A status that isn't ready has its reason
+ * under the line.
  */
 const ConfiguredSupervisor = ({ brain, change }: ConfiguredSupervisorProps) => {
   const runtime = useQuery(runtimeQuery());
   const status = useQuery({ ...conversationStatusQuery(), enabled: runtime.data === true });
+  const { label, mark } = useHarnessShown()(brain.harness);
   const reason = status.data?.state === "ready" ? null : (status.data?.reason ?? null);
   return (
-    <div className="space-y-2">
-      <div className="flex min-h-7 flex-wrap items-center gap-x-4 gap-y-2">
-        <BrainLine brain={brain} />
-        <SupervisorStatus
-          ready={status.data === undefined ? undefined : status.data.state === "ready"}
-          runtime={runtime.data}
-        />
-        <span className="ml-auto">{change}</span>
-      </div>
-      {status.error !== null && <ErrorAlert message={rejectionMessage(status.error)} />}
-      {reason !== null && <p className="text-xs text-muted-foreground">{reason}</p>}
-    </div>
+    <ItemGroup variant="panel">
+      <Item variant="row" role="listitem">
+        {mark !== null && (
+          <ItemMedia>
+            <BrandMarkIcon mark={mark} />
+          </ItemMedia>
+        )}
+        {/* On a phone, the status goes under the name, so the model keeps its width. */}
+        <ItemContent className="sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <ItemTitle>{label}</ItemTitle>
+            <span className="font-mono text-xs wrap-anywhere text-muted-foreground">
+              {`${brain.model} · ${brain.effort}`}
+            </span>
+          </div>
+          <SupervisorStatus
+            ready={status.data === undefined ? undefined : status.data.state === "ready"}
+            runtime={runtime.data}
+          />
+        </ItemContent>
+        <ItemActions className="ml-auto">{change}</ItemActions>
+        {(status.error !== null || reason !== null) && (
+          <ItemFooter>
+            <div className="flex w-full flex-col gap-2 pb-1">
+              {status.error !== null && <ErrorAlert message={rejectionMessage(status.error)} />}
+              {reason !== null && <p className="text-xs text-muted-foreground">{reason}</p>}
+            </div>
+          </ItemFooter>
+        )}
+      </Item>
+    </ItemGroup>
   );
 };
 
@@ -86,7 +117,7 @@ type SupervisorChoiceProps = {
   readonly harnesses: ReadonlyArray<Harness>;
 };
 
-/** The configured supervisor with its status and **Change**, or the fields that set it. */
+/** The configured supervisor with its status and its change action, or the fields that set it. */
 const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) => {
   const [editing, setEditing] = useState(false);
   // The control that takes the focus when it mounts: the harness after Change, and Change after
@@ -121,16 +152,16 @@ const SupervisorChoice = ({ configuration, harnesses }: SupervisorChoiceProps) =
     <ConfiguredSupervisor
       brain={configured}
       change={
-        <Button
+        <IconAction
           ref={focusOnMount("change")}
-          variant="outline"
+          label={supervisorCopy.change}
           onClick={() => {
             pendingFocus.current = "harness";
             setEditing(true);
           }}
         >
-          {supervisorCopy.change}
-        </Button>
+          <PencilSimpleIcon aria-hidden="true" />
+        </IconAction>
       }
     />
   );

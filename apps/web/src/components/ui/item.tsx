@@ -6,15 +6,30 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "~/lib/utils";
 import { Separator } from "~/components/ui/separator";
 
-function ItemGroup({ className, ...props }: React.ComponentProps<"div">) {
+const itemGroupVariants = cva("group/item-group flex w-full flex-col", {
+  variants: {
+    variant: {
+      default: "gap-4 has-data-[size=sm]:gap-2.5 has-data-[size=xs]:gap-2",
+      // One panel around its rows, which `Item`'s `row` variant divides.
+      panel: "overflow-hidden rounded-lg border bg-card",
+    },
+  },
+  defaultVariants: {
+    variant: "default",
+  },
+});
+
+function ItemGroup({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"div"> & VariantProps<typeof itemGroupVariants>) {
   return (
     <div
       role="list"
       data-slot="item-group"
-      className={cn(
-        "group/item-group flex w-full flex-col gap-4 has-data-[size=sm]:gap-2.5 has-data-[size=xs]:gap-2",
-        className,
-      )}
+      data-variant={variant}
+      className={cn(itemGroupVariants({ variant, className }))}
       {...props}
     />
   );
@@ -39,6 +54,9 @@ const itemVariants = cva(
         default: "border-transparent",
         outline: "border-border",
         muted: "border-transparent bg-muted/50",
+        // A row of a `panel` group: a hairline above every row but the first, and one height for
+        // every one-line row: its 32px actions (44px on a phone), its padding, and the hairline.
+        row: "min-h-13.25 rounded-none border-x-0 border-b-0 border-t-border first:border-t-transparent max-sm:min-h-16.25",
       },
       size: {
         default: "gap-2.5 px-3 py-2.5",
