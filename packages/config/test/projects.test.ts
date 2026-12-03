@@ -148,7 +148,7 @@ it.effect(
         yield* loop(
           "projects/two/loops/triage.md",
           'item.labels.nodes.exists(label, label.name == "wontfix")',
-          "ci:\n  fix_loop: fix\n  timeout_seconds: 60\n  on_green:\n    - { item: item.number, add: [ready-to-merge], remove: [Ready-For-Agent] }\n",
+          "ci:\n  fix_loop: fix\n  timeout_seconds: 60\n  on_green:\n    - { item: item.number, add: [ready-to-merge], remove: [Ready-For-Agent, needs-triage] }\n",
         ),
       ];
       const instance = LoadedInstance.make({
@@ -162,6 +162,11 @@ it.effect(
       const [one, two] = config.repos;
       assert(one !== undefined && two !== undefined);
       expect(boardLabels(instance, one)).toEqual(["ready-for-agent", "bug", "review-passed"]);
-      expect(boardLabels(instance, two)).toEqual(["ready-for-agent", "wontfix", "ready-to-merge"]);
+      expect(boardLabels(instance, two)).toEqual([
+        "ready-for-agent",
+        "wontfix",
+        "ready-to-merge",
+        "needs-triage",
+      ]);
     }),
 );
