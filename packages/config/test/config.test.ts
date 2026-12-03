@@ -7,11 +7,20 @@ import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Effect, Layer, Logger, Option, Result, Schema } from "effect";
 import { IpNetwork } from "effect/net";
 import { InstanceFolder } from "../src/instance-folder.ts";
-import { InstancePath } from "../src/file.ts";
 import { LoadedInstance } from "../src/instance/instance.ts";
 import { loopReferenceFailure, referenceIndex } from "../src/instance/references.ts";
 import { ManagedRepo, UsineConfig } from "../src/factory.ts";
 import { LoopFile } from "../src/loop.ts";
+import { ConfigFileError, InstancePath } from "../src/file.ts";
+import {
+  Cron,
+  IssueTrigger,
+  ScheduleTrigger,
+  TimeZone,
+  triggerCondition,
+  triggerLabelsHold,
+} from "../src/trigger.ts";
+import { GitHubLabelName } from "@usine/core/label";
 import { formatLoop, ConfigParser } from "../src/parser.ts";
 import { issueEnvironment, pullRequestEnvironment } from "../src/payload-slices.ts";
 import { matchesSelector } from "../src/selector.ts";
@@ -1084,10 +1093,26 @@ workers:
           ].join("\n"),
         );
 
+        const declaredLabelsLoop = yield* parser.parseLoopFile(
+          InstancePath.make("loops/watch-declared-labels.md"),
+          [
+            "---",
+            "trigger:",
+            "  on: pr",
+            "  label: [DECLARED, missing-required]",
+            "  without: [missing-excluded]",
+            "  if: \"item.labels.nodes.exists(label, label.name == 'Missing-Required')\"",
+            "agent: developer",
+            "---",
+            "Handle it.",
+          ].join("\n"),
+        );
+
         const warnings = yield* parser.configWarnings(config, [
           loop,
           chainedMacroLoop,
           conditionalLoop,
+          declaredLabelsLoop,
           outcomeLoop,
         ]);
         expect(warnings).toEqual([
@@ -1111,6 +1136,16 @@ workers:
             _tag: "UndeclaredTriggerLabelWarning",
             loop: "watch-conditional-label",
             label: "missing-conditional-trigger",
+          }),
+          expect.objectContaining({
+            _tag: "UndeclaredTriggerLabelWarning",
+            loop: "watch-declared-labels",
+            label: "missing-required",
+          }),
+          expect.objectContaining({
+            _tag: "UndeclaredTriggerLabelWarning",
+            loop: "watch-declared-labels",
+            label: "missing-excluded",
           }),
           expect.objectContaining({
             _tag: "UndeclaredOutcomeLabelWarning",
@@ -1217,6 +1252,126 @@ workers:
       );
     }).pipe(Effect.provide(parserLayer)),
   );
+
+  it.effect("reads trigger labels as one name or a list and writes them back", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const file = InstancePath.make("loops/review.md");
+      const parse = (trigger: string) =>
+        parser.parseLoopFile(file, `---\ntrigger:\n${trigger}agent: reviewer\n---\nReview it.`);
+
+      const single = yield* parse("  on: pr\n  label: ready-for-review\n");
+      assert(single.trigger.on === "pr");
+      expect(single.trigger.label).toEqual(["ready-for-review"]);
+      expect(single.trigger.without).toEqual([]);
+      expect(Option.isNone(triggerCondition(single.trigger))).toBe(true);
+      expect(formatLoop(single)).toContain("  label: ready-for-review\n");
+      expect(formatLoop(single)).not.toContain("without");
+      expect(formatLoop(single)).not.toContain("if:");
+
+      const listed = yield* parse(
+        "  on: issue\n  label: [a, b]\n  without: [review-passed, ready-to-merge]\n  if: 'true'\n",
+      );
+      assert(listed.trigger.on === "issue");
+      expect(listed.trigger.label).toEqual(["a", "b"]);
+      expect(listed.trigger.without).toEqual(["review-passed", "ready-to-merge"]);
+      const reparsed = yield* parser.parseLoopFile(file, formatLoop(listed));
+      expect(reparsed.trigger).toEqual(listed.trigger);
+
+      const json = yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(single);
+      expect(json.trigger).toEqual({ on: "pr", label: ["ready-for-review"] });
+      const conditionOnly = yield* parse("  on: issue\n  if: 'true'\n");
+      expect((yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(conditionOnly)).trigger).toEqual({
+        on: "issue",
+        if: "true",
+      });
+    }).pipe(Effect.provide(parserLayer)),
+  );
+
+  it.effect("rejects trigger labels that can't select an item, with their field path", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const file = InstancePath.make("loops/review.md");
+      const parse = (trigger: string) =>
+        parser.parseLoopFile(file, `---\ntrigger:\n${trigger}agent: reviewer\n---\nReview it.`);
+      const paths = (failure: ConfigFileError) => failure.details?.map(({ path }) => path);
+
+      const neither = yield* parse("  on: pr\n").pipe(Effect.flip);
+      expect(neither.stage).toBe("schema");
+      expect(paths(neither)).toContainEqual(["trigger", "if"]);
+      expect(neither.message).toContain("Expected an `if` condition or a `label`");
+      const emptyLabel = yield* parse("  on: pr\n  label: []\n").pipe(Effect.flip);
+      expect(paths(emptyLabel)).toContainEqual(["trigger", "if"]);
+
+      const both = yield* parse("  on: issue\n  label: [a, b]\n  without: [c, B]\n").pipe(
+        Effect.flip,
+      );
+      expect(paths(both)).toContainEqual(["trigger", "without", 1]);
+      expect(both.message).toContain("Expected `B` in only one of `label` and `without`");
+
+      const schedule = yield* parse(
+        "  on: schedule\n  cron: '0 9 * * *'\n  if: 'true'\n  label: a\n",
+      ).pipe(Effect.flip);
+      expect(schedule.stage).toBe("schema");
+      expect(paths(schedule)).toContainEqual(["trigger", "label"]);
+      const scheduleWithout = yield* parse(
+        "  on: schedule\n  cron: '0 9 * * *'\n  if: 'true'\n  without: [a]\n",
+      ).pipe(Effect.flip);
+      expect(paths(scheduleWithout)).toContainEqual(["trigger", "without"]);
+
+      for (const [trigger, message] of [
+        ["  on: pr\n  label: [a, A]\n", "unique GitHub label names, ignoring case"],
+        ["  on: pr\n  label: ' a '\n", "GitHub label name without surrounding whitespace"],
+        [`  on: pr\n  without: [${"x".repeat(51)}]\n  if: 'true'\n`, "at most 50 characters"],
+      ] as const) {
+        expect((yield* parse(trigger).pipe(Effect.flip)).message).toContain(message);
+      }
+
+      const valid = yield* parse("  on: pr\n  label: a\n");
+      const json = yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(valid).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
+      );
+      const checked = yield* parser.checkLoopDraft(
+        file,
+        { value: { ...json, trigger: { on: "pr", label: ["a"], without: ["A"] } } },
+        Option.none(),
+      );
+      expect(Option.isNone(checked.loop)).toBe(true);
+      expect(checked.problems.flatMap((problem) => paths(problem) ?? [])).toContainEqual([
+        "trigger",
+        "without",
+        0,
+      ]);
+    }).pipe(Effect.provide(parserLayer)),
+  );
+
+  it("matches trigger labels ignoring case", () => {
+    const trigger = (label: ReadonlyArray<string>, without: ReadonlyArray<string>) =>
+      IssueTrigger.make({
+        on: "issue",
+        label: label.map((name) => GitHubLabelName.make(name)),
+        without: without.map((name) => GitHubLabelName.make(name)),
+      });
+    expect(triggerLabelsHold(trigger(["a"], []), ["a"])).toBe(true);
+    expect(triggerLabelsHold(trigger(["a"], []), ["b"])).toBe(false);
+    expect(triggerLabelsHold(trigger(["a"], []), [])).toBe(false);
+    expect(triggerLabelsHold(trigger(["a", "b"], []), ["b"])).toBe(true);
+    expect(triggerLabelsHold(trigger(["a"], ["c"]), ["a", "c"])).toBe(false);
+    expect(triggerLabelsHold(trigger(["a"], ["c"]), ["a", "d"])).toBe(true);
+    expect(triggerLabelsHold(trigger(["A"], []), ["a"])).toBe(true);
+    expect(triggerLabelsHold(trigger(["a"], ["C"]), ["A", "c"])).toBe(false);
+    expect(
+      triggerLabelsHold(
+        ScheduleTrigger.make({
+          on: "schedule",
+          if: Source.make("true"),
+          cron: Cron.make("0 9 * * *"),
+          tz: TimeZone.make("UTC"),
+        }),
+        [],
+      ),
+    ).toBe(true);
+  });
 
   it.effect("accepts integer priorities and checks CEL priorities against the trigger stream", () =>
     Effect.gen(function* () {

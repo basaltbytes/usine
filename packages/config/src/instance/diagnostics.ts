@@ -18,16 +18,16 @@ export class UndeclaredLaneLabelWarning extends Schema.TaggedClass<
 }) {}
 
 /**
- * A label literal in a loop condition absent from the instance's declared labels; this warning
- * does not block loading.
+ * A label in a loop trigger's `label` or `without` list, or a label literal in its condition, absent
+ * from the instance's declared labels; this warning does not block loading.
  */
 export class UndeclaredTriggerLabelWarning extends Schema.TaggedClass<
   UndeclaredTriggerLabelWarning,
   Brand.Brand<"@usine/config/instance/diagnostics/UndeclaredTriggerLabelWarning">
 >("@usine/config/UndeclaredTriggerLabelWarning")("UndeclaredTriggerLabelWarning", {
-  /** The loop whose condition references the label. */
+  /** The loop whose trigger references the label. */
   loop: LoopFile.fields.name,
-  /** The label literal absent from the instance declarations. */
+  /** The label absent from the instance declarations. */
   label: GitHubLabelName,
 }) {}
 
