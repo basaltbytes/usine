@@ -3,7 +3,12 @@ import { Option } from "effect";
 import { LabelBadge } from "~/components/label-badge";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Label } from "~/components/ui/label";
-import { arrayValue, stringValue, type FormFieldsProps } from "~/features/configuration/lib/forms";
+import {
+  arrayValue,
+  stringValue,
+  withField,
+  type FormFieldsProps,
+} from "~/features/configuration/lib/forms";
 import { objectValue } from "~/lib/configuration/json";
 import { loopFormCopy } from "~/features/configuration/strings";
 
@@ -25,8 +30,7 @@ export const TriggerLabelFields = ({
   const toggle = (key: "label" | "without", name: string, checked: boolean) => {
     const remaining = selected(key).filter((entry) => !sameLabel(entry, name));
     const next = checked ? [...remaining, name] : remaining;
-    const { [key]: _previous, ...fields } = trigger;
-    onChange({ ...value, trigger: next.length === 0 ? fields : { ...fields, [key]: next } });
+    onChange(withField(value, `trigger.${key}`, next.length === 0 ? undefined : next));
   };
   return (
     <div className="space-y-3">
