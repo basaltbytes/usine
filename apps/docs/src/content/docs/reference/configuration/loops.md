@@ -25,11 +25,10 @@ The names below identify fields in the text editor. The form provides controls f
 | `labels` | label changes | omitted | Labels that usine changes on the item when an attempt starts and when it ends with a question or a blocker. Not allowed on schedule loops. |
 | `ci` | CI policy | omitted | Required checks and fix loop after an agent pushes. |
 
-For example, choose the issue stream, agent `developer`, approval `required`, and this condition:
+For example, choose the issue stream, agent `developer`, approval `required`, label `ready-for-agent`, and this condition:
 
 ```cel
-item.state == "OPEN" &&
-item.labels.nodes.exists(label, label.name == "ready-for-agent")
+item.state == "OPEN"
 ```
 
 Use a task such as:
@@ -45,9 +44,25 @@ Run the repository checks and push before finishing. Do not merge.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `on` | `issue`, `pr`, or `schedule` | required | State stream evaluated by the trigger. |
-| `if` | boolean CEL expression | required | Condition evaluated against the stream's `item` and `repo` variables. |
+| `label` | label name or list of label names | omitted | Labels of which an issue or pull request must have at least one. Not allowed on schedule triggers. |
+| `without` | list of label names | omitted | Labels of which an issue or pull request must have none. Not allowed on schedule triggers. |
+| `if` | boolean CEL expression | required unless `label` is set | Condition evaluated against the stream's `item` and `repo` variables. |
 | `cron` | five-field cron string | required for schedules | Scheduled times, accepted only with the schedule stream. |
 | `tz` | IANA time zone | `UTC` | Time zone for a schedule trigger. |
+
+An issue or pull request trigger matches when the item has one of the `label` labels, none of the `without` labels, and its `if` condition is true. A trigger that sets only `label` matches every item with that label, and a trigger that sets neither `label` nor `if` fails to load. For example, this review trigger declares the labels it starts on and keeps the other checks in `if`:
+
+```yaml
+trigger:
+  on: pr
+  label: ready-for-review
+  without: [review-passed, ready-to-merge]
+  if: item.state == "OPEN" && !item.isDraft && item.mergeable != "CONFLICTING"
+```
+
+usine evaluates `if` only on items that pass the label checks. When an item doesn't match, usine logs `Item did not match its loop trigger` with a `reason`: `missing-label` when the item has none of the `label` labels, `excluded-label` when it has a `without` label, and `condition-false` when `if` is false.
+
+Label names compare without case sensitivity, so `label: Ready` matches an item labeled `ready`. A label can't appear in both `label` and `without`, and a list can't repeat a label. `if` can also read labels, for example to check who added one through `item.labelEvents`. A label in `label`, `without`, or the condition that `usine.yaml` doesn't declare under `labels` still loads, but usine logs `Loop trigger references an undeclared GitHub label`, and the loop's page in **Configuration > Loops** shows a warning under its trigger. The loop's page shows `label` and `without` above the condition. In the loop form, choose them from the declared labels.
 
 For example, a weekly schedule uses cron `0 6 * * 1`, time zone `Europe/Paris`, and condition `true`. After downtime, only the latest missed tick fires, once per selected repository. On a daylight saving change, a local time that the clock skips fires later by the length of the gap, so `30 2 * * *` fires at 03:30 on the spring-forward day in `Europe/Paris`. A local time that occurs twice fires at both instants.
 

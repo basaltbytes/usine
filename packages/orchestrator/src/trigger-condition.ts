@@ -1,7 +1,6 @@
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
-import { environmentFor, repositoryContext } from "@usine/config/payload-slices";
 import { matchesLoop } from "@usine/config/project";
 import { sameAgent } from "@usine/core/agent";
 import { canonicalRepositoryName } from "@usine/core/repository";
@@ -22,6 +21,7 @@ import {
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 import { needsCiFix } from "./polling/ci-fix-state.ts";
+import { evaluateTrigger } from "./polling/loop-evaluation.ts";
 import { repositoryFailureLogFields } from "./polling/cycle.ts";
 import {
   loopSettings,
@@ -41,8 +41,8 @@ const logFields = (submission: Submission) => ({
 
 /**
  * Re-evaluates a queued Event's trigger against a fresh GitHub snapshot of its Item. Returns
- * `ItemGone` if the Item no longer exists, and `Undetermined` on any other GitHub failure or
- * after five seconds. A queued trigger match keeps its saved settings and takes the loaded
+ * `ItemGone` if the Item no longer exists, and `Undetermined` when the Item's labels don't decode,
+ * on any other GitHub failure, or after five seconds. A queued trigger match keeps its saved settings and takes the loaded
  * definition of its Loop's Agent, so a run held for the Agent's configuration opens with the
  * corrected Agent. A queued CI fix keeps its recorded prompt and failure evidence; its approval,
  * Agent, models, permissions, CI policy, generated CI handoff instructions, outcome labels, and
@@ -179,18 +179,17 @@ export const triggerConditionLayer: Layer.Layer<
         });
         return holds ? matches : TriggerRecheck.NoLongerMatches();
       }
-      const holds = yield* expressions.evaluateBoolean(
-        loop.trigger.if,
-        environmentFor(loop.trigger.on),
-        { repo: repositoryContext(repository), item: snapshot.payload },
+      const verdict = yield* evaluateTrigger(loop, repository, snapshot.payload).pipe(
+        Effect.provideService(ExpressionEngine, expressions),
       );
       yield* Effect.logInfo("Queued Event re-evaluated against the Item's current state", {
         ...fields,
         item: number,
         contentHash: snapshot.contentHash,
-        holds,
+        holds: verdict === "matched",
+        reason: verdict,
       });
-      return holds ? matches : TriggerRecheck.NoLongerMatches();
+      return verdict === "matched" ? matches : TriggerRecheck.NoLongerMatches();
     });
 
     const recheck = Effect.fn("TriggerCondition.recheck")(function* (submission: Submission) {
@@ -221,14 +220,21 @@ export const triggerConditionLayer: Layer.Layer<
       // and block the Item or an operator retry.
       return yield* evaluate(loop, repository, submission, settings.value).pipe(
         Effect.timeout("5 seconds"),
-        Effect.catchTag("GitHubItemNotFoundError", (error) =>
-          Effect.logInfo("Queued Event's Item is gone from GitHub; its Events are revoked", {
-            ...fields,
-            item: error.item,
-            errorTag: error._tag,
-            message: error.message,
-          }).pipe(Effect.as(TriggerRecheck.ItemGone())),
-        ),
+        Effect.catchTags({
+          GitHubItemNotFoundError: (error) =>
+            Effect.logInfo("Queued Event's Item is gone from GitHub; its Events are revoked", {
+              ...fields,
+              item: error.item,
+              errorTag: error._tag,
+              message: error.message,
+            }).pipe(Effect.as(TriggerRecheck.ItemGone())),
+          InvalidItemLabelsError: (error) =>
+            Effect.logWarning("Trigger re-check could not read the Item's labels", {
+              ...fields,
+              errorTag: error._tag,
+              message: error.message,
+            }).pipe(Effect.as(TriggerRecheck.Undetermined({ settings: settings.value }))),
+        }),
         Effect.catch((error) =>
           Effect.logWarning("Trigger re-check could not read the Item's current state", {
             ...fields,

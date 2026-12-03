@@ -792,6 +792,41 @@ describe("GitHubPolling", () => {
     }).pipe(Effect.provide(pollingLayer(client)));
   });
 
+  it.effect("changes the content hash when a label is added and restores it when removed", () => {
+    const timestamps = {
+      createdAt: "2026-08-30T10:00:00Z",
+      updatedAt: "2026-08-30T20:00:00Z",
+      commentCreatedAt: "2026-08-30T12:00:00Z",
+    };
+    const ready = issuePayload(timestamps);
+    const excluded = {
+      ...ready,
+      labels: { totalCount: 2, nodes: [{ name: "ready" }, { name: "review-passed" }] },
+    };
+    const versions = [ready, excluded, ready];
+    let requests = 0;
+    const client = HttpClient.make((request) =>
+      Effect.sync(() => {
+        const issue = versions[requests] ?? assert.fail("unexpected snapshot request");
+        requests += 1;
+        return response(request, { data: { repository: { issue } } });
+      }),
+    );
+
+    return Effect.gen(function* () {
+      const polling = yield* GitHubPolling;
+      const changed = ChangedIssue.make({
+        number: 28,
+        updatedAt: DateTime.makeUnsafe("2026-08-30T20:00:00Z"),
+      });
+      const before = yield* polling.snapshot(repository, changed);
+      const added = yield* polling.snapshot(repository, changed);
+      const removed = yield* polling.snapshot(repository, changed);
+      assert.notStrictEqual(before.contentHash, added.contentHash);
+      assert.strictEqual(before.contentHash, removed.contentHash);
+    }).pipe(Effect.provide(pollingLayer(client)));
+  });
+
   it.effect("fetches the complete pull-request slice selected by a changed PR", () => {
     let captured: HttpClientRequest.HttpClientRequest | undefined;
     const client = HttpClient.make((request) => {

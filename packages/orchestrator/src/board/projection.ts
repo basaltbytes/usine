@@ -27,7 +27,8 @@ import {
 } from "../operator/board.ts";
 import { type RunSummaryView } from "../operator/run.ts";
 import type { RunUsageView } from "../operator/usage/view.ts";
-import { payloadLabels, projectedItem, type ProjectedItem } from "./items.ts";
+import { payloadLabels } from "../item-labels.ts";
+import { projectedItem, type ProjectedItem } from "./items.ts";
 import { taskCards } from "./tasks.ts";
 
 interface LaneDefinition {

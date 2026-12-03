@@ -6,6 +6,7 @@ import type { LoadedInstance } from "@usine/config/instance";
 import type { ManagedRepo } from "@usine/config/factory";
 import { ConfigParser } from "@usine/config/parser";
 import { labelsForRepository, matchesLoop } from "@usine/config/project";
+import { triggerLabels } from "@usine/config/trigger";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import { CursorKey, CursorStore } from "@usine/engine/cursor";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
@@ -107,8 +108,12 @@ interface FailingItemRetries {
 const cursorKey = (repository: ManagedRepo): CursorKey =>
   CursorKey.make(`github-poll:${canonicalRepositoryName(repository.name)}`);
 
-const watchKey = ({ loop }: ResolvedLoop): WatchKey =>
-  WatchKey.make(jsonKey([loop.name, loop.trigger.on, loop.trigger.if]));
+// A trigger without labels keeps the key of a trigger written before `label` and `without`.
+const watchKey = ({ loop: { name, trigger } }: ResolvedLoop): WatchKey => {
+  const { label, without } = triggerLabels(trigger);
+  const labels = label.length === 0 && without.length === 0 ? [] : [label, without];
+  return WatchKey.make(jsonKey([name, trigger.on, trigger.if ?? null, ...labels]));
+};
 
 const watchedRepositories = (
   instance: LoadedInstance,

@@ -68707,8 +68707,31 @@
             ]
           },
           "condition": {
-            "type": "string",
-            "pattern": "\\S"
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\S(?:.*\\S)?$",
+              "maxLength": 50
+            }
+          },
+          "without": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\S(?:.*\\S)?$",
+              "maxLength": 50
+            }
           },
           "cron": {
             "anyOf": [
@@ -68854,6 +68877,8 @@
           "file",
           "stream",
           "condition",
+          "label",
+          "without",
           "cron",
           "timeZone",
           "selector",

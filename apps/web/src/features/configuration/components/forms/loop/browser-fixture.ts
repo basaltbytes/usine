@@ -66,13 +66,13 @@ export const loopEditorResponses = async (
     const draft = Schema.decodeUnknownSync(Schema.Struct({ value: Schema.JsonObject }))(
       route.request().postDataJSON(),
     );
-    const trigger = Schema.decodeUnknownSync(Schema.Struct({ if: Schema.String }))(
-      draft.value.trigger,
-    );
+    const trigger = Schema.decodeUnknownSync(
+      Schema.Struct({ if: Schema.optionalKey(Schema.String) }),
+    )(draft.value.trigger);
     await route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
-        problems: trigger.if.includes("unknown")
+        problems: (trigger.if ?? "").includes("unknown")
           ? [
               {
                 path: ["trigger", "if"],

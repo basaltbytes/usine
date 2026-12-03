@@ -7,7 +7,7 @@ import { Button } from "~/components/ui/button";
 import { Label } from "~/components/ui/label";
 import { NativeSelect } from "~/components/ui/native-select";
 import { PromptMarkdown } from "~/features/configuration/components/prompt";
-import { stringValue, type FormFieldsProps } from "~/features/configuration/lib/forms";
+import { stringValue, withField, type FormFieldsProps } from "~/features/configuration/lib/forms";
 import { objectValue } from "~/lib/configuration/json";
 import { loopCheckQuery } from "~/features/configuration/queries";
 import { loopFormCopy, projectCopy } from "~/features/configuration/strings";
@@ -16,6 +16,7 @@ import { Fields } from "~/features/configuration/components/forms/fields";
 import { ExpressionField } from "./expression";
 import { SelectorFields } from "./selector";
 import { LoopPreview } from "./preview";
+import { TriggerLabelFields } from "./trigger-labels";
 
 type LoopFieldsProps = FormFieldsProps & { readonly name: string };
 export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
@@ -53,10 +54,14 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
           const next = objectValue(value.trigger);
           if (next.on !== stream) {
             const { cron: _cron, tz: _tz, ...trigger } = next;
+            // A schedule trigger reads no labels and needs a condition.
+            const { label: _label, without: _without, ...scheduled } = trigger;
             fields.onChange({
               ...value,
               trigger:
-                next.on === "schedule" ? { ...trigger, cron: "0 9 * * *", tz: "UTC" } : trigger,
+                next.on === "schedule"
+                  ? { if: "true", ...scheduled, cron: "0 9 * * *", tz: "UTC" }
+                  : trigger,
             });
           } else fields.onChange(value);
         }}
@@ -70,8 +75,20 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
             : []),
         ]}
       />
+      {stream !== "schedule" && (
+        <TriggerLabelFields {...props} labels={configuration.data?.labels ?? []} />
+      )}
       <ExpressionField
         {...props}
+        onChange={(value) => {
+          // An issue or pull request trigger with a blank condition has none.
+          const condition = stringValue(objectValue(value.trigger).if);
+          fields.onChange(
+            stream !== "schedule" && condition.trim() === ""
+              ? withField(value, "trigger.if", undefined)
+              : value,
+          );
+        }}
         path="trigger.if"
         label={loopFormCopy.condition}
         stream={stream}
