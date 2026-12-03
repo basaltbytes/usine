@@ -1,11 +1,38 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Sink, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
-import { boundedLines, MAX_PROTOCOL_LINE_BYTES } from "../../src/child-host/lines.ts";
+import {
+  boundedLines,
+  DROPPED_LINE_HEAD_BYTES,
+  MAX_PROTOCOL_LINE_BYTES,
+} from "../../src/child-host/lines.ts";
 import { startChildProcess } from "../../src/child-host/node.ts";
 import { scriptedCommand, scriptedTarget } from "./scripted-owner.ts";
 
 const encoder = new TextEncoder();
+const MIB = 1024 ** 2;
+const LIMIT = 2 * DROPPED_LINE_HEAD_BYTES;
+
+/** Returns `length` ASCII letters, so that each prefix of the text is distinct. */
+const letters = (length: number): string =>
+  Array.from({ length }, (_, index) => String.fromCharCode(97 + (index % 26))).join("");
+
+/** Splits `text` into chunks of `size` bytes, regardless of line boundaries. */
+const chunked = (text: string, size: number): Array<Uint8Array> => {
+  const bytes = encoder.encode(text);
+  return Array.from({ length: Math.ceil(bytes.length / size) }, (_, index) =>
+    bytes.subarray(index * size, (index + 1) * size),
+  );
+};
+
+/** Returns a line of exactly `sizeBytes` ASCII bytes, padded with `A` between `before` and `after`. */
+const paddedLine = (before: string, after: string, sizeBytes: number): string =>
+  `${before}${"A".repeat(sizeBytes - before.length - after.length)}${after}`;
+
+const dropped = (line: string, sizeBytes = line.length) => ({
+  sizeBytes,
+  head: line.slice(0, DROPPED_LINE_HEAD_BYTES),
+});
 
 describe("bounded protocol lines", () => {
   it.effect("decodes split UTF-8, CRLF, and a final line at the byte limit", () =>
@@ -31,6 +58,107 @@ describe("bounded protocol lines", () => {
         "discard",
       ).pipe(Stream.runCollect);
       assert.deepStrictEqual(lines, ["complete"]);
+    }),
+  );
+
+  it.effect("drops a line that passes the limit across chunk boundaries", () =>
+    Effect.gen(function* () {
+      const crossed = letters(3000);
+      const early = letters(2600).toUpperCase();
+      const lines = yield* boundedLines(
+        Stream.make(
+          ...chunked(crossed, 700),
+          encoder.encode(`\n${early.slice(0, 500)}`),
+          encoder.encode(`${early.slice(500)}\nnext\n`),
+        ),
+        "drop",
+        "discard",
+        LIMIT,
+      ).pipe(Stream.runCollect);
+      assert.deepStrictEqual(lines, [dropped(crossed), dropped(early), "next"]);
+    }),
+  );
+
+  it.effect("keeps a line that ends exactly at the limit and drops one byte more", () =>
+    Effect.gen(function* () {
+      const atLimit = "x".repeat(LIMIT);
+      const overLimit = "y".repeat(LIMIT + 1);
+      const lines = yield* boundedLines(
+        Stream.make(encoder.encode(`${atLimit}\n${overLimit}\n`)),
+        "drop",
+        "discard",
+        LIMIT,
+      ).pipe(Stream.runCollect);
+      assert.deepStrictEqual(lines, [atLimit, dropped(overLimit)]);
+    }),
+  );
+
+  it.effect("continues with the line after a dropped one", () =>
+    Effect.gen(function* () {
+      const long = "z".repeat(5000);
+      const unfinished = "w".repeat(4000);
+      const source = Stream.make(encoder.encode(`${long}\r\nvalid\r\n${unfinished}`));
+      const emitted = yield* boundedLines(source, "drop", "emit", LIMIT).pipe(Stream.runCollect);
+      assert.deepStrictEqual(emitted, [dropped(long, 5001), "valid", dropped(unfinished)]);
+      const discarded = yield* boundedLines(source, "drop", "discard", LIMIT).pipe(
+        Stream.runCollect,
+      );
+      assert.deepStrictEqual(discarded, [dropped(long, 5001), "valid"]);
+    }),
+  );
+
+  it.effect("reads the events after a recorded-size tool_execution_end of an image read", () =>
+    Effect.gen(function* () {
+      // Sizes from docs/research/pi-rpc-adapter.md, for a read of a 3,355,433-byte PNG.
+      const toolEnd = paddedLine(
+        '{"type":"tool_execution_end","toolCallId":"call_01JZ8Q7W5V3X9K2M4N6P8R0T1Y|fc_68a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5","toolName":"read","result":{"content":[{"type":"image","mimeType":"image/png","data":"',
+        '"}]},"isError":false}',
+        Math.round(8.53 * MIB),
+      );
+      const toolResult = (type: string) =>
+        paddedLine(
+          `{"type":"${type}","message":{"role":"toolResult","toolCallId":"call_01JZ8Q7W5V3X9K2M4N6P8R0T1Y","content":[{"type":"image","data":"`,
+          '"}]}}',
+          Math.round(4.27 * MIB),
+        );
+      const after = [
+        '{"type":"turn_start"}',
+        '{"type":"message_start","message":{"role":"assistant","content":[]}}',
+        '{"type":"agent_settled"}',
+      ];
+      const oversized = [toolEnd, toolResult("message_start"), toolResult("message_end")];
+      const lines = yield* boundedLines(
+        Stream.fromIterable(chunked(`${[...oversized, ...after].join("\n")}\n`, 65536)),
+        "drop",
+        "discard",
+      ).pipe(Stream.runCollect);
+      assert.deepStrictEqual(lines, [...oversized.map((line) => dropped(line)), ...after]);
+      // The kept 1 KiB holds the fields that Pi writes before the image, even with a long call ID.
+      assert.include(dropped(toolEnd).head, '"toolName":"read"');
+    }),
+  );
+
+  it.effect("holds memory at the limit while it drops a 256 MiB line", () =>
+    Effect.gen(function* () {
+      const chunk = encoder.encode("x".repeat(MIB));
+      const baseline = process.memoryUsage().arrayBuffers;
+      let peak = baseline;
+      const lines = yield* boundedLines(
+        Stream.concat(
+          Stream.fromIterable(Array.from({ length: 256 }, () => chunk)),
+          Stream.make(encoder.encode("\ndone\n")),
+        ).pipe(
+          Stream.tap(() =>
+            Effect.sync(() => {
+              peak = Math.max(peak, process.memoryUsage().arrayBuffers);
+            }),
+          ),
+        ),
+        "drop",
+        "discard",
+      ).pipe(Stream.runCollect);
+      assert.deepStrictEqual(lines, [dropped("x".repeat(MIB), 256 * MIB), "done"]);
+      assert.isBelow(peak - baseline, 32 * MIB);
     }),
   );
 
