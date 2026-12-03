@@ -7,7 +7,7 @@ Move a task to a configured label lane and let its matching loop start.
 
 ## Prerequisites
 
-A project with authored label lanes and project operator access or a higher role.
+A project with authored label lanes and project operator access or a higher role. A board without a lane map has read-only lanes and a **Set up lanes** link; see [Standard lane map](/reference/configuration/projects/#standard-lane-map).
 
 ## Procedure
 

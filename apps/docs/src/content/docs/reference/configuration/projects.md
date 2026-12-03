@@ -40,7 +40,27 @@ lanes:
 
 Each source sets exactly one of `label` or `state`. A source can appear in only one lane of a project. For example, `{ label: ready-for-agent }` makes a lane accept board moves; `{ state: pr-merged }` makes it reflect a GitHub state.
 
-The board places a task using its current item. Closed or merged items use the first matching state lane. Open items use the first matching label lane, then a matching state lane. During a running attempt, if no current label matches, the board also checks the labels recorded when the run matched. A task with no matching lane appears in **Unmapped**. Without authored lanes, the board shows read-only lanes for repository labels.
+The board places a task using its current item. Closed or merged items use the first matching state lane. Open items use the first matching label lane, then a matching state lane. During a running attempt, if no current label matches, the board also checks the labels recorded when the run matched. A task with no matching lane appears in **Unmapped**.
+
+Without authored lanes, the board shows read-only lanes: **Backlog** for open issues, one lane for each label that the configuration declares or that a loop of the repository checks in its trigger, requires in `outcome_labels`, or changes in `ci.on_green`, and **Done** for closed issues and closed or merged pull requests. Other labels show only on the cards. The board links to **Set up lanes**, which writes a lane map.
+
+### Standard lane map
+
+**Set up lanes** offers this lane map, in board order:
+
+| Lane | Sources |
+| --- | --- |
+| Backlog | `{ state: issue-open }`: open issues with no lane label |
+| Ready | `{ label: ready-for-agent }` |
+| In progress | `{ label: agent-in-progress }` |
+| Review | `{ label: ready-for-review }`, `{ label: agent-review-findings }`, `{ label: review-passed }` |
+| Ready to merge | `{ label: ready-to-merge }` |
+| Needs you | `{ label: ready-for-human }` |
+| Done | `{ state: issue-closed }`, `{ state: pr-closed }`, `{ state: pr-merged }` |
+
+For each standard label, choose a label of the project's repositories, the standard label, or **None**. The step preselects the repository label whose name matches the standard label without case sensitivity, and otherwise the standard label. A lane whose labels are all **None** is left out. The labels that the board shows as lanes without a lane map, and that the standard map doesn't name, follow as more lanes, before **Done**; clear one to leave it out.
+
+**Save lanes** writes one configuration revision with the project's `lanes` and a [label declaration](#label-declaration) for each chosen label that a project repository doesn't have; polling creates those labels. The step never renames or deletes a GitHub label. Declaring a label needs the `admin` role on the instance; a project maintainer can save a map whose labels all exist. **Skip** opens the board without a lane map. The step is at `/projects/<id>/lanes`, and **Open usine** at the end of setup opens it for the first project without a lane map.
 
 Moving a task into a label lane adds that lane's labels and removes the other authored lanes' labels in the current item's repository. It does not close or merge the item. Later label lanes receive higher queue rank when [loop priorities](/reference/configuration/loops/#priority) are equal.
 

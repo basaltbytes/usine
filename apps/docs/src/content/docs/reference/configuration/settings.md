@@ -205,7 +205,7 @@ settings:
 With `essential`, every member, including instance admins, sees these pages:
 
 - **Overview**, without **Statistics**.
-- Each project's **Board** and **Tasks** list.
+- Each project's **Board** and **Tasks** list, and **Set up lanes** for a project without a lane map.
 - Task pages and run pages, with their actions, such as **Approve**.
 - The supervisor inbox in the page header and **Conversations**, while `GET /api/conversations/status` reports the [supervisor](#supervisor) as `ready`.
 

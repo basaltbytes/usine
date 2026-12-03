@@ -5,5 +5,29 @@ projects:
   - id: scratch
     name: Scratch
     repositories: [YOUR_GITHUB_LOGIN/usine-scratch]
+    lanes:
+      - name: Backlog
+        sources: [{ state: issue-open }]
+      - name: Ready
+        sources: [{ label: ready-for-agent }]
+      - name: In progress
+        sources: [{ label: agent-in-progress }]
+      - name: Review
+        sources:
+          - { label: ready-for-review }
+          - { label: agent-review-findings }
+          - { label: review-passed }
+      - name: Ready to merge
+        sources: [{ label: ready-to-merge }]
+      - name: Needs you
+        sources: [{ label: ready-for-human }]
+      - name: Done
+        sources: [{ state: issue-closed }, { state: pr-closed }, { state: pr-merged }]
 labels:
   - name: ready-for-agent
+  - name: agent-in-progress
+  - name: ready-for-review
+  - name: agent-review-findings
+  - name: review-passed
+  - name: ready-to-merge
+  - name: ready-for-human

@@ -82,7 +82,7 @@ The lane heading shows the name, card count, and the labels (in GitHub colors) a
 
 Between two adjacent authored label-backed lanes, an arrow at the end of the left lane's heading points to the next lane and names the loops whose trigger currently matches one of its tasks, open run or not, with `paused` after paused ones. It's blue if one has a queued or running run on the lane's tasks, peach if all their open runs wait for approval, and unlabeled if no loop matches.
 
-Only authored label-backed lanes accept moves, and only if another writable lane exists; proposed, state-only, and unmatched lanes are read-only. A board with proposed lanes explains how to enable moves: edit the project in **Configuration > Projects** and add lanes with labels.
+Only authored label-backed lanes accept moves, and only if another writable lane exists; proposed, state-only, and unmatched lanes are read-only. A board with proposed lanes links to the lane step at `/projects/<project>/lanes`, which maps each lane of the standard lane map to a GitHub label of the project's repositories, offers the labels that usine uses as more lanes, and saves the map in one revision. **Open usine** at the end of setup opens the lane step of the first project without a lane map. Both work with `settings.web_pages: essential`.
 
 ### Task cards
 
