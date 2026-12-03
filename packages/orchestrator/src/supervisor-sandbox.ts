@@ -1,6 +1,6 @@
 import {
-  SupervisorSandbox,
-  type SupervisorSandboxService,
+  SupervisorPlacement,
+  type SupervisorPlacementService,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
 import type { InstanceDirectory, InstanceId } from "@usine/core/instance";
@@ -25,7 +25,7 @@ import { instanceModelRoute } from "./model-route.ts";
  */
 export const reportSupervisorAvailability = Effect.fn("Supervisor.reportAvailability")(function* (
   configured: boolean,
-  sandbox: SupervisorSandboxService,
+  sandbox: SupervisorPlacementService,
 ) {
   if (!configured) return;
   const unavailable = yield* sandbox.checked;
@@ -37,9 +37,9 @@ export const reportSupervisorAvailability = Effect.fn("Supervisor.reportAvailabi
 
 /**
  * The orchestrator's supervisor sandbox: a container per turn on this host, with the attempt
- * image, whose model requests go through the instance's gateway route, and the conversations'
- * saved homes under `.usine/supervisor/homes`. Builds without a container runtime or a gateway,
- * and then logs the reason when the instance configures a supervisor.
+ * image, whose model requests go through the instance's model route, a worker gateway or this
+ * host, and the conversations' saved homes under `.usine/supervisor/homes`. Builds without a
+ * container runtime, and then logs the reason when the instance configures a supervisor.
  */
 export const supervisorSandboxLayer = (
   instanceDirectory: InstanceDirectory,
@@ -67,7 +67,7 @@ export const supervisorSandboxLayer = (
         Layer.tap((context) =>
           reportSupervisorAvailability(
             Option.isSome(startup.config.settings.supervisor),
-            Context.get(context, SupervisorSandbox),
+            Context.get(context, SupervisorPlacement),
           ).pipe(Effect.forkScoped({ startImmediately: true })),
         ),
       );

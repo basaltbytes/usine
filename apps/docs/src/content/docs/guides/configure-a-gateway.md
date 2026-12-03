@@ -65,7 +65,7 @@ Instance admin access, a matching usine checkout, a Hetzner project, the `hcloud
 
    Add `--target usine-gateway` when the instance has several gateways. Add `--api-key` for masked API-key entry. usine transfers completed credentials through the gateway admin API over SSH, saves them with mode `0600`, and updates the workers’ `llm_providers` in a configuration revision. Claude selects `anthropic-messages`; ChatGPT selects `openai-responses`; `usine login opencode-go --api-key` selects `opencode-go`. Routing changes only for providers that the orchestrator's harnesses use. No provider credential requires a manual SSH transfer or service reload. For another provider, run `usine login <provider ID> --api-key`.
 
-   Settings shows each credential kind, reported expiry, and last refresh. **Replace** starts a separate login and keeps the current credential until authorization succeeds. **Disconnect** removes the managed credential and worker routing. `usine logout claude` and `usine logout chatgpt` perform the same actions.
+   Settings shows each credential's kind on the provider's row; the info icon after **Subscription** shows the reported expiry and last refresh. The row's icons name their action in a tooltip: **Replace Claude login** starts a separate login and keeps the current credential until authorization succeeds, and **Disconnect Claude** removes the managed credential and worker routing. `usine logout claude` and `usine logout chatgpt` perform the same actions.
 
    Claude uses a subscription token from `claude setup-token`, which expires after one year and has no refresh token. The token does not include its expiry date, so Settings shows **Not included with token** for expiry and **Not applicable** for last refresh, with a reminder to replace the login before it expires. ChatGPT uses a refreshable OAuth login and reports its expiry and last refresh. Gateways that omit refresh capability keep **Not reported** for missing dates; upgrade the gateway to get this distinction.
 
@@ -103,7 +103,7 @@ If the orchestrator is upgraded first, attempts keep running. While the gateway 
 
 ## Orchestrator credentials
 
-The supervisor runs on the orchestrator host and sends model requests through an SSH forward to the first gateway declared by the instance's SSH workers, so the orchestrator host needs no provider login. Restart usine after changing which gateway appears first.
+The supervisor runs on the orchestrator host and sends model requests through an SSH forward to the first gateway declared by the instance's SSH workers, so the orchestrator host needs no provider login. Restart usine after changing which gateway appears first. Without a gateway, the orchestrator adds the credential of its own host's harness logins instead; see [Model route](/reference/configuration/settings/#model-route).
 
 ## Manual credential configuration
 

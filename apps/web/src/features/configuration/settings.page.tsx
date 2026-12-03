@@ -7,7 +7,9 @@ import { entityKey } from "~/features/configuration/lib/entities";
 import type { ConfigurationView, SettingsView } from "@usine/orchestrator/operator";
 import type { ReactNode } from "react";
 import { BrainLine } from "~/components/brain-line";
+import { supervisorFieldsCopy } from "~/lib/configuration/strings";
 import { ConfigurationPage } from "~/features/configuration/components/section";
+import { cn } from "~/lib/utils";
 
 interface Setting {
   readonly key: string;
@@ -16,9 +18,39 @@ interface Setting {
   readonly effect: string;
 }
 
+/** The group whose keys sit in a panel, like the supervisor's row in setup. The others are flat. */
+const panelGroup = "Supervisor";
+
 const unset = (text: string) => <span className="text-muted-foreground">{text}</span>;
 
 const mono = (value: string | number) => <code className="font-mono text-xs">{value}</code>;
+
+/**
+ * The row that says which of the harness's own tools supervisor turns keep where they run.
+ * `ownTools` is why the harness keeps all its own tools, or null when it lists only its read tools.
+ */
+const supervisorToolsRow = (
+  placement: SettingsView["supervisorPlacement"],
+  ownTools: string | null,
+) => {
+  if (placement === "host")
+    return {
+      key: supervisorCopy.toolsKey,
+      value: supervisorCopy.hostTools,
+      effect: supervisorCopy.hostToolsEffect,
+    };
+  return ownTools === null
+    ? {
+        key: supervisorCopy.toolsKey,
+        value: supervisorCopy.readTools,
+        effect: supervisorCopy.readToolsEffect,
+      }
+    : {
+        key: supervisorCopy.toolsKey,
+        value: supervisorCopy.ownTools,
+        effect: supervisorFieldsCopy.ownToolsEffect.container(ownTools),
+      };
+};
 
 const groups = (
   settings: SettingsView,
@@ -90,7 +122,7 @@ const groups = (
     ],
   ],
   [
-    "Supervisor",
+    panelGroup,
     settings.supervisor === null
       ? [
           {
@@ -105,25 +137,15 @@ const groups = (
             value: <BrainLine brain={settings.supervisor} />,
             effect: supervisorCopy.effect,
           },
-          settings.supervisor.ownTools === null
-            ? {
-                key: supervisorCopy.toolsKey,
-                value: supervisorCopy.readTools,
-                effect: supervisorCopy.readToolsEffect,
-              }
-            : {
-                key: supervisorCopy.toolsKey,
-                value: supervisorCopy.ownTools,
-                effect: supervisorCopy.ownToolsEffect(settings.supervisor.ownTools),
-              },
+          supervisorToolsRow(settings.supervisorPlacement, settings.supervisor.ownTools),
           settings.supervisor.unavailable === null
             ? {
-                key: supervisorCopy.sandboxKey,
+                key: supervisorCopy.placementKey[settings.supervisorPlacement],
                 value: supervisorCopy.available,
-                effect: supervisorCopy.availableEffect,
+                effect: supervisorCopy.availableEffect[settings.supervisorPlacement],
               }
             : {
-                key: supervisorCopy.sandboxKey,
+                key: supervisorCopy.placementKey[settings.supervisorPlacement],
                 value: unset(supervisorCopy.unavailable),
                 effect: `${settings.supervisor.unavailable}.`,
               },
@@ -210,11 +232,20 @@ export const SettingsPage = ({ configuration, children }: SettingsPageProps) => 
       {groups(configuration.settings).map(([group, settings]) => (
         <section key={group} className="flex flex-col gap-3">
           <h2 className="text-md font-semibold">{group}</h2>
-          <dl className="border-t">
+          <dl
+            className={
+              group === panelGroup
+                ? "divide-y overflow-hidden rounded-lg border bg-card"
+                : "border-t"
+            }
+          >
             {settings.map(({ key, value, effect }) => (
               <div
                 key={key}
-                className="grid gap-x-6 gap-y-1 border-b py-3 sm:grid-cols-[16rem_minmax(0,1fr)]"
+                className={cn(
+                  "grid gap-x-6 gap-y-1 py-3 sm:grid-cols-[16rem_minmax(0,1fr)]",
+                  group === panelGroup ? "px-3" : "border-b",
+                )}
               >
                 <dt className="font-mono text-xs leading-5 text-muted-foreground">{key}</dt>
                 <dd className="flex flex-col gap-0.5 wrap-anywhere">

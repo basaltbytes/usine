@@ -1,5 +1,6 @@
 import { ErrorAlert } from "~/components/error-alert";
 import { Button } from "~/components/ui/button";
+import { ItemGroup } from "~/components/ui/item";
 import { rejectionMessage } from "~/lib/api";
 import { useQuery } from "@tanstack/react-query";
 import { providersQuery } from "~/lib/providers/queries";
@@ -34,31 +35,33 @@ export const ProviderConnections = () => {
         data.targets.map((destination) => {
           const { target, label } = destination;
           return (
-            <div key={target}>
-              <p className="pb-2 text-xs text-muted-foreground">{targetLabel(label)}</p>
+            <div key={target} className="space-y-2">
+              <p className="text-xs text-muted-foreground">{targetLabel(label)}</p>
               {"error" in destination ? (
                 <ErrorAlert message={destination.error} />
               ) : (
-                destination.providers.map((connection) =>
-                  "error" in connection ? (
-                    <ProviderUnavailableRow
-                      key={connection.provider}
-                      name={providerName(connection)}
-                      mark={connection.mark}
-                      message={connection.error}
-                    />
-                  ) : (
-                    <ProviderConnectionRow
-                      key={connection.provider}
-                      target={target}
-                      connection={connection}
-                      login={data.logins.find(
-                        (login) =>
-                          login.target === target && login.provider === connection.accepts.login,
-                      )}
-                    />
-                  ),
-                )
+                <ItemGroup variant="panel">
+                  {destination.providers.map((connection) =>
+                    "error" in connection ? (
+                      <ProviderUnavailableRow
+                        key={connection.provider}
+                        name={providerName(connection)}
+                        mark={connection.mark}
+                        message={connection.error}
+                      />
+                    ) : (
+                      <ProviderConnectionRow
+                        key={connection.provider}
+                        target={target}
+                        connection={connection}
+                        login={data.logins.find(
+                          (login) =>
+                            login.target === target && login.provider === connection.accepts.login,
+                        )}
+                      />
+                    ),
+                  )}
+                </ItemGroup>
               )}
             </div>
           );

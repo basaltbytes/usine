@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
 import { AppSidebar } from "~/components/app-sidebar";
 import { SidebarProvider } from "~/components/ui/sidebar";
+import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { overviewQuery } from "~/lib/overview";
 import { PermissionsContext } from "~/lib/permissions";
 import { deskFixture } from "~/lib/desk/fixture";
@@ -13,10 +14,28 @@ import { routeTree } from "~/route-tree.gen";
 
 const { overview } = deskFixture(Date.parse("2026-10-20T10:00:00.000Z"));
 
-/** Renders the sidebar for an instance admin with `webPages`, and returns its link targets. */
-const links = (webPages: "all" | "essential") => {
+/**
+ * Renders the sidebar for an instance admin with `webPages` and the supervisor's `status`, and
+ * returns its link targets.
+ */
+const links = (
+  webPages: "all" | "essential",
+  status: "ready" | "setup-required" = "setup-required",
+) => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(overviewQuery().queryKey, ReadyOverview.make({ ...overview, webPages }));
+  queryClient.setQueryData(
+    conversationStatusQuery().queryKey,
+    status === "ready"
+      ? { state: "ready", reason: null, placement: "container", tools: "read", refusal: null }
+      : {
+          state: "setup-required",
+          reason: "No supervisor is configured. Set settings.supervisor.",
+          placement: "container",
+          tools: "read",
+          refusal: null,
+        },
+  );
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -69,7 +88,18 @@ describe("AppSidebar", () => {
       ["/", "/projects/basaltbytes-usine", "/projects/basaltbytes-usine/tasks"],
     );
     assert.notInclude(text, "Configuration");
+    assert.notInclude(text, "Conversations");
     assert.include(text, "Overview");
     assert.include(text, "Sign out");
+  });
+
+  it("lists Conversations with the essential pages once the supervisor is ready", () => {
+    const { hrefs, text } = links("essential", "ready");
+    assert.sameMembers(
+      [...new Set(hrefs)],
+      ["/", "/conversations", "/projects/basaltbytes-usine", "/projects/basaltbytes-usine/tasks"],
+    );
+    assert.include(text, "Conversations");
+    assert.notInclude(text, "Configuration");
   });
 });

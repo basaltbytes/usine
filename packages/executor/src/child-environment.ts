@@ -16,9 +16,30 @@ export const commitIdentity = (author: BotAccount) =>
   }) satisfies Record<string, string>;
 
 /**
+ * The only variables of this process that a command or harness session on this host receives
+ * (ADR 0011).
+ */
+export const HOST_ENVIRONMENT_ALLOWLIST = [
+  "HOME",
+  "CLAUDE_CONFIG_DIR",
+  "CODEX_HOME",
+  "LANG",
+  "LC_ALL",
+  "PATH",
+  "SHELL",
+  "TMPDIR",
+  "USER",
+] as const;
+
+/** Disables Claude account connectors and nonessential traffic in a harness session. */
+export const harnessDefaults = {
+  ENABLE_CLAUDEAI_MCP_SERVERS: "0",
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+} satisfies Record<string, string>;
+
+/**
  * Returns the environment for an attempt's parent and children on every worker kind.
- * Disables Claude account connectors and nonessential traffic, sets `commitIdentity(author)`,
- * and adds `gitHooks` as `core.hooksPath` if set.
+ * Adds `harnessDefaults` and `commitIdentity(author)`, and `gitHooks` as `core.hooksPath` if set.
  */
 export const childEnvironment = (
   environment: Readonly<Record<string, string>>,
@@ -29,8 +50,7 @@ export const childEnvironment = (
     {
       ...environment,
       ...commitIdentity(author),
-      ENABLE_CLAUDEAI_MCP_SERVERS: "0",
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      ...harnessDefaults,
     },
     gitHooks,
   );

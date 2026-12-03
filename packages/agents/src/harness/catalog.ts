@@ -49,7 +49,31 @@ export const harnessPresentations = catalog.descriptors.map(
 
 export { admitBrain, AdmittedBrain, AdmissionContext, BrainRefused } from "./admission.ts";
 export { codingAgent, workerAdmissionContext, type WorkerSession } from "./launch.ts";
-export { admitSupervisor, supervisor, supervisorAgent } from "./supervisor/role.ts";
+export {
+  admitSupervisor,
+  supervisor,
+  supervisorAgent,
+  SupervisorPlacementKind,
+  SupervisorTools,
+} from "./supervisor/role.ts";
+export {
+  CLAUDE_API_KEY_VARIABLE,
+  CLAUDE_SUBSCRIPTION_VARIABLE,
+  claudeHome,
+  claudeSettingsFile,
+} from "./claude/login.ts";
+export { CODEX_API_KEY_FIELD, codexAuthFile, codexHome } from "./codex/login.ts";
+export {
+  HostApiKey,
+  HostChatGptLogin,
+  HostCredential,
+  hostCredentialKind,
+  type HostEnvironment,
+  type HostLogin,
+  HostLoginUnreadable,
+  HostSubscriptionToken,
+} from "./host-login/credential.ts";
+export { hostCredential, hostEnvironment, hostLoginFor } from "./host-login/host-login.ts";
 export { requirements, RoleCredentials, RolePlacements, RoleSpec } from "./role.ts";
 export { apiKeys, HarnessPool } from "./pool.ts";
 export {

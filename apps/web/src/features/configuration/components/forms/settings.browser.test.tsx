@@ -89,6 +89,31 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
   }
 });
 
+it("offers, by label, only the supervisor harnesses that saving admits, and writes the chosen ID", async () => {
+  const { changes, unmount } = renderSettings();
+  try {
+    await page.getByRole("checkbox", { name: "Run a supervisor", exact: true }).click();
+    await page.getByRole("combobox", { name: "Supervisor harness", exact: true }).click();
+    await expect.element(page.getByRole("option", { name: "Codex", exact: true })).toBeVisible();
+    expect(
+      page
+        .getByRole("listbox")
+        .getByRole("option")
+        .elements()
+        .map((option) => option.textContent),
+    ).toEqual(["Choose…", "Claude Code", "Codex", "Pi"]);
+    await page.getByRole("option", { name: "Codex", exact: true }).click();
+    expect(changes.at(-1)).toStrictEqual({
+      settings: {
+        poll_interval: 60,
+        supervisor: { harness: "codex", model: "", effort: "medium" },
+      },
+    });
+  } finally {
+    unmount();
+  }
+});
+
 it("writes settings.allow_usage_credits when checked and removes it when unchecked", async () => {
   const { changes, unmount } = renderSettings();
   try {

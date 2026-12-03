@@ -6,7 +6,8 @@ import {
   PermissionGrant as Grant,
 } from "@usine/core/access";
 import { StandingGrantId } from "@usine/core/permission-request";
-import { FactoryOverview } from "@usine/orchestrator/operator";
+import type { WebPages } from "@usine/config/factory";
+import { FactoryOverview, ReadyOverview } from "@usine/orchestrator/operator";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -103,12 +104,16 @@ const requesting = (requests: ReturnType<typeof retryRequest>[]) => {
 
 const request = (name: string) => page.getByRole("group", { name: `Permission request: ${name}` });
 
+/** The `settings.web_pages` of the overview that the fake server returns. */
+let webPages: WebPages;
+
 beforeEach(async () => {
   document.documentElement.classList.add("dark");
   await page.viewport(1280, 900);
+  webPages = "all";
   const fake = conversationServer(async (url) =>
     url.pathname === "/api/overview"
-      ? encodedResponse(FactoryOverview, taskOverview())
+      ? encodedResponse(FactoryOverview, ReadyOverview.make({ ...taskOverview(), webPages }))
       : encodedResponse(Schema.Array(Schema.Never), []),
   );
   const supervisor = permissionServer(fake.server, fake.fetch);
@@ -144,6 +149,24 @@ it("answers a request once at its call and shows who allowed it and what it did"
   await expect.element(retry.getByText("Allowed once by ada · Ran")).toBeVisible();
   expect(retry.getByRole("button", { name: "Allow once" }).elements()).toHaveLength(0);
   expect(permissions.answers).toEqual(["r-1 once"]);
+});
+
+it("offers no Allow always for with the essential pages, which hide Standing grants", async () => {
+  webPages = "essential";
+  queryClient.setQueryData(
+    overviewQuery().queryKey,
+    ReadyOverview.make({ ...taskOverview(), webPages }),
+  );
+  requesting([retryRequest()]);
+  await mount(`/conversations?conversation=${conversationId}`, administratorPermissions);
+  const retry = request("Retry a failed run");
+  await expect.element(retry.getByRole("button", { name: "Allow once" })).toBeVisible();
+  expect(
+    retry
+      .getByRole("button", { name: /^Allow|^Deny/u })
+      .elements()
+      .map((button) => button.textContent),
+  ).toEqual(["Allow once", "Deny"]);
 });
 
 it("offers only once and deny for an operator message, and no answer to a reader", async () => {

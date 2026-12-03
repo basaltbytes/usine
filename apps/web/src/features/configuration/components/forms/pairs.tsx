@@ -2,12 +2,8 @@ import { useState } from "react";
 import { Input } from "~/components/ui/input";
 import { Button } from "~/components/ui/button";
 import { Label } from "~/components/ui/label";
-import {
-  type FormFieldsProps,
-  fieldValue,
-  objectValue,
-  withField,
-} from "~/features/configuration/lib/forms";
+import { type FormFieldsProps, fieldValue, withField } from "~/features/configuration/lib/forms";
+import { objectValue } from "~/lib/configuration/json";
 import { formCopy } from "~/features/configuration/strings";
 import { FormField } from "./fields";
 

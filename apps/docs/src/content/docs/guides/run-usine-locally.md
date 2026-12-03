@@ -3,11 +3,11 @@ title: Run usine locally
 description: Install usine, start an instance on your machine, and open its web UI.
 ---
 
-Run an instance on your Mac or Linux machine. The orchestrator runs while its machine stays awake.
+Run an instance on your Mac or Linux machine. On Windows, [run usine in WSL2](/guides/run-usine-on-windows/). The orchestrator runs while its machine stays awake.
 
 ## Prerequisites
 
-macOS or Linux with Node.js 22.22 or later, npm, Git, and a GitHub account that can create and install a GitHub App. Use a folder on persistent storage for the instance.
+macOS, Linux, or [Windows with WSL2](/guides/run-usine-on-windows/), with Node.js 22.22 or later, npm, Git, and a GitHub account that can create and install a GitHub App. Use a folder on persistent storage for the instance.
 
 ## Procedure
 

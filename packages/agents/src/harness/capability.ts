@@ -18,7 +18,12 @@ export type Capability = typeof Capability.Type;
 export const Placement = Schema.Literals(["orchestrator", "local", "ssh", "container", "sandbox"]);
 export type Placement = typeof Placement.Type;
 
-/** Gateway means the credential kind has not been reported yet. */
+/**
+ * How a session reaches its provider. `host-login` reads the harness's own login. The gateway
+ * routes mean a credential that usine adds at a provider slot, by a gateway or by the
+ * orchestrator host: `gateway-subscription` and `gateway-api-key` name its kind, and `gateway`
+ * means the kind hasn't been reported yet. `api-key` is a key in the session's environment.
+ */
 export const CredentialRoute = Schema.Literals([
   "host-login",
   "gateway",
@@ -28,7 +33,10 @@ export const CredentialRoute = Schema.Literals([
 ]);
 export type CredentialRoute = typeof CredentialRoute.Type;
 
-/** Returns whether `route` reaches a provider through the gateway's slot. */
+/**
+ * Returns whether `route` reaches a provider through a slot at which usine adds the credential,
+ * on a gateway or on the orchestrator host.
+ */
 export const isGatewayRoute = (route: CredentialRoute): boolean =>
   route === "gateway" || route === "gateway-api-key" || route === "gateway-subscription";
 

@@ -9,10 +9,10 @@ import {
   type FormFieldsProps,
   arrayValue,
   fieldValue,
-  objectValue,
   stringValue,
   withField,
 } from "~/features/configuration/lib/forms";
+import { objectValue } from "~/lib/configuration/json";
 import { keyedProviders } from "~/features/configuration/lib/providers";
 import { formCopy, workerFormCopy as copy } from "~/features/configuration/strings";
 import { configurationQuery } from "~/lib/configuration/queries";

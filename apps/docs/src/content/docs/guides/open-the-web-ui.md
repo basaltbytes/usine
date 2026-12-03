@@ -33,7 +33,7 @@ For an instance that teaches the factory model, or a first trial, the web UI can
 1. In the instance folder, run `usine config edit settings instance`. For a new instance, edit `settings` in the bootstrap `usine.yaml` instead, before the first start.
 2. Under `settings`, add `web_pages: essential`, then save.
 
-Open pages switch without a reload, for every member. Configuration, members, tokens, the supervisor inbox, and statistics are hidden, and their URLs show **Page not shown**. To show every page again, run the same command and set `web_pages: all`. See [Web pages](/reference/configuration/settings/#web-pages).
+Open pages switch without a reload, for every member. Configuration, members, tokens, and statistics are hidden, and their URLs show **Page not shown**. The supervisor inbox and **Conversations** show only while the supervisor is ready; until then, `/conversations` shows **Page not shown** with the reason. To show every page again, run the same command and set `web_pages: all`. See [Web pages](/reference/configuration/settings/#web-pages).
 
 ## Live updates
 

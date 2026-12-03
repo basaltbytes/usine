@@ -9,7 +9,8 @@ import { LabelBadge } from "~/components/label-badge";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Label } from "~/components/ui/label";
-import { type FormFieldsProps, arrayValue, objectValue } from "~/features/configuration/lib/forms";
+import { type FormFieldsProps, arrayValue } from "~/features/configuration/lib/forms";
+import { objectValue } from "~/lib/configuration/json";
 import { formCopy } from "~/features/configuration/strings";
 import { FormField } from "./fields";
 

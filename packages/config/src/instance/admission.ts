@@ -6,6 +6,7 @@ import {
   codingAgent,
   type HarnessCatalog,
 } from "@usine/agents/harness";
+import { BrainSpec, type Harness, ModelId } from "@usine/core/agent/brain";
 import { Option, Result } from "effect";
 import type { AgentFile } from "../agent.ts";
 import type { UsineConfig } from "../factory.ts";
@@ -55,10 +56,29 @@ export const brainAdmissionProblems = (
   );
 
 /**
- * Returns the refusal of the instance's `supervisor` brain by `harnesses`, if it has one. The
- * supervisor runs on the orchestrator with the instance's gateway credential, whose kind is checked
- * when a turn starts, so the check admits the brain on a gateway route of unreported kind.
+ * Checks `brain` as the instance's supervisor. The supervisor runs on the orchestrator with the
+ * instance's gateway credential, whose kind is checked when a turn starts, so the check admits the
+ * brain on a gateway route of unreported kind.
  */
+const admitInstanceSupervisor = (harnesses: HarnessCatalog, brain: BrainSpec) =>
+  admitSupervisor(harnesses, brain, "gateway");
+
+/**
+ * Returns the harnesses of `harnesses`, in catalog order, that the save check of
+ * `settings.supervisor` admits, whatever the brain's model.
+ */
+export const supervisorHarnesses = (harnesses: HarnessCatalog = catalog): Array<Harness> =>
+  harnesses.ids.filter((harness) =>
+    Result.isSuccess(
+      // The check's gateway route reaches every provider, so the model doesn't change its result.
+      admitInstanceSupervisor(
+        harnesses,
+        BrainSpec.make({ harness, model: ModelId.make("any"), effort: "medium" }),
+      ),
+    ),
+  );
+
+/** Returns the refusal of the instance's `supervisor` brain by `harnesses`, if it has one. */
 export const supervisorAdmissionProblems = (
   config: UsineConfig,
   harnesses: HarnessCatalog = catalog,
@@ -66,7 +86,7 @@ export const supervisorAdmissionProblems = (
   Option.match(config.settings.supervisor, {
     onNone: () => [],
     onSome: (brain) => {
-      const admitted = admitSupervisor(harnesses, brain, "gateway");
+      const admitted = admitInstanceSupervisor(harnesses, brain);
       if (Result.isSuccess(admitted)) return [];
       const message = `settings.supervisor: ${admitted.failure.message}`;
       return [

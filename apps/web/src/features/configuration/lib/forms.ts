@@ -6,6 +6,7 @@ import {
 } from "@usine/config/folder-codec";
 import { writeYaml } from "@usine/config/yaml/writer";
 import { Effect, Schema } from "effect";
+import { objectValue } from "~/lib/configuration/json";
 
 export type FormProblem = { readonly path: readonly (string | number)[]; readonly message: string };
 export type FormFieldsProps = {
@@ -14,8 +15,6 @@ export type FormFieldsProps = {
   readonly problems: readonly FormProblem[];
 };
 
-export const objectValue = (value: Schema.Json | undefined): Schema.JsonObject =>
-  Schema.is(Schema.JsonObject)(value) ? value : {};
 export const arrayValue = (value: Schema.Json | undefined): readonly Schema.Json[] =>
   Schema.is(Schema.Array(Schema.Json))(value) ? value : [];
 export const stringValue = (value: Schema.Json | undefined): string =>
