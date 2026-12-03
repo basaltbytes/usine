@@ -10,6 +10,7 @@ import {
   RoleBinding,
 } from "@usine/core/access";
 import { ConfigurationEntityId, ConfigurationRevisionNumber } from "@usine/config/configuration";
+import { GitHubLabelName } from "@usine/core/label";
 import { callCeiling, OperationName } from "@usine/core/permission-request";
 import { LoopName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
@@ -25,6 +26,7 @@ import {
   ConfigurationEntityRequest,
   ConfigurationWrite,
   decodeCallRequest,
+  ProjectLanesWrite,
   type RawWriteRequest,
 } from "@usine/orchestrator/operator/http";
 import { Effect, Exit, Option, Result } from "effect";
@@ -308,6 +310,51 @@ describe("configuration write access", () => {
         { viewer: "AccessDenied", otherMaintainer: "AccessDenied", maintainer: "Passed" },
       );
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "saves a lane map for a project maintainer, and its label declarations for an admin only",
+    () =>
+      Effect.gen(function* () {
+        const { editor } = yield* harness();
+        const lanes = (target: string, labels: ReadonlyArray<string>) =>
+          editor.head.pipe(
+            Effect.flatMap((expected) =>
+              editor.replaceLanes(
+                ProjectId.make(target),
+                ProjectLanesWrite.make({
+                  expected,
+                  lanes: [],
+                  labels: labels.map((label) => GitHubLabelName.make(label)),
+                }),
+              ),
+            ),
+          );
+        const outcomes = {
+          reader: yield* accessCheck(lanes("acme-project", []), [grant("read", project)]),
+          otherMaintainer: yield* accessCheck(
+            lanes("acme-project", []),
+            member("maintainer", other),
+          ),
+          unknownProject: yield* accessCheck(lanes("no-such", []), member("maintainer", other)),
+          maintainerWithLabels: yield* accessCheck(
+            lanes("acme-project", ["new-label"]),
+            member("maintainer", project),
+          ),
+          maintainer: yield* accessCheck(lanes("acme-project", []), member("maintainer", project)),
+          admin: yield* accessCheck(lanes("acme-project", ["new-label"]), [
+            grant("admin", instance),
+          ]),
+        };
+        assert.deepStrictEqual(outcomes, {
+          reader: "AccessDenied",
+          otherMaintainer: "AccessDenied",
+          unknownProject: "AccessDenied",
+          maintainerWithLabels: "AccessDenied",
+          maintainer: "Passed",
+          admin: "Passed",
+        });
+      }).pipe(Effect.scoped),
   );
 
   it.effect("names an ambiguous short loop name only to a caller who can read each loop", () =>

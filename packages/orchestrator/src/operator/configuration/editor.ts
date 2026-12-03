@@ -384,6 +384,7 @@ export class ConfigurationEditor extends Context.Service<
             kind: "project",
             identifier: ConfigurationEntityId.make(project),
           });
+          yield* authorizeEntityWrite(key);
           const stored = yield* findEntity(snapshot, key);
           const declared = new Set(
             entitiesOf(snapshot)
@@ -398,13 +399,7 @@ export class ConfigurationEditor extends Context.Service<
             Effect.orDie,
           );
           const lanes = yield* Schema.encodeEffect(Lanes)(input.lanes).pipe(Effect.orDie);
-          yield* Effect.logInfo("Saving a project's lane map with its missing label declarations", {
-            project,
-            lanes: input.lanes.map(({ name }) => name).join(", "),
-            declaredLabels: [...labels.values()].join(", "),
-            skippedLabels: input.labels.length - labels.size,
-          });
-          return yield* save(snapshot, input, [
+          const revision = yield* save(snapshot, input, [
             ConfigurationChange.make({
               key,
               before: Option.some(stored.value),
@@ -421,6 +416,14 @@ export class ConfigurationEditor extends Context.Service<
               }),
             ),
           ]);
+          yield* Effect.logInfo("Saved a project's lane map with its missing label declarations", {
+            project,
+            revision: revision.number,
+            lanes: input.lanes.map(({ name }) => name).join(", "),
+            declaredLabels: [...labels.values()].join(", "),
+            skippedLabels: input.labels.length - labels.size,
+          });
+          return revision;
         }),
         remove: Effect.fn("ConfigurationEditor.remove")(function* (request, input) {
           const snapshot = yield* snapshotFor(input.expected);
