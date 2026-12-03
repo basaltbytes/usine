@@ -44,7 +44,7 @@ import {
 import { Option, Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { tooltipText } from "~/lib/testing/tooltip";
 import { taskOverview, taskRepository } from "~/lib/tasks/fixture";
@@ -74,6 +74,15 @@ declare module "vitest/browser" {
     ) => Promise<void>;
   }
 }
+
+// In Chromium 159, a view transition started from the drawer's Open run page link crashes the
+// renderer of the test iframe, so these tests open the run page without one.
+beforeAll(() => {
+  Object.defineProperty(document, "startViewTransition", { configurable: true, value: undefined });
+});
+afterAll(() => {
+  Reflect.deleteProperty(document, "startViewTransition");
+});
 
 const repository = RepositoryName.make("resolution/project");
 const runId = RunId.make("resolution-run");
