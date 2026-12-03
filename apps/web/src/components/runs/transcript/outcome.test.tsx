@@ -5,7 +5,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
 import { Outcome } from "~/components/runs/transcript/outcome";
 
-const failure = AgentFailureView.make({ message: "The final report has no outcome marker, so usine applied no outcome." });
+const failure = AgentFailureView.make({
+  message: "The final report has no outcome marker, so usine applied no outcome.",
+});
 
 const markup = (report: Option.Option<string>) =>
   renderToStaticMarkup(

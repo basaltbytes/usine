@@ -478,10 +478,15 @@ export class RunDriver extends Context.Service<
             .pipe(retryingStore(attempt.runId, "write the step outputs"));
         }
         const { result, picked } = yield* outcomeResult(attempt, completion, submission);
-        return yield* loopLabels.finish(attempt, result, picked, submission, (recorded, suppression) =>
-          store
-            .finishAttempt(attempt, recorded, suppression)
-            .pipe(retryingStore(attempt.runId, "finish the attempt")),
+        return yield* loopLabels.finish(
+          attempt,
+          result,
+          picked,
+          submission,
+          (recorded, suppression) =>
+            store
+              .finishAttempt(attempt, recorded, suppression)
+              .pipe(retryingStore(attempt.runId, "finish the attempt")),
         );
       });
 

@@ -10,11 +10,7 @@ import { SalvageRetained } from "@usine/core/attempt/salvage";
 import { ItemKey } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { GitHubLabelName } from "@usine/core/label";
-import {
-  LoopLabelChange,
-  type LoopStageMoment,
-  LoopName,
-} from "@usine/core/loop";
+import { LoopLabelChange, type LoopStageMoment, LoopName } from "@usine/core/loop";
 import { CommitSha } from "@usine/core/repository";
 import { StepCompletion } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
@@ -418,12 +414,7 @@ describe("Label changes that a Loop declares", () => {
           );
         }).pipe(
           Effect.provide(
-            engineLayer(
-              directory,
-              executorLayer(plans),
-              conditionLayer(stillMatches),
-              failing,
-            ),
+            engineLayer(directory, executorLayer(plans), conditionLayer(stillMatches), failing),
           ),
         );
       }),
@@ -597,12 +588,7 @@ describe("Label changes that a Loop declares", () => {
             assert.deepStrictEqual(logged, ["start:24", "agent", "question:24"]);
           }).pipe(
             Effect.provide(
-              engineLayer(
-                directory,
-                executorLayer(plans),
-                conditionLayer(stillMatches),
-                refusing,
-              ),
+              engineLayer(directory, executorLayer(plans), conditionLayer(stillMatches), refusing),
             ),
           );
         }),
@@ -662,12 +648,7 @@ describe("Label changes that a Loop declares", () => {
           );
         }).pipe(
           Effect.provide(
-            engineLayer(
-              directory,
-              executor,
-              conditionLayer(stillMatches),
-              writerLayer(log),
-            ),
+            engineLayer(directory, executor, conditionLayer(stillMatches), writerLayer(log)),
           ),
         );
       }),
@@ -740,11 +721,7 @@ describe("Label changes that a Loop declares", () => {
               ran.filter((entry) => entry === "agent"),
               ["agent"],
             );
-          }).pipe(
-            Effect.provide(
-              engineLayer(directory, executorLayer(plans), condition, writer),
-            ),
-          );
+          }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans), condition, writer)));
         }),
       ),
   );
@@ -877,12 +854,7 @@ describe("Label changes that a Loop declares", () => {
                   return yield* Effect.never;
               }),
           });
-          const layer = engineLayer(
-            directory,
-            executor,
-            conditionLayer(stillMatches),
-            writer,
-          );
+          const layer = engineLayer(directory, executor, conditionLayer(stillMatches), writer);
 
           const firstScope = yield* Scope.make();
           const firstServices = yield* Scope.provide(Layer.build(layer), firstScope);

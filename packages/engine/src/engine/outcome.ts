@@ -17,7 +17,7 @@ import type { PickedOutcome } from "./loop-labels.ts";
 import type { Submission } from "./submission.ts";
 
 /** The outcome of a Loop that a successful report ends with, and how usine read it. */
-export interface ReportedOutcome {
+interface ReportedOutcome {
   readonly name: OutcomeName;
   readonly outcome: LoopOutcome;
   /** `marker` for the report's outcome marker, `only-outcome` for a Loop with one outcome. */
@@ -25,7 +25,7 @@ export interface ReportedOutcome {
 }
 
 /** Why a successful report has no outcome of its Loop, with the failure the Attempt ends with. */
-export interface MissingOutcome {
+interface MissingOutcome {
   /** `unmarked` without an outcome marker, `undeclared` for a name the Loop doesn't declare. */
   readonly reason: "unmarked" | "undeclared";
   readonly failure: AgentFailure;
@@ -38,9 +38,7 @@ export interface OutcomeDecision {
 }
 
 const listed = (names: ReadonlyArray<string>): string =>
-  names.length <= 2
-    ? names.join(" and ")
-    : `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
+  names.length <= 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
 
 /**
  * Returns the outcome that `report` ends a run of a Loop with `outcomes` with, or `None` when the
@@ -93,55 +91,55 @@ export const decideOutcome = (
  * and offers the outcomes to the operator.
  */
 export const outcomeResultFor = (labelWriter: LoopLabelWriter["Service"]) =>
-Effect.fn("RunDriver.outcomeResult")(function* (
-  attempt: Attempt,
-  completion: Result.Result<StepCompletion, AttemptFailure>,
-  submission: Submission,
-) {
-  const result: AttemptResult = Result.map(completion, (value) => value.result);
-  const unpicked = { result, picked: Option.none<PickedOutcome>() };
-  if (Result.isFailure(completion)) return unpicked;
-  const declared = yield* labelWriter.outcomes(submission.loop);
-  if (Option.isNone(declared)) return unpicked;
-  const decision = decideOutcome(declared.value, completion.success.result.message);
-  if (Option.isNone(decision)) return unpicked;
-  const decided = decision.value;
-  const fields = {
-    runId: attempt.runId,
-    attemptId: attempt.id,
-    loop: submission.loop,
-    outcomes: decided.outcomes,
-  };
-  if (Result.isFailure(decided.picked)) {
-    yield* Effect.logWarning(
-      "The Attempt fails: its report names no outcome of the Loop; the operator can pick one",
-      { ...fields, reason: decided.picked.failure.reason },
-    );
-    return {
-      result: Result.fail(
-        new RejectedCompletion({
-          failure: decided.picked.failure.failure,
-          result: completion.success.result,
-          outcomes: decided.outcomes,
-        }),
-      ),
-      picked: Option.none<PickedOutcome>(),
-    };
-  }
-  const { name, outcome, by } = decided.picked.success;
-  yield* Effect.logInfo("The Attempt's report picked an outcome of the Loop", {
-    ...fields,
-    outcome: name,
-    by,
-  });
-  return {
-    result: Result.succeed(
-      StepResult.make({ ...completion.success.result, outcome: Option.some(name) }),
-    ),
-    picked: Option.some<PickedOutcome>({
-      name,
-      change: outcomeLabelChange(outcome),
+  Effect.fn("RunDriver.outcomeResult")(function* (
+    attempt: Attempt,
+    completion: Result.Result<StepCompletion, AttemptFailure>,
+    submission: Submission,
+  ) {
+    const result: AttemptResult = Result.map(completion, (value) => value.result);
+    const unpicked = { result, picked: Option.none<PickedOutcome>() };
+    if (Result.isFailure(completion)) return unpicked;
+    const declared = yield* labelWriter.outcomes(submission.loop);
+    if (Option.isNone(declared)) return unpicked;
+    const decision = decideOutcome(declared.value, completion.success.result.message);
+    if (Option.isNone(decision)) return unpicked;
+    const decided = decision.value;
+    const fields = {
+      runId: attempt.runId,
+      attemptId: attempt.id,
+      loop: submission.loop,
       outcomes: decided.outcomes,
-    }),
-  };
-});
+    };
+    if (Result.isFailure(decided.picked)) {
+      yield* Effect.logWarning(
+        "The Attempt fails: its report names no outcome of the Loop; the operator can pick one",
+        { ...fields, reason: decided.picked.failure.reason },
+      );
+      return {
+        result: Result.fail(
+          new RejectedCompletion({
+            failure: decided.picked.failure.failure,
+            result: completion.success.result,
+            outcomes: decided.outcomes,
+          }),
+        ),
+        picked: Option.none<PickedOutcome>(),
+      };
+    }
+    const { name, outcome, by } = decided.picked.success;
+    yield* Effect.logInfo("The Attempt's report picked an outcome of the Loop", {
+      ...fields,
+      outcome: name,
+      by,
+    });
+    return {
+      result: Result.succeed(
+        StepResult.make({ ...completion.success.result, outcome: Option.some(name) }),
+      ),
+      picked: Option.some<PickedOutcome>({
+        name,
+        change: outcomeLabelChange(outcome),
+        outcomes: decided.outcomes,
+      }),
+    };
+  });

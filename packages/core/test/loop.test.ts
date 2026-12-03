@@ -8,7 +8,10 @@ describe("markedOutcome", () => {
       markedOutcome("[usine:outcome findings]\nPosted a review with two findings."),
       Option.some("findings"),
     );
-    assert.deepStrictEqual(markedOutcome("  \n[usine:outcome  head-moved ] Moved."), Option.some("head-moved"));
+    assert.deepStrictEqual(
+      markedOutcome("  \n[usine:outcome  head-moved ] Moved."),
+      Option.some("head-moved"),
+    );
   });
 
   it("returns the name of an undeclared or empty outcome for the caller to reject", () => {
@@ -31,7 +34,7 @@ describe("markedOutcome", () => {
 describe("LoopOutcomes", () => {
   it.effect("keeps the declaration order and defaults the label lists", () =>
     Effect.gen(function* () {
-      const outcomes = yield* Schema.decodeUnknownEffect(LoopOutcomes)({
+      const outcomes = yield* Schema.decodeEffect(LoopOutcomes)({
         passed: { when: "No blocking finding.", add: ["ready-to-merge"] },
         findings: { when: "At least one blocking finding." },
       });

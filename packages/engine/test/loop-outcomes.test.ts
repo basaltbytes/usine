@@ -206,12 +206,7 @@ describe("Outcomes that a Loop declares", () => {
 
           // An outcome that the Run doesn't offer is refused.
           const refused = yield* engine
-            .pickOutcome(
-              claimed.runId,
-              attempt.id,
-              OutcomeName.make("approved"),
-              Option.none(),
-            )
+            .pickOutcome(claimed.runId, attempt.id, OutcomeName.make("approved"), Option.none())
             .pipe(Effect.flip);
           assert.strictEqual(refused._tag, "RunOperationRejectedError");
 
@@ -255,8 +250,9 @@ describe("Outcomes that a Loop declares", () => {
         );
         const applied = yield* Ref.get(log);
         assert.deepStrictEqual(applied, []);
-        const ended = Option.flatMap(Option.fromUndefinedOr(failed.attempts[0]), (attempt) =>
-          attempt.outcome,
+        const ended = Option.flatMap(
+          Option.fromUndefinedOr(failed.attempts[0]),
+          (attempt) => attempt.outcome,
         );
         assert(Option.isSome(ended) && ended.value._tag === "Failed");
         assert.include(ended.value.failure._tag, "AgentFailure");

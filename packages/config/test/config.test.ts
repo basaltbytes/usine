@@ -1254,41 +1254,43 @@ workers:
     }).pipe(Effect.provide(parserLayer)),
   );
 
-  it.effect("rejects outcome_labels in YAML and JSON with a message that names labels.outcomes", () =>
-    Effect.gen(function* () {
-      const parser = yield* ConfigParser;
-      const file = InstancePath.make("loops/review.md");
-      const source = (field: string) =>
-        `---\ntrigger:\n  on: pr\n  if: 'true'\nagent: developer\n${field}---\nReview it.`;
-      const authored = yield* parser
-        .parseLoopFile(file, source("outcome_labels: [passed]\n"))
-        .pipe(Effect.flip);
-      expect(authored.stage).toBe("schema");
-      expect(authored.message).toBe(RETIRED_OUTCOME_LABELS_MESSAGE);
-      expect(authored.message).toContain("labels.outcomes");
-      expect(authored.details?.map(({ path }) => path)).toEqual([["outcome_labels"]]);
-      const draft = yield* parser.checkLoopDraft(
-        file,
-        { text: source("outcome_labels: [passed]\n") },
-        Option.none(),
-      );
-      expect(draft.problems.map(({ message }) => message)).toEqual([
-        RETIRED_OUTCOME_LABELS_MESSAGE,
-      ]);
+  it.effect(
+    "rejects outcome_labels in YAML and JSON with a message that names labels.outcomes",
+    () =>
+      Effect.gen(function* () {
+        const parser = yield* ConfigParser;
+        const file = InstancePath.make("loops/review.md");
+        const source = (field: string) =>
+          `---\ntrigger:\n  on: pr\n  if: 'true'\nagent: developer\n${field}---\nReview it.`;
+        const authored = yield* parser
+          .parseLoopFile(file, source("outcome_labels: [passed]\n"))
+          .pipe(Effect.flip);
+        expect(authored.stage).toBe("schema");
+        expect(authored.message).toBe(RETIRED_OUTCOME_LABELS_MESSAGE);
+        expect(authored.message).toContain("labels.outcomes");
+        expect(authored.details?.map(({ path }) => path)).toEqual([["outcome_labels"]]);
+        const draft = yield* parser.checkLoopDraft(
+          file,
+          { text: source("outcome_labels: [passed]\n") },
+          Option.none(),
+        );
+        expect(draft.problems.map(({ message }) => message)).toEqual([
+          RETIRED_OUTCOME_LABELS_MESSAGE,
+        ]);
 
-      const valid = yield* parser.parseLoopFile(file, source(""));
-      const json = yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(valid).pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
-      );
-      const checked = yield* parser.checkLoopDraft(
-        file,
-        { value: { ...json, outcomeLabels: ["passed"] } },
-        Option.none(),
-      );
-      expect(checked.problems.map(({ message }) => message)).toEqual([
-        RETIRED_OUTCOME_LABELS_MESSAGE,
-      ]);
-    }).pipe(Effect.provide(parserLayer)),
+        const valid = yield* parser.parseLoopFile(file, source(""));
+        const json = yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(valid).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
+        );
+        const checked = yield* parser.checkLoopDraft(
+          file,
+          { value: { ...json, outcomeLabels: ["passed"] } },
+          Option.none(),
+        );
+        expect(checked.problems.map(({ message }) => message)).toEqual([
+          RETIRED_OUTCOME_LABELS_MESSAGE,
+        ]);
+      }).pipe(Effect.provide(parserLayer)),
   );
 
   it.effect("rejects named outcomes on a schedule loop", () =>

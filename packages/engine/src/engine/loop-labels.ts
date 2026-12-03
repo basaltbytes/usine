@@ -320,9 +320,7 @@ export const loopLabelsFor = (
       });
       return yield* commit(succeeded, "UnlessUnmatched");
     }
-    const written = yield* apply("outcome", picked.change, attempt, submission).pipe(
-      Effect.result,
-    );
+    const written = yield* apply("outcome", picked.change, attempt, submission).pipe(Effect.result);
     if (Result.isFailure(written)) {
       yield* Effect.logWarning(
         "The Attempt fails: usine couldn't apply its outcome's labels; the operator can pick the outcome again",

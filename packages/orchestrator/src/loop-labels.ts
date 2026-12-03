@@ -1,11 +1,6 @@
 import { labelChangeAt } from "@usine/config/loop";
 import type { ItemNumber } from "@usine/core/item";
-import type {
-  LoopLabelChange,
-  LoopLabelMoment,
-  LoopName,
-  LoopStageMoment,
-} from "@usine/core/loop";
+import type { LoopLabelChange, LoopLabelMoment, LoopName, LoopStageMoment } from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
 import { LoopLabelWriter, LoopLabelWriteError } from "@usine/engine/loop-labels";
 import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";

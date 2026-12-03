@@ -179,9 +179,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
     );
     const undeclared = (
       loop: LoopName,
-      tag:
-        | "UndeclaredTriggerLabelWarning"
-        | "UndeclaredLabelChangeWarning",
+      tag: "UndeclaredTriggerLabelWarning" | "UndeclaredLabelChangeWarning",
     ) =>
       instance.warnings.flatMap((warning) =>
         warning._tag === tag && warning.loop === loop ? [warning.label] : [],

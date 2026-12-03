@@ -1131,7 +1131,9 @@ describe("store failures in a Run's fiber", () => {
         );
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
-          const accepted = yield* engine.submit(submission({ number: 1, item: jsonKey(["github", "basaltbytes/usine", 7]) }));
+          const accepted = yield* engine.submit(
+            submission({ number: 1, item: jsonKey(["github", "basaltbytes/usine", 7]) }),
+          );
           assert(accepted._tag === "Claimed");
           const finished = yield* waitFor(
             engine,
@@ -1144,7 +1146,9 @@ describe("store failures in a Run's fiber", () => {
             Option.flatMap(finished.step.result, ({ outcome }) => outcome),
             Option.some("passed"),
           );
-        }).pipe(Effect.provide(flakyEngineLayer(directory, failures, executorLayer(plans), labels)));
+        }).pipe(
+          Effect.provide(flakyEngineLayer(directory, failures, executorLayer(plans), labels)),
+        );
       }),
     ),
   );
@@ -1168,7 +1172,9 @@ describe("store failures in a Run's fiber", () => {
         );
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
-          const accepted = yield* engine.submit(submission({ number: 1, item: jsonKey(["github", "basaltbytes/usine", 8]) }));
+          const accepted = yield* engine.submit(
+            submission({ number: 1, item: jsonKey(["github", "basaltbytes/usine", 8]) }),
+          );
           assert(accepted._tag === "Claimed");
           const finished = yield* waitFor(
             engine,
@@ -1178,7 +1184,9 @@ describe("store failures in a Run's fiber", () => {
           assert.strictEqual(finished.attempts.length, 1);
           assert.strictEqual(failures.left, 0);
           assert.strictEqual(applied, 1);
-        }).pipe(Effect.provide(flakyEngineLayer(directory, failures, executorLayer(plans), labels)));
+        }).pipe(
+          Effect.provide(flakyEngineLayer(directory, failures, executorLayer(plans), labels)),
+        );
       }),
     ),
   );

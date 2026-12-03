@@ -75,16 +75,7 @@ const encodeLabelsDraft = Schema.encodeSync(
 
 export const formText = (key: ConfigurationEntityKey, value: Schema.JsonObject): string => {
   if (key.kind === "loop") {
-    const {
-      name: _name,
-      body,
-      maxCycles,
-      selector,
-      priority,
-      ci,
-      labels,
-      ...rest
-    } = value;
+    const { name: _name, body, maxCycles, selector, priority, ci, labels, ...rest } = value;
     const selected = objectValue(selector);
     const ranked = objectValue(priority);
     const configured = objectValue(ci);

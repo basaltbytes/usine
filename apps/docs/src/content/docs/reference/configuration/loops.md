@@ -136,7 +136,7 @@ labels:
       when: You posted a review with at least one blocking finding.
       add: [agent-review-findings]
     head-moved:
-      when: The pull request's head is no longer the commit you were asked to review.
+      when: The pull request's head moved past the commit you were asked to review.
       add: [ready-for-review]
 ```
 

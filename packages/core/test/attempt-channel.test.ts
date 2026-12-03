@@ -243,12 +243,9 @@ describe("attempt channel", () => {
         Object.fromEntries(
           Object.entries(decodedValue2).filter(
             ([key]) =>
-              ![
-                "preparedAt",
-                "botLogin",
-                "maxBackgroundWaitMinutes",
-                "allowUsageCredits",
-              ].includes(key),
+              !["preparedAt", "botLogin", "maxBackgroundWaitMinutes", "allowUsageCredits"].includes(
+                key,
+              ),
           ),
         ),
       );

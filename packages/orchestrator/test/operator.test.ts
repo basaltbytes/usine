@@ -1938,50 +1938,52 @@ describe("Operator", () => {
     }),
   );
 
-  it.effect("lists the outcomes to pick for a report without a valid outcome in Needs attention", () =>
-    Effect.gen(function* () {
-      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
-      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
-      const reads = yield* Ref.make(0);
-      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
-      const original = snapshot.attempts[0];
-      assert(original !== undefined);
-      const outcomes = [OutcomeName.make("passed"), OutcomeName.make("findings")] as const;
-      const failed = RunSnapshot.make({
-        ...snapshot,
-        run: Run.make({
-          ...snapshot.run,
-          state: RunState.Failed.make({ pickableOutcomes: Option.some(outcomes) }),
-        }),
-        attempts: [
-          Attempt.make({
-            ...original,
-            outcome: Option.some(
-              AttemptFailed.make({
-                failure: AgentFailure.make({
-                  message: "The final report has no outcome marker, so usine applied no outcome.",
-                }),
-              }),
-            ),
+  it.effect(
+    "lists the outcomes to pick for a report without a valid outcome in Needs attention",
+    () =>
+      Effect.gen(function* () {
+        const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+        const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+        const reads = yield* Ref.make(0);
+        const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+        const original = snapshot.attempts[0];
+        assert(original !== undefined);
+        const outcomes = [OutcomeName.make("passed"), OutcomeName.make("findings")] as const;
+        const failed = RunSnapshot.make({
+          ...snapshot,
+          run: Run.make({
+            ...snapshot.run,
+            state: RunState.Failed.make({ pickableOutcomes: Option.some(outcomes) }),
           }),
-        ],
-      });
-      const overview = yield* Effect.gen(function* () {
-        return yield* (yield* Operator).overview;
-      }).pipe(
-        Effect.provide(
-          testLayer(approved, moved, reads, revision, failed).pipe(
-            Layer.provide(fixtureCurrentInstance),
+          attempts: [
+            Attempt.make({
+              ...original,
+              outcome: Option.some(
+                AttemptFailed.make({
+                  failure: AgentFailure.make({
+                    message: "The final report has no outcome marker, so usine applied no outcome.",
+                  }),
+                }),
+              ),
+            }),
+          ],
+        });
+        const overview = yield* Effect.gen(function* () {
+          return yield* (yield* Operator).overview;
+        }).pipe(
+          Effect.provide(
+            testLayer(approved, moved, reads, revision, failed).pipe(
+              Layer.provide(fixtureCurrentInstance),
+            ),
           ),
-        ),
-      );
-      const need = overview.needsYou.find((entry) => entry._tag === "RunFailureNeed");
-      assert(need?._tag === "RunFailureNeed");
-      assert.deepStrictEqual(
-        need.outcomePick,
-        OutcomePickView.make({ attemptId: original.id, outcomes }),
-      );
-    }),
+        );
+        const need = overview.needsYou.find((entry) => entry._tag === "RunFailureNeed");
+        assert(need?._tag === "RunFailureNeed");
+        assert.deepStrictEqual(
+          need.outcomePick,
+          OutcomePickView.make({ attemptId: original.id, outcomes }),
+        );
+      }),
   );
 
   it.effect("clears only resolved failure attention and renews it for a later failed Attempt", () =>

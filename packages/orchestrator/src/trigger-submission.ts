@@ -136,9 +136,7 @@ export const LABEL_INSTRUCTIONS =
  * line per outcome with its marker and its `when` text on one line. Returns `None` for fewer than
  * two outcomes, because a loop with one outcome needs no marker.
  */
-export const outcomeInstructions = (
-  outcomes: LoopOutcomes,
-): Option.Option<string> => {
+const outcomeInstructions = (outcomes: LoopOutcomes): Option.Option<string> => {
   const lines = Object.entries(outcomes).map(
     ([name, { when }]) =>
       `- ${outcomeMarker(OutcomeName.make(name))}: ${when.trim().replace(/\s+/gu, " ")}`,
@@ -159,7 +157,10 @@ export const outcomeInstructions = (
  * handoff instructions. When the loop declares labels in `on_green`, the CI handoff instructions
  * say that the handoff's `on_green` can be empty.
  */
-export const withGeneratedInstructions = (prompt: string, loop: Pick<LoopFile, "ci" | "labels">) => {
+export const withGeneratedInstructions = (
+  prompt: string,
+  loop: Pick<LoopFile, "ci" | "labels">,
+) => {
   const labels = Option.isSome(loop.labels) ? LABEL_INSTRUCTIONS : "";
   const outcomes = Option.flatMap(
     Option.flatMap(loop.labels, (declared) => declared.outcomes),

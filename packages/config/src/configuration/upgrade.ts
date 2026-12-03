@@ -35,10 +35,9 @@ export const retiredLoops = (entities: ReadonlyArray<ConfigurationEntity>): Reti
   for (const entity of entities) {
     const file = InstancePath.make(`loops/${entity.key.identifier}.md`);
     const retired =
-      entity.key.kind === "loop"
-        ? retiredOutcomeLabels(file, entity.value, false)
-        : Option.none();
-    if (Option.isSome(retired)) quarantined.push(QuarantinedLoop.make({ file, error: retired.value }));
+      entity.key.kind === "loop" ? retiredOutcomeLabels(file, entity.value, false) : Option.none();
+    if (Option.isSome(retired))
+      quarantined.push(QuarantinedLoop.make({ file, error: retired.value }));
     else kept.push(entity);
   }
   return { kept, quarantined };
