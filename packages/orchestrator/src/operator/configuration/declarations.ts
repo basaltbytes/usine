@@ -36,6 +36,8 @@ export interface ConfigurationInputs {
   readonly checkLoop: LoopName;
   readonly replaceConfigurationEntity: ConfigurationEntityRequest;
   readonly deleteConfigurationEntity: ConfigurationEntityRequest;
+  /** A supervisor turn can't request a lane map, so nothing decides its target. */
+  readonly replaceProjectLanes: void;
   /** A supervisor turn can't request a revert, so nothing decides its target. */
   readonly revertConfigurationRevision: void;
 }
@@ -117,6 +119,8 @@ const refuse = (message: string) => Effect.fail(CallRefusedError.make({ message 
 
 const refusedBindings =
   "Role bindings are member access, which a supervisor turn can't request. A member changes them in Configuration > Role bindings.";
+const refusedLanes =
+  "A lane map can declare labels, which needs admin access to the instance, so a supervisor turn can't request it. Replace the project entity and declare each label with replaceConfigurationEntity instead.";
 const refusedRevert =
   "A revert can change any configuration entity, role bindings included, which a supervisor turn can't request. A member reverts a revision in Configuration > History.";
 
@@ -197,6 +201,11 @@ export const configurationDeclarations: ConfigurationDeclarations = {
   },
   replaceConfigurationEntity: { ...entityWrite, grantable: false },
   deleteConfigurationEntity: { ...entityWrite, grantable: false },
+  replaceProjectLanes: {
+    permission: "maintain",
+    grantable: false,
+    resolve: () => refuse(refusedLanes),
+  },
   revertConfigurationRevision: {
     permission: "maintain",
     grantable: false,

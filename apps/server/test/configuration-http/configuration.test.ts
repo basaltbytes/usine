@@ -850,3 +850,63 @@ it("preserves lanes across repository casing, scopes project previews, and refus
       expect(fourthResponse).toMatchObject({ status: 422 });
     }).pipe(Effect.scoped),
   ));
+
+it("saves a project's lane map and its missing label declarations as one revision", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request, handler } = yield* harness();
+      const declared = yield* request("PUT", "/entities/label/Ready-For-Agent", {
+        expected: 1,
+        value: { name: "Ready-For-Agent" },
+      });
+      expect(declared).toMatchObject({ status: 200, body: { number: 2 } });
+      const lanes = [
+        { name: "Backlog", sources: [{ state: "issue-open" }] },
+        { name: "Ready", sources: [{ label: "ready-for-agent" }] },
+        { name: "In progress", sources: [{ label: "agent-in-progress" }] },
+        { name: "Done", sources: [{ state: "issue-closed" }, { state: "pr-merged" }] },
+      ];
+      const response = yield* Effect.promise(() =>
+        handler(
+          new Request("http://localhost/api/projects/acme-project/lanes", {
+            method: "PUT",
+            body: jsonKey({
+              expected: 2,
+              message: "Set up lanes",
+              lanes,
+              labels: ["ready-for-agent", "agent-in-progress", "Agent-In-Progress"],
+            }),
+          }),
+        ),
+      );
+      const saved: unknown = yield* Effect.promise(() => response.json());
+      expect({ status: response.status, body: saved }).toMatchObject({
+        status: 200,
+        body: { number: 3, message: "Set up lanes" },
+      });
+      const revision = yield* request("GET", "/revisions/3");
+      expect(revision).toMatchObject({
+        status: 200,
+        body: {
+          changes: [
+            { key: { kind: "project", identifier: "acme-project" }, after: { lanes } },
+            {
+              key: { kind: "label", identifier: "agent-in-progress" },
+              before: null,
+              after: { name: "agent-in-progress" },
+            },
+          ],
+        },
+      });
+      expect(revision.body).toHaveProperty("changes.length", 2);
+      const stale = yield* Effect.promise(() =>
+        handler(
+          new Request("http://localhost/api/projects/acme-project/lanes", {
+            method: "PUT",
+            body: jsonKey({ expected: 2, lanes: [], labels: [] }),
+          }),
+        ),
+      );
+      expect(stale.status).toBe(409);
+    }).pipe(Effect.scoped),
+  ));

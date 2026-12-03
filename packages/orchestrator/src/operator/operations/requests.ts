@@ -31,6 +31,7 @@ const itemNumber = Schema.FiniteFromString.pipe(Schema.decodeTo(ItemNumber));
 
 export const runParams = { runId: RunId };
 export const loopParams = { loop: LoopName };
+export const projectParams = { project: ProjectId };
 export const projectLoopParams = { project: ProjectId, loop: LoopName };
 export const workerParams = { worker: WorkerName };
 export const projectItemParams = { project: ProjectId, item: itemNumber };
@@ -198,6 +199,8 @@ const callInputs: CallInputDecoders = {
   checkLoop: (raw) => Effect.map(loopDraftOf(raw), (draft) => draft.name),
   replaceConfigurationEntity: entityRequestWith(ConfigurationReplacement),
   deleteConfigurationEntity: entityRequestWith(ConfigurationWrite),
+  // A supervisor turn can't request a lane map; its arguments decide nothing.
+  replaceProjectLanes: nothing,
   // A supervisor turn can't request a revert; its arguments decide nothing.
   revertConfigurationRevision: nothing,
 };

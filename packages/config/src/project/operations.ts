@@ -16,7 +16,7 @@ import { Project } from "./project.ts";
 // @effect-diagnostics-next-line schemaSync:off
 const formatSelector = Schema.encodeSync(Schema.fromJsonString(Schema.OptionFromNullOr(Selector)));
 
-export { Project } from "./project.ts";
+export { Lanes, Project } from "./project.ts";
 
 /**
  * Returns whether `repository` matches the loop selector and, in version 2, belongs to the loop's

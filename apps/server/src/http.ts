@@ -646,6 +646,9 @@ const handlers = HttpApiBuilder.group(
           editor.replace(ConfigurationEntityRequest.make(params), payload),
         ),
       )
+      .handle("replaceProjectLanes", ({ params, payload }) =>
+        fromConfigurationRevision((editor) => editor.replaceLanes(params.project, payload)),
+      )
       .handle("deleteConfigurationEntity", ({ params, payload }) =>
         fromConfigurationRevision((editor) =>
           editor.remove(ConfigurationEntityRequest.make(params), payload),

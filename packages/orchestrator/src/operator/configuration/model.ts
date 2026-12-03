@@ -4,7 +4,9 @@ import {
   ConfigurationRevisionNumber,
   type ConfigurationRevision,
 } from "@usine/config/configuration";
+import { GitHubLabelName } from "@usine/core/label";
 import { OperatorActor } from "@usine/core/operator";
+import { Lanes } from "@usine/config/project";
 import { type Brand, Option, Schema } from "effect";
 import { ConfigurationSaveId } from "../../current-instance/steps.ts";
 
@@ -34,6 +36,24 @@ export class ConfigurationWrite extends Schema.Class<
   message: Schema.optionalKey(Schema.String),
   /** An optional ID that lists the write among the running saves, so its client finds its step. */
   save: Schema.optionalKey(ConfigurationSaveId),
+}) {}
+
+/**
+ * A project's lane map with the labels to declare for it, saved in one revision against the
+ * expected revision.
+ */
+export class ProjectLanesWrite extends Schema.Class<
+  ProjectLanesWrite,
+  Brand.Brand<"@usine/orchestrator/operator/configuration/model/ProjectLanesWrite">
+>("ProjectLanesWrite")({
+  ...ConfigurationWrite.fields,
+  /** The ordered lane map that replaces the project's lanes. */
+  lanes: Lanes,
+  /**
+   * The labels to declare, such as the chosen labels that GitHub doesn't have. A label that the
+   * configuration already declares is skipped.
+   */
+  labels: Schema.Array(GitHubLabelName),
 }) {}
 
 /**

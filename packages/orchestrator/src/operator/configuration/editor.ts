@@ -27,6 +27,7 @@ import {
   Configuration,
   ConfigurationChange,
   ConfigurationEntity,
+  ConfigurationEntityId,
   ConfigurationEntityKey,
   ConfigurationEntityKind,
   ConfigurationStore,
@@ -43,6 +44,9 @@ import {
 } from "@usine/config/configuration";
 import { formatConfigurationEntity, parseConfigurationEntity } from "@usine/config/folder-codec";
 import { ConfigParser } from "@usine/config/parser";
+import { Lanes } from "@usine/config/project";
+import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
+import type { ProjectId } from "@usine/core/project";
 import { Context, Effect, Equal, Layer, Option, Schema } from "effect";
 import {
   CurrentInstance,
@@ -58,6 +62,7 @@ import {
   ConfigurationRevisionQuery,
   ConfigurationRevisionSummary,
   ConfigurationWrite,
+  type ProjectLanesWrite,
 } from "./model.ts";
 
 /** A configuration lookup, validation, revision conflict, persistence, or reload failure. */
@@ -146,6 +151,15 @@ export class ConfigurationEditor extends Context.Service<
     readonly replace: (
       request: ConfigurationEntityRequest,
       input: ConfigurationReplacement,
+    ) => Effect.Effect<ConfigurationRevision, ConfigurationEditorError>;
+    /**
+     * Replaces the lanes of `project` and declares each label of `input.labels` that the
+     * configuration doesn't declare, in one revision against `input.expected`. Declaring a label
+     * needs `admin`.
+     */
+    readonly replaceLanes: (
+      project: ProjectId,
+      input: ProjectLanesWrite,
     ) => Effect.Effect<ConfigurationRevision, ConfigurationEditorError>;
     /**
      * Removes the entity identified by `request` and validates references before committing
@@ -360,6 +374,51 @@ export class ConfigurationEditor extends Context.Service<
             ...changes,
             ConfigurationChange.make(
               input.position === undefined ? change : { ...change, position: input.position },
+            ),
+          ]);
+        }),
+        replaceLanes: Effect.fn("ConfigurationEditor.replaceLanes")(function* (project, input) {
+          const snapshot = yield* snapshotFor(input.expected);
+          yield* Effect.annotateCurrentSpan({ project, expectedRevision: input.expected });
+          const key = ConfigurationEntityKey.make({
+            kind: "project",
+            identifier: ConfigurationEntityId.make(project),
+          });
+          const stored = yield* findEntity(snapshot, key);
+          const declared = new Set(
+            entitiesOf(snapshot)
+              .filter((entity) => entity.key.kind === "label")
+              .map((entity) => canonicalLabelName(entity.key.identifier)),
+          );
+          const labels = new Map<string, GitHubLabelName>();
+          for (const label of input.labels)
+            if (!declared.has(canonicalLabelName(label)) && !labels.has(canonicalLabelName(label)))
+              labels.set(canonicalLabelName(label), label);
+          const value = yield* Schema.decodeUnknownEffect(Schema.JsonObject)(stored.value).pipe(
+            Effect.orDie,
+          );
+          const lanes = yield* Schema.encodeEffect(Lanes)(input.lanes).pipe(Effect.orDie);
+          yield* Effect.logInfo("Saving a project's lane map with its missing label declarations", {
+            project,
+            lanes: input.lanes.map(({ name }) => name).join(", "),
+            declaredLabels: [...labels.values()].join(", "),
+            skippedLabels: input.labels.length - labels.size,
+          });
+          return yield* save(snapshot, input, [
+            ConfigurationChange.make({
+              key,
+              before: Option.some(stored.value),
+              after: Option.some({ ...value, lanes }),
+            }),
+            ...[...labels.values()].map((name) =>
+              ConfigurationChange.make({
+                key: ConfigurationEntityKey.make({
+                  kind: "label",
+                  identifier: ConfigurationEntityId.make(name),
+                }),
+                before: Option.none(),
+                after: Option.some({ name }),
+              }),
             ),
           ]);
         }),

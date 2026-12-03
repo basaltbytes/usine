@@ -52,6 +52,7 @@ describe("standing grants", () => {
       "runAgain",
       "replaceConfigurationEntity",
       "deleteConfigurationEntity",
+      "replaceProjectLanes",
       "revertConfigurationRevision",
     ])
       assert.isFalse(isGrantable(call(operation)), operation);

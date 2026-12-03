@@ -20,6 +20,7 @@ import {
   projectItemMovePayload,
   projectItemParams,
   projectLoopParams,
+  projectParams,
   repositoryItemParams,
   runParams,
   workerParams,
@@ -76,6 +77,7 @@ import {
   ConfigurationRevisionView,
   ConfigurationWrite,
   ConfigurationRevisionQuery,
+  ProjectLanesWrite,
 } from "./configuration/model.ts";
 export {
   ConfigurationEntityView,
@@ -85,6 +87,7 @@ export {
   ConfigurationWrite,
   ConfigurationRevisionQuery,
   ConfigurationEntityRequest,
+  ProjectLanesWrite,
 } from "./configuration/model.ts";
 import { UpgradeRequest, UpgradeView } from "./upgrade.ts";
 export { UpgradeRequest, UpgradeView } from "./upgrade.ts";
@@ -1222,6 +1225,17 @@ export const OperatorApi = operatorApi.add(
         .annotate(
           OpenApi.Description,
           "Creates or replaces an entity from value or text. The expected revision rejects stale writes.",
+        ),
+      HttpApiEndpoint.put("replaceProjectLanes", "/api/projects/:project/lanes", {
+        params: projectParams,
+        payload: ProjectLanesWrite,
+        success: ConfigurationRevisionView,
+        error: configurationWriteErrors,
+      })
+        .annotate(OpenApi.Summary, "Set a project's lane map")
+        .annotate(
+          OpenApi.Description,
+          "Replaces the project's lanes and declares each listed label that the configuration doesn't declare, in one revision. Declaring a label requires admin permission. The expected revision rejects stale writes.",
         ),
       HttpApiEndpoint.delete(
         "deleteConfigurationEntity",

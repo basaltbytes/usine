@@ -179,6 +179,20 @@ const samples: Samples = {
       elsewhere: maintainerOf(other),
     },
   ],
+  replaceProjectLanes: [
+    {
+      raw: {
+        params: { project: "acme-project" },
+        body: { expected: 1, lanes: [], labels: ["ready-for-agent"] },
+      },
+      stated: {
+        refusal:
+          "A lane map can declare labels, which needs admin access to the instance, so a supervisor turn can't request it. Replace the project entity and declare each label with replaceConfigurationEntity instead.",
+      },
+      call: Option.none(),
+      elsewhere: [],
+    },
+  ],
   revertConfigurationRevision: [
     {
       raw: { params: { number: "1" }, body: { expected: 1 } },
