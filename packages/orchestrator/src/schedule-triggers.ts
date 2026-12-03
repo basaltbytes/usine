@@ -188,7 +188,8 @@ const watchedSchedules = (instance: LoadedInstance): ReadonlyArray<WatchedSchedu
 /**
  * Returns the latest occurrence at or before `now`, since `Cron.prev` alone excludes an exact
  * match. Across a DST fall-back, both UTC instants of the repeated local time are boundaries.
- * A local time skipped by a DST spring-forward resolves to the instant after the gap.
+ * A local time skipped by a DST spring-forward moves forward by the length of the gap: with a
+ * one-hour gap, 02:15 fires at 03:15 and 02:30 at 03:30.
  */
 const latestScheduledAt = (cron: Cron.Cron, now: DateTime.Utc): DateTime.Utc => {
   const minuteBoundary = DateTime.toDateUtc(now);

@@ -376,6 +376,41 @@ describe("GatewayProxy", () => {
   );
 
   it.effect(
+    "refuses a method outside the standard HTTP methods with 405, without calling GitHub, and logs the refusal",
+    () =>
+      Effect.gen(function* () {
+        lines.length = 0;
+        const caller = yield* attach(installation);
+        const refused = yield* send(
+          "http://git.gw.test/api/v3/repos/acme/demo/pulls",
+          { "x-usine-gateway-token": caller },
+          { method: "PROPFIND" },
+        );
+        assert.deepStrictEqual(
+          [refused.status, refused.headers.get(REFUSAL_HEADER)],
+          [405, "unsupported-method"],
+        );
+        assert.include(refused.body, '"reason":"unsupported-method"');
+        assert.include(refused.body, "PROPFIND");
+        const upstreamRequests = yield* sent;
+        assert.deepStrictEqual(upstreamRequests, []);
+        const refusal = lines.find((line) => line.includes("unsupported-method"));
+        assert(refusal !== undefined, lines.join("\n"));
+        for (const field of [
+          "Gateway refused a request",
+          `"worker":"${WORKER}"`,
+          '"host":"git.gw.test"',
+          '"method":"PROPFIND"',
+        ])
+          assert.include(refusal, field);
+        assert.isFalse(
+          lines.some((line) => line.includes("Forwarded a GitHub request")),
+          lines.join("\n"),
+        );
+      }).pipe(Effect.provide(gateway(NO_PROVIDERS))),
+  );
+
+  it.effect(
     "a token from a detached attachment stays refused after a fresh attach for the same Worker and repository",
     () =>
       Effect.gen(function* () {

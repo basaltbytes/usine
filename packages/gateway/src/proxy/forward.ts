@@ -4,7 +4,7 @@ import {
   Headers,
   HttpClient,
   HttpClientRequest,
-  HttpMethod,
+  type HttpMethod,
   type HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
@@ -32,19 +32,15 @@ const hasBody = (request: HttpServerRequest.HttpServerRequest): boolean =>
  * Sends `request` to `upstream` with `headers` and streams the response back unchanged:
  * status, end-to-end headers, and body bytes, including any `content-encoding`. Bodies stream
  * in both directions without buffering. The client span is disabled, so no header value is
- * recorded in a trace. A method outside `HttpMethod` gets a 405 response without an upstream call.
+ * recorded in a trace. The caller refuses a request whose method isn't an `HttpMethod` first.
  */
 export const forwardRequest = <E>(
   client: HttpClient.HttpClient.With<E>,
   request: HttpServerRequest.HttpServerRequest,
+  method: HttpMethod.HttpMethod,
   upstream: string,
   headers: Headers.Headers,
 ) => {
-  const method = request.method;
-  if (!HttpMethod.isHttpMethod(method))
-    return Effect.logWarning("Proxy refused a request with an unsupported method", {
-      method,
-    }).pipe(Effect.as(HttpServerResponse.empty({ status: 405 })));
   const base = HttpClientRequest.make(method)(upstream);
   const outgoing = (
     hasBody(request) ? HttpClientRequest.bodyStream(base, request.stream) : base

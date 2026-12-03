@@ -72,7 +72,7 @@ A child sends its caller token wherever its tool sends a credential: the `X-Usin
 
 ## GitHub paths
 
-`git.<domain>` serves these paths with the attachment's installation token. A path that names another repo than the caller token is refused with `repository-mismatch`, unless it's the repo's new name after a rename (see below); other paths, such as web pages, with `unsupported-path`. Paths that name no repo, such as `/api/graphql`, `/api/v3/user`, and `/api/v3/repositories/ID/...`, have no repo for the gateway to check: the installation token, issued for the attempt's repo only, limits them.
+`git.<domain>` serves these paths with the attachment's installation token. A path that names another repo than the caller token is refused with `repository-mismatch`, unless it's the repo's new name after a rename (see below); other paths, such as web pages, with `unsupported-path`. A request whose method isn't a standard HTTP method, such as `PROPFIND`, is refused with `unsupported-method` (405). Paths that name no repo, such as `/api/graphql`, `/api/v3/user`, and `/api/v3/repositories/ID/...`, have no repo for the gateway to check: the installation token, issued for the attempt's repo only, limits them.
 
 | Path on `git.<domain>` | Upstream | Token sent as |
 | --- | --- | --- |
