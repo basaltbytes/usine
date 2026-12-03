@@ -90,6 +90,7 @@ export const configurationEditorResponses = async (
 ) => {
   const { EFFORTS } = await import("@usine/core/agent/brain");
   const { catalog, harnessPresentations } = await import("@usine/agents/harness");
+  const { supervisorHarnesses } = await import("@usine/config/instance");
   await page.route("**/api/overview", (route) =>
     route.fulfill({
       contentType: "application/json",
@@ -202,6 +203,7 @@ export const configurationEditorResponses = async (
         body: JSON.stringify({
           harnesses: catalog.ids,
           harnessDetails: harnessPresentations,
+          supervisorHarnesses: supervisorHarnesses(catalog),
           efforts: EFFORTS,
           pools: catalog.pools,
         }),

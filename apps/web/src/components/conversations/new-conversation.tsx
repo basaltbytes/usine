@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AccessScope } from "@usine/core/access";
 import { type ConversationId, defaultFormat, MessageBody } from "@usine/core/conversation";
 import type { ProjectId } from "@usine/core/project";
@@ -15,12 +15,12 @@ import { PaneHeader } from "~/components/conversations/pane-header";
 import { PromptInput } from "~/components/conversations/prompt-input";
 import { INSTANCE_CHOICE, useMember, useScopeChoices } from "~/hooks/use-conversation-access";
 import { conversationApi, rejectionMessage } from "~/lib/api";
-import { conversationsQuery } from "~/lib/conversations/queries";
+import { conversationStatusQuery, conversationsQuery } from "~/lib/conversations/queries";
 import {
+  accessNotice,
   newConversationLabel,
   noScopeToPost,
   notReadyTitle,
-  readOnlyNotice,
   scopeLabel,
   signInToPost,
   unsentLabel,
@@ -38,6 +38,7 @@ type NewConversationProps = {
 export const NewConversation = ({ project, opened, back, composerRef }: NewConversationProps) => {
   const queryClient = useQueryClient();
   const member = useMember();
+  const status = useQuery(conversationStatusQuery()).data;
   const choices = useScopeChoices();
   const select = useId();
   const [chosen, setChosen] = useState<string>();
@@ -77,7 +78,7 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
   return (
     <>
       <PaneHeader back={back} title={newConversationLabel}>
-        <p className="text-sm text-muted-foreground">{readOnlyNotice}</p>
+        <p className="text-sm text-muted-foreground">{accessNotice(status?.placement ?? null)}</p>
       </PaneHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl space-y-6 px-5 py-5">

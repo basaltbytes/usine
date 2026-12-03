@@ -88,7 +88,7 @@ it.effect("reports the gateway model proxy probe deadline", () => {
     yield* Deferred.await(started);
     yield* TestClock.adjust("31 seconds");
     const failure = yield* Fiber.join(route);
-    assert.strictEqual(failure._tag, "GatewayModelError");
+    assert.strictEqual(failure._tag, "ModelRouteError");
     assert.strictEqual(
       failure.message,
       "The model proxy on gateway usine-gateway did not answer within 30 seconds.",

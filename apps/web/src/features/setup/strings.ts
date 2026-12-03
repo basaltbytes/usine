@@ -47,5 +47,20 @@ export const missingSignIn =
 export const pickRepositories = "Add repositories";
 export const continueToInstance = "Open usine";
 
+export const supervisorCopy = {
+  title: "Supervisor",
+  optional: "Optional",
+  help: "Answers questions about runs, tasks, and code, from the page header.",
+  save: "Save",
+  saving: "Saving…",
+  change: "Change supervisor",
+  cancel: "Cancel",
+  saveMessage: "Configure the supervisor in setup",
+  chooseHarness: "Choose a harness.",
+  beforeActivation: "Checked when usine opens",
+  ready: "Ready",
+  notReady: "Not ready",
+};
+
 export const openingInstance = "Opening usine…";
 export const activationFailed = "usine could not start. Check the server log, then try again.";

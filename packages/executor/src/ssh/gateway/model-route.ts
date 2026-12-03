@@ -1,11 +1,11 @@
 import { catalog } from "@usine/agents/harness";
 import type { GatewaySlot } from "@usine/core/agent/provider";
-import type { GatewayCredentialKind, WorkerName } from "@usine/core/worker";
+import type { WorkerName } from "@usine/core/worker";
 import { GatewayAdminPort } from "@usine/core/worker";
 import type { RepositoryName } from "@usine/core/repository";
 import { AnonymousCredential } from "@usine/gateway";
 import { AttachRequest, CALLER_CREDENTIAL_HEADERS } from "@usine/gateway/admin";
-import { Context, DateTime, Effect, Option, Ref, Schema, Semaphore, Stream } from "effect";
+import { Context, DateTime, Effect, Option, Ref, Semaphore, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import { DEFAULT_SSH, remoteCommandsFor } from "../../remote/commands.ts";
@@ -13,31 +13,7 @@ import type { SshWorkerGateway } from "../model.ts";
 import { gatewayAdminFor, type ProviderReport, reportedProviders } from "./admin.ts";
 import { type GatewayLlmPrefixes, llmPrefixOf } from "./environment.ts";
 import { gatewayForwardFor } from "./forward.ts";
-
-/** A gateway model route that could not be checked or used. Contains no credentials. */
-export class GatewayModelError extends Schema.TaggedError<
-  GatewayModelError,
-  { readonly brand: unique symbol }
->("@usine/executor/GatewayModelError")("GatewayModelError", { message: Schema.NonEmptyString }) {}
-
-/** Model access for runtimes on the orchestrator, including the coordinator and supervisor. */
-export interface GatewayModelRoute {
-  /**
-   * Returns the kind of credential that the gateway holds for `slot`, or `None` for none or for a
-   * kind that this orchestrator can't use.
-   */
-  readonly credential: (
-    slot: GatewaySlot,
-  ) => Effect.Effect<Option.Option<GatewayCredentialKind>, GatewayModelError>;
-  /** Posts `body` to `path` under `slot`, such as `/v1/messages` under `anthropic-messages`. */
-  readonly request: (
-    slot: GatewaySlot,
-    path: string,
-    body: string,
-    headers: Readonly<Record<string, string>>,
-    signal?: AbortSignal,
-  ) => Effect.Effect<Response, GatewayModelError>;
-}
+import { type ModelRoute, ModelRouteError } from "../../supervisor/route.ts";
 
 /** Opens SSH forwards and a renewable anonymous attachment, and detaches it when the scope closes. */
 export const gatewayModelRouteFor = Effect.fn("GatewayModelRoute.open")(
@@ -71,7 +47,7 @@ export const gatewayModelRouteFor = Effect.fn("GatewayModelRoute.open")(
         Effect.timeoutOrElse({
           duration: "30 seconds",
           orElse: () =>
-            GatewayModelError.make({
+            ModelRouteError.make({
               message: `The model proxy on gateway ${gateway.destination} did not answer within 30 seconds.`,
             }),
         }),
@@ -80,7 +56,7 @@ export const gatewayModelRouteFor = Effect.fn("GatewayModelRoute.open")(
       probe.status !== 401 ||
       probe.headers["x-usine-gateway-refusal"] !== "missing-caller-token"
     ) {
-      return yield* GatewayModelError.make({
+      return yield* ModelRouteError.make({
         message: `The coordinator can't reach the model proxy on gateway ${gateway.destination}.`,
       });
     }
@@ -112,7 +88,7 @@ export const gatewayModelRouteFor = Effect.fn("GatewayModelRoute.open")(
     const readProviders = Effect.tap(admin.providers, recordPrefixes);
     yield* readProviders;
 
-    const failed = (message: string) => GatewayModelError.make({ message });
+    const failed = (message: string) => ModelRouteError.make({ message });
     const requestFor = Effect.map(DateTime.now, (now) =>
       AttachRequest.make({
         worker,
@@ -229,11 +205,11 @@ export const gatewayModelRouteFor = Effect.fn("GatewayModelRoute.open")(
       gateway: gateway.destination,
       llmPrefixes: opening,
     });
-    const route: GatewayModelRoute = {
+    const route: ModelRoute = {
       credential: (slot) =>
         credential(slot).pipe(
           Effect.mapError((error) =>
-            error._tag === "GatewayModelError"
+            error._tag === "ModelRouteError"
               ? error
               : failed(`Can't check gateway credential for ${slot} at ${gateway.destination}.`),
           ),
@@ -248,9 +224,9 @@ export const gatewayModelRouteFor = Effect.fn("GatewayModelRoute.open")(
     return route;
   },
   Effect.mapError((error) =>
-    error._tag === "GatewayModelError"
+    error._tag === "ModelRouteError"
       ? error
-      : GatewayModelError.make({
+      : ModelRouteError.make({
           message:
             error._tag === "GatewayAdminError"
               ? error.message

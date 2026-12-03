@@ -20,7 +20,7 @@ import {
 import { parseEgressAllowlist } from "../egress/egress.ts";
 import { GITHUB_ORIGINS } from "../github/github.ts";
 import { checkAuthFileWritable, readAuthFile } from "../chatgpt/auth-file.ts";
-import { CHATGPT_TOKEN_URL } from "../chatgpt/logins.ts";
+import { CHATGPT_TOKEN_URL } from "../chatgpt/refresh.ts";
 import {
   AnthropicSubscriptionToken,
   ApiKey,

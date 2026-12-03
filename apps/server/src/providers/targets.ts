@@ -1,4 +1,16 @@
-import { catalog } from "@usine/agents/harness";
+import {
+  catalog,
+  CLAUDE_API_KEY_VARIABLE,
+  CLAUDE_SUBSCRIPTION_VARIABLE,
+  claudeHome as claudeHomeIn,
+  claudeSettingsFile,
+  CODEX_API_KEY_FIELD,
+  codexAuthFile,
+  codexHome as codexHomeIn,
+  hostCredential,
+  hostCredentialKind,
+  hostEnvironment,
+} from "@usine/agents/harness";
 import {
   anthropic,
   type GatewaySlot,
@@ -12,6 +24,7 @@ import {
   configurationDiff,
   configurationEntities,
 } from "@usine/config/configuration";
+import { ChangeBus } from "@usine/core/changes";
 import { localActor } from "@usine/core/operator";
 import type { ReleaseVersion } from "@usine/core/upgrade";
 import { SshWorker, WorkerGateway, type Worker } from "@usine/config/factory";
@@ -64,16 +77,14 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
   const fs = yield* FileSystem.FileSystem;
   const random = yield* Crypto.Crypto;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const home = yield* Config.String("HOME").pipe(Effect.orDie);
-  const configuredClaudeHome = yield* Config.option(Config.String("CLAUDE_CONFIG_DIR")).pipe(
-    Effect.orDie,
-  );
-  const claudeHome = Option.getOrElse(configuredClaudeHome, () => `${home}/.claude`);
+  const bus = yield* ChangeBus;
+  // The supervisor's host route reads the logins at the same locations.
+  const hostLogins = yield* hostEnvironment.pipe(Effect.orDie);
+  const home = hostLogins.HOME;
+  const configuredClaudeHome = Option.fromUndefinedOr(hostLogins.CLAUDE_CONFIG_DIR);
+  const claudeHome = claudeHomeIn(hostLogins);
   const user = yield* Config.option(Config.String("USER")).pipe(Effect.orDie);
-  const codexHome = yield* Config.String("CODEX_HOME").pipe(
-    Config.withDefault(`${home}/.codex`),
-    Effect.orDie,
-  );
+  const codexHome = codexHomeIn(hostLogins);
   const path = yield* Config.String("PATH").pipe(
     Config.withDefault("/usr/local/bin:/usr/bin:/bin"),
     Effect.orDie,
@@ -167,8 +178,8 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
       ),
     )(output).pipe(Effect.mapError(() => failed("Claude returned an unrecognized login status.")));
   });
-  const claudeFile = `${claudeHome}/settings.json`;
-  const codexFile = `${codexHome}/auth.json`;
+  const claudeFile = claudeSettingsFile(claudeHome);
+  const codexFile = codexAuthFile(codexHome);
   const read = (file: string) =>
     Effect.gen(function* () {
       if (!(yield* fs.exists(file))) return {};
@@ -331,32 +342,32 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
       );
     if (Number(exit) !== 0)
       return yield* failed("Could not run Codex. Check its installation and try again.");
-    const codex = yield* read(codexFile);
-    const tokenFields = Schema.decodeUnknownOption(
-      Schema.Struct({
-        last_refresh: Schema.optionalKey(Schema.String),
-        tokens: Schema.Struct({ access_token: Schema.String }),
-      }),
-    )(codex);
-    const codexTokens = Option.isSome(tokenFields)
+    // The kind that the supervisor's host route reads from the same file.
+    const credential = yield* hostCredential(hostLogins, openai.slot).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.mapBoth({ onFailure: localFailure, onSuccess: Option.map(hostCredentialKind) }),
+    );
+    const subscription = Option.contains(credential, "subscription");
+    const codexTokens = subscription
       ? yield* readAuthFile(codexFile).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
           Effect.mapError(localFailure),
           Effect.asSome,
         )
       : Option.none();
+    const lastRefresh = subscription
+      ? yield* read(codexFile).pipe(
+          Effect.map(Schema.decodeUnknownOption(Schema.Struct({ last_refresh: Schema.String }))),
+        )
+      : Option.none();
     return {
       provider: openai.slot,
       ...providerEntry(openai),
-      credential: Option.isSome(tokenFields)
-        ? ("subscription" as const)
-        : Option.isSome(Schema.decodeUnknownOption(Schema.NonEmptyString)(codex.OPENAI_API_KEY))
-          ? ("api-key" as const)
-          : null,
+      credential: Option.getOrNull(credential),
       expiresAt: Option.getOrNull(
         Option.flatMap(codexTokens, (tokens) => Option.map(tokens.expiresAt, DateTime.formatIso)),
       ),
-      lastRefresh: Option.isSome(tokenFields) ? (tokenFields.value.last_refresh ?? null) : null,
+      lastRefresh: Option.getOrNull(Option.map(lastRefresh, (fields) => fields.last_refresh)),
     };
   });
   const statusErrors = new Map<string, string>();
@@ -399,10 +410,11 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
         const settings = yield* read(claudeFile);
         const configured = yield* environment(settings);
         const env = { ...configured };
-        delete env.ANTHROPIC_API_KEY;
-        delete env.CLAUDE_CODE_OAUTH_TOKEN;
-        env[credential._tag === "LoginSecret" ? "CLAUDE_CODE_OAUTH_TOKEN" : "ANTHROPIC_API_KEY"] =
-          Redacted.value(credential.secret);
+        delete env[CLAUDE_API_KEY_VARIABLE];
+        delete env[CLAUDE_SUBSCRIPTION_VARIABLE];
+        env[
+          credential._tag === "LoginSecret" ? CLAUDE_SUBSCRIPTION_VARIABLE : CLAUDE_API_KEY_VARIABLE
+        ] = Redacted.value(credential.secret);
         return yield* write(claudeHome, claudeFile, { ...settings, env });
       }
       const data =
@@ -410,7 +422,7 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
           ? yield* Schema.decodeEffect(Json)(Redacted.value(credential.secret)).pipe(
               Effect.mapError(localFailure),
             )
-          : { OPENAI_API_KEY: Redacted.value(credential.secret) };
+          : { [CODEX_API_KEY_FIELD]: Redacted.value(credential.secret) };
       yield* write(codexHome, codexFile, data);
     });
   const selected = (target: string) =>
@@ -535,6 +547,23 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
   });
   // Settings polls the list, so each destination's error is logged when it changes.
   const destinationErrors = new Map<string, string>();
+  /**
+   * Tells readers to read the instance's status again after a local connection changes: without a
+   * gateway, the supervisor uses the same logins.
+   */
+  const localChanged = (provider: string, action: "connect" | "disconnect") =>
+    bus
+      .publish([
+        { audience: { _tag: "Readers" }, target: { kind: "configuration", id: "instance" } },
+      ])
+      .pipe(
+        Effect.andThen(
+          Effect.logInfo(
+            "Published a configuration notice: the supervisor's status follows the local provider connections",
+            { provider, action },
+          ),
+        ),
+      );
   return {
     get,
     providers: Effect.fn("ProviderTargets.providers")(function* (target: string) {
@@ -598,6 +627,7 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
         yield* routeWorkers(target, named, credential.providerIn(catalog.providers), "connect");
       }
       yield* Effect.logInfo("Provider connected", { target, provider: named, kind });
+      if (target === "local") yield* localChanged(named, "connect");
     }),
     disconnect: Effect.fn("ProviderTargets.disconnect")(function* (
       target: string,
@@ -621,8 +651,8 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
         const settings = yield* read(claudeFile);
         const configured = yield* environment(settings);
         const env = { ...configured };
-        delete env.ANTHROPIC_API_KEY;
-        delete env.CLAUDE_CODE_OAUTH_TOKEN;
+        delete env[CLAUDE_API_KEY_VARIABLE];
+        delete env[CLAUDE_SUBSCRIPTION_VARIABLE];
         yield* write(claudeHome, claudeFile, { ...settings, env });
         yield* fs
           .remove(`${claudeHome}/.credentials.json`, { force: true })
@@ -634,6 +664,7 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
           );
       }
       yield* Effect.logInfo("Provider disconnected", { target, provider });
+      if (target === "local") yield* localChanged(provider, "disconnect");
     }),
   };
 });
@@ -645,7 +676,8 @@ export class ProviderTargets extends Context.Service<
     readonly get: (target: string) => Effect.Effect<ProviderTarget, ProviderCredentialError>;
     /**
      * Returns the providers that `target` lists, without their credentials. Without a gateway, these
-     * are the providers of the local Claude Code and Codex, whose credentials aren't read.
+     * are the providers of the local Claude Code and Codex; this method doesn't read their
+     * credentials, which the local status and the supervisor's host route read.
      */
     readonly providers: (target: string) => Effect.Effect<
       {

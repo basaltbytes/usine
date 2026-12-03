@@ -53,7 +53,7 @@ Effort values are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.
 
 ## Supervisor
 
-The supervisor observes and operates the factory for a member, and reads the instance's source to answer questions about the code and the runs. It runs on the orchestrator host, in a read-only container, with the instance's gateway credential, and each turn reopens the conversation that the previous turn saved. In a conversation turn, it lists only the read operations of the [MCP endpoint](/guides/connect-an-mcp-client/)'s tools that the posting member can call in the conversation's scope, and every call goes through the operator API with a read-only credential for the turn, so the supervisor reads what the member can read and changes nothing. The setting selects and checks the supervisor's brain. Members talk to the supervisor in the web UI's supervisor inbox (see [Ask the supervisor](/guides/ask-the-supervisor/)) or through the [conversations](/reference/operator-api/#conversations) of the operator API.
+The supervisor observes and operates the factory for a member, and reads the instance's source to answer questions about the code and the runs. The instance's workers decide where it runs: with a local worker, on the orchestrator host with the harness's own login and tools, as local attempts run, for instance admins only; without one, in a read-only container with the credential that the instance already uses, which usine adds outside the container. See [Where the supervisor runs](#where-the-supervisor-runs). Each turn reopens the conversation that the previous turn saved. In a conversation turn, it lists only the read operations of the [MCP endpoint](/guides/connect-an-mcp-client/)'s tools that the posting member can call in the conversation's scope, and every call goes through the operator API with a read-only credential for the turn, so its operator tools read what the member can read and change nothing. The setting selects and checks the supervisor's brain. Members talk to the supervisor in the web UI's supervisor inbox (see [Ask the supervisor](/guides/ask-the-supervisor/)) or through the [conversations](/reference/operator-api/#conversations) of the operator API.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -71,22 +71,45 @@ settings:
     effort: medium
 ```
 
-Without `supervisor`, the instance starts and **Configuration > Settings** reports the supervisor as not configured. Saving refuses a harness that can't serve the role and names what it lacks: the harness must serve usine tool sets, reopen a saved conversation, take steering and interrupts, and report token usage. Claude Code, Codex, and Pi serve the role.
+Without `supervisor`, the instance starts and **Configuration > Settings** reports the supervisor as not configured. Saving refuses a harness that can't serve the role and names what it lacks: the harness must serve usine tool sets, reopen a saved conversation, take steering and interrupts, and report token usage. Claude Code, Codex, and Pi serve the role. The supervisor choices in the web UI list only these harnesses.
+
+The **Supervisor** section of setup saves `supervisor` before **Open usine**, starting from the harness, model, and effort of the first agent whose harness can serve the role. Setup doesn't check the host: usine checks it after **Open usine**. An instance admin can open `/setup` later to see the supervisor's status, with the reason when it isn't ready, and to change the supervisor; with [`web_pages: essential`](#web-pages), `/setup` is the page for this. A save in setup creates a configuration revision and leaves the bootstrap `usine.yaml` as it is.
 
 ### Where the supervisor runs
+
+usine decides at startup from the workers in `usine.yaml`, and logs `Chose where the supervisor runs` with the placement and the reason. No setting changes it:
+
+- **On the orchestrator host**, when a worker has `kind: local`, including an instance that also has SSH workers.
+- **In the supervisor sandbox**, a read-only container on the orchestrator host, when no worker is local.
+
+`GET /api/conversations/status` returns the placement as `placement`, `host` or `container`, and **Configuration > Settings** and setup describe the supervisor by it.
+
+#### On the orchestrator host
+
+Each turn runs the harness as the orchestrator's user, the way a local attempt's session runs: the harness's own binary and login, the environment that local attempts get, and the local worker's login lock, so a Claude Code login refresh doesn't race an attempt's. No container runtime, model relay, or usine sign-in is needed.
+
+- **Source.** The session's working directory is `.usine/supervisor/host/<sha256>/workspace` in the instance folder, the same on every turn of a conversation. When a turn starts, usine copies each repository that the turn reads to `<owner>/<repo>` there, at the head of its default branch, without the git history, as for the sandbox. The copy shares blocks with the export on file systems that can clone files, such as APFS, Btrfs, and XFS. When the turn ends, usine removes the copies and anything else that the turn wrote there, except `.usine`, where Pi keeps the conversation's sessions.
+- **Members.** Only instance admins can ask the supervisor: a member who isn't one gets `409` with `SupervisorNotReady` and the reason `On this instance the supervisor runs on its host with the harness's tools. Only instance admins can ask it.` when starting a conversation or posting, and the web UI shows that reason in place of the message box. No turn is queued for such a message. A queued turn whose member isn't an instance admin when it starts fails with the same reason.
+- **Tools.** Every turn has the harness's own tools as a local attempt's session has them: Claude Code's full tool set under the permission mode that attempts use, Codex with the sandbox policy that attempts use, and Pi's default tools. A tool call runs as the orchestrator's user and reads and writes what that user can, including files outside the working directory.
+- **Saved sessions.** The harness saves its sessions in its own home, as for local attempts, and the next turn reopens them. A conversation whose earlier turns ran in the supervisor sandbox starts a new session on the host; its messages and events stay.
+- **Readiness.** `GET /api/conversations/status` is `ready` when the supervisor's harness and model pass the preflight that local attempts run on this host, such as `claude auth status` for Claude Code. Otherwise it is `setup-required` with the preflight's reason. A passed check stands for five minutes, and a failed one for 30 seconds.
+
+#### In the supervisor sandbox
 
 Each turn runs in its own container on the orchestrator host, which usine removes when the turn ends. Shutdown and the next startup remove containers by their instance and conversation labels. After a crash, containers can remain until startup cleanup. A conversation runs one turn at a time; if cleanup cannot remove an earlier container, usine refuses another turn.
 
 - **Source.** Each repository that the turn reads is mounted read-only at `<owner>/<repo>` in the session's working directory, at the head of its default branch when the turn starts, without the git history. A turn keeps reading the head that it started on after a push. A turn of a project conversation reads the project's repositories, and a turn of an instance conversation reads every managed repo, each only if the posting member can read it. The orchestrator fetches each repository with a read-only GitHub App token that stays outside the container.
 - **Files.** No other instance file is in the container: not the database, the GitHub App key, or a provider login. The harness's home, with its saved sessions, is an in-memory filesystem of `supervisor_limits.conversation_size_mib` in the container, and the kernel refuses writes past that size. No host path in the container is writable. Before the harness starts, usine copies the conversation's saved home into the container; when the turn ends, usine copies it back to the orchestrator. See [Saved conversations](#saved-conversations). Temporary writes use bounded `/tmp` and shared memory.
-- **Network.** The container has no network. The harness reaches the model through a relay to the orchestrator, which sends each model request through the instance's gateway with the instance's credential. The relay accepts only the configured supervisor model, limits each request body to `supervisor_limits.model_request_mib` (32 MiB by default) and accepts at most eight simultaneous connections. Oversized requests receive HTTP 413. The session reaches usine only through the operator tools that its harness serves over the session's own connection.
+- **Network.** The container has no network. The harness reaches the model through a relay in the container, which carries each connection to the orchestrator over the container runtime's exec channel: one `<runtime> exec --interactive` process per turn, so no host path is mounted for it. The orchestrator sends each model request through the instance's model route; see [Model route](#model-route). The relay accepts only the configured supervisor model, limits each request body to `supervisor_limits.model_request_mib` (32 MiB by default) and accepts at most eight simultaneous connections. Oversized requests receive HTTP 413. The session reaches usine only through the operator tools that its harness serves over the session's own connection.
 
 ### Tools per harness
 
-| Harness | The harness's own tools in a supervisor session |
+These are the tools of every turn in the supervisor sandbox. On the orchestrator host, a turn has the harness's tools as a local attempt has them.
+
+| Harness | The harness's own tools in a supervisor session in the sandbox |
 | --- | --- |
 | Claude Code | `Read`, `Grep`, and `Glob` only. |
-| Pi | `read`, `grep`, `find`, and `ls` only. Pi runs in the orchestrator process and runs these tools' file operations in the container. |
+| Pi | `read`, `grep`, `find`, and `ls` only. Pi runs in the orchestrator process and runs these tools' file operations in the container. It calls its model from the orchestrator process with the host's Pi login, `~/.pi/agent/auth.json` or the environment of `usine up`, not through the relay. |
 | Codex | All of its own tools, including its shell and `apply_patch`, because Codex lists them in every thread. Its shell runs inside the container. It can write files in its home that the next turn loads; it can read the source but cannot change it or reach the network. |
 
 Pi's `read` accepts regular files of at most 2 MiB. Each host command limits combined stdout and stderr to 4 MiB. Pi refuses read-only tools without a host runner.
@@ -95,15 +118,38 @@ Pi's `grep` and `find` accept patterns that start with `-`, such as `--network`,
 
 **Configuration > Settings** and the settings form say when the selected harness keeps all its own tools, with the reason that its descriptor gives.
 
+### Model route
+
+The model route applies in the supervisor sandbox. On the orchestrator host, the harness calls its model with its own login, as local attempts do.
+
+The relay's model requests go through one of two routes, and neither puts a provider credential in the container:
+
+- **With a worker gateway.** When an SSH worker has a `gateway`, the orchestrator sends each request through the gateway of the first such worker, which adds the credential that you connected on it. The orchestrator host needs no provider login. Startup logs `The supervisor reaches the model through a worker gateway`.
+- **Without a gateway.** The orchestrator sends each request to the provider and adds the credential of the orchestrator host's harness login: a Claude setup token or Anthropic API key in Claude Code's `settings.json` (in `CLAUDE_CONFIG_DIR`, or `~/.claude`), and a ChatGPT login or OpenAI API key in Codex's `auth.json` (in `CODEX_HOME`, or `~/.codex`). **Settings > Provider connections** and `usine login` write these credentials, so the supervisor needs no other sign-in. The orchestrator reads them at each request, so a connection that you change applies to the next turn. It refreshes a ChatGPT login only when its access token has expired or the provider refuses it, and writes the new tokens back to `auth.json`. In the sandbox, the supervisor doesn't use Claude Code's own login (`claude auth login`); connect Claude through usine instead. These are the logins of the user who runs `usine up`. Startup logs `The supervisor reaches the model from this host, with the credentials of its harness logins`.
+
+Without a gateway, when no host login holds a credential for the provider of the supervisor's harness, **Configuration > Settings** and `GET /api/conversations/status` report the supervisor as `setup-required`, with the provider and the fix, and usine refuses turns. Pi uses its own login on either route.
+
 ### Host requirements
 
-The orchestrator host needs Linux, Docker or Podman that the orchestrator's user can run, and cgroup v2 with CPU, memory, swap and PID controls. usine uses Podman when both runtimes are installed. Rootless Podman needs the setuid helpers `newuidmap` and `newgidmap`, which can't run in a service with `NoNewPrivileges=yes`, such as the unit in [Host usine on a Linux server](/guides/host-usine-on-linux/); use Docker there. On Debian 13, Docker is the `docker.io` and `docker-cli` packages, and the orchestrator's user needs to be in the `docker` group, which is equivalent to root on that host, so dedicate the host to usine. Rootless Docker needs no group; its daemon runs outside the usine unit, so `NoNewPrivileges` doesn't affect it, but it is untested. CI tests rootful Docker; the Podman path is untested on a real runtime. No FUSE, loop device, hardware virtualization, or other host privilege is required. Each container runs `ghcr.io/basaltbytes/usine-worker` with the content-derived tag pinned by the installed usine version. Startup prepares that image in the background, using a cached copy when available and pulling it otherwise. Failed preparation retries every minute without delaying the API or orchestrator startup. A turn waits up to 30 seconds for preparation before asking you to retry; it never pulls an image. Container startup times out after 30 seconds. The supervisor reaches the model through the gateway of the instance's first SSH worker that has one.
+On an instance with a local worker, the supervisor needs what local attempts need: the harness installed on the orchestrator host and signed in with its own login, such as `claude auth login` for Claude Code. It needs no container runtime. The rest of this section applies to the supervisor sandbox.
+
+The orchestrator and the container runtime run on the same machine or VM, and `docker` or `podman` is on the `PATH` of `usine up`, runnable by the orchestrator's user.
+
+| Host | Status | What the supervisor needs |
+| --- | --- | --- |
+| Linux with Docker | Supported; CI tests rootful Docker on a real runtime | cgroup v2 with CPU, memory, swap, and PID controls |
+| Linux with Podman | Supported; not tested on a real runtime | As with Docker. Rootless Podman can't run under `NoNewPrivileges=yes`; see below |
+| macOS with Docker Desktop | Supported | Docker Desktop running, and the instance folder in a directory that Docker Desktop shares with containers, such as one under `/Users`, which it shares by default, because the sources and the workspace are bind mounts. The image is published for `linux/arm64` and `linux/amd64` |
+| Windows through WSL2, with Docker Engine in the distribution | Not verified | Follow [Run usine on Windows](/guides/run-usine-on-windows/) to install usine and Docker Engine in the same distribution, which runs the Docker service, on a WSL2 kernel with cgroup v2 and the controls above. The host is then Linux. Otherwise the startup check fails and asks you to check cgroup v2 delegation |
+| Windows through WSL2, with Docker Desktop's WSL integration | Not verified | The instance folder in the distribution's file system. Docker Desktop's Docker VMM can't mount the instance's source. The limits are those of Docker Desktop's VM, as on macOS |
+
+Native Windows isn't supported. usine uses Podman when both runtimes are installed. Rootless Podman needs the setuid helpers `newuidmap` and `newgidmap`, which can't run in a service with `NoNewPrivileges=yes`, such as the unit in [Host usine on a Linux server](/guides/host-usine-on-linux/); use Docker there. On Debian 13, Docker is the `docker.io` and `docker-cli` packages, and the orchestrator's user needs to be in the `docker` group, which is equivalent to root on that host, so dedicate the host to usine. Rootless Docker needs no group; its daemon runs outside the usine unit, so `NoNewPrivileges` doesn't affect it, but it is untested. No FUSE, loop device, hardware virtualization, or other host privilege is required. Each container runs `ghcr.io/basaltbytes/usine-worker` with the content-derived tag pinned by the installed usine version. Startup prepares that image in the background, using a cached copy when available and pulling it otherwise. Failed preparation retries every minute without delaying the API or orchestrator startup. A turn waits up to 30 seconds for preparation before asking you to retry; it never pulls an image. Container startup times out after 30 seconds.
 
 Image pulls have no timeout by default, so large layers can finish on slow connections. Set `settings.supervisor_image_pull_timeout_minutes` to a positive whole number to stop each pull after that many minutes and retry one minute later. Restart the orchestrator after changing this setting; choose a timeout long enough for the largest layer to download on your connection. Shutdown stops an active pull.
 
-Once the image is ready, usine runs a startup check in the background: it starts a container with a turn's limits and in-memory home, verifies the cgroup limits, and copies a small home into the container and back out. **Configuration > Settings** and `GET /api/conversations/status` report the supervisor as ready only after the check passes. Until then, they say what usine is doing, such as preparing the image. If the check fails, they give the reason, and usine refuses turns until you fix the cause and restart it. A turn that arrives during the check waits up to 30 seconds for it.
+Once the image is ready, usine runs a startup check in the background: it starts a container with a turn's limits, in-memory home, and model relay, sends one request from inside the container through the relay, verifies the cgroup limits, and copies a small home into the container and back out. When the container can't reach the relay, the check fails with the cause: the request's error, or the exit code and the first line of the standard error of the relay's exec process. **Configuration > Settings** and `GET /api/conversations/status` report the supervisor as ready only after the check passes. Until then, they say what usine is doing, such as preparing the image. If the check fails, they give the reason, and usine refuses turns until you fix the cause and restart it. A turn that arrives during the check waits up to 30 seconds for it.
 
-Without a runtime, a gateway, or limits that leave the harness enough memory, the supervisor refuses turns. The instance still starts and logs the reason.
+Without a runtime, limits that leave the harness enough memory, or, without a gateway, a host login for the provider of the supervisor's harness, the supervisor refuses turns. The instance still starts and logs the reason.
 
 Supervisor Codex protocol frames are limited to `supervisor_limits.protocol_frame_mib` (4 MiB by default), including unfinished lines. If a long conversation exceeds this limit while resuming, increase the setting and restart the orchestrator. Ordinary Codex coding sessions have no app-server frame limit. Process-owner transport frames remain limited to 4 MiB; the owner splits harness output into smaller chunks.
 
@@ -161,8 +207,11 @@ With `essential`, every member, including instance admins, sees these pages:
 - **Overview**, without **Statistics**.
 - Each project's **Board** and **Tasks** list.
 - Task pages and run pages, with their actions, such as **Approve**.
+- The supervisor inbox in the page header and **Conversations**, while `GET /api/conversations/status` reports the [supervisor](#supervisor) as `ready`.
 
-The web UI hides **Configuration**, **Members**, **Tokens**, **Conversations** and the supervisor inbox, and **Statistics**. It also hides the links into those pages, such as **Open worker** on a Needs attention entry and the links on loop, agent, and worker names. A hidden page opened by its URL shows **Page not shown**, which names this setting and the command that changes it; the URL stays as it is. A saved change applies to open pages without a reload.
+The web UI hides **Configuration**, **Members**, **Tokens**, and **Statistics**. It also hides the links into those pages, such as **Open worker** on a Needs attention entry and the links on loop, agent, and worker names. A hidden page opened by its URL shows **Page not shown**, and the URL stays as it is. For these pages, **Page not shown** names this setting and the command that changes it; for `/conversations`, it gives the supervisor's status instead, as the next paragraph says. A saved change applies to open pages without a reload.
+
+While the supervisor isn't ready, the web UI also hides the supervisor inbox, with the existing conversations and their permission requests, and ignores the `conversation` parameter of a URL. `/conversations` then shows **Supervisor not ready** with the status's reason and says that an instance admin sets it up at `/setup`. The inbox appears without a reload when the status changes to `ready`, and an inbox that is open closes when it changes back. A permission request offers **Allow once** and **Deny**, without **Allow always for**, because the page that lists and revokes standing grants is hidden; standing grants created earlier still apply.
 
 **Configuration > Settings** is one of the hidden pages. To show every page again, run this command in the instance folder, with the orchestrator running or stopped, and change `web_pages: essential` to `web_pages: all`:
 
@@ -172,7 +221,7 @@ usine config edit settings instance
 
 Manage provider logins with `usine login <provider>` and `usine logout <provider>`.
 
-`essential` expects the bootstrap `usine.yaml` to register the repositories and a project. When setup finishes without a registered repository, it opens **Configuration > Repositories**, which shows **Page not shown**. The sign-in and setup pages work with either value.
+`essential` expects the bootstrap `usine.yaml` to register the repositories and a project. When setup finishes without a registered repository, it opens **Configuration > Repositories**, which shows **Page not shown**. The sign-in and setup pages work with either value, and an instance admin sees the supervisor's status and changes the supervisor at `/setup`.
 
 ## Instance metadata
 

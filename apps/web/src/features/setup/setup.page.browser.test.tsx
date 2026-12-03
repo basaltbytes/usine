@@ -2,14 +2,192 @@ import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
 import type { SetupState } from "@usine/orchestrator/operator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Schema } from "effect";
 import { Suspense } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { expect, it } from "vitest";
-import { commands, page } from "vitest/browser";
+import { afterEach, describe, expect, it } from "vitest";
+import { commands, page, userEvent } from "vitest/browser";
+import { Harness } from "@usine/core/agent/brain";
+import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
+import { conversationStatusQuery } from "~/lib/conversations/queries";
+import { TextTooltipProvider } from "~/components/text-tooltip";
 import { SetupPage } from "./setup.page";
 import { setupQuery, activateInstance } from "./queries";
 import "~/index.css";
+
+/** Answers each request of the page under test. */
+let respond: (request: Request) => Promise<Response>;
+
+// The operator API client keeps the `fetch` it first sees, so this one forwards to each test's
+// server.
+globalThis.fetch = (input, init) =>
+  respond(
+    new Request(input instanceof Request ? input : new URL(String(input), location.href), init),
+  );
+
+type Brain = { readonly harness: string; readonly model: string; readonly effort: string };
+type Status = { readonly state: "ready" | "setup-required"; readonly reason: string | null };
+
+/** The instance that the Supervisor section reads and writes, which each test changes. */
+type Instance = {
+  state: SetupState;
+  runtime: boolean;
+  supervisor: Brain | null;
+  number: number;
+  status: Status;
+  /** Where the instance runs the supervisor. */
+  placement: "host" | "container";
+  /** The response to the next settings write, instead of saving it. */
+  refusal: Response | undefined;
+  /** The agent roster, in the order that the configuration lists it. */
+  agents: ReadonlyArray<(typeof configurationJson.agents)[number]>;
+  requests: Array<string>;
+  writes: Array<unknown>;
+};
+
+let instance: Instance;
+
+/** An agent whose harness can't run the supervisor. */
+const helper = {
+  name: "helper",
+  file: "agents/helper.md",
+  harness: Harness.make("opencode"),
+  model: "openai/gpt-5.6-terra",
+  effort: "low",
+  persona: "You answer questions.",
+  loops: [],
+} satisfies (typeof configurationJson.agents)[number];
+
+/** The agents of `configurationJson`, after one that the supervisor can't use. */
+const roster = [helper, ...configurationJson.agents];
+
+const developer: Brain = { harness: "codex", model: "gpt-5.6-sol", effort: "high" };
+
+/** The `settings` of the settings entity that the fake server returns. */
+type SettingsJson = { poll_interval: number; web_pages: "essential"; supervisor?: Brain };
+
+/** The settings entity as the server's editor returns it, with `settings.supervisor` if set. */
+const settingsValue = () => {
+  const settings: SettingsJson = { poll_interval: 60, web_pages: "essential" };
+  if (instance.supervisor !== null) settings.supervisor = instance.supervisor;
+  return {
+    version: 2,
+    settings,
+    webhooks: { mode: "off" },
+    auth: { origins: [], trusted_proxies: [] },
+  };
+};
+
+/** The part of a settings write that the fake server stores. */
+const SettingsWrite = Schema.Struct({
+  value: Schema.Struct({
+    settings: Schema.Struct({
+      supervisor: Schema.optionalKey(
+        Schema.Struct({ harness: Schema.String, model: Schema.String, effort: Schema.String }),
+      ),
+    }),
+  }),
+});
+
+const instanceServer = async (request: Request): Promise<Response> => {
+  const url = new URL(request.url);
+  instance.requests.push(`${request.method} ${url.pathname}`);
+  switch (`${request.method} ${url.pathname}`) {
+    case "GET /api/setup":
+      return Response.json(instance.state);
+    case "GET /api/setup/runtime":
+      return Response.json({ ready: instance.runtime });
+    case "GET /api/providers":
+      return Response.json({ targets: [], logins: [] });
+    case "GET /api/configuration/capabilities":
+      return Response.json(capabilitiesFixture());
+    case "GET /api/configuration":
+      return Response.json({
+        ...configurationJson,
+        agents: instance.agents,
+        settings: {
+          ...configurationJson.settings,
+          supervisorPlacement: instance.placement,
+          supervisor:
+            instance.supervisor === null
+              ? null
+              : { ...instance.supervisor, ownTools: null, unavailable: null },
+        },
+      });
+    case "GET /api/configuration/entities/settings/instance":
+      return Response.json({
+        key: { kind: "settings", identifier: "instance" },
+        value: settingsValue(),
+        text: "version: 2\n",
+        number: instance.number,
+      });
+    case "PUT /api/configuration/entities/settings/instance": {
+      const write: unknown = await request.json();
+      instance.writes.push(write);
+      const refusal = instance.refusal;
+      instance.refusal = undefined;
+      if (refusal !== undefined) return refusal;
+      const { value } = Schema.decodeUnknownSync(SettingsWrite)(write);
+      instance.supervisor = value.settings.supervisor ?? null;
+      instance.number += 1;
+      return Response.json({
+        number: instance.number,
+        actor: null,
+        time: "2026-12-01T10:00:00.000Z",
+        message: "Configure the supervisor in setup",
+        entities: [{ kind: "settings", identifier: "instance" }],
+        changes: [],
+      });
+    }
+    case "GET /api/conversations/status":
+      return Response.json({
+        ...instance.status,
+        placement: instance.placement,
+        tools: instance.placement === "host" ? "all" : "read",
+        refusal: null,
+      });
+    case "POST /api/setup/activate":
+      return Response.json({ ok: true });
+    default:
+      return Response.json({ message: "Not in this test" }, { status: 404 });
+  }
+};
+
+/** Renders the setup page for an instance admin, and returns its query client. */
+const mount = () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  flushSync(() =>
+    root.render(
+      <PermissionsContext.Provider value={administratorPermissions}>
+        <QueryClientProvider client={client}>
+          <TextTooltipProvider>
+            <Suspense fallback={null}>
+              <SetupPage />
+            </Suspense>
+          </TextTooltipProvider>
+        </QueryClientProvider>
+      </PermissionsContext.Provider>,
+    ),
+  );
+  unmount = () => {
+    flushSync(() => root.unmount());
+    client.clear();
+    host.remove();
+  };
+  return client;
+};
+
+let unmount = () => {};
+
+afterEach(() => {
+  unmount();
+  unmount = () => {};
+  document.documentElement.classList.remove("dark");
+});
 
 it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
   "walks setup through all states on $device in $theme with a fake backend",
@@ -22,10 +200,21 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
       await commands.configurationEditorScreenshot(`779-${state}-${device}-${theme}`);
     };
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    let state: SetupState = { _tag: "NoApp" };
-    const originalFetch = globalThis.fetch;
+    instance = {
+      state: { _tag: "NoApp" },
+      runtime: false,
+      supervisor: null,
+      number: 1,
+      status: { state: "setup-required", reason: "Not in this test" },
+      placement: "container",
+      refusal: undefined,
+      agents: roster,
+      requests: [],
+      writes: [],
+    };
     const submitted: string[] = [];
+    // The checks of activateInstance; the Supervisor section reads the runtime before then.
+    let activating = false;
     let runtimeChecks = 0;
     const stopNavigation = (event: SubmitEvent) => {
       if (
@@ -37,49 +226,33 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       }
     };
     document.addEventListener("submit", stopNavigation);
-    globalThis.fetch = async (input, init) => {
-      if (String(input).endsWith("/activate")) return Response.json({ ok: true });
-      if (String(input).endsWith("/runtime")) {
+    respond = async (request) => {
+      if (request.url.endsWith("/runtime")) {
+        if (!activating) return Response.json({ ready: false });
         runtimeChecks += 1;
         if (runtimeChecks === 1) throw new TypeError("Server is restarting");
         return Response.json({ ready: runtimeChecks >= 3 });
       }
-      if (String(input).endsWith("/manifest")) {
-        expect(JSON.parse(String(init?.body))).toEqual({
-          name: "usine-test",
-          organization: "acme",
-        });
-        state = { _tag: "MissingKey", message: "The App key was not saved." };
+      if (request.url.endsWith("/manifest")) {
+        expect(await request.json()).toEqual({ name: "usine-test", organization: "acme" });
+        instance.state = { _tag: "MissingKey", message: "The App key was not saved." };
         return Response.json({
           action: "https://github.com/organizations/acme/settings/apps/new?state=test",
           manifest: "{}",
         });
       }
-      if (String(input).endsWith("/restore")) {
-        state = {
+      if (request.url.endsWith("/restore")) {
+        instance.state = {
           _tag: "NeedsInstallation",
           url: "https://github.com/apps/usine-test/installations/new",
           message: "No installation found.",
         };
         return Response.json({ ok: true });
       }
-      return Response.json(state);
+      return instanceServer(request);
     };
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
     try {
-      flushSync(() =>
-        root.render(
-          <PermissionsContext.Provider value={administratorPermissions}>
-            <QueryClientProvider client={client}>
-              <Suspense fallback={null}>
-                <SetupPage />
-              </Suspense>
-            </QueryClientProvider>
-          </PermissionsContext.Provider>,
-        ),
-      );
+      const client = mount();
       await expect
         .element(page.getByRole("heading", { name: "Create your GitHub App" }))
         .toBeVisible();
@@ -102,29 +275,258 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
         .element(page.getByRole("button", { name: "Install App on GitHub" }))
         .toHaveAttribute("href", "https://github.com/apps/usine-test/installations/new");
       await capture("no-installation");
-      state = { _tag: "Repositories", signIn: true, github: true };
+      instance.state = { _tag: "Repositories", signIn: true, github: true };
       await page.getByRole("button", { name: "Check installation" }).click();
       await expect
         .element(page.getByRole("button", { name: "Sign in with GitHub" }))
         .toHaveAttribute("href", "/api/auth/github");
       await capture("empty-registry");
-      state = { _tag: "Repositories", signIn: false, github: true };
+      instance.state = { _tag: "Repositories", signIn: false, github: true };
       await client.invalidateQueries(setupQuery());
       await expect.element(page.getByRole("button", { name: "Add repositories" })).toBeVisible();
       await capture("repository-handoff");
+      activating = true;
       await activateInstance();
       expect(runtimeChecks).toBe(3);
-      state = { _tag: "Ready" };
+      instance.state = { _tag: "Ready" };
       await client.invalidateQueries(setupQuery());
       await expect.element(page.getByRole("button", { name: "Open usine" })).toBeVisible();
     } finally {
-      flushSync(() => root.unmount());
-      client.clear();
-      host.remove();
-      globalThis.fetch = originalFetch;
       document.removeEventListener("submit", stopNavigation);
-      document.documentElement.classList.remove("dark");
       await commands.reducedMotion(false);
     }
   },
 );
+
+describe("the Supervisor section", () => {
+  const section = () => page.getByRole("region", { name: "Supervisor", exact: true });
+  const harness = () => section().getByRole("combobox", { name: "Harness" });
+  const model = () => section().getByRole("textbox", { name: "Model" });
+  const effort = () => section().getByRole("combobox", { name: "Effort" });
+  const beforeActivation = "Checked when usine opens";
+
+  /** Sets up an instance in setup's last step, before Open usine, with `changes`. */
+  const ready = (changes: Partial<Instance> = {}) => {
+    instance = {
+      state: { _tag: "Ready" },
+      runtime: false,
+      supervisor: null,
+      number: 4,
+      status: {
+        state: "setup-required",
+        reason: "Conversations are unavailable until GitHub App setup is complete.",
+      },
+      placement: "container",
+      refusal: undefined,
+      agents: roster,
+      requests: [],
+      writes: [],
+      ...changes,
+    };
+    respond = instanceServer;
+  };
+
+  /** Returns the text of the element that has the focus. */
+  const focused = () =>
+    document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+  const change = () => section().getByRole("button", { name: "Change supervisor", exact: true });
+
+  it("says the supervisor runs on this host with the harness's login on an instance with a local worker", async () => {
+    await page.viewport(1280, 900);
+    ready({ placement: "host" });
+    mount();
+    await expect.poll(() => harness().query()?.textContent).toContain("Codex");
+    await section().getByRole("button", { name: "About the harness" }).click();
+    await expect
+      .element(
+        page.getByText(
+          "Runs on this host with the harness's login and tools, like local runs. Only instance admins can ask it.",
+        ),
+      )
+      .toBeVisible();
+    // Every turn on the host has the harness's tools, so Codex's own tools need no note.
+    expect(
+      page.getByText("This harness keeps its own tools.", { exact: false }).elements(),
+    ).toHaveLength(0);
+    expect(page.getByText("Runs in a read-only container on this host.").elements()).toHaveLength(
+      0,
+    );
+  });
+
+  it("saves the brain of the first agent that the supervisor can use before Open usine", async () => {
+    await page.viewport(1280, 900);
+    ready();
+    mount();
+    await expect.poll(() => harness().query()?.textContent).toContain("Codex");
+    await expect.element(model()).toHaveValue(developer.model);
+    await expect.element(effort()).toHaveValue(developer.effort);
+    // The fields say nothing about a status: there's no supervisor to check yet.
+    expect(section().getByText(beforeActivation).elements()).toHaveLength(0);
+    // A click opens the harness's detail, so a tap on a phone does too.
+    const detail = page.getByText(
+      "Runs in a read-only container on this host. No extra credential.",
+    );
+    expect(detail.elements()).toHaveLength(0);
+    await section().getByRole("button", { name: "About the harness" }).click();
+    await expect.element(detail).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => detail.elements()).toHaveLength(0);
+    await model().fill("gpt-5.6-terra");
+    await section().getByRole("button", { name: "Save", exact: true }).click();
+    await expect.element(section().getByText("gpt-5.6-terra", { exact: false })).toBeVisible();
+    await expect.element(section().getByText(beforeActivation)).toBeVisible();
+    await expect.element(change()).toBeVisible();
+    await expect.poll(focused).toBe("Change supervisor");
+    expect(instance.writes).toHaveLength(1);
+    expect(instance.writes[0]).toMatchObject({
+      expected: 4,
+      message: "Configure the supervisor in setup",
+      value: {
+        version: 2,
+        webhooks: { mode: "off" },
+        settings: {
+          poll_interval: 60,
+          web_pages: "essential",
+          supervisor: { harness: "codex", model: "gpt-5.6-terra", effort: "high" },
+        },
+      },
+    });
+    expect(instance.requests).not.toContain("GET /api/conversations/status");
+  });
+
+  it("shows a refused harness's problem under the harness, and opens usine without saving", async () => {
+    await page.viewport(1280, 900);
+    ready({
+      refusal: Response.json(
+        {
+          error: "ConfigurationInvalid",
+          message: "The configuration is invalid.",
+          problems: [
+            {
+              entity: { kind: "settings", identifier: "instance" },
+              path: ["settings", "supervisor", "harness"],
+              message: "settings.supervisor: codex cannot run as supervisor at orchestrator",
+            },
+          ],
+        },
+        { status: 422 },
+      ),
+    });
+    mount();
+    await expect.poll(() => harness().query()?.textContent).toContain("Codex");
+    await section().getByRole("button", { name: "Save", exact: true }).click();
+    await expect
+      .element(section().getByRole("alert"))
+      .toHaveTextContent("settings.supervisor: codex cannot run as supervisor at orchestrator");
+    await expect.element(harness()).toHaveAttribute("aria-invalid", "true");
+    expect(instance.supervisor).toBeNull();
+    // A refused activation keeps the test's page, which an accepted one would leave.
+    respond = (request) =>
+      request.url.endsWith("/api/setup/activate")
+        ? Promise.resolve(
+            Response.json({ message: "Activation refused by the test." }, { status: 503 }),
+          )
+        : instanceServer(request);
+    await page.getByRole("button", { name: "Open usine" }).click();
+    await expect.element(page.getByText("Activation refused by the test.")).toBeVisible();
+    expect(instance.writes).toHaveLength(1);
+  });
+
+  it("shows a refusal that names no field, and expects the newer revision at the next save", async () => {
+    await page.viewport(1280, 900);
+    const stale = "The configuration changed since you read it. Read it again.";
+    ready({
+      refusal: Response.json(
+        { error: "StaleRevision", message: stale, expected: 4, current: 5 },
+        { status: 409 },
+      ),
+    });
+    mount();
+    await expect.poll(() => harness().query()?.textContent).toContain("Codex");
+    await section().getByRole("button", { name: "Save", exact: true }).click();
+    await expect.element(section().getByRole("alert")).toHaveTextContent(stale);
+    expect(instance.supervisor).toBeNull();
+    // Another member saved meanwhile.
+    instance.number = 5;
+    await section().getByRole("button", { name: "Save", exact: true }).click();
+    await expect.element(change()).toBeVisible();
+    expect(instance.writes).toHaveLength(2);
+    expect(instance.writes[1]).toMatchObject({ expected: 5 });
+  });
+
+  it("starts empty with effort medium without an agent that the supervisor can use, and asks for a harness", async () => {
+    await page.viewport(390, 844);
+    ready({ agents: [helper] });
+    mount();
+    await expect.poll(() => harness().query()?.textContent).toContain("Choose…");
+    await expect.element(model()).toHaveValue("");
+    await expect.element(effort()).toHaveValue("medium");
+    // Phones get 16px inputs, which iOS doesn't zoom into, and 44px targets.
+    expect(getComputedStyle(model().element()).fontSize).toBe("16px");
+    expect(harness().element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await section().getByRole("button", { name: "Save", exact: true }).click();
+    await expect.element(section().getByRole("alert")).toHaveTextContent("Choose a harness.");
+    await expect.element(harness()).toHaveAttribute("aria-invalid", "true");
+    expect(instance.writes).toEqual([]);
+  });
+
+  it("shows a supervisor from the bootstrap usine.yaml as configured, and changes it", async () => {
+    await page.viewport(1280, 900);
+    ready({ supervisor: { harness: "claude", model: "claude-sonnet-5-5", effort: "medium" } });
+    mount();
+    await expect.element(section().getByText("claude-sonnet-5-5", { exact: false })).toBeVisible();
+    await expect.element(section().getByText("Claude Code", { exact: true })).toBeVisible();
+    await expect.element(section().getByText(beforeActivation)).toBeVisible();
+    await change().click();
+    await expect.poll(() => harness().query()?.textContent).toContain("Claude Code");
+    await expect.poll(() => document.activeElement).toBe(harness().element());
+    await expect.element(model()).toHaveValue("claude-sonnet-5-5");
+    await section().getByRole("button", { name: "Cancel" }).click();
+    await expect.element(change()).toBeVisible();
+    await expect.poll(focused).toBe("Change supervisor");
+    expect(instance.writes).toEqual([]);
+    expect(instance.requests).not.toContain("GET /api/conversations/status");
+  });
+
+  it("shows the supervisor's status with its reason once the runtime is active", async () => {
+    await page.viewport(1280, 900);
+    const reason =
+      "Supervisor sessions reach the model through the instance's gateway, and no worker gateway is configured";
+    ready({
+      runtime: true,
+      supervisor: { harness: "claude", model: "claude-sonnet-5-5", effort: "medium" },
+      status: { state: "setup-required", reason },
+    });
+    const client = mount();
+    const tone = (words: string) =>
+      section()
+        .getByText(words, { exact: true })
+        .element()
+        .closest('[data-slot="status-note"]')
+        ?.getAttribute("data-tone");
+    await expect.element(section().getByText("Not ready", { exact: true })).toBeVisible();
+    expect(tone("Not ready")).toBe("warning");
+    await expect.element(section().getByText(reason, { exact: false })).toBeVisible();
+    expect(section().getByText(beforeActivation).elements()).toHaveLength(0);
+    instance.status = { state: "ready", reason: null };
+    await client.invalidateQueries(conversationStatusQuery());
+    await expect.element(section().getByText("Ready", { exact: true })).toBeVisible();
+    expect(tone("Ready")).toBe("success");
+    // The mark, the harness's name, the status, and the change action share one centre line.
+    await document.fonts.ready;
+    const row = section().element().querySelector('[data-slot="item"]');
+    const mark = row?.querySelector('[data-slot="brand-mark"]');
+    const name = row?.querySelector('[data-slot="item-title"]');
+    const note = row?.querySelector('[data-slot="status-note"]');
+    if (row === null || row === undefined) throw new Error("The supervisor has no row");
+    if (mark === null || mark === undefined) throw new Error("The supervisor's row has no mark");
+    if (name === null || name === undefined) throw new Error("The supervisor's row has no name");
+    if (note === null || note === undefined) throw new Error("The supervisor's row has no status");
+    const centre = (box: DOMRect) => (box.top + box.bottom) / 2;
+    const centres = [mark, name, note, change().element()].map((element) =>
+      centre(element.getBoundingClientRect()),
+    );
+    expect(Math.max(...centres) - Math.min(...centres)).toBeLessThan(1);
+    expect(row.textContent).toContain("Claude Codeclaude-sonnet-5-5 · medium");
+  });
+});

@@ -554,7 +554,7 @@ const conversationGroup = HttpApiGroup.make("conversation")
       .annotate(OpenApi.Summary, "Read the supervisor's status")
       .annotate(
         OpenApi.Description,
-        "Returns `ready`, or `setup-required` with the reason, such as a host without a container runtime.",
+        "Returns `ready`, or `setup-required` with the reason, such as a harness that isn't signed in or a host without a container runtime. `placement` says where the supervisor runs: `host`, on the orchestrator host as local attempts run, or `container`, in the read-only supervisor sandbox. `tools` says which of the harness's own tools its turns keep: `all` on `host`, `read` in the `container`. `refusal` says why the caller can't post there, such as a member who isn't an instance admin on `host`, or is null.",
       ),
     HttpApiEndpoint.get("conversations", "/api/conversations", {
       query: Schema.Struct({
@@ -1136,6 +1136,8 @@ export const OperatorApi = operatorApi.add(
         success: Schema.Struct({
           harnesses: Schema.Array(Harness),
           harnessDetails: Schema.Array(HarnessPresentation),
+          /** The harnesses, in catalog order, that saving `settings.supervisor` admits. */
+          supervisorHarnesses: Schema.Array(Harness),
           efforts: Schema.Array(Effort),
           pools: Schema.Array(PoolDescriptor),
         }),
@@ -1143,7 +1145,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "List configuration capabilities")
         .annotate(
           OpenApi.Description,
-          "Returns supported harnesses, reasoning efforts, and the billing pools that the harnesses declare.",
+          "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, and the billing pools that the harnesses declare.",
         ),
       HttpApiEndpoint.get("configurationRepositories", "/api/configuration/repositories", {
         success: Schema.Array(RepositoryName),

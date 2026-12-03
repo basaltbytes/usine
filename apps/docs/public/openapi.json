@@ -32543,6 +32543,13 @@
                         "$ref": "#/components/schemas/_usine_agents_HarnessPresentationEncoded"
                       }
                     },
+                    "supervisorHarnesses": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                      }
+                    },
                     "efforts": {
                       "type": "array",
                       "items": {
@@ -32568,6 +32575,7 @@
                   "required": [
                     "harnesses",
                     "harnessDetails",
+                    "supervisorHarnesses",
                     "efforts",
                     "pools"
                   ],
@@ -33242,7 +33250,7 @@
             }
           }
         },
-        "description": "Returns supported harnesses, reasoning efforts, and the billing pools that the harnesses declare.",
+        "description": "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, and the billing pools that the harnesses declare.",
         "summary": "List configuration capabilities",
         "x-usine-permission": "read"
       }
@@ -42209,11 +42217,52 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "placement": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "host",
+                            "container"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tools": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "read",
+                            "all"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "refusal": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
                     "state",
-                    "reason"
+                    "reason",
+                    "placement",
+                    "tools",
+                    "refusal"
                   ],
                   "additionalProperties": false,
                   "title": "Supervisor status"
@@ -42887,7 +42936,7 @@
             }
           }
         },
-        "description": "Returns `ready`, or `setup-required` with the reason, such as a host without a container runtime.",
+        "description": "Returns `ready`, or `setup-required` with the reason, such as a harness that isn't signed in or a host without a container runtime. `placement` says where the supervisor runs: `host`, on the orchestrator host as local attempts run, or `container`, in the read-only supervisor sandbox. `tools` says which of the harness's own tools its turns keep: `all` on `host`, `read` in the `container`. `refusal` says why the caller can't post there, such as a member who isn't an instance admin on `host`, or is null.",
         "summary": "Read the supervisor's status",
         "x-usine-permission": "read"
       }
@@ -67508,6 +67557,13 @@
               "essential"
             ]
           },
+          "supervisorPlacement": {
+            "type": "string",
+            "enum": [
+              "host",
+              "container"
+            ]
+          },
           "supervisor": {
             "anyOf": [
               {
@@ -67641,6 +67697,7 @@
           "maxBackgroundWaitMinutes",
           "allowUsageCredits",
           "webPages",
+          "supervisorPlacement",
           "supervisor",
           "operator",
           "webhooks",

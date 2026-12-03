@@ -12,7 +12,7 @@ import { LoopControl } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import { admitSupervisor, catalog } from "@usine/agents/harness";
-import { SupervisorSandbox } from "@usine/agents/supervisor";
+import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/supervisor";
 import { LabelPreflightFinding } from "../../label-reconciler.ts";
 import { PollingTriggers } from "../../polling-triggers.ts";
 import { WorkerStatus } from "../../worker-status.ts";
@@ -84,7 +84,7 @@ const workerConnection = (worker: Worker) =>
 
 const makeOperatorConfiguration = Effect.gen(function* () {
   const controls = yield* LoopControl;
-  const sandbox = yield* SupervisorSandbox;
+  const placement = yield* SupervisorPlacement;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const polling = yield* PollingTriggers;
   const workerStatus = yield* WorkerStatus;
@@ -263,7 +263,9 @@ const makeOperatorConfiguration = Effect.gen(function* () {
     });
     const { settings, webhooks, tracing } = config;
     const lastHint = yield* polling.lastHint;
-    const supervisorUnavailable = yield* sandbox.unavailable;
+    const unavailable = Option.isSome(settings.supervisor)
+      ? yield* supervisorUnavailable(placement, settings.supervisor.value)
+      : Option.none();
     const configuration = ConfigurationView.make({
       bindings: config.bindings,
       projects: config.projects,
@@ -289,6 +291,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         maxBackgroundWaitMinutes: Option.getOrNull(settings.maxBackgroundWaitMinutes),
         allowUsageCredits: settings.allowUsageCredits,
         webPages: settings.webPages,
+        supervisorPlacement: placement.kind,
         supervisor: Option.match(settings.supervisor, {
           onNone: () => null,
           onSome: (brain) => ({
@@ -299,9 +302,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
               onFailure: () => null,
               onSuccess: ({ ownToolsKept }) => Option.getOrNull(ownToolsKept),
             }),
-            unavailable: Option.getOrNull(
-              Option.map(supervisorUnavailable, ({ message }) => message),
-            ),
+            unavailable: Option.getOrNull(Option.map(unavailable, ({ message }) => message)),
           }),
         }),
         operator: Option.getOrNull(config.operator),

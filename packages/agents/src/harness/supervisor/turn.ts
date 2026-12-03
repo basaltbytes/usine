@@ -19,16 +19,19 @@ import { type ContinuationPolicy, continuationPolicy } from "../continuation.ts"
 import { SessionSpec, StartPrompt, StartResume } from "../contract.ts";
 import { Harnesses } from "../registry.ts";
 import { admitSupervisor, supervisor, supervisorAgent } from "./role.ts";
-import { SupervisorSeat } from "./sandbox.ts";
+import { SupervisorSeat } from "./placement.ts";
 
 export {
-  SandboxRequest,
-  SupervisorSandbox,
-  type SupervisorSandboxService,
+  refusingPlacement,
+  SeatRequest,
+  SupervisorPlacement,
+  type SupervisorPlacementService,
   SupervisorSeat,
   SupervisorSource,
   SupervisorUnavailable,
-} from "./sandbox.ts";
+  supervisorUnavailable,
+} from "./placement.ts";
+export { SupervisorPlacementKind, SupervisorTools } from "./role.ts";
 
 /** One member message to a supervisor conversation. */
 export class SupervisorTurn extends Schema.Class<
@@ -144,9 +147,10 @@ export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
     harness: brain.harness,
     model: brain.model,
     resume,
+    tools: seat.tools,
   });
   const harnesses = yield* Harnesses;
-  const admitted = admitSupervisor(harnesses.catalog, brain, seat.credential);
+  const admitted = admitSupervisor(harnesses.catalog, brain, seat.credential, seat.tools);
   if (Result.isFailure(admitted)) {
     yield* Effect.logWarning("Supervisor brain refused", {
       sessionId: turn.session,
