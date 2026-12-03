@@ -1,4 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { Effect, Layer, Sink, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import {
@@ -93,6 +95,19 @@ describe("bounded protocol lines", () => {
     }),
   );
 
+  it.effect("keeps a head of limitBytes when the limit is below the head size", () =>
+    Effect.gen(function* () {
+      const long = letters(300);
+      const lines = yield* boundedLines(
+        Stream.make(...chunked(`${long}\nb\n`, 64)),
+        "drop",
+        "discard",
+        100,
+      ).pipe(Stream.runCollect);
+      assert.deepStrictEqual(lines, [{ sizeBytes: 300, head: long.slice(0, 100) }, "b"]);
+    }),
+  );
+
   it.effect("continues with the line after a dropped one", () =>
     Effect.gen(function* () {
       const long = "z".repeat(5000);
@@ -140,17 +155,28 @@ describe("bounded protocol lines", () => {
 
   it.effect("holds memory at the limit while it drops a 256 MiB line", () =>
     Effect.gen(function* () {
+      // Collect garbage before each sample, so that the peak counts only the buffers still held.
+      setFlagsFromString("--expose-gc");
+      // SAFETY: with --expose-gc set, a new V8 context defines `gc` as a function with no arguments.
+      const gc = runInNewContext("gc") as () => void;
+      const arrayBuffers = () => {
+        gc();
+        return process.memoryUsage().arrayBuffers;
+      };
       const chunk = encoder.encode("x".repeat(MIB));
-      const baseline = process.memoryUsage().arrayBuffers;
+      const baseline = arrayBuffers();
       let peak = baseline;
+      let pulls = 0;
       const lines = yield* boundedLines(
         Stream.concat(
-          Stream.fromIterable(Array.from({ length: 256 }, () => chunk)),
+          // A fresh buffer on each read, as a child's stdout gives, so a reader that keeps them grows.
+          Stream.range(1, 256, 1).pipe(Stream.map(() => chunk.slice())),
           Stream.make(encoder.encode("\ndone\n")),
         ).pipe(
+          // Every 16th pull, so that a full collection on each pull doesn't pass the test timeout.
           Stream.tap(() =>
             Effect.sync(() => {
-              peak = Math.max(peak, process.memoryUsage().arrayBuffers);
+              if (++pulls % 16 === 0) peak = Math.max(peak, arrayBuffers());
             }),
           ),
         ),
