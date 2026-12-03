@@ -156,11 +156,16 @@ agent: reviewer
 permissions: read
 priority: 2
 step: review
-outcome_labels: [ready, review-pased]
 labels:
   on_start:
     add: [reviewing]
     remove: [ready]
+  outcomes:
+    passed:
+      when: The review has no blocking finding.
+      add: [ready, review-pased]
+    findings:
+      when: The review has a blocking finding.
 ---
 Review the pull request.
 `,
@@ -422,8 +427,6 @@ describe("Configuration view", () => {
       );
       assert.isTrue(startDev.paused);
       assert.deepStrictEqual(startDev.undeclaredLabels, ["urgent"]);
-      assert.deepStrictEqual(startDev.outcomeLabels, []);
-      assert.deepStrictEqual(startDev.undeclaredOutcomeLabels, []);
       assert.isNull(startDev.labels);
       assert.deepStrictEqual(startDev.undeclaredLabelChanges, []);
 
@@ -433,12 +436,19 @@ describe("Configuration view", () => {
       assert.deepStrictEqual(review.repositories, [usine]);
       assert.strictEqual(review.permissions, "read");
       assert.strictEqual(review.priority, 2);
-      assert.deepStrictEqual(review.outcomeLabels, ["ready", "review-pased"]);
-      assert.deepStrictEqual(review.undeclaredOutcomeLabels, ["review-pased"]);
       assert(review.labels !== null);
       assert.deepStrictEqual(review.labels.onStart, { add: ["reviewing"], remove: ["ready"] });
       assert.isNull(review.labels.onQuestion);
-      assert.deepStrictEqual(review.undeclaredLabelChanges, ["reviewing"]);
+      assert.deepStrictEqual(review.labels.outcomes, [
+        {
+          name: "passed",
+          when: "The review has no blocking finding.",
+          add: ["ready", "review-pased"],
+          remove: [],
+        },
+        { name: "findings", when: "The review has a blocking finding.", add: [], remove: [] },
+      ]);
+      assert.deepStrictEqual(review.undeclaredLabelChanges, ["reviewing", "review-pased"]);
       assert.isFalse(review.paused);
 
       const nightly = byName.get(LoopName.make("nightly"));

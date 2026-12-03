@@ -39,7 +39,6 @@ import {
 import { layer as engineLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { savedSettings, TriggerCondition, TriggerRecheck } from "@usine/engine/trigger-condition";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import { Source } from "@usine/expression/expression-engine";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { idleTriggersLayer } from "@usine/orchestrator/idle-triggers";
@@ -709,7 +708,6 @@ export const checkReads = ({
             Effect.succeed(TriggerRecheck.Matches({ settings: savedSettings(submission) })),
         }),
       ),
-      Layer.provide(CompletionCheck.unverified),
       Layer.provide(LoopLabelWriter.none),
     );
     const observation = OperatorObservation.layer.pipe(

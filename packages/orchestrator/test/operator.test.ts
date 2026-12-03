@@ -73,7 +73,7 @@ import { GitHubLabelName } from "@usine/core/label";
 import { IssueTrigger } from "@usine/config/trigger";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, OutcomeName } from "@usine/core/loop";
 import { LocalWorker, Settings, UsineConfig } from "@usine/config/factory";
 import { ActingMember, OperatorLogin, type OperatorActor } from "@usine/core/operator";
 import {
@@ -161,7 +161,7 @@ import {
   TailTranscriptRequest,
 } from "../src/operator/transcript.ts";
 import { FailureView, LocalWorkerAccess, SshWorkerAccess } from "../src/operator/attempt.ts";
-import { LabelChangeFailureView, PoolLimitNeed } from "../src/operator/need.ts";
+import { LabelChangeFailureView, OutcomePickView, PoolLimitNeed } from "../src/operator/need.ts";
 import {
   BackendUnavailableError,
   boardTaskRuns,
@@ -564,6 +564,7 @@ const testLayer = (
     awaitingCi: Effect.succeed([]),
     settleCi: () => Effect.void,
     resolveFailure: () => Effect.void,
+    pickOutcome: () => Effect.void,
     intervene: commands.intervene,
     approve: (id, event, source) =>
       Ref.update(approved, (entries) => [...entries, { runId: id, event, source }]),
@@ -1934,6 +1935,52 @@ describe("Operator", () => {
       });
       const later = yield* needFor([refused(retried.id, "start")], retriedFirst);
       assert.isFalse("labelChangeFailure" in later);
+    }),
+  );
+
+  it.effect("lists the outcomes to pick for a report without a valid outcome in Needs attention", () =>
+    Effect.gen(function* () {
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const original = snapshot.attempts[0];
+      assert(original !== undefined);
+      const outcomes = [OutcomeName.make("passed"), OutcomeName.make("findings")] as const;
+      const failed = RunSnapshot.make({
+        ...snapshot,
+        run: Run.make({
+          ...snapshot.run,
+          state: RunState.Failed.make({ pickableOutcomes: Option.some(outcomes) }),
+        }),
+        attempts: [
+          Attempt.make({
+            ...original,
+            outcome: Option.some(
+              AttemptFailed.make({
+                failure: AgentFailure.make({
+                  message: "The final report has no outcome marker, so usine applied no outcome.",
+                }),
+              }),
+            ),
+          }),
+        ],
+      });
+      const overview = yield* Effect.gen(function* () {
+        return yield* (yield* Operator).overview;
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision, failed).pipe(
+            Layer.provide(fixtureCurrentInstance),
+          ),
+        ),
+      );
+      const need = overview.needsYou.find((entry) => entry._tag === "RunFailureNeed");
+      assert(need?._tag === "RunFailureNeed");
+      assert.deepStrictEqual(
+        need.outcomePick,
+        OutcomePickView.make({ attemptId: original.id, outcomes }),
+      );
     }),
   );
 
@@ -4204,6 +4251,7 @@ describe("Operator write access", () => {
     call: Option.none(),
   });
   const editBody = { task: snapshot.task, agent: agentFile.name };
+  const outcome = OutcomeName.make("passed");
   const needBody = { id: "need-1", revision: "1" };
   type Samples = { readonly [K in WriteOperation]: Sample<WriteInputs[K]> };
   const samples: Samples = {
@@ -4212,6 +4260,10 @@ describe("Operator write access", () => {
     cancel: inRun((operator, id) => operator.cancel(id)),
     resolveFailure: inRun((operator, id) => operator.resolveFailure(id, attemptId), { attemptId }),
     applyCiLabels: inRun((operator, id) => operator.applyCiLabels(id, attemptId), { attemptId }),
+    pickOutcome: inRun((operator, id) => operator.pickOutcome(id, attemptId, outcome), {
+      attemptId,
+      outcome,
+    }),
     editAndRetry: inRun((operator, id) => operator.editAndRetry(id, edit), editBody),
     retryWithCurrentAgent: inRun((operator, id) => operator.retryWithCurrentAgent(id)),
     runAgain: inRun((operator, id) => operator.runAgain(id, edit), editBody),
@@ -4400,7 +4452,7 @@ describe("Operator write access", () => {
         const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
         const loaded = yield* projectLoopsInstance;
         const operations = Object.keys(writeDeclarations).filter(isWriteOperation);
-        assert.lengthOf(operations, 25);
+        assert.lengthOf(operations, 26);
         const unknownField = yield* decodeWriteRequest("resolveFailure", {
           params: { runId },
           body: { attemptId, note: "extra" },

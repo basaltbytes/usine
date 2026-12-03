@@ -169,6 +169,7 @@ export const pollingTestLayer = (
     awaitingCi: Effect.succeed([]),
     settleCi: () => Effect.void,
     resolveFailure: () => Effect.void,
+    pickOutcome: () => Effect.void,
     intervene: () => Effect.void,
     approve: () => Effect.die("unused"),
     cancel: () => Effect.die("unused"),

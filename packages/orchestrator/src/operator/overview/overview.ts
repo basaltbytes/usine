@@ -55,6 +55,7 @@ import {
   BoardProjectionNeed,
   PollFailureNeed,
   PreflightFindingNeed,
+  OutcomePickView,
   RunFailureNeed,
   LabelChangeFailureView,
   ScheduleFailureNeed,
@@ -457,9 +458,19 @@ const makeOverviewReader = Effect.gen(function* () {
           ? { ...failed, unfinishedCiAttemptId: attempt.id }
           : failed;
         const labelChangeFailure = refusedLabels.get(attempt.id);
+        const withLabels =
+          labelChangeFailure === undefined ? withCi : { ...withCi, labelChangeFailure };
         needsYou.push(
           RunFailureNeed.make(
-            labelChangeFailure === undefined ? withCi : { ...withCi, labelChangeFailure },
+            EffectArray.isReadonlyArrayNonEmpty(run.pickableOutcomes)
+              ? {
+                  ...withLabels,
+                  outcomePick: OutcomePickView.make({
+                    attemptId: attempt.id,
+                    outcomes: run.pickableOutcomes,
+                  }),
+                }
+              : withLabels,
           ),
         );
       }

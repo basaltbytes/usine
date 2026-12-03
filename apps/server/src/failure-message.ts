@@ -236,6 +236,7 @@ export const failureMessage = (failure: CliFailure): string =>
     RunOperationRejectedError: ({ runId, operation, state }) =>
       `Cannot ${operation} run ${runId} while it is ${state.toLowerCase()}.`,
     RunRetryBlockedError: ({ message }) => message,
+    OutcomeLabelsRefusedError: ({ message }) => message,
     RunInterventionRejectedError: ({ message }) => message,
     SignalError: ({ pid, signal, reason }) =>
       `Could not send ${signal} to pid ${pid} (${clause(reason)}). Run the command as the user that started usine.`,

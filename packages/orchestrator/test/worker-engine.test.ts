@@ -2,7 +2,6 @@
 // @effect-diagnostics asyncFunction:off
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import { configurationLayer } from "./support/configuration.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
@@ -67,7 +66,6 @@ const startupFailure = (workers: NonNullable<(typeof UsineConfig.Encoded)["worke
         Layer.provide(stubAttemptRuntime(new StubStorage())),
         Layer.provide(hostLoginLockLayer),
         Layer.provide(alwaysHoldsLayer),
-        Layer.provide(CompletionCheck.unverified),
         Layer.provide(LoopLabelWriter.none),
         Layer.provide(fixedConfigLayer(config)),
         Layer.provide(testAppLayer),
@@ -149,7 +147,6 @@ const productionObservation = (
     Layer.provide(stubAttemptRuntime(new StubStorage())),
     Layer.provide(hostLoginLockLayer),
     Layer.provide(alwaysHoldsLayer),
-    Layer.provide(CompletionCheck.unverified),
     Layer.provide(LoopLabelWriter.none),
     Layer.provide(testAppLayer),
     Layer.provide(testCredentialsLayer),

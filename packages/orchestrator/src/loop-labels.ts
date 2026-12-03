@@ -1,6 +1,11 @@
 import { labelChangeAt } from "@usine/config/loop";
 import type { ItemNumber } from "@usine/core/item";
-import type { LoopLabelChange, LoopLabelMoment, LoopName } from "@usine/core/loop";
+import type {
+  LoopLabelChange,
+  LoopLabelMoment,
+  LoopName,
+  LoopStageMoment,
+} from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
 import { LoopLabelWriter, LoopLabelWriteError } from "@usine/engine/loop-labels";
 import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
@@ -8,8 +13,8 @@ import { Effect, Layer, Option } from "effect";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 
 /**
- * Reads the label changes from the current definition of each Loop and writes them with the
- * GitHub App's installation token.
+ * Reads the label changes and outcomes from the current definition of each Loop and writes them
+ * with the GitHub App's installation token.
  */
 export const loopLabelWriterLayer: Layer.Layer<
   LoopLabelWriter,
@@ -20,22 +25,32 @@ export const loopLabelWriterLayer: Layer.Layer<
   Effect.gen(function* () {
     const instances = yield* CurrentInstance;
     const writer = yield* GitHubItemWriter;
+    /** Returns the current definition of the Loop `name`, or logs that it isn't configured. */
+    const configured = Effect.fnUntraced(function* (name: LoopName, moment: LoopLabelMoment) {
+      const { loops } = yield* instances.get;
+      const loop = loops.find((candidate) => candidate.name === name);
+      if (loop === undefined)
+        yield* Effect.logInfo(
+          "The Run's Loop isn't configured anymore; usine applies no label change",
+          { loop: name, moment },
+        );
+      return Option.fromUndefinedOr(loop);
+    });
     return {
       declared: Effect.fn("LoopLabelWriter.declared")(function* (
         name: LoopName,
-        moment: LoopLabelMoment,
+        moment: LoopStageMoment,
       ) {
         yield* Effect.annotateCurrentSpan({ loop: name, moment });
-        const { loops } = yield* instances.get;
-        const loop = loops.find((candidate) => candidate.name === name);
-        if (loop === undefined) {
-          yield* Effect.logInfo(
-            "The Run's Loop isn't configured anymore; usine applies no label change",
-            { loop: name, moment },
-          );
-          return Option.none();
-        }
-        return labelChangeAt(loop.labels, moment);
+        const loop = yield* configured(name, moment);
+        return Option.flatMap(loop, ({ labels }) => labelChangeAt(labels, moment));
+      }),
+      outcomes: Effect.fn("LoopLabelWriter.outcomes")(function* (name: LoopName) {
+        yield* Effect.annotateCurrentSpan({ loop: name });
+        const loop = yield* configured(name, "outcome");
+        return Option.flatMap(loop, ({ labels }) =>
+          Option.flatMap(labels, ({ outcomes }) => outcomes),
+        );
       }),
       apply: Effect.fn("LoopLabelWriter.apply")(
         function* (repository: RepositoryName, item: ItemNumber, change: LoopLabelChange) {

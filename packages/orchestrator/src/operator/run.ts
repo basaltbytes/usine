@@ -7,7 +7,7 @@ import { TokenCount } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, AttemptTask, ProviderRetry } from "@usine/core/attempt";
 import { OperatorAction, SessionTarget } from "@usine/core/attempt/channel";
 import { ItemKey } from "@usine/core/item";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, OutcomeName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
@@ -178,6 +178,19 @@ export class RunView extends Schema.Class<
   canApplyCiLabels: Schema.Boolean.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(false)),
     Schema.withConstructorDefault(Effect.succeed(false)),
+  ),
+  /**
+   * Whether the latest unresolved failure is a successful report without an outcome that usine
+   * could apply, so the operator can pick one of `pickableOutcomes`.
+   */
+  canPickOutcome: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(false)),
+    Schema.withConstructorDefault(Effect.succeed(false)),
+  ),
+  /** The Loop's outcomes that the operator can pick to close the run as succeeded, or empty. */
+  pickableOutcomes: Schema.Array(OutcomeName).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+    Schema.withConstructorDefault(Effect.succeed([])),
   ),
   /** Whether the run is still open and can be canceled. */
   canCancel: Schema.Boolean,

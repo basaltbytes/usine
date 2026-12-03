@@ -1,6 +1,6 @@
 import { RequestPermissions, InstanceScope, ProjectScope, permits } from "@usine/core/access";
 import { visibleRepository, visibleLoop } from "../access.ts";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, OutcomeName } from "@usine/core/loop";
 import { type ManagedRepo, type Worker } from "@usine/config/factory";
 import { InstancePath } from "@usine/config/file";
 import type { LoadedInstance } from "@usine/config/instance";
@@ -29,6 +29,7 @@ import {
   LaneConfigurationView,
   LoopFileView,
   LoopLabelsView,
+  LoopOutcomeView,
   LoopSelectorView,
   QuarantinedLoopView,
   RemovedWorkerView,
@@ -180,7 +181,6 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       loop: LoopName,
       tag:
         | "UndeclaredTriggerLabelWarning"
-        | "UndeclaredOutcomeLabelWarning"
         | "UndeclaredLabelChangeWarning",
     ) =>
       instance.warnings.flatMap((warning) =>
@@ -214,14 +214,16 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         prompt: loop.body,
         paused: paused.has(loop.name),
         undeclaredLabels: undeclared(loop.name, "UndeclaredTriggerLabelWarning"),
-        outcomeLabels: loop.outcomeLabels,
-        undeclaredOutcomeLabels: undeclared(loop.name, "UndeclaredOutcomeLabelWarning"),
         labels: Option.getOrNull(
-          Option.map(loop.labels, ({ onStart, onQuestion, onBlocked }) =>
+          Option.map(loop.labels, ({ onStart, onQuestion, onBlocked, outcomes }) =>
             LoopLabelsView.make({
               onStart: Option.getOrNull(onStart),
               onQuestion: Option.getOrNull(onQuestion),
               onBlocked: Option.getOrNull(onBlocked),
+              outcomes: Object.entries(Option.getOrElse(outcomes, () => ({}))).map(
+                ([name, { when, add, remove }]) =>
+                  LoopOutcomeView.make({ name: OutcomeName.make(name), when, add, remove }),
+              ),
             }),
           ),
         ),

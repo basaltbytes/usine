@@ -10,7 +10,7 @@ import type { CiPolicy } from "@usine/core/ci";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleGeneration, type CycleLimit } from "@usine/core/cycle-budget";
 import { ItemKey } from "@usine/core/item";
-import { LoopName, type OutcomeLabels } from "@usine/core/loop";
+import { LoopName, type LoopOutcomes, OutcomeName, outcomeMarker } from "@usine/core/loop";
 import { RepositoryRevision } from "@usine/core/repository";
 import { Submission, type SubmissionResult } from "@usine/engine/engine";
 import {
@@ -101,7 +101,7 @@ export const cycleLimitOf = (loop: LoopFile): Option.Option<CycleLimit> =>
 
 /**
  * Returns the Submission settings that come from the Loop and its Agent: approval, evaluated
- * against `payload`, permissions, CI policy, outcome labels, cycle limit, and Agent.
+ * against `payload`, permissions, CI policy, cycle limit, and Agent.
  */
 export const loopSettings = Effect.fn("TriggerRouting.loopSettings")(function* (
   expressions: ExpressionEngine["Service"],
@@ -114,7 +114,6 @@ export const loopSettings = Effect.fn("TriggerRouting.loopSettings")(function* (
     ...decision,
     permissions: loop.permissions,
     ciPolicy: loopCiPolicy(loop),
-    outcomeLabels: loop.outcomeLabels,
     cycleLimit: cycleLimitOf(loop),
     agent,
   };
@@ -128,33 +127,52 @@ const ciInstructions = (
     `\n\nAfter pushing, end with [usine:awaiting-ci] followed by a JSON object with pull_request, head, fix_loop ("${fixLoop}"), timeout_seconds (${timeoutSeconds}), and on_green (an array of {item, add, remove} label changes to apply after CI passes${loopDeclaresLabels ? "; it can be empty, because the loop declares its completion labels" : ""}). Do not apply completion labels or wait for CI in the agent session. Relay this handoff unchanged from a child. usine verifies CI before completing the run.`,
   );
 
+/** The sentence that tells the agent that usine changes the item's labels. */
+export const LABEL_INSTRUCTIONS =
+  "\n\nusine moves the labels of this issue or pull request. Do not add or remove labels.";
+
 /**
- * Returns the sentence that tells the agent that usine changes the item's labels. With outcome
- * labels, which the agent adds, it names them as the exception.
+ * Returns the list that tells the agent how to end its final report with one of `outcomes`: one
+ * line per outcome with its marker and its `when` text on one line. Returns `None` for fewer than
+ * two outcomes, because a loop with one outcome needs no marker.
  */
-export const labelInstructions = (outcomeLabels: OutcomeLabels): string =>
-  `\n\nusine moves the labels of this issue or pull request. Do not add or remove labels${
-    Arr.isReadonlyArrayNonEmpty(outcomeLabels)
-      ? `, except to add one of the outcome labels: ${outcomeLabels.join(", ")}`
-      : ""
-  }.`;
+export const outcomeInstructions = (
+  outcomes: LoopOutcomes,
+): Option.Option<string> => {
+  const lines = Object.entries(outcomes).map(
+    ([name, { when }]) =>
+      `- ${outcomeMarker(OutcomeName.make(name))}: ${when.trim().replace(/\s+/gu, " ")}`,
+  );
+  return lines.length < 2
+    ? Option.none()
+    : Option.some(
+        Schema.NonEmptyString.make(
+          `\n\nStart your final report with the marker of the outcome that matches how your work ended. usine applies the outcome's label changes when the run succeeds. A question or blocker marker takes precedence.\n${lines.join("\n")}`,
+        ),
+      );
+};
 
 /**
  * Returns `prompt` followed by the instructions that usine generates for `loop`: the label sentence
- * when the loop declares `labels`, then the CI handoff instructions of its `ci` settings. Also
- * returns the CI handoff instructions. When the loop declares labels in `on_green`, they say that
- * the handoff's `on_green` can be empty.
+ * when the loop declares `labels`, the outcome list when it declares two or more outcomes, then
+ * the CI handoff instructions of its `ci` settings. Also returns the outcome list and the CI
+ * handoff instructions. When the loop declares labels in `on_green`, the CI handoff instructions
+ * say that the handoff's `on_green` can be empty.
  */
-export const withGeneratedInstructions = (
-  prompt: string,
-  loop: Pick<LoopFile, "ci" | "labels" | "outcomeLabels">,
-) => {
-  const labels = Option.isSome(loop.labels) ? labelInstructions(loop.outcomeLabels) : "";
+export const withGeneratedInstructions = (prompt: string, loop: Pick<LoopFile, "ci" | "labels">) => {
+  const labels = Option.isSome(loop.labels) ? LABEL_INSTRUCTIONS : "";
+  const outcomes = Option.flatMap(
+    Option.flatMap(loop.labels, (declared) => declared.outcomes),
+    outcomeInstructions,
+  );
   const instructions = Option.map(loop.ci, (settings) =>
     ciInstructions(settings, Option.exists(settings.onGreen, Arr.isReadonlyArrayNonEmpty)),
   );
   return {
-    task: AttemptTask.make(`${prompt}${labels}${Option.getOrElse(instructions, () => "")}`),
+    task: AttemptTask.make(
+      `${prompt}${labels}${Option.getOrElse(outcomes, () => "")}${Option.getOrElse(instructions, () => "")}`,
+    ),
+    outcomeInstructions: outcomes,
     ciInstructions: instructions,
   };
 };
@@ -174,12 +192,13 @@ interface RecordedSuffix {
  * Returns the prompt of a recorded Submission: its task without the instructions that usine
  * generated. It removes the CI handoff instructions recorded with it; for an Event recorded before
  * the instructions were stored, the ones that the Event's CI policy generates now, if the task ends
- * with them. Then it removes the label sentence, if the rest ends with it. `removed` states which
- * CI handoff instructions it removed, and `removedLabelInstructions` whether it removed the label
- * sentence; with neither, the task is returned unchanged.
+ * with them. Then it removes the outcome list recorded with it and the label sentence, each if the
+ * rest ends with it. `removed` states which CI handoff instructions it removed, and
+ * `removedLabelInstructions` whether it removed the label sentence; with neither, the task is
+ * returned unchanged apart from the outcome list.
  */
 export const recordedPrompt = (
-  submission: Pick<Submission, "task" | "ciInstructions" | "ciPolicy" | "outcomeLabels">,
+  submission: Pick<Submission, "task" | "ciInstructions" | "ciPolicy" | "outcomeInstructions">,
 ): {
   readonly prompt: string;
   readonly removed: RemovedCiInstructions;
@@ -203,10 +222,17 @@ export const recordedPrompt = (
       }),
     },
   );
-  const labels = labelInstructions(submission.outcomeLabels);
-  return prompt.endsWith(labels)
-    ? { prompt: prompt.slice(0, -labels.length), removed, removedLabelInstructions: true }
-    : { prompt, removed, removedLabelInstructions: false };
+  const withoutOutcomes = Option.match(
+    Option.filter(submission.outcomeInstructions, (outcomes) => prompt.endsWith(outcomes)),
+    { onNone: () => prompt, onSome: (outcomes) => prompt.slice(0, -outcomes.length) },
+  );
+  return withoutOutcomes.endsWith(LABEL_INSTRUCTIONS)
+    ? {
+        prompt: withoutOutcomes.slice(0, -LABEL_INSTRUCTIONS.length),
+        removed,
+        removedLabelInstructions: true,
+      }
+    : { prompt: withoutOutcomes, removed, removedLabelInstructions: false };
 };
 
 /** Builds the Submission that every trigger stream sends to the engine. */

@@ -1,6 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import { assert, it } from "@effect/vitest";
 // The retention assertion must run after Node’s check phase releases native async handles.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -35,7 +34,6 @@ import { InstanceDirectory } from "@usine/core/instance";
 import { LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { ItemNumber } from "@usine/core/item";
-import { GitHubLabelName } from "@usine/core/label";
 import * as RunState from "@usine/core/run/state";
 import { ApprovalSource } from "@usine/core/run/approval";
 import { StepName } from "@usine/core/step";
@@ -46,7 +44,7 @@ import { RunReader, type RunSnapshot, summarizeRun } from "@usine/engine/run-rea
 import { LoopControl } from "@usine/engine/loop-control";
 import { EnginePersistenceError, RunEngine, Submission } from "@usine/engine/engine";
 import { layer as engineLayer } from "@usine/engine/local-sqlite";
-import { StepExecutor } from "@usine/engine/step-executor";
+import { type StepExecution, StepExecutor } from "@usine/engine/step-executor";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { ExpressionEngine, Source } from "@usine/expression/expression-engine";
 import {
@@ -196,7 +194,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
   const snapshotIsDraft = yield* Ref.make(false);
   const mergeable = yield* Ref.make<PullRequestPayload["mergeable"]>("CONFLICTING");
   const tasks = yield* Ref.make<ReadonlyArray<string>>([]);
-  const verifiedSubmissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
+  const executions = yield* Ref.make<ReadonlyArray<StepExecution>>([]);
   const mutations = yield* Ref.make<
     ReadonlyArray<{ readonly item: number; readonly mutation: ItemLabelMutation }>
   >([]);
@@ -226,7 +224,8 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     reserve: () =>
       Effect.succeed({ worker: WorkerName.make("local"), kind: "local", release: Effect.void }),
     execute: (execution) =>
-      Ref.updateAndGet(tasks, (all) => [...all, execution.task]).pipe(
+      Ref.update(executions, (all) => [...all, execution]).pipe(
+        Effect.andThen(Ref.updateAndGet(tasks, (all) => [...all, execution.task])),
         Effect.flatMap((all) => (all.length === 1 ? Effect.succeed(result) : fixCompletion)),
         Effect.map(StepCompletion.fromResult),
       ),
@@ -381,12 +380,6 @@ const scenario = Effect.fn("test.ciScenario")(function* (
   const engine = engineLayer(directory).pipe(
     Layer.provide(catalogPools),
     Layer.provide(executor),
-    Layer.provide(
-      Layer.succeed(CompletionCheck)({
-        verify: (_attempt, submission) =>
-          Ref.update(verifiedSubmissions, (all) => [...all, submission]),
-      }),
-    ),
     Layer.provide(LoopLabelWriter.none),
     Layer.provide(
       triggerConditionLayer.pipe(
@@ -432,7 +425,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     unfinishedReadFailure,
     mergeable,
     tasks,
-    verifiedSubmissions,
+    executions,
     mutations,
     runtime,
     timeoutSeconds,
@@ -3035,7 +3028,6 @@ it.live.each(["removed", "changed"] as const)(
           approval: "required",
           maxCycles: CycleLimit.make(4),
           permissions: "read",
-          outcomeLabels: [GitHubLabelName.make("review-passed")],
           body: PromptTemplate.make(
             "This edited prompt must not replace the recorded failure task.",
           ),
@@ -3092,20 +3084,43 @@ it.live.each(["removed", "changed"] as const)(
             }),
             ApprovalSource.make({ channel: "ui", approver: Option.none() }),
           );
-          const verified = yield* Ref.get(setup.verifiedSubmissions).pipe(
+          const executed = yield* Ref.get(setup.executions).pipe(
             Effect.repeat({
-              until: (all) => all.length > 0,
+              until: (all) => all.some(({ run }) => run.id === fixId.value),
               schedule: Schedule.spaced("10 millis"),
             }),
             Effect.timeout("5 seconds"),
           );
-          const saved = verified[0] ?? assert.fail("missing completion verification");
-          assert.deepStrictEqual(saved.outcomeLabels, [GitHubLabelName.make("review-passed")]);
-          assert.deepStrictEqual(saved.cycleLimit, Option.some(CycleLimit.make(4)));
-          assert.deepStrictEqual(saved.agent, editedAgent.agent);
-          assert.strictEqual(saved.permissions, "read");
-          assert.deepStrictEqual(saved.ciPolicy, loopCiPolicy(editedLoop));
-          assert.strictEqual(saved.task, fix.task);
+          const execution =
+            executed.find(({ run }) => run.id === fixId.value) ??
+            assert.fail("missing fix execution");
+          assert.deepStrictEqual(execution.agent, editedAgent.agent);
+          assert.strictEqual(execution.permissions, "read");
+          assert.strictEqual(execution.task, fix.task);
+          const database = new DatabaseSync(join(setup.directory, ".usine/runtime.sqlite"));
+          const row = yield* Effect.sync(() =>
+            database
+              .prepare(
+                "SELECT ci_instructions, ci_failure_head, cycle_limit FROM usine_trigger_events WHERE event_id = ?",
+              )
+              .get(blocked.eventId),
+          ).pipe(
+            Effect.ensuring(Effect.sync(() => database.close())),
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(
+                Schema.Struct({
+                  ci_instructions: Schema.NullOr(Schema.String),
+                  ci_failure_head: Schema.NullOr(Schema.String),
+                  cycle_limit: Schema.NullOr(Schema.Finite),
+                }),
+              ),
+            ),
+          );
+          const saved = {
+            ciInstructions: Option.fromNullishOr(row.ci_instructions),
+            ciFailureHead: Option.fromNullishOr(row.ci_failure_head),
+          };
+          assert.strictEqual(row.cycle_limit, 4);
           assert.include(fix.task, "Fix the failing checks.");
           assert.include(fix.task, "TypeError: failing CI log");
           assert.include(fix.task, `Head: ${head}`);
@@ -3188,7 +3203,6 @@ it.live("a replayed CI fix recorded with an earlier wording ends with one curren
         const current = withGeneratedInstructions("", {
           ci: Option.some(LoopCiPolicy.make(policy)),
           labels: Option.none(),
-          outcomeLabels: [],
         }).ciInstructions;
         assert(Option.isSome(current));
         assert.strictEqual(row.ci_instructions, current.value);

@@ -4,7 +4,7 @@ import type { Worker as ConfigWorker } from "@usine/config/factory";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { AttemptFailure } from "@usine/core/attempt/failure";
 import { AttemptOutcome } from "@usine/core/attempt/outcome";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, type OutcomeName } from "@usine/core/loop";
 import * as RunState from "@usine/core/run/state";
 import { type CredentialHolderOf, SshDestination, type WorkerName } from "@usine/core/worker";
 import {
@@ -77,12 +77,17 @@ export const failureView = (failure: AttemptFailure): FailureView =>
       ChildSessionBudgetFailureView.make({ attemptedChildren, maxChildren }),
   });
 
-const attemptOutcomeView = (outcome: AttemptOutcome, report: string | null) =>
+const attemptOutcomeView = (
+  outcome: AttemptOutcome,
+  report: string | null,
+  loopOutcome: OutcomeName | null,
+) =>
   Match.valueTags(outcome, {
-    Succeeded: () => SucceededAttemptView.make(),
+    Succeeded: () => SucceededAttemptView.make({ outcome: loopOutcome }),
     AwaitingCi: () => AwaitingCiAttemptView.make(),
     HandedOff: () => HandedOffAttemptView.make(),
-    Failed: ({ failure }) => FailedAttemptView.make({ failure: failureView(failure), report }),
+    Failed: ({ failure }) =>
+      FailedAttemptView.make({ failure: failureView(failure), report, outcome: loopOutcome }),
     Canceled: () => CanceledAttemptView.make(),
   });
 
@@ -135,11 +140,15 @@ export const declaredWorkers = (workers: ReadonlyArray<ConfigWorker>): DeclaredW
   holderOf: credentialHolderOf(workers),
 });
 
-/** Returns the operator's view of `attempt`, with `report`, the final report it kept, if any. */
+/**
+ * Returns the operator's view of `attempt`, with `report`, the final report it kept, if any, and
+ * `outcome`, the Loop outcome applied for that report, if any.
+ */
 const attemptSummaryView = (
   attempt: RunSummary["attempts"][number] | RunSnapshot["attempts"][number],
   workers: WorkerAccesses,
   report: string | null = null,
+  outcome: OutcomeName | null = null,
 ): AttemptSummaryView =>
   AttemptSummaryView.make({
     id: attempt.id,
@@ -152,7 +161,7 @@ const attemptSummaryView = (
     startedAt: DateTime.formatIso(attempt.startedAt),
     outcome: Option.match(attempt.outcome, {
       onNone: () => null,
-      onSome: (outcome) => attemptOutcomeView(outcome, report),
+      onSome: (ended) => attemptOutcomeView(ended, report, outcome),
     }),
     endedAt: Option.match(attempt.endedAt, { onNone: () => null, onSome: DateTime.formatIso }),
     salvage: Option.getOrNull(attempt.salvage),
@@ -337,6 +346,11 @@ export const runSummaryView = (
     canRetry: actions.canRetry || Option.isSome(providerRetry),
     canResolveFailure: actions.canResolveFailure && unresolved,
     canApplyCiLabels: actions.canApplyCiLabels && unresolved,
+    canPickOutcome: actions.canPickOutcome && unresolved,
+    pickableOutcomes:
+      snapshot.run.state._tag === "Failed" && unresolved
+        ? Option.getOrElse(snapshot.run.state.pickableOutcomes, () => [])
+        : [],
   });
 };
 
@@ -361,6 +375,7 @@ export const runView = (
           attempt,
           workers.accesses,
           Option.getOrNull(Option.map(attempt.result, ({ message }) => message)),
+          Option.getOrNull(Option.flatMap(attempt.result, ({ outcome }) => outcome)),
         ),
         task: attempt.task,
       }),

@@ -1,6 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import { jsonKey } from "@usine/core/json-key";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
@@ -14,7 +13,6 @@ import * as AttemptChannel from "@usine/core/attempt/channel";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import { SalvageRef } from "@usine/core/attempt/salvage";
 import { Event } from "@usine/core/event";
-import { GitHubLabelName } from "@usine/core/label";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
@@ -247,7 +245,6 @@ const withGitHubEngine = <A, E, R>(
         ),
       ),
       Layer.provide(alwaysHoldsLayer),
-      Layer.provide(CompletionCheck.unverified),
       Layer.provide(LoopLabelWriter.none),
     );
     return yield* Effect.gen(function* () {
@@ -818,7 +815,6 @@ describe("local worker", () => {
           Layer.provide(stubAttemptRuntime(new StubStorage())),
           Layer.provide(hostLoginLockLayer),
           Layer.provide(alwaysHoldsLayer),
-          Layer.provide(CompletionCheck.unverified),
           Layer.provide(LoopLabelWriter.none),
           Layer.provide(fixedConfigLayer(decodedValue17)),
           Layer.provide(testAppLayer),
@@ -1072,7 +1068,6 @@ describe("local worker", () => {
                   permissions: selected.permissions,
                   resume: Option.none(),
                   requiresCi: true,
-                  outcomeLabels: [GitHubLabelName.make("ready-to-merge")],
                 }),
                 {
                   append: () => Effect.void,
@@ -1105,10 +1100,6 @@ describe("local worker", () => {
           );
           assert.deepStrictEqual(writers, expected);
           assert.isTrue(requested.every(({ requiresCi }) => requiresCi));
-          assert.deepStrictEqual(
-            requested.map(({ outcomeLabels }) => outcomeLabels),
-            requested.map(() => [GitHubLabelName.make("ready-to-merge")]),
-          );
           assert.strictEqual(failed._tag, failure);
           // The engine reconciles a checkout kept for a reattachment until preparation acquires it
           // (#180).

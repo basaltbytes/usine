@@ -19,6 +19,7 @@ export interface WriteInputs {
   readonly cancel: RunId;
   readonly resolveFailure: RunId;
   readonly applyCiLabels: RunId;
+  readonly pickOutcome: RunId;
   readonly editAndRetry: RunId;
   readonly retryWithCurrentAgent: RunId;
   readonly runAgain: RunId;
@@ -82,6 +83,7 @@ export interface WriteLookups {
   readonly cancel: "run";
   readonly resolveFailure: "run";
   readonly applyCiLabels: "run";
+  readonly pickOutcome: "run";
   readonly editAndRetry: "run";
   readonly retryWithCurrentAgent: "run";
   readonly runAgain: "run";
@@ -197,6 +199,7 @@ export const writeDeclarations: WriteDeclarations = {
   cancel: { ...run, grantable: true },
   resolveFailure: { ...run, grantable: true },
   applyCiLabels: { ...run, grantable: true },
+  pickOutcome: { ...run, grantable: true },
   editAndRetry: { ...run, grantable: false },
   retryWithCurrentAgent: { ...run, grantable: true },
   runAgain: { ...run, grantable: false },

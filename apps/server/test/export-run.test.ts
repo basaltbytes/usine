@@ -36,7 +36,6 @@ import { layer } from "@usine/engine/local-sqlite";
 import { RunReader } from "@usine/engine/run-reader";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { savedSettings, TriggerCondition, TriggerRecheck } from "@usine/engine/trigger-condition";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import { TranscriptAllQuery } from "@usine/engine/transcript";
 
 import { assert, describe, expect, it } from "@effect/vitest";
@@ -165,7 +164,6 @@ const seed = (directory: string) =>
               Effect.succeed(TriggerRecheck.Matches({ settings: savedSettings(submission) })),
           }),
         ),
-        Layer.provide(CompletionCheck.unverified),
         Layer.provide(LoopLabelWriter.none),
       ),
     ),
