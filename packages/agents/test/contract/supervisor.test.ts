@@ -31,7 +31,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { ExecShell, LocalProcess } from "../../src/child-host/child-host.ts";
+import { ExecShell, LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
 import { AdmissionContext, admitBrain } from "../../src/harness/admission.ts";
 import {
   type Capability,
@@ -928,12 +928,20 @@ describe("the supervisor role", () => {
   );
 });
 
-it("refuses supervisor seats without a container", () => {
+it("takes a supervisor seat on this host or in a container, and refuses any other host", () => {
+  assert.strictEqual(
+    SupervisorSeat.make({ ...seat, host: LocalProcess.make() }).host._tag,
+    "LocalProcess",
+  );
   for (const host of [
-    LocalProcess.make(),
     ExecShell.make({
       destination: "host",
       transport: { run: () => Effect.die("must not execute") },
+    }),
+    RemoteShell.make({
+      ssh: { command: "ssh", args: [] },
+      destination: "worker",
+      sshEnvironment: {},
     }),
   ]) {
     const decoded = Schema.decodeUnknownResult(SupervisorSeat)({ ...seat, host });

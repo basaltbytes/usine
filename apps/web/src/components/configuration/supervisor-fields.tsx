@@ -8,6 +8,7 @@ import { LabeledField } from "~/components/configuration/labeled-field";
 import { Input } from "~/components/ui/input";
 import { NativeSelect } from "~/components/ui/native-select";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { configurationQuery } from "~/lib/configuration/queries";
 import { supervisorFieldsCopy } from "~/lib/configuration/strings";
 
 /** The supervisor's brain as typed: a harness ID, a model ID, and an effort. */
@@ -58,7 +59,8 @@ type SupervisorFieldsProps = {
 
 /**
  * The supervisor's harness, model, and effort, and why the chosen harness keeps all its own tools,
- * if it does. The harness choices are those that saving `settings.supervisor` admits.
+ * if it does, for the place where the instance runs the supervisor. The harness choices are those
+ * that saving `settings.supervisor` admits.
  */
 export const SupervisorFields = ({
   value,
@@ -69,6 +71,11 @@ export const SupervisorFields = ({
   harnessRef,
 }: SupervisorFieldsProps) => {
   const { data } = useQuery(capabilitiesQuery());
+  const placement = useQuery(configurationQuery()).data?.settings.supervisorPlacement;
+  const ownToolsShort =
+    placement === undefined ? null : supervisorFieldsCopy.ownToolsShort[placement];
+  const ownToolsEffect =
+    placement === undefined ? null : supervisorFieldsCopy.ownToolsEffect[placement];
   const ids = { harness: useId(), model: useId(), effort: useId() };
   const errors = (field: SupervisorField) =>
     problems.filter((problem) => problem.field === field).map(({ message }) => message);
@@ -89,12 +96,14 @@ export const SupervisorFields = ({
         <LabeledField
           id={ids.harness}
           label={labels.harness}
-          description={row ? undefined : supervisorFieldsCopy.harnessHint}
+          description={
+            row || placement === undefined ? undefined : supervisorFieldsCopy.harnessHint[placement]
+          }
           hint={
-            row ? (
+            row && placement !== undefined ? (
               <InfoHint label={supervisorFieldsCopy.aboutHarness}>
-                <p>{supervisorFieldsCopy.harnessShortHint}</p>
-                {ownTools !== null && <p>{supervisorFieldsCopy.ownToolsShort}</p>}
+                <p>{supervisorFieldsCopy.harnessShortHint[placement]}</p>
+                {ownTools !== null && ownToolsShort !== null && <p>{ownToolsShort}</p>}
               </InfoHint>
             ) : undefined
           }
@@ -140,10 +149,8 @@ export const SupervisorFields = ({
           </NativeSelect>
         </LabeledField>
       </div>
-      {!row && ownTools !== null && (
-        <p className="text-xs text-muted-foreground">
-          {supervisorFieldsCopy.ownToolsEffect(ownTools)}
-        </p>
+      {!row && ownTools !== null && ownToolsEffect !== null && (
+        <p className="text-xs text-muted-foreground">{ownToolsEffect(ownTools)}</p>
       )}
     </>
   );

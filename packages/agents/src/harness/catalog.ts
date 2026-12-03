@@ -49,7 +49,13 @@ export const harnessPresentations = catalog.descriptors.map(
 
 export { admitBrain, AdmittedBrain, AdmissionContext, BrainRefused } from "./admission.ts";
 export { codingAgent, workerAdmissionContext, type WorkerSession } from "./launch.ts";
-export { admitSupervisor, supervisor, supervisorAgent } from "./supervisor/role.ts";
+export {
+  admitSupervisor,
+  supervisor,
+  supervisorAgent,
+  SupervisorPlacementKind,
+  SupervisorTools,
+} from "./supervisor/role.ts";
 export {
   CLAUDE_API_KEY_VARIABLE,
   CLAUDE_SUBSCRIPTION_VARIABLE,

@@ -5,7 +5,7 @@ import { WorkerName } from "@usine/core/worker";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { InstanceDirectory, InstanceId } from "@usine/core/instance";
-import { SupervisorSandbox } from "@usine/agents/supervisor";
+import { SupervisorPlacement } from "@usine/agents/supervisor";
 import { ConfigProvider, Context, FileSystem, Layer, Schema, Stream } from "effect";
 import { spawning } from "../../executor/test/supervisor/runtime-fixture.ts";
 import {
@@ -19,7 +19,7 @@ import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { supervisorSandboxLayer } from "../src/supervisor-sandbox.ts";
 import { TestClock } from "effect/testing";
 import { assert, describe, it } from "@effect/vitest";
-import { type SupervisorSandboxService, SupervisorUnavailable } from "@usine/agents/supervisor";
+import { type SupervisorPlacementService, SupervisorUnavailable } from "@usine/agents/supervisor";
 import { Effect, Logger, Option } from "effect";
 import { reportSupervisorAvailability } from "../src/supervisor-sandbox.ts";
 import { instanceModelRoute } from "../src/model-route.ts";
@@ -34,10 +34,13 @@ const missing = SupervisorUnavailable.make({
     "Supervisor sessions run in a container, and Podman or Docker isn't installed on the orchestrator host",
 });
 
-const unavailable: SupervisorSandboxService = {
+const unavailable: SupervisorPlacementService = {
+  kind: "container",
+  tools: "read",
+  refusal: () => Option.none(),
   unavailable: Effect.succeedSome(missing),
   checked: Effect.succeedSome(missing),
-  missingCredential: () => Effect.die("the test checks no credential"),
+  brainUnavailable: () => Effect.die("the test checks no credential"),
   open: () => Effect.die("the test opens no sandbox"),
   save: () => Effect.die("the test opens no sandbox"),
 };
@@ -225,7 +228,7 @@ for (const settings of [
             ),
           ),
         );
-        const sandbox = Context.get(context, SupervisorSandbox);
+        const sandbox = Context.get(context, SupervisorPlacement);
         yield* TestClock.withLive(
           Effect.sleep("10 millis").pipe(
             Effect.repeat({ until: () => calls.some(([, command]) => command === "pull") }),

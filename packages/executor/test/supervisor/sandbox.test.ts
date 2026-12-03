@@ -11,7 +11,7 @@ import { memoryHomesLayer } from "../../src/supervisor/homes/memory.ts";
 import { bindMount } from "../../src/bind-mount.ts";
 import { NodeCrypto, NodeFileSystem, NodeHttpClient, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { SandboxRequest, SupervisorSandbox, SupervisorSource } from "@usine/agents/supervisor";
+import { SeatRequest, SupervisorPlacement, SupervisorSource } from "@usine/agents/supervisor";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { jsonKey } from "@usine/core/json-key";
@@ -72,7 +72,7 @@ describe("the supervisor sandbox's container runtime", () => {
       );
 
       // The orchestrator still starts: the sandbox reports why, and every turn fails with it.
-      const sandbox = yield* SupervisorSandbox.pipe(
+      const sandbox = yield* SupervisorPlacement.pipe(
         Effect.provide(
           containerSandboxLayer({
             root: "/unused",
@@ -86,7 +86,7 @@ describe("the supervisor sandbox's container runtime", () => {
       assert.deepStrictEqual(unavailable, Option.some(detected.failure));
       const refused = yield* sandbox
         .open(
-          SandboxRequest.make({
+          SeatRequest.make({
             model: ModelId.make("m"),
             conversation: AgentSessionId.make("supervisor:1"),
             harness: Harness.make("claude"),
@@ -232,11 +232,11 @@ describe("a supervisor sandbox on a container runtime", () => {
       route: gatewayRoute(route),
     }).pipe(
       Layer.build,
-      Effect.map((context) => Context.get(context, SupervisorSandbox)),
+      Effect.map((context) => Context.get(context, SupervisorPlacement)),
     );
 
   const codexTurn = (conversation: string) =>
-    SandboxRequest.make({
+    SeatRequest.make({
       model: ModelId.make("m"),
       conversation: AgentSessionId.make(conversation),
       harness: Harness.make("codex"),
@@ -400,7 +400,7 @@ describe("a supervisor sandbox on a container runtime", () => {
         // The conversation's next turn mounts a source in the same workspace.
         yield* sandbox
           .open(
-            SandboxRequest.make({
+            SeatRequest.make({
               model: ModelId.make("m"),
               conversation: AgentSessionId.make("supervisor:c1"),
               harness: Harness.make("codex"),
@@ -815,10 +815,10 @@ describe("a supervisor sandbox on the orchestrator host's model route", () => {
   const sandboxWith = (root: string, route: SupervisorRoute) =>
     containerSandboxLayer({ root, image, runtime: Option.none(), route }).pipe(
       Layer.build,
-      Effect.map((context) => Context.get(context, SupervisorSandbox)),
+      Effect.map((context) => Context.get(context, SupervisorPlacement)),
     );
   const turn = (harness: string, conversation: string) =>
-    SandboxRequest.make({
+    SeatRequest.make({
       model: ModelId.make("m"),
       conversation: AgentSessionId.make(conversation),
       harness: Harness.make(harness),
@@ -861,7 +861,7 @@ describe("a supervisor sandbox on the orchestrator host's model route", () => {
       const codex = yield* sandbox.open(turn("codex", "c2")).pipe(Effect.scoped);
       assert.strictEqual(codex.credential, "gateway-api-key");
       assert.notInclude(jsonKey(codex.environment), "sk-openai");
-      const missing = yield* sandbox.missingCredential(brain("claude"));
+      const missing = yield* sandbox.brainUnavailable(brain("claude"));
       assert.deepStrictEqual(missing, Option.none());
     }).pipe(Effect.scoped, Effect.provide([hostServices, podman([])])),
   );
@@ -878,7 +878,7 @@ describe("a supervisor sandbox on the orchestrator host's model route", () => {
       const seat = yield* sandbox.open(turn("pi", "p1")).pipe(Effect.scoped);
       assert.strictEqual(seat.credential, "host-login");
       assert.deepStrictEqual(seat.environment, {});
-      const missing = yield* sandbox.missingCredential(brain("pi"));
+      const missing = yield* sandbox.brainUnavailable(brain("pi"));
       assert.deepStrictEqual(missing, Option.none());
     }).pipe(Effect.scoped, Effect.provide([NodeFileSystem.layer, podman([])])),
   );
@@ -891,7 +891,7 @@ describe("a supervisor sandbox on the orchestrator host's model route", () => {
       const calls: Array<ReadonlyArray<string>> = [];
       const route = yield* hostSupervisorRoute({ environment: { HOME: home } });
       const sandbox = yield* sandboxWith(root, route).pipe(Effect.provide(podman(calls)));
-      const missing = yield* sandbox.missingCredential(brain("claude"));
+      const missing = yield* sandbox.brainUnavailable(brain("claude"));
       assert(Option.isSome(missing));
       assert.include(
         missing.value.message,
@@ -903,7 +903,7 @@ describe("a supervisor sandbox on the orchestrator host's model route", () => {
       const refused = yield* sandbox.open(turn("claude", "c1")).pipe(Effect.scoped, Effect.flip);
       assert.deepStrictEqual(refused, missing.value);
       assert.deepStrictEqual(turnRuns(calls), [], "a refused turn starts no sandbox");
-      const codex = yield* sandbox.missingCredential(brain("codex"));
+      const codex = yield* sandbox.brainUnavailable(brain("codex"));
       assert(Option.isSome(codex));
       assert.include(codex.value.message, "`usine login chatgpt`");
     }).pipe(Effect.scoped, Effect.provide(hostServices)),

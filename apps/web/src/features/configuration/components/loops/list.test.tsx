@@ -1,4 +1,5 @@
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { configurationQuery } from "~/lib/configuration/queries";
 import { harnessPresentations } from "@usine/agents/harness";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { administratorPermissions } from "@usine/core/access";
@@ -35,6 +36,7 @@ import {
 const render = async (page: () => ReactNode): Promise<string> => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
+  queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
   const router = createRouter({
     routeTree: createRootRoute({
       component: page,
@@ -416,6 +418,41 @@ describe("Settings page", () => {
       page,
       "Supervisor container Unavailable Supervisor sessions run in a container, and Podman or Docker isn't installed on the orchestrator host.",
     );
+  });
+
+  it("says a supervisor on the orchestrator host runs with the harness's login and tools, for instance admins only", async () => {
+    const configuration = configurationFixture();
+    const onHost = (ownTools: string | null) =>
+      render(() => (
+        <SettingsPage
+          configuration={ConfigurationView.make({
+            ...configuration,
+            settings: SettingsView.make({
+              ...configuration.settings,
+              supervisorPlacement: "host",
+              supervisor: {
+                harness: Harness.make("codex"),
+                model: ModelId.make("gpt-6-astra"),
+                effort: "medium",
+                ownTools,
+                unavailable: null,
+              },
+            }),
+          })}
+        />
+      )).then(text);
+    const page = await onHost("Codex lists apply_patch in every thread");
+    assert.include(
+      page,
+      "Supervisor tools All of the harness's tools Supervisor turns have the harness's tools, like local runs. Only instance admins can ask the supervisor.",
+    );
+    assert.include(
+      page,
+      "Supervisor host Available Supervisor sessions run on the orchestrator host with the harness's own login, like local runs.",
+    );
+    assert.notInclude(page, "Supervisor container");
+    assert.notInclude(page, "read-only container");
+    assert.notInclude(page, "Read and search");
   });
 
   it("lists settings, the operator, the webhooks mode, and tracing with what each does", async () => {

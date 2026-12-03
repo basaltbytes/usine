@@ -1,3 +1,4 @@
+import type { SupervisorPlacementKind } from "@usine/agents/harness";
 import type { TurnFailure } from "@usine/core/conversation";
 
 export const conversationsTitle = "Conversations";
@@ -31,8 +32,14 @@ export const readOnlyNote = (scope: string) =>
   `Read only. Posting needs operate access on ${scope}`;
 export const signInToPost = "Read only. Posting needs a member sign-in";
 export const noScopeToPost = "Read only. Posting needs operate access on a project";
-export const readOnlyNotice =
+const readOnlyNotice =
   "Answers come from read access to runs, tasks, and the source. A change runs only after a member allows it.";
+const hostToolsNotice =
+  "The supervisor runs on this host with the harness's login and tools, like local runs. A change through usine runs only after a member allows it.";
+
+/** The notice of what the supervisor reads and changes where it runs; the container's while unknown. */
+export const accessNotice = (placement: SupervisorPlacementKind | null) =>
+  placement === "host" ? hostToolsNotice : readOnlyNotice;
 
 export const scopeLabel = "Scope";
 export const messageLabel = "Message";

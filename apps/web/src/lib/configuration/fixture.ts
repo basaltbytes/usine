@@ -442,6 +442,7 @@ export const configurationJson = {
     maxBackgroundWaitMinutes: null,
     allowUsageCredits: false,
     webPages: "all",
+    supervisorPlacement: "container",
     supervisor: null,
     operator: "PhilDL",
     webhooks: "off",

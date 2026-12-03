@@ -1,6 +1,6 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { SandboxRequest, SupervisorSandbox } from "@usine/agents/supervisor";
+import { SeatRequest, SupervisorPlacement } from "@usine/agents/supervisor";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId } from "@usine/core/agent/session";
 import {
@@ -24,7 +24,7 @@ import {
 
 const conversation = AgentSessionId.make("bounded");
 const key = conversationKey(conversation);
-const turn = SandboxRequest.make({
+const turn = SeatRequest.make({
   conversation,
   harness: Harness.make("codex"),
   model: ModelId.make("m"),
@@ -43,7 +43,7 @@ const sandboxAt = (root: string, limits = SupervisorLimits.make({})) =>
     }),
   }).pipe(
     Layer.build,
-    Effect.map((context) => Context.get(context, SupervisorSandbox)),
+    Effect.map((context) => Context.get(context, SupervisorPlacement)),
   );
 
 /** The saved home of the test's conversation, as text. */

@@ -1,4 +1,5 @@
 export { containerSandboxLayer, type ContainerSandboxOptions } from "./container.ts";
+export { hostPlacementLayer, type HostPlacementOptions } from "./host.ts";
 export { MODEL_RELAY_PORT } from "./relay-channel.ts";
 export { detectSandboxRuntime, type SandboxRuntime } from "./detect.ts";
 export {

@@ -1,3 +1,4 @@
+import { SupervisorPlacementKind } from "@usine/agents/harness";
 import { RoleBinding } from "@usine/core/access";
 import { AgentPersona, AgentName } from "@usine/core/agent";
 import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
@@ -436,9 +437,17 @@ export class SettingsView extends Schema.Class<
   /** The pages the web UI shows: `all`, or `essential`. */
   webPages: WebPages,
   /**
+   * Where supervisor turns run: `host`, on the orchestrator host as local attempts run, with the
+   * harness's login and, for an instance admin's turns, its tools; or `container`, in the
+   * read-only supervisor sandbox. The instance's workers decide it: an instance with a local worker
+   * runs the supervisor on its host.
+   */
+  supervisorPlacement: SupervisorPlacementKind,
+  /**
    * The harness, model, and effort of the supervisor role, or null when the role is not
    * configured. `ownTools` says why the harness keeps all its own tools, which the supervisor's
-   * read-only container limits, or is null when the harness keeps only its read and search tools.
+   * placement limits to reading for the turns that keep only read tools, or is null when the
+   * harness keeps only its read and search tools.
    * `unavailable` says why supervisor sessions can't run on this orchestrator, or is null when
    * they can.
    */

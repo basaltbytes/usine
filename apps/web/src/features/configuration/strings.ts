@@ -1,3 +1,4 @@
+import type { SupervisorPlacementKind } from "@usine/agents/harness";
 import { WebPages } from "@usine/config/factory";
 import { chooseLabel } from "~/lib/configuration/strings";
 import type { LoopApproval } from "@usine/config/loop";
@@ -308,10 +309,19 @@ export const supervisorCopy = {
   readToolsEffect:
     "The harness lists only its tools that read and search files, in the supervisor's read-only container.",
   ownTools: "All of the harness's own tools",
-  sandboxKey: "Supervisor container",
+  hostTools: "All of the harness's tools",
+  hostToolsEffect:
+    "Supervisor turns have the harness's tools, like local runs. Only instance admins can ask the supervisor.",
+  placementKey: {
+    host: "Supervisor host",
+    container: "Supervisor container",
+  } satisfies Record<SupervisorPlacementKind, string>,
   available: "Available",
-  availableEffect:
-    "Supervisor sessions run in a read-only container on the orchestrator host, with no network but the model route.",
+  availableEffect: {
+    host: "Supervisor sessions run on the orchestrator host with the harness's own login, like local runs.",
+    container:
+      "Supervisor sessions run in a read-only container on the orchestrator host, with no network but the model route.",
+  } satisfies Record<SupervisorPlacementKind, string>,
   unavailable: "Unavailable",
 };
 

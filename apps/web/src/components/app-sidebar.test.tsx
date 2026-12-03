@@ -27,10 +27,13 @@ const links = (
   queryClient.setQueryData(
     conversationStatusQuery().queryKey,
     status === "ready"
-      ? { state: "ready", reason: null }
+      ? { state: "ready", reason: null, placement: "container", tools: "read", refusal: null }
       : {
           state: "setup-required",
           reason: "No supervisor is configured. Set settings.supervisor.",
+          placement: "container",
+          tools: "read",
+          refusal: null,
         },
   );
   const router = createRouter({

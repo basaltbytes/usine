@@ -23,15 +23,17 @@ type PanelFooterProps = {
 
 /**
  * Renders the panel's foot: the setup reason while the supervisor takes no messages, the
- * read-only note for a member who can't post, or `children`, the composer.
+ * read-only note for a member who can't post, or why the supervisor's placement doesn't take this
+ * member's messages, or else `children`, the composer.
  */
 export const PanelFooter = ({ readOnly, children }: PanelFooterProps) => {
   const status = useQuery(conversationStatusQuery());
+  const refused = readOnly ?? status.data?.refusal ?? undefined;
   const content =
     status.data?.state === "setup-required" ? (
       <SetupRequired reason={status.data.reason ?? ""} />
-    ) : readOnly !== undefined ? (
-      <p className="text-sm text-muted-foreground">{readOnly}</p>
+    ) : refused !== undefined ? (
+      <p className="text-sm text-muted-foreground">{refused}</p>
     ) : status.data === undefined ? null : (
       children
     );

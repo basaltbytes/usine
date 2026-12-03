@@ -1,17 +1,32 @@
+import type { SupervisorPlacementKind } from "@usine/agents/harness";
+
 /** The empty choice of a choice field. */
 export const chooseLabel = "Choose…";
 
 export const supervisorFieldsCopy = {
   harness: "Supervisor harness",
-  harnessHint:
-    "Runs the supervisor in a read-only container on the orchestrator, with the credential that the instance already uses. The harness must serve usine tool sets.",
+  harnessHint: {
+    host: "Runs the supervisor on this host with the harness's own login and tools, like local runs. Only instance admins can ask it. The harness must serve usine tool sets.",
+    container:
+      "Runs the supervisor in a read-only container on the orchestrator, with the credential that the instance already uses. The harness must serve usine tool sets.",
+  } satisfies Record<SupervisorPlacementKind, string>,
   model: "Supervisor model",
   effort: "Supervisor effort",
   /** The labels under a heading that already names the supervisor. */
   short: { harness: "Harness", model: "Model", effort: "Effort" },
   aboutHarness: "About the harness",
-  harnessShortHint: "Runs in a read-only container on this host. No extra credential.",
-  ownToolsShort: "This harness keeps its own tools. The container limits what they reach.",
-  ownToolsEffect: (reason: string) =>
-    `The harness's own tools stay on, and the read-only container limits what they reach: ${reason}.`,
+  harnessShortHint: {
+    host: "Runs on this host with the harness's login and tools, like local runs. Only instance admins can ask it.",
+    container: "Runs in a read-only container on this host. No extra credential.",
+  } satisfies Record<SupervisorPlacementKind, string>,
+  /** On the host, every turn has the harness's tools, so a harness that keeps its own has no note. */
+  ownToolsShort: {
+    host: null,
+    container: "This harness keeps its own tools. The container limits what they reach.",
+  } satisfies Record<SupervisorPlacementKind, string | null>,
+  ownToolsEffect: {
+    host: null,
+    container: (reason: string) =>
+      `The harness's own tools stay on, and the read-only container limits what they reach: ${reason}.`,
+  } satisfies Record<SupervisorPlacementKind, ((reason: string) => string) | null>,
 };

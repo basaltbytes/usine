@@ -25,6 +25,33 @@ const unset = (text: string) => <span className="text-muted-foreground">{text}</
 
 const mono = (value: string | number) => <code className="font-mono text-xs">{value}</code>;
 
+/**
+ * The row that says which of the harness's own tools supervisor turns keep where they run.
+ * `ownTools` is why the harness keeps all its own tools, or null when it lists only its read tools.
+ */
+const supervisorToolsRow = (
+  placement: SettingsView["supervisorPlacement"],
+  ownTools: string | null,
+) => {
+  if (placement === "host")
+    return {
+      key: supervisorCopy.toolsKey,
+      value: supervisorCopy.hostTools,
+      effect: supervisorCopy.hostToolsEffect,
+    };
+  return ownTools === null
+    ? {
+        key: supervisorCopy.toolsKey,
+        value: supervisorCopy.readTools,
+        effect: supervisorCopy.readToolsEffect,
+      }
+    : {
+        key: supervisorCopy.toolsKey,
+        value: supervisorCopy.ownTools,
+        effect: supervisorFieldsCopy.ownToolsEffect.container(ownTools),
+      };
+};
+
 const groups = (
   settings: SettingsView,
 ): ReadonlyArray<readonly [string, ReadonlyArray<Setting>]> => [
@@ -110,25 +137,15 @@ const groups = (
             value: <BrainLine brain={settings.supervisor} />,
             effect: supervisorCopy.effect,
           },
-          settings.supervisor.ownTools === null
-            ? {
-                key: supervisorCopy.toolsKey,
-                value: supervisorCopy.readTools,
-                effect: supervisorCopy.readToolsEffect,
-              }
-            : {
-                key: supervisorCopy.toolsKey,
-                value: supervisorCopy.ownTools,
-                effect: supervisorFieldsCopy.ownToolsEffect(settings.supervisor.ownTools),
-              },
+          supervisorToolsRow(settings.supervisorPlacement, settings.supervisor.ownTools),
           settings.supervisor.unavailable === null
             ? {
-                key: supervisorCopy.sandboxKey,
+                key: supervisorCopy.placementKey[settings.supervisorPlacement],
                 value: supervisorCopy.available,
-                effect: supervisorCopy.availableEffect,
+                effect: supervisorCopy.availableEffect[settings.supervisorPlacement],
               }
             : {
-                key: supervisorCopy.sandboxKey,
+                key: supervisorCopy.placementKey[settings.supervisorPlacement],
                 value: unset(supervisorCopy.unavailable),
                 effect: `${settings.supervisor.unavailable}.`,
               },
