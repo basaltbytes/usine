@@ -1,4 +1,5 @@
 import { useMutation, useQueries } from "@tanstack/react-query";
+import type { GitHubLabelName } from "@usine/core/label";
 import type { ProjectId } from "@usine/core/project";
 import type { ProjectView } from "@usine/orchestrator/operator";
 import { useState } from "react";
@@ -12,6 +13,7 @@ import {
   initialLaneSetup,
   type LaneSetupDraft,
   laneSetupWrite,
+  laneSourceLabels,
   suggestedLabels,
 } from "~/features/projects/lib/lanes";
 import { saveProjectLanes } from "~/features/projects/queries";
@@ -23,7 +25,7 @@ import { useCan } from "~/lib/permissions";
 
 type LaneSetupFormProps = {
   readonly project: ProjectId;
-  readonly catalogs: ReadonlyArray<ReadonlyArray<string>>;
+  readonly catalogs: ReadonlyArray<ReadonlyArray<GitHubLabelName>>;
   readonly initial: LaneSetupDraft;
   readonly onDone: () => void;
 };
@@ -72,22 +74,32 @@ const LaneSetupForm = ({ project, catalogs, initial, onDone }: LaneSetupFormProp
             {copy.suggestedTitle}
           </h2>
           <p className="text-sm text-muted-foreground">{copy.suggestedHelp}</p>
-          {draft.suggested.map((suggestion, index) => (
-            <Label key={suggestion.label}>
-              <Checkbox
-                checked={suggestion.keep}
-                onCheckedChange={(keep) =>
-                  setDraft({
-                    ...draft,
-                    suggested: draft.suggested.map((entry, position) =>
-                      position === index ? { ...entry, keep } : entry,
-                    ),
-                  })
-                }
-              />
-              {copy.keep(suggestion.label)}
-            </Label>
-          ))}
+          {draft.suggested.map((suggestion, index) => {
+            const renamed = write.renamed.find(({ label }) => label === suggestion.label);
+            return (
+              <div key={suggestion.label} className="flex flex-col gap-1">
+                <Label>
+                  <Checkbox
+                    checked={suggestion.keep}
+                    onCheckedChange={(keep) =>
+                      setDraft({
+                        ...draft,
+                        suggested: draft.suggested.map((entry, position) =>
+                          position === index ? { ...entry, keep } : entry,
+                        ),
+                      })
+                    }
+                  />
+                  {copy.keep(suggestion.label)}
+                </Label>
+                {renamed !== undefined && (
+                  <p className="text-sm text-muted-foreground">
+                    {copy.renamed(renamed.label, renamed.name)}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </section>
       )}
       {blocked !== null && <p className="text-sm text-muted-foreground">{blocked}</p>}
@@ -115,10 +127,15 @@ type LaneSetupProps = {
  * repositories, and offers the labels that usine uses as more lanes.
  */
 export const LaneSetup = ({ project, onDone }: LaneSetupProps) => {
-  const lookups = useQueries({ queries: project.repositories.map(repositoryLabelsQuery) });
+  const lookups = useQueries({
+    queries: project.repositories.map((repository) => ({
+      ...repositoryLabelsQuery(repository),
+      select: laneSourceLabels,
+    })),
+  });
   const configured = project.board.lanes.some(({ origin }) => origin === "authored");
   const loaded = lookups.every((lookup) => lookup.isSuccess);
-  const catalogs = lookups.map(({ data = [] }) => data.map(({ name }) => name));
+  const catalogs = lookups.map(({ data = [] }) => data);
   return (
     <Page>
       <PageHeading title={copy.title} counts={projectName(project)} />

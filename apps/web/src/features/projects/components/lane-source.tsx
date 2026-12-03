@@ -1,5 +1,5 @@
 import { backlogLane } from "@usine/config/board";
-import { canonicalLabelName } from "@usine/core/label";
+import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
 import { useId } from "react";
 import { Label } from "~/components/ui/label";
 import {
@@ -17,8 +17,8 @@ type SlotSelectProps = {
   readonly lane: string;
   readonly slot: LabelSlot;
   readonly slots: number;
-  readonly catalog: ReadonlyArray<string>;
-  readonly onChange: (source: string | null) => void;
+  readonly catalog: ReadonlyArray<GitHubLabelName>;
+  readonly onChange: (source: GitHubLabelName | null) => void;
 };
 
 const SlotSelect = ({ lane, slot, slots, catalog, onChange }: SlotSelectProps) => {
@@ -33,7 +33,11 @@ const SlotSelect = ({ lane, slot, slots, catalog, onChange }: SlotSelectProps) =
         id={id}
         className="w-full max-w-sm"
         value={slot.source ?? NONE}
-        onChange={(event) => onChange(event.target.value === NONE ? null : event.target.value)}
+        onChange={(event) =>
+          onChange(
+            [slot.standard, ...catalog].find((label) => label === event.target.value) ?? null,
+          )
+        }
       >
         {missing && (
           <NativeSelectOption value={slot.standard}>
@@ -58,7 +62,7 @@ const SlotSelect = ({ lane, slot, slots, catalog, onChange }: SlotSelectProps) =
 type LaneSourceFieldsProps = {
   readonly entry: StandardLaneDraft;
   /** The label names of the project's repositories, sorted and without repeats. */
-  readonly catalog: ReadonlyArray<string>;
+  readonly catalog: ReadonlyArray<GitHubLabelName>;
   readonly onChange: (entry: StandardLaneDraft) => void;
 };
 

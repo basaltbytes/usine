@@ -1,6 +1,19 @@
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
-import type { SetupState } from "@usine/orchestrator/operator";
+import { LabelLaneSource, LaneName, StateLaneSource } from "@usine/config/board";
+import { GitHubLabelName } from "@usine/core/label";
+import { ProjectId } from "@usine/core/project";
+import { RepositoryName } from "@usine/core/repository";
+import {
+  BoardLaneId,
+  BoardView,
+  FactoryOverview,
+  ProjectView,
+  ReadOnlyBoardLaneView,
+  ReadyOverview,
+  type SetupState,
+  WritableBoardLaneView,
+} from "@usine/orchestrator/operator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { Suspense } from "react";
@@ -13,7 +26,7 @@ import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixt
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { TextTooltipProvider } from "~/components/text-tooltip";
 import { SetupPage } from "./setup.page";
-import { setupQuery, activateInstance } from "./queries";
+import { setupQuery, activateInstance, firstPage } from "./queries";
 import "~/index.css";
 
 /** Answers each request of the page under test. */
@@ -528,5 +541,65 @@ describe("the Supervisor section", () => {
     );
     expect(Math.max(...centres) - Math.min(...centres)).toBeLessThan(1);
     expect(row.textContent).toContain("Claude Codeclaude-sonnet-5-5 · medium");
+  });
+});
+
+describe("the page that Open usine opens", () => {
+  const repository = RepositoryName.make("acme/usine-scratch");
+  const project = (id: string, origin: "authored" | "proposed") =>
+    ProjectView.make({
+      id: ProjectId.make(id),
+      name: id,
+      repository,
+      repositories: [repository],
+      status: "clear",
+      runs: [],
+      labels: [],
+      preflightFindings: [],
+      board: BoardView.make({
+        failures: [],
+        lanes: [
+          origin === "proposed"
+            ? ReadOnlyBoardLaneView.make({
+                id: BoardLaneId.make("proposed:Backlog"),
+                name: LaneName.make("Backlog"),
+                origin,
+                sources: [StateLaneSource.make({ state: "issue-open" })],
+                items: [],
+              })
+            : WritableBoardLaneView.make({
+                id: BoardLaneId.make("authored:Ready"),
+                name: LaneName.make("Ready"),
+                origin,
+                sources: [LabelLaneSource.make({ label: GitHubLabelName.make("ready-for-agent") })],
+                labels: [GitHubLabelName.make("ready-for-agent")],
+                items: [],
+              }),
+        ],
+      }),
+    });
+  const serve = (projects: ReadonlyArray<ProjectView>) => {
+    respond = (request) =>
+      Promise.resolve(
+        new URL(request.url).pathname === "/api/overview"
+          ? Response.json(
+              Schema.encodeSync(FactoryOverview)(
+                ReadyOverview.make({ projects, loops: [], needsYou: [], webPages: "all" }),
+              ),
+            )
+          : Response.json({ message: "Not in this test" }, { status: 404 }),
+      );
+  };
+
+  it("is the lane step of the first project without a lane map", async () => {
+    serve([project("mapped", "authored"), project("scratch", "proposed")]);
+    expect(await firstPage()).toBe("/projects/scratch/lanes");
+  });
+
+  it("is Overview when every project has a lane map or the projects can't be read", async () => {
+    serve([project("mapped", "authored")]);
+    expect(await firstPage()).toBe("/");
+    respond = () => Promise.resolve(Response.json({ message: "Refused" }, { status: 503 }));
+    expect(await firstPage()).toBe("/");
   });
 });

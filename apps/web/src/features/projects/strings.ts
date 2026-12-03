@@ -33,6 +33,8 @@ export const laneSetupCopy = {
   suggestedHelp:
     "Your configuration declares these labels, or a loop checks or sets them. Keep a label to show it as its own lane.",
   keep: (label: string) => `Show a lane for ${label}`,
+  renamed: (label: string, name: string) =>
+    `Another lane is already named ${label}, so this lane is named ${name}.`,
   loading: "Loading your repository labels…",
   configured: "This project already has a lane map.",
   openBoard: "Open the board",

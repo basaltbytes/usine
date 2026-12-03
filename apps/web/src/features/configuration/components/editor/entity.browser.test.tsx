@@ -987,8 +987,8 @@ it.each(["form", "text"])("clears a save refusal after changing the %s draft", a
   await expect.element(page.getByRole("heading", { name: "2 matching items" })).toBeVisible();
 });
 
-it("creates a project with two ordered repositories and lanes without phone page overflow", async () => {
-  await mount("/configuration/projects");
+it("creates a project with two ordered repositories and lanes without phone page overflow, then opens its lane step", async () => {
+  const router = await mount("/configuration/projects");
   client.setQueryData(
     configurationQuery().queryKey,
     ConfigurationView.make({ ...configurationFixture(), projects: [] }),
@@ -1038,6 +1038,7 @@ it("creates a project with two ordered repositories and lanes without phone page
       },
     },
   });
+  await expect.poll(() => router.state.location.pathname).toBe("/projects/product/lanes");
 });
 
 it("opens the palette on both shortcuts and offers only the current editor's available actions", async () => {

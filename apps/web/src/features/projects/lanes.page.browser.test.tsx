@@ -187,7 +187,6 @@ it("maps the Ready lane to an existing label and saves the lane map without a du
         ],
       },
       { name: "Ready to merge", sources: [{ label: "ready-to-merge" }] },
-      { name: "Needs you", sources: [{ label: "ready-for-human" }] },
       { name: "triage", sources: [{ label: "triage" }] },
       { name: "Done" },
     ],
@@ -196,8 +195,14 @@ it("maps the Ready lane to an existing label and saves the lane map without a du
       "ready-for-review",
       "agent-review-findings",
       "ready-to-merge",
-      "ready-for-human",
       "triage",
     ],
   });
+});
+
+it("opens the board without saving when the user skips the step", async () => {
+  const router = await mount("/projects/scratch/lanes");
+  await page.getByRole("button", { name: "Skip" }).click();
+  await expect.poll(() => router.state.location.pathname).toBe("/projects/scratch");
+  expect(savedBody).toBe("");
 });

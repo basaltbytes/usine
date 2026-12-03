@@ -164,7 +164,12 @@ export const CreationForm = ({ kind, initialMember, cancel }: CreationFormProps)
             initialValue={kind === "binding" ? bindingDraft : undefined}
             cancel={cancel}
             onSaved={() => {
-              void navigate({ to: entityHref(entityKey(kind, editing)) });
+              // A new project continues to the lane step, which maps its labels to lanes.
+              void navigate(
+                kind === "project"
+                  ? { to: "/projects/$project/lanes", params: { project: editing } }
+                  : { to: entityHref(entityKey(kind, editing)) },
+              );
             }}
           />
         )
