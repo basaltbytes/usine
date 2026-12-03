@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import {
   StepOutput,
   StepOutputName,
@@ -165,6 +166,7 @@ const seed = (directory: string) =>
           }),
         ),
         Layer.provide(CompletionCheck.unverified),
+        Layer.provide(LoopLabelWriter.none),
       ),
     ),
   );

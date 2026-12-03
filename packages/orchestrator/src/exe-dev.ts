@@ -13,8 +13,8 @@ import { withSshWorkerDiscard } from "./ssh.ts";
 
 /**
  * Provides the full engine and `WorkerStatus` for exe.dev Workers. Requires `GitHubApp`,
- * `TriggerCondition`, `CompletionCheck`, `AttemptRuntime` (built before the engine), `Harnesses`, and
- * `CurrentInstance`.
+ * `TriggerCondition`, `CompletionCheck`, `LoopLabelWriter`, `AttemptRuntime` (built before the
+ * engine), `Harnesses`, and `CurrentInstance`.
  */
 export const layer = (
   instanceDirectory: InstanceDirectory,

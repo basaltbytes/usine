@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
@@ -206,6 +207,7 @@ const runtimeLayer = (directory: InstanceDirectory) => {
     Layer.provide(executor),
     Layer.provide(alwaysHoldsLayer),
     Layer.provide(CompletionCheck.unverified),
+    Layer.provide(LoopLabelWriter.none),
   );
   const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
   const dependencies = Layer.mergeAll(engine, MarcbachmannCelLayer, parser);

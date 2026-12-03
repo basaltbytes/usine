@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { jsonKey } from "@usine/core/json-key";
@@ -252,6 +253,7 @@ export const localRuntime = (
         Layer.provide(hostLoginLockLayer),
         Layer.provide(alwaysHoldsLayer),
         Layer.provide(CompletionCheck.unverified),
+        Layer.provide(LoopLabelWriter.none),
       ),
     ),
   );

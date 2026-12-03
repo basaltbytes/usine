@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
 import { StepCompletion } from "@usine/core/step/result";
 import {
   StepOutput,
@@ -1097,6 +1098,7 @@ const flakyEngineLayer = (
     Layer.provide(executor),
     Layer.provide(conditionLayer(stillMatches)),
     Layer.provide(check),
+    Layer.provide(LoopLabelWriter.none),
     Layer.provide(undeclaredPools),
     Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );

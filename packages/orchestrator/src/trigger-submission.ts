@@ -2,7 +2,7 @@ import type { ExpressionEngine } from "@usine/expression/expression-engine";
 import { approvalFor } from "./approval.ts";
 import type { ConfigFileError } from "@usine/config/file";
 import type { LoadedInstance } from "@usine/config/instance";
-import { type LoopCiPolicy, type LoopFile, loopCiPolicy } from "@usine/config/loop";
+import { type LoopFile, loopCiPolicy } from "@usine/config/loop";
 import type { ManagedRepo } from "@usine/config/factory";
 import { Agent, AgentName } from "@usine/core/agent";
 import { AttemptTask } from "@usine/core/attempt";

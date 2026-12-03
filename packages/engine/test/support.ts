@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
@@ -60,11 +61,13 @@ export const engineLayer = (
   executor: Layer.Layer<StepExecutor>,
   condition: Layer.Layer<TriggerCondition> = conditionLayer(stillMatches),
   check: Layer.Layer<CompletionCheck> = CompletionCheck.unverified,
+  labels: Layer.Layer<LoopLabelWriter> = LoopLabelWriter.none,
 ) =>
   layer(directory).pipe(
     Layer.provide(executor),
     Layer.provide(condition),
     Layer.provide(check),
+    Layer.provide(labels),
     Layer.provide(undeclaredPools),
   );
 

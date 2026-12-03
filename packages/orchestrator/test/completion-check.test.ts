@@ -1,3 +1,5 @@
+import { GitHubItemWriter } from "@usine/github/item-writer";
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { assert, describe, it } from "@effect/vitest";
 import { NodeServices } from "@effect/platform-node";
 import { UsineConfig } from "@usine/config/factory";
@@ -277,6 +279,7 @@ const withEngine = <A, E>(
           Layer.provide(catalogPools),
           Layer.provide(reviewingExecutor(executions)),
           Layer.provide(check),
+          Layer.provide(LoopLabelWriter.none),
           Layer.provide(alwaysHoldsLayer),
         ),
       ),
@@ -790,7 +793,14 @@ it.effect("the runtime composition verifies outcome labels against GitHub", () =
   Effect.gen(function* () {
     const fake = fakeGitHub({ timeline: () => Effect.succeed([]) });
     const result = yield* verify(attemptOn("local"), review()).pipe(
-      Effect.provide(engineItemChecksLayer(fake.github).pipe(Layer.provide(instanceLayer))),
+      Effect.provide(
+        engineItemChecksLayer(
+          Layer.merge(
+            fake.github,
+            Layer.succeed(GitHubItemWriter)({ updateLabels: () => Effect.succeed([]) }),
+          ),
+        ).pipe(Layer.provide(instanceLayer)),
+      ),
     );
     assert(result._tag === "Failure");
     assert.include(result.failure.message, "added no outcome label");

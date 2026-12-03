@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { NodeServices } from "@effect/platform-node";
@@ -138,6 +139,7 @@ for (const scenario of [
         Layer.provide(executor),
         Layer.provide(alwaysHoldsLayer),
         Layer.provide(CompletionCheck.unverified),
+        Layer.provide(LoopLabelWriter.none),
       );
       const runId = yield* Effect.gen(function* () {
         const engine = yield* RunEngine;
