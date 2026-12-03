@@ -98,9 +98,10 @@ export const loopItemQueries = (database: RunDatabaseClient) => {
   });
 
   /**
-   * Starts the suppression of `runId` unless the Loop's last sighting was a non-match, and
-   * returns whether it started. `opened` is recorded as the sighting if the Loop has no row;
-   * `queued` is the newest queued Event, already the state after the stop.
+   * Starts the suppression of `runId` and returns whether it started. Without `relabeled`, it
+   * doesn't start if the Loop's last sighting was a non-match. `opened` is recorded as the
+   * sighting if the Loop has no row; `queued` is the newest queued Event, already the state after
+   * the stop.
    */
   const startSuppression = Effect.fn("LoopItems.startSuppression")(function* (
     loop: LoopName,
@@ -108,9 +109,11 @@ export const loopItemQueries = (database: RunDatabaseClient) => {
     runId: RunId,
     opened: EventId,
     queued: Option.Option<EventId>,
+    relabeled: boolean,
   ) {
     const current = yield* row(loop, itemKey);
-    if (Option.exists(current, ({ observedEventId }) => observedEventId === null)) return false;
+    if (!relabeled && Option.exists(current, ({ observedEventId }) => observedEventId === null))
+      return false;
     const suppressedEventId = Option.getOrNull(queued);
     yield* database
       .insert(loopItems)

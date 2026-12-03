@@ -113,16 +113,18 @@ export const attemptOperations = Effect.gen(function* () {
   });
 
   // The Event queued during the Attempt is usually the Agent's own question or blocker comment,
-  // so it becomes the suppressed state.
+  // so it becomes the suppressed state. After the Loop's own label change for the stop, which can
+  // add the trigger label back, the Item is suppressed even if the Loop last saw it not matching.
   const suppressForOperator = Effect.fn("RunStore.suppressForOperator")(function* (
     tx: RunQueries,
     current: RunSnapshot,
     stop: OperatorStop,
+    relabeled: boolean,
   ) {
     const runId = current.run.id;
     const queuedRun = yield* tx.nextQueued(runId);
     const queued = Option.map(queuedRun, ({ submission }) => submission.event.id);
-    const fields = { runId, loop: current.run.loop, itemKey: current.itemKey, stop };
+    const fields = { runId, loop: current.run.loop, itemKey: current.itemKey, stop, relabeled };
     if (
       yield* tx.loopItems.startSuppression(
         current.run.loop,
@@ -130,6 +132,7 @@ export const attemptOperations = Effect.gen(function* () {
         runId,
         current.event.id,
         queued,
+        relabeled,
       )
     ) {
       yield* Effect.logInfo("Agent stopped for the operator; its Loop suppresses the Item", {
@@ -305,6 +308,7 @@ export const attemptOperations = Effect.gen(function* () {
   const finishAttempt = Effect.fn("RunStore.finishAttempt")(function* (
     attempt: Attempt,
     result: AttemptResult,
+    relabeled = false,
   ) {
     yield* Effect.annotateCurrentSpan({ runId: attempt.runId, attemptId: attempt.id });
     return yield* inTransaction((tx) =>
@@ -321,7 +325,7 @@ export const attemptOperations = Effect.gen(function* () {
         );
         yield* applyFinish(tx, attempt.runId, decision);
         const stop = operatorStop(decision, result);
-        if (Option.isSome(stop)) yield* suppressForOperator(tx, current, stop.value);
+        if (Option.isSome(stop)) yield* suppressForOperator(tx, current, stop.value, relabeled);
         return decision;
       }),
     );

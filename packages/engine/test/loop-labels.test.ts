@@ -8,12 +8,20 @@ import {
 import { ItemKey } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { GitHubLabelName } from "@usine/core/label";
-import { LOOP_LABEL_MOMENTS, LoopLabelChange, type LoopLabelMoment } from "@usine/core/loop";
-import { Deferred, Effect, Layer, Option, Ref } from "effect";
+import {
+  LOOP_LABEL_MOMENTS,
+  LoopLabelChange,
+  type LoopLabelMoment,
+  LoopName,
+} from "@usine/core/loop";
+import { StepCompletion } from "@usine/core/step/result";
+import { WorkerName } from "@usine/core/worker";
+import { Context, Deferred, Effect, Exit, Layer, Option, Ref, Schedule, Scope } from "effect";
 import { RunEngine } from "../src/engine/engine.ts";
 import { runIdFor } from "../src/engine/submission.ts";
 import { LoopLabelRecords, LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
 import { LoopLabelWriteError } from "../src/loop-labels/model.ts";
+import { StepExecutor } from "../src/step-executor.ts";
 import {
   type AttemptPlan,
   approvalEvent,
@@ -337,6 +345,123 @@ describe("Label changes that a Loop declares", () => {
             ),
           ),
         );
+      }),
+    ),
+  );
+
+  it.live(
+    "suppresses the Item after a question whose change adds the trigger label back, though the Loop last saw it not matching",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const log = yield* Ref.make<ReadonlyArray<string>>([]);
+          const release = yield* Deferred.make<void>();
+          const question = QuestionFailure.make({ question: "Which transport?" });
+          const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+            agentRuns(log, Deferred.await(release).pipe(Effect.andThen(question))),
+            agentRuns(log),
+          ]);
+          yield* Effect.gen(function* () {
+            const engine = yield* RunEngine;
+            const item = githubItem(20);
+            const asked = yield* engine.submit(submission({ number: 20, item }));
+            assert(asked._tag === "Claimed");
+            yield* Ref.get(log).pipe(
+              Effect.repeat({ until: (entries) => entries.includes("agent"), schedule: polling }),
+            );
+            // A poll during the Attempt sees the Item without the trigger label that the start
+            // change removed.
+            yield* engine.revoke(LoopName.make("review"), ItemKey.make(item));
+            yield* Deferred.succeed(release, undefined);
+            yield* waitFor(engine, asked.runId, ({ run }) => run.state._tag === "Failed");
+            const logged = yield* Ref.get(log);
+            assert.deepStrictEqual(logged, ["start:20", "agent", "question:20"]);
+
+            // The first state after the question change has the trigger label again.
+            const relabeled = yield* engine.submit(submission({ number: 21, item }));
+            assert.strictEqual(relabeled._tag, "Suppressed");
+            const unchanged = yield* Ref.get(log);
+            assert.deepStrictEqual(unchanged, ["start:20", "agent", "question:20"]);
+
+            // The operator's answer changes the Item, so the Loop runs again.
+            const answered = yield* engine.submit(submission({ number: 22, item }));
+            assert(answered._tag === "Claimed");
+            yield* waitFor(engine, answered.runId, ({ run }) => run.state._tag === "Succeeded");
+            const rerun = yield* Ref.get(log);
+            assert.deepStrictEqual(rerun.slice(3), ["start:20", "agent"]);
+          }).pipe(Effect.provide(runtime(directory, plans, log)));
+        }),
+      ),
+  );
+
+  it.live("applies the start change once to an Attempt reattached after a restart", () =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const log = yield* Ref.make<ReadonlyArray<string>>([]);
+        const executions = yield* Ref.make(0);
+        const live = yield* Ref.make<ReadonlySet<string>>(new Set());
+        const executor = Layer.succeed(StepExecutor)({
+          workers: Effect.succeed([WorkerName.make("local")]),
+          isLive: (attemptId) => Ref.get(live).pipe(Effect.map((ids) => ids.has(attemptId))),
+          outcome: () => Effect.succeedNone,
+          recover: () => Effect.succeed("found" as const),
+          intervene: () => Effect.void,
+          interrupt: () => Effect.void,
+          occupy: (worker) => Effect.succeed({ worker, kind: "local", release: Effect.void }),
+          sweep: Effect.void,
+          discard: () => Effect.void,
+          reserve: () =>
+            Effect.succeed({
+              worker: WorkerName.make("local"),
+              kind: "local",
+              release: Effect.void,
+            }),
+          // The first execution never returns, so its parent task is live when the runtime closes.
+          execute: (execution) =>
+            Ref.updateAndGet(executions, (count) => count + 1).pipe(
+              Effect.flatMap((count) =>
+                count === 1
+                  ? Ref.update(live, (ids) => new Set([...ids, execution.attempt.id])).pipe(
+                      Effect.andThen(Effect.never),
+                    )
+                  : Effect.succeed(StepCompletion.fromResult(stepResult("reattached"))),
+              ),
+            ),
+        });
+        const layer = engineLayer(
+          directory,
+          executor,
+          conditionLayer(stillMatches),
+          undefined,
+          writerLayer(log),
+        );
+
+        const firstScope = yield* Scope.make();
+        const firstServices = yield* Scope.provide(Layer.build(layer), firstScope);
+        const first = Context.get(firstServices, RunEngine);
+        const claimed = yield* first.submit(submission({ number: 23, item: githubItem(23) }));
+        assert(claimed._tag === "Claimed");
+        yield* Ref.get(executions).pipe(
+          Effect.repeat({ until: (count) => count === 1, schedule: Schedule.spaced("10 millis") }),
+        );
+        yield* Scope.close(firstScope, Exit.void);
+
+        const secondScope = yield* Scope.make();
+        const secondServices = yield* Scope.provide(Layer.build(layer), secondScope);
+        const second = Context.get(secondServices, RunEngine);
+        const finished = yield* waitFor(
+          second,
+          claimed.runId,
+          ({ run }) => run.state._tag === "Succeeded",
+        );
+        const [attempt] = finished.attempts;
+        assert(attempt !== undefined && finished.attempts.length === 1);
+        assert(Option.isSome(attempt.reattachedAt));
+        const ran = yield* Ref.get(executions);
+        assert.strictEqual(ran, 2);
+        const logged = yield* Ref.get(log);
+        assert.deepStrictEqual(logged, ["start:23"]);
+        yield* Scope.close(secondScope, Exit.void);
       }),
     ),
   );
