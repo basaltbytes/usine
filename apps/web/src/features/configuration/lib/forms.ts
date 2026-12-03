@@ -63,6 +63,7 @@ const encodeLabelsDraft = Schema.encodeSync(
     onStart: Schema.optionalKey(Schema.Json),
     onQuestion: Schema.optionalKey(Schema.Json),
     onBlocked: Schema.optionalKey(Schema.Json),
+    outcomes: Schema.optionalKey(Schema.Json),
   }).pipe(
     Schema.encodeKeys({
       onStart: "on_start",
@@ -78,7 +79,6 @@ export const formText = (key: ConfigurationEntityKey, value: Schema.JsonObject):
       name: _name,
       body,
       maxCycles,
-      outcomeLabels,
       selector,
       priority,
       ci,
@@ -90,9 +90,6 @@ export const formText = (key: ConfigurationEntityKey, value: Schema.JsonObject):
     const configured = objectValue(ci);
     const declared = objectValue(labels);
     let frontmatter: Schema.JsonObject = { ...rest, max_cycles: maxCycles ?? 3 };
-    const unset =
-      outcomeLabels === undefined || (Array.isArray(outcomeLabels) && outcomeLabels.length === 0);
-    if (!unset) frontmatter = { ...frontmatter, outcome_labels: outcomeLabels };
     if (selected._tag === "Some")
       frontmatter = { ...frontmatter, selector: objectValue(selected.value) };
     if (ranked._tag === "Some") frontmatter = { ...frontmatter, priority: ranked.value ?? 1 };

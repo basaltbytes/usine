@@ -284,20 +284,19 @@ it("keeps history reachable for a reader without edit access", async () => {
   await expect.element(page.getByText("+name: Factory", { exact: false })).not.toBeInTheDocument();
 });
 
-const storedLoop = (outcomeLabels: readonly string[]) => ({
+const storedLoop = {
   name: "start-dev",
   trigger: { on: "issue", if: "true" },
   selector: { _tag: "None" },
   approval: "none",
   maxCycles: 3,
   ci: { _tag: "None" },
-  outcomeLabels,
   permissions: "write",
   priority: { _tag: "None" },
   step: "run",
   agent: "developer",
   body: "Start the work.\n",
-});
+};
 
 it("shows and reverts a revision whose stored loop the current rules reject", async () => {
   await mount(
@@ -308,13 +307,14 @@ it("shows and reverts a revision whose stored loop the current rules reject", as
         number: 2,
         actor: null,
         time: "2026-11-04T10:00:00.000Z",
-        message: "Removed outcome labels that the loop rules no longer accept",
+        message: "Rewrote the loop without the retired outcome labels",
         entities: [{ kind: "loop", identifier: "start-dev" }],
         changes: [
           {
             key: { kind: "loop", identifier: "start-dev" },
-            before: storedLoop(["ready", "Ready"]),
-            after: storedLoop(["ready"]),
+            // An earlier version stored the loop with outcome labels, which the rules reject.
+            before: { ...storedLoop, outcomeLabels: ["Ready"] },
+            after: storedLoop,
           },
         ],
       },

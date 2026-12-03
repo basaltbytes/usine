@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { Effect, Schema } from "effect";
 import { type AttemptId, AttemptTask } from "@usine/core/attempt";
+import type { OutcomeName } from "@usine/core/loop";
 import type { RunId } from "@usine/core/run";
 import {
   ColdTranscriptRequest,
@@ -23,12 +24,17 @@ import { readRunDetail, runDetailKey } from "~/lib/runs/queries";
 import { api } from "~/lib/api";
 
 /**
- * An operator action on one Run; resolving a failure and applying the CI labels of a CI wait that
- * didn't finish include the failed Attempt.
+ * An operator action on one Run; resolving a failure, applying the CI labels of a CI wait that
+ * didn't finish, and picking the outcome of a report without one include the failed Attempt.
  */
 export type RunActionRequest =
   | { readonly action: "approve" | "retry" | "retryWithCurrentAgent" | "cancel" }
-  | { readonly action: "resolveFailure" | "applyCiLabels"; readonly attemptId: AttemptId };
+  | { readonly action: "resolveFailure" | "applyCiLabels"; readonly attemptId: AttemptId }
+  | {
+      readonly action: "pickOutcome";
+      readonly attemptId: AttemptId;
+      readonly outcome: OutcomeName;
+    };
 
 interface RunActionVariables {
   readonly runId: RunId;
@@ -77,11 +83,16 @@ export const useRunAction = () => {
   return useMutation({
     mutationKey: runActionKey,
     mutationFn: ({ runId, request }: RunActionVariables) =>
-      api((client) =>
-        request.action === "resolveFailure" || request.action === "applyCiLabels"
+      api((client) => {
+        if (request.action === "pickOutcome")
+          return client.pickOutcome({
+            params: { runId },
+            payload: { attemptId: request.attemptId, outcome: request.outcome },
+          });
+        return request.action === "resolveFailure" || request.action === "applyCiLabels"
           ? client[request.action]({ params: { runId }, payload: { attemptId: request.attemptId } })
-          : client[request.action]({ params: { runId } }),
-      ),
+          : client[request.action]({ params: { runId } });
+      }),
     onSuccess: (_, { runId }) => {
       // The overview refetch can take seconds; until then Needs you would still offer the action.
       // The refetch cancels overview requests in flight, so an older response cannot restore them.

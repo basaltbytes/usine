@@ -101,30 +101,6 @@ export const LoopFacts = ({ loop, configuration }: LoopFactsProps) => {
         <Unset>runs per item before a reset</Unset>
       </Fact>
       <Fact label="Permissions">{permissionsLabel[loop.permissions]}</Fact>
-      <Fact label="Outcome labels">
-        {loop.outcomeLabels.length === 0 ? (
-          <Unset>None; the agent's completion is enough</Unset>
-        ) : (
-          <>
-            <ul className="flex flex-col gap-0.5">
-              {loop.outcomeLabels.map((label) => (
-                <li key={label}>
-                  <code className="font-mono text-xs">{label}</code>
-                </li>
-              ))}
-            </ul>
-            {loop.undeclaredOutcomeLabels.length > 0 && (
-              <p className="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground">
-                <WarningIcon weight="fill" className="mt-0.5 size-3 shrink-0 text-warning" />
-                <span>
-                  Not declared in Configuration &gt; Labels:{" "}
-                  {loop.undeclaredOutcomeLabels.join(", ")}
-                </span>
-              </p>
-            )}
-          </>
-        )}
-      </Fact>
       <Fact label="Label changes">
         {loop.labels === null ? (
           <Unset>None; the agent changes the labels</Unset>
@@ -145,6 +121,24 @@ export const LoopFacts = ({ loop, configuration }: LoopFactsProps) => {
                 );
               })}
             </ul>
+            {loop.labels.outcomes.length > 0 && (
+              <>
+                <p className="mt-2">When the run succeeds with an outcome:</p>
+                <ul className="flex flex-col gap-1">
+                  {loop.labels.outcomes.map((outcome) => (
+                    <li key={outcome.name}>
+                      <code className="font-mono text-xs">{outcome.name}</code>:{" "}
+                      {outcome.add.length + outcome.remove.length === 0 ? (
+                        <Unset>no change</Unset>
+                      ) : (
+                        <LabelChangeText add={outcome.add} remove={outcome.remove} />
+                      )}
+                      <span className="block text-xs text-muted-foreground">{outcome.when}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             {loop.undeclaredLabelChanges.length > 0 && (
               <p className="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground">
                 <WarningIcon weight="fill" className="mt-0.5 size-3 shrink-0 text-warning" />

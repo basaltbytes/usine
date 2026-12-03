@@ -10,6 +10,8 @@ import {
   applyCiLabelsDescription,
   needCopy,
   needOpenFixRunLabel,
+  pickOutcomeDescription,
+  pickOutcomeLabel,
   runFailureDescription,
 } from "~/lib/needs-you/strings";
 import { runActionLabel, runActionProgress } from "~/lib/runs/strings";
@@ -24,7 +26,8 @@ type RunFailureAskProps = {
  * Renders a failed Run; once a CI fix Run takes its work, names that Run, its progress, and opens
  * it. Names the loop's label change that GitHub refused, if any. A Run whose CI wait ended because
  * CI didn't finish offers to apply its CI labels; the server refuses while CI on the same head
- * hasn't passed, and the entry shows why.
+ * hasn't passed, and the entry shows why. A Run whose report named no outcome that usine could
+ * apply offers the loop's outcomes to pick.
  */
 export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
   const harnessLabel = useHarnessLabel();
@@ -34,6 +37,29 @@ export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
   const sent = usePendingRunAction(need.runId);
   const fixRun = need.fixRun;
   const attemptId = need.unfinishedCiAttemptId;
+  const pick = need.outcomePick;
+  const outcomeActions =
+    permitted && pick !== undefined ? (
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm text-muted-foreground">{pickOutcomeLabel}</span>
+        {pick.outcomes.map((outcome) => (
+          <Button
+            key={outcome}
+            variant="outline"
+            title={pickOutcomeDescription(outcome)}
+            disabled={sent !== undefined}
+            onClick={() =>
+              action.mutate({
+                runId: need.runId,
+                request: { action: "pickOutcome", attemptId: pick.attemptId, outcome },
+              })
+            }
+          >
+            {outcome}
+          </Button>
+        ))}
+      </div>
+    ) : undefined;
   return (
     <NeedItem
       copy={needCopy(need, harnessLabel)}
@@ -45,7 +71,8 @@ export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
         action.error === null || isRunOperationRejected(action.error) ? null : action.error.message
       }
       actions={
-        permitted && attemptId !== undefined ? (
+        outcomeActions ??
+        (permitted && attemptId !== undefined ? (
           <Button
             variant="outline"
             title={applyCiLabelsDescription}
@@ -61,7 +88,7 @@ export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
               ? runActionProgress.applyCiLabels
               : runActionLabel.applyCiLabels}
           </Button>
-        ) : undefined
+        ) : undefined)
       }
       menu={
         fixRun !== null && (

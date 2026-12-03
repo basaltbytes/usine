@@ -102,14 +102,24 @@ const LiveSummary = ({ detail }: LiveSummaryProps) => {
 const finalEnd = (run: RunDetailView["run"]): Option.Option<AttemptEnd> => {
   const attempt = run.attempts.at(-1);
   const salvage = attempt?.salvage ?? null;
+  const ended = attempt?.outcome;
+  // A Run that the operator closed with an outcome keeps its last Attempt's failure.
+  const outcome = Option.fromNullishOr(
+    ended?._tag === "Succeeded" || ended?._tag === "Failed" ? ended.outcome : null,
+  );
   if (run.state === "Succeeded")
-    return Option.some({ _tag: "Succeeded", message: Option.fromNullishOr(run.resultMessage) });
+    return Option.some({
+      _tag: "Succeeded",
+      message: Option.fromNullishOr(run.resultMessage),
+      outcome,
+    });
   if (run.state === "Canceled") return Option.some({ _tag: "Canceled", salvage });
   if (run.state === "Failed" && attempt?.outcome?._tag === "Failed")
     return Option.some({
       _tag: "Failed",
       failure: attempt.outcome.failure,
       report: Option.fromNullishOr(attempt.outcome.report),
+      outcome,
       salvage,
     });
   return Option.none();

@@ -141,11 +141,12 @@ describe("Loops page", () => {
     assert.include(page, "Read: review and comment, no push");
     assert.include(page, "2 higher values go first; ties use lane order");
     assert.include(page, "Same text for every run");
-    for (const label of ["ready-to-merge", "agent-review-findings", "review-pased"]) {
+    for (const label of ["ready-to-merge", "agent-review-findings", "review-pased", "passed"]) {
       assert.include(markup, `<code class="font-mono text-xs">${label}</code>`);
     }
+    assert.include(page, "When the run succeeds with an outcome:");
+    assert.include(page, "You posted a review with at least one blocking finding.");
     assert.include(page, "Not declared in Configuration > Labels: review-pased");
-    assert.notInclude(page, "None; the agent's completion is enough");
   });
 });
 

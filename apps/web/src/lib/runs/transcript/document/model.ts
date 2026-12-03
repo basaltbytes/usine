@@ -112,12 +112,22 @@ export interface DelegationRow {
 
 /** The outcome of an Attempt. */
 export type AttemptEnd =
-  | { readonly _tag: "Succeeded"; readonly message: Option.Option<string> }
+  | {
+      readonly _tag: "Succeeded";
+      readonly message: Option.Option<string>;
+      /** The Loop outcome that usine applied for the Attempt's report, if the Loop declares any. */
+      readonly outcome: Option.Option<string>;
+    }
   | {
       readonly _tag: "Failed";
       readonly failure: FailureView;
-      /** The final report that the Attempt kept: a rejected report or a failed CI handoff. */
+      /**
+       * The final report that the Attempt kept: a report without an outcome that usine could apply,
+       * or a failed CI handoff.
+       */
       readonly report: Option.Option<string>;
+      /** The Loop outcome that the operator picked for the kept report, if any. */
+      readonly outcome: Option.Option<string>;
       readonly salvage: AttemptSalvage | null;
     }
   | { readonly _tag: "Canceled"; readonly salvage: AttemptSalvage | null };
@@ -294,20 +304,31 @@ const envelopeEnd = (
     return Match.valueTags(outcome, {
       AwaitingCi: () => null,
       HandedOff: () => null,
-      Succeeded: (): AttemptEnd => ({ _tag: "Succeeded", message }),
-      Failed: ({ failure, report }): AttemptEnd => ({
+      Succeeded: ({ outcome: picked }): AttemptEnd => ({
+        _tag: "Succeeded",
+        message,
+        outcome: Option.fromNullishOr(picked),
+      }),
+      Failed: ({ failure, report, outcome: picked }): AttemptEnd => ({
         _tag: "Failed",
         failure,
         report: Option.fromNullishOr(report),
+        outcome: Option.fromNullishOr(picked),
         salvage,
       }),
       Canceled: (): AttemptEnd => ({ _tag: "Canceled", salvage }),
     });
   if (envelope?.origin._tag !== "Envelope") return null;
   const payload = envelope.origin.payload;
-  if (payload._tag === "Final") return { _tag: "Succeeded", message };
+  if (payload._tag === "Final") return { _tag: "Succeeded", message, outcome: Option.none() };
   if (payload._tag === "Failed")
-    return { _tag: "Failed", failure: payload.failure, report: Option.none(), salvage };
+    return {
+      _tag: "Failed",
+      failure: payload.failure,
+      report: Option.none(),
+      outcome: Option.none(),
+      salvage,
+    };
   if (payload._tag === "Interrupted") return { _tag: "Canceled", salvage };
   return null;
 };

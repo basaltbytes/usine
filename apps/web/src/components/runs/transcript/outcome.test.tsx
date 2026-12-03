@@ -5,12 +5,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
 import { Outcome } from "~/components/runs/transcript/outcome";
 
-const failure = AgentFailureView.make({ message: "The run added no outcome label." });
+const failure = AgentFailureView.make({ message: "The final report has no outcome marker, so usine applied no outcome." });
 
 const markup = (report: Option.Option<string>) =>
   renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
-      <Outcome end={{ _tag: "Failed", failure, report, salvage: null }} outOfMemory={null} />
+      <Outcome
+        end={{ _tag: "Failed", failure, report, outcome: Option.none(), salvage: null }}
+        outOfMemory={null}
+      />
     </QueryClientProvider>,
   );
 

@@ -221,6 +221,11 @@ export const needOpenFixRunLabel = "Open fix run";
 /** Explains the action that applies the completion labels of a CI wait that didn't finish. */
 export const applyCiLabelsDescription =
   "After CI on the same head passes, apply the labels that the CI wait records and mark the failure resolved";
+/** Introduces the loop's outcomes that the operator can pick for a report without one. */
+export const pickOutcomeLabel = "Pick the outcome:";
+/** Explains the action that closes a run with one of its loop's outcomes. */
+export const pickOutcomeDescription = (outcome: string) =>
+  `Apply the label changes of outcome ${outcome}, record it, and close the run as succeeded`;
 const fixRunProgress = {
   Pending: "continues the work",
   Waiting: "continues the work",
@@ -244,6 +249,7 @@ const labelMoment = {
   start: "when the attempt started",
   question: "after the question",
   blocked: "after the blocker",
+  outcome: "for the run's outcome",
 } satisfies Record<LoopLabelMoment, string>;
 
 /**
