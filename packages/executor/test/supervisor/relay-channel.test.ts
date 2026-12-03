@@ -95,15 +95,52 @@ const freePort = Effect.callback<{ readonly port: number }, Cause.NoSuchElementE
   });
 });
 
-/** Connects to `port` on the loopback address, then closes the connection. */
-const probe = (port: number) =>
-  Effect.callback<void, Error>((resume) => {
-    const socket = connect(port, "127.0.0.1");
-    socket.on("connect", () => {
-      socket.destroy();
-      resume(Effect.void);
+/** Connects to `port` on the loopback address, and resets the connection when the scope closes. */
+const dialLoopback = (port: number) =>
+  Effect.acquireRelease(
+    Effect.callback<Socket, Error>((resume) => {
+      const socket = connect(port, "127.0.0.1");
+      socket.once("connect", () => resume(Effect.succeed(socket)));
+      socket.once("error", (error) => resume(Effect.fail(error)));
+    }),
+    (socket) => Effect.sync(() => socket.resetAndDestroy()),
+  );
+
+/**
+ * Listens on `path` in place of the relay server at `target`, and pipes each connection after the
+ * first to `target`. Holds the first connection: `opened` completes when it arrives and `closed`
+ * when its peer ends it.
+ */
+const holdFirstConnection = (path: string, target: string) =>
+  Effect.gen(function* () {
+    const opened = yield* Deferred.make<void>();
+    const closed = yield* Deferred.make<void>();
+    let first = true;
+    const server = createNetServer({ allowHalfOpen: true }, (socket) => {
+      if (first) {
+        first = false;
+        Deferred.doneUnsafe(opened, Effect.void);
+        socket.on("end", () => Deferred.doneUnsafe(closed, Effect.void));
+        socket.on("error", () => undefined);
+        socket.resume();
+        return;
+      }
+      const upstream = connect({ path: target, allowHalfOpen: true });
+      socket.pipe(upstream);
+      upstream.pipe(socket);
+      socket.on("error", () => upstream.destroy());
+      upstream.on("error", () => socket.destroy());
+      socket.on("close", () => upstream.destroy());
+      upstream.on("close", () => socket.destroy());
     });
-    socket.on("error", (error) => resume(Effect.fail(error)));
+    yield* Effect.acquireRelease(
+      Effect.callback<void, Error>((resume) => {
+        server.once("error", (error) => resume(Effect.fail(error)));
+        server.listen(path, () => resume(Effect.void));
+      }),
+      () => Effect.sync(() => server.close()),
+    );
+    return { opened: Deferred.await(opened), closed: Deferred.await(closed) };
   });
 
 /**
@@ -116,6 +153,7 @@ const hostRelay = (target: string) =>
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-main-" });
     const bridgeSocket = `${directory}/relay.sock`;
+    const probeTarget = yield* holdFirstConnection(`${directory}/target.sock`, target);
     const { port } = yield* freePort;
     yield* spawner.spawn(
       ChildProcess.make("node", relayMainArguments(port, bridgeSocket, 10_000), {
@@ -127,16 +165,20 @@ const hostRelay = (target: string) =>
     const bridge = yield* startBridge(
       ChildProcess.make("node", bridgeMain(bridgeSocket), { stderr: "pipe" }),
       "host-test",
-      target,
+      `${directory}/target.sock`,
     );
-    // The relay main listens for the harness only after the bridge connects. The probe's stream
-    // ends as soon as it connects, and the wait after it lets the host see that, so the test's
-    // requests have every stream.
-    yield* probe(port).pipe(
-      Effect.retry(Schedule.spaced("50 millis")),
-      Effect.timeout("10 seconds"),
-    );
-    yield* Effect.sleep("200 millis");
+    // The relay main listens for the harness only after the bridge connects, so the test probes
+    // its port. The probe's stream takes one of the host's connections. Resetting the probe makes
+    // the relay main reset the stream, and the host releases it before it closes the stream's
+    // upstream connection; the test's requests start then, and have every connection.
+    yield* Effect.gen(function* () {
+      yield* dialLoopback(port).pipe(
+        Effect.retry(Schedule.spaced("50 millis")),
+        Effect.timeout("10 seconds"),
+      );
+      yield* probeTarget.opened.pipe(Effect.timeout("10 seconds"));
+    }).pipe(Effect.scoped);
+    yield* probeTarget.closed.pipe(Effect.timeout("10 seconds"));
     return { port, bridge };
   });
 
