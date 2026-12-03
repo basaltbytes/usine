@@ -58,12 +58,37 @@ const encodeCiDraft = Schema.encodeSync(
   ),
 );
 
+const encodeLabelsDraft = Schema.encodeSync(
+  Schema.Struct({
+    onStart: Schema.optionalKey(Schema.Json),
+    onQuestion: Schema.optionalKey(Schema.Json),
+    onBlocked: Schema.optionalKey(Schema.Json),
+  }).pipe(
+    Schema.encodeKeys({
+      onStart: "on_start",
+      onQuestion: "on_question",
+      onBlocked: "on_blocked",
+    }),
+  ),
+);
+
 export const formText = (key: ConfigurationEntityKey, value: Schema.JsonObject): string => {
   if (key.kind === "loop") {
-    const { name: _name, body, maxCycles, outcomeLabels, selector, priority, ci, ...rest } = value;
+    const {
+      name: _name,
+      body,
+      maxCycles,
+      outcomeLabels,
+      selector,
+      priority,
+      ci,
+      labels,
+      ...rest
+    } = value;
     const selected = objectValue(selector);
     const ranked = objectValue(priority);
     const configured = objectValue(ci);
+    const declared = objectValue(labels);
     let frontmatter: Schema.JsonObject = { ...rest, max_cycles: maxCycles ?? 3 };
     const unset =
       outcomeLabels === undefined || (Array.isArray(outcomeLabels) && outcomeLabels.length === 0);
@@ -73,6 +98,8 @@ export const formText = (key: ConfigurationEntityKey, value: Schema.JsonObject):
     if (ranked._tag === "Some") frontmatter = { ...frontmatter, priority: ranked.value ?? 1 };
     if (configured._tag === "Some")
       frontmatter = { ...frontmatter, ci: encodeCiDraft(objectValue(configured.value)) };
+    if (declared._tag === "Some")
+      frontmatter = { ...frontmatter, labels: encodeLabelsDraft(objectValue(declared.value)) };
     return `---\n${writeYaml(frontmatter)}---\n${stringValue(body)}`;
   }
   if (key.kind !== "agent") return writeYaml(value);

@@ -93,6 +93,12 @@ export const configurationJson = {
       undeclaredLabels: ["urgent"],
       outcomeLabels: [],
       undeclaredOutcomeLabels: [],
+      labels: {
+        onStart: { add: ["agent-in-progress"], remove: ["ready-for-agent"] },
+        onQuestion: { add: ["ready-for-agent"], remove: [] },
+        onBlocked: null,
+      },
+      undeclaredLabelChanges: ["agent-in-progress"],
     },
     {
       name: "review-pr",
@@ -114,6 +120,8 @@ export const configurationJson = {
       undeclaredLabels: [],
       outcomeLabels: ["ready-to-merge", "agent-review-findings", "review-pased"],
       undeclaredOutcomeLabels: ["review-pased"],
+      labels: null,
+      undeclaredLabelChanges: [],
     },
   ],
   quarantinedLoops: [

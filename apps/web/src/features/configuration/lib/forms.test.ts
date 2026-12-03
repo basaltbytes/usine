@@ -56,6 +56,22 @@ it("preserves required outcome labels when editing another field in a PR loop", 
   expect(restored.success.outcomeLabels).toEqual(["ready-to-merge", "agent-review-findings"]);
 });
 
+it("preserves declared label changes when editing another field in an issue loop", () => {
+  const key = entityKey("loop", "implement");
+  const draft = readForm(
+    key,
+    "---\ntrigger: { on: issue, if: 'true' }\nagent: developer\nlabels:\n  on_start: { remove: [ready-for-agent], add: [agent-in-progress] }\n  on_question: { add: [ready-for-agent] }\n---\nImplement the issue.\n",
+  );
+  expect(Result.isSuccess(draft)).toBe(true);
+  if (Result.isFailure(draft)) return;
+  const edited = withField(draft.success, "maxCycles", 5);
+  const exported = formText(key, edited);
+  expect(exported).toContain("on_start:");
+  expect(exported).toContain("on_question:");
+  expect(exported).not.toContain("onStart");
+  expect(readForm(key, exported)).toEqual(Result.succeed(edited));
+});
+
 it("preserves an agent's decision brain through form/text edits", () => {
   const key = entityKey("agent", "developer");
   const draft = readForm(

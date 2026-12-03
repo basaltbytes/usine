@@ -5,6 +5,7 @@ import type { TranscriptSequence } from "@usine/engine/transcript";
 import type {
   AttemptView,
   BoardMovedView,
+  LoopLabelsChangedView,
   CommentedView,
   FailureView,
   LabelView,
@@ -158,6 +159,16 @@ export interface BoardMoveRow {
   readonly move: BoardMovedView;
 }
 
+/**
+ * A label change that usine made on the Run's Item for its Loop's `labels`, placed among the rows
+ * by time.
+ */
+export interface LoopLabelsRow {
+  readonly _tag: "LoopLabels";
+  readonly key: string;
+  readonly change: LoopLabelsChangedView;
+}
+
 export type ChapterRow =
   | MessageRow
   | NoteRow
@@ -165,7 +176,8 @@ export type ChapterRow =
   | DelegationRow
   | EndingRow
   | GitHubChangeRow
-  | BoardMoveRow;
+  | BoardMoveRow
+  | LoopLabelsRow;
 
 /**
  * The parent of an Attempt as its `Started` envelope reports it: `Unreported` before the envelope

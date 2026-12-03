@@ -28,6 +28,7 @@ import {
   CommentedView,
   LabelAddedView,
   LabelRemovedView,
+  LoopLabelsChangedView,
   LabelView,
   FailedAttemptView,
   FailedTranscriptView,
@@ -553,6 +554,31 @@ describe("GitHub changes", () => {
       "developer: I'll use the tackle-issue skill.",
       "Burst",
       "GitHub removed [ready-for-agent] added [agent-in-progress]",
+      "developer: The baseline gate is blocked.",
+      "Burst",
+      "GitHub removed [] added [needs-operator]",
+      "Ending",
+    ]);
+  });
+
+  it("shows usine's loop label changes on their own line, even when the outcome states them", () => {
+    const usine = LoopLabelsChangedView.make({
+      at: at(5),
+      moment: "start",
+      added: [label("agent-in-progress", "fbca04")],
+      removed: [label("ready-for-agent", "1f883d")],
+    });
+    const chapter = withGitHubChanges(
+      document(events, failed),
+      new Map([[attemptId, [usine, ...changes.slice(2)]]]),
+      new Set(),
+    ).chapters[0];
+    assert.isDefined(chapter);
+    assert.deepEqual(described(chapter.rows), [
+      "Delegation",
+      "developer: I'll use the tackle-issue skill.",
+      "Burst",
+      "LoopLabels",
       "developer: The baseline gate is blocked.",
       "Burst",
       "GitHub removed [] added [needs-operator]",
