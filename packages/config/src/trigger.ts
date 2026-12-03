@@ -153,14 +153,35 @@ export type Stream = typeof Stream.Type;
 export const triggerCondition = (trigger: Trigger): Option.Option<Source> =>
   Option.fromUndefinedOr(trigger.if);
 
+/** The `label` and `without` lists of a trigger; a schedule trigger has neither. */
+export const triggerLabels = (
+  trigger: Trigger,
+): {
+  readonly label: ReadonlyArray<GitHubLabelName>;
+  readonly without: ReadonlyArray<GitHubLabelName>;
+} =>
+  trigger.on === "schedule"
+    ? { label: [], without: [] }
+    : { label: trigger.label, without: trigger.without };
+
 /**
- * Whether an item with `labels` has at least one of the trigger's `label` names, when it declares
- * any, and none of its `without` names. Names compare ignoring case, as on GitHub. A schedule
- * trigger declares no labels and always holds.
+ * How an item's labels meet a trigger's lists: `missing-label` when the trigger declares `label`
+ * and the item has none of those names, `excluded-label` when the item has a `without` name, and
+ * `matched` otherwise.
  */
-export const triggerLabelsHold = (trigger: Trigger, labels: ReadonlyArray<string>): boolean => {
-  if (trigger.on === "schedule") return true;
+export type TriggerLabelMatch = "matched" | "missing-label" | "excluded-label";
+
+/**
+ * Compares an item's `labels` with the trigger's `label` and `without` lists. Names compare ignoring
+ * case, as on GitHub.
+ */
+export const triggerLabelMatch = (
+  trigger: Trigger,
+  labels: ReadonlyArray<string>,
+): TriggerLabelMatch => {
+  const { label, without } = triggerLabels(trigger);
   const present = new Set(labels.map(canonicalLabelName));
-  const has = (label: GitHubLabelName) => present.has(canonicalLabelName(label));
-  return (trigger.label.length === 0 || trigger.label.some(has)) && !trigger.without.some(has);
+  const has = (name: GitHubLabelName) => present.has(canonicalLabelName(name));
+  if (label.length > 0 && !label.some(has)) return "missing-label";
+  return without.some(has) ? "excluded-label" : "matched";
 };

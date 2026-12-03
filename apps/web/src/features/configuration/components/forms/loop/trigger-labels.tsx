@@ -1,3 +1,4 @@
+import { canonicalLabelName } from "@usine/core/label";
 import type { ConfigurationView } from "@usine/orchestrator/operator";
 import { Option } from "effect";
 import { LabelBadge } from "~/components/label-badge";
@@ -12,7 +13,8 @@ import {
 import { objectValue } from "~/lib/configuration/json";
 import { loopFormCopy } from "~/features/configuration/strings";
 
-const sameLabel = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
+const sameLabel = (left: string, right: string) =>
+  canonicalLabelName(left) === canonicalLabelName(right);
 
 type TriggerLabelFieldsProps = FormFieldsProps & {
   readonly labels: ConfigurationView["labels"];

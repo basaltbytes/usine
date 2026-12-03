@@ -30,7 +30,7 @@ labels:
 
 An undeclared label in a lane source, a trigger's `label` or `without` list, a trigger expression string literal, or a loop's `outcome_labels` adds a non-blocking entry to `LoadedInstance.warnings`. Prompt prose isn't checked. A schedule loop with `outcome_labels` fails schema validation.
 
-An issue or pull request trigger (`IssueTrigger`, `PullRequestTrigger`) can set `label`, one name or a list of which the item needs one, and `without`, a list of which it needs none. Its `if` is optional when `label` is set; `triggerCondition` returns it as an `Option`. `triggerLabelsHold` compares an item's label names with both lists, ignoring case. A schedule trigger with either list, a label in both lists, and a trigger with neither `label` nor `if` fail schema validation.
+An issue or pull request trigger (`IssueTrigger`, `PullRequestTrigger`) can set `label`, one name or a list of which the item needs one, and `without`, a list of which it needs none. Its `if` is optional when `label` is set; `triggerCondition` returns it as an `Option`. `triggerLabels` returns both lists, and `triggerLabelMatch` compares an item's label names with them, ignoring case, and says whether the item matched or which list rejected it. A schedule trigger with either list, a label in both lists, and a trigger with neither `label` nor `if` fail schema validation.
 
 Each project owns an ordered list of registered repositories and one lane map. A repository belongs to at most one project. A registered repository without a project has no board and runs no loops. Label lanes match by name in every member repository, and polling creates missing lane labels.
 

@@ -59,6 +59,8 @@ trigger:
   if: item.state == "OPEN" && !item.isDraft && item.mergeable != "CONFLICTING"
 ```
 
+usine evaluates `if` only on items that pass the label checks. When an item doesn't match, usine logs `Item did not match its loop trigger` with a `reason`: `missing-label` when the item has none of the `label` labels, `excluded-label` when it has a `without` label, and `condition-false` when `if` is false.
+
 Label names compare without case sensitivity, so `label: Ready` matches an item labeled `ready`. A label can't appear in both `label` and `without`, and a list can't repeat a label. `if` can also read labels, for example to check who added one through `item.labelEvents`. A label in `label`, `without`, or the condition that `usine.yaml` doesn't declare under `labels` still loads, but usine logs `Loop trigger references an undeclared GitHub label`, and the loop's page in **Configuration > Loops** shows a warning under its trigger. The loop's page shows `label` and `without` above the condition. In the loop form, choose them from the declared labels.
 
 For example, a weekly schedule uses cron `0 6 * * 1`, time zone `Europe/Paris`, and condition `true`. After downtime, only the latest missed tick fires, once per selected repository. On a daylight saving change, a local time that the clock skips fires later by the length of the gap, so `30 2 * * *` fires at 03:30 on the spring-forward day in `Europe/Paris`. A local time that occurs twice fires at both instants.

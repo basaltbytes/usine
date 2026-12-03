@@ -18,7 +18,7 @@ import {
   ScheduleTrigger,
   TimeZone,
   triggerCondition,
-  triggerLabelsHold,
+  triggerLabelMatch,
 } from "../src/trigger.ts";
 import { GitHubLabelName } from "@usine/core/label";
 import { formatLoop, ConfigParser } from "../src/parser.ts";
@@ -1311,6 +1311,10 @@ workers:
       );
       expect(paths(both)).toContainEqual(["trigger", "without", 1]);
       expect(both.message).toContain("Expected `B` in only one of `label` and `without`");
+      const bothUpperLabel = yield* parse("  on: issue\n  label: [A]\n  without: [a]\n").pipe(
+        Effect.flip,
+      );
+      expect(paths(bothUpperLabel)).toContainEqual(["trigger", "without", 0]);
 
       const schedule = yield* parse(
         "  on: schedule\n  cron: '0 9 * * *'\n  if: 'true'\n  label: a\n",
@@ -1352,19 +1356,27 @@ workers:
     const trigger = (label: ReadonlyArray<string>, without: ReadonlyArray<string>) =>
       IssueTrigger.make({
         on: "issue",
+        if: Source.make("true"),
         label: label.map((name) => GitHubLabelName.make(name)),
         without: without.map((name) => GitHubLabelName.make(name)),
       });
-    expect(triggerLabelsHold(trigger(["a"], []), ["a"])).toBe(true);
-    expect(triggerLabelsHold(trigger(["a"], []), ["b"])).toBe(false);
-    expect(triggerLabelsHold(trigger(["a"], []), [])).toBe(false);
-    expect(triggerLabelsHold(trigger(["a", "b"], []), ["b"])).toBe(true);
-    expect(triggerLabelsHold(trigger(["a"], ["c"]), ["a", "c"])).toBe(false);
-    expect(triggerLabelsHold(trigger(["a"], ["c"]), ["a", "d"])).toBe(true);
-    expect(triggerLabelsHold(trigger(["A"], []), ["a"])).toBe(true);
-    expect(triggerLabelsHold(trigger(["a"], ["C"]), ["A", "c"])).toBe(false);
+    expect(triggerLabelMatch(trigger(["a"], []), ["a"])).toBe("matched");
+    expect(triggerLabelMatch(trigger(["a"], []), ["b"])).toBe("missing-label");
+    expect(triggerLabelMatch(trigger(["a"], []), [])).toBe("missing-label");
+    expect(triggerLabelMatch(trigger(["a", "b"], []), ["b"])).toBe("matched");
+    expect(triggerLabelMatch(trigger(["a"], ["c"]), ["a", "c"])).toBe("excluded-label");
+    expect(triggerLabelMatch(trigger(["a"], ["c"]), ["a", "d"])).toBe("matched");
+    expect(triggerLabelMatch(trigger([], ["c"]), [])).toBe("matched");
+    // Upper case on the trigger's side.
+    expect(triggerLabelMatch(trigger(["A"], []), ["a"])).toBe("matched");
+    expect(triggerLabelMatch(trigger(["a"], ["C"]), ["a", "c"])).toBe("excluded-label");
+    // Upper case on the item's side, as GitHub returns a label created as `Ready-For-Review`.
+    expect(triggerLabelMatch(trigger(["ready-for-review"], []), ["Ready-For-Review"])).toBe(
+      "matched",
+    );
+    expect(triggerLabelMatch(trigger(["a"], ["c"]), ["a", "C"])).toBe("excluded-label");
     expect(
-      triggerLabelsHold(
+      triggerLabelMatch(
         ScheduleTrigger.make({
           on: "schedule",
           if: Source.make("true"),
@@ -1373,7 +1385,7 @@ workers:
         }),
         [],
       ),
-    ).toBe(true);
+    ).toBe("matched");
   });
 
   it.effect("accepts integer priorities and checks CEL priorities against the trigger stream", () =>

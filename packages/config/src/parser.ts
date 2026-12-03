@@ -48,6 +48,7 @@ import {
   ScheduleTrigger,
   Stream,
   triggerCondition,
+  triggerLabels,
 } from "./trigger.ts";
 import { UsineConfig } from "./factory.ts";
 import { ValidSelector } from "./selector.ts";
@@ -641,16 +642,18 @@ const makeConfigWarnings = (engine: ExpressionEngine["Service"]) =>
       const literals = Option.isSome(condition)
         ? yield* engine.relatedStringLiterals(condition.value, ["item", "labels"])
         : [];
-      const triggerLabels = new Map<string, GitHubLabelName>();
+      const undeclared = new Map<string, GitHubLabelName>();
+      const { label: required, without: excluded } = triggerLabels(loop.trigger);
       for (const label of [
-        ...(loop.trigger.on === "schedule" ? [] : [...loop.trigger.label, ...loop.trigger.without]),
+        ...required,
+        ...excluded,
         ...Arr.getSomes(literals.map((literal) => decodeLabelName(literal))),
       ]) {
         const canonical = canonicalLabelName(label);
-        if (!declared.has(canonical) && !triggerLabels.has(canonical))
-          triggerLabels.set(canonical, label);
+        if (!declared.has(canonical) && !undeclared.has(canonical))
+          undeclared.set(canonical, label);
       }
-      for (const label of triggerLabels.values()) {
+      for (const label of undeclared.values()) {
         warnings.push(UndeclaredTriggerLabelWarning.make({ loop: loop.name, label }));
       }
       for (const label of loop.outcomeLabels) {

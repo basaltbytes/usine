@@ -22,19 +22,6 @@ export interface ProjectedItem {
 
 const labelsFrom = Schema.decodeUnknownEffect(Schema.Array(GitHubLabelName));
 
-// Only the labels are read, so a payload stored before later fields were added still decodes.
-const IssueLabels = Schema.Struct({ labels: IssuePayload.fields.labels });
-const PullRequestLabels = Schema.Struct({ labels: PullRequestPayload.fields.labels });
-
-/**
- * Returns the labels in an Item `payload` of `kind`, such as the payload of a Run's Event. Fails if
- * the payload has no labels of that shape.
- */
-export const payloadLabels = (kind: ProjectedItem["kind"], payload: Schema.Json) =>
-  Schema.decodeUnknownEffect(kind === "issue" ? IssueLabels : PullRequestLabels)(payload).pipe(
-    Effect.flatMap(({ labels }) => labelsFrom(labels.nodes.map(({ name }) => name))),
-  );
-
 const projectionError = (item: ItemProjection, message: string) =>
   BoardProjectionError.make({
     repository: item.repository,

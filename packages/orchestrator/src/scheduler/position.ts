@@ -6,7 +6,7 @@ import type { RunId } from "@usine/core/run";
 import type { Submission } from "@usine/engine/engine";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
 import { Effect, Option } from "effect";
-import { payloadLabels } from "../board/items.ts";
+import { payloadLabels } from "../item-labels.ts";
 import type { CurrentInstance } from "../current-instance/current-instance.ts";
 import { pipelinePosition, type PipelinePosition } from "../lease-order.ts";
 

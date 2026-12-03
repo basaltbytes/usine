@@ -7,6 +7,7 @@ import type { LoadedInstance } from "@usine/config/instance";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import { loopPath } from "@usine/config/loop";
 import { boardRepositories, matchesLoop } from "@usine/config/project";
+import { triggerLabels } from "@usine/config/trigger";
 import type { EnginePersistenceError } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
@@ -188,8 +189,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         file: loopPath(loop.name),
         stream: loop.trigger.on,
         condition: loop.trigger.if ?? null,
-        label: loop.trigger.on === "schedule" ? [] : loop.trigger.label,
-        without: loop.trigger.on === "schedule" ? [] : loop.trigger.without,
+        ...triggerLabels(loop.trigger),
         cron: loop.trigger.on === "schedule" ? loop.trigger.cron : null,
         timeZone: loop.trigger.on === "schedule" ? loop.trigger.tz : null,
         selector: Option.match(loop.selector, {
