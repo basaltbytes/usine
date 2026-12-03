@@ -49,11 +49,13 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
           yield* store.finishAttempt(
             first.execution.attempt,
             Result.fail(AgentFailure.make({ message: "late failure" })),
+            "UnlessUnmatched",
           );
           assert.strictEqual((yield* store.snapshot(runId)).run.state._tag, "Running");
           yield* store.finishAttempt(
             first.execution.attempt,
             Result.succeed(StepResult.make({ message: "late", facts: [] })),
+            "UnlessUnmatched",
           );
           const current = yield* store.snapshot(runId);
           assert.strictEqual(current.run.state._tag, "Running");
@@ -63,11 +65,13 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
           yield* store.finishAttempt(
             recovered.execution.attempt,
             Result.succeed(StepResult.make({ message: "current", facts: [] })),
+            "UnlessUnmatched",
           );
           const finished = yield* store.snapshot(runId);
           yield* store.finishAttempt(
             recovered.execution.attempt,
             Result.succeed(StepResult.make({ message: "duplicate", facts: [] })),
+            "UnlessUnmatched",
           );
           const currentSnapshot = yield* store.snapshot(runId);
           assert.deepStrictEqual(currentSnapshot, finished);
@@ -141,6 +145,7 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
             yield* store.finishAttempt(
               reattached.execution.attempt,
               Result.succeed(StepResult.make({ message: "finished after the restart", facts: [] })),
+              "UnlessUnmatched",
             );
             const finished = yield* store.snapshot(runId);
             assert.strictEqual(finished.run.state._tag, "Succeeded");
@@ -185,14 +190,22 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
           const result = StepResult.make({ message: "atomic success", facts: [] });
           assert.strictEqual(
             (yield* Effect.flip(
-              store.finishAttempt(recovered.execution.attempt, Result.succeed(result)),
+              store.finishAttempt(
+                recovered.execution.attempt,
+                Result.succeed(result),
+                "UnlessUnmatched",
+              ),
             ))._tag,
             "EnginePersistenceError",
           );
           const nextSnapshot = yield* store.snapshot(runId);
           assert.deepStrictEqual(nextSnapshot, beforeCompletion);
           yield* restoreRun;
-          yield* store.finishAttempt(recovered.execution.attempt, Result.succeed(result));
+          yield* store.finishAttempt(
+            recovered.execution.attempt,
+            Result.succeed(result),
+            "UnlessUnmatched",
+          );
           const completed = yield* store.snapshot(runId);
           assert.strictEqual(completed.run.state._tag, "Succeeded");
           assert.deepStrictEqual(
@@ -254,7 +267,11 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
             const result = StepResult.make({ message: "Done", facts: [] });
             yield* Effect.all(
               Array.from({ length: 4 }, () =>
-                store.finishAttempt(started.execution.attempt, Result.succeed(result)),
+                store.finishAttempt(
+                  started.execution.attempt,
+                  Result.succeed(result),
+                  "UnlessUnmatched",
+                ),
               ),
               { concurrency: "unbounded" },
             );
@@ -291,6 +308,7 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
           yield* store.finishAttempt(
             started.execution.attempt,
             Result.fail(AgentFailure.make({ message: "Needs the operator" })),
+            "UnlessUnmatched",
           );
           // A Failed Run is closed, so the Item's next Event opens a Run of its own.
           const later = Submission.make({
@@ -399,6 +417,7 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
             yield* store.finishAttempt(
               first.execution.attempt,
               Result.fail(AgentFailure.make({ message: "Checks failed" })),
+              "UnlessUnmatched",
             );
             yield* store.retry(readRun, plainRetry, Option.none());
             const retried = yield* store.beginAttempt(
@@ -453,6 +472,7 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
           yield* store.finishAttempt(
             first.execution.attempt,
             Result.fail(AgentFailure.make({ message: "Checks failed" })),
+            "UnlessUnmatched",
           );
           const closed = yield* store.discardClosedAttempt(open);
           assert.isTrue(closed);
@@ -494,6 +514,7 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
           yield* store.finishAttempt(
             recovered.execution.attempt,
             Result.succeed(StepResult.make({ message: "after cancellation", facts: [] })),
+            "UnlessUnmatched",
           );
           const currentSnapshot = yield* store.snapshot(runId);
           assert.deepStrictEqual(currentSnapshot, canceled);
@@ -539,6 +560,7 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
               store.finishAttempt(
                 attempt,
                 Result.fail(AgentFailure.make({ message: "Checks failed" })),
+                "UnlessUnmatched",
               );
             // Each window as its Attempt ID and whether it has ended.
             const windows = (attempt: Attempt) =>
@@ -659,6 +681,7 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
               yield* store.finishAttempt(
                 attempt,
                 Result.fail(AgentFailure.make({ message: "Handled outside usine" })),
+                "UnlessUnmatched",
               );
               const evidence = yield* reader.evidence(runId);
               const revision = yield* reader.revision;
@@ -712,6 +735,7 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
               yield* store.finishAttempt(
                 started.execution.attempt,
                 Result.fail(AgentFailure.make({ message: "New failure" })),
+                "UnlessUnmatched",
               );
               const stale = yield* Effect.flip(
                 store.resolveFailure(runId, first.id, Option.none()),
@@ -782,7 +806,11 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
             assert.deepStrictEqual(started.execution.attempt.brain, testAgent.brain);
             assert.deepStrictEqual(started.execution.attempt.parentModel, Option.none());
             assert.strictEqual(
-              (yield* store.finishAttempt(started.execution.attempt, Result.fail(failure)))._tag,
+              (yield* store.finishAttempt(
+                started.execution.attempt,
+                Result.fail(failure),
+                "UnlessUnmatched",
+              ))._tag,
               number < 3 ? "RetryAttempt" : "RunFailed",
             );
           }
@@ -811,7 +839,11 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
             "RunOperationRejectedError",
           );
           assert.strictEqual(
-            (yield* store.finishAttempt(restarted.execution.attempt, Result.fail(failure)))._tag,
+            (yield* store.finishAttempt(
+              restarted.execution.attempt,
+              Result.fail(failure),
+              "UnlessUnmatched",
+            ))._tag,
             "RunFailed",
           );
         }).pipe(Effect.provide(fixture.open));

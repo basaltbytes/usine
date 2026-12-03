@@ -73,6 +73,7 @@ it.live(
             yield* store.finishAttempt(
               started.execution.attempt,
               Result.succeed(StepResult.make({ message: "done", facts: [] })),
+              "UnlessUnmatched",
             );
           }
         }),

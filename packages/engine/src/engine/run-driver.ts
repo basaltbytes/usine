@@ -515,11 +515,11 @@ export class RunDriver extends Context.Service<
             .pipe(retryingStore(attempt.runId, "write the step outputs"));
         }
         const result = yield* verifiedResult(attempt, completion, submission);
-        // Before the commit, so the Loop's suppression covers the Item's state after the change.
-        const relabeled = yield* loopLabels.beforeStop(attempt, result, submission);
-        return yield* store
-          .finishAttempt(attempt, result, relabeled)
-          .pipe(retryingStore(attempt.runId, "finish the attempt"));
+        return yield* loopLabels.finish(attempt, result, submission, (suppression) =>
+          store
+            .finishAttempt(attempt, result, suppression)
+            .pipe(retryingStore(attempt.runId, "finish the attempt")),
+        );
       });
 
       /**

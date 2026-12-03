@@ -2,9 +2,11 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   type AttemptFailure,
   BlockedFailure,
+  GitHubPushFailure,
   InfraFailure,
   QuestionFailure,
 } from "@usine/core/attempt/failure";
+import { SalvageRetained } from "@usine/core/attempt/salvage";
 import { ItemKey } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { GitHubLabelName } from "@usine/core/label";
@@ -14,6 +16,7 @@ import {
   type LoopLabelMoment,
   LoopName,
 } from "@usine/core/loop";
+import { CommitSha } from "@usine/core/repository";
 import { StepCompletion } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
 import { Context, Deferred, Effect, Exit, Layer, Option, Ref, Schedule, Scope } from "effect";
@@ -22,6 +25,7 @@ import { runIdFor } from "../src/engine/submission.ts";
 import { LoopLabelRecords, LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
 import { LoopLabelWriteError } from "../src/loop-labels/model.ts";
 import { StepExecutor } from "../src/step-executor.ts";
+import { savedSettings, TriggerRecheck } from "../src/trigger-condition.ts";
 import {
   type AttemptPlan,
   approvalEvent,
@@ -71,6 +75,13 @@ const writerLayer = (log: Ref.Ref<ReadonlyArray<string>>, failures = 0) =>
       });
     }),
   );
+
+/** The scripted `StepExecutor` with no plans, whose `execute` a test replaces. */
+const scriptedExecutor = Ref.make<ReadonlyArray<AttemptPlan>>([]).pipe(
+  Effect.map(executorLayer),
+  Effect.flatMap(Layer.build),
+  Effect.map((services) => Context.get(services, StepExecutor)),
+);
 
 /** Returns a plan that logs that the Agent ran, then ends with `end`. */
 const agentRuns = (
@@ -464,5 +475,316 @@ describe("Label changes that a Loop declares", () => {
         yield* Scope.close(secondScope, Exit.void);
       }),
     ),
+  );
+  it.live(
+    "suppresses the Item after a refused question change, though the Loop last saw it not matching",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const log = yield* Ref.make<ReadonlyArray<string>>([]);
+          const release = yield* Deferred.make<void>();
+          const question = QuestionFailure.make({ question: "Which transport?" });
+          const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+            agentRuns(log, Deferred.await(release).pipe(Effect.andThen(question))),
+          ]);
+          // GitHub applies the added label, then refuses a later request of the change.
+          const refusing = Layer.succeed(LoopLabelWriter)({
+            declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
+            apply: (_repository, item, change) =>
+              Ref.update(log, (entries) => [...entries, `${momentOf(change)}:${item}`]).pipe(
+                Effect.andThen(
+                  change === declared.question
+                    ? Effect.fail(LoopLabelWriteError.make({ message: "GitHub returned 502" }))
+                    : Effect.void,
+                ),
+              ),
+          });
+          yield* Effect.gen(function* () {
+            const engine = yield* RunEngine;
+            const records = yield* LoopLabelRecords;
+            const item = githubItem(24);
+            const asked = yield* engine.submit(submission({ number: 24, item }));
+            assert(asked._tag === "Claimed");
+            yield* Ref.get(log).pipe(
+              Effect.repeat({ until: (entries) => entries.includes("agent"), schedule: polling }),
+            );
+            yield* engine.revoke(LoopName.make("review"), ItemKey.make(item));
+            yield* Deferred.succeed(release, undefined);
+            const failed = yield* waitFor(
+              engine,
+              asked.runId,
+              ({ run }) => run.state._tag === "Failed",
+            );
+            const refused = yield* records.failed(failed.attempts.map(({ id }) => id));
+            assert.deepStrictEqual(
+              refused.map(({ moment, failure }) => ({ moment, failure })),
+              [{ moment: "question", failure: Option.some("GitHub returned 502") }],
+            );
+
+            const relabeled = yield* engine.submit(submission({ number: 25, item }));
+            assert.strictEqual(relabeled._tag, "Suppressed");
+            const logged = yield* Ref.get(log);
+            assert.deepStrictEqual(logged, ["start:24", "agent", "question:24"]);
+          }).pipe(
+            Effect.provide(
+              engineLayer(
+                directory,
+                executorLayer(plans),
+                conditionLayer(stillMatches),
+                undefined,
+                refusing,
+              ),
+            ),
+          );
+        }),
+      ),
+  );
+
+  it.live("changes no labels for a question that the Run doesn't record after a refused push", () =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const log = yield* Ref.make<ReadonlyArray<string>>([]);
+        const pushFailure = GitHubPushFailure.make({
+          repository: submission({ number: 26 }).repository,
+          ref: "refs/heads/usine/salvage/review/26",
+          message: "GitHub refused the push (HTTP 403).",
+        });
+        const executor = Layer.succeed(StepExecutor)({
+          ...(yield* scriptedExecutor),
+          execute: (_, io) =>
+            io
+              .salvage(
+                SalvageRetained.make({
+                  path: "/checkout",
+                  commit: Option.some(CommitSha.make("b".repeat(40))),
+                  message: pushFailure.message,
+                  pushFailure: Option.some(pushFailure),
+                }),
+              )
+              .pipe(
+                Effect.andThen(Ref.update(log, (entries) => [...entries, "agent"])),
+                Effect.andThen(QuestionFailure.make({ question: "Which transport?" })),
+              ),
+        });
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const records = yield* LoopLabelRecords;
+          const item = githubItem(26);
+          const asked = yield* engine.submit(submission({ number: 26, item }));
+          assert(asked._tag === "Claimed");
+          const failed = yield* waitFor(
+            engine,
+            asked.runId,
+            ({ run }) => run.state._tag === "Failed",
+          );
+          const outcome = failed.attempts[0]?.outcome;
+          assert(
+            outcome !== undefined && Option.isSome(outcome) && outcome.value._tag === "Failed",
+          );
+          assert.strictEqual(outcome.value.failure._tag, "GitHubPushFailure");
+          const logged = yield* Ref.get(log);
+          assert.deepStrictEqual(logged, ["start:26", "agent"]);
+          const [attempt] = failed.attempts;
+          assert(attempt !== undefined);
+          const recorded = yield* records.onItem(ItemKey.make(item), attempt.startedAt);
+          assert.deepStrictEqual(
+            recorded.map(({ moment }) => moment),
+            ["start"],
+          );
+        }).pipe(
+          Effect.provide(
+            engineLayer(
+              directory,
+              executor,
+              conditionLayer(stillMatches),
+              undefined,
+              writerLayer(log),
+            ),
+          ),
+        );
+      }),
+    ),
+  );
+
+  it.live(
+    "reverts the question change when the operator cancels the Run during its write, so the next poll opens no Run",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const trigger = label("ready-for-agent");
+          const labels = yield* Ref.make<ReadonlySet<string>>(new Set([trigger]));
+          const log = yield* Ref.make<ReadonlyArray<string>>([]);
+          const writing = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          const question = QuestionFailure.make({ question: "Which transport?" });
+          const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+            agentRuns(log, Deferred.await(release).pipe(Effect.andThen(question))),
+            agentRuns(log),
+          ]);
+          // A queued Event opens a Run only if the Item still has the trigger label.
+          const condition = conditionLayer((queued) =>
+            Ref.get(labels).pipe(
+              Effect.map((current) =>
+                current.has(trigger)
+                  ? TriggerRecheck.Matches({ settings: savedSettings(queued) })
+                  : TriggerRecheck.NoLongerMatches(),
+              ),
+            ),
+          );
+          // GitHub applies the question change, then the response doesn't arrive.
+          const writer = Layer.succeed(LoopLabelWriter)({
+            declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
+            apply: (_repository, _item, change) =>
+              Effect.gen(function* () {
+                yield* Ref.update(labels, (current) => {
+                  const next = new Set(current);
+                  for (const added of change.add) next.add(added);
+                  for (const removed of change.remove) next.delete(removed);
+                  return next;
+                });
+                yield* Ref.update(log, (entries) => [
+                  ...entries,
+                  `+[${change.add.join()}] -[${change.remove.join()}]`,
+                ]);
+                if (change === declared.question) {
+                  yield* Deferred.succeed(writing, undefined);
+                  return yield* Effect.never;
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const engine = yield* RunEngine;
+            const records = yield* LoopLabelRecords;
+            const loop = LoopName.make("review");
+            const item = githubItem(30);
+            // A poll submits the Item while it has the trigger label and revokes it otherwise.
+            const poll = (number: number) =>
+              Ref.get(labels).pipe(
+                Effect.flatMap((current) =>
+                  current.has(trigger)
+                    ? engine
+                        .submit(submission({ number, item }))
+                        .pipe(Effect.map(({ _tag }) => _tag))
+                    : engine.revoke(loop, ItemKey.make(item)).pipe(Effect.as("Revoked" as const)),
+                ),
+              );
+            const asked = yield* engine.submit(submission({ number: 30, item }));
+            assert(asked._tag === "Claimed");
+            const runId = asked.runId;
+            yield* Ref.get(log).pipe(
+              Effect.repeat({ until: (entries) => entries.includes("agent"), schedule: polling }),
+            );
+            // The start change removed the trigger label.
+            const during = yield* poll(31);
+            assert.strictEqual(during, "Revoked");
+            yield* Deferred.succeed(release, undefined);
+            yield* Deferred.await(writing);
+            // The question change added it back, so a poll during the write queues the Item.
+            const writes = yield* poll(32);
+            assert.strictEqual(writes, "Queued");
+            yield* engine.cancel(runId);
+
+            const canceled = yield* engine.inspect(runId);
+            assert.strictEqual(canceled.run.state._tag, "Canceled");
+            const logged = yield* Ref.get(log);
+            assert.deepStrictEqual(logged, [
+              "+[agent-in-progress] -[ready-for-agent]",
+              "agent",
+              "+[ready-for-agent] -[]",
+              "+[] -[ready-for-agent]",
+            ]);
+            const reverted = yield* Ref.get(labels);
+            assert.isFalse(reverted.has(trigger));
+            const [attempt] = canceled.attempts;
+            assert(attempt !== undefined);
+            const recorded = yield* records.onItem(ItemKey.make(item), attempt.startedAt);
+            assert.deepStrictEqual(
+              recorded.map(({ moment, added, removed }) => ({ moment, added, removed })),
+              [
+                { moment: "start", added: declared.start.add, removed: declared.start.remove },
+                { moment: "question", added: [], removed: [trigger] },
+              ],
+            );
+
+            const after = yield* poll(33);
+            assert.strictEqual(after, "Revoked");
+            const ran = yield* Ref.get(log);
+            assert.deepStrictEqual(
+              ran.filter((entry) => entry === "agent"),
+              ["agent"],
+            );
+          }).pipe(
+            Effect.provide(
+              engineLayer(directory, executorLayer(plans), condition, undefined, writer),
+            ),
+          );
+        }),
+      ),
+  );
+  it.live(
+    "keeps the question change that a shutdown interrupted and applies it again after the restart",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const log = yield* Ref.make<ReadonlyArray<string>>([]);
+          const writing = yield* Deferred.make<void>();
+          const executions = yield* Ref.make(0);
+          const live = yield* Ref.make<ReadonlySet<string>>(new Set());
+          const question = QuestionFailure.make({ question: "Which transport?" });
+          const executor = Layer.succeed(StepExecutor)({
+            ...(yield* scriptedExecutor),
+            isLive: (attemptId) => Ref.get(live).pipe(Effect.map((ids) => ids.has(attemptId))),
+            execute: (execution) =>
+              Ref.update(executions, (count) => count + 1).pipe(
+                Effect.andThen(Ref.update(live, (ids) => new Set([...ids, execution.attempt.id]))),
+                Effect.andThen(question),
+              ),
+          });
+          // The first question write applies, then the response doesn't arrive before shutdown.
+          const writer = Layer.succeed(LoopLabelWriter)({
+            declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
+            apply: (_repository, item, change) =>
+              Effect.gen(function* () {
+                const entry =
+                  momentOf(change) ?? `+[${change.add.join()}] -[${change.remove.join()}]`;
+                yield* Ref.update(log, (entries) => [...entries, `${entry}:${item}`]);
+                if (change === declared.question && (yield* Deferred.succeed(writing, undefined)))
+                  return yield* Effect.never;
+              }),
+          });
+          const layer = engineLayer(
+            directory,
+            executor,
+            conditionLayer(stillMatches),
+            undefined,
+            writer,
+          );
+
+          const firstScope = yield* Scope.make();
+          const firstServices = yield* Scope.provide(Layer.build(layer), firstScope);
+          const first = Context.get(firstServices, RunEngine);
+          const claimed = yield* first.submit(submission({ number: 27, item: githubItem(27) }));
+          assert(claimed._tag === "Claimed");
+          yield* Deferred.await(writing);
+          yield* Scope.close(firstScope, Exit.void);
+          const logged = yield* Ref.get(log);
+          assert.deepStrictEqual(logged, ["start:27", "question:27"]);
+
+          const secondScope = yield* Scope.make();
+          const secondServices = yield* Scope.provide(Layer.build(layer), secondScope);
+          const second = Context.get(secondServices, RunEngine);
+          const failed = yield* waitFor(
+            second,
+            claimed.runId,
+            ({ run }) => run.state._tag === "Failed",
+          );
+          assert.strictEqual(failed.attempts.length, 1);
+          const executed = yield* Ref.get(executions);
+          assert.strictEqual(executed, 2);
+          const relogged = yield* Ref.get(log);
+          assert.deepStrictEqual(relogged, ["start:27", "question:27", "question:27"]);
+          yield* Scope.close(secondScope, Exit.void);
+        }),
+      ),
   );
 });

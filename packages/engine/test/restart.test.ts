@@ -1480,6 +1480,7 @@ describe("engine restart", () => {
               yield* store.finishAttempt(
                 failing,
                 Result.fail(AgentFailure.make({ message: "needs the operator" })),
+                "UnlessUnmatched",
               );
               const canceling = yield* begin(canceled, canceledRunId);
               yield* store.cancel(canceledRunId);
@@ -1781,6 +1782,7 @@ describe("engine restart", () => {
             yield* store.finishAttempt(
               started.execution.attempt,
               Result.fail(AgentFailure.make({ message: "needs the operator" })),
+              "UnlessUnmatched",
             );
             yield* store.retry(runId, plainRetry, Option.none());
           }),
@@ -1830,6 +1832,7 @@ describe("engine restart", () => {
               const decision = yield* store.finishAttempt(
                 interrupted.execution.attempt,
                 Result.fail(InfraFailure.make({ message: "worker lost", cause: "test" })),
+                "UnlessUnmatched",
               );
               assert.strictEqual(decision._tag, "RetryAttempt");
               // This Run closed with an Event queued behind it, before its continuation ran.
@@ -1846,6 +1849,7 @@ describe("engine restart", () => {
               yield* store.finishAttempt(
                 started.execution.attempt,
                 Result.succeed(stepResult("closed before the crash")),
+                "UnlessUnmatched",
               );
             }),
           );

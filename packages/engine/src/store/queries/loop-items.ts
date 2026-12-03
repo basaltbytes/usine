@@ -6,7 +6,7 @@ import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { Array as EffectArray, Effect, Option, Schema } from "effect";
 import type { RunDatabaseClient } from "../../database/database.ts";
 import { loopItems, runs, triggerEvents } from "../../database/schema.ts";
-import type { PreviousSighting, Suppression } from "../../engine/lifecycle.ts";
+import type { PreviousSighting, StopSuppression, Suppression } from "../../engine/lifecycle.ts";
 import { LoopSighting } from "../../run-reader/model.ts";
 
 const LoopItemRow = Schema.Struct({
@@ -98,10 +98,9 @@ export const loopItemQueries = (database: RunDatabaseClient) => {
   });
 
   /**
-   * Starts the suppression of `runId` and returns whether it started. Without `relabeled`, it
-   * doesn't start if the Loop's last sighting was a non-match. `opened` is recorded as the
-   * sighting if the Loop has no row; `queued` is the newest queued Event, already the state after
-   * the stop.
+   * Starts the suppression of `runId` under the rule `suppression` and returns whether it started.
+   * `opened` is recorded as the sighting if the Loop has no row; `queued` is the newest queued
+   * Event, already the state after the stop.
    */
   const startSuppression = Effect.fn("LoopItems.startSuppression")(function* (
     loop: LoopName,
@@ -109,10 +108,13 @@ export const loopItemQueries = (database: RunDatabaseClient) => {
     runId: RunId,
     opened: EventId,
     queued: Option.Option<EventId>,
-    relabeled: boolean,
+    suppression: StopSuppression,
   ) {
     const current = yield* row(loop, itemKey);
-    if (!relabeled && Option.exists(current, ({ observedEventId }) => observedEventId === null))
+    if (
+      suppression === "UnlessUnmatched" &&
+      Option.exists(current, ({ observedEventId }) => observedEventId === null)
+    )
       return false;
     const suppressedEventId = Option.getOrNull(queued);
     yield* database
