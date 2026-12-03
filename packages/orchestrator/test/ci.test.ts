@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { assert, it } from "@effect/vitest";
@@ -95,7 +96,7 @@ import { fixedInstance } from "./support/current-instance.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { CiMonitor } from "../src/ci.ts";
 import { PollingTriggers } from "../src/polling-triggers.ts";
-import { triggerSubmission, withCiInstructions } from "../src/trigger-submission.ts";
+import { triggerSubmission, withGeneratedInstructions } from "../src/trigger-submission.ts";
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 import { inertLabelReconcilerLayer, unmovedBaseRefHead } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
@@ -386,6 +387,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
           Ref.update(verifiedSubmissions, (all) => [...all, submission]),
       }),
     ),
+    Layer.provide(LoopLabelWriter.none),
     Layer.provide(
       triggerConditionLayer.pipe(
         Layer.provide(polling),
@@ -3183,10 +3185,11 @@ it.live("a replayed CI fix recorded with an earlier wording ends with one curren
             ),
           ),
         );
-        const current = withCiInstructions(
-          "",
-          Option.some(LoopCiPolicy.make(policy)),
-        ).ciInstructions;
+        const current = withGeneratedInstructions("", {
+          ci: Option.some(LoopCiPolicy.make(policy)),
+          labels: Option.none(),
+          outcomeLabels: [],
+        }).ciInstructions;
         assert(Option.isSome(current));
         assert.strictEqual(row.ci_instructions, current.value);
         assert(row.task.endsWith(current.value));

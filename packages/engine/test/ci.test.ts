@@ -448,6 +448,7 @@ it.live(
             yield* store.finishAttempt(
               started.execution.attempt,
               Result.succeed(stepResult("Completed")),
+              "UnlessUnmatched",
             );
             const labelEvent = Submission.make({
               ...submission({ number: 2 }),
@@ -536,6 +537,7 @@ it.live("a reset replays a blocked CI fix that was ignored as superseded", () =>
           yield* store.finishAttempt(
             started.execution.attempt,
             Result.succeed(stepResult("Completed")),
+            "UnlessUnmatched",
           );
           const exhausted = yield* store.recordAndClaim(labelEvent, RunId.make("exhausted"));
           assert(exhausted.result._tag === "CycleBlocked");
@@ -654,6 +656,7 @@ it.live(
             yield* store.finishAttempt(
               started.execution.attempt,
               Result.succeed(stepResult("Completed")),
+              "UnlessUnmatched",
             );
           }),
         );
@@ -704,6 +707,7 @@ it.live("a suppressed CI fix stays queued until the operator resolves the blocke
         yield* store.finishAttempt(
           started.execution.attempt,
           Result.fail(BlockedFailure.make({ message: "Needs an operator decision" })),
+          "UnlessUnmatched",
         );
         const queued = Submission.make({
           ...current,
@@ -828,6 +832,7 @@ it.live.each([
             yield* store.finishAttempt(
               started.execution.attempt,
               Result.succeed(stepResult("first")),
+              "UnlessUnmatched",
             );
 
             const queues = yield* store.pendingQueues;

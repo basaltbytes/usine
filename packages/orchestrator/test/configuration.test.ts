@@ -157,6 +157,10 @@ permissions: read
 priority: 2
 step: review
 outcome_labels: [ready, review-pased]
+labels:
+  on_start:
+    add: [reviewing]
+    remove: [ready]
 ---
 Review the pull request.
 `,
@@ -420,6 +424,8 @@ describe("Configuration view", () => {
       assert.deepStrictEqual(startDev.undeclaredLabels, ["urgent"]);
       assert.deepStrictEqual(startDev.outcomeLabels, []);
       assert.deepStrictEqual(startDev.undeclaredOutcomeLabels, []);
+      assert.isNull(startDev.labels);
+      assert.deepStrictEqual(startDev.undeclaredLabelChanges, []);
 
       const review = byName.get(LoopName.make("review"));
       assert(review !== undefined, "review is loaded");
@@ -429,6 +435,10 @@ describe("Configuration view", () => {
       assert.strictEqual(review.priority, 2);
       assert.deepStrictEqual(review.outcomeLabels, ["ready", "review-pased"]);
       assert.deepStrictEqual(review.undeclaredOutcomeLabels, ["review-pased"]);
+      assert(review.labels !== null);
+      assert.deepStrictEqual(review.labels.onStart, { add: ["reviewing"], remove: ["ready"] });
+      assert.isNull(review.labels.onQuestion);
+      assert.deepStrictEqual(review.undeclaredLabelChanges, ["reviewing"]);
       assert.isFalse(review.paused);
 
       const nightly = byName.get(LoopName.make("nightly"));

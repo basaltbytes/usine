@@ -59,6 +59,7 @@ it.live("board stays coherent when completion commits before reading loop histor
               Result.succeed(
                 StepResult.make({ message: "Completed during summary read", facts: [] }),
               ),
+              "UnlessUnmatched",
             );
             changed = true;
           }).pipe(Effect.orDie),
@@ -193,6 +194,7 @@ it.effect(
                       facts: index === 0 ? [pullRequest, laterPullRequest, comment] : [],
                     }),
                   ),
+              "UnlessUnmatched",
             );
           if (index === 2)
             yield* store.resolveFailure(runId, started.execution.attempt.id, Option.none());

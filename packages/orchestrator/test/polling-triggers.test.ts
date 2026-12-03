@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
@@ -233,6 +234,7 @@ const runtimeLayer = (
     Layer.provide(executor),
     Layer.provide(condition),
     Layer.provide(CompletionCheck.unverified),
+    Layer.provide(LoopLabelWriter.none),
   );
   const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
   const dependencies = Layer.mergeAll(

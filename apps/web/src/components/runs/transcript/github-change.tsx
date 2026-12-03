@@ -1,5 +1,6 @@
 import { GithubLogoIcon } from "@phosphor-icons/react";
-import type { LabelView, ReviewedView } from "@usine/orchestrator/operator";
+import type { LoopLabelMoment } from "@usine/core/loop";
+import type { LabelView, LoopLabelsChangedView, ReviewedView } from "@usine/orchestrator/operator";
 import { Match } from "effect";
 import { Fragment, type ReactNode } from "react";
 import { ItemMark } from "~/components/item/mark";
@@ -69,6 +70,36 @@ const Labels = ({ change }: LabelsProps) => {
         </>
       )}
     </>
+  );
+};
+
+const moments = {
+  start: "when the attempt started",
+  question: "after the agent's question",
+  blocked: "after the agent's blocker",
+} satisfies Record<LoopLabelMoment, string>;
+
+type LoopLabelsLineProps = { readonly change: LoopLabelsChangedView };
+
+/** Renders the labels that usine changed for the loop's `labels`, apart from the agent's changes. */
+export const LoopLabelsLine = ({ change }: LoopLabelsLineProps) => {
+  const removed = change.removed.length > 0;
+  return (
+    <p className="text-xs leading-reader wrap-anywhere text-muted-foreground">
+      usine{" "}
+      {removed && (
+        <>
+          removed <Chips labels={change.removed} />
+        </>
+      )}
+      {change.added.length > 0 && (
+        <>
+          {removed ? ", added " : "added "}
+          <Chips labels={change.added} />
+        </>
+      )}{" "}
+      {moments[change.moment]}, as the loop declares
+    </p>
   );
 };
 

@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
@@ -91,6 +92,7 @@ const durableRuntime = (
       Layer.provide(hostLoginLockLayer),
       Layer.provide(alwaysHoldsLayer),
       Layer.provide(CompletionCheck.unverified),
+      Layer.provide(LoopLabelWriter.none),
       Layer.provide(fixedConfigLayer(decodedValue7)),
       Layer.provide(testAppLayer),
     );

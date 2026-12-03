@@ -11,7 +11,7 @@ A question or blocker in **Needs attention**, access to its GitHub item, and pro
 
 ## Procedure
 
-1. Open the entry and read the agent’s question or exact blocker. Inspect the linked GitHub comment and failed attempt.
+1. Open the entry and read the agent’s question or exact blocker. Inspect the linked GitHub comment and failed attempt. If the loop declares [label changes](/reference/configuration/loops/#label-changes) and GitHub refused the change for the question or blocker, the entry names the labels and GitHub's reason; fix the labels on the item by hand.
 2. Reply on the GitHub item with the decision, or fix the stated blocker. Keep the answer within the item’s requested scope.
 3. Select **Mark answered** for a question or **Mark resolved** for a blocker after the decision or fix is ready. Use **Retry** if the existing run should make another attempt with the same task.
 

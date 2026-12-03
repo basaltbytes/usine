@@ -16,6 +16,7 @@ import {
   ItemProjectionWriter,
 } from "../../src/item-projection/item-projection.ts";
 import { LoopControl } from "../../src/loop-control/loop-control.ts";
+import { LoopLabelRecords } from "../../src/loop-labels/loop-labels.ts";
 import {
   RepositoryLabelProjectionReader,
   RepositoryLabelProjectionWriter,
@@ -68,6 +69,7 @@ export const sqliteAdapter: PersistenceAdapter = {
           ItemProjectionReader.layer,
           ItemProjectionWriter.layer,
           LoopControl.layer,
+          LoopLabelRecords.layer,
           RepositoryLabelProjectionReader.layer,
           RepositoryLabelProjectionWriter.layer,
           RunReader.layer,

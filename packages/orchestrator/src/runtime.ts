@@ -1,7 +1,9 @@
 import { completionCheckLayer } from "./completion-check.ts";
+import { loopLabelWriterLayer } from "./loop-labels.ts";
 import { GitHubFiles } from "@usine/github/files";
 import type { StepOutputStore } from "@usine/engine/step-outputs";
 import type { CompletionCheck } from "@usine/engine/completion-check";
+import type { LoopLabelWriter } from "@usine/engine/loop-labels";
 import type { TriggerCondition } from "@usine/engine/trigger-condition";
 import { GitHubChecks } from "@usine/github/checks";
 import { CiMonitor } from "./ci.ts";
@@ -76,14 +78,16 @@ export const operatorObservationLayer = (
   );
 
 /**
- * Provides the engine's checks of GitHub Items: the trigger recheck of queued Events and the
- * outcome label verification of successful Attempts. Requires `CurrentInstance`.
+ * Provides the engine's reads and writes of GitHub Items: the trigger recheck of queued Events,
+ * the outcome label verification of successful Attempts, and the label changes that Loops
+ * declare. Requires `CurrentInstance`.
  */
 export const engineItemChecksLayer = <E, R>(
-  github: Layer.Layer<GitHubApp | GitHubItemHistory | GitHubPolling, E, R>,
-): Layer.Layer<CompletionCheck | TriggerCondition, E, CurrentInstance | R> =>
+  github: Layer.Layer<GitHubApp | GitHubItemHistory | GitHubItemWriter | GitHubPolling, E, R>,
+): Layer.Layer<CompletionCheck | LoopLabelWriter | TriggerCondition, E, CurrentInstance | R> =>
   Layer.mergeAll(
     completionCheckLayer,
+    loopLabelWriterLayer,
     triggerConditionLayer.pipe(Layer.provide(MarcbachmannCelLayer)),
   ).pipe(Layer.provide(github));
 
@@ -114,7 +118,11 @@ export const runtimeLayer = (
     Layer.provide(app),
     Layer.provide(externalHttpClientLayer),
   );
-  const itemChecks = engineItemChecksLayer(Layer.mergeAll(app, itemHistory, polling));
+  const itemWriter = GitHubItemWriter.layer.pipe(
+    Layer.provide(app),
+    Layer.provide(externalHttpClientLayer),
+  );
+  const itemChecks = engineItemChecksLayer(Layer.mergeAll(app, itemHistory, itemWriter, polling));
   // One Claude login lock per Worker, or per machine of a provisioned Worker, shared by the
   // executor's preflight and the Attempts' Claude children.
   const attemptRuntime = durableAttemptRuntimeLayer.pipe(
@@ -143,10 +151,6 @@ export const runtimeLayer = (
     Layer.provide(itemChecks),
     Layer.provide(attemptRuntime),
     Layer.provide(MarcbachmannCelLayer),
-  );
-  const itemWriter = GitHubItemWriter.layer.pipe(
-    Layer.provide(app),
-    Layer.provide(externalHttpClientLayer),
   );
   const files = GitHubFiles.layer.pipe(Layer.provide(app), Layer.provide(externalHttpClientLayer));
   const labelWriter = GitHubLabelWriter.layer.pipe(

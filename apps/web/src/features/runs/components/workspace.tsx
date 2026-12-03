@@ -42,6 +42,7 @@ const rowKeys = (row: ChapterRow): ReadonlyArray<string> => {
     case "Ending":
     case "GitHubChange":
     case "BoardMove":
+    case "LoopLabels":
       return [row.key];
     case "Message":
     case "Note":
@@ -63,6 +64,7 @@ const rowSession = (row: ChapterRow): string | null => {
       return row.speaker?.sessionKey ?? null;
     case "GitHubChange":
     case "BoardMove":
+    case "LoopLabels":
       return null;
   }
 };
@@ -104,7 +106,10 @@ export const RunWorkspace = ({ detail, history }: RunWorkspaceProps) => {
     run.attempts.filter(({ outcome }) => outcome !== null).length +
     document.chapters.reduce(
       (count, { rows }) =>
-        count + rows.filter(({ _tag }) => _tag === "GitHubChange" || _tag === "BoardMove").length,
+        count +
+        rows.filter(
+          ({ _tag }) => _tag === "GitHubChange" || _tag === "BoardMove" || _tag === "LoopLabels",
+        ).length,
       0,
     );
   const [chosen, setChosen] = useState<OutlineSelection | null>(null);

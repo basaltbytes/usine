@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { webRequest } from "../../../../tooling/test/http.mts";
@@ -140,6 +141,7 @@ const runtimeLayer = (directory: InstanceDirectory, app: GitHubApp["Service"]) =
     Layer.provide(executor),
     Layer.provide(alwaysHoldsLayer),
     Layer.provide(CompletionCheck.unverified),
+    Layer.provide(LoopLabelWriter.none),
   );
   const polling = GitHubPolling.layer.pipe(
     Layer.provide(Layer.succeed(GitHubApp, app)),

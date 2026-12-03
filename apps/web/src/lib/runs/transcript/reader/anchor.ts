@@ -61,6 +61,7 @@ export const readingRows = (document: ReaderDocument): ReadonlyArray<ReadingRow>
           return toolRows(row.tool, []);
         case "GitHubChange":
         case "BoardMove":
+        case "LoopLabels":
           return [];
         case "Burst": {
           const keys = row.tools.map((tool) => tool.key);

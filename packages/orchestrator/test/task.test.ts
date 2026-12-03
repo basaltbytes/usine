@@ -1,3 +1,4 @@
+import { noLoopLabelRecords } from "./support/loop-labels.ts";
 import { NodeServices } from "@effect/platform-node";
 import { harvestFacts } from "@usine/core/step/harvest";
 import { jsonKey } from "@usine/core/json-key";
@@ -477,6 +478,7 @@ const observation = (
     Layer.provide(
       Layer.mergeAll(
         noCycleBudgets,
+        noLoopLabelRecords,
         reader,
         controls,
         itemReader,

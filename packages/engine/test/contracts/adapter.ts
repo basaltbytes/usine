@@ -11,6 +11,7 @@ import type {
   ItemProjectionWriter,
 } from "../../src/item-projection/item-projection.ts";
 import type { LoopControl } from "../../src/loop-control/loop-control.ts";
+import type { LoopLabelRecords } from "../../src/loop-labels/loop-labels.ts";
 import type {
   RepositoryLabelProjectionReader,
   RepositoryLabelProjectionWriter,
@@ -40,6 +41,7 @@ export type PersistencePorts =
   | ItemProjectionReader
   | ItemProjectionWriter
   | LoopControl
+  | LoopLabelRecords
   | RepositoryLabelProjectionReader
   | RepositoryLabelProjectionWriter
   | RunReader

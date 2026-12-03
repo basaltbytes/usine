@@ -207,6 +207,7 @@ it.effect(
           store.finishAttempt(
             attempt,
             Result.succeed(StepResult.make({ message: "done", facts: [] })),
+            "UnlessUnmatched",
           ),
           [
             { kind: "attempt", id: attempt.id },

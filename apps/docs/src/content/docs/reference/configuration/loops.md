@@ -1,6 +1,6 @@
 ---
 title: Loops
-description: Stored loop fields, triggers, selectors, tasks, approval, and queue priority.
+description: Stored loop fields, triggers, selectors, tasks, approval, label changes, and queue priority.
 ---
 
 Manage loops in **Configuration > Loops** or edit an existing loop with `usine config edit loop widgets/start-dev`. A loop belongs to a project and uses an agent from the instance. Its identity is `project/loop`; short names work only when unambiguous. New loops start paused. Review **Preview** before selecting **Resume**.
@@ -22,6 +22,7 @@ The names below identify fields in the text editor. The form provides controls f
 | `permissions` | `write` or `read` | `write` | Repository content access of each attempt's GitHub token. |
 | `priority` | integer or integer CEL expression | `0` | Queue priority, with higher values first. |
 | `outcome_labels` | list of label names | `[]` | At least one must be added to the item during an attempt of the run before the agent completes. Not allowed on schedule loops. |
+| `labels` | label changes | omitted | Labels that usine changes on the item when an attempt starts and when it ends with a question or a blocker. Not allowed on schedule loops. |
 | `ci` | CI policy | omitted | Required checks and fix loop after an agent pushes. |
 
 For example, choose the issue stream, agent `developer`, approval `required`, and this condition:
@@ -102,6 +103,39 @@ The empty default disables verification. The requirement is saved with the event
 A schedule loop can't set `outcome_labels` because its runs have no item to label; the loop fails to load with a schema error. Labels that differ only in letter case are rejected. A label that `usine.yaml` doesn't declare under `labels` still loads, but usine logs `Loop outcome label is not a declared GitHub label` at startup and each time it applies a configuration revision, and the loop's page in **Configuration > Loops** shows a warning next to its outcome labels.
 
 Earlier versions accepted outcome labels on a schedule loop and labels that differ only in letter case. When usine opens a stored configuration that contains them, it removes the schedule loop's outcome labels and each repeated label, keeping the first spelling. It records the change in one configuration revision without an actor and logs `Removed stored outcome labels that the loop rules reject` for each loop. If the configuration is still invalid after this change, usine leaves the stored values unchanged and logs `Kept stored values; the upgraded configuration is invalid` with the problems. See [Stored configuration](/reference/configuration/config/#stored-configuration). In **Configuration > History**, a stored loop value that the current rules reject appears as YAML of its stored fields.
+
+## Label changes
+
+`labels` declares the label changes that usine applies to the issue or pull request that started the run, so the agent doesn't change them:
+
+```yaml
+labels:
+  on_start:
+    remove: [ready-for-agent]
+    add: [agent-in-progress]
+  on_question:
+    add: [ready-for-agent]
+  on_blocked:
+    remove: [agent-in-progress]
+```
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `on_start` | label change | omitted | Applied when an attempt of the run starts, before the agent runs. |
+| `on_question` | label change | omitted | Applied when an attempt ends with a question, from `[usine:question]` or from the decision model. |
+| `on_blocked` | label change | omitted | Applied when an attempt ends with a blocker, from `[usine:blocked]` or from the decision model. |
+
+Each label change has `add` and `remove`, two lists of label names that default to `[]`. usine adds the labels, then removes the others. A label can't be in both lists of one change, and labels that differ only in letter case are rejected. Adding a label that the item has and removing one that it doesn't have change nothing, so a retry or a later attempt of the run applies the change again safely.
+
+usine applies `on_start` once the attempt has started, not when the run opens. A run that waits for its approval or for a worker slot, or an event that waits behind another run on the item, keeps the item's labels, so the trigger still matches and the run isn't revoked. A reattached attempt doesn't apply the change again. If GitHub refuses the change, the agent doesn't start: the attempt fails with an `InfraFailure` that names the refused change, and usine retries it.
+
+usine applies `on_question` and `on_blocked` when the attempt ends with its question or blocker, before it records the run as failed. If you cancel the run while usine writes the change, usine reverts the change. If GitHub refuses the change, the attempt keeps its question or blocker, and its entry in **Needs attention** names the change that GitHub refused and why. To keep the item in its lane after a question, add the trigger label back in `on_question`. The loop doesn't run on the item's state after the change, even though that state matches the trigger; it runs again once the item changes after that, for example when you answer the question.
+
+usine reads the changes from the loop's current definition when it applies them, and writes them with the GitHub App's token. The run page shows them apart from the agent's own label changes. usine logs each applied, refused, and skipped change with the run, attempt, loop, and labels.
+
+When a loop declares `labels`, usine adds a sentence to the task, before any CI handoff instructions, that tells the agent that usine moves the item's labels and not to add or remove labels. If the loop also sets `outcome_labels`, the sentence lets the agent add one of them. The task that usine records for a CI fix excludes the sentence, and the fix's task gets the sentence of its own loop.
+
+A schedule loop can't set `labels` because its runs have no item to label; the loop fails to load with a schema error at `labels`. A label that `usine.yaml` doesn't declare under `labels` still loads, but usine logs `Loop label change uses a label that isn't declared`, and the loop's page in **Configuration > Loops** shows a warning under **Label changes**.
 
 ## Priority
 

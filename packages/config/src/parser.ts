@@ -31,11 +31,18 @@ import {
   UndeclaredLaneLabelWarning,
   UndeclaredTriggerLabelWarning,
   UndeclaredOutcomeLabelWarning,
+  UndeclaredLabelChangeWarning,
 } from "./instance/diagnostics.ts";
-import { scheduleWithoutOutcomeLabels } from "./checks.ts";
 import {
+  disjointLabelChanges,
+  scheduleWithoutLabels,
+  scheduleWithoutOutcomeLabels,
+} from "./checks.ts";
+import {
+  declaredLabelNames,
   LoopCiPolicy,
   LoopFile,
+  LoopLabels,
   loopPath,
   LoopApproval,
   LoopPriority,
@@ -99,8 +106,25 @@ class LoopFrontmatter extends Schema.Class<
         }),
       ),
     ),
+    labels: Schema.OptionFromOptionalKey(
+      LoopLabels.pipe(
+        Schema.encodeKeys({
+          onStart: "on_start",
+          onQuestion: "on_question",
+          onBlocked: "on_blocked",
+        }),
+      ),
+    ),
     priority: Schema.OptionFromOptionalKey(LoopPriority),
-  }).check(scheduleWithoutOutcomeLabels("outcome_labels")),
+  }).check(
+    scheduleWithoutOutcomeLabels("outcome_labels"),
+    scheduleWithoutLabels("labels"),
+    disjointLabelChanges("labels", {
+      onStart: "on_start",
+      onQuestion: "on_question",
+      onBlocked: "on_blocked",
+    }),
+  ),
 ) {}
 
 const AuthoredLoopFrontmatter = LoopFrontmatter.pipe(
@@ -632,6 +656,11 @@ const makeConfigWarnings = (engine: ExpressionEngine["Service"]) =>
           warnings.push(UndeclaredOutcomeLabelWarning.make({ loop: loop.name, label }));
         }
       }
+      for (const label of declaredLabelNames(loop.labels)) {
+        if (!declared.has(canonicalLabelName(label))) {
+          warnings.push(UndeclaredLabelChangeWarning.make({ loop: loop.name, label }));
+        }
+      }
     }
     return warnings;
   });
@@ -672,7 +701,10 @@ export class ConfigParser extends Context.Service<
       { readonly loop: Option.Option<LoopFile>; readonly problems: ReadonlyArray<ConfigFileError> },
       ConfigFileError
     >;
-    /** Returns warnings for undeclared labels used by board lanes, loop conditions, or outcome labels. */
+    /**
+     * Returns warnings for undeclared labels used by board lanes, loop conditions, outcome labels,
+     * or loop label changes.
+     */
     readonly configWarnings: (
       config: UsineConfig,
       loops: ReadonlyArray<LoopFile>,

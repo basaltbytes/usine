@@ -112,7 +112,7 @@ const complete = Effect.fn("test.completeCycleRun")(function* (value: Submission
   assert.strictEqual(claim.result._tag, "Claimed");
   const started = yield* store.beginAttempt(runId, worker, "local", Option.none());
   assert(started._tag === "AttemptStarted");
-  yield* store.finishAttempt(started.execution.attempt, success);
+  yield* store.finishAttempt(started.execution.attempt, success, "UnlessUnmatched");
 });
 
 describe("Item cycle budgets", () => {
@@ -148,7 +148,7 @@ describe("Item cycle budgets", () => {
           assert(Option.isNone(queuedRun));
           const fresh = afterReset(older);
           yield* store.recordAndClaim(fresh, idFor(fresh));
-          yield* store.finishAttempt(started.execution.attempt, success);
+          yield* store.finishAttempt(started.execution.attempt, success, "UnlessUnmatched");
           const eligible = yield* store.nextQueued(idFor(running));
           assert(Option.isSome(eligible));
           assert.strictEqual(eligible.value.submission.event.id, fresh.event.id);
@@ -190,7 +190,7 @@ describe("Item cycle budgets", () => {
               );
               assert(started._tag === "AttemptStarted");
               yield* store.recordAndClaim(legacy(4), idFor(legacy(4)));
-              yield* store.finishAttempt(started.execution.attempt, success);
+              yield* store.finishAttempt(started.execution.attempt, success, "UnlessUnmatched");
               yield* store.recordAndClaim(scheduled, idFor(scheduled));
               yield* store.beginAttempt(idFor(scheduled), worker, "local", Option.none());
               const nextTick = Submission.make({ ...scheduled, event: event("legacy-next-tick") });
@@ -261,7 +261,7 @@ describe("Item cycle budgets", () => {
           const blocked = yield* store.recordAndClaim(next, idFor(next));
           assert(blocked.result._tag === "CycleBlocked");
           yield* budgets.reset(blocked.result.ask.id, event("reset-with-sibling"));
-          yield* store.finishAttempt(running.execution.attempt, success);
+          yield* store.finishAttempt(running.execution.attempt, success, "UnlessUnmatched");
           const claimedRun = yield* store.claimQueued(queued, idFor(queued));
           assert(Option.isNone(claimedRun));
           // Even after the first polling page commits, an Item on a later page must
@@ -512,6 +512,7 @@ describe("Item cycle budgets", () => {
               Result.fail(
                 InfraFailure.make({ message: "transport failed", cause: new Error("test") }),
               ),
+              "UnlessUnmatched",
             );
             const retried = yield* store.beginAttempt(
               idFor(second),
@@ -520,7 +521,7 @@ describe("Item cycle budgets", () => {
               Option.none(),
             );
             assert(retried._tag === "AttemptStarted");
-            yield* store.finishAttempt(retried.execution.attempt, success);
+            yield* store.finishAttempt(retried.execution.attempt, success, "UnlessUnmatched");
             yield* complete(submission("review", 3));
             yield* complete(submission("review", 4));
             const currentAsks = yield* budgets.asks;
@@ -556,7 +557,7 @@ describe("Item cycle budgets", () => {
             (yield* store.recordAndClaim(next, idFor(next))).result._tag,
             "Queued",
           );
-          yield* store.finishAttempt(started.execution.attempt, success);
+          yield* store.finishAttempt(started.execution.attempt, success, "UnlessUnmatched");
           const claimedRun = yield* store.claimQueued(next, idFor(next));
           assert(Option.isNone(claimedRun));
 

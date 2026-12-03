@@ -49,6 +49,7 @@ export {
   UndeclaredLaneLabelWarning,
   UndeclaredTriggerLabelWarning,
   UndeclaredOutcomeLabelWarning,
+  UndeclaredLabelChangeWarning,
   ConfigWarning,
   logConfigWarnings,
 } from "./diagnostics.ts";

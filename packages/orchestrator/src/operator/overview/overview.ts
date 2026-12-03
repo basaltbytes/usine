@@ -1,3 +1,4 @@
+import { LoopLabelRecords } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { upgradeAttentionFor } from "../upgrade.ts";
 import { capacityAttentionFor } from "../capacity.ts";
@@ -55,6 +56,7 @@ import {
   PollFailureNeed,
   PreflightFindingNeed,
   RunFailureNeed,
+  LabelChangeFailureView,
   ScheduleFailureNeed,
   UnconfiguredWorkerNeed,
   UnconfirmedStopNeed,
@@ -145,6 +147,7 @@ const makeOverviewReader = Effect.gen(function* () {
   const acknowledgements = yield* AttentionAcknowledgements;
   const budgets = yield* CycleBudgets;
   const reader = yield* RunReader;
+  const loopLabels = yield* LoopLabelRecords;
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
@@ -391,6 +394,26 @@ const makeOverviewReader = Effect.gen(function* () {
     const fixRuns = yield* reader.ciFixRuns(
       managedRuns.filter(({ canResolveFailure }) => canResolveFailure).map(({ id }) => id),
     );
+    const failedAttemptIds = managedRuns.flatMap(({ canResolveFailure, attempts }) => {
+      const last = attempts.at(-1);
+      return canResolveFailure && last !== undefined ? [last.id] : [];
+    });
+    // Oldest first, so the newest refused change of each Attempt wins.
+    const refusedLabels = new Map(
+      (yield* loopLabels.failed(failedAttemptIds)).flatMap(
+        ({ attemptId, moment, added, removed, failure }) =>
+          Option.toArray(
+            Option.map(
+              failure,
+              (message) =>
+                [
+                  attemptId,
+                  LabelChangeFailureView.make({ moment, added, removed, message }),
+                ] as const,
+            ),
+          ),
+      ),
+    );
     for (const run of managedRuns) {
       if (run.state === "Waiting") {
         needsYou.push(
@@ -429,10 +452,14 @@ const makeOverviewReader = Effect.gen(function* () {
           failure: attempt.outcome.failure,
           fixRun: fixRuns.get(run.id) ?? null,
         };
-        // The key stays absent for other failures, so their attention revisions don't change.
+        // The keys stay absent for other failures, so their attention revisions don't change.
+        const withCi = run.canApplyCiLabels
+          ? { ...failed, unfinishedCiAttemptId: attempt.id }
+          : failed;
+        const labelChangeFailure = refusedLabels.get(attempt.id);
         needsYou.push(
           RunFailureNeed.make(
-            run.canApplyCiLabels ? { ...failed, unfinishedCiAttemptId: attempt.id } : failed,
+            labelChangeFailure === undefined ? withCi : { ...withCi, labelChangeFailure },
           ),
         );
       }

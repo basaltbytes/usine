@@ -49,12 +49,14 @@ it.live.each(["completion", "restart", "closed"] as const)(
           yield* store.finishAttempt(
             attempt,
             Result.fail(AgentFailure.make({ message: "Agent stopped" })),
+            "UnlessUnmatched",
           );
         yield* store.recordSalvage(attempt.id, retained);
         if (phase === "completion") {
           const decision = yield* store.finishAttempt(
             attempt,
             Result.fail(AgentFailure.make({ message: "Agent stopped" })),
+            "UnlessUnmatched",
           );
           assert.strictEqual(decision._tag, "RunFailed");
         } else if (phase === "restart") {
@@ -141,7 +143,7 @@ for (const [stop, phase] of [
         assert(started._tag === "AttemptStarted");
         const attempt = started.execution.attempt;
         if (phase === "before") yield* store.recordSalvage(attempt.id, retained);
-        yield* store.finishAttempt(attempt, Result.fail(stop));
+        yield* store.finishAttempt(attempt, Result.fail(stop), "UnlessUnmatched");
         if (phase === "after") yield* store.recordSalvage(attempt.id, retained);
         const next = (id: string) =>
           Submission.make({

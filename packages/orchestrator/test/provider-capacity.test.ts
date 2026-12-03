@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
@@ -212,6 +213,7 @@ it.effect.each(["success", "restart", "cancel", "repeated", "ordinary"] as const
         Layer.provide(executor),
         Layer.provide(condition),
         Layer.provide(CompletionCheck.unverified),
+        Layer.provide(LoopLabelWriter.none),
       );
       const first = yield* Effect.scoped(
         Effect.gen(function* () {

@@ -5,6 +5,7 @@ import type { TranscriptTool } from "~/lib/runs/transcript/model";
 import {
   terminalText,
   type BoardMoveRow,
+  type LoopLabelsRow,
   type Chapter,
   type ChapterRow,
   type GitHubChangeRow,
@@ -34,6 +35,7 @@ const rowStart = (row: ChapterRow): number =>
     Ending: () => Number.POSITIVE_INFINITY,
     GitHubChange: ({ at }) => Date.parse(at),
     BoardMove: ({ move }) => Date.parse(move.at),
+    LoopLabels: ({ change }) => Date.parse(change.at),
   });
 
 // Returns whether the outcome links to the comment or review, matched by its URL anchor.
@@ -63,7 +65,7 @@ const unstated = (outcome: string | null) => (row: GitHubChangeRow) => {
 interface Placed {
   /** The index of the first row that started after the change, or the row count if none did. */
   readonly slot: number;
-  readonly row: GitHubChangeRow | BoardMoveRow;
+  readonly row: GitHubChangeRow | BoardMoveRow | LoopLabelsRow;
 }
 
 // Puts consecutive label changes between two rows within `LABELS_IN_ONE_GO_MILLIS` in one row.
@@ -79,6 +81,13 @@ const changeRows = (
       placed.push({
         slot,
         row: { _tag: "BoardMove", key: `board-move:${attemptId}:${change.at}`, move: change },
+      });
+      continue;
+    }
+    if (change._tag === "LoopLabelsChanged") {
+      placed.push({
+        slot,
+        row: { _tag: "LoopLabels", key: `loop-labels:${attemptId}:${change.at}`, change },
       });
       continue;
     }
@@ -140,7 +149,7 @@ const placeInChapter = (
   const lines = changeRows(chapter.attemptId, changes, slotOf).flatMap(({ slot, row }) =>
     rowStart(row) < loadedFrom
       ? []
-      : (row._tag === "BoardMove" ? [row] : unstated(outcome)(row)).map((kept) => ({
+      : (row._tag === "GitHubChange" ? unstated(outcome)(row) : [row]).map((kept) => ({
           slot,
           kept,
         })),

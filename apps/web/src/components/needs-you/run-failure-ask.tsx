@@ -8,9 +8,9 @@ import { useOpenRun } from "~/hooks/use-open-run";
 import { useCanOperateRepository } from "~/lib/permissions";
 import {
   applyCiLabelsDescription,
-  fixRunStatus,
   needCopy,
   needOpenFixRunLabel,
+  runFailureDescription,
 } from "~/lib/needs-you/strings";
 import { runActionLabel, runActionProgress } from "~/lib/runs/strings";
 import { useHarnessLabel } from "~/lib/configuration/capabilities";
@@ -22,8 +22,9 @@ type RunFailureAskProps = {
 
 /**
  * Renders a failed Run; once a CI fix Run takes its work, names that Run, its progress, and opens
- * it. A Run whose CI wait ended because CI didn't finish offers to apply its CI labels; the server
- * refuses while CI on the same head hasn't passed, and the entry shows why.
+ * it. Names the loop's label change that GitHub refused, if any. A Run whose CI wait ended because
+ * CI didn't finish offers to apply its CI labels; the server refuses while CI on the same head
+ * hasn't passed, and the entry shows why.
  */
 export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
   const harnessLabel = useHarnessLabel();
@@ -39,7 +40,7 @@ export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
       loop={need.loop}
       dismiss={dismiss}
       open={() => openRun(need.runId)}
-      description={fixRun === null ? null : fixRunStatus(fixRun)}
+      description={runFailureDescription(need)}
       error={
         action.error === null || isRunOperationRejected(action.error) ? null : action.error.message
       }

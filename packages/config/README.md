@@ -28,7 +28,7 @@ labels:
   - name: ready-for-review
 ```
 
-An undeclared label in a lane source, a trigger expression string literal, or a loop's `outcome_labels` adds a non-blocking entry to `LoadedInstance.warnings`. Prompt prose isn't checked. A schedule loop with `outcome_labels` fails schema validation.
+An undeclared label in a lane source, a trigger expression string literal, a loop's `outcome_labels`, or a loop's `labels` adds a non-blocking entry to `LoadedInstance.warnings`. Prompt prose isn't checked. A schedule loop with `outcome_labels` or `labels` fails schema validation.
 
 Each project owns an ordered list of registered repositories and one lane map. A repository belongs to at most one project. A registered repository without a project has no board and runs no loops. Label lanes match by name in every member repository, and polling creates missing lane labels.
 
@@ -61,6 +61,8 @@ Set `approval` to a boolean CEL condition to gate App-set labels and accept huma
 `true` requires approval; `false` permits an automatic start. Missing data or an evaluation
 error requires approval and logs a warning;
 see the [expressions reference](https://docs.usine.dev/reference/configuration/expressions/#label-actors).
+
+Loops can set `labels` with the label changes that usine applies to the run's item: `on_start`, `on_question`, and `on_blocked`, each a `LoopLabelChange` (`@usine/core/loop`) with `add` and `remove` lists that default to empty. `LoopFile.labels` holds the decoded `LoopLabels`, `None` when the key is absent; import and export use snake_case keys. A change that adds and removes the same label, ignoring case, fails schema validation at its `remove` list. `labelChangeAt(labels, moment)` returns the change for a `LoopLabelMoment`, and `declaredLabelNames(labels)` every changed label once. See [Loops](https://docs.usine.dev/reference/configuration/loops/#label-changes).
 
 Loops can set `outcome_labels: [review-passed, agent-review-findings]` to require a verdict on the current item before an agent completion succeeds. The default empty list disables this check. Matching ignores label name case. See [Write review and fix loops](https://docs.usine.dev/guides/review-fix-loops/).
 

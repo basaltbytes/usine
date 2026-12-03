@@ -498,12 +498,15 @@ export interface Suppression {
 /** The kind of operator stop: a question or a blocker. */
 export type OperatorStop = "question" | "blocker";
 
-/** Preserves the original operator stop when a push failure replaces its displayed outcome (ADR 0017). */
-export const operatorStop = (
-  decision: FinishDecision,
-  result: AttemptResult,
-): Option.Option<OperatorStop> => {
-  if (decision._tag !== "RunFailed") return Option.none();
+/**
+ * The rule that starts the Loop's suppression of the Item after a question or blocker.
+ * `AfterLoopLabelChange` starts it even if the Loop last saw the Item not matching, because usine
+ * changed the Item's labels for the stop; `UnlessUnmatched` doesn't start it then.
+ */
+export type StopSuppression = "AfterLoopLabelChange" | "UnlessUnmatched";
+
+/** Returns the operator stop that `result` reports, or `None`. */
+export const resultStop = (result: AttemptResult): Option.Option<OperatorStop> => {
   if (Result.isSuccess(result)) return Option.none();
   switch (result.failure._tag) {
     case "QuestionFailure":
@@ -514,6 +517,13 @@ export const operatorStop = (
       return Option.none();
   }
 };
+
+/** Preserves the original operator stop when a push failure replaces its displayed outcome (ADR 0017). */
+export const operatorStop = (
+  decision: FinishDecision,
+  result: AttemptResult,
+): Option.Option<OperatorStop> =>
+  decision._tag === "RunFailed" ? resultStop(result) : Option.none();
 
 /** The parts of a Run that decide whether it holds its Item for a configuration failure. */
 export interface ConfigurationHoldFacts {

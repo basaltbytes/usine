@@ -1,6 +1,6 @@
 import { Match, Option } from "effect";
 import { Delegation } from "~/components/runs/transcript/delegation";
-import { GitHubChangeLine } from "~/components/runs/transcript/github-change";
+import { GitHubChangeLine, LoopLabelsLine } from "~/components/runs/transcript/github-change";
 import { ToolBurst } from "~/components/runs/transcript/grouping/burst";
 import { Gutter } from "~/components/runs/transcript/gutter";
 import { Message } from "~/components/runs/transcript/message";
@@ -48,6 +48,11 @@ export const Row = ({ row, speaker }: RowProps) =>
         <p className="text-xs leading-reader wrap-anywhere text-muted-foreground">
           You moved it from {move.fromLane} to {move.toLane} on the board
         </p>
+      </ReaderLine>
+    ),
+    LoopLabels: ({ change }) => (
+      <ReaderLine gutter={<Gutter receivedAt={change.at} />}>
+        <LoopLabelsLine change={change} />
       </ReaderLine>
     ),
     Ending: (ending) => (

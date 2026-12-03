@@ -2,7 +2,7 @@ import type { ExpressionEngine } from "@usine/expression/expression-engine";
 import { approvalFor } from "./approval.ts";
 import type { ConfigFileError } from "@usine/config/file";
 import type { LoadedInstance } from "@usine/config/instance";
-import { type LoopCiPolicy, type LoopFile, loopCiPolicy } from "@usine/config/loop";
+import { type LoopFile, loopCiPolicy } from "@usine/config/loop";
 import type { ManagedRepo } from "@usine/config/factory";
 import { Agent, AgentName } from "@usine/core/agent";
 import { AttemptTask } from "@usine/core/attempt";
@@ -10,7 +10,7 @@ import type { CiPolicy } from "@usine/core/ci";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleGeneration, type CycleLimit } from "@usine/core/cycle-budget";
 import { ItemKey } from "@usine/core/item";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, type OutcomeLabels } from "@usine/core/loop";
 import { RepositoryRevision } from "@usine/core/repository";
 import { Submission, type SubmissionResult } from "@usine/engine/engine";
 import {
@@ -129,16 +129,32 @@ const ciInstructions = (
   );
 
 /**
- * Returns `prompt` followed by the CI handoff instructions of the loop's `ci` settings, and those
- * instructions. When the loop declares labels in `on_green`, they say that the handoff's
- * `on_green` can be empty.
+ * Returns the sentence that tells the agent that usine changes the item's labels. With outcome
+ * labels, which the agent adds, it names them as the exception.
  */
-export const withCiInstructions = (prompt: string, ci: Option.Option<LoopCiPolicy>) => {
-  const instructions = Option.map(ci, (settings) =>
+export const labelInstructions = (outcomeLabels: OutcomeLabels): string =>
+  `\n\nusine moves the labels of this issue or pull request. Do not add or remove labels${
+    Arr.isReadonlyArrayNonEmpty(outcomeLabels)
+      ? `, except to add one of the outcome labels: ${outcomeLabels.join(", ")}`
+      : ""
+  }.`;
+
+/**
+ * Returns `prompt` followed by the instructions that usine generates for `loop`: the label sentence
+ * when the loop declares `labels`, then the CI handoff instructions of its `ci` settings. Also
+ * returns the CI handoff instructions. When the loop declares labels in `on_green`, they say that
+ * the handoff's `on_green` can be empty.
+ */
+export const withGeneratedInstructions = (
+  prompt: string,
+  loop: Pick<LoopFile, "ci" | "labels" | "outcomeLabels">,
+) => {
+  const labels = Option.isSome(loop.labels) ? labelInstructions(loop.outcomeLabels) : "";
+  const instructions = Option.map(loop.ci, (settings) =>
     ciInstructions(settings, Option.exists(settings.onGreen, Arr.isReadonlyArrayNonEmpty)),
   );
   return {
-    task: AttemptTask.make(`${prompt}${Option.getOrElse(instructions, () => "")}`),
+    task: AttemptTask.make(`${prompt}${labels}${Option.getOrElse(instructions, () => "")}`),
     ciInstructions: instructions,
   };
 };
@@ -155,14 +171,20 @@ interface RecordedSuffix {
 }
 
 /**
- * Returns the prompt of a recorded Submission: its task without the CI handoff instructions
- * recorded with it. For an Event recorded before the instructions were stored, it removes the
- * instructions that the Event's CI policy generates now, if the task ends with them. `removed`
- * states which instructions it removed; with `none`, the task is returned unchanged.
+ * Returns the prompt of a recorded Submission: its task without the instructions that usine
+ * generated. It removes the CI handoff instructions recorded with it; for an Event recorded before
+ * the instructions were stored, the ones that the Event's CI policy generates now, if the task ends
+ * with them. Then it removes the label sentence, if the rest ends with it. `removed` states which
+ * CI handoff instructions it removed, and `removedLabelInstructions` whether it removed the label
+ * sentence; with neither, the task is returned unchanged.
  */
 export const recordedPrompt = (
-  submission: Pick<Submission, "task" | "ciInstructions" | "ciPolicy">,
-): { readonly prompt: string; readonly removed: RemovedCiInstructions } => {
+  submission: Pick<Submission, "task" | "ciInstructions" | "ciPolicy" | "outcomeLabels">,
+): {
+  readonly prompt: string;
+  readonly removed: RemovedCiInstructions;
+  readonly removedLabelInstructions: boolean;
+} => {
   const suffix = Option.match(submission.ciInstructions, {
     onSome: (instructions) => Option.some<RecordedSuffix>({ instructions, removed: "recorded" }),
     onNone: () =>
@@ -171,16 +193,20 @@ export const recordedPrompt = (
         removed: "current-wording",
       })),
   });
-  return Option.match(
+  const { prompt, removed } = Option.match(
     Option.filter(suffix, ({ instructions }) => submission.task.endsWith(instructions)),
     {
-      onNone: () => ({ prompt: submission.task, removed: "none" }),
+      onNone: () => ({ prompt: submission.task, removed: "none" as const }),
       onSome: ({ instructions, removed }) => ({
         prompt: submission.task.slice(0, -instructions.length),
         removed,
       }),
     },
   );
+  const labels = labelInstructions(submission.outcomeLabels);
+  return prompt.endsWith(labels)
+    ? { prompt: prompt.slice(0, -labels.length), removed, removedLabelInstructions: true }
+    : { prompt, removed, removedLabelInstructions: false };
 };
 
 /** Builds the Submission that every trigger stream sends to the engine. */
@@ -204,7 +230,7 @@ export const triggerSubmission = Effect.fn("TriggerRouting.submission")(function
     ...settings,
     repository: options.repository.name,
     revision: options.revision,
-    ...withCiInstructions(options.task, options.loop.ci),
+    ...withGeneratedInstructions(options.task, options.loop),
   });
 });
 
