@@ -19,7 +19,7 @@ import { Button } from "~/components/ui/button";
 import { ErrorAlert } from "~/components/error-alert";
 import { type FormFieldsProps, arrayValue } from "~/features/configuration/lib/forms";
 import { objectValue } from "~/lib/configuration/json";
-import { repositoryLabelsQuery } from "~/features/configuration/queries";
+import { repositoryLabelsQuery } from "~/lib/configuration/queries";
 import { formCopy } from "~/features/configuration/strings";
 import { LaneFields } from "~/features/configuration/components/forms/lane";
 

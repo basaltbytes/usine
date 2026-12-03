@@ -1,5 +1,6 @@
 import { useCan } from "~/lib/permissions";
-import { proposedLanesHint } from "~/features/projects/strings";
+import { proposedLanesHint, setUpLanes } from "~/features/projects/strings";
+import { Link } from "@tanstack/react-router";
 import {
   DndContext,
   type DragEndEvent,
@@ -69,6 +70,7 @@ export const ProjectBoard = ({
   openRun,
 }: ProjectBoardProps) => {
   const permitted = useCan("operate", project.id);
+  const canMaintain = useCan("maintain", project.id);
   const disabled = readOnly || !permitted;
   const [active, setActive] = useState<DragSource | null>(null);
   const [over, setOver] = useState<BoardLaneId | null>(null);
@@ -135,7 +137,18 @@ export const ProjectBoard = ({
         {project.status === "needs-you" && <NeedsYouBadge />}
       </PageHeading>
       {project.board.lanes.some(({ origin }) => origin === "proposed") && (
-        <p className="mx-4 max-w-3xl text-muted-foreground md:mx-5">{proposedLanesHint}</p>
+        <p className="mx-4 max-w-3xl text-muted-foreground md:mx-5">
+          {proposedLanesHint}{" "}
+          {project.id !== undefined && canMaintain && (
+            <Link
+              to="/projects/$project/lanes"
+              params={{ project: project.id }}
+              className="text-primary underline underline-offset-4"
+            >
+              {setUpLanes}
+            </Link>
+          )}
+        </p>
       )}
       {project.board.failures.length > 0 && (
         <ErrorAlert

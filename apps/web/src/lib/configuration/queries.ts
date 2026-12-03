@@ -1,5 +1,6 @@
 import { changes } from "~/lib/query-changes";
 import { queryOptions } from "@tanstack/react-query";
+import type { RepositoryName } from "@usine/core/repository";
 import { ConfigurationView } from "@usine/orchestrator/operator";
 import { Effect, Schema } from "effect";
 import { api } from "~/lib/api";
@@ -31,4 +32,11 @@ export const agentsQuery = () =>
     staleTime: 60_000,
     meta: { refreshLabel: "Agents", changes: changes.kind("configuration") },
     queryFn: () => api((client) => client.agents()),
+  });
+
+/** Reads the live GitHub labels of `repository`, which the lane editors offer as lane sources. */
+export const repositoryLabelsQuery = (repository: RepositoryName) =>
+  queryOptions({
+    queryKey: ["configuration-editor", "labels", repository] as const,
+    queryFn: () => api((client) => client.configurationLabels({ params: { repository } })),
   });

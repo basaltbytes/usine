@@ -291,7 +291,7 @@ describe("Board lane order", () => {
       items: [],
     });
 
-  it("puts the lanes that accept moves first, then the read-only lanes, and the fallback lane last", () => {
+  it("keeps the lane map's order and puts the fallback lane last", () => {
     assert.deepStrictEqual(
       orderLanes([
         readOnly("unmapped", "fallback"),
@@ -300,7 +300,7 @@ describe("Board lane order", () => {
         readOnly("done", "authored", ["issue-closed", "pr-merged"]),
         writable("review"),
       ]).map(({ id }) => id),
-      ["ready", "review", "pull-requests", "done", "unmapped"],
+      ["pull-requests", "ready", "done", "review", "unmapped"],
     );
   });
 
@@ -616,7 +616,7 @@ describe("Board drag targets", () => {
       assert.ok(!readOnly.includes('role="button"'));
       assert.ok(readOnly.includes("Actions for issue #33"));
     }
-    assert.ok(proposed.includes("Configuration &gt; Projects"));
+    assert.ok(proposed.includes("This board has no lane map"));
     const authored = render("authored", ["ready", "review"]);
     assert.ok(authored.includes('role="button"'));
     assert.ok(authored.includes('aria-roledescription="sortable"'));

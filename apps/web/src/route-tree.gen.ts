@@ -36,6 +36,7 @@ import { Route as ConfigurationWorkersIndexRouteImport } from './routes/configur
 import { Route as ConfigurationWorkersWorkerRouteImport } from './routes/configuration/workers/$worker'
 import { Route as ProjectsProjectIndexRouteImport } from './routes/projects/$project/index'
 import { Route as ProjectsProjectNameRouteImport } from './routes/projects/$project/$name'
+import { Route as ProjectsProjectLanesRouteImport } from './routes/projects/$project/lanes'
 import { Route as ConfigurationRepositoriesOwnerNameRouteImport } from './routes/configuration/repositories/$owner/$name'
 import { Route as ProjectsProjectNameIndexRouteImport } from './routes/projects/$project/$name/index'
 import { Route as ProjectsProjectRunsRunRouteImport } from './routes/projects/$project/runs/$run'
@@ -191,6 +192,11 @@ const ProjectsProjectNameRoute = ProjectsProjectNameRouteImport.update({
   path: '/$name',
   getParentRoute: () => ProjectsProjectRoute,
 } as any)
+const ProjectsProjectLanesRoute = ProjectsProjectLanesRouteImport.update({
+  id: '/lanes',
+  path: '/lanes',
+  getParentRoute: () => ProjectsProjectRoute,
+} as any)
 const ConfigurationRepositoriesOwnerNameRoute =
   ConfigurationRepositoriesOwnerNameRouteImport.update({
     id: '/repositories/$owner/$name',
@@ -259,6 +265,7 @@ export interface FileRoutesByFullPath {
   '/configuration/projects/$project': typeof ConfigurationProjectsProjectRoute
   '/configuration/workers/$worker': typeof ConfigurationWorkersWorkerRoute
   '/projects/$project/$name': typeof ProjectsProjectNameRouteWithChildren
+  '/projects/$project/lanes': typeof ProjectsProjectLanesRoute
   '/configuration/agents/': typeof ConfigurationAgentsIndexRoute
   '/configuration/bindings/': typeof ConfigurationBindingsIndexRoute
   '/configuration/labels/': typeof ConfigurationLabelsIndexRoute
@@ -293,6 +300,7 @@ export interface FileRoutesByTo {
   '/configuration/loops/$loop': typeof ConfigurationLoopsLoopRoute
   '/configuration/projects/$project': typeof ConfigurationProjectsProjectRoute
   '/configuration/workers/$worker': typeof ConfigurationWorkersWorkerRoute
+  '/projects/$project/lanes': typeof ProjectsProjectLanesRoute
   '/configuration/agents': typeof ConfigurationAgentsIndexRoute
   '/configuration/bindings': typeof ConfigurationBindingsIndexRoute
   '/configuration/labels': typeof ConfigurationLabelsIndexRoute
@@ -331,6 +339,7 @@ export interface FileRoutesById {
   '/configuration/projects/$project': typeof ConfigurationProjectsProjectRoute
   '/configuration/workers/$worker': typeof ConfigurationWorkersWorkerRoute
   '/projects/$project/$name': typeof ProjectsProjectNameRouteWithChildren
+  '/projects/$project/lanes': typeof ProjectsProjectLanesRoute
   '/configuration/agents/': typeof ConfigurationAgentsIndexRoute
   '/configuration/bindings/': typeof ConfigurationBindingsIndexRoute
   '/configuration/labels/': typeof ConfigurationLabelsIndexRoute
@@ -370,6 +379,7 @@ export interface FileRouteTypes {
     | '/configuration/projects/$project'
     | '/configuration/workers/$worker'
     | '/projects/$project/$name'
+    | '/projects/$project/lanes'
     | '/configuration/agents/'
     | '/configuration/bindings/'
     | '/configuration/labels/'
@@ -404,6 +414,7 @@ export interface FileRouteTypes {
     | '/configuration/loops/$loop'
     | '/configuration/projects/$project'
     | '/configuration/workers/$worker'
+    | '/projects/$project/lanes'
     | '/configuration/agents'
     | '/configuration/bindings'
     | '/configuration/labels'
@@ -441,6 +452,7 @@ export interface FileRouteTypes {
     | '/configuration/projects/$project'
     | '/configuration/workers/$worker'
     | '/projects/$project/$name'
+    | '/projects/$project/lanes'
     | '/configuration/agents/'
     | '/configuration/bindings/'
     | '/configuration/labels/'
@@ -661,6 +673,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectNameRouteImport
       parentRoute: typeof ProjectsProjectRoute
     }
+    '/projects/$project/lanes': {
+      id: '/projects/$project/lanes'
+      path: '/lanes'
+      fullPath: '/projects/$project/lanes'
+      preLoaderRoute: typeof ProjectsProjectLanesRouteImport
+      parentRoute: typeof ProjectsProjectRoute
+    }
     '/configuration/repositories/$owner/$name': {
       id: '/configuration/repositories/$owner/$name'
       path: '/repositories/$owner/$name'
@@ -785,6 +804,7 @@ const ProjectsProjectNameRouteWithChildren =
 
 interface ProjectsProjectRouteChildren {
   ProjectsProjectNameRoute: typeof ProjectsProjectNameRouteWithChildren
+  ProjectsProjectLanesRoute: typeof ProjectsProjectLanesRoute
   ProjectsProjectIndexRoute: typeof ProjectsProjectIndexRoute
   ProjectsProjectRunsRunRoute: typeof ProjectsProjectRunsRunRoute
   ProjectsProjectTasksNumberRoute: typeof ProjectsProjectTasksNumberRoute
@@ -793,6 +813,7 @@ interface ProjectsProjectRouteChildren {
 
 const ProjectsProjectRouteChildren: ProjectsProjectRouteChildren = {
   ProjectsProjectNameRoute: ProjectsProjectNameRouteWithChildren,
+  ProjectsProjectLanesRoute: ProjectsProjectLanesRoute,
   ProjectsProjectIndexRoute: ProjectsProjectIndexRoute,
   ProjectsProjectRunsRunRoute: ProjectsProjectRunsRunRoute,
   ProjectsProjectTasksNumberRoute: ProjectsProjectTasksNumberRoute,

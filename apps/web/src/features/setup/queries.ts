@@ -64,3 +64,18 @@ export const activateInstance = async () => {
   }
   throw new Error(activationFailed);
 };
+
+/**
+ * Returns the page to open after activation: the lane step of the first project without a lane
+ * map, or Overview when every project has one or the projects can't be read.
+ */
+export const firstPage = () =>
+  api((client) => client.overview()).then(
+    ({ projects }) => {
+      const project = projects.find(
+        ({ id, board }) => id !== undefined && board.lanes.some(({ origin }) => origin === "proposed"),
+      );
+      return project?.id === undefined ? "/" : `/projects/${project.id}/lanes`;
+    },
+    () => "/",
+  );

@@ -10,7 +10,7 @@ import { ErrorAlert } from "~/components/error-alert";
 import { Acknowledged, authRequest } from "~/lib/auth";
 import { rejectionMessage } from "~/lib/api";
 import { SupervisorSetup } from "~/features/setup/components/supervisor";
-import { prepareManifest, setupQuery, activateInstance } from "./queries";
+import { prepareManifest, setupQuery, activateInstance, firstPage } from "./queries";
 import {
   steps,
   title as pageTitle,
@@ -67,9 +67,10 @@ export const SetupPage = ({ error }: SetupPageProps) => {
     },
   });
   const activate = useMutation({
-    mutationFn: async (destination: string) => {
+    // Without a destination, opens the lane step of a project that has no lane map.
+    mutationFn: async (destination?: string) => {
       await activateInstance();
-      window.location.assign(destination);
+      window.location.assign(destination ?? (await firstPage()));
     },
   });
   const failure = create.error ?? save.error ?? activate.error ?? query.error;
@@ -206,7 +207,7 @@ export const SetupPage = ({ error }: SetupPageProps) => {
           </>
         )}
         {state._tag === "Ready" && (
-          <Button disabled={activate.isPending} onClick={() => activate.mutate("/")}>
+          <Button disabled={activate.isPending} onClick={() => activate.mutate(undefined)}>
             {activate.isPending ? openingInstance : continueToInstance}
           </Button>
         )}

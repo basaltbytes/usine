@@ -7,7 +7,10 @@ import {
 } from "@tanstack/react-query";
 import type { ProjectId } from "@usine/core/project";
 import type { BoardLaneId, BoardTaskView } from "@usine/orchestrator/operator";
+import { ProjectLanesWrite } from "@usine/orchestrator/operator/http";
 import { api } from "~/lib/api";
+import type { LaneSetupWrite } from "~/features/projects/lib/lanes";
+import { laneSetupCopy } from "~/features/projects/strings";
 
 export const projectQuery = (project: ProjectId) =>
   queryOptions({
@@ -52,3 +55,22 @@ export const loadedLaneItemsQuery = (project: ProjectId, lane: BoardLaneId) =>
     select: (data: InfiniteData<{ readonly items: ReadonlyArray<BoardTaskView> }>) =>
       data.pages.flatMap(({ items }) => items),
   });
+
+/**
+ * Saves `write` as the lane map of `project` with its label declarations, against the stored
+ * revision that it reads first.
+ */
+export const saveProjectLanes = async (project: ProjectId, write: LaneSetupWrite) => {
+  const { number } = await api((client) => client.configurationHead());
+  return api((client) =>
+    client.replaceProjectLanes({
+      params: { project },
+      payload: ProjectLanesWrite.make({
+        expected: number,
+        message: laneSetupCopy.saveMessage,
+        lanes: write.lanes,
+        labels: write.labels,
+      }),
+    }),
+  );
+};

@@ -10,11 +10,9 @@ import { isSettledItemState } from "@usine/config/board";
 import type { BoardLaneView, ProjectView, RunSummaryView } from "@usine/orchestrator/operator";
 import { type BoardMoveProgress } from "~/hooks/projects/moves";
 
-/** Returns writable lanes first, then read-only lanes, each in configured order, with the fallback
- * lane last. */
+/** Returns the lanes in configured order, with the fallback lane last. */
 export const orderLanes = (lanes: ReadonlyArray<BoardLaneView>): ReadonlyArray<BoardLaneView> => [
-  ...lanes.filter(({ _tag }) => _tag === "WritableBoardLane"),
-  ...lanes.filter(({ _tag, origin }) => _tag !== "WritableBoardLane" && origin !== "fallback"),
+  ...lanes.filter(({ origin }) => origin !== "fallback"),
   ...lanes.filter(({ origin }) => origin === "fallback"),
 ];
 
