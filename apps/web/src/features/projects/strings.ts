@@ -17,17 +17,13 @@ export const proposedLanesHint =
   "This board has no lane map, so it shows a lane for each label that usine uses, and cards can't move.";
 export const setUpLanes = "Set up lanes";
 
-/** What each state lane of the standard map holds, by lane name. */
-export const stateLaneSources: Readonly<Record<string, string>> = {
-  Backlog: "Open issues with no lane label",
-  Done: "Closed issues and closed or merged pull requests",
-};
-
 export const laneSetupCopy = {
   title: "Set up lanes",
   description:
     "Choose the GitHub label behind each lane. usine creates each chosen label that your repositories don't have. It never renames or deletes a label.",
   lanes: "Lanes",
+  backlogSource: "Open issues with no lane label",
+  doneSource: "Closed issues and closed or merged pull requests",
   sourceLabel: (lane: string, standard: string, slots: number) =>
     slots === 1 ? `Label for ${lane}` : `Label for ${lane}: ${standard}`,
   create: (label: string) => `Create ${label}`,

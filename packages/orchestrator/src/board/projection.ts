@@ -47,7 +47,9 @@ const stateSources = (sources: ReadonlyArray<LaneSource>): ReadonlyArray<LaneIte
  * Returns the lanes of a board without a lane map: Backlog, one lane per label in `laneLabels`
  * sorted by name, then Done. A label named like a state lane keeps only the state lane.
  */
-const proposedLanes = (laneLabels: ReadonlyArray<GitHubLabelName>): ReadonlyArray<LaneDefinition> => {
+const proposedLanes = (
+  laneLabels: ReadonlyArray<GitHubLabelName>,
+): ReadonlyArray<LaneDefinition> => {
   const stateNames = new Set([backlogLane.name, doneLane.name].map(canonicalLabelName));
   const labels = [...laneLabels]
     .filter((label) => !stateNames.has(canonicalLabelName(label)))

@@ -15,7 +15,7 @@ export type LabelSlot = { readonly standard: GitHubLabelName; readonly source: s
 export type StandardLaneDraft = { readonly lane: Lane; readonly slots: ReadonlyArray<LabelSlot> };
 
 /** A label that the configuration declares or a loop references, offered as its own lane. */
-export type SuggestedLane = { readonly label: GitHubLabelName; readonly keep: boolean };
+type SuggestedLane = { readonly label: GitHubLabelName; readonly keep: boolean };
 
 /** The choices of the lane step. */
 export type LaneSetupDraft = {

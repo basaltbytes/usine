@@ -1,3 +1,4 @@
+import { backlogLane } from "@usine/config/board";
 import { canonicalLabelName } from "@usine/core/label";
 import { useId } from "react";
 import { Label } from "~/components/ui/label";
@@ -7,7 +8,7 @@ import {
   NativeSelectOption,
 } from "~/components/ui/native-select";
 import type { LabelSlot, StandardLaneDraft } from "~/features/projects/lib/lanes";
-import { laneSetupCopy as copy, stateLaneSources } from "~/features/projects/strings";
+import { laneSetupCopy as copy } from "~/features/projects/strings";
 
 // A select's value for `None`; a GitHub label name can't be empty.
 const NONE = "";
@@ -35,7 +36,9 @@ const SlotSelect = ({ lane, slot, slots, catalog, onChange }: SlotSelectProps) =
         onChange={(event) => onChange(event.target.value === NONE ? null : event.target.value)}
       >
         {missing && (
-          <NativeSelectOption value={slot.standard}>{copy.create(slot.standard)}</NativeSelectOption>
+          <NativeSelectOption value={slot.standard}>
+            {copy.create(slot.standard)}
+          </NativeSelectOption>
         )}
         {catalog.length > 0 && (
           <NativeSelectOptGroup label={copy.existing}>
@@ -64,7 +67,9 @@ export const LaneSourceFields = ({ entry, catalog, onChange }: LaneSourceFieldsP
   <li className="flex flex-col gap-2 border-b pb-4 last:border-b-0">
     <h2 className="text-md font-semibold">{entry.lane.name}</h2>
     {entry.slots.length === 0 ? (
-      <p className="text-sm text-muted-foreground">{stateLaneSources[entry.lane.name]}</p>
+      <p className="text-sm text-muted-foreground">
+        {entry.lane === backlogLane ? copy.backlogSource : copy.doneSource}
+      </p>
     ) : (
       entry.slots.map((slot, index) => (
         <SlotSelect

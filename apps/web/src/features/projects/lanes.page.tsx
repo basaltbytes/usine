@@ -33,7 +33,10 @@ const LaneSetupForm = ({ project, catalogs, initial, onDone }: LaneSetupFormProp
   const write = laneSetupWrite(draft, catalogs);
   const canMaintain = useCan("maintain", project);
   const admin = useCan("admin");
-  const save = useMutation({ mutationFn: () => saveProjectLanes(project, write), onSuccess: onDone });
+  const save = useMutation({
+    mutationFn: () => saveProjectLanes(project, write),
+    onSuccess: onDone,
+  });
   const blocked = !canMaintain
     ? copy.maintainRequired
     : write.labels.length > 0 && !admin

@@ -73,13 +73,13 @@ const githubLabel = (name: string) =>
   });
 
 const browserFetch = globalThis.fetch;
-let saved: unknown = null;
+let savedBody = "";
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), location.href);
   if (url.pathname === "/api/configuration/head")
     return Response.json({ number: 4 }, { headers: { "content-type": "application/json" } });
   if (url.pathname === "/api/projects/scratch/lanes") {
-    saved = await new Request(input, init).json();
+    savedBody = await new Request(input, init).text();
     return Response.json({
       number: 5,
       actor: null,
@@ -97,7 +97,7 @@ let root: Root;
 let queryClient: QueryClient;
 
 beforeEach(() => {
-  saved = null;
+  savedBody = "";
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -167,10 +167,12 @@ it("maps the Ready lane to an existing label and saves the lane map without a du
     .element(page.getByLabelText("Label for Review: review-passed"))
     .toHaveValue("Review-Passed");
   await ready.selectOptions("agent-ready");
-  await expect.element(page.getByRole("checkbox", { name: "Show a lane for triage" })).toBeChecked();
+  await expect
+    .element(page.getByRole("checkbox", { name: "Show a lane for triage" }))
+    .toBeChecked();
   await page.getByRole("button", { name: "Save lanes" }).click();
   await expect.poll(() => router.state.location.pathname).toBe("/projects/scratch");
-  expect(saved).toMatchObject({
+  expect(JSON.parse(savedBody)).toMatchObject({
     expected: 4,
     lanes: [
       { name: "Backlog", sources: [{ state: "issue-open" }] },

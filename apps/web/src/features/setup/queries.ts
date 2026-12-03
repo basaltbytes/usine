@@ -73,7 +73,8 @@ export const firstPage = () =>
   api((client) => client.overview()).then(
     ({ projects }) => {
       const project = projects.find(
-        ({ id, board }) => id !== undefined && board.lanes.some(({ origin }) => origin === "proposed"),
+        ({ id, board }) =>
+          id !== undefined && board.lanes.some(({ origin }) => origin === "proposed"),
       );
       return project?.id === undefined ? "/" : `/projects/${project.id}/lanes`;
     },
