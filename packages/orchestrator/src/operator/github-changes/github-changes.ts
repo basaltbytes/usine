@@ -8,6 +8,7 @@ import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import { type Attempt, AttemptId, AttemptWindow, windowHolds, windowOf } from "@usine/core/attempt";
 import type { RunId } from "@usine/core/run";
 import { type BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
+import { type LoopLabelRecord, LoopLabelRecords } from "@usine/engine/loop-labels";
 import type { RunStoreError } from "@usine/engine/engine";
 import { RunReader } from "@usine/engine/run-reader";
 import { TranscriptPageQuery } from "@usine/engine/transcript";
@@ -34,6 +35,7 @@ import {
   GitHubChangeView,
   LabelAddedView,
   LabelRemovedView,
+  LoopLabelsChangedView,
   ReviewedView,
   RunGitHubChangesView,
 } from "./view.ts";
@@ -114,6 +116,47 @@ const separateBoardMoves = (
   return { moves: moves.filter((move) => made.has(move)), rest };
 };
 
+/**
+ * Whether usine made this label change for `record`: same label and direction, recorded between
+ * the record time minus clock skew and the end of a move's span.
+ */
+const appliedBy = (change: LabelAdded | LabelRemoved) => (record: LoopLabelRecord) => {
+  const recorded = DateTime.toEpochMillis(record.at);
+  const earliest = recorded - CLOCK_SKEW_MILLIS;
+  const at = DateTime.toEpochMillis(change.at);
+  const name = canonicalLabelName(change.label.name);
+  return (
+    earliest - (earliest % 1_000) <= at &&
+    at <= recorded + MOVE_SPAN_MILLIS &&
+    (change._tag === "LabelAdded" ? record.added : record.removed).some(
+      (label) => canonicalLabelName(label) === name,
+    )
+  );
+};
+
+/**
+ * Splits the App's changes into the label changes that usine made for Loops' `labels`, by record,
+ * and the remaining changes. Drops records with no change on the timeline, such as labels that
+ * were already in the requested state.
+ */
+const separateLoopLabels = (
+  records: ReadonlyArray<LoopLabelRecord>,
+  changes: ReadonlyArray<ItemChange>,
+) => {
+  const made = new Map<LoopLabelRecord, Array<LabelAdded | LabelRemoved>>();
+  const rest: Array<ItemChange> = [];
+  for (const change of changes) {
+    if (change._tag !== "LabelAdded" && change._tag !== "LabelRemoved") {
+      rest.push(change);
+      continue;
+    }
+    const record = records.find(appliedBy(change));
+    if (record === undefined) rest.push(change);
+    else made.set(record, [...(made.get(record) ?? []), change]);
+  }
+  return { applied: made, rest };
+};
+
 const labelView = (label: RepositoryLabel) =>
   LabelView.make({
     name: GitHubLabelName.make(label.name),
@@ -131,6 +174,21 @@ const changeView = (change: ItemChange): GitHubChangeView =>
     Reviewed: ({ at, url, state }) => ReviewedView.make({ at: DateTime.formatIso(at), url, state }),
   });
 
+const loopLabelsView = (
+  record: LoopLabelRecord,
+  changes: ReadonlyArray<LabelAdded | LabelRemoved>,
+) =>
+  LoopLabelsChangedView.make({
+    at: DateTime.formatIso(record.at),
+    moment: record.moment,
+    added: changes.flatMap((change) =>
+      change._tag === "LabelAdded" ? [labelView(change.label)] : [],
+    ),
+    removed: changes.flatMap((change) =>
+      change._tag === "LabelRemoved" ? [labelView(change.label)] : [],
+    ),
+  });
+
 const moveView = (move: BoardMoveRecord) =>
   BoardMovedView.make({
     at: DateTime.formatIso(move.at),
@@ -143,6 +201,7 @@ const makeRunGitHubChanges = Effect.gen(function* () {
   const history = yield* GitHubItemHistory;
   const app = yield* GitHubApp;
   const boardMoves = yield* BoardMoves;
+  const loopLabels = yield* LoopLabelRecords;
   const cache = yield* Ref.make(new Map<string, ReadonlyArray<GitHubChangeView>>());
 
   // Attempts that ended before end times were recorded end at their last transcript row.
@@ -268,7 +327,7 @@ const makeRunGitHubChanges = Effect.gen(function* () {
       );
       const since = DateTime.makeUnsafe(earliest - (earliest % 1_000));
       // A move recorded shortly before the earliest window can still appear in it.
-      const [timelines, recorded] = yield* Effect.all(
+      const [timelines, recorded, applied] = yield* Effect.all(
         [
           Effect.forEach(
             [
@@ -299,13 +358,18 @@ const makeRunGitHubChanges = Effect.gen(function* () {
             snapshot.itemKey,
             DateTime.subtract(since, { milliseconds: MOVE_SPAN_MILLIS }),
           ),
+          loopLabels.onItem(
+            snapshot.itemKey,
+            DateTime.subtract(since, { milliseconds: CLOCK_SKEW_MILLIS }),
+          ),
         ],
         { concurrency: "unbounded" },
       );
       const byActor = new Map(timelines);
       const appChanges = byActor.get(appActor) ?? [];
-      const { moves, rest } = separateBoardMoves(recorded, appChanges);
-      byActor.set(appActor, rest);
+      const { moves, rest: withoutMoves } = separateBoardMoves(recorded, appChanges);
+      const usine = separateLoopLabels(applied, withoutMoves);
+      byActor.set(appActor, usine.rest);
       const attributed = new Map<AttemptId, ReadonlyArray<ItemChange>>();
       for (const [actor, changes] of byActor) {
         const matching = windows.filter(
@@ -343,6 +407,11 @@ const makeRunGitHubChanges = Effect.gen(function* () {
               });
             return during ? [{ at, view: moveView(move) }] : [];
           }),
+          ...[...usine.applied].flatMap(([record, changes]) =>
+            record.attemptId === window.attemptId
+              ? [{ at: DateTime.toEpochMillis(record.at), view: loopLabelsView(record, changes) }]
+              : [],
+          ),
         ];
         fresh.set(
           window.attemptId,
@@ -361,7 +430,8 @@ const makeRunGitHubChanges = Effect.gen(function* () {
         since: DateTime.formatIso(since),
         appChanges: timelines.reduce((count, [, changes]) => count + changes.length, 0),
         boardMoves: recorded.length,
-        boardMoveChanges: appChanges.length - rest.length,
+        boardMoveChanges: appChanges.length - withoutMoves.length,
+        loopLabelChanges: withoutMoves.length - usine.rest.length,
         placed: placeable.reduce(
           (count, { attemptId }) => count + (attributed.get(attemptId)?.length ?? 0),
           0,
@@ -387,10 +457,11 @@ const makeRunGitHubChanges = Effect.gen(function* () {
 });
 
 /**
- * Reads the agent's label, comment, and review changes and the operator's board moves on the run's
- * GitHub item during each attempt, using the configured kind of its worker. A removed worker's
- * writer is unknown, so its agent changes are omitted. Label changes made by a recorded board move
- * are the operator's. Another exe.dev VM writing in the same attempt window can be attributed to
+ * Reads the agent's label, comment, and review changes, the label changes that usine made for the
+ * loop's `labels`, and the operator's board moves on the run's GitHub item during each attempt,
+ * using the configured kind of its worker. A removed worker's writer is unknown, so its agent
+ * changes are omitted. Label changes made by a recorded board move are the operator's, and those
+ * made by a recorded loop label change are usine's. Another exe.dev VM writing in the same attempt window can be attributed to
  * the attempt because exe.dev VMs share one integration bot.
  */
 export class RunGitHubChanges extends Context.Service<

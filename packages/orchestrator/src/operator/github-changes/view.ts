@@ -1,5 +1,6 @@
 import { LaneName } from "@usine/config/board";
 import { AttemptId } from "@usine/core/attempt";
+import { LoopLabelMoment } from "@usine/core/loop";
 import { ReviewState } from "@usine/github/item-history";
 import { type Brand, Schema } from "effect";
 import { LabelView } from "../board.ts";
@@ -72,8 +73,27 @@ export class BoardMovedView extends Schema.TaggedClass<
 }) {}
 
 /**
- * A change on the Run's GitHub Item during an Attempt: one made by the Agent, or an operator Board
- * move.
+ * The labels that usine changed on the Run's Item for its Loop's `labels`, at the start of the
+ * Attempt or on its question or blocker. Lists only the labels that changed, with GitHub's current
+ * label definitions.
+ */
+export class LoopLabelsChangedView extends Schema.TaggedClass<
+  LoopLabelsChangedView,
+  Brand.Brand<"@usine/orchestrator/operator/github-changes/LoopLabelsChangedView">
+>("@usine/orchestrator/LoopLabelsChangedView")("LoopLabelsChanged", {
+  /** The time before usine sent the first label request, as an ISO 8601 timestamp. */
+  at: Schema.String,
+  /** When usine applied the change. */
+  moment: LoopLabelMoment,
+  /** The labels that usine added. */
+  added: Schema.Array(LabelView),
+  /** The labels that usine removed. */
+  removed: Schema.Array(LabelView),
+}) {}
+
+/**
+ * A change on the Run's GitHub Item during an Attempt: one made by the Agent, a label change that
+ * usine made for the Loop, or an operator Board move.
  */
 export const GitHubChangeView = Schema.Union([
   LabelAddedView,
@@ -81,10 +101,11 @@ export const GitHubChangeView = Schema.Union([
   CommentedView,
   ReviewedView,
   BoardMovedView,
+  LoopLabelsChangedView,
 ]);
 /**
- * A change on the run's GitHub item during an attempt: one made by the agent, or an operator board
- * move.
+ * A change on the run's GitHub item during an attempt: one made by the agent, a label change that
+ * usine made for the loop, or an operator board move.
  */
 export type GitHubChangeView = typeof GitHubChangeView.Type;
 

@@ -1216,6 +1216,7 @@ export {
   CommentedView,
   ReviewedView,
   BoardMovedView,
+  LoopLabelsChangedView,
   GitHubChangeView,
   AttemptGitHubChangesView,
   RunGitHubChangesView,

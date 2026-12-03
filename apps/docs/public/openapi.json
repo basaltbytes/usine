@@ -68829,6 +68829,24 @@
               "pattern": "^\\S(?:.*\\S)?$",
               "maxLength": 50
             }
+          },
+          "labels": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/_usine_orchestrator_LoopLabelsViewEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "undeclaredLabelChanges": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\S(?:.*\\S)?$",
+              "maxLength": 50
+            }
           }
         },
         "required": [
@@ -68850,8 +68868,73 @@
           "paused",
           "undeclaredLabels",
           "outcomeLabels",
-          "undeclaredOutcomeLabels"
+          "undeclaredOutcomeLabels",
+          "labels",
+          "undeclaredLabelChanges"
         ],
+        "additionalProperties": false
+      },
+      "_usine_orchestrator_LoopLabelsViewEncoded": {
+        "type": "object",
+        "properties": {
+          "onStart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoopLabelChangeEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "onQuestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoopLabelChangeEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "onBlocked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoopLabelChangeEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "onStart",
+          "onQuestion",
+          "onBlocked"
+        ],
+        "additionalProperties": false
+      },
+      "LoopLabelChangeEncoded": {
+        "type": "object",
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\S(?:.*\\S)?$",
+              "maxLength": 50
+            }
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\S(?:.*\\S)?$",
+              "maxLength": 50
+            }
+          }
+        },
         "additionalProperties": false
       },
       "_usine_orchestrator_LoopSelectorViewEncoded": {
@@ -72098,6 +72181,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_BoardMovedViewEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_orchestrator_LoopLabelsChangedViewEncoded"
                 }
               ]
             }
@@ -72106,6 +72192,48 @@
         "required": [
           "attemptId",
           "changes"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_orchestrator_LoopLabelsChangedViewEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "LoopLabelsChanged"
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "moment": {
+            "type": "string",
+            "enum": [
+              "start",
+              "question",
+              "blocked"
+            ]
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_orchestrator_LabelViewEncoded"
+            }
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_orchestrator_LabelViewEncoded"
+            }
+          }
+        },
+        "required": [
+          "_tag",
+          "at",
+          "moment",
+          "added",
+          "removed"
         ],
         "additionalProperties": false
       },
@@ -75512,6 +75640,9 @@
           "unfinishedCiAttemptId": {
             "type": "string",
             "minLength": 1
+          },
+          "labelChangeFailure": {
+            "$ref": "#/components/schemas/_usine_orchestrator_LabelChangeFailureViewEncoded"
           }
         },
         "required": [
@@ -75522,6 +75653,46 @@
           "loop",
           "failure",
           "fixRun"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_orchestrator_LabelChangeFailureViewEncoded": {
+        "type": "object",
+        "properties": {
+          "moment": {
+            "type": "string",
+            "enum": [
+              "start",
+              "question",
+              "blocked"
+            ]
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\S(?:.*\\S)?$",
+              "maxLength": 50
+            }
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\S(?:.*\\S)?$",
+              "maxLength": 50
+            }
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "moment",
+          "added",
+          "removed",
+          "message"
         ],
         "additionalProperties": false
       },
