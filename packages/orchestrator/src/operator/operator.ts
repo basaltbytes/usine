@@ -1321,6 +1321,7 @@ export {
   CycleBudgetNeed,
   CycleBudgetResetView,
   RunFailureNeed,
+  LabelChangeFailureView,
   PollFailureNeed,
   PreflightFindingNeed,
   BoardProjectionNeed,
@@ -1342,6 +1343,7 @@ export {
 export {
   LoopSelectorView,
   LoopFileView,
+  LoopLabelsView,
   QuarantinedLoopView,
   AgentFileView,
   InvalidAgentView,

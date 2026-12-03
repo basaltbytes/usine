@@ -4,7 +4,8 @@ import { ConfigFileError } from "@usine/config/file";
 import { BillingPool } from "@usine/core/agent/pool";
 import { PoolLogin } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, CapacityGroup } from "@usine/core/attempt";
-import { LoopName } from "@usine/core/loop";
+import { GitHubLabelName } from "@usine/core/label";
+import { LoopLabelMoment, LoopName } from "@usine/core/loop";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
 import { EventId } from "@usine/core/event";
 import { RepositoryName } from "@usine/core/repository";
@@ -40,6 +41,21 @@ export class ApprovalNeed extends Schema.TaggedClass<
   item: Schema.NullOr(BoardItemLink),
 }) {}
 
+/** A label change that the Run's Loop declares and GitHub refused for the failed Attempt. */
+export class LabelChangeFailureView extends Schema.Class<
+  LabelChangeFailureView,
+  Brand.Brand<"@usine/orchestrator/operator/need/LabelChangeFailureView">
+>("@usine/orchestrator/LabelChangeFailureView")({
+  /** When usine applied the change: at the start of the attempt, or on its question or blocker. */
+  moment: LoopLabelMoment,
+  /** The labels that the change adds. */
+  added: Schema.Array(GitHubLabelName),
+  /** The labels that the change removes. */
+  removed: Schema.Array(GitHubLabelName),
+  /** Why GitHub refused the change. */
+  message: Schema.NonEmptyString,
+}) {}
+
 /**
  * A failed Run that needs an operator decision. After a `QuestionFailure` or `BlockedFailure`, the
  * Item's next state opens no Run of the Loop (ADR 0017).
@@ -68,6 +84,11 @@ export class RunFailureNeed extends Schema.TaggedClass<
    * head passes, applying the wait's completion labels names it. Absent for other failures.
    */
   unfinishedCiAttemptId: Schema.optionalKey(AttemptId),
+  /**
+   * The newest label change of the failed Attempt that GitHub refused, such as the change of its
+   * question or blocker. Absent when every change applied.
+   */
+  labelChangeFailure: Schema.optionalKey(LabelChangeFailureView),
 }) {}
 
 /** A repository poll failure that needs operator attention. */

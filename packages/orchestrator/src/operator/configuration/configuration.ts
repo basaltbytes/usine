@@ -28,6 +28,7 @@ import {
   LabelStateView,
   LaneConfigurationView,
   LoopFileView,
+  LoopLabelsView,
   LoopSelectorView,
   QuarantinedLoopView,
   RemovedWorkerView,
@@ -177,7 +178,10 @@ const makeOperatorConfiguration = Effect.gen(function* () {
     );
     const undeclared = (
       loop: LoopName,
-      tag: "UndeclaredTriggerLabelWarning" | "UndeclaredOutcomeLabelWarning",
+      tag:
+        | "UndeclaredTriggerLabelWarning"
+        | "UndeclaredOutcomeLabelWarning"
+        | "UndeclaredLabelChangeWarning",
     ) =>
       instance.warnings.flatMap((warning) =>
         warning._tag === tag && warning.loop === loop ? [warning.label] : [],
@@ -212,6 +216,16 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         undeclaredLabels: undeclared(loop.name, "UndeclaredTriggerLabelWarning"),
         outcomeLabels: loop.outcomeLabels,
         undeclaredOutcomeLabels: undeclared(loop.name, "UndeclaredOutcomeLabelWarning"),
+        labels: Option.getOrNull(
+          Option.map(loop.labels, ({ onStart, onQuestion, onBlocked }) =>
+            LoopLabelsView.make({
+              onStart: Option.getOrNull(onStart),
+              onQuestion: Option.getOrNull(onQuestion),
+              onBlocked: Option.getOrNull(onBlocked),
+            }),
+          ),
+        ),
+        undeclaredLabelChanges: undeclared(loop.name, "UndeclaredLabelChangeWarning"),
       }),
     );
     const agents = instance.agents.map((file) =>

@@ -1,3 +1,5 @@
+import { noLoopLabelRecords } from "./support/loop-labels.ts";
+import { LoopLabelRecord, LoopLabelRecords } from "@usine/engine/loop-labels";
 import { catalog } from "@usine/agents/harness";
 import { BillingPool, BillingPools } from "@usine/core/agent/pool";
 import { idleCiMonitor } from "./support/ci.ts";
@@ -97,6 +99,7 @@ import {
   GitHubPushFailure,
   InfraFailure,
   ProviderCapacityFailure,
+  QuestionFailure,
 } from "@usine/core/attempt/failure";
 import { AttemptCanceled, AttemptFailed } from "@usine/core/attempt/outcome";
 import * as RunState from "@usine/core/run/state";
@@ -158,7 +161,7 @@ import {
   TailTranscriptRequest,
 } from "../src/operator/transcript.ts";
 import { FailureView, LocalWorkerAccess, SshWorkerAccess } from "../src/operator/attempt.ts";
-import { PoolLimitNeed } from "../src/operator/need.ts";
+import { LabelChangeFailureView, PoolLimitNeed } from "../src/operator/need.ts";
 import {
   BackendUnavailableError,
   boardTaskRuns,
@@ -524,6 +527,8 @@ const testLayer = (
   /** The CI fix Run of each source Run that the reader reports. */
   ciFixRuns: ReadonlyMap<RunId, CiFixRun> = new Map(),
   capacityWaits: Effect.Effect<ReadonlyArray<CapacityWait>> = Effect.succeed([]),
+  /** The label changes that the Loops' `labels` applied, or failed to apply. */
+  loopLabelRecords: Layer.Layer<LoopLabelRecords> = noLoopLabelRecords,
 ) => {
   const acknowledged: Array<AttentionAcknowledgement> = [];
   const readTranscript = (query: TranscriptQuery) =>
@@ -792,6 +797,7 @@ const testLayer = (
         ),
     }),
     budgets,
+    loopLabelRecords,
     runs,
     reader,
     controls,
@@ -1808,6 +1814,98 @@ describe("Operator", () => {
           ),
         );
       }
+    }),
+  );
+
+  it.effect("names the label change that GitHub refused after a question in Needs attention", () =>
+    Effect.gen(function* () {
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const original = snapshot.attempts[0];
+      assert(original !== undefined);
+      const failed = RunSnapshot.make({
+        ...snapshot,
+        run: Run.make({
+          ...snapshot.run,
+          state: RunState.Failed.make({ unfinishedCi: Option.none() }),
+        }),
+        attempts: [
+          Attempt.make({
+            ...original,
+            outcome: Option.some(
+              AttemptFailed.make({
+                failure: QuestionFailure.make({ question: "Which transport?" }),
+              }),
+            ),
+          }),
+        ],
+      });
+      const refused = (attemptId: AttemptId) =>
+        LoopLabelRecord.make({
+          runId: failed.run.id,
+          attemptId,
+          loop: loopName,
+          repository,
+          itemKey: failed.itemKey,
+          moment: "question",
+          at: DateTime.makeUnsafe("2026-12-03T10:00:00Z"),
+          added: [GitHubLabelName.make("ready-for-agent")],
+          removed: [],
+          failure: Option.some("Label does not exist"),
+        });
+      const records = (found: ReadonlyArray<LoopLabelRecord>) =>
+        Layer.succeed(LoopLabelRecords)({
+          record: () => Effect.void,
+          onItem: () => Effect.succeed([]),
+          failed: (attemptIds) =>
+            Effect.succeed(found.filter(({ attemptId }) => attemptIds.includes(attemptId))),
+        });
+      const needFor = (found: ReadonlyArray<LoopLabelRecord>) =>
+        Effect.gen(function* () {
+          const overview = yield* (yield* Operator).overview;
+          const need = overview.needsYou.find((entry) => entry._tag === "RunFailureNeed");
+          assert(need?._tag === "RunFailureNeed");
+          return need;
+        }).pipe(
+          Effect.provide(
+            testLayer(
+              approved,
+              moved,
+              reads,
+              revision,
+              failed,
+              noCycleBudgets,
+              undefined,
+              [],
+              [],
+              [],
+              undefined,
+              {},
+              undefined,
+              undefined,
+              new Map(),
+              undefined,
+              records(found),
+            ).pipe(Layer.provide(fixtureCurrentInstance)),
+          ),
+        );
+
+      const need = yield* needFor([refused(original.id)]);
+      assert.deepStrictEqual(
+        need.labelChangeFailure,
+        LabelChangeFailureView.make({
+          moment: "question",
+          added: [GitHubLabelName.make("ready-for-agent")],
+          removed: [],
+          message: "Label does not exist",
+        }),
+      );
+      const applied = yield* needFor([]);
+      // A failure whose changes applied keeps the attention revision it had before the key existed.
+      assert.isFalse("labelChangeFailure" in applied);
+      assert.notInclude(attentionKey(applied).revision, "labelChangeFailure");
     }),
   );
 

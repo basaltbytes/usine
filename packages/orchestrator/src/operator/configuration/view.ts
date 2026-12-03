@@ -4,7 +4,7 @@ import { AgentPersona, AgentName } from "@usine/core/agent";
 import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { GatewaySlot } from "@usine/core/agent/provider";
 import { CycleLimit } from "@usine/core/cycle-budget";
-import { LoopName, LoopPermissions, OutcomeLabels } from "@usine/core/loop";
+import { LoopLabelChange, LoopName, LoopPermissions, OutcomeLabels } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
@@ -50,6 +50,19 @@ export class LoopSelectorView extends Schema.Class<
   tags: RegistryTag.pipe(Schema.Array, Schema.NullOr),
 }) {}
 
+/** The label changes that usine applies to a run's item for its loop; null where none is declared. */
+export class LoopLabelsView extends Schema.Class<
+  LoopLabelsView,
+  Brand.Brand<"@usine/orchestrator/operator/configuration/view/LoopLabelsView">
+>("@usine/orchestrator/LoopLabelsView")({
+  /** Applied when an attempt starts, before the agent runs. */
+  onStart: Schema.NullOr(LoopLabelChange),
+  /** Applied when an attempt ends with a question. */
+  onQuestion: Schema.NullOr(LoopLabelChange),
+  /** Applied when an attempt ends with a blocker. */
+  onBlocked: Schema.NullOr(LoopLabelChange),
+}) {}
+
 /** A parsed Loop file with its runtime pause state. */
 export class LoopFileView extends Schema.Class<
   LoopFileView,
@@ -93,6 +106,10 @@ export class LoopFileView extends Schema.Class<
   outcomeLabels: OutcomeLabels,
   /** Outcome labels that `usine.yaml` doesn't declare in `labels`. */
   undeclaredOutcomeLabels: Schema.Array(GitHubLabelName),
+  /** The label changes that usine applies to the run's item, or null when the agent changes them. */
+  labels: Schema.NullOr(LoopLabelsView),
+  /** Labels that the loop's `labels` changes and `usine.yaml` doesn't declare in `labels`. */
+  undeclaredLabelChanges: Schema.Array(GitHubLabelName),
 }) {}
 
 /** A Loop file that failed to load and opens no Runs, with the failed stage and reason. */
