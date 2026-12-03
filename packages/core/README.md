@@ -152,9 +152,9 @@ Run `pnpm --filter @usine/core check` after building dependencies to check TypeS
 
 `@usine/core/step/output` exports `StepOutput`, `StepOutputRef`, their branded fields, and the output limits. `StepResult.outputs` contains metadata only and defaults to an empty array when reading older results. `StepCompletion` (`/step/result`) contains the result and full output documents for executor transport and durable recovery.
 
-`OutcomeLabels` (`/loop`) defines the labels that can prove a loop completed its task. An empty list disables verification; otherwise, any one listed label satisfies the requirement. Each entry is a `GitHubLabelName`.
+`LoopLabelChange` (`/loop`) is a label change that usine applies to a run's item: `add` and `remove` lists of `GitHubLabelName`, each unique ignoring case and empty by default. `LoopLabelMoment` (`LOOP_LABEL_MOMENTS`) names when usine applies it: `start`, `question`, `blocked`, or `outcome`; `LoopStageMoment` excludes `outcome`.
 
-`LoopLabelChange` (`/loop`) is a label change that usine applies to a run's item: `add` and `remove` lists of `GitHubLabelName`, each unique ignoring case and empty by default. `LoopLabelMoment` (`LOOP_LABEL_MOMENTS`) names when usine applies it: `start`, `question`, or `blocked`.
+`LoopOutcomes` (`/loop`) maps each `OutcomeName`, kebab-case, to a `LoopOutcome`: its `when` text for the agent and its `add` and `remove` lists. A key that isn't an `OutcomeName` fails decoding at its path. `markedOutcome(report)` returns the name inside the `[usine:outcome <name>]` marker that starts a report, and `outcomeMarker(name)` writes it. `StepResult.outcome` records the outcome that usine applied for a result, and `RunState.Failed.pickableOutcomes` the outcomes that the operator can pick when a report named none that usine could apply; `RunState.pickOutcome` moves such a run to `Succeeded`.
 
 `@usine/core/label` exports `GitHubLabelName`, a trimmed label name of at most 50 characters, `canonicalLabelName`, the case-insensitive comparison key that GitHub uses, and `uniqueLabelNames`, a filter that rejects two names that GitHub treats as the same label.
 

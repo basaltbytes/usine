@@ -21,8 +21,7 @@ The names below identify fields in the text editor. The form provides controls f
 | `max_cycles` | integer ≥ 1 | `3` | Runs this loop can open on one item between operator resets. |
 | `permissions` | `write` or `read` | `write` | Repository content access of each attempt's GitHub token. |
 | `priority` | integer or integer CEL expression | `0` | Queue priority, with higher values first. |
-| `outcome_labels` | list of label names | `[]` | At least one must be added to the item during an attempt of the run before the agent completes. Not allowed on schedule loops. |
-| `labels` | label changes | omitted | Labels that usine changes on the item when an attempt starts and when it ends with a question or a blocker. Not allowed on schedule loops. |
+| `labels` | label changes | omitted | Labels that usine changes on the item when an attempt starts, when it ends with a question or a blocker, and for the run's named outcome. Not allowed on schedule loops. |
 | `ci` | CI policy | omitted | Required checks and fix loop after an agent pushes. |
 
 For example, choose the issue stream, agent `developer`, approval `required`, and this condition:
@@ -86,24 +85,6 @@ The entry identifies the most recently blocked loop, including a loop blocked by
 
 The setting limits the attempt's token. Local children run as the orchestrator's Unix user and can access that user's other credentials. SSH attempt containers mount only their checkout and credential directory. See [Workers](/reference/configuration/workers/).
 
-## Outcome labels
-
-Set `outcome_labels: [review-passed, agent-review-findings]` for a review loop that must publish a verdict. Before usine accepts the agent's completion, it reads the item's label events from GitHub. One of the configured labels must have been added during the attempt by the GitHub account that the attempt writes as. A retry can also reuse a verdict that an earlier attempt of the same run added during that earlier attempt, even when adding the label again produces no new GitHub event. The label counts even if it was removed before the attempt settled, for example by a fix loop that removes `agent-review-findings` when it starts its run. A label added between two attempts, or left on the item from an earlier run, doesn't count. Label names match without case sensitivity.
-
-Attempts on local, SSH, and Cloudflare workers write as the GitHub App's bot account, which usine also uses for `on_green` labels and board moves. Attempts on exe.dev workers write as the exe.dev GitHub integration's bot account. usine records the worker's kind when an attempt starts, so a later change to the worker's kind doesn't change the account that it reads for that attempt.
-
-GitHub records no event when a label is added to an item that already has it. If a verdict label from an earlier run is still on the item, the task must remove that label before adding it again; otherwise the run fails with a missing outcome label. For example, require the agent to remove both verdict labels, then add the one for its result.
-
-If usine can't read the label events, it checks the item's current labels instead. If no configured label counts, the attempt and run fail with `AgentFailure` and appear in **Needs attention**. The attempt keeps the agent's final message and recorded facts, and the run page and run drawer show that message under **Final report**, after the failure.
-
-The label-event read, including bot-account lookup and all accounts used by the run, has a 15-second timeout. The current-label read has its own 15-second timeout. usine retries a read twice, after one and two seconds, after timeouts, transport failures, server errors, rate limits, and responses that usine can't read, such as a body that fails partway through. A missing item, a definite refusal such as a 401, 403, or 404 response, or a timeline of more than ten pages of 100 events ends the read without a retry. If the current labels can't be read either, the attempt and run fail with `AgentFailure` in **Needs attention**. A read that times out three times takes about 48 seconds, so when both reads time out, the attempt keeps its worker slot for about 96 seconds before it fails. Verification retries only the reads; it doesn't rerun the agent.
-
-The empty default disables verification. The requirement is saved with the event, so retry and restart retain it; **Run again** uses the current loop setting. Outcome labels apply when the agent ends. For labels applied after CI passes, use the [CI policy's `on_green`](#completion-labels) or the handoff's `on_green` actions instead. Don't list an `on_green` label in `outcome_labels`: usine checks the outcome labels when the agent ends, before the CI wait starts, so the label isn't there yet and the run fails.
-
-A schedule loop can't set `outcome_labels` because its runs have no item to label; the loop fails to load with a schema error. Labels that differ only in letter case are rejected. A label that `usine.yaml` doesn't declare under `labels` still loads, but usine logs `Loop outcome label is not a declared GitHub label` at startup and each time it applies a configuration revision, and the loop's page in **Configuration > Loops** shows a warning next to its outcome labels.
-
-Earlier versions accepted outcome labels on a schedule loop and labels that differ only in letter case. When usine opens a stored configuration that contains them, it removes the schedule loop's outcome labels and each repeated label, keeping the first spelling. It records the change in one configuration revision without an actor and logs `Removed stored outcome labels that the loop rules reject` for each loop. If the configuration is still invalid after this change, usine leaves the stored values unchanged and logs `Kept stored values; the upgraded configuration is invalid` with the problems. See [Stored configuration](/reference/configuration/config/#stored-configuration). In **Configuration > History**, a stored loop value that the current rules reject appears as YAML of its stored fields.
-
 ## Label changes
 
 `labels` declares the label changes that usine applies to the issue or pull request that started the run, so the agent doesn't change them:
@@ -124,6 +105,7 @@ labels:
 | `on_start` | label change | omitted | Applied when an attempt of the run starts, before the agent runs. |
 | `on_question` | label change | omitted | Applied when an attempt ends with a question, from `[usine:question]` or from the decision model. |
 | `on_blocked` | label change | omitted | Applied when an attempt ends with a blocker, from `[usine:blocked]` or from the decision model. |
+| `outcomes` | named outcomes | omitted | The run's successful ends. The agent picks one, and usine applies its label change when the run succeeds. See [Outcomes](#outcomes). |
 
 Each label change has `add` and `remove`, two lists of label names that default to `[]`. usine adds the labels, then removes the others. A label can't be in both lists of one change, and labels that differ only in letter case are rejected. Adding a label that the item has and removing one that it doesn't have change nothing, so a retry or a later attempt of the run applies the change again safely.
 
@@ -133,9 +115,50 @@ usine applies `on_question` and `on_blocked` when the attempt ends with its ques
 
 usine reads the changes from the loop's current definition when it applies them, and writes them with the GitHub App's token. The run page shows them apart from the agent's own label changes. usine logs each applied, refused, and skipped change with the run, attempt, loop, and labels.
 
-When a loop declares `labels`, usine adds a sentence to the task, before any CI handoff instructions, that tells the agent that usine moves the item's labels and not to add or remove labels. If the loop also sets `outcome_labels`, the sentence lets the agent add one of them. The task that usine records for a CI fix excludes the sentence, and the fix's task gets the sentence of its own loop.
+When a loop declares `labels`, usine adds a sentence to the task, before any outcome list and CI handoff instructions, that tells the agent that usine moves the item's labels and not to add or remove labels. The task that usine records for a CI fix excludes the sentence, and the fix's task gets the sentence of its own loop.
 
 A schedule loop can't set `labels` because its runs have no item to label; the loop fails to load with a schema error at `labels`. A label that `usine.yaml` doesn't declare under `labels` still loads, but usine logs `Loop label change uses a label that isn't declared`, and the loop's page in **Configuration > Loops** shows a warning under **Label changes**.
+
+### Outcomes
+
+`labels.outcomes` names the ways a run can succeed. The agent picks one, and usine applies its label change to the issue or pull request that started the run. A review loop declares its verdicts:
+
+```yaml
+labels:
+  on_start:
+    remove: [ready-for-review]
+  outcomes:
+    passed:
+      when: You posted the review and it has no blocking finding.
+      add: [ready-to-merge]
+      remove: [agent-review-findings]
+    findings:
+      when: You posted a review with at least one blocking finding.
+      add: [agent-review-findings]
+    head-moved:
+      when: The pull request's head is no longer the commit you were asked to review.
+      add: [ready-for-review]
+```
+
+Each outcome name is kebab-case and unique in the loop. `when` is required: it tells the agent when its work ends with that outcome. `add` and `remove` default to `[]`, so an outcome can change no label, and a label can't be in both lists.
+
+The agent starts its final report with `[usine:outcome <name>]`, for example `[usine:outcome findings]`. usine adds the instructions to the task after the label sentence: one line per outcome with its marker and its `when` text, on one line. You don't write them in the prompt. The task that usine records excludes them. A child's report with the marker decides the same way, and the decision model doesn't answer a report with an outcome marker. `[usine:question]`, `[usine:blocked]`, and `[usine:failed]` take precedence over an outcome marker.
+
+When an attempt of a loop with outcomes would succeed:
+
+- If its report names a declared outcome, usine applies the outcome's label change, records the outcome on the attempt, and the run succeeds. The run page shows the outcome of each attempt.
+- If its report has no outcome marker, or names an outcome that the loop doesn't declare, the attempt and run fail with an `AgentFailure` in **Needs attention**. The message names the loop's outcomes. usine applies no label and picks no default. The attempt keeps the report, which the run page shows under **Final report**.
+- A loop with exactly one outcome needs no marker: every successful attempt ends with that outcome, and usine adds no outcome list to the task.
+
+If GitHub refuses the outcome's label change, the attempt and run also fail with an `AgentFailure` in **Needs attention** that names the change. If you cancel the run while usine writes the change, usine reverts it.
+
+The **Needs attention** entry of a run that failed without an outcome that usine could apply lists the loop's outcomes. Pick one to apply its label change, record it on the attempt, resolve the failure, and close the run as succeeded. The operator API does the same with `POST /api/runs/{runId}/pick-outcome`. usine reads each outcome's label change from the loop's current definition when it applies it, and logs each decision: an applied outcome, a missing marker, an undeclared name, and an outcome that the operator picked.
+
+A loop with a `ci` policy can't declare outcomes; the loop fails to load with a schema error at `labels.outcomes`. A schedule loop can't set `labels` at all.
+
+#### Retired outcome labels
+
+Earlier versions required a verdict label with `outcome_labels`. `labels.outcomes` replaces it, with no compatibility period. A loop file or stored loop that sets `outcome_labels` fails validation with a message that names `labels.outcomes`. When usine opens a stored configuration that has such a loop, it quarantines that loop, runs the others, and logs `Quarantined a stored loop that declares outcome_labels; rewrite it with labels.outcomes`. **Configuration > History** still shows the stored value. Rewrite the loop with `labels.outcomes` to run it again.
 
 ## Priority
 

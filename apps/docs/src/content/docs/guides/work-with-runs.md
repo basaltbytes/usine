@@ -31,6 +31,15 @@ The overview lists every selected board task, including completed tasks in the D
 
 The overview response includes every open run and the latest 50 closed runs across the instance. Needs attention includes unresolved failures even when they are older than this list. Open a task or a run to read its complete history and prompts. The board card's **Run history** menu loads the task's full run list when you open it.
 
+## Pick a run's outcome
+
+A loop can declare named [outcomes](/reference/configuration/loops/#outcomes), and the agent picks one with `[usine:outcome <name>]` at the start of its final report. When the report has no marker, names an outcome that the loop doesn't declare, or GitHub refuses the outcome's label change, the run fails with an agent failure in **Needs attention**. The entry lists the loop's outcomes under **Pick the outcome**.
+
+1. Open the run and read the agent's report under **Final report**, after the failure.
+2. In the **Needs attention** entry, select the outcome that matches the report.
+
+usine applies the outcome's label change, records it on the attempt, resolves the failure, and closes the run as succeeded. The run page shows the outcome that you picked. If the run or the loop's outcomes changed since the entry loaded, usine refuses the pick; refresh the run and pick again. Members with operate access can pick an outcome, and the operator API exposes the action as `POST /api/runs/{runId}/pick-outcome` with the failed `attemptId` and the `outcome`.
+
 ## Pool usage warnings
 
 **Needs attention** shows a pool usage warning when a primary or secondary window reaches 80% and its reset time is in the future. The entry shows the current percentage and reset time.

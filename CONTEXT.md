@@ -97,6 +97,10 @@ _Avoid_: run model, workflow, state machine
 The work for one event of a loop. Only one run per dedup key can be open. Open states are `pending`, `waiting`, `queued`, `running`, and `awaiting CI`; closed states are `succeeded`, `handed off`, `failed`, and `canceled`.
 _Avoid_: execution, job, workflow run
 
+**Outcome**:
+A named successful end of a loop's run, with the label changes that usine applies to the item when the run ends with it. The agent picks one with the outcome marker, or the operator picks one in Needs attention.
+_Avoid_: verdict label, outcome label
+
 **CI wait**:
 The interval after an agent session ends during which a run waits for checks on its recorded pull request head.
 
