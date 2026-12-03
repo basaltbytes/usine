@@ -1842,14 +1842,14 @@ describe("Operator", () => {
           }),
         ],
       });
-      const refused = (attemptId: AttemptId) =>
+      const refused = (attemptId: AttemptId, moment: "start" | "question" = "question") =>
         LoopLabelRecord.make({
           runId: failed.run.id,
           attemptId,
           loop: loopName,
           repository,
           itemKey: failed.itemKey,
-          moment: "question",
+          moment,
           at: DateTime.makeUnsafe("2026-12-03T10:00:00Z"),
           added: [GitHubLabelName.make("ready-for-agent")],
           removed: [],
@@ -1862,7 +1862,7 @@ describe("Operator", () => {
           failed: (attemptIds) =>
             Effect.succeed(found.filter(({ attemptId }) => attemptIds.includes(attemptId))),
         });
-      const needFor = (found: ReadonlyArray<LoopLabelRecord>) =>
+      const needFor = (found: ReadonlyArray<LoopLabelRecord>, current: RunSnapshot = failed) =>
         Effect.gen(function* () {
           const overview = yield* (yield* Operator).overview;
           const need = overview.needsYou.find((entry) => entry._tag === "RunFailureNeed");
@@ -1875,7 +1875,7 @@ describe("Operator", () => {
               moved,
               reads,
               revision,
-              failed,
+              current,
               noCycleBudgets,
               undefined,
               [],
@@ -1906,6 +1906,34 @@ describe("Operator", () => {
       // A failure whose changes applied keeps the attention revision it had before the key existed.
       assert.isFalse("labelChangeFailure" in applied);
       assert.notInclude(attentionKey(applied).revision, "labelChangeFailure");
+
+      // A refused start change of an earlier, retried Attempt isn't the last Attempt's failure.
+      const [asked] = failed.attempts;
+      assert(asked !== undefined);
+      const retried = Attempt.make({
+        ...original,
+        outcome: Option.some(
+          AttemptFailed.make({
+            failure: InfraFailure.make({
+              message: "Could not apply the loop's start labels",
+              cause: "Label does not exist",
+            }),
+          }),
+        ),
+      });
+      const retriedFirst = RunSnapshot.make({
+        ...failed,
+        attempts: [
+          retried,
+          Attempt.make({
+            ...asked,
+            id: AttemptId.make(`${original.id}-2`),
+            number: AttemptNumber.make(2),
+          }),
+        ],
+      });
+      const later = yield* needFor([refused(retried.id, "start")], retriedFirst);
+      assert.isFalse("labelChangeFailure" in later);
     }),
   );
 
