@@ -1,5 +1,5 @@
 import { type Brand, Effect, Schema } from "effect";
-import { canonicalLabelName, GitHubLabelName } from "./label.ts";
+import { GitHubLabelName, uniqueLabelNames } from "./label.ts";
 
 /** The Loop's identity; a Loop under a new name is a new Loop. */
 export const LoopName = Schema.NonEmptyString.pipe(Schema.brand("LoopName"));
@@ -36,13 +36,7 @@ export const LoopLabelMoment = Schema.Literals(LOOP_LABEL_MOMENTS);
 export type LoopLabelMoment = typeof LoopLabelMoment.Type;
 
 const ChangedLabels = Schema.Array(GitHubLabelName).pipe(
-  Schema.check(
-    Schema.makeFilter(
-      (labels: ReadonlyArray<string>) =>
-        new Set(labels.map(canonicalLabelName)).size === labels.length,
-      { message: "Expected unique GitHub label names, ignoring case" },
-    ),
-  ),
+  Schema.check(uniqueLabelNames((label) => label)),
   Schema.withDecodingDefaultKey(Effect.succeed([])),
   Schema.withConstructorDefault(Effect.succeed([])),
 );

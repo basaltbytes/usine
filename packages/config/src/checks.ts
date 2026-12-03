@@ -13,14 +13,6 @@ export const uniqueRepositoryNames = <A>(nameOf: (value: A) => RepositoryName) =
     { message: "Expected unique repository names, ignoring case" },
   );
 
-/** Returns a filter that rejects two names GitHub treats as the same label. */
-export const uniqueLabelNames = <A>(nameOf: (value: A) => string) =>
-  Schema.makeFilter<ReadonlyArray<A>>(
-    (values) =>
-      new Set(values.map((value) => canonicalLabelName(nameOf(value)))).size === values.length,
-    { message: "Expected unique GitHub label names, ignoring case" },
-  );
-
 /**
  * Rejects outcome labels on a schedule loop: its runs have no issue or pull request to label, so
  * every run would fail after the agent finishes. `key` names the field in the reported path.

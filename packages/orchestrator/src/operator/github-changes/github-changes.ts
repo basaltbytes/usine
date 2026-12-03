@@ -50,12 +50,15 @@ const CACHE_CAPACITY = 1_000;
  */
 const SETTLE_MILLIS = 60_000;
 /**
- * The maximum lag of GitHub's clock behind the orchestrator's when recording a Board move's label
- * change.
+ * The maximum lag of GitHub's clock behind the orchestrator's when recording a Board move's or a
+ * Loop's label change.
  */
 const CLOCK_SKEW_MILLIS = 1_000;
-/** The maximum time after a Board move is recorded for all its label writes to appear on GitHub. */
-const MOVE_SPAN_MILLIS = 10_000;
+/**
+ * The maximum time after a Board move or a Loop's label change is recorded for all its label
+ * writes to appear on GitHub.
+ */
+const WRITE_SPAN_MILLIS = 10_000;
 
 /**
  * Assigns each change to the one Attempt whose window contains it. A change inside two Attempts'
@@ -77,84 +80,53 @@ const attribute = (windows: ReadonlyArray<AttemptWindow>, changes: ReadonlyArray
   return { attributed, ambiguous };
 };
 
+/** A label write that usine recorded: a Board move or a Loop's label change. */
+interface RecordedLabelWrite {
+  /** The time before the first label request. */
+  readonly at: DateTime.Utc;
+  readonly added: ReadonlyArray<string>;
+  readonly removed: ReadonlyArray<string>;
+}
+
 /**
- * Whether `move` made this label change: same label and direction, recorded between the move time
- * minus clock skew and the end of the move's span.
+ * Whether `write` made this label change: same label and direction, between the write time minus
+ * clock skew and the end of the write's span.
  */
-const madeBy = (change: LabelAdded | LabelRemoved) => (move: BoardMoveRecord) => {
-  const recorded = DateTime.toEpochMillis(move.at);
+const madeBy = (change: LabelAdded | LabelRemoved) => (write: RecordedLabelWrite) => {
+  const recorded = DateTime.toEpochMillis(write.at);
   const earliest = recorded - CLOCK_SKEW_MILLIS;
   const at = DateTime.toEpochMillis(change.at);
   const name = canonicalLabelName(change.label.name);
   return (
     earliest - (earliest % 1_000) <= at &&
-    at <= recorded + MOVE_SPAN_MILLIS &&
-    (change._tag === "LabelAdded" ? move.added : move.removed).some(
+    at <= recorded + WRITE_SPAN_MILLIS &&
+    (change._tag === "LabelAdded" ? write.added : write.removed).some(
       (label) => canonicalLabelName(label) === name,
     )
   );
 };
 
 /**
- * Splits the App's changes into the Board moves that made some of them and the remaining changes.
- * Drops moves with no change on the timeline, such as writes GitHub refused.
+ * Splits the App's changes into the label changes that `writes` made, by write, and the remaining
+ * changes. Leaves out writes with no change on the timeline, such as writes GitHub refused or
+ * labels that were already in the requested state.
  */
-const separateBoardMoves = (
-  moves: ReadonlyArray<BoardMoveRecord>,
+const separateWrites = <W extends RecordedLabelWrite>(
+  writes: ReadonlyArray<W>,
   changes: ReadonlyArray<ItemChange>,
 ) => {
-  const made = new Set<BoardMoveRecord>();
-  const rest: Array<ItemChange> = [];
-  for (const change of changes) {
-    const move =
-      change._tag === "LabelAdded" || change._tag === "LabelRemoved"
-        ? moves.find(madeBy(change))
-        : undefined;
-    if (move === undefined) rest.push(change);
-    else made.add(move);
-  }
-  return { moves: moves.filter((move) => made.has(move)), rest };
-};
-
-/**
- * Whether usine made this label change for `record`: same label and direction, recorded between
- * the record time minus clock skew and the end of a move's span.
- */
-const appliedBy = (change: LabelAdded | LabelRemoved) => (record: LoopLabelRecord) => {
-  const recorded = DateTime.toEpochMillis(record.at);
-  const earliest = recorded - CLOCK_SKEW_MILLIS;
-  const at = DateTime.toEpochMillis(change.at);
-  const name = canonicalLabelName(change.label.name);
-  return (
-    earliest - (earliest % 1_000) <= at &&
-    at <= recorded + MOVE_SPAN_MILLIS &&
-    (change._tag === "LabelAdded" ? record.added : record.removed).some(
-      (label) => canonicalLabelName(label) === name,
-    )
-  );
-};
-
-/**
- * Splits the App's changes into the label changes that usine made for Loops' `labels`, by record,
- * and the remaining changes. Drops records with no change on the timeline, such as labels that
- * were already in the requested state.
- */
-const separateLoopLabels = (
-  records: ReadonlyArray<LoopLabelRecord>,
-  changes: ReadonlyArray<ItemChange>,
-) => {
-  const made = new Map<LoopLabelRecord, Array<LabelAdded | LabelRemoved>>();
+  const made = new Map<W, Array<LabelAdded | LabelRemoved>>();
   const rest: Array<ItemChange> = [];
   for (const change of changes) {
     if (change._tag !== "LabelAdded" && change._tag !== "LabelRemoved") {
       rest.push(change);
       continue;
     }
-    const record = records.find(appliedBy(change));
-    if (record === undefined) rest.push(change);
-    else made.set(record, [...(made.get(record) ?? []), change]);
+    const write = writes.find(madeBy(change));
+    if (write === undefined) rest.push(change);
+    else made.set(write, [...(made.get(write) ?? []), change]);
   }
-  return { applied: made, rest };
+  return { made, rest };
 };
 
 const labelView = (label: RepositoryLabel) =>
@@ -356,7 +328,7 @@ const makeRunGitHubChanges = Effect.gen(function* () {
           ),
           boardMoves.onItem(
             snapshot.itemKey,
-            DateTime.subtract(since, { milliseconds: MOVE_SPAN_MILLIS }),
+            DateTime.subtract(since, { milliseconds: WRITE_SPAN_MILLIS }),
           ),
           loopLabels.onItem(
             snapshot.itemKey,
@@ -367,8 +339,9 @@ const makeRunGitHubChanges = Effect.gen(function* () {
       );
       const byActor = new Map(timelines);
       const appChanges = byActor.get(appActor) ?? [];
-      const { moves, rest: withoutMoves } = separateBoardMoves(recorded, appChanges);
-      const usine = separateLoopLabels(applied, withoutMoves);
+      const { made: moved, rest: withoutMoves } = separateWrites(recorded, appChanges);
+      const moves = recorded.filter((move) => moved.has(move));
+      const usine = separateWrites(applied, withoutMoves);
       byActor.set(appActor, usine.rest);
       const attributed = new Map<AttemptId, ReadonlyArray<ItemChange>>();
       for (const [actor, changes] of byActor) {
@@ -407,7 +380,7 @@ const makeRunGitHubChanges = Effect.gen(function* () {
               });
             return during ? [{ at, view: moveView(move) }] : [];
           }),
-          ...[...usine.applied].flatMap(([record, changes]) =>
+          ...[...usine.made].flatMap(([record, changes]) =>
             record.attemptId === window.attemptId
               ? [{ at: DateTime.toEpochMillis(record.at), view: loopLabelsView(record, changes) }]
               : [],

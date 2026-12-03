@@ -2,7 +2,7 @@ import { CiLabelMutation, CiPolicy } from "@usine/core/ci";
 import { AgentName } from "@usine/core/agent";
 import { CycleLimit, DEFAULT_CYCLE_LIMIT } from "@usine/core/cycle-budget";
 import { ItemNumber } from "@usine/core/item";
-import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
+import { canonicalLabelName, type GitHubLabelName, uniqueLabelNames } from "@usine/core/label";
 import {
   LoopName,
   ApprovalRequirement,
@@ -25,7 +25,6 @@ import {
   nonBlankString,
   scheduleWithoutLabels,
   scheduleWithoutOutcomeLabels,
-  uniqueLabelNames,
 } from "./checks.ts";
 import { ValidSelector } from "./selector.ts";
 import { Trigger } from "./trigger.ts";

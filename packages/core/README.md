@@ -156,6 +156,6 @@ Run `pnpm --filter @usine/core check` after building dependencies to check TypeS
 
 `LoopLabelChange` (`/loop`) is a label change that usine applies to a run's item: `add` and `remove` lists of `GitHubLabelName`, each unique ignoring case and empty by default. `LoopLabelMoment` (`LOOP_LABEL_MOMENTS`) names when usine applies it: `start`, `question`, or `blocked`.
 
-`@usine/core/label` exports `GitHubLabelName`, a trimmed label name of at most 50 characters, and `canonicalLabelName`, the case-insensitive comparison key that GitHub uses.
+`@usine/core/label` exports `GitHubLabelName`, a trimmed label name of at most 50 characters, `canonicalLabelName`, the case-insensitive comparison key that GitHub uses, and `uniqueLabelNames`, a filter that rejects two names that GitHub treats as the same label.
 
 SSH machine providers include Hetzner Cloud, Boat, and boxd. The worker schemas define boxd snapshot names, region ids, captured sizes, and egress allowlist entries.
