@@ -187,7 +187,9 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         name: loop.name,
         file: loopPath(loop.name),
         stream: loop.trigger.on,
-        condition: loop.trigger.if,
+        condition: loop.trigger.if ?? null,
+        label: loop.trigger.on === "schedule" ? [] : loop.trigger.label,
+        without: loop.trigger.on === "schedule" ? [] : loop.trigger.without,
         cron: loop.trigger.on === "schedule" ? loop.trigger.cron : null,
         timeZone: loop.trigger.on === "schedule" ? loop.trigger.tz : null,
         selector: Option.match(loop.selector, {

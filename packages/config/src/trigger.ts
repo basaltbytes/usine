@@ -76,7 +76,8 @@ const itemTriggerChecks = Schema.makeFilter<ItemTriggerLabels>((trigger) => {
   if (trigger.if === undefined && trigger.label.length === 0)
     return {
       path: ["if"],
-      issue: "Expected an `if` condition or a `label`, so that the trigger doesn't match every item",
+      issue:
+        "Expected an `if` condition or a `label`, so that the trigger doesn't match every item",
     };
   const required = new Set(trigger.label.map(canonicalLabelName));
   const index = trigger.without.findIndex((label) => required.has(canonicalLabelName(label)));

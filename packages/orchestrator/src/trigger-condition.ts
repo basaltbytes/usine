@@ -1,7 +1,6 @@
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
-import { environmentFor, repositoryContext } from "@usine/config/payload-slices";
 import { matchesLoop } from "@usine/config/project";
 import { sameAgent } from "@usine/core/agent";
 import { canonicalRepositoryName } from "@usine/core/repository";
@@ -22,6 +21,7 @@ import {
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 import { needsCiFix } from "./polling/ci-fix-state.ts";
+import { evaluateTrigger } from "./polling/loop-evaluation.ts";
 import { repositoryFailureLogFields } from "./polling/cycle.ts";
 import {
   loopSettings,
@@ -177,10 +177,8 @@ export const triggerConditionLayer: Layer.Layer<
         });
         return holds ? matches : TriggerRecheck.NoLongerMatches();
       }
-      const holds = yield* expressions.evaluateBoolean(
-        loop.trigger.if,
-        environmentFor(loop.trigger.on),
-        { repo: repositoryContext(repository), item: snapshot.payload },
+      const holds = yield* evaluateTrigger(loop, repository, snapshot.payload).pipe(
+        Effect.provideService(ExpressionEngine, expressions),
       );
       yield* Effect.logInfo("Queued Event re-evaluated against the Item's current state", {
         ...fields,

@@ -107,8 +107,14 @@ interface FailingItemRetries {
 const cursorKey = (repository: ManagedRepo): CursorKey =>
   CursorKey.make(`github-poll:${canonicalRepositoryName(repository.name)}`);
 
-const watchKey = ({ loop }: ResolvedLoop): WatchKey =>
-  WatchKey.make(jsonKey([loop.name, loop.trigger.on, loop.trigger.if]));
+// A trigger without labels keeps the key of a trigger written before `label` and `without`.
+const watchKey = ({ loop: { name, trigger } }: ResolvedLoop): WatchKey => {
+  const labels =
+    trigger.on === "schedule" || (trigger.label.length === 0 && trigger.without.length === 0)
+      ? []
+      : [trigger.label, trigger.without];
+  return WatchKey.make(jsonKey([name, trigger.on, trigger.if ?? null, ...labels]));
+};
 
 const watchedRepositories = (
   instance: LoadedInstance,

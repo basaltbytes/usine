@@ -2,6 +2,7 @@ import { jsonKey } from "@usine/core/json-key";
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoopFile } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
+import { triggerCondition, triggerLabelsHold } from "@usine/config/trigger";
 import { environmentFor, repositoryContext } from "@usine/config/payload-slices";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey } from "@usine/core/event";
@@ -51,26 +52,47 @@ const eventKey = (
     ]),
   );
 
+// Issue and pull request payloads always have labels; a payload without them has none.
+const decodeLabelNames = Schema.decodeUnknownOption(
+  Schema.Struct({
+    labels: Schema.Struct({ nodes: Schema.Array(Schema.Struct({ name: Schema.String })) }),
+  }),
+);
+
+/** Whether `payload` has the labels that `loop`'s trigger declares in `label` and `without`. */
+const labelsHold = (loop: LoopFile, payload: Schema.JsonObject): boolean =>
+  triggerLabelsHold(
+    loop.trigger,
+    Option.match(decodeLabelNames(payload), {
+      onNone: () => [],
+      onSome: ({ labels }) => labels.nodes.map(({ name }) => name),
+    }),
+  );
+
 /**
- * Whether `loop`'s trigger `if:` matches one Item of `repository`, given the Item's payload slice.
+ * Whether `loop`'s trigger matches one Item of `repository`, given the Item's payload slice: the
+ * Item has the trigger's labels, and its `if:` holds. `if:` is evaluated only when the labels hold.
  */
-const evaluateTrigger = (
+export const evaluateTrigger = (
   loop: LoopFile,
   repository: ManagedRepo,
   payload: Schema.JsonObject,
 ): Effect.Effect<boolean, ExpressionError, ExpressionEngine> =>
   Effect.gen(function* () {
+    if (!labelsHold(loop, payload)) return false;
+    const condition = triggerCondition(loop.trigger);
+    if (Option.isNone(condition)) return true;
     const expressions = yield* ExpressionEngine;
-    return yield* expressions.evaluateBoolean(loop.trigger.if, environmentFor(loop.trigger.on), {
+    return yield* expressions.evaluateBoolean(condition.value, environmentFor(loop.trigger.on), {
       repo: repositoryContext(repository),
       item: payload,
     });
   });
 
 /**
- * Whether `loop`'s trigger `if:` matches each of `payloads`, checking the expression once. Results
- * follow the order of `payloads`, each with its own evaluation failure; a check failure fails the
- * whole call.
+ * Whether `loop`'s trigger matches each of `payloads`, checking its `if:` once and evaluating it
+ * only on the payloads that have the trigger's labels. Results follow the order of `payloads`,
+ * each with its own evaluation failure; a check failure fails the whole call.
  */
 export const evaluateTriggerOnEach = (
   loop: LoopFile,
@@ -82,12 +104,19 @@ export const evaluateTriggerOnEach = (
   ExpressionEngine
 > =>
   Effect.gen(function* () {
+    const labelled = payloads.map((payload) => labelsHold(loop, payload));
+    const condition = triggerCondition(loop.trigger);
+    if (Option.isNone(condition)) return labelled.map((holds) => Result.succeed(holds));
     const expressions = yield* ExpressionEngine;
     const repo = repositoryContext(repository);
-    return yield* expressions.evaluateBooleanEach(
-      loop.trigger.if,
+    const evaluated = yield* expressions.evaluateBooleanEach(
+      condition.value,
       environmentFor(loop.trigger.on),
-      payloads.map((item) => ({ repo, item })),
+      payloads.filter((_, index) => labelled[index]).map((item) => ({ repo, item })),
+    );
+    let next = 0;
+    return labelled.map(
+      (holds) => (holds ? evaluated[next++] : undefined) ?? Result.succeed(false),
     );
   });
 
@@ -157,7 +186,7 @@ export const evaluateItem = Effect.fn("PollingTriggers.evaluateItem")(function* 
       continue;
     }
     if (!matches.success) {
-      yield* Effect.logDebug("Item did not match its loop expression", {
+      yield* Effect.logDebug("Item did not match its loop trigger", {
         repository: repository.name,
         loop: loop.name,
         agent: agent.name,

@@ -1281,7 +1281,9 @@ workers:
       const json = yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(single);
       expect(json.trigger).toEqual({ on: "pr", label: ["ready-for-review"] });
       const conditionOnly = yield* parse("  on: issue\n  if: 'true'\n");
-      expect((yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(conditionOnly)).trigger).toEqual({
+      expect(
+        (yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(conditionOnly)).trigger,
+      ).toEqual({
         on: "issue",
         if: "true",
       });
