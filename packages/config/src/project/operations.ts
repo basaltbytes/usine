@@ -5,7 +5,7 @@ import { Array as Arr, Option, Result, Schema } from "effect";
 import { ManagedRepo, UsineConfig } from "../factory.ts";
 import { LoadedInstance } from "../instance/instance.ts";
 import { LoopFile } from "../loop.ts";
-import { canonicalLabelName } from "@usine/core/label";
+import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import { DeclaredLabel } from "../label.ts";
 import { ConfigurationInvalid } from "../configuration/model.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
@@ -144,5 +144,45 @@ export const labelsForRepository = (
         );
     }
   }
+  return [...labels.values()];
+};
+
+const decodeLabelName = Schema.decodeUnknownOption(GitHubLabelName);
+
+/**
+ * Returns the labels that a board without a lane map shows as lanes for `repository`: the declared
+ * labels, and the labels that a loop of the repository checks in its trigger, requires as an
+ * outcome, or changes when CI passes. Compares names case-insensitively and keeps the first
+ * spelling.
+ */
+export const boardLabels = (
+  instance: LoadedInstance,
+  repository: ManagedRepo,
+): ReadonlyArray<GitHubLabelName> => {
+  const loops = instance.loops.filter((loop) => matchesLoop(instance.config, loop, repository));
+  const names = new Set<string>(loops.map(({ name }) => name));
+  // A trigger's label is either declared or reported by a warning, so the two list each one.
+  const triggerLabels = instance.warnings.flatMap((warning) =>
+    warning._tag === "UndeclaredTriggerLabelWarning" && names.has(warning.loop)
+      ? [warning.label]
+      : [],
+  );
+  const ciLabels = loops.flatMap((loop) =>
+    Option.match(loop.ci, {
+      onNone: () => [],
+      onSome: ({ onGreen }) =>
+        Option.getOrElse(onGreen, () => []).flatMap(({ add, remove }) =>
+          [...add, ...remove].flatMap((label) => Option.toArray(decodeLabelName(label))),
+        ),
+    }),
+  );
+  const labels = new Map<string, GitHubLabelName>();
+  for (const label of [
+    ...instance.config.labels.map(({ name }) => name),
+    ...triggerLabels,
+    ...loops.flatMap(({ outcomeLabels }) => outcomeLabels),
+    ...ciLabels,
+  ])
+    if (!labels.has(canonicalLabelName(label))) labels.set(canonicalLabelName(label), label);
   return [...labels.values()];
 };

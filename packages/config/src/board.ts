@@ -66,3 +66,35 @@ export class Lane extends Schema.Class<Lane, Brand.Brand<"@usine/config/board/La
   /** The nonempty set of label or state matches; an item can match any source. */
   sources: Schema.Array(LaneSource).check(Schema.isNonEmpty()),
 }) {}
+
+const labelLane = (name: string, labels: ReadonlyArray<string>): Lane =>
+  Lane.make({
+    name: LaneName.make(name),
+    sources: labels.map((label) => LabelLaneSource.make({ label: GitHubLabelName.make(label) })),
+  });
+
+const stateLane = (name: string, states: ReadonlyArray<LaneItemState>): Lane =>
+  Lane.make({
+    name: LaneName.make(name),
+    sources: states.map((state) => StateLaneSource.make({ state })),
+  });
+
+/** The lane of open issues that no label lane matches. */
+export const backlogLane: Lane = stateLane("Backlog", ["issue-open"]);
+
+/** The lane of closed issues and closed or merged pull requests. */
+export const doneLane: Lane = stateLane("Done", ["issue-closed", "pr-closed", "pr-merged"]);
+
+/**
+ * The standard lane map in board order: the state lanes `Backlog` and `Done` around the label lanes
+ * of the agent workflow labels and `ready-for-human`.
+ */
+export const standardLanes: ReadonlyArray<Lane> = [
+  backlogLane,
+  labelLane("Ready", ["ready-for-agent"]),
+  labelLane("In progress", ["agent-in-progress"]),
+  labelLane("Review", ["ready-for-review", "agent-review-findings", "review-passed"]),
+  labelLane("Ready to merge", ["ready-to-merge"]),
+  labelLane("Needs you", ["ready-for-human"]),
+  doneLane,
+];

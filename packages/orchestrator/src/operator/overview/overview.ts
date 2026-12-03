@@ -5,7 +5,7 @@ import { WebhookHealth } from "../../webhooks.ts";
 import { webhookAttentionFor } from "../webhooks.ts";
 import { groupProjectViews } from "../projects.ts";
 import { readApprovalItems } from "../approval.ts";
-import { boardRepositories } from "@usine/config/project";
+import { boardLabels, boardRepositories } from "@usine/config/project";
 import { AttentionAcknowledgements } from "@usine/engine/attention";
 import { attentionKey, partitionNeeds, projectAttention, poolAttentionFor } from "../attention.ts";
 import { GitHubLabelName } from "@usine/core/label";
@@ -263,7 +263,7 @@ const makeOverviewReader = Effect.gen(function* () {
           });
           const board = yield* projectBoard(
             repository,
-            catalog.map(({ name }) => name),
+            boardLabels(instance, repository),
             boardItems,
             projectRuns,
             pools,

@@ -531,34 +531,64 @@ describe("Board projection", () => {
     assert.deepStrictEqual(mutation.remove, [ready]);
   });
 
-  it.effect("keeps proposed label lanes read-only and preserves descriptive labels", () =>
-    Effect.gen(function* () {
-      const config = yield* Schema.decodeEffect(UsineConfig)({
-        version: 1,
-        repos: [{ name: repository }],
-      });
-      const managed = config.repos[0];
-      assert(managed !== undefined);
-      const documentation = GitHubLabelName.make("documentation");
-      const labels = [bug, documentation, ready];
-      const board = yield* projectBoard(
-        managed,
-        [...labels, review],
-        [itemWithLabels(labels)],
-        [],
-        catalog.pools,
-      );
-      const target = board.lanes.find(({ name }) => name === reviewLane);
-      assert(target !== undefined);
-      assert(board.lanes.every((lane) => lane._tag === "ReadOnlyBoardLane"));
-      assert.deepStrictEqual(board.lanes.flatMap(({ items }) => items)[0]?.labels, labels);
-      const failure = yield* Schema.decodeUnknownEffect(WritableBoardLaneView)({
-        ...target,
-        _tag: "WritableBoardLane",
-        labels: [review],
-      }).pipe(Effect.flip);
-      assert.strictEqual(failure._tag, "SchemaError");
-    }),
+  it.effect(
+    "without a lane map, shows Backlog, a lane per lane label, and Done, keeping other labels on cards",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* Schema.decodeEffect(UsineConfig)({
+          version: 1,
+          repos: [{ name: repository }],
+        });
+        const managed = config.repos[0];
+        assert(managed !== undefined);
+        const documentation = GitHubLabelName.make("documentation");
+        const backlogItem = ItemProjection.make({
+          ...itemWithLabels([bug, documentation]),
+          itemKey: ItemKey.make("github:basaltbytes/usine:34"),
+          number: ItemNumber.make(34),
+          contentHash: ItemContentHash.make("issue-34"),
+          payload: { ...itemWithLabels([bug, documentation]).payload, number: 34 },
+        });
+        const doneItem = ItemProjection.make({
+          ...closedItem,
+          itemKey: ItemKey.make("github:basaltbytes/usine:35"),
+          number: ItemNumber.make(35),
+          payload: { ...closedItem.payload, number: 35 },
+        });
+        const labels = [bug, documentation, ready];
+        const board = yield* projectBoard(
+          managed,
+          [review, ready, GitHubLabelName.make("Done")],
+          [itemWithLabels(labels), backlogItem, doneItem],
+          [],
+          catalog.pools,
+        );
+        assert.deepStrictEqual(
+          board.lanes.map(({ id }) => id),
+          [
+            "proposed:Backlog",
+            "proposed:ready-for-agent",
+            "proposed:ready-for-review",
+            "proposed:Done",
+            "fallback:unmapped",
+          ],
+        );
+        assert(board.lanes.every((lane) => lane._tag === "ReadOnlyBoardLane"));
+        const numbers = (name: string) =>
+          board.lanes.find((lane) => lane.name === name)?.items.map(({ number }) => number);
+        assert.deepStrictEqual(numbers("Backlog"), [34]);
+        assert.deepStrictEqual(numbers("ready-for-agent"), [33]);
+        assert.deepStrictEqual(numbers("Done"), [35]);
+        assert.deepStrictEqual(board.lanes.flatMap(({ items }) => items)[1]?.labels, labels);
+        const target = board.lanes.find(({ name }) => name === reviewLane);
+        assert(target !== undefined);
+        const failure = yield* Schema.decodeUnknownEffect(WritableBoardLaneView)({
+          ...target,
+          _tag: "WritableBoardLane",
+          labels: [review],
+        }).pipe(Effect.flip);
+        assert.strictEqual(failure._tag, "SchemaError");
+      }),
   );
 });
 

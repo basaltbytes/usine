@@ -41,7 +41,7 @@ export { WorkerPreflightView } from "./preflight.ts";
 import { WebhookHealth } from "../webhooks.ts";
 import { CiMonitor, type CiLabelExpressionError, type CiNotPassedError } from "../ci.ts";
 import type { ConfigurationStoreError } from "@usine/config/configuration";
-import { boardRepositories, resolveLoopName } from "@usine/config/project";
+import { boardLabels, boardRepositories, resolveLoopName } from "@usine/config/project";
 import { requestActor } from "@usine/core/operator";
 import {
   AttentionAcknowledgements,
@@ -83,7 +83,6 @@ import {
 import { type ItemProjection, ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl, type LoopRuntimeState } from "@usine/engine/loop-control";
 import { RunReader } from "@usine/engine/run-reader";
-import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import type { GitHubAppError } from "@usine/github/github-app";
 import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
@@ -471,7 +470,6 @@ const makeOperator = Effect.gen(function* () {
   const runs = yield* RunEngine;
   const controls = yield* LoopControl;
   const items = yield* ItemProjectionReader;
-  const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const github = yield* GitHubItemWriter;
   const reader = yield* RunReader;
   const boardMoves = yield* BoardMoves;
@@ -788,25 +786,16 @@ const makeOperator = Effect.gen(function* () {
       if (repository === undefined) {
         return yield* BoardProjectNotFound.make({ repository: move.repository });
       }
-      const [storedItems, labelProjection] = yield* Effect.all(
-        [
-          reader
-            .list({ closedLimit: 0 })
-            .pipe(Effect.flatMap((runs) => readBoardItems(items, repository.name, runs))),
-          repositoryLabels.get(move.repository),
-        ] as const,
-        { concurrency: "unbounded" },
-      );
+      const storedItems = yield* reader
+        .list({ closedLimit: 0 })
+        .pipe(Effect.flatMap((runs) => readBoardItems(items, repository.name, runs)));
       // Place each card as the Board does, so the move records the lane that the card left.
       const summaries = yield* reader.forItems(storedItems.map(({ itemKey }) => itemKey));
       const runEvents = yield* readRunningEvents(reader, summaries);
       const runWorkers = declaredWorkers(instance.config.workers);
       const board = yield* projectBoard(
         repository,
-        Option.match(labelProjection, {
-          onNone: () => [],
-          onSome: ({ labels }) => labels.map(({ name }) => name),
-        }),
+        boardLabels(instance, repository),
         storedItems,
         // Placement reads no pause state, so these views leave every Loop unpaused.
         summaries.map((summary) => runSummaryView(summary, new Set(), runWorkers)),

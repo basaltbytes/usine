@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import { LoopName } from "@usine/core/loop";
 import { Effect, Option, Schema } from "effect";
 import { UsineConfig } from "../src/factory.ts";
@@ -9,6 +9,7 @@ import { LoadedInstance } from "../src/instance/instance.ts";
 import { LoopFile } from "../src/loop.ts";
 import { Selector } from "../src/selector.ts";
 import {
+  boardLabels,
   boardRepositories,
   labelsForRepository,
   matchesLoop,
@@ -113,5 +114,54 @@ it.effect(
       expect(resolveLoopName(migrated.loops, LoopName.make("start-dev"))).toEqual(
         Option.some("basaltbytes-usine/start-dev"),
       );
+    }),
+);
+
+it.effect(
+  "lists the declared labels and the labels that the repository's loops check or require",
+  () =>
+    Effect.gen(function* () {
+      const config = yield* Schema.decodeEffect(UsineConfig)({
+        version: 2,
+        labels: [{ name: "ready-for-agent" }],
+        repos: [{ name: "acme/one" }, { name: "acme/two" }],
+        projects: [
+          { id: "one", name: "One", repositories: ["acme/one"] },
+          { id: "two", name: "Two", repositories: ["acme/two"] },
+        ],
+      });
+      const agent = yield* parser.parseAgentFile(
+        InstancePath.make("agents/developer.md"),
+        "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\n---\nImplement.\n",
+      );
+      const loop = (path: string, condition: string, outcome: string) =>
+        parser.parseLoopFile(
+          InstancePath.make(path),
+          `---\ntrigger:\n  on: issue\n  if: >-\n    ${condition}\nagent: developer\n${outcome}---\nImplement.\n`,
+        );
+      const loops = [
+        yield* loop(
+          "projects/one/loops/implement.md",
+          'item.labels.nodes.exists(label, label.name == "Ready-For-Agent" || label.name == "bug")',
+          "outcome_labels: [review-passed]\n",
+        ),
+        yield* loop(
+          "projects/two/loops/triage.md",
+          'item.labels.nodes.exists(label, label.name == "wontfix")',
+          "",
+        ),
+      ];
+      const instance = LoadedInstance.make({
+        config,
+        agents: [agent],
+        loops,
+        invalidAgents: [],
+        quarantinedLoops: [],
+        warnings: yield* parser.configWarnings(config, loops),
+      });
+      const [one, two] = config.repos;
+      assert(one !== undefined && two !== undefined);
+      expect(boardLabels(instance, one)).toEqual(["ready-for-agent", "bug", "review-passed"]);
+      expect(boardLabels(instance, two)).toEqual(["ready-for-agent", "wontfix"]);
     }),
 );

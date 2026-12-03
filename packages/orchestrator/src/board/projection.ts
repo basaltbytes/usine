@@ -1,7 +1,9 @@
 import type { ItemRunHistory } from "@usine/engine/run-reader";
 import type { PoolDescriptor } from "@usine/core/agent/pool";
-import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
+import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
 import {
+  backlogLane,
+  doneLane,
   isSettledItemState,
   LabelLaneSource,
   Lane,
@@ -41,26 +43,31 @@ const labelSources = (sources: ReadonlyArray<LaneSource>): ReadonlyArray<GitHubL
 const stateSources = (sources: ReadonlyArray<LaneSource>): ReadonlyArray<LaneItemState> =>
   sources.flatMap((source) => ("state" in source ? [source.state] : []));
 
-const proposedLanes = (repositoryLabels: ReadonlyArray<string>): ReadonlyArray<LaneDefinition> => {
-  const labels = [...repositoryLabels]
-    .sort((left, right) => left.localeCompare(right))
-    .map((label) => GitHubLabelName.make(label));
-  return labels.map((label) => ({
-    lane: Lane.make({
-      name: LaneName.make(label),
-      sources: [LabelLaneSource.make({ label })],
-    }),
-    origin: "proposed",
-  }));
+/**
+ * Returns the lanes of a board without a lane map: Backlog, one lane per label in `laneLabels`
+ * sorted by name, then Done. A label named like a state lane keeps only the state lane.
+ */
+const proposedLanes = (laneLabels: ReadonlyArray<GitHubLabelName>): ReadonlyArray<LaneDefinition> => {
+  const stateNames = new Set([backlogLane.name, doneLane.name].map(canonicalLabelName));
+  const labels = [...laneLabels]
+    .filter((label) => !stateNames.has(canonicalLabelName(label)))
+    .sort((left, right) => left.localeCompare(right));
+  return [
+    backlogLane,
+    ...labels.map((label) =>
+      Lane.make({ name: LaneName.make(label), sources: [LabelLaneSource.make({ label })] }),
+    ),
+    doneLane,
+  ].map((lane) => ({ lane, origin: "proposed" }));
 };
 
 const effectiveLanes = (
   repository: ManagedRepo,
-  repositoryLabels: ReadonlyArray<string>,
+  laneLabels: ReadonlyArray<GitHubLabelName>,
 ): ReadonlyArray<LaneDefinition> =>
   repository.lanes.length > 0
     ? repository.lanes.map((lane) => ({ lane, origin: "authored" }))
-    : proposedLanes(repositoryLabels);
+    : proposedLanes(laneLabels);
 
 const laneId = (definition: LaneDefinition): BoardLaneId =>
   BoardLaneId.make(`${definition.origin}:${definition.lane.name}`);
@@ -147,14 +154,15 @@ const runningLaneFor = Effect.fn("Board.runningLane")(function* (
 });
 
 /**
- * Groups the repository's stored Items into Task cards and the cards into lanes. A card with a
- * running Run goes to the label lane that its current Item's labels match. If none matches, the
- * card stays in the lane its Run's trigger matched, read from `runEvents`.
+ * Groups the repository's stored Items into Task cards and the cards into lanes. Without a lane
+ * map, the lanes are Backlog, one lane per label in `laneLabels`, and Done; other labels place no
+ * card. A card with a running Run goes to the label lane that its current Item's labels match. If
+ * none matches, the card stays in the lane its Run's trigger matched, read from `runEvents`.
  */
 export const projectBoard = Effect.fn("Board.project")(
   (
     repository: ManagedRepo,
-    repositoryLabels: ReadonlyArray<string>,
+    laneLabels: ReadonlyArray<GitHubLabelName>,
     storedItems: ReadonlyArray<ItemProjection>,
     runs: ReadonlyArray<RunSummaryView>,
     pools: ReadonlyArray<PoolDescriptor>,
@@ -185,7 +193,7 @@ export const projectBoard = Effect.fn("Board.project")(
           message: result.failure.message,
         });
       }
-      const lanes = effectiveLanes(repository, repositoryLabels);
+      const lanes = effectiveLanes(repository, laneLabels);
       const cards = taskCards(
         repository.name,
         items,

@@ -1,6 +1,6 @@
 import { BillingPools } from "@usine/core/agent/pool";
 import { harvestedAttemptChanges, taskPullRequestState } from "../task-changes.ts";
-import { boardRepositories } from "@usine/config/project";
+import { boardLabels, boardRepositories } from "@usine/config/project";
 import type { LoadedInstance } from "@usine/config/instance";
 import { ItemKey, ItemNumber } from "@usine/core/item";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
@@ -8,7 +8,6 @@ import { type Comment } from "@usine/core/step/result";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl } from "@usine/engine/loop-control";
-import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { type RunSnapshot, RunReader } from "@usine/engine/run-reader";
 import { Array as EffectArray, Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import { WorkerStatus } from "../../worker-status.ts";
@@ -65,7 +64,6 @@ const makeTaskReader = Effect.gen(function* () {
   const workerStatus = yield* WorkerStatus;
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
-  const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const budgets = yield* CycleBudgets;
   const pools = yield* BillingPools;
 
@@ -86,12 +84,11 @@ const makeTaskReader = Effect.gen(function* () {
       });
       return yield* BoardProjectNotFoundError.make({ repository });
     }
-    const [stored, labelProjection, states, asks, provisioning] = yield* Effect.all(
+    const [stored, states, asks, provisioning] = yield* Effect.all(
       [
         reader
           .list({ closedLimit: 0 })
           .pipe(Effect.flatMap((runs) => readBoardItems(itemReader, managed.name, runs))),
-        repositoryLabels.get(managed.name),
         controls.states,
         budgets.asks,
         workerStatus.provisioning,
@@ -105,10 +102,7 @@ const makeTaskReader = Effect.gen(function* () {
     const waits = quotaWaits(provisioning);
     const board = yield* projectBoard(
       managed,
-      Option.match(labelProjection, {
-        onNone: () => [],
-        onSome: ({ labels }) => labels.map(({ name }) => name),
-      }),
+      boardLabels(instance, managed),
       stored,
       summaries.map((summary) => runSummaryView(summary, paused, runWorkers, waits)),
       pools,
