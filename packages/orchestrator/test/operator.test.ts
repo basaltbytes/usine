@@ -506,7 +506,7 @@ const testLayer = (
   runSnapshot: RunSnapshot = snapshot,
   budgets: Layer.Layer<CycleBudgets> = noCycleBudgets,
   commands: Pick<RunEngine["Service"], "retry" | "intervene" | "runAgain"> &
-    Partial<Pick<RunEngine["Service"], "cancel" | "admitCiFixes">> = {
+    Partial<Pick<RunEngine["Service"], "cancel" | "admitCiFixes" | "pickOutcome">> = {
     retry: () => Effect.void,
     intervene: () => Effect.void,
     runAgain: () => Effect.die("unused"),
@@ -564,7 +564,7 @@ const testLayer = (
     awaitingCi: Effect.succeed([]),
     settleCi: () => Effect.void,
     resolveFailure: () => Effect.void,
-    pickOutcome: () => Effect.void,
+    pickOutcome: commands.pickOutcome ?? (() => Effect.void),
     intervene: commands.intervene,
     approve: (id, event, source) =>
       Ref.update(approved, (entries) => [...entries, { runId: id, event, source }]),
@@ -1986,6 +1986,41 @@ describe("Operator", () => {
       }),
   );
 
+  it("offers no outcome to pick once the failure of the Run's latest Attempt is resolved", () => {
+    const original = snapshot.attempts[0];
+    assert(original !== undefined);
+    const outcomes = [OutcomeName.make("passed"), OutcomeName.make("findings")] as const;
+    const failed = RunSnapshot.make({
+      ...snapshot,
+      run: Run.make({
+        ...snapshot.run,
+        state: RunState.Failed.make({ pickableOutcomes: Option.some(outcomes) }),
+      }),
+      attempts: [
+        Attempt.make({
+          ...original,
+          outcome: Option.some(
+            AttemptFailed.make({
+              failure: AgentFailure.make({
+                message: "The final report has no outcome marker, so usine applied no outcome.",
+              }),
+            }),
+          ),
+        }),
+      ],
+    });
+    assert.deepStrictEqual(
+      runView(failed, new Set(), declaredWorkers([])).pickableOutcomes,
+      outcomes,
+    );
+    const resolved = runView(
+      RunSnapshot.make({ ...failed, resolvedFailureAttemptId: Option.some(original.id) }),
+      new Set(),
+      declaredWorkers([]),
+    );
+    assert.isFalse("pickableOutcomes" in resolved);
+  });
+
   it.effect("clears only resolved failure attention and renews it for a later failed Attempt", () =>
     Effect.gen(function* () {
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
@@ -2675,6 +2710,47 @@ describe("Operator", () => {
         assert.strictEqual(refused._tag, "RosterAgentNotFoundError");
         assert.strictEqual(retries.length, 1);
       }),
+  );
+
+  it.effect("picks a failed Run's outcome for its Attempt as the configured operator", () =>
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const picks: Array<[RunId, AttemptId, OutcomeName, Option.Option<OperatorActor>]> = [];
+      const configured = LoadedInstance.make({
+        ...fixtureInstance,
+        config: UsineConfig.make({
+          ...fixtureInstance.config,
+          operator: Option.some(OperatorLogin.make("Philippe")),
+        }),
+      });
+      yield* Effect.gen(function* () {
+        yield* (yield* Operator).pickOutcome(runId, attemptId, OutcomeName.make("passed"));
+        assert.deepStrictEqual(picks, [
+          [
+            runId,
+            attemptId,
+            OutcomeName.make("passed"),
+            Option.some(OperatorLogin.make("Philippe")),
+          ],
+        ]);
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision, snapshot, noCycleBudgets, {
+            retry: () => Effect.die("unused"),
+            intervene: () => Effect.die("unused"),
+            runAgain: () => Effect.die("unused"),
+            pickOutcome: (id, attempt, outcome, actor) =>
+              Effect.sync(() => {
+                picks.push([id, attempt, outcome, actor]);
+              }),
+          }).pipe(Layer.provide(fixedInstanceLayer(configured))),
+        ),
+      );
+    }),
   );
 
   it.effect(

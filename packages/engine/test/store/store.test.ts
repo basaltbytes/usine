@@ -1,6 +1,7 @@
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ModelId } from "@usine/core/agent/brain";
+import { AttemptTask } from "@usine/core/attempt";
 import { InstanceDirectory } from "@usine/core/instance";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
@@ -9,6 +10,7 @@ import { SqlClient } from "effect/sql";
 
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { localSqliteLayer } from "../../src/database/local-sqlite.ts";
+import { Submission } from "../../src/engine/submission.ts";
 import { RunStore } from "../../src/store/store.ts";
 import { lifecycleSubmission, withRunStore } from "./support.ts";
 
@@ -30,6 +32,28 @@ describe("run store", () => {
         assert.strictEqual(failure._tag, "EnginePersistenceError");
         assert.strictEqual(failure.operation, "open local database");
       }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+  );
+
+  it.live("reads back the outcome instructions that the trigger Event recorded", () =>
+    withRunStore(
+      Effect.gen(function* () {
+        const store = yield* RunStore;
+        const runId = RunId.make("outcome-instructions");
+        const outcomeInstructions = "End your final report with one outcome: passed or findings.";
+        yield* store.recordAndClaim(
+          Submission.make({
+            ...lifecycleSubmission,
+            outcomeInstructions: Option.some(outcomeInstructions),
+            task: AttemptTask.make(`Review the change.\n\n${outcomeInstructions}`),
+          }),
+          runId,
+        );
+
+        const recorded = yield* store.submission(runId);
+
+        assert.deepStrictEqual(recorded.outcomeInstructions, Option.some(outcomeInstructions));
+      }),
+    ),
   );
 
   it.live("reads the parent model of an attempt row that an earlier version stored", () =>

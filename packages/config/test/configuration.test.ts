@@ -41,6 +41,7 @@ import { ConfigParser, makeConfigParser, RETIRED_OUTCOME_LABELS_MESSAGE } from "
 import { LoopFile } from "../src/loop.ts";
 import { CycleLimit } from "@usine/core/cycle-budget";
 import { InstancePath } from "../src/file.ts";
+import { writeYaml } from "../src/yaml/writer.ts";
 import {
   commit,
   configurationDiff,
@@ -58,6 +59,7 @@ import {
 import {
   ConfigurationFolder,
   formatConfigurationEntity,
+  formatRevisionEntity,
   parseConfigurationEntity,
 } from "../src/configuration/folder.ts";
 import { replay } from "../src/configuration/commit.ts";
@@ -1009,6 +1011,36 @@ it.live("quarantines a stored loop that declares outcome labels and runs the oth
     ]);
     expect(fixed.instance.value.quarantinedLoops).toEqual([]);
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
+);
+
+it.effect("shows a stored loop with outcome labels as its stored JSON in History", () =>
+  Effect.gen(function* () {
+    const nightly = yield* parser.parseLoopFile(
+      InstancePath.make("loops/nightly.md"),
+      "---\ntrigger: { on: schedule, cron: '0 3 * * *', if: 'true' }\nagent: developer\n---\nCheck the build.\n",
+    );
+    const value = yield* Schema.encodeEffect(LoopJson)(nightly);
+    const fields = yield* Schema.decodeUnknownEffect(Schema.JsonObject)(value);
+    const key = ConfigurationEntityKey.make({
+      kind: "loop",
+      identifier: ConfigurationEntityId.make("nightly"),
+    });
+    const legacy = ConfigurationEntity.make({
+      key,
+      value: { ...fields, outcomeLabels: ["passed"] },
+    });
+
+    const refused = yield* formatConfigurationEntity(legacy).pipe(Effect.flip);
+    expect(refused._tag).toBe("ConfigurationInvalid");
+    const shown = yield* formatRevisionEntity(legacy);
+    expect(shown).toBe(writeYaml(legacy.value));
+    expect(shown).toContain("outcomeLabels:\n  - passed\n");
+
+    const current = ConfigurationEntity.make({ key, value });
+    const currentShown = yield* formatRevisionEntity(current);
+    const currentFormatted = yield* formatConfigurationEntity(current);
+    expect(currentShown).toBe(currentFormatted);
+  }),
 );
 
 const EntityRow = ConfigurationEntity.pipe(Schema.toCodecJson, Schema.fromJsonString);
