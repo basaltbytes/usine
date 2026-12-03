@@ -356,6 +356,9 @@ describe("poll watch key", () => {
         const condition = 'item.state == "OPEN"';
         const conditionOnly = yield* instanceWith(`  if: '${condition}'\n`);
         const labelled = yield* instanceWith(`  label: a\n  if: '${condition}'\n`);
+        const excluding = yield* instanceWith(
+          `  label: a\n  without: [blocked]\n  if: '${condition}'\n`,
+        );
         const cursors = memoryCursorStore();
         const seen: Array<Option.Option<EntityTag>> = [];
         const github: GitHubPolling["Service"] = {
@@ -388,6 +391,8 @@ describe("poll watch key", () => {
           yield* polling.poll(conditionOnly);
           yield* polling.poll(labelled);
           yield* polling.poll(labelled);
+          yield* polling.poll(excluding);
+          yield* polling.poll(excluding);
         }).pipe(Effect.provide(pollingTestLayer(github, [], undefined, undefined, cursors.store)));
         assert.deepStrictEqual(seen, [
           Option.none(),
@@ -395,6 +400,9 @@ describe("poll watch key", () => {
           // Adding `label` resets the cursor, so open items with the label are evaluated.
           Option.none(),
           Option.some(EntityTag.make('W/"3"')),
+          // Changing only `without` resets it too, so open items it no longer excludes are evaluated.
+          Option.none(),
+          Option.some(EntityTag.make('W/"5"')),
         ]);
       }),
   );

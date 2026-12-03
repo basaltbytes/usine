@@ -307,6 +307,34 @@ describe("TriggerCondition", () => {
   );
 
   it.effect(
+    "opens a queued Event with its saved settings when the Item's labels don't decode",
+    () =>
+      Effect.gen(function* () {
+        const fixtureInstance = yield* instance;
+        const labelled = LoadedInstance.make({
+          ...fixtureInstance,
+          loops: [
+            LoopFile.make({
+              ...issueLoop,
+              trigger: IssueTrigger.make({ on: "issue", label: [GitHubLabelName.make("ready")] }),
+            }),
+          ],
+        });
+        // GitHub label names have no surrounding whitespace, so this payload's labels don't decode.
+        const undecodable: GitHubPolling["Service"] = {
+          ...failingGitHub,
+          snapshot: () => Effect.succeed(openIssue([" padded "])),
+        };
+        const queued = submissionFor(issueLoop.name, '["github","basaltbytes/usine",28]');
+        const recheck = yield* Effect.gen(function* () {
+          return yield* (yield* TriggerCondition).recheck(queued);
+        }).pipe(Effect.provide(layerWith(undecodable, fixedInstanceLayer(labelled))));
+        assert(recheck._tag === "Undetermined");
+        assert.deepStrictEqual(recheck.settings, savedSettings(queued));
+      }),
+  );
+
+  it.effect(
     "opens a queued trigger match with the loaded definition of its Agent, also when the Item can't be read",
     () =>
       Effect.gen(function* () {

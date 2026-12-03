@@ -1316,6 +1316,9 @@ workers:
       expect(neither.message).toContain("Expected an `if` condition or a `label`");
       const emptyLabel = yield* parse("  on: pr\n  label: []\n").pipe(Effect.flip);
       expect(paths(emptyLabel)).toContainEqual(["trigger", "if"]);
+      // `without` alone would select every item without those labels, open or closed.
+      const withoutOnly = yield* parse("  on: issue\n  without: [a]\n").pipe(Effect.flip);
+      expect(paths(withoutOnly)).toContainEqual(["trigger", "if"]);
 
       const both = yield* parse("  on: issue\n  label: [a, b]\n  without: [c, B]\n").pipe(
         Effect.flip,
