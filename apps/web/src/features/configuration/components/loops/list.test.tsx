@@ -115,7 +115,7 @@ describe("Loops page", () => {
     assert.include(page, "No selector: every registered repository");
     assert.include(
       page,
-      "Condition uses an undeclared label: urgent. usine creates only the labels in Configuration > Labels.",
+      "Trigger uses an undeclared label: urgent. usine creates only the labels in Configuration > Labels.",
     );
     assert.include(markup, 'href="/configuration/agents/developer"');
     assert.include(page, "Codex · gpt-5.6-sol · high");
@@ -138,6 +138,9 @@ describe("Loops page", () => {
     ));
     const page = text(markup);
     assert.include(page, "tags: engine");
+    assert.include(page, "label: ready-for-review");
+    assert.include(page, "without: ready-to-merge");
+    assert.isBelow(page.indexOf("without: ready-to-merge"), page.indexOf("if: !item.isDraft"));
     assert.include(page, "Read: review and comment, no push");
     assert.include(page, "2 higher values go first; ties use lane order");
     assert.include(page, "Same text for every run");

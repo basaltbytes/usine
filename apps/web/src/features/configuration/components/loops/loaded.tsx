@@ -13,11 +13,11 @@ import {
   DetailSection,
   Frontmatter,
 } from "~/features/configuration/components/section";
-import { plural } from "~/features/configuration/strings";
+import { plural, triggerConditionEntries } from "~/features/configuration/strings";
 
 const triggerEntries = (loop: LoopFileView): ReadonlyArray<readonly [string, string]> => [
   ["on", loop.stream],
-  ["if", loop.condition],
+  ...triggerConditionEntries(loop),
   ...(loop.cron === null ? [] : [["cron", loop.cron] as const]),
   ...(loop.timeZone === null ? [] : [["tz", loop.timeZone] as const]),
 ];
@@ -48,7 +48,7 @@ export const LoadedLoop = ({ loop, configuration, pause }: LoadedLoopProps) => {
             <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
               <WarningIcon weight="fill" className="mt-0.5 size-3 shrink-0 text-warning" />
               <span>
-                Condition uses{" "}
+                Trigger uses{" "}
                 {loop.undeclaredLabels.length === 1 ? "an undeclared label" : "undeclared labels"}:{" "}
                 {loop.undeclaredLabels.join(", ")}. usine creates only the labels in Configuration
                 &gt; Labels.

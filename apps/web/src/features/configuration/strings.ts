@@ -8,6 +8,7 @@ import { CONTAINER_LIMITS, type ContainerLimit, type WorkerKind } from "@usine/c
 import type {
   ConfigurationView,
   ContainerView,
+  LoopFileView,
   PreflightCheckView,
   StatisticsWindow,
   WorkerConfigurationView,
@@ -34,6 +35,22 @@ export const provisionedHarnessCheckDescription =
 
 export const approvalLabel = (approval: LoopApproval): string =>
   approval === "none" ? "Not required" : approval === "required" ? "Required" : "Conditional";
+
+/**
+ * Returns a loop trigger's `label`, `without`, and `if` entries in authored order, each as a key
+ * and its value, leaving out the empty ones.
+ */
+export const triggerConditionEntries = ({
+  label,
+  without,
+  condition,
+}: Pick<LoopFileView, "label" | "without" | "condition">): ReadonlyArray<
+  readonly [string, string]
+> => [
+  ...(label.length === 0 ? [] : [["label", label.join(", ")] as const]),
+  ...(without.length === 0 ? [] : [["without", without.join(", ")] as const]),
+  ...(condition === null ? [] : [["if", condition] as const]),
+];
 
 export const permissionsLabel = {
   write: "Write: push and merge",
@@ -530,6 +547,12 @@ export const loopFormCopy = {
   evaluatedPriority: (value: number) => `Priority ${value}`,
   stream: "Stream",
   condition: "Condition (CEL)",
+  triggerLabels: "Labels: at least one",
+  triggerWithout: "Without: none of",
+  triggerLabelsHint:
+    "Labels compare ignoring case. With a label chosen, the condition is optional and can hold the checks that aren't labels.",
+  noDeclaredLabels:
+    "No labels declared. Declare them in Configuration > Labels to choose them here.",
   prompt: "Prompt (Markdown)",
   repositories: "Repositories",
   tags: "Tags",
