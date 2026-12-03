@@ -81,6 +81,7 @@ describe("Loops page", () => {
     assert.include(page, 'Unknown agent "ghost": agents/ghost.md is missing or invalid');
     assert.include(page, "Not loaded");
     assert.include(page, 'item.labels.nodes.exists(label, label.name == "ready")');
+    assert.include(page, "label: ready-for-review · without: ready-to-merge · !item.isDraft");
     assert.include(markup, 'href="/configuration/loops/start-dev"');
     assert.include(page, "Paused");
     assert.include(page, "Resume");
