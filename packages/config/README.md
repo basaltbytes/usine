@@ -53,7 +53,7 @@ projects:
           - state: pr-open
 ```
 
-`isSettledItemState` reports the settled states, `issue-closed`, `pr-closed`, and `pr-merged`; the board places such an item by state alone, whatever its labels. A project without a lane map gets proposed lanes: `Backlog`, one lane per label that `boardLabels` returns (the declared labels and the labels that a loop of the repository checks in its trigger, requires as an outcome, or changes when CI passes), and `Done`. `standardLanes` is the standard lane map that the web lane step offers, with `backlogLane` and `doneLane` as its state lanes.
+`isSettledItemState` reports the settled states, `issue-closed`, `pr-closed`, and `pr-merged`; the board places such an item by state alone, whatever its labels. A project without a lane map gets proposed lanes: `Backlog`, one lane per label that `boardLabels` returns (the declared labels and the labels that a loop of the repository checks in its trigger, requires as an outcome, or changes when CI passes), and `Done`. `standardLanes` is the standard lane map that the web lane step offers, with `backlogLane` and `doneLane` as its state lanes. `labelLane` builds a lane from its name and labels, and `laneLabels` returns the labels among a lane's sources.
 
 Issue and pull request conditions can inspect
 `item.labelEvents["ready-for-agent"].actor.login`, `.actor.type`, and `.createdAt`.

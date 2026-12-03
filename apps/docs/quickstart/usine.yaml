@@ -19,8 +19,6 @@ projects:
           - { label: review-passed }
       - name: Ready to merge
         sources: [{ label: ready-to-merge }]
-      - name: Needs you
-        sources: [{ label: ready-for-human }]
       - name: Done
         sources: [{ state: issue-closed }, { state: pr-closed }, { state: pr-merged }]
 labels:
@@ -30,4 +28,3 @@ labels:
   - name: agent-review-findings
   - name: review-passed
   - name: ready-to-merge
-  - name: ready-for-human

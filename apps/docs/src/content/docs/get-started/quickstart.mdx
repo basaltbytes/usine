@@ -98,7 +98,7 @@ Create a separate instance folder on persistent storage and write these files. T
   ))}
 </Tabs>
 
-Expected: `ls` lists `developer.md` under `agents` and `first-pr.md` under `projects/scratch/loops`. The `scratch` project contains your repository and the [standard lane map](/reference/configuration/projects/#standard-lane-map): **Backlog**, **Ready**, **In progress**, **Review**, **Ready to merge**, **Needs you**, and **Done**. `labels` declares the seven labels that its lanes use, and usine creates the missing ones in `usine-scratch` at its first poll. Omitting `workers` selects the default local worker, which runs children on this machine as this user.
+Expected: `ls` lists `developer.md` under `agents` and `first-pr.md` under `projects/scratch/loops`. The `scratch` project contains your repository and the [standard lane map](/reference/configuration/projects/#standard-lane-map): **Backlog**, **Ready**, **In progress**, **Review**, **Ready to merge**, and **Done**. `labels` declares the six labels that its lanes use, and usine creates the missing ones in `usine-scratch` at its first poll. Omitting `workers` selects the default local worker, which runs children on this machine as this user.
 
 The tabs differ only in the developer agent's `harness` and `model`, which select the harness from step 2. The `effort` value must be a level that the model supports; `medium` works for each tab's example model. For Pi, `/thinking` lists those levels, as shown in step 2. For Claude Code, `sonnet` selects the latest Sonnet model. Use another model ID that the harness accepts if you prefer.
 
@@ -158,7 +158,7 @@ The optional **Supervisor** section sets up the supervisor, which answers questi
 
 Finally, select **Open usine** to activate the runtime. The bootstrap already registered `usine-scratch` and created the **Scratch** project.
 
-Expected: the terminal reports `usine is running at http://127.0.0.1:7331`, and the web UI lists **Scratch**. Its board shows the seven lanes of the bootstrap lane map. A project without a lane map opens **Set up lanes** instead, where you choose the GitHub label behind each lane; see [Standard lane map](/reference/configuration/projects/#standard-lane-map). The App credentials are saved in `.usine/github-app.json`. Open **Configuration > Loops** and confirm that `scratch/first-pr` is running; select **Resume** if it is paused.
+Expected: the terminal reports `usine is running at http://127.0.0.1:7331`, and the web UI lists **Scratch**. Its board shows the six lanes of the bootstrap lane map. A project without a lane map opens **Set up lanes** instead, where you choose the GitHub label behind each lane; see [Standard lane map](/reference/configuration/projects/#standard-lane-map). The App credentials are saved in `.usine/github-app.json`. Open **Configuration > Loops** and confirm that `scratch/first-pr` is running; select **Resume** if it is paused.
 
 API-key children report usage in the API keys pool; subscription children use the matching plan pool. Configuration > Settings provides the same connect, replace, and disconnect actions as setup, and `usine logout claude` or `usine logout chatgpt` disconnects a local harness.
 
@@ -176,7 +176,7 @@ gh issue create --repo "$GITHUB_LOGIN/usine-scratch" \
   --label ready-for-agent
 ```
 
-Expected: `gh` prints the issue URL. Within the next polling cycle (60 seconds by default), the issue's card appears in the **Ready** lane of the **Scratch** board, and the UI shows a run waiting for approval. Within a few polls, `gh label list --repo "$GITHUB_LOGIN/usine-scratch"` includes the seven declared labels. In **Scratch > Tasks**, open the task and its run, review the task text, and select **Approve**.
+Expected: `gh` prints the issue URL. Within the next polling cycle (60 seconds by default), the issue's card appears in the **Ready** lane of the **Scratch** board, and the UI shows a run waiting for approval. Within a few polls, `gh label list --repo "$GITHUB_LOGIN/usine-scratch"` includes the six declared labels. In **Scratch > Tasks**, open the task and its run, review the task text, and select **Approve**.
 
 The run queues for a worker, then starts an attempt. Follow its messages on the run page. [Follow a run](/guides/follow-a-run/) explains approvals, transcripts, and recovery if the attempt fails.
 

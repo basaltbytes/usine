@@ -67,11 +67,22 @@ export class Lane extends Schema.Class<Lane, Brand.Brand<"@usine/config/board/La
   sources: Schema.Array(LaneSource).check(Schema.isNonEmpty()),
 }) {}
 
-const labelLane = (name: string, labels: ReadonlyArray<string>): Lane =>
-  Lane.make({
-    name: LaneName.make(name),
-    sources: labels.map((label) => LabelLaneSource.make({ label: GitHubLabelName.make(label) })),
-  });
+/** Returns the labels among the sources of `lane`, in source order. */
+export const laneLabels = (lane: Pick<Lane, "sources">): ReadonlyArray<GitHubLabelName> =>
+  lane.sources.flatMap((source) => ("label" in source ? [source.label] : []));
+
+/**
+ * Returns the lane named `name` that matches items with any of `labels`. Throws when `labels` is
+ * empty.
+ */
+export const labelLane = (name: LaneName, labels: ReadonlyArray<GitHubLabelName>): Lane =>
+  Lane.make({ name, sources: labels.map((label) => LabelLaneSource.make({ label })) });
+
+const standardLabelLane = (name: string, labels: ReadonlyArray<string>): Lane =>
+  labelLane(
+    LaneName.make(name),
+    labels.map((label) => GitHubLabelName.make(label)),
+  );
 
 const stateLane = (name: string, states: ReadonlyArray<LaneItemState>): Lane =>
   Lane.make({
@@ -87,14 +98,13 @@ export const doneLane: Lane = stateLane("Done", ["issue-closed", "pr-closed", "p
 
 /**
  * The standard lane map in board order: the state lanes `Backlog` and `Done` around the label lanes
- * of the agent workflow labels and `ready-for-human`.
+ * of the agent workflow labels.
  */
 export const standardLanes: ReadonlyArray<Lane> = [
   backlogLane,
-  labelLane("Ready", ["ready-for-agent"]),
-  labelLane("In progress", ["agent-in-progress"]),
-  labelLane("Review", ["ready-for-review", "agent-review-findings", "review-passed"]),
-  labelLane("Ready to merge", ["ready-to-merge"]),
-  labelLane("Needs you", ["ready-for-human"]),
+  standardLabelLane("Ready", ["ready-for-agent"]),
+  standardLabelLane("In progress", ["agent-in-progress"]),
+  standardLabelLane("Review", ["ready-for-review", "agent-review-findings", "review-passed"]),
+  standardLabelLane("Ready to merge", ["ready-to-merge"]),
   doneLane,
 ];

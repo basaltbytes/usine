@@ -2,7 +2,7 @@ import { Harness } from "@usine/core/agent/brain";
 import { fileURLToPath } from "node:url";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { standardLanes } from "@usine/config/board";
+import { laneLabels, standardLanes } from "@usine/config/board";
 import { ConfigurationFolder } from "@usine/config/folder-codec";
 import { ConfigParser } from "@usine/config/parser";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -28,9 +28,7 @@ const loadsQuickstart = (root: InstanceDirectory, route: QuickstartRoute) =>
     // The bootstrap writes the standard lane map, as the lane step saves it by default.
     expect(instance.config.projects.flatMap(({ lanes }) => lanes)).toEqual(standardLanes);
     expect(instance.config.labels.map(({ name }) => name)).toEqual(
-      standardLanes.flatMap(({ sources }) =>
-        sources.flatMap((source) => ("label" in source ? [source.label] : [])),
-      ),
+      standardLanes.flatMap(laneLabels),
     );
     expect(instance.config.workers.map(({ name, kind }) => ({ name, kind }))).toEqual([
       { name: "local", kind: "local" },
