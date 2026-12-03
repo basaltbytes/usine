@@ -2984,7 +2984,7 @@ describe("Operator", () => {
               BoardMove.make({
                 repository,
                 item: CoreItemNumber.make(31),
-                toLane: BoardLaneId.make("proposed:ready-for-review"),
+                toLane: BoardLaneId.make("proposed:Backlog"),
               }),
             )
             .pipe(Effect.flip);
@@ -3026,7 +3026,7 @@ describe("Operator", () => {
               {
                 errorTag: "BoardLaneReadOnlyError",
                 message:
-                  'Lane "proposed:ready-for-review" is read-only. To move items, configure label-backed lanes in usine.yaml.',
+                  'Lane "proposed:Backlog" is read-only. To move items, configure label-backed lanes in usine.yaml.',
               },
             ],
           ]);
