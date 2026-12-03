@@ -19,8 +19,9 @@ import { Schema } from "effect";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { expect, it } from "vitest";
-import { commands, page } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 import { ProviderConnections } from "./connections";
+import { TextTooltipProvider } from "~/components/text-tooltip";
 import { timestampLabel } from "~/lib/strings";
 import { providerEntry, type ProviderStatus } from "@usine/gateway/credentials";
 import "~/index.css";
@@ -111,19 +112,27 @@ it.each([{ width: 390, height: 844, device: "phone" }])(
       flushSync(() =>
         root.render(
           <QueryClientProvider client={client}>
-            <ProviderConnections />
+            <TextTooltipProvider>
+              <ProviderConnections />
+            </TextTooltipProvider>
           </QueryClientProvider>,
         ),
       );
       await expect
         .element(page.getByRole("button", { name: "Connect Claude", exact: true }))
         .toBeVisible();
+      // A subscription's dates open from the info button after its status.
+      await page.getByRole("button", { name: "About the ChatGPT subscription" }).click();
       for (const instant of ["2027-01-01T00:00:00Z", "2026-11-01T12:00:00Z"]) {
         await expect
           .element(page.getByText(timestampLabel(instant), { exact: true }))
           .toBeVisible();
-        expect(host.textContent).not.toContain(instant);
+        expect(document.body.textContent).not.toContain(instant);
       }
+      await userEvent.keyboard("{Escape}");
+      await expect
+        .poll(() => page.getByText(timestampLabel("2027-01-01T00:00:00Z")).elements())
+        .toHaveLength(0);
       await document.fonts.ready;
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
       await commands.configurationEditorScreenshot(`960-providers-${device}`);
@@ -148,13 +157,34 @@ it.each([{ width: 390, height: 844, device: "phone" }])(
       await expect
         .element(page.getByText("Sign-in cancelled. You can connect again."))
         .toBeVisible();
-      const details = host.querySelector("details");
-      if (details === null) throw new Error("API-key form missing");
-      details.open = true;
+      // The API key form opens from Claude's key icon.
+      expect(page.getByLabelText("API key", { exact: true }).elements()).toHaveLength(0);
+      await page.getByRole("button", { name: "Use an API key", exact: true }).first().click();
       await page.getByLabelText("API key", { exact: true }).first().fill("private-test-api-key");
       await page.getByRole("button", { name: "Save API key", exact: true }).first().click();
-      await expect.element(page.getByText("Connected · API key", { exact: true })).toBeVisible();
-      await expect.element(page.getByLabelText("API key", { exact: true }).first()).toHaveValue("");
+      const status = page.getByText("Connected · API key", { exact: true });
+      await expect.element(status).toBeVisible();
+      // On screen, the check stands for "Connected". On a phone, the status is under the name.
+      expect(status.element().querySelector(".sr-only")?.textContent).toBe("Connected · ");
+      const row = status.element().closest('[role="listitem"]');
+      const name = row?.querySelector("h3")?.getBoundingClientRect();
+      const note = status.element().getBoundingClientRect();
+      if (row === null || row === undefined || name === undefined) throw new Error("Row missing");
+      expect(note.top).toBeGreaterThanOrEqual(name.bottom);
+      expect(Math.abs(note.left - name.left)).toBeLessThan(1);
+      // Saving the key closes the form, and every row of the list has the same height again.
+      await expect
+        .poll(() => page.getByLabelText("API key", { exact: true }).elements())
+        .toHaveLength(0);
+      const heights = Array.from(
+        host.querySelectorAll('[data-slot="item-group"] > [data-slot="item"]'),
+        (item) => {
+          const footer = item.querySelector('[data-slot="item-footer"]');
+          return footer === null ? item.getBoundingClientRect().height : null;
+        },
+      ).filter((height) => height !== null);
+      expect(heights.length).toBeGreaterThan(0);
+      expect(new Set(heights).size).toBe(1);
       expect(host.textContent).not.toContain("private-test-api-key");
     } finally {
       root.unmount();
@@ -206,7 +236,9 @@ it.each([
       flushSync(() =>
         root.render(
           <QueryClientProvider client={client}>
-            <ProviderConnections />
+            <TextTooltipProvider>
+              <ProviderConnections />
+            </TextTooltipProvider>
           </QueryClientProvider>,
         ),
       );
@@ -217,7 +249,9 @@ it.each([
       expect(
         page.getByRole("button", { name: `Connect ${unavailable}`, exact: true }).elements(),
       ).toHaveLength(0);
-      expect(host.querySelectorAll("details")).toHaveLength(1);
+      expect(
+        page.getByRole("button", { name: "Use an API key", exact: true }).elements(),
+      ).toHaveLength(1);
     } finally {
       root.unmount();
       host.remove();
@@ -286,13 +320,16 @@ it("connects the API key of a provider without a subscription login, with no sig
     flushSync(() =>
       root.render(
         <QueryClientProvider client={client}>
-          <ProviderConnections />
+          <TextTooltipProvider>
+            <ProviderConnections />
+          </TextTooltipProvider>
         </QueryClientProvider>,
       ),
     );
     await expect.element(page.getByRole("heading", { name: "Test plan" })).toBeVisible();
     expect(page.getByRole("button", { name: /^Connect /u }).elements()).toHaveLength(0);
-    expect(host.querySelectorAll("details")).toHaveLength(0);
+    // A provider with only an API key has one labelled button, which opens the form.
+    await page.getByRole("button", { name: "Use an API key", exact: true }).click();
     await page.getByLabelText("API key", { exact: true }).fill("private-plan-key");
     await page.getByRole("button", { name: "Save API key", exact: true }).click();
     await expect
@@ -346,22 +383,26 @@ it("shows each provider's mark before its name, with the vendor's dark drawing i
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  /** Returns the heading of the row named `name`. */
-  const heading = (name: string) =>
-    page
-      .getByRole("region", { name, exact: true })
-      .getByRole("heading", { name, exact: true })
-      .element();
+  /** Returns the row named `name`. */
+  const row = (name: string) => page.getByRole("listitem", { name, exact: true });
+  /** Returns the mark of the row named `name`. */
+  const markOf = (name: string) => {
+    const mark = row(name).element().querySelector("[data-slot=brand-mark]");
+    if (mark === null) throw new Error(`${name} has no mark`);
+    return mark;
+  };
   /** Returns whether each drawing of the row's mark is displayed. */
   const displayed = (name: string) =>
-    [...heading(name).querySelectorAll("svg")].map(
+    [...markOf(name).querySelectorAll("svg")].map(
       (drawing) => getComputedStyle(drawing).display !== "none",
     );
   try {
     flushSync(() =>
       root.render(
         <QueryClientProvider client={client}>
-          <ProviderConnections />
+          <TextTooltipProvider>
+            <ProviderConnections />
+          </TextTooltipProvider>
         </QueryClientProvider>,
       ),
     );
@@ -369,14 +410,15 @@ it("shows each provider's mark before its name, with the vendor's dark drawing i
       .element(page.getByRole("heading", { name: "OpenCode Go", exact: true }))
       .toBeVisible();
     for (const name of ["Claude", "ChatGPT", "OpenCode Go"]) {
-      const [mark, ...rest] = heading(name).childNodes;
-      expect(mark instanceof HTMLElement && mark.dataset.slot).toBe("brand-mark");
-      expect(rest.map((node) => node.textContent).join("")).toBe(name);
-      expect(mark instanceof HTMLElement && mark.getAttribute("aria-hidden")).toBe("true");
+      const heading = row(name).getByRole("heading", { name, exact: true }).element();
+      const mark = markOf(name);
+      expect(heading.textContent).toBe(name);
+      expect(mark.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(mark.getAttribute("aria-hidden")).toBe("true");
     }
-    const box = heading("OpenCode Go").querySelector("[data-slot=brand-mark]");
-    expect(box?.getBoundingClientRect().width).toBe(16);
-    expect(box?.getBoundingClientRect().height).toBe(20);
+    const box = markOf("OpenCode Go");
+    expect(box.getBoundingClientRect().width).toBe(16);
+    expect(box.getBoundingClientRect().height).toBe(20);
 
     document.documentElement.classList.remove("dark");
     expect(displayed("OpenCode Go")).toEqual([true, false]);

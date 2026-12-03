@@ -16,22 +16,15 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { HttpClient } from "effect/http";
 import type { ChatGptAccess, ChatGptLogin } from "../llm/llm.ts";
 import {
   type ChatGptAuthFileError,
-  ChatGptTokens,
-  idTokenAccount,
-  jwtExpiry,
+  type ChatGptTokens,
   readAuthFile,
   writeAuthFile,
 } from "./auth-file.ts";
-
-/** The OAuth token endpoint that Codex refreshes ChatGPT logins at. */
-export const CHATGPT_TOKEN_URL = "https://auth.openai.com/oauth/token";
-
-/** Codex's public OAuth client ID; a login's refresh token works only with it. */
-const CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
+import { refreshChatGptTokens } from "./refresh.ts";
 
 /** An access token that expires within this window is refreshed first, as Codex does. */
 const REFRESH_WINDOW = "5 minutes";
@@ -47,13 +40,6 @@ const REFUSAL_GRACE = "1 minute";
 
 /** The number of rotated refresh tokens remembered, so a reload never goes back to one. */
 const RETIRED_TOKENS = 8;
-
-/** The token endpoint's error codes for a refresh token that can't be used again (Codex `classify_refresh_token_failure`). */
-const REJECTED_CODES: ReadonlySet<string> = new Set([
-  "refresh_token_expired",
-  "refresh_token_reused",
-  "refresh_token_invalidated",
-]);
 
 /**
  * The error for a request whose ChatGPT login has no usable access token: the auth file can't
@@ -73,59 +59,6 @@ export class ChatGptLoginUnavailable extends Schema.TaggedError<
   /** A client-safe explanation that excludes tokens and token-endpoint response text. */
   message: Schema.String,
 }) {}
-
-/** A string field that Codex reads as absent when it's null or empty. */
-const OptionalText = Schema.String.pipe(Schema.NullOr, Schema.optionalKey);
-
-const RefreshResponse = Schema.fromJsonString(
-  Schema.Struct({
-    access_token: OptionalText,
-    refresh_token: OptionalText,
-    id_token: OptionalText,
-  }),
-);
-const decodeRefreshResponse = Schema.decodeUnknownOption(RefreshResponse);
-
-const present = (value: string | null | undefined): Option.Option<string> =>
-  Option.fromNullishOr(value).pipe(Option.filter((text) => text !== ""));
-
-const decodeErrorText = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ error: Schema.String })),
-);
-const decodeErrorObject = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ error: Schema.Struct({ code: Schema.String }) })),
-);
-const decodeErrorCode = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ code: Schema.String })),
-);
-
-/** An error code as OAuth servers send them; other text could echo a token, so it's dropped. */
-const ERROR_CODE = /^[a-z0-9_.-]{1,64}$/u;
-
-/**
- * Returns the error code in a token endpoint's error body, in lowercase: `error`, `error.code`,
- * or `code`, as Codex reads it. A value that doesn't look like a code is ignored.
- */
-const tokenErrorCode = (body: string): Option.Option<string> =>
-  decodeErrorText(body).pipe(
-    Option.map(({ error }) => error),
-    Option.orElse(() => Option.map(decodeErrorObject(body), ({ error }) => error.code)),
-    Option.orElse(() => Option.map(decodeErrorCode(body), ({ code }) => code)),
-    Option.map((code) => code.toLowerCase()),
-    Option.filter((code) => ERROR_CODE.test(code)),
-  );
-
-/** The client error statuses that a later request can get past: a request timeout and a rate limit. */
-const TRANSIENT_CLIENT_ERRORS: ReadonlySet<number> = new Set([408, 429]);
-
-/**
- * Whether a refresh failure means the refresh token can't be used again: a client error other
- * than a timeout or rate limit, such as `invalid_grant`, or one of Codex's rejection codes.
- * Server errors and network errors are transient.
- */
-const isRejection = (status: number, code: Option.Option<string>): boolean =>
-  (status >= 400 && status < 500 && !TRANSIENT_CLIENT_ERRORS.has(status)) ||
-  Option.exists(code, (value) => REJECTED_CODES.has(value));
 
 interface LoginState {
   readonly tokens: ChatGptTokens;
@@ -328,67 +261,31 @@ export class ChatGptLogins extends Context.Service<
         state: LoginState,
       ) {
         yield* Effect.annotateCurrentSpan({ authFile: login.authFile });
-        const request = HttpClientRequest.post(login.tokenUrl).pipe(
-          HttpClientRequest.acceptJson,
-          HttpClientRequest.bodyJsonUnsafe({
-            client_id: CODEX_CLIENT_ID,
-            grant_type: "refresh_token",
-            refresh_token: Redacted.value(state.tokens.refreshToken),
-          }),
-        );
-        const answer = yield* client.execute(request).pipe(
-          Effect.flatMap((response) =>
-            Effect.map(response.text, (body) => ({ status: response.status, body })),
-          ),
-          Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-          Effect.catchTag("HttpClientError", (error) =>
-            Effect.flip(failRefresh(login, state, error.reason._tag)),
+        const { tokens, idToken, rotated } = yield* refreshChatGptTokens(
+          login.tokenUrl,
+          state.tokens,
+        ).pipe(
+          Effect.provideService(HttpClient.HttpClient, client),
+          Effect.catchTag("ChatGptRefreshFailed", (error) =>
+            Effect.flip(
+              Option.match(error.rejected, {
+                onNone: () => failRefresh(login, state, error.message),
+                onSome: ({ status, code }) => rejectRefresh(login, state, status, code),
+              }),
+            ),
           ),
         );
-        if (answer.status < 200 || answer.status >= 300) {
-          const code = tokenErrorCode(answer.body);
-          return yield* Effect.flip(
-            isRejection(answer.status, code)
-              ? rejectRefresh(login, state, answer.status, code)
-              : failRefresh(
-                  login,
-                  state,
-                  `the token endpoint answered ${String(answer.status)} (${Option.getOrElse(code, () => "no error code")})`,
-                ),
-          );
-        }
-        const body = decodeRefreshResponse(answer.body);
-        const accessToken = Option.flatMap(body, ({ access_token }) => present(access_token));
-        if (Option.isNone(body) || Option.isNone(accessToken))
-          return yield* Effect.flip(
-            failRefresh(login, state, "the token endpoint's answer has no access_token"),
-          );
-        const refreshToken = present(body.value.refresh_token);
-        const idToken = present(body.value.id_token);
-        const now = yield* DateTime.now;
-        const tokens = ChatGptTokens.make({
-          accessToken: Redacted.make(accessToken.value),
-          refreshToken: Option.match(refreshToken, {
-            onNone: () => state.tokens.refreshToken,
-            onSome: Redacted.make,
-          }),
-          accountId: state.tokens.accountId.pipe(
-            Option.orElse(() => Option.flatMap(idToken, idTokenAccount)),
-          ),
-          expiresAt: jwtExpiry(accessToken.value),
-          lastRefresh: Option.some(now),
-        });
-        const retired = Option.isSome(refreshToken)
+        const retired = rotated
           ? [Redacted.value(state.tokens.refreshToken), ...state.retired].slice(0, RETIRED_TOKENS)
           : state.retired;
         yield* store(login.authFile, {
           ...fresh(tokens, retired),
-          refreshedAt: Option.some(now),
+          refreshedAt: tokens.lastRefresh,
         });
         yield* Effect.logInfo("Refreshed the ChatGPT login", {
           authFile: login.authFile,
           expiresAt: expiryField(tokens),
-          rotated: Option.isSome(refreshToken),
+          rotated,
         });
         yield* writeAuthFile(login.authFile, tokens, idToken, (inFile) =>
           holds(state, inFile),

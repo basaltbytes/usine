@@ -154,6 +154,10 @@ describe("usine CLI", () => {
       Option.some("/private/tmp"),
     );
     volatileRoot("/var/folders/ab/T/x/y", roots).pipe(Option.isSome, assert);
+    assert.deepStrictEqual(
+      volatileRoot("/private/var/folders/ab/T/usine-factory", roots),
+      Option.some("/private/var/folders"),
+    );
     assert.deepStrictEqual(volatileRoot("/tmp", roots), Option.some("/tmp"));
     assert.deepStrictEqual(volatileRoot("/tmpfiles/usine", roots), Option.none());
     assert.deepStrictEqual(volatileRoot("/Users/me/Code/usine-factory", roots), Option.none());

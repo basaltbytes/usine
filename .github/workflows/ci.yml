@@ -9,6 +9,14 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      hosted:
+        description: Run all jobs on GitHub-hosted ubuntu-latest
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -21,233 +29,15 @@ env:
 
 # The turbo cache holds build outputs only, so every check and test runs. The
 # static job on main saves its builds, and every job restores the latest save.
-# Configured same-repository runs provision single-use GCP Spot VMs via GitHub
-# JIT runner tokens; external pull requests, Dependabot, re-runs of failed jobs,
-# and unconfigured forks fall back cleanly to ubuntu-latest.
+# When CI_EPHEMERAL_RUNNERS is enabled, first-attempt trusted same-repository
+# runs route jobs to single-use ephemeral runners provisioned from workflow_job
+# webhooks; re-runs, hosted dispatches, external pull requests, Dependabot, and
+# unconfigured forks fall back cleanly to ubuntu-latest.
 jobs:
-  prepare:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      id-token: write
-    outputs:
-      attempt: ${{ github.run_attempt }}
-      any_gcp: ${{ steps.provision.outputs.any_gcp || 'false' }}
-      static: ${{ steps.provision.outputs.static || 'ubuntu-latest' }}
-      web: ${{ steps.provision.outputs.web || 'ubuntu-latest' }}
-      server: ${{ steps.provision.outputs.server || 'ubuntu-latest' }}
-      engine: ${{ steps.provision.outputs.engine || 'ubuntu-latest' }}
-      executor: ${{ steps.provision.outputs.executor || 'ubuntu-latest' }}
-      rest: ${{ steps.provision.outputs.rest || 'ubuntu-latest' }}
-    steps:
-      - name: Check whether GCP runners apply
-        id: trust
-        env:
-          IS_SAME_REPO_EVENT: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-          IS_DEPENDABOT: ${{ github.actor == 'dependabot[bot]' }}
-          HAS_JIT_TOKEN: ${{ secrets.RUNNER_JIT_TOKEN != '' }}
-          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
-          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
-          GCP_LAUNCHER_SA: ${{ vars.GCP_LAUNCHER_SA }}
-          GCP_RUNNER_IMAGE: ${{ vars.GCP_RUNNER_IMAGE }}
-        run: |
-          if [ "$IS_SAME_REPO_EVENT" = "true" ] && [ "$IS_DEPENDABOT" != "true" ] && [ "$HAS_JIT_TOKEN" = "true" ] && [ -n "$GCP_PROJECT" ] && [ -n "$GCP_WIF_PROVIDER" ] && [ -n "$GCP_LAUNCHER_SA" ] && [ -n "$GCP_RUNNER_IMAGE" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Routing all jobs to ubuntu-latest."
-          fi
-
-      - name: Authenticate to Google Cloud
-        id: auth
-        if: steps.trust.outputs.enabled == 'true'
-        continue-on-error: true
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
-        with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_LAUNCHER_SA }}
-
-      - name: Provision ephemeral Spot runners
-        if: steps.trust.outputs.enabled == 'true' && steps.auth.outcome == 'success'
-        id: provision
-        continue-on-error: true
-        timeout-minutes: 4
-        env:
-          RUNNER_JIT_TOKEN: ${{ secrets.RUNNER_JIT_TOKEN }}
-          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
-          GCP_RUNNER_IMAGE: ${{ vars.GCP_RUNNER_IMAGE }}
-        run: |
-          set -euo pipefail
-          jobs=(static web server engine executor rest)
-
-          if ! access_token=$(gcloud auth print-access-token); then
-            echo "::warning::Failed to obtain GCP access token; falling back to ubuntu-latest."
-            for job in "${jobs[@]}"; do
-              echo "${job}=ubuntu-latest" >> "$GITHUB_OUTPUT"
-            done
-            echo "any_gcp=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "::add-mask::${access_token}"
-          export CLOUDSDK_AUTH_ACCESS_TOKEN="$access_token"
-
-          tmpdir=$(mktemp -d)
-          trap 'rm -rf "$tmpdir"' EXIT
-
-          cat <<EOF > "$tmpdir/expected.env"
-          EXPECTED_REPOSITORY=${GITHUB_REPOSITORY}
-          EXPECTED_RUN_ID=${GITHUB_RUN_ID}
-          EXPECTED_RUN_ATTEMPT=${GITHUB_RUN_ATTEMPT}
-          EOF
-
-          cat <<'EOF' > "$tmpdir/startup.sh"
-          #!/usr/bin/env bash
-          set -uo pipefail
-          trap 'poweroff' EXIT
-          curl -fsSL -H "Metadata-Flavor: Google" \
-            http://metadata.google.internal/computeMetadata/v1/instance/attributes/expected-env \
-            -o /run/usine-runner-expected.env || exit 1
-          chmod 0444 /run/usine-runner-expected.env
-          if [ -d /opt/hostedtoolcache/pnpm-store ]; then
-            mkdir -p /opt/actions-runner/_work
-            mv /opt/hostedtoolcache/pnpm-store /opt/actions-runner/_work/.pnpm-store
-            chown -R runner:runner /opt/actions-runner/_work
-          fi
-          for _ in $(seq 1 30); do
-            docker info >/dev/null 2>&1 && break
-            sleep 1
-          done
-          runuser -l runner -c '
-            set -euo pipefail
-            export RUNNER_TOOL_CACHE=/opt/hostedtoolcache
-            export ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/actions-runner/hooks/job-started.sh
-            cd /opt/actions-runner
-            jit=$(curl -fsSL -H "Metadata-Flavor: Google" \
-              http://metadata.google.internal/computeMetadata/v1/instance/attributes/jit-config)
-            exec ./run.sh --jitconfig "$jit"
-          '
-          EOF
-
-          provision_one() {
-            local job=$1
-            local nonce
-            nonce=$(openssl rand -hex 16)
-            local label="ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${job}-${nonce}"
-            local vm="ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${job}-${nonce:0:8}"
-            local jit_file="${tmpdir}/${job}.jit"
-            local out_file="${tmpdir}/${job}.out"
-
-            local response
-            if ! response=$(curl -fsSL -X POST \
-              -H "Accept: application/vnd.github+json" \
-              -H "Authorization: Bearer ${RUNNER_JIT_TOKEN}" \
-              -H "X-GitHub-Api-Version: 2022-11-28" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runners/generate-jitconfig" \
-              -d "{\"name\":\"${vm}\",\"runner_group_id\":1,\"labels\":[\"${label}\"],\"work_folder\":\"_work\"}"); then
-              echo "::warning::Failed to generate JIT config for ${job}; falling back to ubuntu-latest."
-              printf 'ubuntu-latest\n' > "$out_file"
-              return 0
-            fi
-
-            local jit_config runner_id
-            jit_config=$(jq -er '.encoded_jit_config' <<<"$response") || {
-              printf 'ubuntu-latest\n' > "$out_file"
-              return 0
-            }
-            runner_id=$(jq -er '.runner.id // empty' <<<"$response") || runner_id=""
-
-            echo "::add-mask::${jit_config}"
-            (umask 077 && printf '%s' "$jit_config" > "$jit_file")
-
-            local zones=(europe-west1-b europe-west1-c europe-west1-d)
-            local machine_types=(c3-standard-8 c2d-standard-8 n2-standard-8)
-            if [ "$job" = static ] || [ "$job" = rest ]; then
-              machine_types=(c2d-standard-8 c3-standard-8 n2-standard-8)
-            fi
-            local err_file="${tmpdir}/${job}.err"
-
-            for machine_type in "${machine_types[@]}"; do
-              for zone in "${zones[@]}"; do
-                if gcloud compute instances create "$vm" \
-                  --project="$GCP_PROJECT" \
-                  --zone="$zone" \
-                  --machine-type="$machine_type" \
-                  --image="$GCP_RUNNER_IMAGE" \
-                  --image-project="$GCP_PROJECT" \
-                  --network=ci-runners \
-                  --subnet=ci-runners-eu-west1 \
-                  --tags=ci-runner \
-                  --boot-disk-size=40GB \
-                  --boot-disk-type=pd-balanced \
-                  --provisioning-model=SPOT \
-                  --max-run-duration=20m \
-                  --instance-termination-action=DELETE \
-                  --no-service-account \
-                  --no-scopes \
-                  --labels="gh-run-id=${GITHUB_RUN_ID},gh-run-attempt=${GITHUB_RUN_ATTEMPT},gh-job=${job},ci-runner=true" \
-                  --metadata="block-project-ssh-keys=true,enable-oslogin=false" \
-                  --metadata-from-file="jit-config=${jit_file},expected-env=${tmpdir}/expected.env,startup-script=${tmpdir}/startup.sh" \
-                  --quiet >/dev/null 2>"$err_file"; then
-                  echo "Provisioned ${job} (${machine_type} in ${zone})"
-                  printf '%s\n' "$label" > "$out_file"
-                  return 0
-                fi
-
-                local err
-                err=$(<"$err_file")
-                if grep -q "Created \[" <<<"$err"; then
-                  echo "Instance for ${job} was created in ${zone} before gcloud errored; stopping retries and deleting partial VM."
-                  gcloud compute instances delete "$vm" --project="$GCP_PROJECT" --zone="$zone" --quiet >/dev/null 2>&1 || true
-                  break 2
-                fi
-                if grep -Eiq "QUOTA_EXCEEDED|Quota .* exceeded" <<<"$err"; then
-                  echo "Quota exceeded for ${machine_type} in europe-west1 (${job}); trying next machine type."
-                  break
-                fi
-                echo "Failed to create runner for ${job} (${machine_type} in ${zone}): ${err}"
-              done
-            done
-
-            if [ -n "$runner_id" ]; then
-              curl -fsSL -X DELETE \
-                -H "Accept: application/vnd.github+json" \
-                -H "Authorization: Bearer ${RUNNER_JIT_TOKEN}" \
-                -H "X-GitHub-Api-Version: 2022-11-28" \
-                "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runners/${runner_id}" >/dev/null 2>&1 || true
-            fi
-
-            echo "::warning::Could not provision GCP Spot VM for ${job}; falling back to ubuntu-latest."
-            printf 'ubuntu-latest\n' > "$out_file"
-          }
-
-          pids=()
-          for job in "${jobs[@]}"; do
-            provision_one "$job" &
-            pids+=($!)
-          done
-          for pid in "${pids[@]}"; do
-            wait "$pid" || true
-          done
-
-          any_gcp=false
-          for job in "${jobs[@]}"; do
-            runner=ubuntu-latest
-            if [ -s "${tmpdir}/${job}.out" ]; then
-              runner=$(cat "${tmpdir}/${job}.out")
-            fi
-            if [ "$runner" != "ubuntu-latest" ]; then
-              any_gcp=true
-            fi
-            echo "${job}=${runner}" >> "$GITHUB_OUTPUT"
-          done
-          echo "any_gcp=${any_gcp}" >> "$GITHUB_OUTPUT"
-
   watchdog:
-    needs: [prepare]
-    if: needs.prepare.outputs.any_gcp == 'true' && needs.prepare.outputs.attempt == github.run_attempt
+    if: vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     permissions:
       actions: write
     steps:
@@ -256,24 +46,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          for _ in $(seq 1 16); do
+          queued=0
+          for _ in $(seq 1 24); do
             sleep 15
-            queued=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
-              --jq '[.jobs[] | select((.name == "static" or (.name | startswith("test ("))) and .status == "queued")] | length')
-            if [ "$queued" -eq 0 ]; then
+            counts=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name == "static" or (.name | startswith("test (")))] | "\(length) \([.[] | select(.status == "queued")] | length)"')
+            read -r total queued <<<"$counts"
+            if [ "$total" -gt 0 ] && [ "$queued" -eq 0 ]; then
               echo "All jobs have started."
               exit 0
             fi
           done
-          echo "::error::${queued} job(s) remained queued after 4 minutes; cancelling run. Use 'Re-run all jobs' to provision fresh runners."
+          echo "::error::${queued} job(s) remained queued after 6 minutes; cancelling run. Re-run the workflow to fall back to ubuntu-latest."
           gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
 
   static:
-    needs: [prepare]
-    runs-on: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs.static || 'ubuntu-latest' }}
+    runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-static', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 15
-    env:
-      TURBO_CONCURRENCY: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs.static != 'ubuntu-latest' && '8' || '1' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -281,7 +70,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           check-latest: true
-          cache: ${{ (needs.prepare.outputs.attempt != github.run_attempt || needs.prepare.outputs.static == 'ubuntu-latest') && 'pnpm' || '' }}
+          cache: ${{ runner.environment == 'self-hosted' && '' || 'pnpm' }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: turbo
         with:
@@ -311,8 +100,12 @@ jobs:
       - run: pnpm format:check
       - run: pnpm knip
       - run: pnpm build
+        env:
+          TURBO_CONCURRENCY: ${{ runner.environment == 'self-hosted' && '8' || '1' }}
       - run: node scripts/ci/web-bundle.mjs
       - run: pnpm check
+        env:
+          TURBO_CONCURRENCY: ${{ runner.environment == 'self-hosted' && '8' || '1' }}
       - run: node scripts/ci/turbo-cache.mjs verify
       - run: pnpm test:scripts
       - name: Keep this commit's builds in the turbo cache
@@ -326,8 +119,7 @@ jobs:
 
   test:
     name: test (${{ matrix.leg }})
-    needs: [prepare]
-    runs-on: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs[matrix.leg] || 'ubuntu-latest' }}
+    runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.leg) || 'ubuntu-latest' }}
     timeout-minutes: 15
     container: ${{ matrix.container }}
     strategy:
@@ -339,7 +131,7 @@ jobs:
             # version in apps/web and apps/server, and Renovate updates the tag
             # and digest together.
             container: &playwright-container
-              image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+              image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
               options: --init
             filters: --filter=@usine/web
             gcp_concurrency: "1"
@@ -368,7 +160,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           check-latest: true
-          cache: ${{ (needs.prepare.outputs.attempt != github.run_attempt || needs.prepare.outputs[matrix.leg] == 'ubuntu-latest') && 'pnpm' || '' }}
+          cache: ${{ runner.environment == 'self-hosted' && '' || 'pnpm' }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
@@ -451,8 +243,8 @@ jobs:
           # The executor leg runs on the runner itself, whose Docker runs the supervisor sandbox's
           # tests on a real container runtime.
           USINE_SANDBOX_TEST_RUNTIME: ${{ matrix.leg == 'executor' && 'docker' || '' }}
-          TURBO_CONCURRENCY: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs[matrix.leg] != 'ubuntu-latest' && matrix.gcp_concurrency || '1' }}
-          VITEST_MAX_WORKERS: ${{ needs.prepare.outputs.attempt == github.run_attempt && needs.prepare.outputs[matrix.leg] != 'ubuntu-latest' && matrix.gcp_vitest_workers || '' }}
+          TURBO_CONCURRENCY: ${{ runner.environment == 'self-hosted' && matrix.gcp_concurrency || '1' }}
+          VITEST_MAX_WORKERS: ${{ runner.environment == 'self-hosted' && matrix.gcp_vitest_workers || '' }}
         run: |
           if [ "${{ matrix.leg }}" = server ]; then
             chown -R pwuser:pwuser "$GITHUB_WORKSPACE"
@@ -484,60 +276,9 @@ jobs:
       - run: pnpm turbo run build --filter=@usine/server
       - run: pnpm --filter @usine/server exec vitest run --project=latency
 
-  cleanup:
-    if: always() && vars.GCP_PROJECT != '' && vars.GCP_WIF_PROVIDER != '' && vars.GCP_LAUNCHER_SA != '' && vars.GCP_RUNNER_IMAGE != '' && github.actor != 'dependabot[bot]' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
-    needs: [prepare, static, test]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
-        with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_LAUNCHER_SA }}
-
-      - name: Delete ephemeral runner VMs
-        env:
-          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
-        run: |
-          set -euo pipefail
-          access_token=$(gcloud auth print-access-token)
-          echo "::add-mask::${access_token}"
-          export CLOUDSDK_AUTH_ACCESS_TOKEN="$access_token"
-          cutoff=$(date -u -d '30 minutes ago' '+%Y-%m-%dT%H:%M:%SZ')
-          filter="(labels.gh-run-id=${GITHUB_RUN_ID} AND labels.gh-run-attempt=${GITHUB_RUN_ATTEMPT}) OR (labels.ci-runner=true AND (status=TERMINATED OR creationTimestamp<${cutoff}))"
-          instances=$(gcloud compute instances list \
-            --project="$GCP_PROJECT" \
-            --filter="$filter" \
-            --format="value(name,zone)")
-          if [ -z "$instances" ]; then
-            echo "No ephemeral runner VMs remaining."
-            exit 0
-          fi
-          pids=()
-          while read -r name zone; do
-            [ -n "$name" ] || continue
-            echo "Deleting ${name} in ${zone}"
-            gcloud compute instances delete "$name" \
-              --project="$GCP_PROJECT" \
-              --zone="$zone" \
-              --quiet &
-            pids+=($!)
-          done <<<"$instances"
-          failed=0
-          for pid in "${pids[@]}"; do
-            if ! wait "$pid"; then
-              failed=1
-            fi
-          done
-          exit "$failed"
-
   ci:
     if: always()
-    needs: [prepare, static, test, latency]
+    needs: [static, test, latency]
     runs-on: ubuntu-latest
     steps:
       - name: Require successful jobs

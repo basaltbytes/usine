@@ -26,7 +26,7 @@ The listener answers from the moment it accepts connections, in setup mode too. 
 
 Missing or invalid App credentials start setup mode. Polling and schedules stay idle until setup completes. Worker preflight failure stops runtime startup. The App secrets file, `.usine/github-app.json`, must be a regular file with mode `0600`; environment values override corresponding file fields.
 
-A second process cannot run the same instance folder. Temporary paths are refused by default because runtime state needs persistent storage. On macOS, startup warns if system sleep can interrupt remote sessions. Logs use ISO 8601 UTC timestamps.
+A second process cannot run the same instance folder. Temporary paths are refused by default because runtime state needs persistent storage. On Linux, `usine up` refuses an instance folder on a Windows drive that WSL mounts, such as `/mnt/c`, with no override: the drive can't keep the credential files at mode `0600`, and the runtime database isn't safe on it. See [Run usine on Windows](/guides/run-usine-on-windows/). On macOS, startup warns if system sleep can interrupt remote sessions. Logs use ISO 8601 UTC timestamps.
 
 Session usage and pool rate-limit projection updates, including pool reset scheduling decisions, log at Debug. Use `usine up --log-level debug` or `USINE_LOG_LEVEL=debug` to include these per-report diagnostics. Reaching a pool reset deadline logs at Info.
 
@@ -65,7 +65,7 @@ Both commands read connection status from the running instance and authenticate 
 
 `--target <SSH destination>` selects one gateway when several are configured; a `--target` that matches no destination fails with a list of the instance's destinations. With one gateway, usine selects it automatically, and lists every provider that the gateway serves. With none, it stores credentials where the local Claude Code and Codex harnesses read them, honoring `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, and lists their two providers.
 
-Local preflight and attempt children use the same credential directories. If one gateway is unavailable, Settings shows its error while other gateways remain usable. `--target` can select a healthy gateway independently.
+Local preflight and attempt children use the same credential directories, and without a gateway, so does the [supervisor](/reference/configuration/settings/#model-route): the orchestrator adds the credential that usine stored there to the supervisor's model requests, and reads it again at each request. If one gateway is unavailable, Settings shows its error while other gateways remain usable. `--target` can select a healthy gateway independently.
 
 Local preflight and children accept subscription credentials and API keys. Claude setup tokens count as subscription credentials. Children report API-key usage in the API keys pool and subscription usage in the matching plan pool.
 
@@ -221,7 +221,7 @@ The command serves the operator API as MCP tools over standard input and output,
 | `USINE_LOG_LEVEL` | log level | `info` | Minimum log level used when the flag is absent. |
 | `USINE_ALLOW_VOLATILE_INSTANCE` | `1` | off | Equivalent to `--allow-volatile-instance`. |
 | `USINE_TOKEN` | secret string | none | Instance token that `usine mcp --origin` sends. |
-| `TMPDIR` | path | OS default | Additional path considered temporary by the volatile-instance check. |
+| `TMPDIR` | path | OS default | Additional path that the volatile-instance check treats as temporary, together with its real path. |
 | `USINE_GITHUB_APP_ID` | positive integer | App secrets file | GitHub App ID. |
 | `USINE_GITHUB_PRIVATE_KEY` | PEM string | App secrets file | App RSA private key in RSA-specific or generic PEM encoding. |
 | `USINE_GITHUB_CLIENT_ID` | string | App secrets file | App client ID for member sign-in. |

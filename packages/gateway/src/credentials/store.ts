@@ -20,7 +20,8 @@ import {
   Semaphore,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { ChatGptLogins, CHATGPT_TOKEN_URL } from "../chatgpt/logins.ts";
+import { ChatGptLogins } from "../chatgpt/logins.ts";
+import { CHATGPT_TOKEN_URL } from "../chatgpt/refresh.ts";
 import { readAuthFile, tokensFromAuthFile } from "../chatgpt/auth-file.ts";
 import {
   AnthropicSubscriptionToken,

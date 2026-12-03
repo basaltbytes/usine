@@ -1,8 +1,12 @@
 import { jsonKey } from "@usine/core/json-key";
 import { catalog } from "@usine/agents/harness";
-import { SupervisorSandbox } from "@usine/agents/supervisor";
+import {
+  refusingPlacement,
+  SupervisorPlacement,
+  SupervisorUnavailable,
+} from "@usine/agents/supervisor";
 import { EnginePersistenceError } from "@usine/engine/engine";
-import { NodeFileSystem, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { GitHubLabelName } from "@usine/core/label";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
@@ -41,6 +45,7 @@ import { LabelPreflightFinding } from "../src/label-reconciler.ts";
 import { OperatorConfiguration } from "../src/operator/configuration/configuration.ts";
 import { ConfigurationView } from "../src/operator/configuration/view.ts";
 import { PollCycle, PollingTriggers } from "../src/polling-triggers.ts";
+import { supervisorPlacementBeforeStartLayer } from "../src/supervisor-placement.ts";
 import { supervisorSandboxLayer } from "../src/supervisor-sandbox.ts";
 import { recordPreflight, unchecked, WorkerStatus } from "../src/worker-status.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
@@ -585,9 +590,13 @@ describe("Configuration view", () => {
             ] as const)
           : ([path, content] as const),
       );
-      const available = Layer.succeed(SupervisorSandbox)({
+      const available = Layer.succeed(SupervisorPlacement)({
+        kind: "container",
+        tools: "read",
+        refusal: () => Option.none(),
         unavailable: Effect.succeedNone,
         checked: Effect.succeedNone,
+        brainUnavailable: () => Effect.succeedNone,
         open: () => Effect.die("the view opens no sandbox"),
         save: () => Effect.die("the view opens no sandbox"),
       });
@@ -611,6 +620,61 @@ describe("Configuration view", () => {
   );
 
   it.effect(
+    "reports the missing model credential after the sandbox's own reason, as the conversations' status does",
+    () =>
+      Effect.gen(function* () {
+        const credential = SupervisorUnavailable.make({
+          message:
+            "The supervisor's harness, claude, has no Anthropic credential on this orchestrator host.",
+        });
+        const sandboxReason = SupervisorUnavailable.make({
+          message:
+            "The supervisor isn't ready yet: usine is checking a test container. Retry the turn later.",
+        });
+        const sandboxWith = (unavailable: Option.Option<SupervisorUnavailable>) =>
+          Layer.succeed(SupervisorPlacement)({
+            kind: "container",
+            tools: "read",
+            refusal: () => Option.none(),
+            unavailable: Effect.succeed(unavailable),
+            checked: Effect.succeed(unavailable),
+            brainUnavailable: () => Effect.succeedSome(credential),
+            open: () => Effect.die("the view opens no sandbox"),
+            save: () => Effect.die("the view opens no sandbox"),
+          });
+        const missing = yield* readConfigurationOf(supervisorFiles, sandboxWith(Option.none()));
+        assert.strictEqual(missing.settings.supervisor?.unavailable, credential.message);
+        const preparing = yield* readConfigurationOf(
+          supervisorFiles,
+          sandboxReason.pipe(Option.some, sandboxWith),
+        );
+        assert.strictEqual(preparing.settings.supervisor?.unavailable, sandboxReason.message);
+      }),
+  );
+
+  it.effect(
+    "says where the supervisor runs, as its placement reports it, before usine opens and after",
+    () =>
+      Effect.gen(function* () {
+        const local = yield* readConfigurationOf(
+          supervisorFiles,
+          supervisorPlacementBeforeStartLayer,
+        );
+        assert.strictEqual(local.settings.supervisorPlacement, "host");
+        const contained = yield* readConfigurationOf(
+          supervisorFiles,
+          Layer.succeed(SupervisorPlacement)(
+            refusingPlacement(
+              "container",
+              SupervisorUnavailable.make({ message: "Podman or Docker isn't installed" }),
+            ),
+          ),
+        );
+        assert.strictEqual(contained.settings.supervisorPlacement, "container");
+      }),
+  );
+
+  it.effect(
     "reports the orchestrator's supervisor as unavailable, with the reason, on a host without a container runtime",
     () =>
       Effect.gen(function* () {
@@ -624,7 +688,11 @@ describe("Configuration view", () => {
               supervisorSandboxLayer(
                 InstanceDirectory.make("/srv/instance"),
                 InstanceId.make("6f0d2a8e-3b9c-4f1e-9a7d-2c5b8e1f4a3d"),
-              ).pipe(Layer.provide(Layer.mergeAll(withoutContainerRuntime, NodeFileSystem.layer))),
+              ).pipe(
+                Layer.provide(
+                  Layer.mergeAll(withoutContainerRuntime, NodeFileSystem.layer, NodeCrypto.layer),
+                ),
+              ),
             ).pipe(Effect.withLogger(warningsIn(warnings)));
             return { view, warnings };
           });

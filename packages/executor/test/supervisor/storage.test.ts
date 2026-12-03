@@ -1,6 +1,6 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { SandboxRequest, SupervisorSandbox } from "@usine/agents/supervisor";
+import { SeatRequest, SupervisorPlacement } from "@usine/agents/supervisor";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId } from "@usine/core/agent/session";
 import {
@@ -14,11 +14,17 @@ import { containerSandboxLayer } from "../../src/supervisor/container.ts";
 import { ConversationHomes } from "../../src/supervisor/homes/homes.ts";
 import { conversationKey } from "../../src/supervisor/names.ts";
 import { capBytes, memoryShortfall } from "../../src/supervisor/storage.ts";
-import { type Input, podman, type RuntimeState, turnRuns } from "./runtime-fixture.ts";
+import {
+  type Input,
+  podman,
+  type RuntimeState,
+  turnRuns,
+  gatewayRoute,
+} from "./runtime-fixture.ts";
 
 const conversation = AgentSessionId.make("bounded");
 const key = conversationKey(conversation);
-const turn = SandboxRequest.make({
+const turn = SeatRequest.make({
   conversation,
   harness: Harness.make("codex"),
   model: ModelId.make("m"),
@@ -31,15 +37,13 @@ const sandboxAt = (root: string, limits = SupervisorLimits.make({})) =>
     image: ContainerImage.make("node:22-slim"),
     runtime: Option.some("podman"),
     limits,
-    route: Option.some(
-      Effect.succeed({
-        credential: () => Effect.succeedNone,
-        request: () => Effect.die("the test calls no model"),
-      }),
-    ),
+    route: gatewayRoute({
+      credential: () => Effect.succeedNone,
+      request: () => Effect.die("the test calls no model"),
+    }),
   }).pipe(
     Layer.build,
-    Effect.map((context) => Context.get(context, SupervisorSandbox)),
+    Effect.map((context) => Context.get(context, SupervisorPlacement)),
   );
 
 /** The saved home of the test's conversation, as text. */

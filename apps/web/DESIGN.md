@@ -323,6 +323,15 @@ Compact and quiet, mostly 28px tall.
 - **Destructive:** red text on red at 15%, 25% on hover.
 - **Focus / press:** a 2px mauve ring at 70%; pressing moves the button down 1px; 100ms transitions.
 
+### Status note
+The status of something the operator sets up, such as a provider connection or the supervisor in setup: a 14px Phosphor icon in the tone's colour, 6px before the status in 12px medium words. A filled check circle in green says that it works, a filled warning triangle in yellow that it needs a fix, and a dashed circle in subtext0, with the words in subtext0, that usine hasn't checked yet. The reason of a warning is a 12px subtext0 line under it. A provider's status sits right in its row, before the actions, and under the name on a phone; a connected one is the check and the credential's kind (`API key`, `Subscription`), with `Connected` for screen readers only. Run, attempt, project, and loop states stay dots (the State Tone Rule).
+
+### Info hint
+A detail a reader can do without, behind a 20px ghost info icon after a field's label, with a 36px target. It opens a 256px popover on the popover ground with 12px padding and 12px text on 20px lines, 8px between paragraphs, on hover, keyboard activation, and a tap. At most two short sentences per paragraph; anything a reader must know stays on screen.
+
+### Grouped list
+Things the operator sets up or reads as a list, such as provider connections, the supervisor in setup, and the supervisor's keys in Configuration > Settings: one panel per list on the mantle ground, with a 1px outline, an 8px radius, and a hairline between rows. An action row (`Item`'s `row` variant in an `ItemGroup` `panel`) is one line, 53px tall and 65px on a phone, the same for every row of the list: a 16 × 20px mark, the 14px medium name, a status note, then the actions at the right, 12px from the edges. Detail that would make one row taller goes behind an info hint. A row's actions are 32px ghost icon buttons, 44px on a phone, each with a tooltip that names the action and the row's subject (`Disconnect Claude`); a row with nothing set up has one labelled outline button instead (`Connect Claude`). What an action opens, such as a form or a sign-in in progress, opens under the line, inside the row. On a phone, the status goes under the name. The supervisor's keys in Settings keep their key in 12px mono subtext0 beside the value and one sentence on its effect; the other Settings groups stay flat on hairlines.
+
 ### Chips
 - **Label chip:** a 20px pill in the GitHub label's colour: text in the colour (dark ones lifted toward white for contrast), border at 40% alpha, fill at 12%. Used for lane sources, card labels (three, then a muted `+n` chip), and GitHub change lines.
 - **Plain chip:** hairline outline, muted text, for item states as lane sources.

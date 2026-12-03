@@ -1,12 +1,16 @@
-import { useRef, type ComponentProps } from "react";
+import { useId, type ComponentProps } from "react";
 import { Button } from "~/components/ui/button";
 import { usePageCommands } from "./context";
 
-type CommandButtonProps = Omit<ComponentProps<typeof Button>, "ref"> & { readonly command: string };
+type CommandButtonProps = ComponentProps<typeof Button> & { readonly command: string };
 
-/** Invokes the existing button so form validation and confirmation controls also apply in the palette. */
-export const CommandButton = ({ command, disabled, ...props }: CommandButtonProps) => {
-  const button = useRef<HTMLButtonElement>(null);
+/**
+ * Invokes the existing button so form validation and confirmation controls also apply in the
+ * palette. It finds the button by ID, so the button's ref stays free for a tooltip around it.
+ */
+export const CommandButton = ({ command, disabled, id, ...props }: CommandButtonProps) => {
+  const generated = useId();
+  const buttonId = id ?? generated;
   usePageCommands(
     disabled === true
       ? []
@@ -14,13 +18,14 @@ export const CommandButton = ({ command, disabled, ...props }: CommandButtonProp
           {
             label: command,
             run: () => {
-              if (button.current?.isConnected === true && !button.current.matches(":disabled")) {
-                button.current.focus();
-                button.current.click();
+              const button = document.getElementById(buttonId);
+              if (button instanceof HTMLButtonElement && !button.matches(":disabled")) {
+                button.focus();
+                button.click();
               }
             },
           },
         ],
   );
-  return <Button {...props} ref={button} disabled={disabled} />;
+  return <Button {...props} id={buttonId} disabled={disabled} />;
 };

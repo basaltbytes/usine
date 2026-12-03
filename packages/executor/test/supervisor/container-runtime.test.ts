@@ -1,9 +1,16 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { collectCommand } from "../../src/child-command.ts";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { remoteCommandLine } from "@usine/agents/child-host";
-import { SandboxRequest, SupervisorSandbox, SupervisorSource } from "@usine/agents/supervisor";
+import {
+  SeatRequest,
+  SupervisorPlacement,
+  type SupervisorSeat,
+  SupervisorSource,
+} from "@usine/agents/supervisor";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
@@ -15,13 +22,15 @@ import {
   ContainerImage,
   SupervisorLimits,
 } from "@usine/core/worker";
-import { Effect, FileSystem, Layer, Option, Schema, Stream } from "effect";
+import { Effect, Fiber, FileSystem, Layer, Option, Schedule, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { homedir } from "node:os";
 import { env } from "node:process";
 import { ContainerRuntime } from "../../src/remote/runtime.ts";
-import type { GatewayModelRoute } from "../../src/ssh/gateway/model-route.ts";
-import { containerSandboxLayer, MODEL_RELAY_PORT } from "../../src/supervisor/container.ts";
+import type { ModelRoute } from "../../src/supervisor/route.ts";
+import { gatewayRoute } from "./runtime-fixture.ts";
+import { containerSandboxLayer } from "../../src/supervisor/container.ts";
+import { MODEL_RELAY_PORT, RELAY_BRIDGE_SOCKET } from "../../src/supervisor/relay-channel.ts";
 import { fileHomesLayer } from "../../src/supervisor/homes/file.ts";
 import { conversationKey } from "../../src/supervisor/names.ts";
 
@@ -39,6 +48,55 @@ const selected = Option.getOrElse(runtime, (): ContainerRuntime => "docker");
 const image = ContainerImage.make(env.USINE_SANDBOX_TEST_IMAGE ?? "docker.io/library/node:22-slim");
 
 const SECRET = "instance-secret-7431";
+
+/** The name of the container that `seat` enters. */
+const enteredContainer = (seat: SupervisorSeat) => {
+  assert(seat.host._tag === "ExecShell");
+  return seat.host.container.name;
+};
+
+/** Runs `command` with `args` in the sandbox of `seat`, in the session's directory, as its harness does. */
+const inSeat = (seat: SupervisorSeat, command: string, args: ReadonlyArray<string>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const host = seat.host;
+      assert(host._tag === "ExecShell");
+      const started = yield* host.transport.run(
+        remoteCommandLine(host, { cwd: seat.cwd, environment: {}, command, args: [...args] }),
+        Stream.empty,
+      );
+      const [stdout, stderr] = yield* Effect.all(
+        [
+          started.stdout.pipe(Stream.decodeText(), Stream.mkString),
+          started.stderr.pipe(Stream.decodeText(), Stream.mkString),
+        ],
+        { concurrency: "unbounded" },
+      );
+      return { stdout, stderr, exitCode: yield* started.exitCode };
+    }),
+  );
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** The model URL of the relay inside the sandbox. */
+const RELAY_URL = `http://127.0.0.1:${MODEL_RELAY_PORT}/anthropic-messages/v1/messages`;
+
+/**
+ * Prints the process ID of the bridge, seen from inside the sandbox: each process whose arguments
+ * end with the bridge socket, except the relay main and this script.
+ */
+const FIND_BRIDGE = String.raw`
+const fs = require("node:fs");
+const main = Number(fs.readFileSync("/proc/1/task/1/children", "utf8").trim().split(" ")[0]);
+for (const pid of fs.readdirSync("/proc").filter((entry) => /^\d+$/.test(entry)).map(Number)) {
+  if (pid === main || pid === process.pid) continue;
+  let args = [];
+  try {
+    args = fs.readFileSync("/proc/" + pid + "/cmdline", "utf8").split("\0").filter(Boolean);
+  } catch {}
+  if (args[1] === "-e" && args.at(-1) === process.argv[1]) console.log(pid);
+}
+`;
 const REVISION = CommitSha.make("0123456789abcdef0123456789abcdef01234567");
 
 describe.skipIf(Option.isNone(runtime))(
@@ -64,7 +122,7 @@ describe.skipIf(Option.isNone(runtime))(
             readonly body: string;
             readonly headers: Record<string, string>;
           }> = [];
-          const route: GatewayModelRoute = {
+          const route: ModelRoute = {
             credential: () => Effect.succeedSome("api-key"),
             request: (_slot, _path, body, headers) =>
               Effect.sync(() => {
@@ -74,11 +132,11 @@ describe.skipIf(Option.isNone(runtime))(
           };
           const conversation = AgentSessionId.make("supervisor:conversation-1");
           const containerName = yield* Effect.gen(function* () {
-            const sandbox = yield* SupervisorSandbox;
+            const sandbox = yield* SupervisorPlacement;
             const checked = yield* sandbox.checked;
             assert.deepStrictEqual(checked, Option.none());
             const seat = yield* sandbox.open(
-              SandboxRequest.make({
+              SeatRequest.make({
                 model: ModelId.make("m"),
                 conversation,
                 harness: Harness.make("claude"),
@@ -131,8 +189,6 @@ describe.skipIf(Option.isNone(runtime))(
               "echo changed > acme/demo/README.md",
               "touch acme/demo/new-file",
               "touch new-repository",
-              // The session cannot replace the relay socket.
-              "touch /run/usine/model.sock.new",
             ]) {
               const written = yield* sh(write);
               assert.notStrictEqual(written.exitCode, 0, `${write} fails`);
@@ -203,16 +259,16 @@ describe.skipIf(Option.isNone(runtime))(
                 root: `${instance}/supervisor`,
                 image,
                 runtime,
-                route: Option.some(Effect.succeed(route)),
+                route: gatewayRoute(route),
               }),
             ),
           );
           yield* Effect.gen(function* () {
-            const sandbox = yield* SupervisorSandbox;
+            const sandbox = yield* SupervisorPlacement;
             const missing = `${instance}/missing-source`;
             const refused = yield* sandbox
               .open(
-                SandboxRequest.make({
+                SeatRequest.make({
                   model: ModelId.make("m"),
                   conversation,
                   harness: Harness.make("claude"),
@@ -230,7 +286,7 @@ describe.skipIf(Option.isNone(runtime))(
             const created = yield* fs.exists(missing);
             assert.isFalse(created, "a bind mount never creates its missing source");
             const seat = yield* sandbox.open(
-              SandboxRequest.make({
+              SeatRequest.make({
                 model: ModelId.make("m"),
                 conversation,
                 harness: Harness.make("claude"),
@@ -241,7 +297,7 @@ describe.skipIf(Option.isNone(runtime))(
               spawner,
               "prepare",
               selected,
-              ["exec", seat.host.container.name, "sh", "-c", 'test -f "$HOME/saved-session"'],
+              ["exec", enteredContainer(seat), "sh", "-c", 'test -f "$HOME/saved-session"'],
               {},
             );
             assert.strictEqual(result.exitCode, 0, "the next turn restores the saved home");
@@ -253,7 +309,7 @@ describe.skipIf(Option.isNone(runtime))(
                 root: `${instance}/supervisor`,
                 image,
                 runtime,
-                route: Option.some(Effect.succeed(route)),
+                route: gatewayRoute(route),
               }),
             ),
           );
@@ -272,6 +328,184 @@ describe.skipIf(Option.isNone(runtime))(
     );
 
     it.live(
+      "carries the harness's model requests over the runtime's exec channel",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const instance = yield* fs.makeTempDirectoryScoped({
+            directory: homedir(),
+            prefix: "usine-channel-",
+          });
+          const large = "y".repeat(5 * 1024 ** 2);
+          const requested: Array<string> = [];
+          const cancelled: Array<string> = [];
+          const route: ModelRoute = {
+            credential: () => Effect.succeedSome("api-key"),
+            request: (_slot, _path, body) =>
+              Effect.gen(function* () {
+                const mode = /"mode":"(\w+)"/u.exec(body)?.[1] ?? "none";
+                requested.push(mode);
+                if (mode === "slow") yield* Effect.sleep("1 second");
+                if (mode === "large") return new Response(`${sha256(body)}\n${large}`);
+                if (mode !== "stream" && mode !== "endless") return new Response(mode);
+                // Events 200 milliseconds apart: five, or until the request ends.
+                const events = Stream.tick("200 millis").pipe(
+                  Stream.take(mode === "stream" ? 5 : Number.POSITIVE_INFINITY),
+                  Stream.map(() => new TextEncoder().encode("data: {}\n\n")),
+                  Stream.onExit((exit) =>
+                    Effect.sync(() => {
+                      if (exit._tag === "Failure") cancelled.push(mode);
+                    }),
+                  ),
+                );
+                return new Response(Stream.toReadableStream(events), {
+                  headers: { "content-type": "text/event-stream" },
+                });
+              }),
+          };
+          const turn = (conversation: string) =>
+            SeatRequest.make({
+              model: ModelId.make("m"),
+              conversation: AgentSessionId.make(conversation),
+              harness: Harness.make("claude"),
+              sources: [],
+            });
+          const running = (name: string) =>
+            spawner
+              .string(ChildProcess.make(selected, ["ps", "--quiet", "--filter", `name=${name}`]))
+              .pipe(Effect.map((listed) => listed.trim() !== ""));
+          yield* Effect.gen(function* () {
+            const sandbox = yield* SupervisorPlacement;
+            yield* Effect.gen(function* () {
+              const seat = yield* sandbox.open(turn("channel"));
+              // The relay main removed its bridge socket once the bridge connected.
+              const second = yield* inSeat(seat, "node", [
+                "-e",
+                'require("node:net").connect(process.argv[1]).on("connect", () => process.exit(0)).on("error", (error) => { console.error(error.code); process.exit(3); })',
+                RELAY_BRIDGE_SOCKET,
+              ]);
+              assert.deepStrictEqual([second.exitCode, second.stderr.trim()], [3, "ENOENT"]);
+
+              const streamed = yield* inSeat(seat, "node", [
+                "-e",
+                'const started = Date.now(); fetch(process.argv[1], { method: "POST", body: JSON.stringify({ model: "m", mode: "stream" }) }).then(async (response) => { const times = []; for await (const chunk of response.body) for (const _ of Buffer.from(chunk).toString().matchAll(/data: /g)) times.push(Date.now() - started); console.log(JSON.stringify(times)); })',
+                RELAY_URL,
+              ]);
+              assert.strictEqual(streamed.exitCode, 0, streamed.stderr);
+              const times = yield* Schema.decodeEffect(
+                Schema.Finite.pipe(Schema.Array, Schema.fromJsonString),
+              )(streamed.stdout.trim());
+              assert.lengthOf(times, 5);
+              for (const [index, time] of times.slice(1).entries())
+                assert.isAbove(
+                  time - times[index]!,
+                  100,
+                  `events arrive as sent: ${times.join(", ")} ms`,
+                );
+
+              const concurrent = yield* inSeat(seat, "node", [
+                "-e",
+                'const started = Date.now(); Promise.all(Array.from({ length: 8 }, () => fetch(process.argv[1], { method: "POST", body: JSON.stringify({ model: "m", mode: "slow" }) }).then((response) => response.text()))).then((answers) => console.log(JSON.stringify({ answers, elapsed: Date.now() - started })))',
+                RELAY_URL,
+              ]);
+              assert.strictEqual(concurrent.exitCode, 0, concurrent.stderr);
+              const { answers, elapsed } = yield* Schema.decodeEffect(
+                Schema.fromJsonString(
+                  Schema.Struct({ answers: Schema.Array(Schema.String), elapsed: Schema.Finite }),
+                ),
+              )(concurrent.stdout.trim());
+              assert.deepStrictEqual(
+                answers,
+                Array.from({ length: 8 }, () => "slow"),
+              );
+              assert.isBelow(elapsed, 4000, "8 requests of 1 second run at once");
+
+              const body = yield* inSeat(seat, "node", [
+                "-e",
+                'const { createHash } = require("node:crypto"); const sha = (text) => createHash("sha256").update(text).digest("hex"); const body = JSON.stringify({ model: "m", mode: "large", input: "x".repeat(5 * 1024 ** 2) }); fetch(process.argv[1], { method: "POST", body }).then(async (response) => { const text = await response.text(); console.log(JSON.stringify({ sent: sha(body), echoed: text.slice(0, 64), received: sha(text.slice(65)) })); })',
+                RELAY_URL,
+              ]);
+              assert.strictEqual(body.exitCode, 0, body.stderr);
+              const hashes = yield* Schema.decodeEffect(
+                Schema.fromJsonString(
+                  Schema.Struct({
+                    sent: Schema.String,
+                    echoed: Schema.String,
+                    received: Schema.String,
+                  }),
+                ),
+              )(body.stdout.trim());
+              assert.strictEqual(
+                hashes.echoed,
+                hashes.sent,
+                "the route received the whole request",
+              );
+              assert.strictEqual(
+                hashes.received,
+                sha256(large),
+                "the session received the whole response",
+              );
+            }).pipe(Effect.scoped);
+
+            // A bridge that ends stops its sandbox, and usine doesn't restart it.
+            yield* Effect.gen(function* () {
+              const seat = yield* sandbox.open(turn("bridge-killed"));
+              const found = yield* inSeat(seat, "node", ["-e", FIND_BRIDGE, RELAY_BRIDGE_SOCKET]);
+              assert.strictEqual(found.exitCode, 0, found.stderr);
+              const pids = found.stdout.trim().split("\n").filter(Boolean);
+              assert.lengthOf(pids, 1, "the session finds the bridge");
+              // The killed bridge stops the container, and the runtime then kills this exec too
+              // (137) if it hasn't exited yet.
+              const killed = yield* inSeat(seat, "sh", ["-c", 'kill -KILL "$1"', "sh", pids[0]!]);
+              assert.include([0, 137], killed.exitCode, killed.stderr);
+              yield* running(enteredContainer(seat)).pipe(
+                Effect.repeat({ until: (up) => !up, schedule: Schedule.spaced("100 millis") }),
+                Effect.timeout("5 seconds"),
+              );
+            }).pipe(Effect.scoped);
+
+            // A removed sandbox ends the bridge, and the route's request ends early.
+            yield* Effect.gen(function* () {
+              const seat = yield* sandbox.open(turn("container-removed"));
+              const streaming = yield* inSeat(seat, "node", [
+                "-e",
+                'fetch(process.argv[1], { method: "POST", body: JSON.stringify({ model: "m", mode: "endless" }) }).then(async (response) => { for await (const _ of response.body); })',
+                RELAY_URL,
+              ]).pipe(Effect.forkScoped);
+              yield* Effect.sleep("100 millis").pipe(
+                Effect.repeat({ until: () => requested.includes("endless") }),
+                Effect.timeout("10 seconds"),
+              );
+              const removed = yield* collectCommand(
+                spawner,
+                "prepare",
+                selected,
+                ["rm", "--force", enteredContainer(seat)],
+                {},
+              );
+              assert.strictEqual(removed.exitCode, 0, removed.stderr);
+              yield* Effect.sleep("50 millis").pipe(
+                Effect.repeat({ until: () => cancelled.includes("endless") }),
+                Effect.timeout("5 seconds"),
+              );
+              yield* Fiber.interrupt(streaming);
+            }).pipe(Effect.scoped);
+          }).pipe(
+            Effect.provide(
+              sandboxLayer({
+                root: `${instance}/supervisor`,
+                image,
+                runtime,
+                route: gatewayRoute(route),
+              }),
+            ),
+          );
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      180_000,
+    );
+
+    it.live(
       "removes a stopped relay at turn end and removes labeled leftovers at restart",
       () =>
         Effect.gen(function* () {
@@ -282,7 +516,7 @@ describe.skipIf(Option.isNone(runtime))(
             prefix: "usine-lifecycle-",
           });
           const root = `${instance}/supervisor`;
-          const route: GatewayModelRoute = {
+          const route: ModelRoute = {
             credential: () => Effect.succeedNone,
             request: () => Effect.die("no model request"),
           };
@@ -290,18 +524,18 @@ describe.skipIf(Option.isNone(runtime))(
             root,
             image,
             runtime,
-            route: Option.some(Effect.succeed(route)),
+            route: gatewayRoute(route),
           });
-          const turn = SandboxRequest.make({
+          const turn = SeatRequest.make({
             conversation: AgentSessionId.make("relay-stopped"),
             harness: Harness.make("claude"),
             model: ModelId.make("m"),
             sources: [],
           });
           const first = yield* Effect.gen(function* () {
-            const sandbox = yield* SupervisorSandbox;
+            const sandbox = yield* SupervisorPlacement;
             const seat = yield* sandbox.open(turn);
-            const name = seat.host.container.name;
+            const name = enteredContainer(seat);
             const stopped = yield* collectCommand(
               spawner,
               "prepare",
@@ -367,7 +601,7 @@ describe.skipIf(Option.isNone(runtime))(
             ),
           );
           yield* Effect.gen(function* () {
-            const sandbox = yield* SupervisorSandbox;
+            const sandbox = yield* SupervisorPlacement;
             const old = yield* spawner.string(
               ChildProcess.make(selected, ["ps", "-aq", "--filter", `id=${orphan.stdout.trim()}`]),
             );
@@ -400,7 +634,7 @@ describe.skipIf(Option.isNone(runtime))(
             tmpfsSizeMib: ContainerScratchMib.make(4),
             conversationSizeMib: ContainerScratchMib.make(16),
           });
-          const route: GatewayModelRoute = {
+          const route: ModelRoute = {
             credential: () => Effect.succeedNone,
             request: () => Effect.die("no model request"),
           };
@@ -409,7 +643,7 @@ describe.skipIf(Option.isNone(runtime))(
             image,
             runtime,
             limits,
-            route: Option.some(Effect.succeed(route)),
+            route: gatewayRoute(route),
           });
           const attacks = [
             {
@@ -434,12 +668,12 @@ describe.skipIf(Option.isNone(runtime))(
             },
           ];
           yield* Effect.gen(function* () {
-            const sandbox = yield* SupervisorSandbox;
+            const sandbox = yield* SupervisorPlacement;
             for (const [index, attack] of attacks.entries()) {
               const result = yield* Effect.gen(function* () {
                 // Opening verifies cgroup limits before any exhaustion workload runs.
                 const seat = yield* sandbox.open(
-                  SandboxRequest.make({
+                  SeatRequest.make({
                     conversation: AgentSessionId.make(attack.name),
                     harness: Harness.make("claude"),
                     model: ModelId.make("m"),
@@ -450,7 +684,7 @@ describe.skipIf(Option.isNone(runtime))(
                   spawner,
                   "prepare",
                   selected,
-                  ["exec", seat.host.container.name, "node", "-e", attack.code],
+                  ["exec", enteredContainer(seat), "node", "-e", attack.code],
                   {},
                   8192,
                 ).pipe(Effect.timeout("20 seconds"));

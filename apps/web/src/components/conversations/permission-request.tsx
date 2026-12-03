@@ -35,6 +35,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/component
 import { UsineMark } from "~/components/usine-mark";
 import { useAnswerRequest } from "~/hooks/use-answer-request";
 import { useScopeName } from "~/hooks/use-conversation-access";
+import { useShowsView } from "~/hooks/use-web-pages";
 import { rejectionMessage } from "~/lib/api";
 import {
   allowanceLabel,
@@ -189,6 +190,8 @@ export const PermissionRequestBlock = ({ request }: PermissionRequestBlockProps)
       ? InstanceScope.make()
       : ProjectScope.make({ project: request.project }),
   );
+  // The essential pages hide Standing grants, where a member revokes a grant.
+  const configuration = useShowsView("configuration");
   const tone = requestTone(request);
   const send = (value: Answer) => answer.mutate({ request: request.id, answer: value });
   return (
@@ -245,7 +248,7 @@ export const PermissionRequestBlock = ({ request }: PermissionRequestBlockProps)
             >
               {allowOnceLabel}
             </ConfirmationAction>
-            {request.grantable && (
+            {request.grantable && configuration && (
               <ConfirmationAction disabled={answer.isPending} onClick={() => send("always")}>
                 {allowAlwaysLabel(scope)}
               </ConfirmationAction>

@@ -418,6 +418,7 @@ const configurationView = ConfigurationView.make({
     maxBackgroundWaitMinutes: null,
     allowUsageCredits: false,
     webPages: "all",
+    supervisorPlacement: "container",
     supervisor: null,
     operator: null,
     webhooks: "off",
@@ -1972,6 +1973,25 @@ it.live("keeps the web pages setting in every overview view for a member without
     );
     assert.deepStrictEqual(pages, ["essential", "essential", "essential", "essential"]);
   }),
+);
+
+it.live(
+  "reports the setup-mode reason as the supervisor status of a server without conversations",
+  () =>
+    Effect.gen(function* () {
+      const response = yield* Effect.promise(() =>
+        app.handler(new Request("http://localhost/api/conversations/status")),
+      );
+      assert.strictEqual(response.status, 200);
+      const body: unknown = yield* Effect.promise(() => response.json());
+      assert.deepStrictEqual(body, {
+        state: "setup-required",
+        reason: "Conversations are unavailable until GitHub App setup is complete.",
+        placement: null,
+        tools: null,
+        refusal: null,
+      });
+    }),
 );
 
 it.live("retains all linked card membership when the board read omits settled cards", () =>

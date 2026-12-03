@@ -1,7 +1,11 @@
-import { activationFailed } from "./strings";
+import { activationFailed, supervisorCopy } from "./strings";
 import { SetupState } from "@usine/orchestrator/operator";
 import { queryOptions } from "@tanstack/react-query";
+import { ConfigurationEntityId } from "@usine/config/configuration";
 import { Schema } from "effect";
+import type { SupervisorDraft } from "~/components/configuration/supervisor-fields";
+import { api } from "~/lib/api";
+import { objectValue } from "~/lib/configuration/json";
 import { authRequest, Acknowledged } from "~/lib/auth";
 
 export const setupQuery = () =>
@@ -18,13 +22,40 @@ export const prepareManifest = (name: string, organization: string) =>
     { method: "POST", body: organization === "" ? { name } : { name, organization } },
   );
 
+const RuntimeState = Schema.Struct({ ready: Schema.Boolean });
+
+/** Whether the server serves the active runtime, as it does after Open usine. */
+export const runtimeQuery = () =>
+  queryOptions({
+    queryKey: ["setup-runtime"],
+    queryFn: () => authRequest("/api/setup/runtime", RuntimeState).then(({ ready }) => ready),
+  });
+
+const settingsKey = { kind: "settings", identifier: ConfigurationEntityId.make("instance") };
+
+/**
+ * Saves `supervisor` as `settings.supervisor` on the settings entity that it reads first, so the
+ * write expects that entity's revision.
+ */
+export const saveSupervisor = async (supervisor: SupervisorDraft) => {
+  const entity = await api((client) => client.configurationEntity({ params: settingsKey }));
+  const value = objectValue(entity.value);
+  return api((client) =>
+    client.replaceConfigurationEntity({
+      params: settingsKey,
+      payload: {
+        value: { ...value, settings: { ...objectValue(value.settings), supervisor } },
+        expected: entity.number,
+        message: supervisorCopy.saveMessage,
+      },
+    }),
+  );
+};
+
 export const activateInstance = async () => {
   await authRequest("/api/setup/activate", Acknowledged, { method: "POST" });
   for (let attempt = 0; attempt < 60; attempt += 1) {
-    const ready = await authRequest(
-      "/api/setup/runtime",
-      Schema.Struct({ ready: Schema.Boolean }),
-    ).then(
+    const ready = await authRequest("/api/setup/runtime", RuntimeState).then(
       (result) => result.ready,
       () => false,
     );

@@ -32,7 +32,11 @@ import type { SqlClient } from "effect/sql";
 import { gitHubCredentialLayer } from "./credentials.ts";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 import { externalHttpClientLayer } from "./http-client.ts";
-import { supervisorSandboxLayer, supervisorSourcesLayer } from "./supervisor-sandbox.ts";
+import {
+  supervisorPlacementBeforeStartLayer,
+  supervisorPlacementLayer,
+} from "./supervisor-placement.ts";
+import { supervisorSourcesLayer } from "./supervisor-sandbox.ts";
 import { idleTriggersLayer } from "./idle-triggers.ts";
 import { LabelReconciler } from "./label-reconciler.ts";
 import { OperatorConfiguration } from "./operator/configuration/configuration.ts";
@@ -66,6 +70,7 @@ export const operatorObservationLayer = (
         idleTriggersLayer,
         MarcbachmannCelLayer,
         WorkerStatus.idle,
+        supervisorPlacementBeforeStartLayer,
       ),
     ),
   );
@@ -168,8 +173,11 @@ export const runtimeLayer = (
     Layer.provide(dependencies),
     Layer.provide(ci),
   );
-  // Supervisor sessions run in a container on this host; the view reports why they can't.
-  const supervisorSandbox = supervisorSandboxLayer(instanceDirectory, instanceId).pipe(
+  // The attempts' harness runtimes and login locks, which supervisor turns on this host share.
+  const harnesses = harnessesLive.pipe(Layer.provide(hostLoginLockLayer));
+  // Supervisor turns run on this host or in a container; the view reports why they can't.
+  const supervisorPlacement = supervisorPlacementLayer(instanceDirectory, instanceId).pipe(
+    Layer.provide(harnesses),
     Layer.provide(NodeServices.layer),
   );
   const services = Layer.mergeAll(
@@ -177,7 +185,9 @@ export const runtimeLayer = (
     OperatorConfiguration.layer,
     Orchestrator.layer,
   ).pipe(
-    Layer.provide(Layer.mergeAll(dependencies, triggers, ci, itemHistory, app, supervisorSandbox)),
+    Layer.provide(
+      Layer.mergeAll(dependencies, triggers, ci, itemHistory, app, supervisorPlacement),
+    ),
   );
   // Supervisor turns read the source with tokens that the GitHub App mints.
   const supervisorSources = supervisorSourcesLayer(instanceDirectory).pipe(
@@ -191,8 +201,8 @@ export const runtimeLayer = (
     app,
     files,
     WebhookHealth.layer,
-    supervisorSandbox,
+    supervisorPlacement,
     supervisorSources,
-    harnessesLive.pipe(Layer.provide(hostLoginLockLayer)),
+    harnesses,
   ).pipe(Layer.provide(Layer.effectDiscard(installHttpDispatcher(instanceDirectory))));
 };

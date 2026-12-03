@@ -1,6 +1,6 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { SandboxRequest, SupervisorSandbox } from "@usine/agents/supervisor";
+import { SeatRequest, SupervisorPlacement } from "@usine/agents/supervisor";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { ContainerImage } from "@usine/core/worker";
@@ -17,7 +17,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { containerSandboxLayer } from "../../src/supervisor/container.ts";
-import { podman, type RuntimeState } from "./runtime-fixture.ts";
+import { podman, type RuntimeState, gatewayRoute } from "./runtime-fixture.ts";
 
 const image = ContainerImage.make("docker.io/library/node:22-slim");
 const pullCommand = ["podman", "pull", image];
@@ -27,19 +27,17 @@ const sandboxAt = (root: string, imagePullTimeout?: Duration.Duration) =>
     imagePullTimeout,
     image,
     runtime: Option.none(),
-    route: Option.some(
-      Effect.succeed({
-        credential: () => Effect.succeedNone,
-        request: () => Effect.die("the test calls no model"),
-      }),
-    ),
+    route: gatewayRoute({
+      credential: () => Effect.succeedNone,
+      request: () => Effect.die("the test calls no model"),
+    }),
   }).pipe(
     Layer.build,
-    Effect.map((context) => Context.get(context, SupervisorSandbox)),
+    Effect.map((context) => Context.get(context, SupervisorPlacement)),
   );
 
 const codexTurn = (conversation: string) =>
-  SandboxRequest.make({
+  SeatRequest.make({
     model: ModelId.make("m"),
     conversation: AgentSessionId.make(conversation),
     harness: Harness.make("codex"),

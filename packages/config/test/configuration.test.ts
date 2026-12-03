@@ -31,7 +31,11 @@ import {
   HarnessDescriptor,
   Lacking,
 } from "@usine/agents/harness";
-import { brainAdmissionProblems, supervisorAdmissionProblems } from "../src/instance/admission.ts";
+import {
+  brainAdmissionProblems,
+  supervisorAdmissionProblems,
+  supervisorHarnesses,
+} from "../src/instance/admission.ts";
 import { LoadedInstance } from "../src/instance/instance.ts";
 import { Settings, UsineConfig } from "../src/factory.ts";
 import { ConfigParser, makeConfigParser } from "../src/parser.ts";
@@ -308,6 +312,38 @@ describe("configuration domain without layers", () => {
       expect(refused.details?.map(({ path }) => path)).toEqual([
         ["settings", "supervisor", "harness"],
       ]);
+    }),
+  );
+
+  it.effect("lists, in catalog order, the supervisor harnesses that saving admits", () =>
+    Effect.gen(function* () {
+      const instance = yield* fixture;
+      /** Returns whether saving admits a supervisor brain on `harness` with `harnesses`. */
+      const saves = (harnesses: HarnessCatalog, harness: string) =>
+        supervisorAdmissionProblems(
+          UsineConfig.make({
+            ...instance.config,
+            settings: Settings.make({
+              ...instance.config.settings,
+              supervisor: Option.some(
+                BrainSpec.make({
+                  harness: Harness.make(harness),
+                  model: ModelId.make("some-model"),
+                  effort: "low",
+                }),
+              ),
+            }),
+          }),
+          harnesses,
+        ).length === 0;
+
+      expect(supervisorHarnesses()).toEqual(["claude", "codex", "pi"]);
+      for (const harnesses of [catalog, withoutResume("claude")]) {
+        const listed = supervisorHarnesses(harnesses);
+        expect(listed).toEqual(harnesses.ids.filter((harness) => saves(harnesses, harness)));
+        expect(listed).not.toContain("opencode");
+      }
+      expect(supervisorHarnesses(withoutResume("claude"))).toEqual(["codex", "pi"]);
     }),
   );
 

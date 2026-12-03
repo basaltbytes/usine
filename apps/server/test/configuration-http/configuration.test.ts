@@ -615,6 +615,50 @@ it("serves installation repositories, live labels and supported harnesses, and r
     }).pipe(Effect.scoped),
   ));
 
+it("lists at GET /capabilities the supervisor harnesses that saving settings.supervisor admits", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request } = yield* harness();
+      const capabilities = yield* request("GET", "/capabilities").pipe(
+        Effect.flatMap(({ body }) =>
+          Schema.decodeUnknownEffect(
+            Schema.Struct({ supervisorHarnesses: Schema.Array(Schema.String) }),
+          )(body),
+        ),
+      );
+      expect(capabilities.supervisorHarnesses).toEqual(["claude", "codex", "pi"]);
+      const Revision = Schema.Struct({ number: Schema.Int });
+      const saved = yield* request("GET", "/entities/settings/instance").pipe(
+        Effect.flatMap(({ body }) =>
+          Schema.decodeUnknownEffect(
+            Schema.Struct({ ...Revision.fields, value: Schema.JsonObject }),
+          )(body),
+        ),
+      );
+      const { settings } = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ settings: Schema.JsonObject }),
+      )(saved.value);
+      let expected = saved.number;
+      for (const harness of catalog.ids) {
+        const response = yield* request("PUT", "/entities/settings/instance", {
+          expected,
+          value: {
+            ...saved.value,
+            settings: {
+              ...settings,
+              supervisor: { harness, model: "some-model", effort: "medium" },
+            },
+          },
+        });
+        expect(response.status, harness).toBe(
+          capabilities.supervisorHarnesses.includes(harness) ? 200 : 422,
+        );
+        if (response.status === 200)
+          expected = (yield* Schema.decodeUnknownEffect(Revision)(response.body)).number;
+      }
+    }).pipe(Effect.scoped),
+  ));
+
 it("serves the billing pools that the server provides at GET /capabilities", () =>
   Effect.runPromise(
     Effect.gen(function* () {

@@ -410,4 +410,18 @@ describe("operator MCP tools", () => {
       );
     }).pipe(Effect.orDie),
   );
+
+  it.effect("gives every tool an input schema that is JSON, without required for none", () =>
+    Effect.gen(function* () {
+      const generated = yield* tools;
+      for (const { name, descriptor } of generated)
+        assert.isTrue(Schema.is(Schema.Json)(descriptor.inputSchema), name);
+      const overview = generated.find(({ name }) => name === "overview");
+      assert.deepStrictEqual<unknown>(overview?.descriptor.inputSchema, {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      });
+    }),
+  );
 });
