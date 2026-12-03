@@ -17,7 +17,11 @@ export const formatConfigurationEntity = (
     entity.key.kind === "agent"
       ? Schema.decodeEffect(AgentJson)(entity.value).pipe(Effect.map(formatAgent))
       : entity.key.kind === "loop"
-        ? Schema.decodeEffect(LoopJson)(entity.value).pipe(Effect.map(formatLoop))
+        ? // A loop that an earlier version stored with a retired key, such as outcome labels,
+          // fails so that its revision shows the stored value.
+          Schema.decodeEffect(LoopJson)(entity.value, { onExcessProperty: "error" }).pipe(
+            Effect.map(formatLoop),
+          )
         : Effect.succeed(writeYaml(entity.value));
   return source.pipe(
     Effect.mapError((error) =>
