@@ -304,13 +304,13 @@ export const runSummaryView = (
   waits: ReadonlyMap<RunId, MachineQuotaWait> = new Map(),
   { upgrade, capacity }: EngineWaits = noEngineWaits,
 ): RunSummaryView => {
-  const actions = RunState.operatorActions(snapshot.run.state);
+  const { canPickOutcome, ...actions } = RunState.operatorActions(snapshot.run.state);
   const providerRetry = providerRetryOf(snapshot, capacity, workers.holderOf);
   const unresolved = !Option.contains(
     snapshot.resolvedFailureAttemptId,
     snapshot.attempts.at(-1)?.id,
   );
-  return RunSummaryView.make({
+  const fields = {
     id: snapshot.run.id,
     itemKey: snapshot.itemKey,
     loop: snapshot.run.loop,
@@ -346,12 +346,14 @@ export const runSummaryView = (
     canRetry: actions.canRetry || Option.isSome(providerRetry),
     canResolveFailure: actions.canResolveFailure && unresolved,
     canApplyCiLabels: actions.canApplyCiLabels && unresolved,
-    canPickOutcome: actions.canPickOutcome && unresolved,
-    pickableOutcomes:
-      snapshot.run.state._tag === "Failed" && unresolved
-        ? Option.getOrElse(snapshot.run.state.pickableOutcomes, () => [])
-        : [],
-  });
+  };
+  // The key stays absent for other runs, so Run lists stay small.
+  const pickable =
+    canPickOutcome && unresolved && snapshot.run.state._tag === "Failed"
+      ? snapshot.run.state.pickableOutcomes
+      : Option.none();
+  if (Option.isNone(pickable)) return RunSummaryView.make(fields);
+  return RunSummaryView.make({ ...fields, pickableOutcomes: pickable.value });
 };
 
 /** Returns the full run and attempt prompts for a detail read. */

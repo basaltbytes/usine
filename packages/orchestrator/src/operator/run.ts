@@ -180,18 +180,11 @@ export class RunView extends Schema.Class<
     Schema.withConstructorDefault(Effect.succeed(false)),
   ),
   /**
-   * Whether the latest unresolved failure is a successful report without an outcome that usine
-   * could apply, so the operator can pick one of `pickableOutcomes`.
+   * The Loop's outcomes that the operator can pick to close the run as succeeded, when its latest
+   * unresolved failure is a successful report without an outcome that usine could apply. Absent
+   * for other runs, so Run lists stay small.
    */
-  canPickOutcome: Schema.Boolean.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(false)),
-    Schema.withConstructorDefault(Effect.succeed(false)),
-  ),
-  /** The Loop's outcomes that the operator can pick to close the run as succeeded, or empty. */
-  pickableOutcomes: Schema.Array(OutcomeName).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed([])),
-    Schema.withConstructorDefault(Effect.succeed([])),
-  ),
+  pickableOutcomes: OutcomeName.pipe(Schema.NonEmptyArray, Schema.optionalKey),
   /** Whether the run is still open and can be canceled. */
   canCancel: Schema.Boolean,
   /**

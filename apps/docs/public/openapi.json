@@ -66924,11 +66924,15 @@
           "canApplyCiLabels": {
             "type": "boolean"
           },
-          "canPickOutcome": {
-            "type": "boolean"
-          },
           "pickableOutcomes": {
             "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+              }
+            ],
+            "minItems": 1,
             "items": {
               "type": "string",
               "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
@@ -75572,11 +75576,15 @@
           "canApplyCiLabels": {
             "type": "boolean"
           },
-          "canPickOutcome": {
-            "type": "boolean"
-          },
           "pickableOutcomes": {
             "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+              }
+            ],
+            "minItems": 1,
             "items": {
               "type": "string",
               "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"

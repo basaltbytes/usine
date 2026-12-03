@@ -462,15 +462,15 @@ const makeOverviewReader = Effect.gen(function* () {
           labelChangeFailure === undefined ? withCi : { ...withCi, labelChangeFailure };
         needsYou.push(
           RunFailureNeed.make(
-            EffectArray.isReadonlyArrayNonEmpty(run.pickableOutcomes)
-              ? {
+            run.pickableOutcomes === undefined
+              ? withLabels
+              : {
                   ...withLabels,
                   outcomePick: OutcomePickView.make({
                     attemptId: attempt.id,
                     outcomes: run.pickableOutcomes,
                   }),
-                }
-              : withLabels,
+                },
           ),
         );
       }
