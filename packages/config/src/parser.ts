@@ -30,14 +30,9 @@ import {
   type ConfigWarning,
   UndeclaredLaneLabelWarning,
   UndeclaredTriggerLabelWarning,
-  UndeclaredOutcomeLabelWarning,
   UndeclaredLabelChangeWarning,
 } from "./instance/diagnostics.ts";
-import {
-  disjointLabelChanges,
-  scheduleWithoutLabels,
-  scheduleWithoutOutcomeLabels,
-} from "./checks.ts";
+import { ciWithoutOutcomes, disjointLabelChanges, scheduleWithoutLabels } from "./checks.ts";
 import {
   declaredLabelNames,
   LoopCiPolicy,
@@ -96,7 +91,6 @@ class LoopFrontmatter extends Schema.Class<
     agent: AgentName,
     maxCycles: LoopFile.fields.maxCycles,
     permissions: LoopFile.fields.permissions,
-    outcomeLabels: LoopFile.fields.outcomeLabels,
     ci: Schema.OptionFromOptionalKey(
       LoopCiPolicy.pipe(
         Schema.encodeKeys({
@@ -117,19 +111,54 @@ class LoopFrontmatter extends Schema.Class<
     ),
     priority: Schema.OptionFromOptionalKey(LoopPriority),
   }).check(
-    scheduleWithoutOutcomeLabels("outcome_labels"),
     scheduleWithoutLabels("labels"),
+    ciWithoutOutcomes(["labels", "outcomes"]),
     disjointLabelChanges("labels", {
       onStart: "on_start",
       onQuestion: "on_question",
       onBlocked: "on_blocked",
+      outcomes: "outcomes",
     }),
   ),
 ) {}
 
 const AuthoredLoopFrontmatter = LoopFrontmatter.pipe(
-  Schema.encodeKeys({ maxCycles: "max_cycles", outcomeLabels: "outcome_labels" }),
+  Schema.encodeKeys({ maxCycles: "max_cycles" }),
 );
+
+/**
+ * The loop key that earlier versions read for the labels that proved a run's success, as authored
+ * and as stored. A loop that has it fails validation with `RETIRED_OUTCOME_LABELS_MESSAGE`.
+ */
+const RETIRED_OUTCOME_LABEL_KEYS = { authored: "outcome_labels", stored: "outcomeLabels" } as const;
+
+/** The validation message of a loop that still declares `outcome_labels`. */
+export const RETIRED_OUTCOME_LABELS_MESSAGE =
+  "outcome_labels was removed. Declare the loop's successful ends in labels.outcomes, each with its when text and label changes";
+
+/**
+ * Returns the problem of a loop value that still has the retired outcome labels key, as authored
+ * or as stored, or `None`.
+ */
+export const retiredOutcomeLabels = (
+  file: InstancePath,
+  value: unknown,
+  authored: boolean,
+): Option.Option<ConfigFileError> => {
+  const key = authored ? RETIRED_OUTCOME_LABEL_KEYS.authored : RETIRED_OUTCOME_LABEL_KEYS.stored;
+  const fields = jsonObject(value);
+  return Option.isSome(fields) && Object.hasOwn(fields.value, key)
+    ? Option.some(
+        ConfigFileError.make({
+          file,
+          stage: "schema",
+          expression: Option.none(),
+          message: RETIRED_OUTCOME_LABELS_MESSAGE,
+          details: [{ path: [key], message: RETIRED_OUTCOME_LABELS_MESSAGE }],
+        }),
+      )
+    : Option.none();
+};
 
 class AgentFrontmatter extends Schema.Class<
   AgentFrontmatter,
@@ -396,6 +425,8 @@ export const parseLoopDraft = (file: InstancePath, source: string) =>
     const name = yield* loopName(file);
     const markdown = yield* splitMarkdown(file, source);
     const yaml = yield* parseYaml(file, markdown.yaml);
+    const retired = retiredOutcomeLabels(file, yaml, true);
+    if (Option.isSome(retired)) return yield* retired.value;
     const frontmatter = yield* Schema.decodeUnknownEffect(AuthoredLoopFrontmatter)(yaml, {
       onExcessProperty: "error",
       errors: "all",
@@ -492,7 +523,7 @@ const makeCheckLoopDraft = (engine: ExpressionEngine["Service"]) =>
 
           const parsed = Schema.decodeUnknownResult(LoopText)(
             {
-              frontmatter: fields,
+              frontmatter: Struct.omit(fields, [RETIRED_OUTCOME_LABEL_KEYS.authored]),
               name: yield* loopName(file),
               body: markdown.body,
             },
@@ -515,12 +546,18 @@ const makeCheckLoopDraft = (engine: ExpressionEngine["Service"]) =>
         })
       : Effect.succeed({
           value: input.value,
-          parsed: Schema.decodeResult(LoopJson)(input.value, {
-            errors: "all",
-            onExcessProperty: "error",
-          }).pipe(Result.mapError((error) => schemaError(file, error))),
+          parsed: Schema.decodeResult(LoopJson)(
+            Option.match(jsonObject(input.value), {
+              onNone: () => input.value,
+              onSome: (fields) => Struct.omit(fields, [RETIRED_OUTCOME_LABEL_KEYS.stored]),
+            }),
+            { errors: "all", onExcessProperty: "error" },
+          ).pipe(Result.mapError((error) => schemaError(file, error))),
         });
-    const problems: Array<ConfigFileError> = Result.isFailure(parsed) ? [parsed.failure] : [];
+    const problems: Array<ConfigFileError> = [
+      ...Option.toArray(retiredOutcomeLabels(file, value, authored)),
+      ...(Result.isFailure(parsed) ? [parsed.failure] : []),
+    ];
     if (!authored) {
       const named = Schema.decodeUnknownOption(Schema.Struct({ name: LoopFile.fields.name }))(
         value,
@@ -649,11 +686,6 @@ const makeConfigWarnings = (engine: ExpressionEngine["Service"]) =>
           warnings.push(
             UndeclaredTriggerLabelWarning.make({ loop: loop.name, label: label.value }),
           );
-        }
-      }
-      for (const label of loop.outcomeLabels) {
-        if (!declared.has(canonicalLabelName(label))) {
-          warnings.push(UndeclaredOutcomeLabelWarning.make({ loop: loop.name, label }));
         }
       }
       for (const label of declaredLabelNames(loop.labels)) {

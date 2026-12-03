@@ -13,7 +13,6 @@ import {
   type AttemptWindows,
   type ContainerOutOfMemoryKills,
 } from "./attempt.ts";
-import { OutcomeLabels } from "../loop.ts";
 import { RepositoryName, CommitSha, RepositoryRevision } from "../repository.ts";
 import { type Comment, StepResult } from "../step/result.ts";
 import { BotLogin, WorkerName } from "../worker.ts";
@@ -76,11 +75,6 @@ export class RunSpec extends Schema.Class<
   allowUsageCredits: Schema.Boolean.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(false)),
     Schema.withConstructorDefault(Effect.succeed(false)),
-  ),
-  /** The labels the Item must carry after a successful Attempt; empty disables the check. */
-  outcomeLabels: OutcomeLabels.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed([])),
-    Schema.withConstructorDefault(Effect.succeed([])),
   ),
   /** The previous Attempt's pushed salvage, applied on top of `baseCommit` and rebased if the base moved. */
   resume: Schema.OptionFromNullOr(SalvagePushed),

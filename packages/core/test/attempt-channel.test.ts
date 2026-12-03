@@ -246,7 +246,6 @@ describe("attempt channel", () => {
               ![
                 "preparedAt",
                 "botLogin",
-                "outcomeLabels",
                 "maxBackgroundWaitMinutes",
                 "allowUsageCredits",
               ].includes(key),
@@ -275,7 +274,12 @@ describe("attempt channel", () => {
         parentEffort: "high",
       });
       assert.strictEqual(parented.attemptId, spec.attemptId);
-      assert.deepStrictEqual(storedSpec.outcomeLabels, []);
+      // An Attempt that an earlier version stored with outcome labels still decodes.
+      const labeled = yield* Schema.decodeUnknownEffect(AttemptChannel.RunSpec)({
+        ...decodedValue2,
+        outcomeLabels: ["ready-to-merge"],
+      });
+      assert.strictEqual(labeled.attemptId, spec.attemptId);
       const started = SessionStarted.make({
         session,
         prompt: Option.some("Exact task\n\n  Preserve whitespace.\n"),

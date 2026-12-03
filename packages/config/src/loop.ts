@@ -2,14 +2,14 @@ import { CiLabelMutation, CiPolicy } from "@usine/core/ci";
 import { AgentName } from "@usine/core/agent";
 import { CycleLimit, DEFAULT_CYCLE_LIMIT } from "@usine/core/cycle-budget";
 import { ItemNumber } from "@usine/core/item";
-import { canonicalLabelName, type GitHubLabelName, uniqueLabelNames } from "@usine/core/label";
+import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
 import {
   LoopName,
   ApprovalRequirement,
   LoopLabelChange,
   type LoopLabelMoment,
+  LoopOutcomes,
   LoopPermissions,
-  OutcomeLabels,
 } from "@usine/core/loop";
 import { StepName } from "@usine/core/step";
 import { type Brand, Effect, Option, Predicate, Schema } from "effect";
@@ -21,10 +21,10 @@ import {
 import { environmentFor, onGreenEnvironmentFor } from "./payload-slices.ts";
 import { InstancePath, ConfigFileError } from "./file.ts";
 import {
+  ciWithoutOutcomes,
   disjointLabelChanges,
   nonBlankString,
   scheduleWithoutLabels,
-  scheduleWithoutOutcomeLabels,
 } from "./checks.ts";
 import { ValidSelector } from "./selector.ts";
 import { Trigger } from "./trigger.ts";
@@ -108,12 +108,26 @@ export class LoopLabels extends Schema.Class<
   onQuestion: OptionalLabelChange,
   /** Applied when an attempt ends with a blocker. */
   onBlocked: OptionalLabelChange,
+  /**
+   * The run's named successful ends. The agent picks one with the outcome marker, and usine
+   * applies its labels when the run succeeds. `None` when the loop declares no outcomes.
+   */
+  outcomes: Schema.OptionFromOptionalKey(
+    LoopOutcomes.check(
+      Schema.makeFilter((outcomes) => Object.keys(outcomes).length > 0, {
+        message: "Expected at least one outcome",
+      }),
+    ),
+  ).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 }) {}
+
+/** A moment whose label change a loop declares once: an attempt's start, question, or blocker. */
+export type LoopStageMoment = Exclude<LoopLabelMoment, "outcome">;
 
 /** Returns the label change that `labels` declares for `moment`, or `None`. */
 export const labelChangeAt = (
   labels: Option.Option<LoopLabels>,
-  moment: LoopLabelMoment,
+  moment: LoopStageMoment,
 ): Option.Option<LoopLabelChange> =>
   Option.flatMap(labels, (declared) => {
     switch (moment) {
@@ -130,9 +144,15 @@ export const labelChangeAt = (
 export const declaredLabelNames = (
   labels: Option.Option<LoopLabels>,
 ): ReadonlyArray<GitHubLabelName> => {
-  const changes = (["start", "question", "blocked"] as const).flatMap((moment) =>
-    Option.toArray(labelChangeAt(labels, moment)),
-  );
+  const changes = [
+    ...(["start", "question", "blocked"] as const).flatMap((moment) =>
+      Option.toArray(labelChangeAt(labels, moment)),
+    ),
+    ...Option.match(
+      Option.flatMap(labels, ({ outcomes }) => outcomes),
+      { onNone: () => [], onSome: Object.values },
+    ),
+  ];
   const seen = new Set<string>();
   return changes
     .flatMap(({ add, remove }) => [...add, ...remove])
@@ -175,14 +195,10 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
       Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
       Schema.withConstructorDefault(Effect.succeedNone),
     ),
-    /** Labels checked on the current item before an agent completion can succeed. */
-    outcomeLabels: OutcomeLabels.check(uniqueLabelNames((label) => label)).pipe(
-      Schema.withDecodingDefaultKey(Effect.succeed([])),
-      Schema.withConstructorDefault(Effect.succeed([])),
-    ),
     /**
-     * The label changes that usine applies to the run's item at the start of an attempt and on a
-     * question or blocker, or `None` when the loop leaves labels to the agent.
+     * The label changes that usine applies to the run's item at the start of an attempt, on a
+     * question or blocker, and for the run's outcome, or `None` when the loop leaves labels to the
+     * agent.
      */
     labels: Schema.Option(LoopLabels).pipe(
       Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
@@ -202,12 +218,13 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
     /** The Markdown task template with scalar CEL interpolations in `{{ ... }}`. */
     body: PromptTemplate,
   }).check(
-    scheduleWithoutOutcomeLabels("outcomeLabels"),
     scheduleWithoutLabels("labels"),
+    ciWithoutOutcomes(["labels", "outcomes"]),
     disjointLabelChanges("labels", {
       onStart: "onStart",
       onQuestion: "onQuestion",
       onBlocked: "onBlocked",
+      outcomes: "outcomes",
     }),
   ),
 ) {}

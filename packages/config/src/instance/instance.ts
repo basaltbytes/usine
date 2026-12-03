@@ -48,7 +48,6 @@ export class LoadedInstance extends Schema.Class<
 export {
   UndeclaredLaneLabelWarning,
   UndeclaredTriggerLabelWarning,
-  UndeclaredOutcomeLabelWarning,
   UndeclaredLabelChangeWarning,
   ConfigWarning,
   logConfigWarnings,

@@ -12,9 +12,9 @@ import { LoadedInstance } from "../src/instance/instance.ts";
 import { loopReferenceFailure, referenceIndex } from "../src/instance/references.ts";
 import { ManagedRepo, UsineConfig } from "../src/factory.ts";
 import { declaredLabelNames, labelChangeAt, LoopFile } from "../src/loop.ts";
-import { LoopLabelChange } from "@usine/core/loop";
+import { LoopLabelChange, LoopOutcome } from "@usine/core/loop";
 import { GitHubLabelName } from "@usine/core/label";
-import { formatLoop, ConfigParser } from "../src/parser.ts";
+import { formatLoop, ConfigParser, RETIRED_OUTCOME_LABELS_MESSAGE } from "../src/parser.ts";
 import { issueEnvironment, pullRequestEnvironment } from "../src/payload-slices.ts";
 import { matchesSelector } from "../src/selector.ts";
 import { updateFrontmatter, updateYaml, YamlEdit } from "../src/yaml/writer.ts";
@@ -1018,7 +1018,7 @@ workers:
   );
 
   it.effect(
-    "warns when a Lane, label-related trigger literal, or outcome label is undeclared",
+    "warns when a Lane, label-related trigger literal, or changed label is undeclared",
     () =>
       Effect.gen(function* () {
         const parser = yield* ConfigParser;
@@ -1080,12 +1080,15 @@ workers:
             "  on: pr",
             "  if: 'true'",
             "agent: developer",
-            "outcome_labels: [Declared, review-pased]",
             "labels:",
             "  on_start:",
             "    add: [Declared, review-in-progress]",
             "  on_blocked:",
             "    remove: [review-in-progress]",
+            "  outcomes:",
+            "    passed:",
+            "      when: The review has no blocking finding.",
+            "      add: [Declared, review-pased]",
             "---",
             "Review it.",
           ].join("\n"),
@@ -1120,14 +1123,14 @@ workers:
             label: "missing-conditional-trigger",
           }),
           expect.objectContaining({
-            _tag: "UndeclaredOutcomeLabelWarning",
+            _tag: "UndeclaredLabelChangeWarning",
             loop: "review",
-            label: "review-pased",
+            label: "review-in-progress",
           }),
           expect.objectContaining({
             _tag: "UndeclaredLabelChangeWarning",
             loop: "review",
-            label: "review-in-progress",
+            label: "review-pased",
           }),
         ]);
         expect(warnings.some((warning) => warning.label === "OPEN")).toBe(false);
@@ -1163,56 +1166,115 @@ workers:
     }).pipe(Effect.provide(parserLayer)),
   );
 
-  it.effect("round-trips outcome labels and rejects malformed label requirements", () =>
+  it.effect("round-trips named outcomes and rejects malformed ones", () =>
     Effect.gen(function* () {
       const parser = yield* ConfigParser;
-      const file = InstancePath.make("loops/review.md");
+      const file = InstancePath.make("loops/review-pr.md");
       const parse = (field: string) =>
         parser.parseLoopFile(
           file,
           `---\ntrigger:\n  on: pr\n  if: 'true'\nagent: reviewer\n${field}---\nReview the Item.`,
         );
-      expect((yield* parse("")).outcomeLabels).toEqual([]);
-      const configured = yield* parse("outcome_labels: [review-passed, agent-review-findings]\n");
-      expect(configured.outcomeLabels).toEqual(["review-passed", "agent-review-findings"]);
-      expect((yield* parser.parseLoopFile(file, formatLoop(configured))).outcomeLabels).toEqual(
-        configured.outcomeLabels,
+      const configured = yield* parse(
+        [
+          "labels:",
+          "  on_start:",
+          "    remove: [ready-for-review]",
+          "  outcomes:",
+          "    passed:",
+          "      when: You posted the review and it has no blocking finding.",
+          "      add: [ready-to-merge]",
+          "      remove: [agent-review-findings]",
+          "    findings:",
+          "      when: You posted a review with at least one blocking finding.",
+          "      add: [agent-review-findings]",
+          "    head-moved:",
+          "      when: The pull request's head is no longer the commit you were asked to review.",
+          "      add: [ready-for-review]",
+          "",
+        ].join("\n"),
       );
-      expect(formatLoop(configured)).toContain("outcome_labels:");
-      for (const field of [
-        "outcomeLabels: [passed]\n",
-        "outcome_labels: passed\n",
-        "outcome_labels: ['']\n",
-        "outcome_labels: [' passed ']\n",
-        "outcome_labels: [passed, passed]\n",
-      ]) {
-        expect((yield* parse(field).pipe(Effect.flip)).stage).toBe("schema");
-      }
-      for (const [field, message] of [
-        ["outcome_labels: [' passed ']\n", "GitHub label name without surrounding whitespace"],
-        [`outcome_labels: [${"x".repeat(51)}]\n`, "GitHub label name of at most 50 characters"],
-        ["outcome_labels: [passed, Passed]\n", "unique GitHub label names, ignoring case"],
+      assert(Option.isSome(configured.labels));
+      const outcomes = configured.labels.value.outcomes;
+      assert(Option.isSome(outcomes));
+      expect(Object.keys(outcomes.value)).toEqual(["passed", "findings", "head-moved"]);
+      expect(outcomes.value["passed"]).toEqual(
+        LoopOutcome.make({
+          when: "You posted the review and it has no blocking finding.",
+          add: [GitHubLabelName.make("ready-to-merge")],
+          remove: [GitHubLabelName.make("agent-review-findings")],
+        }),
+      );
+      expect(outcomes.value["findings"]?.remove).toEqual([]);
+      expect(declaredLabelNames(configured.labels)).toEqual([
+        "ready-for-review",
+        "ready-to-merge",
+        "agent-review-findings",
+      ]);
+      const formatted = formatLoop(configured);
+      expect(formatted).toContain("outcomes:");
+      expect(formatted).toContain("head-moved:");
+      expect((yield* parser.parseLoopFile(file, formatted)).labels).toEqual(configured.labels);
+      // An outcome can change no label.
+      const quiet = yield* parse("labels:\n  outcomes:\n    done:\n      when: Done.\n");
+      expect(
+        Option.flatMap(quiet.labels, (labels) => labels.outcomes).pipe(
+          Option.map((declared) => declared["done"]?.add),
+        ),
+      ).toEqual(Option.some([]));
+
+      for (const [field, message, path] of [
+        [
+          "labels:\n  outcomes:\n    Passed:\n      when: Passed.\n",
+          "kebab-case outcome name",
+          ["labels", "outcomes", "Passed"],
+        ],
+        [
+          "labels:\n  outcomes:\n    passed:\n      add: [a]\n",
+          "Missing key",
+          ["labels", "outcomes", "passed", "when"],
+        ],
+        [
+          "labels:\n  outcomes:\n    passed:\n      when: Passed.\n      add: [a]\n      remove: [A]\n",
+          'not both; "A" is in both',
+          ["labels", "outcomes", "passed", "remove"],
+        ],
+        ["labels:\n  outcomes: {}\n", "at least one outcome", ["labels", "outcomes"]],
+        [
+          "ci:\n  fix_loop: fix\n  timeout_seconds: 60\nlabels:\n  outcomes:\n    passed:\n      when: Passed.\n",
+          "no outcomes on a loop with a CI policy",
+          ["labels", "outcomes"],
+        ],
       ] as const) {
-        expect((yield* parse(field).pipe(Effect.flip)).message).toContain(message);
+        const failure = yield* parse(field).pipe(Effect.flip);
+        expect(failure.stage).toBe("schema");
+        expect(failure.message).toContain(message);
+        expect(failure.details?.map(({ path }) => path)).toContainEqual(path);
       }
     }).pipe(Effect.provide(parserLayer)),
   );
 
-  it.effect("rejects outcome labels on a schedule loop in YAML and JSON", () =>
+  it.effect("rejects outcome_labels in YAML and JSON with a message that names labels.outcomes", () =>
     Effect.gen(function* () {
       const parser = yield* ConfigParser;
-      const file = InstancePath.make("loops/nightly.md");
+      const file = InstancePath.make("loops/review.md");
       const source = (field: string) =>
-        `---\ntrigger:\n  on: schedule\n  cron: "0 3 * * *"\n  if: 'true'\nagent: developer\n${field}---\nCheck the build.`;
-      expect(
-        (yield* parser.parseLoopFile(file, source("outcome_labels: []\n"))).outcomeLabels,
-      ).toEqual([]);
+        `---\ntrigger:\n  on: pr\n  if: 'true'\nagent: developer\n${field}---\nReview it.`;
       const authored = yield* parser
         .parseLoopFile(file, source("outcome_labels: [passed]\n"))
         .pipe(Effect.flip);
       expect(authored.stage).toBe("schema");
-      expect(authored.message).toContain("no outcome labels on a schedule loop");
-      expect(authored.details?.map(({ path }) => path)).toContainEqual(["outcome_labels"]);
+      expect(authored.message).toBe(RETIRED_OUTCOME_LABELS_MESSAGE);
+      expect(authored.message).toContain("labels.outcomes");
+      expect(authored.details?.map(({ path }) => path)).toEqual([["outcome_labels"]]);
+      const draft = yield* parser.checkLoopDraft(
+        file,
+        { text: source("outcome_labels: [passed]\n") },
+        Option.none(),
+      );
+      expect(draft.problems.map(({ message }) => message)).toEqual([
+        RETIRED_OUTCOME_LABELS_MESSAGE,
+      ]);
 
       const valid = yield* parser.parseLoopFile(file, source(""));
       const json = yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(valid).pipe(
@@ -1223,10 +1285,23 @@ workers:
         { value: { ...json, outcomeLabels: ["passed"] } },
         Option.none(),
       );
-      expect(Option.isNone(checked.loop)).toBe(true);
-      expect(checked.problems.map(({ message }) => message).join("\n")).toContain(
-        "no outcome labels on a schedule loop",
-      );
+      expect(checked.problems.map(({ message }) => message)).toEqual([
+        RETIRED_OUTCOME_LABELS_MESSAGE,
+      ]);
+    }).pipe(Effect.provide(parserLayer)),
+  );
+
+  it.effect("rejects named outcomes on a schedule loop", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const authored = yield* parser
+        .parseLoopFile(
+          InstancePath.make("loops/nightly.md"),
+          `---\ntrigger:\n  on: schedule\n  cron: "0 3 * * *"\n  if: 'true'\nagent: developer\nlabels:\n  outcomes:\n    passed:\n      when: Passed.\n---\nCheck the build.`,
+        )
+        .pipe(Effect.flip);
+      expect(authored.message).toContain("no label changes on a schedule loop");
+      expect(authored.details?.map(({ path }) => path)).toContainEqual(["labels"]);
     }).pipe(Effect.provide(parserLayer)),
   );
 

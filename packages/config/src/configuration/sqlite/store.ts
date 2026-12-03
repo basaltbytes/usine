@@ -2,10 +2,11 @@ import { Migrator, SqlClient } from "effect/sql";
 import { getTableName } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 
+import { LoadedInstance } from "../../instance/instance.ts";
 import { ConfigParser } from "../../parser.ts";
 import { commit, validateConfiguration } from "../commit.ts";
 import { configurationEntities } from "../entities.ts";
-import { removedKeyUpgrades, storedLoopUpgrades } from "../upgrade.ts";
+import { removedKeyUpgrades, retiredLoops } from "../upgrade.ts";
 import {
   Configuration,
   ConfigurationEntity,
@@ -86,14 +87,12 @@ export const sqliteConfigurationLayer = Layer.effect(
       const latest = yield* latestRevision;
       if (Option.isNone(latest)) return;
       const entities = yield* storedEntities;
-      const loops = storedLoopUpgrades(entities);
-      const keys = removedKeyUpgrades(entities);
-      const upgrades = [...loops, ...keys];
+      const upgrades = removedKeyUpgrades(entities);
       if (upgrades.length === 0) return;
       const upgraded = new Map(upgrades.map(({ change }) => [change.key.key, change.after]));
       const valid = yield* validateConfiguration(
         parser,
-        entities.map((entity) =>
+        retiredLoops(entities).kept.map((entity) =>
           Option.match(upgraded.get(entity.key.key) ?? Option.none(), {
             onNone: () => entity,
             onSome: (value) => ConfigurationEntity.make({ key: entity.key, value }),
@@ -114,14 +113,7 @@ export const sqliteConfigurationLayer = Layer.effect(
         actor: Option.none(),
         time: yield* DateTime.now,
         message: Option.some(
-          [
-            ...(loops.length > 0
-              ? ["Removed outcome labels that the loop rules no longer accept"]
-              : []),
-            ...(keys.length > 0
-              ? ["Removed coordinator, parent_model, and parent_effort, which usine ignores"]
-              : []),
-          ].join(". "),
+          "Removed coordinator, parent_model, and parent_effort, which usine ignores",
         ),
         changes: upgrades.map(({ change }) => change),
       });
@@ -134,13 +126,7 @@ export const sqliteConfigurationLayer = Layer.effect(
         );
         yield* sql`UPDATE ${sql(entityTable)} SET value = ${encoded} WHERE key = ${change.key.key}`;
       }
-      for (const { change, removed } of loops)
-        yield* Effect.logInfo("Removed stored outcome labels that the loop rules reject", {
-          revision: revision.number,
-          loop: change.key.identifier,
-          removed,
-        });
-      for (const { change, removed } of keys)
+      for (const { change, removed } of upgrades)
         yield* Effect.logInfo("Removed stored keys that usine ignores", {
           revision: revision.number,
           entity: change.key.key,
@@ -157,8 +143,22 @@ export const sqliteConfigurationLayer = Layer.effect(
       const latest = yield* latestRevision;
       if (Option.isNone(latest)) return Configuration.empty;
       const entities = yield* storedEntities;
-      const instance = yield* validateConfiguration(parser, entities);
-      return Configuration.make({ number: latest.value, instance: Option.some(instance) });
+      const { kept, quarantined } = retiredLoops(entities);
+      const instance = yield* validateConfiguration(parser, kept);
+      for (const { file, error } of quarantined)
+        yield* Effect.logWarning(
+          "Quarantined a stored loop that declares outcome_labels; rewrite it with labels.outcomes",
+          { file, message: error.message },
+        );
+      return Configuration.make({
+        number: latest.value,
+        instance: Option.some(
+          LoadedInstance.make({
+            ...instance,
+            quarantinedLoops: [...instance.quarantinedLoops, ...quarantined],
+          }),
+        ),
+      });
     });
 
     return ConfigurationStore.of({
