@@ -226,6 +226,26 @@ const boardMove = BoardMoveRecord.make({
   removed: ["agent-in-progress", "ready-for-agent"],
 });
 
+const loopLabelRecord = (
+  owner: Attempt,
+  moment: "start" | "question",
+  at: string,
+  added: ReadonlyArray<string>,
+  removed: ReadonlyArray<string>,
+) =>
+  LoopLabelRecord.make({
+    runId: owner.runId,
+    attemptId: owner.id,
+    loop: LoopName.make("start-dev"),
+    repository,
+    itemKey,
+    moment,
+    at: time(at),
+    added: added.map((name) => GitHubLabelName.make(name)),
+    removed: removed.map((name) => GitHubLabelName.make(name)),
+    failure: Option.none(),
+  });
+
 const testLayer = (
   current: Ref.Ref<RunSnapshot>,
   requests: Ref.Ref<ReadonlyArray<string>>,
@@ -422,24 +442,6 @@ describe("RunGitHubChanges", () => {
     Effect.gen(function* () {
       const current = yield* Ref.make(snapshot([second]));
       const requests = yield* Ref.make<ReadonlyArray<string>>([]);
-      const record = (
-        moment: "start" | "question",
-        at: string,
-        added: ReadonlyArray<string>,
-        removed: ReadonlyArray<string>,
-      ) =>
-        LoopLabelRecord.make({
-          runId,
-          attemptId: second.id,
-          loop: LoopName.make("start-dev"),
-          repository,
-          itemKey,
-          moment,
-          at: time(at),
-          added: added.map((name) => GitHubLabelName.make(name)),
-          removed: removed.map((name) => GitHubLabelName.make(name)),
-          failure: Option.none(),
-        });
       const timeline: ReadonlyArray<ItemChange> = [
         LabelRemoved.make({
           at: time("2026-10-16T09:46:08Z"),
@@ -459,11 +461,18 @@ describe("RunGitHubChanges", () => {
           label: label("ready-for-agent", "1f883d"),
         }),
       ];
+      const record = loopLabelRecord;
       const records = [
-        record("start", "2026-10-16T09:46:08.500Z", ["agent-in-progress"], ["ready-for-agent"]),
+        record(
+          second,
+          "start",
+          "2026-10-16T09:46:08.500Z",
+          ["agent-in-progress"],
+          ["ready-for-agent"],
+        ),
         // The Item already had none of these labels, so GitHub recorded no change.
-        record("question", "2026-10-16T09:48:17.400Z", [], ["agent-in-progress-old"]),
-        record("question", "2026-10-16T09:48:17.500Z", ["ready-for-agent"], []),
+        record(second, "question", "2026-10-16T09:48:17.400Z", [], ["agent-in-progress-old"]),
+        record(second, "question", "2026-10-16T09:48:17.500Z", ["ready-for-agent"], []),
       ];
       yield* time("2026-10-16T13:10:00Z").pipe(DateTime.toEpochMillis, TestClock.setTime);
       yield* Effect.gen(function* () {
@@ -480,5 +489,84 @@ describe("RunGitHubChanges", () => {
         Effect.provide(testLayer(current, requests, new Map([[appActor, timeline]]), records)),
       );
     }),
+  );
+
+  it.effect(
+    "gives usine only the changes that its record's Attempt sent in the same direction within the record's span",
+    () =>
+      Effect.gen(function* () {
+        const later = attempt(runId, 3, "2026-10-16T13:02:00.345Z", {
+          endedAt: "2026-10-16T13:04:00Z",
+        });
+        const current = yield* Ref.make(snapshot([second, later]));
+        const requests = yield* Ref.make<ReadonlyArray<string>>([]);
+        const timeline: ReadonlyArray<ItemChange> = [
+          // Before the record's span: more than 1 second before its second.
+          LabelAdded.make({
+            at: time("2026-10-16T09:46:18Z"),
+            label: label("agent-in-progress", "fbca04"),
+          }),
+          LabelRemoved.make({
+            at: time("2026-10-16T09:46:20Z"),
+            label: label("ready-for-agent", "1f883d"),
+          }),
+          LabelAdded.make({
+            at: time("2026-10-16T09:46:21Z"),
+            label: label("agent-in-progress", "fbca04"),
+          }),
+          // Inside the span, but the record removes this label.
+          LabelAdded.make({
+            at: time("2026-10-16T09:46:25Z"),
+            label: label("ready-for-agent", "1f883d"),
+          }),
+          // After the span: more than 10 seconds after the record.
+          LabelRemoved.make({
+            at: time("2026-10-16T09:46:40Z"),
+            label: label("ready-for-agent", "1f883d"),
+          }),
+          LabelRemoved.make({
+            at: time("2026-10-16T13:02:00Z"),
+            label: label("ready-for-agent", "1f883d"),
+          }),
+          LabelAdded.make({
+            at: time("2026-10-16T13:02:01Z"),
+            label: label("agent-in-progress", "fbca04"),
+          }),
+        ];
+        const records = [
+          loopLabelRecord(
+            second,
+            "start",
+            "2026-10-16T09:46:20.500Z",
+            ["agent-in-progress"],
+            ["ready-for-agent"],
+          ),
+          loopLabelRecord(
+            later,
+            "start",
+            "2026-10-16T13:02:00.500Z",
+            ["agent-in-progress"],
+            ["ready-for-agent"],
+          ),
+        ];
+        yield* time("2026-10-16T13:10:00Z").pipe(DateTime.toEpochMillis, TestClock.setTime);
+        yield* Effect.gen(function* () {
+          const changes = yield* RunGitHubChanges;
+          const read = yield* changes.read(workers, runId);
+          assert.deepStrictEqual(summary(read), [
+            [
+              "2026-10-16T09:46:18.000Z LabelAdded agent-in-progress #fbca04",
+              "2026-10-16T09:46:20.500Z LoopLabelsChanged start +agent-in-progress -ready-for-agent",
+              "2026-10-16T09:46:25.000Z LabelAdded ready-for-agent #1f883d",
+              "2026-10-16T09:46:40.000Z LabelRemoved ready-for-agent #1f883d",
+            ],
+            [
+              "2026-10-16T13:02:00.500Z LoopLabelsChanged start +agent-in-progress -ready-for-agent",
+            ],
+          ]);
+        }).pipe(
+          Effect.provide(testLayer(current, requests, new Map([[appActor, timeline]]), records)),
+        );
+      }),
   );
 });
