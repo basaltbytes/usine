@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { Harness } from "@usine/core/agent/brain";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { jsonKey } from "@usine/core/json-key";
@@ -627,6 +628,7 @@ it.live(
         Layer.provide(executor),
         Layer.provide(alwaysHoldsLayer),
         Layer.provide(CompletionCheck.unverified),
+        Layer.provide(LoopLabelWriter.none),
       );
       const dependencies = Layer.mergeAll(
         engineLayer,

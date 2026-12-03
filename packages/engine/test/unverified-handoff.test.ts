@@ -198,6 +198,7 @@ const finishHarvested = (
       const decision = yield* store.finishAttempt(
         execution.attempt,
         Result.succeed(StepResult.make({ message, ...harvest })),
+        "UnlessUnmatched",
       );
       const snapshot = yield* store.snapshot(runId);
       const failure = Option.flatMap(snapshot.attempts[0]?.outcome ?? Option.none(), (outcome) =>

@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { jsonKey } from "@usine/core/json-key";
@@ -247,6 +248,7 @@ const withGitHubEngine = <A, E, R>(
       ),
       Layer.provide(alwaysHoldsLayer),
       Layer.provide(CompletionCheck.unverified),
+      Layer.provide(LoopLabelWriter.none),
     );
     return yield* Effect.gen(function* () {
       return yield* use({ engine: yield* RunEngine, remote });
@@ -817,6 +819,7 @@ describe("local worker", () => {
           Layer.provide(hostLoginLockLayer),
           Layer.provide(alwaysHoldsLayer),
           Layer.provide(CompletionCheck.unverified),
+          Layer.provide(LoopLabelWriter.none),
           Layer.provide(fixedConfigLayer(decodedValue17)),
           Layer.provide(testAppLayer),
         );

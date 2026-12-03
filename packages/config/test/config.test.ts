@@ -10,7 +10,8 @@ import { InstanceFolder } from "../src/instance-folder.ts";
 import { LoadedInstance } from "../src/instance/instance.ts";
 import { loopReferenceFailure, referenceIndex } from "../src/instance/references.ts";
 import { ManagedRepo, UsineConfig } from "../src/factory.ts";
-import { LoopFile } from "../src/loop.ts";
+import { declaredLabelNames, labelChangeAt, LoopFile } from "../src/loop.ts";
+import { LoopLabelChange } from "@usine/core/loop";
 import { ConfigFileError, InstancePath } from "../src/file.ts";
 import {
   Cron,
@@ -1088,6 +1089,11 @@ workers:
             "  if: 'true'",
             "agent: developer",
             "outcome_labels: [Declared, review-pased]",
+            "labels:",
+            "  on_start:",
+            "    add: [Declared, review-in-progress]",
+            "  on_blocked:",
+            "    remove: [review-in-progress]",
             "---",
             "Review it.",
           ].join("\n"),
@@ -1151,6 +1157,11 @@ workers:
             _tag: "UndeclaredOutcomeLabelWarning",
             loop: "review",
             label: "review-pased",
+          }),
+          expect.objectContaining({
+            _tag: "UndeclaredLabelChangeWarning",
+            loop: "review",
+            label: "review-in-progress",
           }),
         ]);
         expect(warnings.some((warning) => warning.label === "OPEN")).toBe(false);
@@ -1387,6 +1398,115 @@ workers:
       ),
     ).toBe("matched");
   });
+
+  it.effect("round-trips declared label changes and rejects malformed ones", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const file = InstancePath.make("loops/implement.md");
+      const parse = (field: string) =>
+        parser.parseLoopFile(
+          file,
+          `---\ntrigger:\n  on: issue\n  if: 'true'\nagent: developer\n${field}---\nDo the task.`,
+        );
+      expect(Option.isNone((yield* parse("")).labels)).toBe(true);
+      const configured = yield* parse(
+        [
+          "labels:",
+          "  on_start:",
+          "    remove: [ready-for-agent]",
+          "    add: [agent-in-progress]",
+          "  on_question:",
+          "    add: [ready-for-agent]",
+          "",
+        ].join("\n"),
+      );
+      assert(Option.isSome(configured.labels));
+      const { onStart, onQuestion, onBlocked } = configured.labels.value;
+      expect(onStart).toEqual(
+        Option.some(
+          LoopLabelChange.make({
+            add: [GitHubLabelName.make("agent-in-progress")],
+            remove: [GitHubLabelName.make("ready-for-agent")],
+          }),
+        ),
+      );
+      expect(onQuestion).toEqual(
+        Option.some(LoopLabelChange.make({ add: [GitHubLabelName.make("ready-for-agent")] })),
+      );
+      expect(Option.isNone(onBlocked)).toBe(true);
+      expect(labelChangeAt(configured.labels, "question")).toEqual(onQuestion);
+      expect(declaredLabelNames(configured.labels)).toEqual([
+        "agent-in-progress",
+        "ready-for-agent",
+      ]);
+      const formatted = formatLoop(configured);
+      expect(formatted).toContain("on_start:");
+      expect(formatted).not.toContain("on_blocked");
+      expect((yield* parser.parseLoopFile(file, formatted)).labels).toEqual(configured.labels);
+
+      for (const [field, message, path] of [
+        [
+          "labels:\n  on_start:\n    add: [a]\n    remove: [A]\n",
+          'not both; "A" is in both',
+          ["labels", "on_start", "remove"],
+        ],
+        [
+          "labels:\n  on_blocked:\n    add: [a, A]\n",
+          "unique GitHub label names, ignoring case",
+          ["labels", "on_blocked", "add"],
+        ],
+        [
+          "labels:\n  on_finish:\n    add: [a]\n",
+          "Expected no excess property",
+          ["labels", "on_finish"],
+        ],
+        [
+          "labels:\n  onStart:\n    add: [a]\n",
+          "Expected no excess property",
+          ["labels", "onStart"],
+        ],
+      ] as const) {
+        const failure = yield* parse(field).pipe(Effect.flip);
+        expect(failure.stage).toBe("schema");
+        expect(failure.message).toContain(message);
+        expect(failure.details?.map(({ path }) => path)).toContainEqual(path);
+      }
+    }).pipe(Effect.provide(parserLayer)),
+  );
+
+  it.effect("rejects label changes on a schedule loop in YAML and JSON", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const file = InstancePath.make("loops/nightly.md");
+      const source = (field: string) =>
+        `---\ntrigger:\n  on: schedule\n  cron: "0 3 * * *"\n  if: 'true'\nagent: developer\n${field}---\nCheck the build.`;
+      const authored = yield* parser
+        .parseLoopFile(file, source("labels:\n  on_start:\n    add: [busy]\n"))
+        .pipe(Effect.flip);
+      expect(authored.stage).toBe("schema");
+      expect(authored.message).toContain("no label changes on a schedule loop");
+      expect(authored.details?.map(({ path }) => path)).toContainEqual(["labels"]);
+
+      const valid = yield* parser.parseLoopFile(file, source(""));
+      const json = yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(valid).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
+      );
+      const checked = yield* parser.checkLoopDraft(
+        file,
+        {
+          value: {
+            ...json,
+            labels: { _tag: "Some", value: { onStart: { add: ["busy"], remove: [] } } },
+          },
+        },
+        Option.none(),
+      );
+      expect(Option.isNone(checked.loop)).toBe(true);
+      expect(checked.problems.map(({ message }) => message).join("\n")).toContain(
+        "no label changes on a schedule loop",
+      );
+    }).pipe(Effect.provide(parserLayer)),
+  );
 
   it.effect("accepts integer priorities and checks CEL priorities against the trigger stream", () =>
     Effect.gen(function* () {

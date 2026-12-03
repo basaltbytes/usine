@@ -258,14 +258,14 @@ describe("Attempt migrations", () => {
             }),
           ],
         });
-        yield* store.finishAttempt(attempt, Result.succeed(result));
+        yield* store.finishAttempt(attempt, Result.succeed(result), "UnlessUnmatched");
         const completed = yield* store.snapshot(runId);
         const expected = Option.some(
           StepResult.make({ ...result, attemptId: Option.some(attempt.id) }),
         );
         assert.deepStrictEqual(completed.attempts[0]?.result, expected);
         assert.deepStrictEqual(completed.step.result, expected);
-        yield* store.finishAttempt(attempt, Result.succeed(previous));
+        yield* store.finishAttempt(attempt, Result.succeed(previous), "UnlessUnmatched");
         assert.deepStrictEqual((yield* store.snapshot(runId)).attempts[0]?.result, expected);
       }),
     ),

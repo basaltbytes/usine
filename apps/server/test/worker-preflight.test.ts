@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { WorkerStatus } from "@usine/orchestrator/worker-status";
@@ -171,6 +172,7 @@ it.live(
             }),
           ),
           Layer.provide(CompletionCheck.unverified),
+          Layer.provide(LoopLabelWriter.none),
         );
         const observation = Layer.merge(OperatorObservation.layer, Operator.layer).pipe(
           Layer.provide(

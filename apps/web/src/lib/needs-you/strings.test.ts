@@ -15,6 +15,7 @@ import {
 import { AgentName } from "@usine/core/agent";
 import {
   ConfigurationFailureView,
+  LabelChangeFailureView,
   PoolLimitNeed,
   ProviderCapacityNeed,
   QuestionFailureView,
@@ -29,7 +30,8 @@ import { needsYouByProject } from "~/lib/overview";
 import { CiFixRun } from "@usine/engine/run-reader";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { harnessPresentations } from "@usine/agents/harness";
-import { fixRunStatus, needCopy } from "~/lib/needs-you/strings";
+import { fixRunStatus, labelChangeFailureStatus, needCopy } from "~/lib/needs-you/strings";
+import { GitHubLabelName } from "@usine/core/label";
 
 /** Returns a harness's label from the catalog, as the capabilities serve it. */
 const harnessLabel = (id: Harness): string =>
@@ -209,4 +211,20 @@ it("shows a capacity group at capacity once, with its next try and waiting runs,
     shared.title,
     "Claude Code claude-sonnet-4-6 through gateway usine@gateway: at capacity since",
   );
+});
+
+describe("refused loop label changes in Needs attention", () => {
+  it("names the labels, the moment, and GitHub's reason", () => {
+    assert.strictEqual(
+      labelChangeFailureStatus(
+        LabelChangeFailureView.make({
+          moment: "question",
+          added: [GitHubLabelName.make("ready-for-agent")],
+          removed: [GitHubLabelName.make("agent-in-progress")],
+          message: "Label does not exist",
+        }),
+      ),
+      "usine couldn't remove agent-in-progress and add ready-for-agent after the question: Label does not exist",
+    );
+  });
 });

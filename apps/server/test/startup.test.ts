@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { NodeCrypto, NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { Event, EventId, DedupKey } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -72,6 +73,7 @@ it.live(
             yield* store.finishAttempt(
               started.execution.attempt,
               Result.succeed(StepResult.make({ message: "done", facts: [] })),
+              "UnlessUnmatched",
             );
           }
         }),
@@ -134,6 +136,7 @@ it.live(
           }),
         ),
         Layer.provide(CompletionCheck.unverified),
+        Layer.provide(LoopLabelWriter.none),
       );
       const listener = yield* startupListener("0.5.1-next.341");
       const client = yield* HttpClient.HttpClient;

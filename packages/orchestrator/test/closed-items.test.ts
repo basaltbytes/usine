@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { idleCiMonitor } from "./support/ci.ts";
@@ -272,6 +273,7 @@ const withFactory = <A, E>(
       Layer.provide(executor),
       Layer.provide(alwaysHoldsLayer),
       Layer.provide(CompletionCheck.unverified),
+      Layer.provide(LoopLabelWriter.none),
     );
     const dependencies = Layer.mergeAll(
       testAppLayer,

@@ -95,6 +95,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
             yield* store.finishAttempt(
               started.execution.attempt,
               Result.fail(AgentFailure.make({ message: "Guard tripped" })),
+              "UnlessUnmatched",
             );
             yield* store.recordSalvage(started.execution.attempt.id, pushed);
             yield* store.retry(retriedRun, plainRetry, Option.none());
@@ -113,6 +114,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
             yield* store.finishAttempt(
               resumed.execution.attempt,
               Result.fail(AgentFailure.make({ message: "Guard tripped again" })),
+              "UnlessUnmatched",
             );
             yield* store.recordSalvage(
               resumed.execution.attempt.id,
@@ -144,6 +146,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
             yield* store.finishAttempt(
               fresh.execution.attempt,
               Result.fail(AgentFailure.make({ message: "Guard tripped a third time" })),
+              "UnlessUnmatched",
             );
             const partlyPushed = SalvagePartlyPushed.make({
               ref: SalvageRef.make("usine/salvage/salvaged-retry/3"),
@@ -177,6 +180,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
             yield* store.finishAttempt(
               afterPartial.execution.attempt,
               Result.succeed(StepResult.make({ message: "delivered", facts: [] })),
+              "UnlessUnmatched",
             );
             // A recovery whose push GitHub refused records the rejection, and the next startup's
             // recovery gets it, so it doesn't push the same commit again.
@@ -245,6 +249,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
             yield* store.finishAttempt(
               started.execution.attempt,
               Result.succeed(StepResult.make({ message: "Review posted", facts: [] })),
+              "UnlessUnmatched",
             );
             const candidates = yield* store.salvageCandidates;
             assert.deepStrictEqual(
@@ -298,6 +303,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
             yield* store.finishAttempt(
               reattached.execution.attempt,
               Result.fail(AgentFailure.make({ message: "The test gate was killed" })),
+              "UnlessUnmatched",
             );
             yield* store.retry(runId, plainRetry, Option.none());
             const retried = yield* store.beginAttempt(
@@ -349,6 +355,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
           yield* store.finishAttempt(
             first.execution.attempt,
             Result.fail(InfraFailure.make({ message: "worker lost", cause: "test" })),
+            "UnlessUnmatched",
           );
           const second = yield* store.beginAttempt(runId, worker, "ssh", Option.none());
           assert(second._tag === "AttemptStarted");

@@ -51,6 +51,7 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
           yield* store.finishAttempt(
             started.execution.attempt,
             Result.succeed(StepResult.make({ message: "Done", facts: [] })),
+            "UnlessUnmatched",
           );
           const event = Event.make({
             ...first.event,

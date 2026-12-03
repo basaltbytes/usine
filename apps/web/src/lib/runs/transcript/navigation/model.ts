@@ -47,6 +47,7 @@ const rowUpdates = (row: ChapterRow): ReadonlyArray<TranscriptUpdate> =>
     Delegation: ({ tool }) => [toolUpdate(tool)],
     GitHubChange: () => [],
     BoardMove: () => [],
+    LoopLabels: () => [],
     Ending: ({ position, end }) =>
       Option.match(position, {
         onNone: () => [],
@@ -117,6 +118,7 @@ const chapterErrors = (chapter: Chapter): ErrorTally => {
         break;
       case "GitHubChange":
       case "BoardMove":
+      case "LoopLabels":
         break;
     }
   }

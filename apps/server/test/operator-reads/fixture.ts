@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { ConfigurationStore } from "@usine/config/configuration";
@@ -709,6 +710,7 @@ export const checkReads = ({
         }),
       ),
       Layer.provide(CompletionCheck.unverified),
+      Layer.provide(LoopLabelWriter.none),
     );
     const observation = OperatorObservation.layer.pipe(
       Layer.provide(Layer.mock(ConfigurationStore)({ list: () => Effect.succeed([]) })),

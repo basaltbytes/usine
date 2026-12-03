@@ -5,6 +5,7 @@ import { BrainSpec } from "@usine/core/agent/brain";
 import { ChildSessionBudget } from "@usine/core/agent/session";
 import { OperatorLogin } from "@usine/core/operator";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
+import { uniqueLabelNames } from "@usine/core/label";
 import {
   ProvisionerTimings,
   ProvisionerReuse,
@@ -51,7 +52,7 @@ import {
   SchemaTransformation,
 } from "effect";
 import { IpNetwork } from "effect/net";
-import { nonBlankString, uniqueLabelNames, uniqueRepositoryNames } from "./checks.ts";
+import { nonBlankString, uniqueRepositoryNames } from "./checks.ts";
 import { Lanes, Project } from "./project/project.ts";
 import { DeclaredLabel } from "./label.ts";
 

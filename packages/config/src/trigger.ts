@@ -1,5 +1,5 @@
 import { Source } from "@usine/expression/expression-engine";
-import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
+import { canonicalLabelName, GitHubLabelName, uniqueLabelNames } from "@usine/core/label";
 import {
   Array as Arr,
   type Brand,
@@ -11,7 +11,6 @@ import {
   Schema,
   SchemaGetter,
 } from "effect";
-import { uniqueLabelNames } from "./checks.ts";
 
 // Uses the scheduler's Cron parser. `Cron.prev` and `Cron.next` can still fail for an expression
 // that matches no date, such as `0 0 30 2 *`; the scheduler handles that per schedule.

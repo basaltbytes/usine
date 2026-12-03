@@ -22,7 +22,8 @@ import {
 import { Digest } from "effect/crypto";
 import { ItemProjectionWriter } from "../item-projection/item-projection.ts";
 import { CompletionCheck } from "../completion-check.ts";
-import { StepExecutor, type WorkerLease } from "../step-executor.ts";
+import { LoopLabelRecords, LoopLabelWriter } from "../loop-labels/loop-labels.ts";
+import { type StepExecution, StepExecutor, type WorkerLease } from "../step-executor.ts";
 import { RunStore } from "../store/store.ts";
 import type { PendingQueue, QueuedEvents } from "../store/queries/queue.ts";
 import { LoopControl } from "../loop-control/loop-control.ts";
@@ -44,6 +45,7 @@ import {
   type FinishDecision,
   RejectedCompletion,
 } from "./lifecycle.ts";
+import { loopLabelsFor } from "./loop-labels.ts";
 import { loopPauseHoldFor } from "./loop-pause.ts";
 import { type OpenAttempt, reattaching, startsNewAttempt } from "./open-attempt.ts";
 import { retryingStore } from "./store-retry.ts";
@@ -146,6 +148,9 @@ export class RunDriver extends Context.Service<
       const digests = yield* Digest.Digest;
       const fibers = yield* FiberMap.make<RunId>();
       const checkouts = yield* checkoutRecoveryFor(store, executor);
+      const labelWriter = yield* LoopLabelWriter;
+      const labelRecords = yield* LoopLabelRecords;
+      const loopLabels = loopLabelsFor(labelWriter, labelRecords, store);
       const pauseHold = loopPauseHoldFor(controls, capacity, store);
       // Pending stops block admission; reconcile retries failed stops after their run fiber ends.
       const unconfirmed = yield* Ref.make<ReadonlyMap<AttemptId, UnconfirmedStop>>(new Map());
@@ -510,10 +515,66 @@ export class RunDriver extends Context.Service<
             .pipe(retryingStore(attempt.runId, "write the step outputs"));
         }
         const result = yield* verifiedResult(attempt, completion, submission);
-        return yield* store
-          .finishAttempt(attempt, result)
-          .pipe(retryingStore(attempt.runId, "finish the attempt"));
+        return yield* loopLabels.finish(attempt, result, submission, (suppression) =>
+          store
+            .finishAttempt(attempt, result, suppression)
+            .pipe(retryingStore(attempt.runId, "finish the attempt")),
+        );
       });
+
+      /**
+       * Runs `execution` on its Worker. An executor defect becomes a `DefectFailure`, which isn't
+       * retried automatically.
+       */
+      const executeStep = (runId: RunId, execution: StepExecution, observe: CapacityObserver) =>
+        executor
+          .execute(execution, {
+            append: (direction, envelope) =>
+              store
+                .appendTranscript(direction, envelope)
+                .pipe(asAttemptFailure, Effect.andThen(observe(execution.attempt, envelope))),
+            salvage: (salvage) =>
+              store.recordSalvage(execution.attempt.id, salvage).pipe(asAttemptFailure),
+            comments: (comments) =>
+              store.recordComments(execution.attempt.id, comments).pipe(asAttemptFailure),
+            outOfMemory: (kills) =>
+              store.recordOutOfMemory(execution.attempt.id, kills).pipe(asAttemptFailure),
+            windows: store
+              .attemptWindows(execution.attempt.id)
+              .pipe(retryingStore(runId, "read the attempt windows"), asAttemptFailure),
+            transcript: store
+              .transcript(TranscriptAllQuery.make({ attemptId: execution.attempt.id }))
+              .pipe(
+                retryingStore(runId, "read the attempt transcript"),
+                asAttemptFailure,
+                // Reattached Attempts recorded the current protocol version. A version bump must
+                // convert retired envelopes here for Attempts open across the upgrade.
+                Effect.map((entries) =>
+                  entries.flatMap(({ envelope }) =>
+                    envelope.version === AttemptChannel.PROTOCOL_VERSION ? [envelope] : [],
+                  ),
+                ),
+              ),
+            // Until this point, the driver reconciles a checkout that startup kept, for example on
+            // a cancel (#180).
+            checkoutAcquired: checkouts.acquired(execution.attempt.id),
+          })
+          .pipe(
+            Effect.catchDefect((defect) =>
+              Effect.logError("Step executor defect; operator intervention required", {
+                runId,
+                attemptId: execution.attempt.id,
+                defect: defect instanceof Error ? defect.message : String(defect),
+              }).pipe(
+                Effect.andThen(
+                  DefectFailure.make({
+                    message: "The step executor crashed with an unexpected error",
+                    cause: defect,
+                  }),
+                ),
+              ),
+            ),
+          );
 
       /**
        * Begins the Run's Attempt on the reserved Worker, or reattaches `open`, and runs it.
@@ -538,59 +599,13 @@ export class RunDriver extends Context.Service<
         if (started._tag === "AttemptRecoveryFailed") return Result.fail("RunFailed" as const);
         if (started._tag === "RunClosed") return Result.fail("Unchanged" as const);
 
-        // An executor defect becomes a `DefectFailure`, which isn't retried automatically.
-        const result = yield* executor
-          .execute(started.execution, {
-            append: (direction, envelope) =>
-              store
-                .appendTranscript(direction, envelope)
-                .pipe(
-                  asAttemptFailure,
-                  Effect.andThen(observe(started.execution.attempt, envelope)),
-                ),
-            salvage: (salvage) =>
-              store.recordSalvage(started.execution.attempt.id, salvage).pipe(asAttemptFailure),
-            comments: (comments) =>
-              store.recordComments(started.execution.attempt.id, comments).pipe(asAttemptFailure),
-            outOfMemory: (kills) =>
-              store.recordOutOfMemory(started.execution.attempt.id, kills).pipe(asAttemptFailure),
-            windows: store
-              .attemptWindows(started.execution.attempt.id)
-              .pipe(retryingStore(runId, "read the attempt windows"), asAttemptFailure),
-            transcript: store
-              .transcript(TranscriptAllQuery.make({ attemptId: started.execution.attempt.id }))
-              .pipe(
-                retryingStore(runId, "read the attempt transcript"),
-                asAttemptFailure,
-                // Reattached Attempts recorded the current protocol version. A version bump must
-                // convert retired envelopes here for Attempts open across the upgrade.
-                Effect.map((entries) =>
-                  entries.flatMap(({ envelope }) =>
-                    envelope.version === AttemptChannel.PROTOCOL_VERSION ? [envelope] : [],
-                  ),
-                ),
-              ),
-            // Until this point, the driver reconciles a checkout that startup kept, for example on
-            // a cancel (#180).
-            checkoutAcquired: checkouts.acquired(started.execution.attempt.id),
-          })
-          .pipe(
-            Effect.catchDefect((defect) =>
-              Effect.logError("Step executor defect; operator intervention required", {
-                runId,
-                attemptId: started.execution.attempt.id,
-                defect: defect instanceof Error ? defect.message : String(defect),
-              }).pipe(
-                Effect.andThen(
-                  DefectFailure.make({
-                    message: "The step executor crashed with an unexpected error",
-                    cause: defect,
-                  }),
-                ),
-              ),
-            ),
-            Effect.result,
-          );
+        // After the Attempt began, so that removing the trigger label doesn't revoke the Run
+        // (ADR 0007), and before the Agent runs. A reattached Attempt applied them when it began.
+        const result = yield* (
+          started.execution.reattach
+            ? Effect.void
+            : loopLabels.start(started.execution.attempt, submission)
+        ).pipe(Effect.andThen(executeStep(runId, started.execution, observe)), Effect.result);
         if (started.execution.reattach && Result.isFailure(result)) {
           // Reconcile a reattach that failed before acquiring the kept checkout, such as on a
           // credential error, so the next Attempt resumes from its salvage. `reconcile` does nothing

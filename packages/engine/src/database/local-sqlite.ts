@@ -40,6 +40,7 @@ import { EnginePersistenceError, type RunEngineError } from "../engine/error.ts"
 import { RunReader } from "../run-reader/run-reader.ts";
 import type { StepExecutor } from "../step-executor.ts";
 import type { CompletionCheck } from "../completion-check.ts";
+import { LoopLabelRecords, type LoopLabelWriter } from "../loop-labels/loop-labels.ts";
 import type { TriggerCondition } from "../trigger-condition.ts";
 import { foreignKeys, migrationNameColumn } from "./dialect.ts";
 import { ReadSnapshot, RunDatabase } from "./database.ts";
@@ -177,6 +178,7 @@ export const layer = (
   | ItemProjectionReader
   | ItemProjectionWriter
   | LoopControl
+  | LoopLabelRecords
   | RepositoryLabelProjectionReader
   | RepositoryLabelProjectionWriter
   | RunEngine
@@ -184,7 +186,7 @@ export const layer = (
   | StepOutputStore
   | UnconfirmedStops,
   RunEngineError,
-  BillingPools | CompletionCheck | StepExecutor | TriggerCondition
+  BillingPools | CompletionCheck | LoopLabelWriter | StepExecutor | TriggerCondition
 > =>
   layerWithDatabase(database).pipe(
     Layer.merge(
@@ -213,6 +215,7 @@ export const observationLayer = (
   | CycleBudgets
   | ItemProjectionReader
   | LoopControl
+  | LoopLabelRecords
   | RepositoryLabelProjectionReader
   | RunReader
   | StepOutputStore
@@ -224,6 +227,7 @@ export const observationLayer = (
     CycleBudgets.layer,
     ItemProjectionReader.layer,
     LoopControl.layer,
+    LoopLabelRecords.layer,
     RepositoryLabelProjectionReader.layer,
     RunReader.layer,
   ).pipe(Layer.provideMerge(database), Layer.merge(UnconfirmedStops.empty));

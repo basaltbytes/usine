@@ -61,6 +61,7 @@ export const runReaderContract = (adapter: PersistenceAdapter) => {
               .finishAttempt(
                 attempt,
                 Result.succeed(StepResult.make({ message: "Done", facts: [] })),
+                "UnlessUnmatched",
               )
               .pipe(Effect.tap(() => Effect.sleep("5 millis")));
 
@@ -184,6 +185,7 @@ export const runReaderContract = (adapter: PersistenceAdapter) => {
                   Result.succeed(
                     StepResult.make({ message: "Done", facts: index === 0 ? [link] : [] }),
                   ),
+                  "UnlessUnmatched",
                 );
               yield* TestClock.adjust("1 second");
             }

@@ -20,13 +20,16 @@ const rowSpeaker = (row: ChapterRow): Speaker | null =>
     Ending: ({ speaker }) => speaker,
     GitHubChange: () => null,
     BoardMove: () => null,
+    LoopLabels: () => null,
   });
 
 const rowGap = (row: ChapterRow, previous: ChapterRow | undefined): "tight" | "near" | "apart" => {
   if (row._tag === "Burst") return "tight";
   if (row._tag === "GitHubChange")
     return previous?._tag === "Burst" || previous?._tag === "GitHubChange" ? "tight" : "near";
-  return row._tag === "Note" || row._tag === "BoardMove" ? "near" : "apart";
+  return row._tag === "Note" || row._tag === "BoardMove" || row._tag === "LoopLabels"
+    ? "near"
+    : "apart";
 };
 
 type ChapterViewProps = {

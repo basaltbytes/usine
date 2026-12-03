@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { idleCiMonitor } from "./support/ci.ts";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
@@ -218,6 +219,7 @@ describe("Board self-writes", () => {
             Layer.provide(executor),
             Layer.provide(alwaysHoldsLayer),
             Layer.provide(CompletionCheck.unverified),
+            Layer.provide(LoopLabelWriter.none),
           );
           const dependencies = Layer.mergeAll(
             testAppLayer,

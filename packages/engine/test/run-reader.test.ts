@@ -1,3 +1,4 @@
+import { LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
@@ -96,6 +97,7 @@ describe("Run evidence reader", () => {
           }),
         ),
         Layer.provide(CompletionCheck.unverified),
+        Layer.provide(LoopLabelWriter.none),
       );
       yield* Effect.gen(function* () {
         const engine = yield* RunEngine;

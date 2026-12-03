@@ -58,6 +58,7 @@ import { CursorStore } from "../cursor/cursor.ts";
 import { LoopControl } from "../loop-control/loop-control.ts";
 import { CycleBudgets } from "../cycle-budget/cycle-budget.ts";
 import { BoardMoves } from "../board-moves/board-moves.ts";
+import { LoopLabelRecords, type LoopLabelWriter } from "../loop-labels/loop-labels.ts";
 import { AttemptAdmission } from "./admission.ts";
 import { type CapacityWait, ProviderCapacity } from "./capacity/capacity.ts";
 import { RunDriver } from "./run-driver.ts";
@@ -468,8 +469,8 @@ export class RunEngine extends Context.Service<
 
 /**
  * Returns the engine layers on `database`, which stores all durable Run state. Requires `Digest`
- * for Run IDs, `StepExecutor` for Workers, `TriggerCondition` to re-check queued Events, and
- * `CompletionCheck` to verify outcome labels.
+ * for Run IDs, `StepExecutor` for Workers, `TriggerCondition` to re-check queued Events,
+ * `CompletionCheck` to verify outcome labels, and `LoopLabelWriter` to apply Loops' label changes.
  */
 export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   database: Layer.Layer<
@@ -485,6 +486,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   | ItemProjectionReader
   | ItemProjectionWriter
   | LoopControl
+  | LoopLabelRecords
   | RepositoryLabelProjectionReader
   | RepositoryLabelProjectionWriter
   | RunEngine
@@ -495,6 +497,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   | BillingPools
   | Digest.Digest
   | CompletionCheck
+  | LoopLabelWriter
   | StepExecutor
   | TriggerCondition
   | DatabaseRequirements
@@ -502,12 +505,14 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   const store = RunStore.layer.pipe(Layer.provide(database));
   const itemWriter = ItemProjectionWriter.layer.pipe(Layer.provide(database));
   const controls = LoopControl.layer.pipe(Layer.provide(database));
+  const labelRecords = LoopLabelRecords.layer.pipe(Layer.provide(database));
   const driver = RunDriver.layer.pipe(
     Layer.provideMerge(store),
     Layer.provideMerge(AttemptAdmission.layer),
     Layer.provideMerge(ProviderCapacity.layer),
     Layer.provide(itemWriter),
     Layer.provide(controls),
+    Layer.provide(labelRecords),
     Layer.provide(database),
   );
   const runEngine = Layer.mergeAll(
@@ -530,6 +535,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
     CursorStore.layer.pipe(Layer.provide(database)),
     ItemProjectionReader.layer.pipe(Layer.provide(database)),
     itemWriter,
+    labelRecords,
     RepositoryLabelProjectionReader.layer.pipe(Layer.provide(database)),
     RepositoryLabelProjectionWriter.layer.pipe(Layer.provide(database)),
     controls,

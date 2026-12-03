@@ -14,6 +14,8 @@ import {
   LoopName,
   APPROVAL_REQUIREMENTS,
   type ApprovalRequirement,
+  LOOP_LABEL_MOMENTS,
+  type LoopLabelMoment,
   LOOP_PERMISSIONS,
   type LoopPermissions,
 } from "@usine/core/loop";
@@ -545,6 +547,35 @@ export const boardMoves = snakeCase.table(
     check("usine_board_moves_added_json_valid", jsonValid(table.addedJson)),
     check("usine_board_moves_removed_json_valid", jsonValid(table.removedJson)),
     index("usine_board_moves_item").on(table.itemKey, table.movedAt),
+  ],
+);
+
+/**
+ * The label changes that usine applied, or failed to apply, to a Run's Item for its Loop's
+ * `labels`, so that the operator surfaces tell them apart from the Agent's changes.
+ */
+export const loopLabelChanges = snakeCase.table(
+  "usine_loop_label_changes",
+  {
+    changeId: integer({ mode: "number" }).primaryKey({ autoIncrement: true }),
+    runId: text().$type<RunId>().notNull(),
+    attemptId: text().$type<AttemptId>().notNull(),
+    loopName: text().$type<LoopName>().notNull(),
+    repository: text().$type<RepositoryName>().notNull(),
+    itemKey: text().$type<ItemKey>().notNull(),
+    moment: text({ enum: LOOP_LABEL_MOMENTS }).$type<LoopLabelMoment>().notNull(),
+    /** The time before the first label request. */
+    changedAt: text().notNull(),
+    addedJson: text({ mode: "json" }).$type<unknown>().notNull(),
+    removedJson: text({ mode: "json" }).$type<unknown>().notNull(),
+    /** The reason GitHub refused the change, or `null` once every label request succeeded. */
+    failure: text(),
+  },
+  (table) => [
+    check("usine_loop_label_changes_added_json_valid", jsonValid(table.addedJson)),
+    check("usine_loop_label_changes_removed_json_valid", jsonValid(table.removedJson)),
+    index("usine_loop_label_changes_item").on(table.itemKey, table.changedAt),
+    index("usine_loop_label_changes_attempt").on(table.attemptId),
   ],
 );
 

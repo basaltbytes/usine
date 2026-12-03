@@ -119,7 +119,7 @@ Check {{ repo.name }} for outdated dependencies at {{ item.tick.scheduledAtLocal
 Open one pull request with passing checks. Do not merge.
 ```
 
-Quote cron expressions and CEL containing YAML punctuation. A loop must reference an existing agent. Selectors must reference registered repositories and tags and can only narrow project membership. Undeclared labels in trigger `label` and `without` lists, conditions, lanes, or `outcome_labels` produce warnings. A schedule loop can't set `outcome_labels`, `label`, or `without`. A one-label `label` list is written as a single name.
+Quote cron expressions and CEL containing YAML punctuation. A loop must reference an existing agent. Selectors must reference registered repositories and tags and can only narrow project membership. Undeclared labels in trigger `label` and `without` lists, conditions, lanes, `outcome_labels`, or `labels` produce warnings. A schedule loop can't set `outcome_labels`, `labels`, `label`, or `without`. A one-label `label` list is written as a single name.
 
 ## Agent Markdown
 

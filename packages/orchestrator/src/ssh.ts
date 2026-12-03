@@ -318,9 +318,8 @@ export const sshStepExecutorLayer = (
 
 /**
  * Provides the full engine and `WorkerStatus` for SSH Workers. Requires `CredentialProvider`,
- * `GitHubApp`, `TriggerCondition`, `CompletionCheck`, `AttemptRuntime` (built before the engine),
- * `Harnesses`,
- * and `CurrentInstance`.
+ * `GitHubApp`, `TriggerCondition`, `CompletionCheck`, `LoopLabelWriter`, `AttemptRuntime` (built
+ * before the engine), `Harnesses`, and `CurrentInstance`.
  */
 export const layer = (
   instanceDirectory: InstanceDirectory,

@@ -27,7 +27,7 @@ import {
   loopSettings,
   recordedPrompt,
   resolveTriggerLoop,
-  withCiInstructions,
+  withGeneratedInstructions,
 } from "./trigger-submission.ts";
 import { GitHubItemKey } from "@usine/core/item";
 
@@ -90,7 +90,9 @@ export const triggerConditionLayer: Layer.Layer<
         permissions: settings.permissions,
         cycleLimit: Option.getOrNull(settings.cycleLimit),
         removedCiInstructions: recorded.removed,
+        removedLabelInstructions: recorded.removedLabelInstructions,
         ciInstructions: Option.isSome(settings.ciPolicy) ? "appended" : "none",
+        labelInstructions: Option.isSome(resolved.success.loop.labels) ? "appended" : "none",
       });
       if (recorded.removed === "none" && Option.isSome(submission.ciPolicy)) {
         yield* Effect.logWarning(
@@ -100,7 +102,7 @@ export const triggerConditionLayer: Layer.Layer<
       }
       return Option.some<AdmissionSettings>({
         ...settings,
-        ...withCiInstructions(recorded.prompt, resolved.success.loop.ci),
+        ...withGeneratedInstructions(recorded.prompt, resolved.success.loop),
       });
     });
 

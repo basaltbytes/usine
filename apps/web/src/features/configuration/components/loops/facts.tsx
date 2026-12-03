@@ -6,6 +6,42 @@ import { Fact, Facts, Unset } from "~/features/configuration/components/section"
 import { approvalLabel, permissionsLabel } from "~/features/configuration/strings";
 import { BrainLine } from "~/components/brain-line";
 
+const labelMoments = [
+  { key: "onStart", label: "When an attempt starts" },
+  { key: "onQuestion", label: "On a question" },
+  { key: "onBlocked", label: "On a blocker" },
+] as const;
+
+type LabelChangeTextProps = {
+  readonly add: ReadonlyArray<string>;
+  readonly remove: ReadonlyArray<string>;
+};
+
+const LabelNames = ({ labels }: { readonly labels: ReadonlyArray<string> }) =>
+  labels.map((label, index) => (
+    <span key={label}>
+      {index > 0 && ", "}
+      <code className="font-mono text-xs">{label}</code>
+    </span>
+  ));
+
+const LabelChangeText = ({ add, remove }: LabelChangeTextProps) => (
+  <>
+    {remove.length > 0 && (
+      <>
+        remove <LabelNames labels={remove} />
+      </>
+    )}
+    {add.length > 0 && (
+      <>
+        {remove.length > 0 ? "; add " : "add "}
+        <LabelNames labels={add} />
+      </>
+    )}
+    {add.length + remove.length === 0 && <Unset>no change</Unset>}
+  </>
+);
+
 type LoopFactsProps = {
   readonly loop: LoopFileView;
   readonly configuration: ConfigurationView;
@@ -83,6 +119,38 @@ export const LoopFacts = ({ loop, configuration }: LoopFactsProps) => {
                 <span>
                   Not declared in Configuration &gt; Labels:{" "}
                   {loop.undeclaredOutcomeLabels.join(", ")}
+                </span>
+              </p>
+            )}
+          </>
+        )}
+      </Fact>
+      <Fact label="Label changes">
+        {loop.labels === null ? (
+          <Unset>None; the agent changes the labels</Unset>
+        ) : (
+          <>
+            <ul className="flex flex-col gap-0.5">
+              {labelMoments.map(({ key, label }) => {
+                const change = loop.labels?.[key] ?? null;
+                return (
+                  <li key={key}>
+                    {label}:{" "}
+                    {change === null ? (
+                      <Unset>no change</Unset>
+                    ) : (
+                      <LabelChangeText add={change.add} remove={change.remove} />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {loop.undeclaredLabelChanges.length > 0 && (
+              <p className="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground">
+                <WarningIcon weight="fill" className="mt-0.5 size-3 shrink-0 text-warning" />
+                <span>
+                  Not declared in Configuration &gt; Labels:{" "}
+                  {loop.undeclaredLabelChanges.join(", ")}
                 </span>
               </p>
             )}

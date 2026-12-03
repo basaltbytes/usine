@@ -1,3 +1,4 @@
+import { noLoopLabelRecords } from "./support/loop-labels.ts";
 import { AttemptSummary } from "@usine/engine/run-reader";
 import { RequestPermissions, RoleBinding, ProjectScope, GitHubUserId } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
@@ -654,6 +655,7 @@ const deskLayer = (
         schedules,
         slots,
         Layer.succeed(CycleBudgets)({ ...emptyCycleBudgets, asks: Effect.succeed([ask]) }),
+        noLoopLabelRecords,
         Layer.succeed(ItemProjectionReader)({
           get: () => Effect.die("the desk reads no single Item"),
           list: () => Effect.succeed(items),

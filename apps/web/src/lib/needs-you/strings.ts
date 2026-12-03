@@ -1,7 +1,9 @@
 import type { Harness } from "@usine/core/agent/brain";
+import type { LoopLabelMoment } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import type {
+  LabelChangeFailureView,
   CycleBudgetNeed,
   NeedView,
   ProviderCapacityNeed,
@@ -237,3 +239,40 @@ const fixRunProgress = {
 export const fixRunStatus = ({ runId, state }: NonNullable<RunFailureNeed["fixRun"]>) =>
   `fix run ${runId.slice(0, 8)} ${fixRunProgress[state]}`;
 export const needActionsLabel = (title: string) => `Actions for ${title}`;
+
+const labelMoment = {
+  start: "when the attempt started",
+  question: "after the question",
+  blocked: "after the blocker",
+} satisfies Record<LoopLabelMoment, string>;
+
+/**
+ * Says which label change of the loop GitHub refused, for example `usine couldn't add
+ * ready-for-agent after the question: Label does not exist`.
+ */
+export const labelChangeFailureStatus = ({
+  moment,
+  added,
+  removed,
+  message,
+}: LabelChangeFailureView) => {
+  const changes = [
+    ...(removed.length > 0 ? [`remove ${removed.join(", ")}`] : []),
+    ...(added.length > 0 ? [`add ${added.join(", ")}`] : []),
+  ];
+  return `usine couldn't ${changes.join(" and ")} ${labelMoment[moment]}: ${message}`;
+};
+
+/**
+ * Describes a failed run's entry: the CI fix run that took over its work and the loop's label
+ * change that GitHub refused, or null when there is neither.
+ */
+export const runFailureDescription = ({
+  fixRun,
+  labelChangeFailure,
+}: Pick<RunFailureNeed, "fixRun" | "labelChangeFailure">): string | null => {
+  const parts: Array<string> = [];
+  if (fixRun !== null) parts.push(fixRunStatus(fixRun));
+  if (labelChangeFailure !== undefined) parts.push(labelChangeFailureStatus(labelChangeFailure));
+  return parts.length === 0 ? null : parts.join(". ");
+};
