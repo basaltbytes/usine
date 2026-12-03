@@ -178,7 +178,7 @@ export const sqliteAuthLayer = Layer.effect(
       setScopes: Effect.fn("AuthStore.setScopes")((member, id, scopes, change) =>
         Effect.gen(function* () {
           const encoded = yield* Schema.encodeEffect(
-            Schema.fromJsonString(Schema.Array(PermissionGrant)),
+            PermissionGrant.pipe(Schema.Array, Schema.fromJsonString),
           )(scopes);
           const rows = yield* OperationCeilingChange.$match(change, {
             Keep: () =>
@@ -186,7 +186,7 @@ export const sqliteAuthLayer = Layer.effect(
             Remove: () =>
               sql`UPDATE usine_instance_tokens SET value = json_remove(json_set(value, '$.scopes', json(${encoded})), '$.operations') WHERE id = ${id} AND member_id = ${member} RETURNING id`,
             Replace: ({ operations }) =>
-              Schema.encodeEffect(Schema.fromJsonString(Schema.Array(OperationId)))(
+              Schema.encodeEffect(OperationId.pipe(Schema.Array, Schema.fromJsonString))(
                 operations,
               ).pipe(
                 Effect.flatMap(

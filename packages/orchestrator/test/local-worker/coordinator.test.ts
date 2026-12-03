@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { layer as durableTestingLayer, StubChildren } from "@usine/durable/testing";
 import { Submission } from "@usine/engine/engine";
@@ -21,6 +21,6 @@ it.live(
           yield* waitFor(engine, accepted.runId, "Succeeded");
         }),
       );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   LIVE_TEST_TIMEOUT,
 );

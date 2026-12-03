@@ -247,15 +247,11 @@ it.live(
       assert.notEqual(server.address._tag, "UnixPathAddress");
       if (server.address._tag === "UnixPathAddress") return;
       const url = UiOrigin.make(`http://127.0.0.1:${server.address.port}`);
-      yield* Layer.build(
-        HttpRouter.serve(
-          Layer.mergeAll(
-            authenticatedRoutes(services).routes,
-            staticRoutes(fileURLToPath(new URL("../../web/dist", import.meta.url))),
-            securityMiddleware({ origin: url, origins: [url] }),
-          ),
-        ).pipe(Layer.provide(Layer.succeedContext(context))),
-      );
+      yield* Layer.mergeAll(
+        authenticatedRoutes(services).routes,
+        staticRoutes(fileURLToPath(new URL("../../web/dist", import.meta.url))),
+        securityMiddleware({ origin: url, origins: [url] }),
+      ).pipe(HttpRouter.serve, Layer.provide(Layer.succeedContext(context)), Layer.build);
       const browser = yield* Effect.acquireRelease(
         Effect.promise(() =>
           chromium.launch(

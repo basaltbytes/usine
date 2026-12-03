@@ -565,7 +565,7 @@ export const serveEgressProxy = Effect.fn("EgressProxy.serve")(function* (
             response.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
             response.end();
           }
-          settle(Effect.fail(Unreachable.make({ host, port, message: error.message })));
+          Unreachable.make({ host, port, message: error.message }).pipe(Effect.fail, settle);
         };
         const outgoing = httpRequest(
           {

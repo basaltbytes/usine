@@ -25,7 +25,7 @@ import { LocalProcess } from "@usine/agents/child-host";
 import { jsonKey } from "@usine/core/json-key";
 import { ChangeBus, type ScopedChange } from "@usine/core/changes";
 import { hostCredential } from "@usine/agents/harness";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import {
   Config,
@@ -39,7 +39,7 @@ import {
   Redacted,
   Schema,
 } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
 import { FetchHttpClient } from "effect/http";
 import {
   SettingsInForce,
@@ -72,6 +72,10 @@ import {
   type ProviderTarget,
   StaticKey,
 } from "@usine/gateway/credentials";
+
+/** Returns the command's arguments with any `Redacted` value revealed. */
+const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
 const credentialOf = (connection: ProviderTarget["providers"][number] | undefined) =>
   connection !== undefined && "credential" in connection ? connection.credential : undefined;
@@ -179,7 +183,7 @@ ${["missing-token", "unreachable", "outdated", "older-gateway"]
         const native = yield* ChildProcessSpawner.ChildProcessSpawner;
         const destinations: string[] = [];
         const transport = ChildProcessSpawner.make((command) => {
-          if (command._tag === "StandardCommand") destinations.push(command.args[5] ?? "");
+          if (command._tag === "StandardCommand") destinations.push(plainArgs(command)[5] ?? "");
           return native.spawn(ChildProcess.setEnv(command, { PATH: `${directory}:/usr/bin:/bin` }));
         });
         const published: Array<ScopedChange> = [];
@@ -213,7 +217,7 @@ ${["missing-token", "unreachable", "outdated", "older-gateway"]
               ),
             ),
           );
-        const context = yield* Layer.build(targetsLayerWith(Option.none()));
+        const context = yield* Option.none().pipe(targetsLayerWith, Layer.build);
         const targets = Context.get(context, ProviderTargets);
         let starts = 0;
         const loginContext = yield* Layer.build(
@@ -251,8 +255,9 @@ ${["missing-token", "unreachable", "outdated", "older-gateway"]
             older.error,
             "Gateway older-gateway is older than this orchestrator: it has no provider-credentials admin API. Install the @usine/gateway release that matches this orchestrator on it.",
           );
-          const releasedContext = yield* Layer.build(
-            targetsLayerWith(Option.some(ReleaseVersion.make("0.3.1"))),
+          const releasedContext = yield* Option.some(ReleaseVersion.make("0.3.1")).pipe(
+            targetsLayerWith,
+            Layer.build,
           );
           const released = Context.get(releasedContext, ProviderTargets);
           const named = yield* released.get("older-gateway").pipe(Effect.flip);
@@ -509,7 +514,7 @@ ${["missing-token", "unreachable", "outdated", "older-gateway"]
           [null, null],
         );
       }),
-    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer])),
 );
 
 it.live("manages ChatGPT on a local host without Claude Code", () =>
@@ -613,7 +618,7 @@ it.live("manages ChatGPT on a local host without Claude Code", () =>
     Effect.provide(
       memoryConfigurationLayer.pipe(
         Layer.provide(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
-        Layer.provideMerge(NodeServices.layer),
+        Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
       ),
     ),
   ),
@@ -677,7 +682,7 @@ it.live("logs local provider availability changes once at info across repeated p
     Effect.provide(
       memoryConfigurationLayer.pipe(
         Layer.provide(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
-        Layer.provideMerge(NodeServices.layer),
+        Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
       ),
     ),
   ),
@@ -785,7 +790,7 @@ workers:
       Effect.provide(
         memoryConfigurationLayer.pipe(
           Layer.provideMerge(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
-          Layer.provideMerge(NodeServices.layer),
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
         ),
       ),
     ),

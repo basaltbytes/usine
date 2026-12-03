@@ -47,7 +47,8 @@ import {
   supervisionTable,
 } from "./schema.ts";
 
-const json = <S extends Schema.Top>(schema: S) => Schema.fromJsonString(Schema.toCodecJson(schema));
+const json = <S extends Schema.Top>(schema: S) =>
+  schema.pipe(Schema.toCodecJson, Schema.fromJsonString);
 
 const RequestJson = json(StoredRequest);
 const StateJson = json(EncodedState);

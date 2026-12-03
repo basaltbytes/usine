@@ -10,7 +10,6 @@ import {
 } from "@usine/core/agent/provider";
 import {
   Context,
-  Crypto,
   DateTime,
   Effect,
   FileSystem,
@@ -20,6 +19,7 @@ import {
   Schema,
   Semaphore,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { ChatGptLogins } from "../chatgpt/logins.ts";
 import { CHATGPT_TOKEN_URL } from "../chatgpt/refresh.ts";
 import { readAuthFile, tokensFromAuthFile } from "../chatgpt/auth-file.ts";
@@ -149,18 +149,14 @@ type StaticKeyEntry = typeof StaticKeyEntry.Type;
  * `staticKeys`, the static key of each other slot, with its provider's ID, or alone as the first
  * gateway with `staticKeys` wrote it. `staticKeys` isn't a slot, so gateways up to 0.3.0 ignore it.
  */
-const SnapshotJson = Schema.fromJsonString(
-  Schema.toCodecJson(
-    Schema.StructWithRest(
-      Schema.Struct({
-        staticKeys: Schema.optionalKey(
-          Schema.Record(GatewaySlot, Schema.Union([StaticKeyEntry, Secret])),
-        ),
-      }),
-      [Schema.Record(GatewaySlot, Schema.Option(Stored))],
+const SnapshotJson = Schema.StructWithRest(
+  Schema.Struct({
+    staticKeys: Schema.optionalKey(
+      Schema.Record(GatewaySlot, Schema.Union([StaticKeyEntry, Secret])),
     ),
-  ),
-);
+  }),
+  [Schema.Record(GatewaySlot, Schema.Option(Stored))],
+).pipe(Schema.toCodecJson, Schema.fromJsonString);
 
 /** The connected credentials: `stored` in the format of gateways up to 0.3.0, and the other static keys. */
 interface Snapshot {
@@ -254,7 +250,7 @@ export class ProviderCredentials extends Context.Service<
       ProviderCredentials,
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        const crypto = yield* Crypto.Crypto;
+        const random = yield* SecureRandom.SecureRandom;
         const { catalog } = yield* GatewaySettings;
         const settings = yield* SettingsInForce;
         const logins = yield* ChatGptLogins;
@@ -348,7 +344,7 @@ export class ProviderCredentials extends Context.Service<
           provider: GatewaySlot,
         ) {
           yield* Effect.annotateCurrentSpan({ provider });
-          const uuid = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
+          const uuid = yield* random.uuidV4();
           const temporary = `${file}.${uuid}`;
           const text = yield* Schema.encodeEffect(SnapshotJson)({
             ...next.stored,
@@ -390,7 +386,7 @@ export class ProviderCredentials extends Context.Service<
           yield* Effect.logInfo("Provider credential updated", {
             provider,
             connected:
-              Option.isSome(Option.flatten(Option.fromUndefinedOr(next.stored[provider]))) ||
+              Option.fromUndefinedOr(next.stored[provider]).pipe(Option.flatten, Option.isSome) ||
               provider in next.staticKeys,
           });
         }, Effect.uninterruptible);
@@ -405,7 +401,7 @@ export class ProviderCredentials extends Context.Service<
                   credential: AnthropicSubscriptionToken.make({ token: secret }),
                 } satisfies Stored;
               case "chatgpt": {
-                const uuid = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
+                const uuid = yield* random.uuidV4();
                 const authFile = HostFilePath.make(`${directory}/codex-${uuid}.json`);
                 yield* Effect.fromResult(tokensFromAuthFile(authFile, Redacted.value(secret))).pipe(
                   Effect.mapError(failed),

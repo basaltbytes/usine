@@ -8,7 +8,8 @@ import type { Worker } from "@usine/config/factory";
 import type { InstanceDirectory, InstanceId } from "@usine/core/instance";
 import type { WorkerName } from "@usine/core/worker";
 import { hostPlacementLayer } from "@usine/executor/supervisor";
-import { type Crypto, Effect, type FileSystem, Layer } from "effect";
+import { Effect, type FileSystem, Layer } from "effect";
+import type { SecureRandom } from "effect/crypto";
 import type { ChildProcessSpawner } from "effect/process";
 import type { Harnesses } from "@usine/agents/harness/node";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
@@ -69,7 +70,7 @@ export const supervisorPlacementLayer = (
         | CurrentInstance
         | FileSystem.FileSystem
         | ChildProcessSpawner.ChildProcessSpawner
-        | Crypto.Crypto
+        | SecureRandom.SecureRandom
       > =
         choice.kind === "host"
           ? hostPlacementLayer({

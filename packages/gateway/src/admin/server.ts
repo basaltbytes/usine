@@ -36,11 +36,11 @@ const authorization = Layer.effect(
   AdminAuthorization,
   Effect.gen(function* () {
     const { adminToken } = yield* GatewaySettings;
-    const expected = yield* digest(Redacted.value(adminToken));
+    const expected = yield* adminToken.pipe(Redacted.value, digest);
     return {
       bearer: (httpEffect, { credential, endpoint }) =>
         Effect.gen(function* () {
-          const presented = yield* digest(Redacted.value(credential));
+          const presented = yield* credential.pipe(Redacted.value, digest);
           if (!sameDigest(expected, presented)) {
             yield* Effect.logWarning("Gateway refused an admin request", {
               reason: "bad-admin-token",

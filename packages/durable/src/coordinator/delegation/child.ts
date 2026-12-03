@@ -286,7 +286,7 @@ export const runChild = Effect.fn("Delegations.runChild")(function* (run: ChildR
           ),
         ),
         Effect.map((queued) => Result.succeed<ReadonlyArray<QueuedChildInput>>(queued)),
-        Effect.catchTag("SchemaError", (error) => Effect.succeed(Result.fail(error))),
+        Effect.catchTag("SchemaError", (error) => error.pipe(Result.fail, Effect.succeed)),
       )
     : Result.succeed([]);
   /** The restored inputs that the child hasn't reported read. */
@@ -643,7 +643,7 @@ export const runChild = Effect.fn("Delegations.runChild")(function* (run: ChildR
       child.result.pipe(
         Effect.tapError(logInfrastructureFailure),
         Effect.map(Result.succeed),
-        Effect.catchTag(reservedReports, (report) => Effect.succeed(Result.fail(report))),
+        Effect.catchTag(reservedReports, (report) => report.pipe(Result.fail, Effect.succeed)),
       ),
       Effect.logInfo("Interrupting the child of an aborted delegation", {
         sessionId: session.id,

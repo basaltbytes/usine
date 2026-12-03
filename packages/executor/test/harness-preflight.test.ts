@@ -1,4 +1,4 @@
-import { type ChildProcess, ChildProcessSpawner } from "effect/process";
+import { type ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
 import { assert, describe, it } from "@effect/vitest";
 import { RemoteShell } from "@usine/agents/child-host";
 import { Harnesses, harnessesLive } from "@usine/agents/harness/node";
@@ -6,7 +6,7 @@ import type { ChildHost } from "@usine/agents/child-host";
 import { HostLoginLock } from "@usine/agents/runtime";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { MachineId, WorkerName } from "@usine/core/worker";
-import { Deferred, Effect, Fiber, Layer, Option, Sink, Stream } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option, Redacted, Sink, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { hostLoginLockLayer } from "../src/executor.ts";
@@ -15,6 +15,10 @@ import {
   type HarnessProbe,
   verifyHarnessReadiness,
 } from "../src/harness-preflight.ts";
+
+/** Returns the command's arguments with any `Redacted` value revealed. */
+const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
 const claude = BrainSpec.make({
   harness: Harness.make("claude"),
@@ -194,7 +198,7 @@ describe("harness readiness on a Worker", () => {
           const spawner = ChildProcessSpawner.make((command) => {
             const isVersion =
               command._tag === "StandardCommand" &&
-              command.args.some((arg) => arg.includes("--version"));
+              plainArgs(command).some((arg) => arg.includes("--version"));
             const ready = Effect.succeed(
               ChildProcessSpawner.makeHandle({
                 ...exited(0),

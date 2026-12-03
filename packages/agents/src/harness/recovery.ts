@@ -139,7 +139,7 @@ export const sessionRecovery = Effect.fn("HarnessRecovery.make")(function* <A, R
     yield* Effect.annotateCurrentSpan(fields);
     let loss = lost;
     for (let recoveries = 1; ; recoveries++) {
-      const recovered = yield* Effect.result(recoverOnce(loss));
+      const recovered = yield* loss.pipe(recoverOnce, Effect.result);
       if (recovered._tag === "Success") return;
       const again = lostProcess(recovered.failure);
       if (Option.isNone(again)) return yield* recovered.failure;

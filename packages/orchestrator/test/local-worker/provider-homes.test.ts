@@ -1,5 +1,5 @@
 import { harnessesLive } from "@usine/agents/harness/node";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { ChildSessionBudget } from "@usine/core/agent/session";
 import { AttemptId } from "@usine/core/attempt";
@@ -123,6 +123,6 @@ fi
         }).pipe(Effect.provide(runtime));
         assert.include(childStatus, '"loggedIn":true');
       }),
-    ).pipe(Effect.provide(NodeServices.layer)),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   LIVE_TEST_TIMEOUT,
 );

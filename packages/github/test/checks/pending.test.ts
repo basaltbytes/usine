@@ -60,7 +60,7 @@ const queued = (name: string) =>
     previousDurationMilliseconds: Option.none(),
   });
 const pendingDetails = Effect.gen(function* () {
-  yield* TestClock.setTime(DateTime.toEpochMillis(timeoutAt));
+  yield* timeoutAt.pipe(DateTime.toEpochMillis, TestClock.setTime);
   return yield* (yield* GitHubChecks).pendingDetails(repository, head, historyDeadline);
 });
 

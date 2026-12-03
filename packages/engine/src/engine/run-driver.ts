@@ -9,7 +9,6 @@ import type { StepCompletion } from "@usine/core/step/result";
 import {
   Cause,
   Context,
-  Crypto,
   DateTime,
   Effect,
   Fiber,
@@ -20,6 +19,7 @@ import {
   Result,
   Schema,
 } from "effect";
+import { Digest } from "effect/crypto";
 import { ItemProjectionWriter } from "../item-projection/item-projection.ts";
 import { CompletionCheck } from "../completion-check.ts";
 import { StepExecutor, type WorkerLease } from "../step-executor.ts";
@@ -143,7 +143,7 @@ export class RunDriver extends Context.Service<
       const condition = yield* TriggerCondition;
       const controls = yield* LoopControl;
       const items = yield* ItemProjectionWriter;
-      const crypto = yield* Crypto.Crypto;
+      const digests = yield* Digest.Digest;
       const fibers = yield* FiberMap.make<RunId>();
       const checkouts = yield* checkoutRecoveryFor(store, executor);
       const pauseHold = loopPauseHoldFor(controls, capacity, store);
@@ -263,7 +263,7 @@ export class RunDriver extends Context.Service<
           const queued = pending.value;
           const submission = queued.submission;
           const runId = yield* runIdFor(submission).pipe(
-            Effect.provideService(Crypto.Crypto, crypto),
+            Effect.provideService(Digest.Digest, digests),
           );
           const fields = {
             ...Option.match(completedRunId, {
@@ -638,7 +638,7 @@ export class RunDriver extends Context.Service<
         const { worker } = lease;
         yield* Effect.annotateCurrentSpan({ runId, worker });
         const open = yield* current;
-        if (Option.isNone(reattaching(open))) {
+        if (open.pipe(reattaching, Option.isNone)) {
           const blockingStop = yield* stopBlocking(submission);
           if (Option.isSome(blockingStop)) {
             yield* Effect.logInfo(
@@ -726,7 +726,7 @@ export class RunDriver extends Context.Service<
             );
           }
           // A reattachment starts no parent task, so only a new Attempt waits for the stop.
-          if (Option.isNone(reattaching(open))) {
+          if (open.pipe(reattaching, Option.isNone)) {
             const blocking = yield* stopBlocking(submission);
             if (Option.isSome(blocking)) {
               // `reconcile` retries the stop, then starts a fiber for this Run again.

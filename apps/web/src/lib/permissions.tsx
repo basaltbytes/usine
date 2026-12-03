@@ -25,8 +25,9 @@ export const sessionQuery = () =>
         Schema.Struct({
           permissions: Schema.Array(PermissionGrant),
           /** The signed-in member; null for the local admin token or setup. */
-          member: Schema.optionalKey(
-            Schema.NullOr(Schema.Struct({ id: GitHubUserId, login: OperatorLogin })),
+          member: Schema.Struct({ id: GitHubUserId, login: OperatorLogin }).pipe(
+            Schema.NullOr,
+            Schema.optionalKey,
           ),
         }),
       ),

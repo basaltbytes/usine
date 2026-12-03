@@ -31,7 +31,6 @@ import { SshWorker, WorkerGateway, type Worker } from "@usine/config/factory";
 import {
   Config,
   Context,
-  Crypto,
   DateTime,
   Effect,
   FileSystem,
@@ -41,6 +40,7 @@ import {
   Schema,
   Stream,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   ProviderCredentialError,
@@ -75,7 +75,7 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
 ) {
   const configuration = yield* ConfigurationStore;
   const fs = yield* FileSystem.FileSystem;
-  const random = yield* Crypto.Crypto;
+  const random = yield* SecureRandom.SecureRandom;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const bus = yield* ChangeBus;
   // The supervisor's host route reads the logins at the same locations.
@@ -141,7 +141,7 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
                 : error,
             ),
           );
-        const output = yield* Stream.mkString(Stream.decodeText(child.stdout));
+        const output = yield* child.stdout.pipe(Stream.decodeText, Stream.mkString);
         const exitCode = yield* child.exitCode;
         const exit = Number(exitCode);
         if (exit !== 0 && !(action === "status" && exit === 1))
@@ -187,7 +187,7 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
     }).pipe(Effect.mapError(localFailure));
   const write = (directory: string, file: string, value: Readonly<Record<string, Schema.Json>>) =>
     Effect.gen(function* () {
-      const uuid = yield* random.randomUUIDv4().pipe(Effect.orDie);
+      const uuid = yield* random.uuidV4();
       const temporary = `${file}.usine-${uuid}`;
       const text = yield* Schema.encodeEffect(Json)(value).pipe(Effect.orDie);
       yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
@@ -220,7 +220,7 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
         credential === undefined
           ? undefined
           : yield* Schema.encodeEffect(
-              Schema.fromJsonString(Schema.toCodecJson(ProviderCredential)),
+              ProviderCredential.pipe(Schema.toCodecJson, Schema.fromJsonString),
             )(credential).pipe(Effect.orDie);
       const authorization = yield* quoteCurl(`Authorization: Bearer ${Redacted.value(token)}`).pipe(
         Effect.orDie,
@@ -255,7 +255,9 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
           ),
         )
         .pipe(Effect.mapError(() => failed("Could not reach the gateway admin API over SSH.")));
-      const output = yield* Stream.mkString(Stream.decodeText(child.stdout)).pipe(
+      const output = yield* child.stdout.pipe(
+        Stream.decodeText,
+        Stream.mkString,
         Effect.mapError(() => failed("The gateway did not return a connection state.")),
       );
       const exit = yield* child.exitCode.pipe(
@@ -419,7 +421,9 @@ const makeProviderTargets = Effect.fn("ProviderTargets.make")(function* (
       }
       const data =
         credential._tag === "LoginSecret"
-          ? yield* Schema.decodeEffect(Json)(Redacted.value(credential.secret)).pipe(
+          ? yield* credential.secret.pipe(
+              Redacted.value,
+              Schema.decodeEffect(Json),
               Effect.mapError(localFailure),
             )
           : { [CODEX_API_KEY_FIELD]: Redacted.value(credential.secret) };

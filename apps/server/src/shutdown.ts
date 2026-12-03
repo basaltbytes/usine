@@ -47,16 +47,16 @@ export const withGracefulShutdown = <A, E, R, E2, R2>(
         Scope.close(scope, exit),
       );
       const started = yield* Effect.forkScoped(Scope.provide(startup, runtimeScope));
-      const running = yield* Effect.forkScoped(
-        Fiber.join(started).pipe(
-          Effect.flatMap(({ running }) =>
-            Deferred.isDone(requested).pipe(
-              Effect.flatMap((stopped) =>
-                stopped ? Effect.never : Scope.provide(running, runtimeScope),
-              ),
+      const running = yield* started.pipe(
+        Fiber.join,
+        Effect.flatMap(({ running }) =>
+          Deferred.isDone(requested).pipe(
+            Effect.flatMap((stopped) =>
+              stopped ? Effect.never : Scope.provide(running, runtimeScope),
             ),
           ),
         ),
+        Effect.forkScoped,
       );
       return yield* Fiber.join(running).pipe(
         Effect.onInterrupt(() =>

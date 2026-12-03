@@ -139,7 +139,7 @@ const supervise = Effect.fn("LocalSqlite.superviseReader")(function* (
 const routedSqliteClient = (
   routed: SqlClient.SqlClient,
   writer: SqliteClient.SqliteClient,
-): SqliteClient.SqliteClient =>
+): SqliteClient.SqliteClient & SqlClient.SqlClient =>
   Object.assign(routed, {
     [SqliteClient.TypeId]: SqliteClient.TypeId,
     config: writer.config,

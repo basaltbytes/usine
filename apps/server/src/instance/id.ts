@@ -1,5 +1,6 @@
 import { InstanceId } from "@usine/core/instance";
-import { type Brand, Effect, FileSystem, Schema, Crypto } from "effect";
+import { type Brand, Effect, FileSystem, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 import type { InstanceFiles } from "./record.ts";
 
 /** `.usine/instance-id` couldn't be read or created, or doesn't contain an instance ID. */
@@ -32,7 +33,7 @@ export const instanceIdOf = Effect.fn("Instance.id")(function* (files: InstanceF
     yield* Effect.logDebug("Read the instance ID", { instanceId, path: files.id });
     return instanceId;
   }
-  const uuid = yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
+  const uuid = yield* (yield* SecureRandom.SecureRandom).uuidV4();
   const instanceId = InstanceId.make(uuid);
   yield* Effect.annotateCurrentSpan({ instanceId });
   // A rename never leaves a partial file for the next start to refuse.

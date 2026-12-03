@@ -255,7 +255,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
       Effect.flatMap(Option.match({ onNone: () => read, onSome: Effect.fail })),
     );
   const checks = Layer.succeed(GitHubChecks)({
-    workflowRuns: () => Effect.flatten(Ref.get(workflowRuns)),
+    workflowRuns: () => workflowRuns.pipe(Ref.get, Effect.flatten),
     unfinishedChecks: () => readOr(unfinishedReadFailure, Ref.get(unfinishedChecks)),
     pendingDetails: (_repository, _head, historyDeadline) =>
       Effect.gen(function* () {
@@ -296,7 +296,9 @@ const scenario = Effect.fn("test.ciScenario")(function* (
         return yield* Ref.get(observed);
       }),
     failures: () =>
-      Effect.flatten(Ref.get(duringFailures)).pipe(
+      duringFailures.pipe(
+        Ref.get,
+        Effect.flatten,
         Effect.andThen(Ref.get(observed)),
         Effect.flatMap(({ state }) =>
           state === "conflict"
@@ -310,7 +312,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
                 ),
               ),
         ),
-        Effect.tap(() => Effect.flatten(Ref.get(afterFailures))),
+        Effect.tap(() => afterFailures.pipe(Ref.get, Effect.flatten)),
       ),
     failedStatuses: () =>
       readOr(statusReadFailure, Ref.get(failedStatuses)).pipe(
@@ -691,7 +693,7 @@ it.effect("polling an open CI wait releases response bodies across six simulated
     }
 
     const now = yield* TestClock.withLive(DateTime.now);
-    yield* TestClock.setTime(DateTime.toEpochMillis(now));
+    yield* now.pipe(DateTime.toEpochMillis, TestClock.setTime);
     const setup = yield* scenario(8 * 60 * 60);
     yield* Effect.gen(function* () {
       const runId = yield* TestClock.withLive(openWait(setup.timeoutSeconds));

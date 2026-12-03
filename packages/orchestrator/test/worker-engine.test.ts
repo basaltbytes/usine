@@ -3,7 +3,7 @@
 import { harnessesLive } from "@usine/agents/harness/node";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { configurationLayer } from "./support/configuration.ts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { InstanceDirectory, InstanceId } from "@usine/core/instance";
@@ -72,7 +72,7 @@ const startupFailure = (workers: NonNullable<(typeof UsineConfig.Encoded)["worke
         Layer.provide(testCredentialsLayer),
       ),
     ).pipe(Effect.flip);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+  }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]));
 
 describe("Worker engine selection", () => {
   it.live("runs SSH Workers on the SSH executor, which preflights their machines", () =>
@@ -222,7 +222,7 @@ esac
       yield* assertCredentialIsolation("MISSING_GATEWAY_TOKEN").pipe(
         Effect.provide(productionObservation(directory, config, { PATH: directory })),
       );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
 );
 
 it.effect(
@@ -289,5 +289,5 @@ it.effect(
         Effect.provide(productionObservation(directory, config, environment)),
         Effect.provideService(FetchHttpClient.Fetch, fetch),
       );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
 );

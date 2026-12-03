@@ -24,12 +24,10 @@ export const codexAuthFile = (home: string) => `${home}/auth.json`;
 
 const AuthFile = Schema.fromJsonString(
   Schema.Struct({
-    [CODEX_API_KEY_FIELD]: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    tokens: Schema.optionalKey(
-      Schema.NullOr(
-        Schema.Struct({ access_token: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
-      ),
-    ),
+    [CODEX_API_KEY_FIELD]: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+    tokens: Schema.Struct({
+      access_token: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+    }).pipe(Schema.NullOr, Schema.optionalKey),
   }),
 );
 const decodeAuthFile = Schema.decodeUnknownEffect(AuthFile);

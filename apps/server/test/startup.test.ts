@@ -1,4 +1,4 @@
-import { NodeHttpServer, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { Event, EventId, DedupKey } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
 import { ItemKey } from "@usine/core/item";
@@ -188,7 +188,11 @@ it.live(
       assert.strictEqual(ready.headers["x-frame-options"], "DENY");
     }).pipe(
       Effect.scoped,
-      Effect.provide(NodeHttpServer.layerTest.pipe(Layer.provideMerge(NodeServices.layer))),
+      Effect.provide(
+        NodeHttpServer.layerTest.pipe(
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
     ),
   30_000,
 );
@@ -218,6 +222,10 @@ it.live("restores the startup responses when the installed routes close", () =>
     assert.strictEqual(version.status, 200);
   }).pipe(
     Effect.scoped,
-    Effect.provide(NodeHttpServer.layerTest.pipe(Layer.provideMerge(NodeServices.layer))),
+    Effect.provide(
+      NodeHttpServer.layerTest.pipe(
+        Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
   ),
 );

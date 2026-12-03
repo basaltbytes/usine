@@ -47,12 +47,12 @@ describe("harness catalog", () => {
     });
     const extended = HarnessCatalog.make({ descriptors: [...catalog.descriptors, added] });
     const decode = Schema.decodeOption(extended.harness);
-    assert(Option.isNone(Schema.decodeOption(catalog.harness)(added.id)));
+    Schema.decodeOption(catalog.harness)(added.id).pipe(Option.isNone, assert);
     assert.deepStrictEqual(decode(added.id), Option.some(added.id));
     assert.deepStrictEqual(extended.get(added.id), Option.some(added));
-    assert(Option.isNone(decode("unknown")));
-    assert(Option.isNone(decode("not a harness ID")));
-    assert(Option.isNone(extended.get(Harness.make("unknown"))));
+    decode("unknown").pipe(Option.isNone, assert);
+    decode("not a harness ID").pipe(Option.isNone, assert);
+    extended.get(Harness.make("unknown")).pipe(Option.isNone, assert);
   });
 
   it("lists each declared pool once and refuses a pool ID with two definitions", () => {
@@ -86,13 +86,9 @@ describe("harness catalog", () => {
       ],
     );
     const relabelled = PoolDescriptor.make({ ...testPlan, label: "Another plan" });
-    assert(
-      Option.isNone(
-        HarnessCatalog.makeOption({
-          descriptors: [declaring("first-harness", testPlan), declaring("other", relabelled)],
-        }),
-      ),
-    );
+    HarnessCatalog.makeOption({
+      descriptors: [declaring("first-harness", testPlan), declaring("other", relabelled)],
+    }).pipe(Option.isNone, assert);
     assert(
       Option.isNone(
         HarnessDescriptor.makeOption({
@@ -123,7 +119,7 @@ describe("harness catalog", () => {
   });
 
   it("rejects duplicate IDs so registration and lookup cannot disagree", () => {
-    assert(Option.isNone(HarnessCatalog.makeOption({ descriptors: [pi, pi] })));
+    HarnessCatalog.makeOption({ descriptors: [pi, pi] }).pipe(Option.isNone, assert);
   });
 
   it("adds worker packages and tag versions by registration, excluding bundled harnesses", () => {
@@ -183,11 +179,13 @@ describe("harness catalog", () => {
   it("rejects credential file recipes without an attempt home and unsupported Cloudflare files", () => {
     assert(Option.isSome(codex.worker.credential));
     const credential = codex.worker.credential.value;
-    assert(Option.isNone(HarnessCredential.makeOption({ ...credential, home: Option.none() })));
-    assert(
-      Option.isNone(
-        HarnessCredential.makeOption({ ...credential, cloudflare: credential.gateway }),
-      ),
+    HarnessCredential.makeOption({ ...credential, home: Option.none() }).pipe(
+      Option.isNone,
+      assert,
+    );
+    HarnessCredential.makeOption({ ...credential, cloudflare: credential.gateway }).pipe(
+      Option.isNone,
+      assert,
     );
   });
 

@@ -1,7 +1,7 @@
 import { harnessesLive } from "@usine/agents/harness/node";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ModelId } from "@usine/core/agent/brain";
@@ -203,7 +203,7 @@ describe("local worker restart", () => {
         }
         assert(!leftover, "the reattached Attempt releases its checkout when it ends");
         yield* Scope.close(secondScope, Exit.void);
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 
@@ -250,7 +250,7 @@ describe("local worker restart", () => {
         assert(Option.isSome(finished.step.result));
         assert.strictEqual(finished.step.result.value.message, "Finished after the restore");
         yield* Scope.close(secondScope, Exit.void);
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 
@@ -328,7 +328,7 @@ describe("local worker restart", () => {
           1,
         );
         yield* Scope.close(secondScope, Exit.void);
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 
@@ -411,7 +411,7 @@ describe("local worker restart", () => {
               envelope.payload._tag === "Started" && Option.isNone(envelope.payload.parentModel),
           ),
         );
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 });

@@ -1048,8 +1048,8 @@ it.live("keeps stored outcome labels when the upgraded configuration is still in
   );
 });
 
-const EntityRow = Schema.fromJsonString(Schema.toCodecJson(ConfigurationEntity));
-const RevisionRow = Schema.fromJsonString(Schema.toCodecJson(ConfigurationRevision));
+const EntityRow = ConfigurationEntity.pipe(Schema.toCodecJson, Schema.fromJsonString);
+const RevisionRow = ConfigurationRevision.pipe(Schema.toCodecJson, Schema.fromJsonString);
 
 /** Adds the coordinator and parent keys that earlier versions stored to an agent or settings value. */
 const withRemovedKeys = (key: ConfigurationEntityKey, value: Schema.Json): Schema.Json => {
@@ -1212,11 +1212,11 @@ const exeDevWorkerStore = Effect.gen(function* () {
   );
   if (exeDev === undefined) return yield* Effect.die("missing worker:fallback");
   const value = yield* Schema.encodeEffect(
-    Schema.fromJsonString(Schema.toCodecJson(ConfigurationRevision)),
+    ConfigurationRevision.pipe(Schema.toCodecJson, Schema.fromJsonString),
   )(revision);
   yield* sql`INSERT INTO usine_configuration_revisions (number, value) VALUES (${revision.number}, ${value})`;
   const entity = yield* Schema.encodeEffect(
-    Schema.fromJsonString(Schema.toCodecJson(ConfigurationEntity)),
+    ConfigurationEntity.pipe(Schema.toCodecJson, Schema.fromJsonString),
   )(exeDev);
   yield* sql`UPDATE usine_configuration_entities SET value = ${entity} WHERE key = 'worker:fallback'`;
   const revisions = Effect.map(

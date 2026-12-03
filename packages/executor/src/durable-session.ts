@@ -785,7 +785,7 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
         Match.valueTags(found, {
           ReportRecorded: () => Option.none(),
           ResultRecorded: ({ result }) => Option.some(Result.succeed(result)),
-          FailureRecorded: ({ failure }) => Option.some(Result.fail(failure)),
+          FailureRecorded: ({ failure }) => failure.pipe(Result.fail, Option.some),
         }),
     );
     yield* Effect.logDebug("Read the Attempt's stored outcome", {

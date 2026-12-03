@@ -4,7 +4,8 @@ import { AttemptId } from "@usine/core/attempt";
 import { jsonKey } from "@usine/core/json-key";
 import { CommitSha } from "@usine/core/repository";
 import { MAX_STEP_OUTPUT_BYTES } from "@usine/core/step/output";
-import { Cause, Crypto, Effect, Exit, PlatformError, Schema } from "effect";
+import { Cause, Effect, Exit, Schema } from "effect";
+import { Digest } from "effect/crypto";
 import { ChildProcessSpawner } from "effect/process";
 import { collectCommand, CommandOutputLimitExceeded } from "../src/child-command.ts";
 import { readOutputs } from "../src/outputs.ts";
@@ -16,8 +17,8 @@ const spec = {
 
 const readResponse = (response: string) =>
   Effect.gen(function* () {
-    const crypto = yield* Crypto.Crypto;
-    return yield* readOutputs(spec, () => Effect.succeed(response), crypto);
+    const digests = yield* Digest.Digest;
+    return yield* readOutputs(spec, () => Effect.succeed(response), digests);
   }).pipe(Effect.provide(NodeCrypto.layer));
 
 describe("step output collection boundary", () => {
@@ -63,7 +64,7 @@ describe("step output collection boundary", () => {
 
   it.effect("keeps hashing defects out of the retryable failure channel", () =>
     Effect.gen(function* () {
-      const crypto = yield* Crypto.Crypto;
+      const digests = yield* Digest.Digest;
       const exit = yield* Effect.exit(
         readOutputs(
           spec,
@@ -74,15 +75,8 @@ describe("step output collection boundary", () => {
               }),
             ),
           {
-            ...crypto,
-            digest: () =>
-              Effect.fail(
-                PlatformError.badArgument({
-                  module: "Crypto",
-                  method: "digest",
-                  description: "unsupported algorithm",
-                }),
-              ),
+            ...digests,
+            digest: () => Effect.die(new Error("unsupported algorithm")),
           },
         ),
       );
@@ -107,13 +101,13 @@ describe("step output collection boundary", () => {
       );
       assert(Schema.is(CommandOutputLimitExceeded)(failure.cause));
       assert.strictEqual(failure.cause.maxBytes, 1024);
-    }).pipe(Effect.provide(NodeServices.layer), Effect.timeout("5 seconds")),
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("5 seconds")),
   );
 
   it.live("reports oversized collection command output as an agent failure", () =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const crypto = yield* Crypto.Crypto;
+      const digests = yield* Digest.Digest;
       const failure = yield* Effect.flip(
         readOutputs(
           spec,
@@ -126,12 +120,12 @@ describe("step output collection boundary", () => {
               {},
               Math.min(limit ?? Infinity, 1024),
             ).pipe(Effect.map((result) => result.stdout)),
-          crypto,
+          digests,
         ),
       );
       assert.strictEqual(failure._tag, "AgentFailure");
       assert.include(failure.message, ".usine/outputs/");
       assert.include(failure.message, "collection exceeds");
-    }).pipe(Effect.provide(NodeServices.layer), Effect.timeout("5 seconds")),
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("5 seconds")),
   );
 });

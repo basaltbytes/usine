@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { NodeRuntime, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Cause, Effect, Exit, Layer, Logger, Runtime } from "effect";
 import { gatewayFromEnvironment } from "./node.ts";
 
@@ -7,7 +7,9 @@ import { gatewayFromEnvironment } from "./node.ts";
 const logger = Logger.layer([Logger.consoleJson]);
 
 NodeRuntime.runMain(
-  Layer.launch(gatewayFromEnvironment).pipe(Effect.provide([NodeServices.layer, logger])),
+  Layer.launch(gatewayFromEnvironment).pipe(
+    Effect.provide([NodeServices.layer, NodeCrypto.layer, logger]),
+  ),
   {
     // The Gateway runs until a signal interrupts it, so systemd records the stop as a success.
     teardown: (exit, onExit) =>

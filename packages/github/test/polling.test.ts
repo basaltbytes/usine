@@ -1,5 +1,5 @@
 import { jsonKey } from "@usine/core/json-key";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
@@ -54,7 +54,7 @@ const pollingLayer = (client: HttpClient.HttpClient) =>
   GitHubPolling.layer.pipe(
     Layer.provide(appLayer),
     Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
-    Layer.provide(NodeServices.layer),
+    Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
 
 const response = (

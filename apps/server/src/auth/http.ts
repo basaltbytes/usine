@@ -472,8 +472,8 @@ export const authenticatedRoutes = (services: AuthServices) => {
             .pipe(
               Effect.flatMap((current) =>
                 jsonKey(current.permissions) === jsonKey(access.permissions) &&
-                jsonKey(Option.getOrNull(current.operations)) ===
-                  jsonKey(Option.getOrNull(access.operations))
+                current.operations.pipe(Option.getOrNull, jsonKey) ===
+                  access.operations.pipe(Option.getOrNull, jsonKey)
                   ? Effect.void
                   : Effect.fail(authFailure("Permissions changed. Reconnect to continue.", 403)),
               ),

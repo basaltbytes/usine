@@ -63,7 +63,7 @@ describe("an Attempt's windows", () => {
           () => Effect.succeed("found" as const),
           () =>
             Deferred.succeed(stopping, undefined).pipe(
-              Effect.andThen(Effect.asVoid(Deferred.await(harvested))),
+              Effect.andThen(harvested.pipe(Deferred.await, Effect.asVoid)),
             ),
         );
         yield* Effect.gen(function* () {
@@ -80,7 +80,10 @@ describe("an Attempt's windows", () => {
               attemptId,
               Option.map(endedAt, DateTime.toEpochMillis),
             ]),
-            Option.some([canceled.id, Option.some(DateTime.toEpochMillis(canceled.endedAt.value))]),
+            Option.some([
+              canceled.id,
+              canceled.endedAt.value.pipe(DateTime.toEpochMillis, Option.some),
+            ]),
           );
           assert.deepStrictEqual(overlapping, []);
         }).pipe(Effect.provide(engineLayer(directory, executor)));

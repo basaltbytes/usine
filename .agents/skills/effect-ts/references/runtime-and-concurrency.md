@@ -1,6 +1,6 @@
 # Runtime & Concurrency
 
-Fibers, calling Effect from promise-based callbacks, loop structure, locks, caches, and queues. Verified against `effect@4.0.6`.
+Fibers, calling Effect from promise-based callbacks, loop structure, locks, caches, and queues. Verified against `effect@4.1.7`.
 
 ## Table of Contents
 
@@ -16,7 +16,7 @@ Fibers, calling Effect from promise-based callbacks, loop structure, locks, cach
 
 ## Fork Family
 
-4.0.6 exports four fork variants. `Effect.fork` and `Effect.forkDaemon` do not exist; calling them fails at **runtime** ("... is not iterable"), not at the type level.
+4.1.7 exports four fork variants. `Effect.fork` and `Effect.forkDaemon` do not exist; calling them fails at **runtime** ("... is not iterable"), not at the type level.
 
 | API | Lifetime | Use |
 |-----|----------|-----|
@@ -52,7 +52,7 @@ When stdout is a machine channel, set `Effect.provideService(Logger.LogToStderr,
 
 ## Long-Running Loops
 
-**Per-item isolation.** `Effect.forEach` stops at the first failure, and its options are only `{ concurrency, discard }`; there is no `mode: "either"` in 4.0.6. One bad item must not stop the loop:
+**Per-item isolation.** `Effect.forEach` stops at the first failure, and its options are only `{ concurrency, discard }`; there is no `mode: "either"` in 4.1.7. One bad item must not stop the loop:
 
 ```typescript
 const results = yield* Effect.forEach(

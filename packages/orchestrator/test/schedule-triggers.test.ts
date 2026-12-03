@@ -512,28 +512,129 @@ describe("ScheduleTriggers", () => {
     }),
   );
 
-  it.effect("keeps evaluating when a cron minute falls in a DST spring-forward gap", () =>
+  it.effect("fires a cron minute in a DST spring-forward gap at the instant after the gap", () =>
     Effect.gen(function* () {
       const config = yield* configWith([{ name: "basaltbytes/usine" }]);
-      // Warsaw skips 02:00-03:00 local on 2026-03-29 (01:00Z), so Cron.prev
-      // throws for this instant. The stream must fail only this schedule and
-      // keep returning cycles.
+      // Warsaw skips 02:00-03:00 local on 2026-03-29 (01:00Z), so 02:30 that day resolves to
+      // 03:30+02:00 (01:30Z).
       const loop = yield* scheduleLoop(config, { cron: "30 2 * * *", tz: "Europe/Warsaw" });
       const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
-      yield* TestClock.setTime(Date.parse("2026-03-29T01:30:00.000Z"));
+      yield* TestClock.setTime(Date.parse("2026-03-29T01:31:00.000Z"));
 
       yield* Effect.gen(function* () {
         const schedules = yield* ScheduleTriggers;
         const cycle = yield* schedules.tick(instanceWith(config, [loop]));
 
-        assert.strictEqual(cycle.fanout, 0);
-        assert.strictEqual(cycle.submissions.length, 0);
+        assert.strictEqual(cycle.failures.length, 0);
+        assert.strictEqual(cycle.submissions.length, 1);
+        assert(Option.isSome(cycle.nextTickAt));
+        assert.deepStrictEqual(
+          (yield* Ref.get(submissions)).map(({ event }) => event.payload),
+          [
+            {
+              tick: {
+                scheduledAt: "2026-03-29T01:30:00.000Z",
+                scheduledAtLocal: "2026-03-29T03:30:00.000+02:00[Europe/Warsaw]",
+                cron: "30 2 * * *",
+                tz: "Europe/Warsaw",
+              },
+            },
+          ],
+        );
+      }).pipe(Effect.provide(fakeLayer(submissions)));
+    }),
+  );
+
+  it.effect("fires a repeated local time at both instants across a DST fall-back", () =>
+    Effect.gen(function* () {
+      const config = yield* configWith([{ name: "basaltbytes/usine" }]);
+      // Warsaw repeats 02:00-03:00 local on 2026-10-25, first at +02:00 and again at +01:00.
+      const loop = yield* scheduleLoop(config, { cron: "30 2 * * *", tz: "Europe/Warsaw" });
+      const instance = instanceWith(config, [loop]);
+      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
+      yield* TestClock.setTime(Date.parse("2026-10-25T00:31:00.000Z"));
+
+      yield* Effect.gen(function* () {
+        const schedules = yield* ScheduleTriggers;
+        const first = yield* schedules.tick(instance);
+        assert.strictEqual(first.submissions.length, 1);
+        assert.deepStrictEqual(
+          Option.map(first.nextTickAt, DateTime.formatIso),
+          Option.some("2026-10-25T01:30:00.000Z"),
+        );
+
+        yield* TestClock.adjust("60 minutes");
+        const second = yield* schedules.tick(instance);
+        assert.strictEqual(second.submissions.length, 1);
+        assert.strictEqual(second.alreadyFired, 0);
+
+        assert.deepStrictEqual(
+          (yield* Ref.get(submissions)).map(({ event }) => event.payload),
+          [
+            {
+              tick: {
+                scheduledAt: "2026-10-25T00:30:00.000Z",
+                scheduledAtLocal: "2026-10-25T02:30:00.000+02:00[Europe/Warsaw]",
+                cron: "30 2 * * *",
+                tz: "Europe/Warsaw",
+              },
+            },
+            {
+              tick: {
+                scheduledAt: "2026-10-25T01:30:00.000Z",
+                scheduledAtLocal: "2026-10-25T02:30:00.000+01:00[Europe/Warsaw]",
+                cron: "30 2 * * *",
+                tz: "Europe/Warsaw",
+              },
+            },
+          ],
+        );
+      }).pipe(Effect.provide(fakeLayer(submissions)));
+    }),
+  );
+
+  it.effect("keeps evaluating other schedules when a cron expression matches no date", () =>
+    Effect.gen(function* () {
+      const config = yield* configWith([{ name: "basaltbytes/usine" }]);
+      // February 30 parses as a valid five-field expression, but Cron.prev and Cron.next throw
+      // because no date matches it. The cycle must fail only this schedule.
+      const never = yield* scheduleLoop(config, { cron: "0 0 30 2 *", tz: "Europe/Warsaw" });
+      const minutely = yield* scheduleLoop(config, { cron: "* * * * *", name: "minutely" });
+      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
+      yield* TestClock.setTime(Date.parse("2026-03-29T01:30:00.000Z"));
+
+      yield* Effect.gen(function* () {
+        const schedules = yield* ScheduleTriggers;
+        const cycle = yield* schedules.tick(instanceWith(config, [never, minutely]));
+
+        assert.strictEqual(cycle.submissions.length, 1);
         assert.strictEqual(cycle.failures.length, 1);
         const failure = cycle.failures[0];
         assert(Schema.is(ScheduleCronFailure)(failure));
         assert.strictEqual(failure.loop, "scheduled-maintenance");
+        assert.strictEqual(failure.cron, "0 0 30 2 *");
         assert.strictEqual(failure.tz, "Europe/Warsaw");
-        // With no computable boundary the run loop falls back to its idle wake.
+        assert.deepStrictEqual(
+          (yield* Ref.get(submissions)).map(({ loop }) => loop),
+          ["minutely"],
+        );
+      }).pipe(Effect.provide(fakeLayer(submissions)));
+    }),
+  );
+
+  it.effect("falls back to the idle wake when no schedule has a computable boundary", () =>
+    Effect.gen(function* () {
+      const config = yield* configWith([{ name: "basaltbytes/usine" }]);
+      const never = yield* scheduleLoop(config, { cron: "0 0 30 2 *" });
+      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
+      yield* TestClock.setTime(Date.parse("2026-03-29T01:30:00.000Z"));
+
+      yield* Effect.gen(function* () {
+        const schedules = yield* ScheduleTriggers;
+        const cycle = yield* schedules.tick(instanceWith(config, [never]));
+
+        assert.strictEqual(cycle.fanout, 0);
+        assert.strictEqual(cycle.failures.length, 1);
         assert(Option.isNone(cycle.nextTickAt));
       }).pipe(Effect.provide(fakeLayer(submissions)));
     }),

@@ -91,21 +91,21 @@ describe("model providers", () => {
     ])
       assert.isFalse(model.serves(path), path);
     assert.isFalse(stream.serves("/v1beta/models/gemini-3:generateContent"));
-    assert(Option.isNone(RoutePattern.makeOption("/v1//messages")));
-    assert(Option.isNone(RoutePattern.makeOption("/v1/messages/")));
+    RoutePattern.makeOption("/v1//messages").pipe(Option.isNone, assert);
+    RoutePattern.makeOption("/v1/messages/").pipe(Option.isNone, assert);
   });
 
   it("refuses a route with a . or .. segment", () => {
     for (const route of ["/v1/./messages", "/v1/../messages", "/v1/..", "/."])
       assert(Option.isNone(RoutePattern.makeOption(route)), route);
-    assert(Option.isSome(RoutePattern.makeOption("/v1/.well-known/a..b")));
+    RoutePattern.makeOption("/v1/.well-known/a..b").pipe(Option.isSome, assert);
   });
 
   it("refuses two placeholders in one segment without a literal between them", () => {
-    assert(Option.isNone(RoutePattern.makeOption("/v1/{a}{b}x")));
-    assert(Option.isNone(RoutePattern.makeOption("/v1/{a}{b}{c}x")));
-    assert(Option.isSome(RoutePattern.makeOption("/v1/{a}-{b}")));
-    assert(Option.isSome(RoutePattern.makeOption("/v1/{a}/{b}")));
+    RoutePattern.makeOption("/v1/{a}{b}x").pipe(Option.isNone, assert);
+    RoutePattern.makeOption("/v1/{a}{b}{c}x").pipe(Option.isNone, assert);
+    RoutePattern.makeOption("/v1/{a}-{b}").pipe(Option.isSome, assert);
+    RoutePattern.makeOption("/v1/{a}/{b}").pipe(Option.isSome, assert);
   });
 
   it("matches a long path in time linear in its length, even with placeholders a literal can end", () => {
@@ -134,10 +134,9 @@ describe("model providers", () => {
         Option.isNone(KeyHeader.makeOption({ header: HeaderName.make(header), scheme: "none" })),
         header,
       );
-    assert(
-      Option.isSome(
-        KeyHeader.makeOption({ header: HeaderName.make("x-goog-api-key"), scheme: "none" }),
-      ),
+    KeyHeader.makeOption({ header: HeaderName.make("x-goog-api-key"), scheme: "none" }).pipe(
+      Option.isSome,
+      assert,
     );
   });
 
@@ -185,11 +184,11 @@ describe("model providers", () => {
   it("finds a provider by slot or by ID, and decodes either name to the slot", () => {
     assert.deepStrictEqual(modelProviders.find("anthropic-messages"), Option.some(anthropic));
     assert.deepStrictEqual(modelProviders.find("openai"), Option.some(openai));
-    assert(Option.isNone(modelProviders.find("google")));
+    modelProviders.find("google").pipe(Option.isNone, assert);
     const decode = Schema.decodeUnknownOption(modelProviders.slotFromName);
     assert.deepStrictEqual(decode("openai"), Option.some("openai-responses"));
     assert.deepStrictEqual(decode("anthropic-messages"), Option.some("anthropic-messages"));
-    assert(Option.isNone(decode("google")));
+    decode("google").pipe(Option.isNone, assert);
     assert.deepStrictEqual(
       Schema.encodeOption(modelProviders.slotFromName)(GatewaySlot.make("openai-responses")),
       Option.some("openai-responses"),
@@ -237,17 +236,12 @@ describe("model providers", () => {
         id: ModelProviderId.make(id),
         slot: GatewaySlot.make(slot),
       });
-    assert(
-      Option.isNone(
-        ModelProviderCatalog.makeOption({
-          providers: [anthropic, renamed("anthropic-messages", "other")],
-        }),
-      ),
-    );
-    assert(
-      Option.isSome(
-        ModelProviderCatalog.makeOption({ providers: [anthropic, renamed("other", "other")] }),
-      ),
+    ModelProviderCatalog.makeOption({
+      providers: [anthropic, renamed("anthropic-messages", "other")],
+    }).pipe(Option.isNone, assert);
+    ModelProviderCatalog.makeOption({ providers: [anthropic, renamed("other", "other")] }).pipe(
+      Option.isSome,
+      assert,
     );
     const keyOnly = (id: string, slot: string) =>
       ModelProvider.make({
@@ -259,17 +253,12 @@ describe("model providers", () => {
           ApiKeyCredential.make({ variable: GatewayVariable.make("TEST_PLAN_API_KEY") }),
         ],
       });
-    assert(
-      Option.isNone(
-        ModelProviderCatalog.makeOption({
-          providers: [anthropic, keyOnly("claude", "claude-key")],
-        }),
-      ),
-    );
-    assert(
-      Option.isNone(
-        ModelProviderCatalog.makeOption({ providers: [openai, keyOnly("other", "chatgpt")] }),
-      ),
+    ModelProviderCatalog.makeOption({
+      providers: [anthropic, keyOnly("claude", "claude-key")],
+    }).pipe(Option.isNone, assert);
+    ModelProviderCatalog.makeOption({ providers: [openai, keyOnly("other", "chatgpt")] }).pipe(
+      Option.isNone,
+      assert,
     );
   });
 
@@ -294,7 +283,7 @@ describe("model providers", () => {
       { slot: "anthropic-messages", id: "anthropic", login: Option.some("claude" as const) },
       { slot: "claude-key", id: "claude", login: Option.none() },
     ];
-    assert(Option.isNone(selectProvider(listed, "claude", (provider) => provider)));
+    selectProvider(listed, "claude", (provider) => provider).pipe(Option.isNone, assert);
     assert.deepStrictEqual(
       selectProvider(listed, "claude-key", (provider) => provider),
       Option.some(listed[1]),
@@ -323,14 +312,10 @@ describe("model providers", () => {
         Option.isSome(plan(serving("plan-left", left), serving("plan-right", right))),
         `${left} ${right}`,
       );
-    assert(
-      Option.isSome(
-        plan(
-          serving("plan-left", "/v1/models/{model}", "/v1/models/gpt-5"),
-          serving("plan-right", "/v2"),
-        ),
-      ),
-    );
+    plan(
+      serving("plan-left", "/v1/models/{model}", "/v1/models/gpt-5"),
+      serving("plan-right", "/v2"),
+    ).pipe(Option.isSome, assert);
   });
 
   it("accepts the methods listed for each route, and refuses methods for another path", () => {
@@ -345,28 +330,20 @@ describe("model providers", () => {
       ],
       [true, false, true, false, false],
     );
-    assert(
-      Option.isNone(
-        ProviderProtocol.makeOption({
-          ...messages,
-          methods: Option.some({ [RoutePattern.make("/v1/files")]: ["POST"] }),
-        }),
-      ),
-    );
+    ProviderProtocol.makeOption({
+      ...messages,
+      methods: Option.some({ [RoutePattern.make("/v1/files")]: ["POST"] }),
+    }).pipe(Option.isNone, assert);
   });
 
   it("refuses two credentials of one kind", () => {
-    assert(
-      Option.isNone(
-        ModelProvider.makeOption({
-          ...anthropic,
-          credentials: [
-            ApiKeyCredential.make({ variable: GatewayVariable.make("FIRST_KEY") }),
-            ApiKeyCredential.make({ variable: GatewayVariable.make("SECOND_KEY") }),
-          ],
-        }),
-      ),
-    );
+    ModelProvider.makeOption({
+      ...anthropic,
+      credentials: [
+        ApiKeyCredential.make({ variable: GatewayVariable.make("FIRST_KEY") }),
+        ApiKeyCredential.make({ variable: GatewayVariable.make("SECOND_KEY") }),
+      ],
+    }).pipe(Option.isNone, assert);
     assert.deepStrictEqual(anthropic.kinds, ["api-key", "subscription"]);
     assert.deepStrictEqual(anthropic.hosts, ["api.anthropic.com"]);
   });
@@ -374,26 +351,21 @@ describe("model providers", () => {
   it("refuses a provider that reads one gateway variable for two purposes", () => {
     const own = Option.getOrThrow(plan());
     const key = GatewayVariable.make("TEST_PLAN_API_KEY");
-    assert(Option.isNone(ModelProvider.makeOption({ ...own, upstreamVariable: Option.some(key) })));
-    assert(
-      Option.isNone(
-        ModelProvider.makeOption({
-          ...own,
-          credentials: [
-            ApiKeyCredential.make({ variable: key }),
-            SubscriptionCredential.make({ login: "claude", variable: key }),
-          ],
-        }),
-      ),
+    ModelProvider.makeOption({ ...own, upstreamVariable: Option.some(key) }).pipe(
+      Option.isNone,
+      assert,
     );
-    assert(
-      Option.isSome(
-        ModelProvider.makeOption({
-          ...own,
-          upstreamVariable: Option.some(GatewayVariable.make("TEST_PLAN_UPSTREAM")),
-        }),
-      ),
-    );
+    ModelProvider.makeOption({
+      ...own,
+      credentials: [
+        ApiKeyCredential.make({ variable: key }),
+        SubscriptionCredential.make({ login: "claude", variable: key }),
+      ],
+    }).pipe(Option.isNone, assert);
+    ModelProvider.makeOption({
+      ...own,
+      upstreamVariable: Option.some(GatewayVariable.make("TEST_PLAN_UPSTREAM")),
+    }).pipe(Option.isSome, assert);
     for (const provider of modelProviders.providers)
       assert(Option.isSome(ModelProvider.makeOption(provider)), provider.id);
   });
@@ -404,33 +376,25 @@ describe("model providers", () => {
       ModelProviderCatalog.makeOption({
         providers: [anthropic, ModelProvider.make({ ...own, ...changes })],
       });
-    assert(
-      Option.isNone(
-        reading({
-          credentials: [
-            ApiKeyCredential.make({ variable: GatewayVariable.make("ANTHROPIC_API_KEY") }),
-          ],
-        }),
-      ),
-    );
-    assert(
-      Option.isNone(
-        reading({
-          upstreamVariable: Option.some(GatewayVariable.make("USINE_GATEWAY_ANTHROPIC_UPSTREAM")),
-        }),
-      ),
-    );
-    assert(Option.isSome(reading({})));
-    assert(
-      Option.isSome(
-        reading({ upstreamVariable: Option.some(GatewayVariable.make("TEST_PLAN_UPSTREAM")) }),
-      ),
+    reading({
+      credentials: [ApiKeyCredential.make({ variable: GatewayVariable.make("ANTHROPIC_API_KEY") })],
+    }).pipe(Option.isNone, assert);
+    reading({
+      upstreamVariable: Option.some(GatewayVariable.make("USINE_GATEWAY_ANTHROPIC_UPSTREAM")),
+    }).pipe(Option.isNone, assert);
+    reading({}).pipe(Option.isSome, assert);
+    reading({ upstreamVariable: Option.some(GatewayVariable.make("TEST_PLAN_UPSTREAM")) }).pipe(
+      Option.isSome,
+      assert,
     );
   });
 
   it("declares OpenCode Go with a key that each path takes to its protocol's upstream and header", () => {
-    assert(Option.isSome(ModelProvider.makeOption({ ...opencodeGo })));
-    assert(Option.isSome(ModelProviderCatalog.makeOption({ providers: modelProviders.providers })));
+    ModelProvider.makeOption({ ...opencodeGo }).pipe(Option.isSome, assert);
+    ModelProviderCatalog.makeOption({ providers: modelProviders.providers }).pipe(
+      Option.isSome,
+      assert,
+    );
     assert.deepStrictEqual(opencodeGo.kinds, ["api-key"]);
     assert(Option.isNone(opencodeGo.login));
     assert(Option.isNone(opencodeGo.sharedUpstream));

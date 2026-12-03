@@ -394,7 +394,7 @@ describe.skipIf(Option.isNone(runtime))(
               ]);
               assert.strictEqual(streamed.exitCode, 0, streamed.stderr);
               const times = yield* Schema.decodeEffect(
-                Schema.fromJsonString(Schema.Array(Schema.Finite)),
+                Schema.Finite.pipe(Schema.Array, Schema.fromJsonString),
               )(streamed.stdout.trim());
               assert.lengthOf(times, 5);
               for (const [index, time] of times.slice(1).entries())

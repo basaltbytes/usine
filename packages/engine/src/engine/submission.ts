@@ -14,7 +14,8 @@ import { LoopName, ApprovalRequirement, LoopPermissions, OutcomeLabels } from "@
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
-import { type Brand, Crypto, Effect, Schema } from "effect";
+import { type Brand, Effect, Schema } from "effect";
+import { Digest } from "effect/crypto";
 import { Hex } from "effect/encoding";
 
 /** Revokes every event, or preserves CI fixes for an open PR's observed failing head. */
@@ -103,10 +104,11 @@ const RUN_ID_NAMESPACE = "@usine/engine/DurableRun";
 
 /** Returns the Run ID for the Submission's Event: the first 16 bytes, in hex, of the SHA-256 of its namespaced dedup key. */
 export const runIdFor = Effect.fn("Submission.runIdFor")(function* (submission: Submission) {
-  const crypto = yield* Crypto.Crypto;
-  const digest = yield* crypto
-    .digest("SHA-256", new TextEncoder().encode(`${RUN_ID_NAMESPACE}-${submission.event.dedupKey}`))
-    .pipe(Effect.orDie);
+  const digests = yield* Digest.Digest;
+  const digest = yield* digests.digest(
+    Digest.sha256,
+    new TextEncoder().encode(`${RUN_ID_NAMESPACE}-${submission.event.dedupKey}`),
+  );
   return RunId.make(Hex.encode(digest.subarray(0, 16)));
 });
 

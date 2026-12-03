@@ -390,7 +390,7 @@ describe("engine restart", () => {
           const scripted = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
             Effect.succeed(stepResult("after the restart")),
           ]);
-          const currentServices = yield* Layer.build(executorLayer(scripted));
+          const currentServices = yield* scripted.pipe(executorLayer, Layer.build);
           const base = Context.get(currentServices, StepExecutor);
           const restarted = Layer.succeed(StepExecutor)({
             ...base,
@@ -1369,7 +1369,7 @@ describe("engine restart", () => {
         const engine = engineLayer(directory, recordingExecutor(["local"], recovered));
         // The orchestrator provides the engine to several services at once.
         const consumer = () =>
-          Layer.effectDiscard(Effect.asVoid(RunEngine)).pipe(Layer.provide(engine));
+          RunEngine.pipe(Effect.asVoid, Layer.effectDiscard, Layer.provide(engine));
         const scope = yield* Scope.make();
         yield* Scope.provide(Layer.build(Layer.mergeAll(engine, consumer(), consumer())), scope);
         const recoveredState = yield* Ref.get(recovered);

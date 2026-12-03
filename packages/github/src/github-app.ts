@@ -92,7 +92,7 @@ const RepositoriesResponse = Schema.Struct({
 const TokenResponse = Schema.Struct({
   token: Schema.NonEmptyString,
   expiresAt: Schema.DateTimeUtcFromString,
-  repositories: Schema.OptionFromOptionalKey(Schema.Array(RepositoryResponse)),
+  repositories: RepositoryResponse.pipe(Schema.Array, Schema.OptionFromOptionalKey),
 }).pipe(Schema.encodeKeys({ expiresAt: "expires_at" }));
 
 /** Returns the operation name and request body for minting a token of `scope` with `permissions`. */

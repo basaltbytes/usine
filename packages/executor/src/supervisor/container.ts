@@ -771,7 +771,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
           );
           const held = yield* heldProvider(request.harness, route, opened, providers).pipe(
             Effect.catchTag("ModelRouteError", (error) =>
-              Effect.fail(unavailableBecause("check the instance's model credential")(error)),
+              error.pipe(unavailableBecause("check the instance's model credential"), Effect.fail),
             ),
           );
           return Option.some({

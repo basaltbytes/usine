@@ -2,7 +2,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createServer } from "node:http";
 import { harnessesLive } from "@usine/agents/harness/node";
-import { NodeHttpServer, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ChildSessionBudget } from "@usine/core/agent/session";
 import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
@@ -71,7 +71,7 @@ describe("local worker salvage", () => {
             yield* fs.writeFileString(`${request.cwd}/progress.txt`, "keep this work\n");
             yield* run("git", ["remote", "set-url", "--push", "origin", pushUrl], request.cwd);
           }).pipe(
-            Effect.provide(NodeServices.layer),
+            Effect.provide([NodeServices.layer, NodeCrypto.layer]),
             Effect.orDie,
             Effect.andThen(AgentFailure.make({ message: "The agent could not finish" })),
           ),
@@ -107,7 +107,7 @@ describe("local worker salvage", () => {
           }),
         );
         assert.include(requests, "/acme/demo.git/info/refs?service=git-receive-pack");
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 
@@ -334,7 +334,7 @@ describe("local worker salvage", () => {
             }),
           );
         }).pipe(Effect.provide(runtime));
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 
@@ -476,7 +476,7 @@ describe("local worker salvage", () => {
             }),
           );
         }).pipe(Effect.provide(runtime));
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 
@@ -553,7 +553,7 @@ describe("local worker salvage", () => {
           assert.deepStrictEqual(commitIdentity, [BOT, BOT]);
           assert(!(yield* fileSystem.exists(saved.worktree)));
         }).pipe(Effect.provide(runtime()));
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 
@@ -610,7 +610,7 @@ describe("local worker salvage", () => {
         assert.strictEqual(contents, "refused\n");
         const currentExists = yield* fileSystem.exists(saved.worktree);
         assert(currentExists);
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 
@@ -664,7 +664,7 @@ describe("local worker salvage", () => {
           ])).trim(),
           "README.md\nprogress.txt",
         );
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 });

@@ -498,7 +498,7 @@ export const projectTranscript = (
           }),
           WorkerUnresponsive: ({ worker, lastAnsweredAt, reason }): NoticeContent => ({
             kind: "status",
-            label: `${worker} silent since ${clockLabel(DateTime.formatIso(lastAnsweredAt))}`,
+            label: `${worker} silent since ${lastAnsweredAt.pipe(DateTime.formatIso, clockLabel)}`,
             detail: reason,
             format: "plain",
             tone: "warning",

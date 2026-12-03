@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import {
   AgentSessionId,
@@ -213,7 +213,7 @@ describe("Attempt transcripts", () => {
           ),
         ),
       );
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 
   it.live("reads stored v3 outbound envelopes", () =>
@@ -285,7 +285,7 @@ describe("Attempt transcripts", () => {
           ),
         ),
       );
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 
   it.live("reads stored v4 inbound envelopes", () =>
@@ -378,6 +378,6 @@ describe("Attempt transcripts", () => {
           ),
         ),
       );
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 });

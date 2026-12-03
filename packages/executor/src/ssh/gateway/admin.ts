@@ -80,15 +80,11 @@ export interface GatewayAdmin {
  */
 const ProviderReport = Schema.Struct({
   providers: Schema.Array(Schema.Struct({ provider: Schema.String, credential: Schema.String })),
-  slots: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        slot: Schema.String,
-        routes: Schema.Array(Schema.String),
-        credential: Schema.optionalKey(Schema.String),
-      }),
-    ),
-  ),
+  slots: Schema.Struct({
+    slot: Schema.String,
+    routes: Schema.Array(Schema.String),
+    credential: Schema.optionalKey(Schema.String),
+  }).pipe(Schema.Array, Schema.optionalKey),
 });
 export type ProviderReport = typeof ProviderReport.Type;
 

@@ -114,7 +114,9 @@ const restartFields = {
    * message as the receipt of an unread message with the same text. None means the delegation
    * predates receipt tracking.
    */
-  receipts: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)).pipe(
+  receipts: Schema.String.pipe(
+    Schema.Array,
+    Schema.OptionFromOptionalKey,
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
   /** Tool calls without a committed result at restart. */

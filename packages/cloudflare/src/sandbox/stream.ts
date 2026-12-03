@@ -199,7 +199,7 @@ export const attachStream = Effect.fn("Sandbox.attachStream")(function* (
   const container = yield* SandboxContainer;
   const files = processFiles(process);
   const known = yield* container.read(files.pid).pipe(Effect.option);
-  if (Option.isNone(Option.flatten(known))) {
+  if (known.pipe(Option.flatten, Option.isNone)) {
     yield* Effect.logWarning("Refused to attach to an unknown command", fields);
     return yield* refuse(socket, `Sandbox ${name} has no command ${process}`);
   }

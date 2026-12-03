@@ -78,7 +78,9 @@ export class InstanceToken extends Schema.Class<
   ),
   kind: Schema.Literals(["session", "device"]),
   /** The operations a device token may call; `None` allows every operation its scopes permit. */
-  operations: Schema.OptionFromOptionalKey(Schema.Array(OperationId)).pipe(
+  operations: OperationId.pipe(
+    Schema.Array,
+    Schema.OptionFromOptionalKey,
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
 }) {

@@ -209,7 +209,7 @@ const hostCommand = Effect.fn("PiRuntime.hostCommand")(function* (spec: SessionS
           );
         const [stdout, stderr] = yield* Effect.all(
           [
-            Stream.runCollect(bounded(handle.stdout)),
+            handle.stdout.pipe(bounded, Stream.runCollect),
             bounded(handle.stderr).pipe(Stream.decodeText(), Stream.mkString),
           ],
           { concurrency: "unbounded" },

@@ -11,7 +11,7 @@ const refuseVolatileInstance = Effect.fn("Server.refuseVolatileInstance")(functi
   const realPath = (path: string) =>
     fileSystem.realPath(path).pipe(Effect.orElseSucceed(() => path));
   const realDirectory = yield* realPath(directory);
-  const tempDirectory = yield* Effect.orDie(Config.option(Config.String("TMPDIR")));
+  const tempDirectory = yield* Config.String("TMPDIR").pipe(Config.option, Effect.orDie);
   const listedRoots = volatileRoots(tempDirectory);
   // A root can be a symlink, such as a macOS `$TMPDIR` under `/var`, which links to `/private/var`.
   const realRoots = yield* Effect.forEach(listedRoots, realPath);

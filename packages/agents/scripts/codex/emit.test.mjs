@@ -90,6 +90,25 @@ describe("emitDeclarations", () => {
     );
   });
 
+  it("pipes optional arrays into Schema.Array and Schema.optionalKey", () => {
+    const declarations = emitDeclarations(
+      {
+        Root: {
+          type: "object",
+          properties: {
+            ids: { type: "array", items: { type: "string" } },
+            names: { type: "array", items: { type: "string" } },
+          },
+          required: ["names"],
+        },
+      },
+      ["Root"],
+    );
+    expect(declarations.get("Root")).toBe(
+      'Schema.Struct({"ids": Schema.String.pipe(Schema.Array, Schema.optionalKey),\n"names": Schema.Array(Schema.String)})',
+    );
+  });
+
   it("emits numeric enums as open numbers", () => {
     const declarations = emitDeclarations(
       {

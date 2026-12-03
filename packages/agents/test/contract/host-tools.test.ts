@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Harness } from "@usine/core/agent/brain";
 import { Effect } from "effect";
@@ -58,7 +58,10 @@ describe("usine tool sets", () => {
                 assert.isAbove(tools.length, 1, "the harness's own tools stay on");
             }
             assertProvenCapabilities(Harness.make(provider), scenario, events);
-          }).pipe(Effect.provide(NodeServices.layer), Effect.timeout("15 seconds")),
+          }).pipe(
+            Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+            Effect.timeout("15 seconds"),
+          ),
         20_000,
       );
 });

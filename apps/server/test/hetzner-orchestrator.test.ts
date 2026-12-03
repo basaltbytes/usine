@@ -31,7 +31,7 @@ const UserData = Schema.Struct({
       encoding: Schema.optionalKey(Schema.Literal("b64")),
     }),
   ),
-  runcmd: Schema.Array(Schema.Array(Schema.String)),
+  runcmd: Schema.String.pipe(Schema.Array, Schema.Array),
 });
 
 const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOrchestratorShapeCheck operator";

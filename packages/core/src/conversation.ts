@@ -1,4 +1,5 @@
-import { type Brand, Crypto, DateTime, Effect, Option, Schema } from "effect";
+import { type Brand, DateTime, Effect, Option, Schema } from "effect";
+import { Digest } from "effect/crypto";
 import { Hex } from "effect/encoding";
 import { AccessScope, GitHubUserId, PermissionGrant, permits, TokenId } from "./access.ts";
 import {
@@ -72,9 +73,9 @@ export const anchorOf = Effect.fn("Conversation.anchorOf")(function* (
   kind: AnchorKind,
   reference: AnchorReference,
 ) {
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
   const text = yield* jsonText([kind, reference]);
-  const digest = yield* crypto.digest("SHA-256", new TextEncoder().encode(text)).pipe(Effect.orDie);
+  const digest = yield* digests.digest(Digest.sha256, new TextEncoder().encode(text));
   return Anchor.make({ kind, reference, key: AnchorKey.make(Hex.encode(digest)) });
 });
 

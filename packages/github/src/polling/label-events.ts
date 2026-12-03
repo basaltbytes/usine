@@ -15,14 +15,10 @@ export const LabelTimeline = Schema.Struct({
     hasPreviousPage: Schema.Boolean,
     startCursor: Schema.NullOr(Schema.NonEmptyString),
   }),
-  nodes: Schema.Array(
-    Schema.NullOr(
-      Schema.Struct({
-        ...LabelEvent.fields,
-        label: Schema.Struct({ name: Schema.NonEmptyString }),
-      }),
-    ),
-  ),
+  nodes: Schema.Struct({
+    ...LabelEvent.fields,
+    label: Schema.Struct({ name: Schema.NonEmptyString }),
+  }).pipe(Schema.NullOr, Schema.Array),
 });
 
 const LabelTimelineData = Schema.Struct({

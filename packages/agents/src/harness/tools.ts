@@ -88,31 +88,18 @@ export const hostToolSet = <Tools extends Record<string, Tool.Any>>(
     const context = yield* Effect.context<Tool.HandlerServices<Tools[keyof Tools]>>().pipe(
       Effect.map(Context.omit(Tracer.ParentSpan)),
     );
-    // SAFETY: `handle` decodes the parameters itself, and `call` passes it the encoded form of
-    // parameters that the tool's JSON codec decoded.
+    // SAFETY: `handle` decodes the parameters itself, with the JSON codec of the tool's parameter
+    // schema, so `call` passes it the model's JSON input.
     const handle = built.handle as (
       name: string,
-      params: Tool.Parameters<Tool.Any>,
+      params: Schema.Json,
       toolCallId?: string,
     ) => Effect.Effect<Stream.Stream<Tool.HandlerResult<Tool.Any>, ToolFailure>, AiError.AiError>;
     const bind = (tool: Tool.Any): HostTool => {
-      // The model reads and writes JSON, while `handle` decodes the parameters and encodes the
-      // result with the tool's own schemas, whose encoded side may not be JSON. Each call
-      // crosses between the two through the schemas' JSON codecs.
-      // SAFETY: the schemas' encoding and decoding services are handler services, which
-      // `context` provides.
-      const decodeParameters = Schema.decodeUnknownEffect(
-        Schema.toCodecJson(tool.parametersSchema),
-      ) as (input: Schema.Json) => Effect.Effect<Tool.Parameters<Tool.Any>, Schema.SchemaError>;
-      // SAFETY: as above.
-      const encodeParameters = Schema.encodeUnknownEffect(tool.parametersSchema) as (
-        params: Tool.Parameters<Tool.Any>,
-      ) => Effect.Effect<Tool.Parameters<Tool.Any>, Schema.SchemaError>;
-      // SAFETY: as above.
-      const encodeSuccess = Schema.encodeUnknownEffect(
-        Schema.toCodecJson(tool.successSchema),
-      ) as JsonEncoder;
-      // SAFETY: as above.
+      // The model reads and writes JSON. `handle` decodes the parameters and encodes the result
+      // with the JSON codecs of the tool's schemas; a failure that `handle` raises without
+      // encoding it goes through the JSON codec of the failure schema.
+      // SAFETY: the schema's encoding services are handler services, which `context` provides.
       const encodeFailure = Schema.encodeUnknownEffect(
         Schema.toCodecJson(Tool.failureResultSchema(tool)),
       ) as JsonEncoder;
@@ -139,43 +126,32 @@ export const hostToolSet = <Tools extends Record<string, Tool.Any>>(
         call: Effect.fn("HostTools.call")(
           function* (input: Schema.Json, callId: Option.Option<string>) {
             yield* Effect.annotateCurrentSpan({ tool: tool.name, ...callIdField(callId) });
-            const params = yield* decodeParameters(input).pipe(
-              Effect.flatMap(encodeParameters),
+            // `handle` returns or fails with an `AiError` for parameters that don't decode.
+            const last = yield* handle(tool.name, input, Option.getOrUndefined(callId)).pipe(
+              Stream.unwrap,
+              Stream.runLast,
               Effect.result,
             );
-            if (Result.isFailure(params))
-              return yield* failed(
-                AiError.make({
-                  module: "Toolkit",
-                  method: `${tool.name}.handle`,
-                  reason: AiError.ToolParameterValidationError.make({
-                    toolName: tool.name,
-                    description: params.failure.message,
-                  }),
-                }),
-              );
-            const last = yield* handle(
-              tool.name,
-              params.success,
-              Option.getOrUndefined(callId),
-            ).pipe(Stream.unwrap, Stream.runLast, Effect.result);
-            if (Result.isFailure(last)) return yield* failed(last.failure);
+            if (Result.isFailure(last)) {
+              const failure = last.failure;
+              if (AiError.isAiError(failure) && failure.reason._tag === "ToolResultEncodingError") {
+                yield* Effect.logError("Usine tool returned a result that is not JSON", {
+                  tool: tool.name,
+                  message: failure.reason.description,
+                });
+                return {
+                  isError: true,
+                  text: `The ${tool.name} tool returned a result that is not JSON`,
+                };
+              }
+              return yield* failed(failure);
+            }
             if (Option.isNone(last.success))
               return yield* failed(new Error(`The ${tool.name} tool returned no result`));
             const outcome = last.success.value;
             if (outcome.isFailure) return yield* failed(outcome.result);
-            const encoded = yield* Effect.result(encodeSuccess(outcome.result));
-            if (Result.isFailure(encoded)) {
-              yield* Effect.logError("Usine tool returned a result that is not JSON", {
-                tool: tool.name,
-                message: encoded.failure.message,
-              });
-              return {
-                isError: true,
-                text: `The ${tool.name} tool returned a result that is not JSON`,
-              };
-            }
-            return { isError: false, text: yield* jsonText(encoded.success) };
+            // SAFETY: `handle` encoded the result with the JSON codec of the success schema.
+            return { isError: false, text: yield* jsonText(outcome.encodedResult as Schema.Json) };
           },
           (effect, _input, callId) =>
             effect.pipe(

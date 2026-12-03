@@ -239,7 +239,10 @@ describe("Claude query tokens", () => {
     assert.strictEqual(tokens(result(20, 10)), 35);
     assert.strictEqual(tokens(assistant("two", 5)), 55);
     assert.strictEqual(tokens(result(50, 30)), 85);
-    assert(Option.isNone(read({ type: "result", modelUsage: { model: { inputTokens: -1 } } })));
+    read({ type: "result", modelUsage: { model: { inputTokens: -1 } } }).pipe(
+      Option.isNone,
+      assert,
+    );
   });
 
   it("carries the SDK's estimated price from each result until the next one", () => {
@@ -248,7 +251,7 @@ describe("Claude query tokens", () => {
       type: "assistant",
       message: { id: "one", usage: { input_tokens: 10, output_tokens: 5 } },
     });
-    assert(Option.isNone(Option.getOrThrow(assistant).costUsd));
+    Option.getOrThrow(assistant).costUsd.pipe(Option.isNone, assert);
     const priced = read({
       type: "result",
       modelUsage: {
@@ -402,6 +405,6 @@ describe("Pi message tokens", () => {
     const total = [message(0.125), unpriced, message(0.25)].reduce(addUsage);
     assert.strictEqual(total.totalTokens, 42);
     assert.deepStrictEqual(total.costUsd, Option.some(0.375));
-    assert(Option.isNone(piMessageUsage({ role: "user", usage: { input: 1 } })));
+    piMessageUsage({ role: "user", usage: { input: 1 } }).pipe(Option.isNone, assert);
   });
 });

@@ -156,7 +156,7 @@ const logged = (...needles: ReadonlyArray<string>) =>
 
 const gateway = gatewayFromEnvironment.pipe(
   Layer.provideMerge(FetchHttpClient.layer),
-  Layer.provide(NodeServices.layer),
+  Layer.provide([NodeServices.layer, NodeCrypto.layer]),
 );
 
 /**

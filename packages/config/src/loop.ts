@@ -70,7 +70,9 @@ export class LoopCiPolicy extends Schema.Class<
    * Applied with the label changes of the agent's CI handoff, read from the current loop. `None`
    * when the key is absent; an empty list means the loop applies no labels when CI passes.
    */
-  onGreen: Schema.OptionFromOptionalKey(Schema.Array(LoopCiLabelMutation)).pipe(
+  onGreen: LoopCiLabelMutation.pipe(
+    Schema.Array,
+    Schema.OptionFromOptionalKey,
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
 }) {}

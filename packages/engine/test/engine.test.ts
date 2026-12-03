@@ -9,7 +9,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { GitHubLabelName } from "@usine/core/label";
 import { EnginePersistenceError } from "../src/engine/error.ts";
 import { Intervention, OperatorMessage, ParentTarget } from "@usine/core/attempt/channel";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
@@ -1098,7 +1098,7 @@ const flakyEngineLayer = (
     Layer.provide(conditionLayer(stillMatches)),
     Layer.provide(check),
     Layer.provide(undeclaredPools),
-    Layer.provide(NodeServices.layer),
+    Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
 
 describe("store failures in a Run's fiber", () => {

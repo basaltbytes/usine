@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, FileSystem, Option, Schedule, Schema, Stream } from "effect";
 import { ChildBackend } from "../../src/runtime.ts";
@@ -43,7 +43,7 @@ it.live(
         assert.deepStrictEqual(idle[0]?.message, Option.some("REPLAY_GUIDED"));
         fixture.tape.assertComplete();
       }),
-    ).pipe(Effect.provide(NodeServices.layer), Effect.timeout("15 seconds")),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("15 seconds")),
   20_000,
 );
 
@@ -87,6 +87,6 @@ it.live.skipIf(process.platform !== "linux")(
         const retained = yield* fs.exists(childPidFile(fixture.cwd, fixture.request.session.id));
         assert.isFalse(retained);
       }),
-    ).pipe(Effect.provide(NodeServices.layer), Effect.timeout("5 seconds")),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.timeout("5 seconds")),
   10_000,
 );

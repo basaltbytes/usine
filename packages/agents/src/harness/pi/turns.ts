@@ -21,8 +21,12 @@ export const piPauseGate = Effect.gen(function* () {
   /** The boundary that tool calls and provider requests wait at; none until the session sets it. */
   const boundary = yield* Ref.make<Effect.Effect<void>>(Effect.void);
   const wait = () =>
-    Effect.runPromiseWith(context)(
-      Effect.flatten(Ref.get(boundary)).pipe(Effect.forkIn(scope), Effect.flatMap(Fiber.join)),
+    boundary.pipe(
+      Ref.get,
+      Effect.flatten,
+      Effect.forkIn(scope),
+      Effect.flatMap(Fiber.join),
+      Effect.runPromiseWith(context),
     );
   return {
     set: (next: Effect.Effect<void>) => Ref.set(boundary, next),

@@ -273,7 +273,7 @@ export class BackgroundWorkUpdated extends Schema.TaggedClass<
   /** The session that runs the work. */
   session: AgentSession,
   /** Every piece of background work that runs, or `None` if the harness doesn't report it. */
-  work: Schema.OptionFromOptionalKey(Schema.Array(BackgroundWork)),
+  work: BackgroundWork.pipe(Schema.Array, Schema.OptionFromOptionalKey),
 }) {}
 
 /** A stable identity for one operator message, including repeated text. */

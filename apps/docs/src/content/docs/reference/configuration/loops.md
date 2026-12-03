@@ -48,7 +48,7 @@ Run the repository checks and push before finishing. Do not merge.
 | `cron` | five-field cron string | required for schedules | Scheduled times, accepted only with the schedule stream. |
 | `tz` | IANA time zone | `UTC` | Time zone for a schedule trigger. |
 
-For example, a weekly schedule uses cron `0 6 * * 1`, time zone `Europe/Paris`, and condition `true`. After downtime, only the latest missed tick fires, once per selected repository.
+For example, a weekly schedule uses cron `0 6 * * 1`, time zone `Europe/Paris`, and condition `true`. After downtime, only the latest missed tick fires, once per selected repository. On a daylight saving change, a local time that the clock skips fires later by the length of the gap, so `30 2 * * *` fires at 03:30 on the spring-forward day in `Europe/Paris`. A local time that occurs twice fires at both instants.
 
 Polling evaluates changed issues and pull requests, and refreshes open pull requests for mergeability changes. A matching item state opens one run; timestamps alone do not create another state. A changed state can supersede a run before its first attempt. A false condition revokes runs with no started attempt; running attempts continue. A queued event is rechecked before its run opens. A queued trigger match keeps its saved settings and takes the current definition of its loop's agent. If the recheck fails or times out, usine logs a warning: a trigger match opens all the same, and a CI fix stays queued until a later reconciliation can read its pull request.
 

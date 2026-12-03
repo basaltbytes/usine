@@ -15,7 +15,8 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { Migrator, SqlClient, type Statement } from "effect/sql";
 import { PermissionStore, PermissionStoreError, RequestConflict } from "./store.ts";
 
-const json = <S extends Schema.Top>(schema: S) => Schema.fromJsonString(Schema.toCodecJson(schema));
+const json = <S extends Schema.Top>(schema: S) =>
+  schema.pipe(Schema.toCodecJson, Schema.fromJsonString);
 
 const RequestJson = json(PermissionRequest);
 const GrantJson = json(StandingGrant);

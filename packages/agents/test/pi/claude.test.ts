@@ -36,6 +36,7 @@ import {
   Option,
   Predicate,
   Queue,
+  Redacted,
   Ref,
   Schema,
   Scope,
@@ -46,7 +47,7 @@ import {
 import { createInterface } from "node:readline";
 import { jsonLine, scriptedOwner, scriptedTarget } from "../child-host/scripted-owner.ts";
 import { TestClock } from "effect/testing";
-import { ChildProcessSpawner } from "effect/process";
+import { ChildProcessSpawner, type CommandLine } from "effect/process";
 import {
   Interrupt,
   OperatorMessage,
@@ -78,6 +79,10 @@ import {
 } from "../../src/harness/claude/claude.ts";
 import { BACKGROUND_TURN_GRACE } from "../../src/harness/conversation/background.ts";
 
+/** Returns the command's arguments with any `Redacted` value revealed. */
+const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
+
 /** A single login lock for all Workers, since each test launches its children on one Worker. */
 const loginLock = Layer.effect(
   HostLoginLock,
@@ -101,7 +106,7 @@ const workerCommands = (exitCode: number, stdout = "") => {
     ChildProcessSpawner.make((command) =>
       Effect.gen(function* () {
         if (command._tag !== "StandardCommand") return yield* Effect.die("unexpected pipeline");
-        commands.push([command.command, ...command.args]);
+        commands.push([command.command, ...plainArgs(command)]);
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(123),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
@@ -419,7 +424,7 @@ describe("Claude child backend", () => {
             }),
           }),
         );
-        const events = yield* Effect.forkChild(Stream.runCollect(running.events));
+        const events = yield* running.events.pipe(Stream.runCollect, Effect.forkChild);
         assert.strictEqual((yield* running.result).message, "Continued.");
         const transcript = yield* Fiber.join(events);
         const started = transcript.find((event) => event._tag === "SessionStarted");
@@ -1508,8 +1513,9 @@ describe("Claude child backend", () => {
                 close: () => Queue.endUnsafe(output),
                 async *[Symbol.asyncIterator]() {
                   for (;;) {
-                    const next = await Effect.runPromiseWith(context)(
-                      Effect.option(Queue.take(output)),
+                    const next = await Queue.take(output).pipe(
+                      Effect.option,
+                      Effect.runPromiseWith(context),
                     );
                     if (Option.isNone(next)) return;
                     if (next.value === lost)
@@ -1591,8 +1597,9 @@ describe("Claude child backend", () => {
               close: () => Queue.endUnsafe(output),
               async *[Symbol.asyncIterator]() {
                 for (;;) {
-                  const next = await Effect.runPromiseWith(context)(
-                    Effect.option(Queue.take(output)),
+                  const next = await Queue.take(output).pipe(
+                    Effect.option,
+                    Effect.runPromiseWith(context),
                   );
                   if (Option.isNone(next)) return;
                   if (next.value === lost)
@@ -1676,8 +1683,9 @@ describe("Claude child backend", () => {
             close: () => Queue.endUnsafe(output),
             async *[Symbol.asyncIterator]() {
               for (;;) {
-                const next = await Effect.runPromiseWith(context)(
-                  Effect.option(Queue.take(output)),
+                const next = await Queue.take(output).pipe(
+                  Effect.option,
+                  Effect.runPromiseWith(context),
                 );
                 if (Option.isNone(next)) return;
                 if (next.value === lost)
@@ -2485,7 +2493,7 @@ describe("Claude child backend", () => {
           yield* Effect.gen(function* () {
             const session = yield* (yield* ChildBackend).launch(request());
             const result = yield* Effect.forkChild(session.result);
-            const events = yield* Effect.forkChild(Stream.runCollect(session.events));
+            const events = yield* session.events.pipe(Stream.runCollect, Effect.forkChild);
             while (!waiting(logs.lines)) yield* Effect.yieldNow;
             assert.isTrue(
               logs.lines.some((line) => waiting([line]) && line.includes('"limit":"none"')),
@@ -2542,7 +2550,7 @@ describe("Claude child backend", () => {
         yield* Effect.gen(function* () {
           const session = yield* (yield* ChildBackend).launch(limited());
           const result = yield* Effect.forkChild(session.result);
-          const events = yield* Effect.forkChild(Stream.runCollect(session.events));
+          const events = yield* session.events.pipe(Stream.runCollect, Effect.forkChild);
           while (!waiting(logs.lines)) yield* Effect.yieldNow;
           assert.isTrue(
             logs.lines.some((line) => waiting([line]) && line.includes('"limit":"2m"')),
@@ -2658,7 +2666,7 @@ describe("Claude child backend", () => {
         yield* Effect.gen(function* () {
           const session = yield* (yield* ChildBackend).launch(request());
           const result = yield* Effect.forkChild(session.result);
-          const events = yield* Effect.forkChild(Stream.runCollect(session.events));
+          const events = yield* session.events.pipe(Stream.runCollect, Effect.forkChild);
           while (!waiting(logs.lines)) yield* Effect.yieldNow;
           // The task ends without a notification turn, and the next idle report has no answer.
           yield* Queue.offerAll(output, [
@@ -2807,7 +2815,7 @@ describe("Claude child backend", () => {
               ChildRequest.make({ ...limited(), held: true }),
             );
             const result = yield* Effect.forkChild(running.result);
-            const events = yield* Effect.forkChild(Stream.runCollect(running.events));
+            const events = yield* running.events.pipe(Stream.runCollect, Effect.forkChild);
             while (!waiting(logs.lines)) yield* Effect.yieldNow;
             yield* TestClock.adjust("2 minutes");
             while (!supervisedLimit(logs.lines)) yield* Effect.yieldNow;
@@ -3064,8 +3072,9 @@ describe("Claude child backend", () => {
               },
               async *[Symbol.asyncIterator]() {
                 for (;;) {
-                  const next = await Effect.runPromiseWith(context)(
-                    Effect.option(Queue.take(output)),
+                  const next = await Queue.take(output).pipe(
+                    Effect.option,
+                    Effect.runPromiseWith(context),
                   );
                   if (Option.isNone(next)) return;
                   if (next.value === lost)
@@ -3091,16 +3100,12 @@ describe("Claude child backend", () => {
 
     it.effect("resumes an acknowledged Claude task after its receipt commit fails", () =>
       Effect.gen(function* () {
-        const { outputs, layer, prompted, inputs, launches } = yield* resumableSdk(
-          Effect.fail(
-            SessionOperationError.make({
-              operation: "stream",
-              sessionId: Option.some(request().session.id),
-              message: "Receipt commit failed",
-              cause: new Error("Receipt commit failed"),
-            }),
-          ),
-        );
+        const { outputs, layer, prompted, inputs, launches } = yield* SessionOperationError.make({
+          operation: "stream",
+          sessionId: Option.some(request().session.id),
+          message: "Receipt commit failed",
+          cause: new Error("Receipt commit failed"),
+        }).pipe(Effect.fail, resumableSdk);
         yield* Effect.gen(function* () {
           yield* (yield* ChildBackend).launch(request(undefined, undefined, exitingHost(0)));
           assert.strictEqual((yield* Queue.take(inputs)).message.content, request().prompt);
@@ -3796,8 +3801,10 @@ describe("Claude child backend", () => {
         yield* Effect.scoped(
           Effect.gen(function* () {
             const session = yield* (yield* ChildBackend).launch(request());
-            const events = yield* Effect.forkChild(
-              Stream.runCollect(session.events).pipe(Effect.flip),
+            const events = yield* session.events.pipe(
+              Stream.runCollect,
+              Effect.flip,
+              Effect.forkChild,
             );
             const error = yield* Effect.flip(session.result);
             const capacity = Schema.is(AgentCapacityError)(error);

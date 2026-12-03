@@ -68,7 +68,7 @@ export const appJwtSigner = Effect.fn("AppJwt.import")(function* (credentials: A
     try: () =>
       crypto.subtle.importKey(
         "pkcs8",
-        toArrayBuffer(decodePem(Redacted.value(credentials.privateKey))),
+        credentials.privateKey.pipe(Redacted.value, decodePem, toArrayBuffer),
         { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
         false,
         ["sign"],

@@ -5,6 +5,7 @@ import {
   Headers,
   HttpClient,
   type HttpClientError,
+  HttpMethod,
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
@@ -45,6 +46,7 @@ import { endToEndHeaders, forwardRequest } from "./forward.ts";
 export const RefusalReason = Schema.Literals([
   "unknown-host",
   "unsupported-path",
+  "unsupported-method",
   "missing-caller-token",
   "invalid-caller-token",
   "stale-caller-token",
@@ -61,6 +63,7 @@ export const REFUSAL_HEADER = "x-usine-gateway-refusal";
 const REFUSAL_STATUS = {
   "unknown-host": 404,
   "unsupported-path": 404,
+  "unsupported-method": 405,
   "missing-caller-token": 401,
   "invalid-caller-token": 401,
   "stale-caller-token": 403,
@@ -303,14 +306,22 @@ export class GatewayProxy extends Context.Service<
             "repository-mismatch",
             `The caller token was issued for ${claims.repository}, not ${named.value}.`,
           );
+        const method = request.method;
+        if (!HttpMethod.isHttpMethod(method))
+          return yield* refusedCaller(
+            claims,
+            "unsupported-method",
+            `The gateway forwards only standard HTTP methods to GitHub, not ${method}.`,
+          );
         const headers = withGitHubCredential(
           route.value.protocol,
           attachment.credential,
           withoutCallerCredentials(endToEndHeaders(request.headers)),
         );
         const forwardedResponse = yield* forwardRequest(
-          githubDownloadClient(client, settings.github, attachment, route.value, request.method),
+          githubDownloadClient(client, settings.github, attachment, route.value, method),
           request,
+          method,
           route.value.upstream,
           headers,
         );
@@ -365,11 +376,12 @@ export class GatewayProxy extends Context.Service<
             "unsupported-path",
             `The gateway serves only the routes of ${provider.label} on ${hosts.llm}, such as /${provider.slot}${provider.routes[0] ?? ""}, not ${target.pathname}.`,
           );
-        if (!protocol.value.allows(request.method, rest))
+        const method = request.method;
+        if (!HttpMethod.isHttpMethod(method) || !protocol.value.allows(method, rest))
           return yield* refusedCaller(
             claims,
             "unsupported-path",
-            `The gateway serves ${target.pathname} of ${provider.label} only with the methods that its entry lists, not ${request.method}.`,
+            `The gateway serves ${target.pathname} of ${provider.label} only with the methods that its entry lists, not ${method}.`,
           );
         const incoming = passingHeaders(
           provider,
@@ -384,7 +396,7 @@ export class GatewayProxy extends Context.Service<
                 answered: () => Effect.void,
               };
         const upstream = `${llmUpstream(held, protocol.value, rest)}${upstreamSearch(target.search)}`;
-        const response = yield* forwardRequest(client, request, upstream, outgoing.headers);
+        const response = yield* forwardRequest(client, request, method, upstream, outgoing.headers);
         yield* outgoing.answered(response.status);
         yield* forwarded("Forwarded an LLM request", request, target, attachment, response, {
           provider: provider.slot,

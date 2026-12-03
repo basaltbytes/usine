@@ -106,7 +106,7 @@ export const AttemptMeta = ({ chapter, runTask }: AttemptMetaProps) => {
                       }),
                       Option.match(window.resetsAt, {
                         onNone: () => "",
-                        onSome: (resets) => `, resets ${dayLabel(DateTime.toDate(resets))}`,
+                        onSome: (resets) => `, resets ${resets.pipe(DateTime.toDate, dayLabel)}`,
                       }),
                     ].join(" "),
                   )

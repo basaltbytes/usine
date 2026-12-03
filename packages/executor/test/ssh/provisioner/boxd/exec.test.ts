@@ -376,7 +376,7 @@ describe("BoxdExec", () => {
       const execution = yield* exec
         .exec(MACHINE, "sleep 600", Stream.empty)
         .pipe(Scope.provide(scope));
-      const awaiter = yield* Effect.forkChild(Effect.flip(execution.exitCode));
+      const awaiter = yield* execution.exitCode.pipe(Effect.flip, Effect.forkChild);
       yield* Deferred.await(started);
       yield* Scope.close(scope, Exit.void);
       const failure = yield* Fiber.join(awaiter).pipe(Effect.timeout("2 seconds"));

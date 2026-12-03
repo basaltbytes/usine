@@ -40,49 +40,47 @@ const request = ChildRequest.make({
   machine: Option.none(),
 });
 
-await Effect.runPromise(
-  Effect.scoped(
-    Effect.gen(function* () {
-      const runtime = childContinuation(catalog, yield* piRuntime);
-      const running = yield* id === undefined
-        ? runtime.launch(request)
-        : mode === "request"
-          ? runtime.launch(
-              ChildRequest.make({
-                ...request,
-                resume: Option.some(HarnessSession.make({ id: HarnessSessionId.make(id), cwd })),
-              }),
-            )
-          : Effect.gen(function* () {
-              const reopened = yield* runtime.resume(
-                request,
-                HarnessSession.make({ id: HarnessSessionId.make(id), cwd }),
-              );
-              if (Option.isNone(reopened))
-                return yield* SessionOperationError.make({
-                  operation: "launch",
-                  sessionId: Option.some(request.session.id),
-                  message: "Pi session was not found",
-                  cause: "missing",
-                });
-              yield* reopened.value.running.steer(request.prompt);
-              return reopened.value.running;
+await Effect.gen(function* () {
+  const runtime = childContinuation(catalog, yield* piRuntime);
+  const running = yield* id === undefined
+    ? runtime.launch(request)
+    : mode === "request"
+      ? runtime.launch(
+          ChildRequest.make({
+            ...request,
+            resume: Option.some(HarnessSession.make({ id: HarnessSessionId.make(id), cwd })),
+          }),
+        )
+      : Effect.gen(function* () {
+          const reopened = yield* runtime.resume(
+            request,
+            HarnessSession.make({ id: HarnessSessionId.make(id), cwd }),
+          );
+          if (Option.isNone(reopened))
+            return yield* SessionOperationError.make({
+              operation: "launch",
+              sessionId: Option.some(request.session.id),
+              message: "Pi session was not found",
+              cause: "missing",
             });
-      const events = yield* Effect.forkChild(Stream.runCollect(running.events));
-      const result = yield* running.result;
-      const transcript = yield* Fiber.join(events);
-      const started = transcript.find((event) => event._tag === "SessionStarted");
-      if (started === undefined || Option.isNone(started.harnessSession)) {
-        throw new Error("Pi child did not record its saved session");
-      }
-      const encoded = yield* Schema.encodeEffect(
-        Schema.fromJsonString(Schema.Struct({ saved: HarnessSession, result: Schema.String })),
-      )({ saved: started.harnessSession.value, result: result.message });
-      process.stdout.write(encoded);
-    }),
-  ).pipe(
-    Effect.provide(piSdkLive),
-    Effect.provide(ChildSessionJournal.layerNoop),
-    Effect.provide(Logger.layer([Logger.make(() => {})])),
-  ),
+          yield* reopened.value.running.steer(request.prompt);
+          return reopened.value.running;
+        });
+  const events = yield* running.events.pipe(Stream.runCollect, Effect.forkChild);
+  const result = yield* running.result;
+  const transcript = yield* Fiber.join(events);
+  const started = transcript.find((event) => event._tag === "SessionStarted");
+  if (started === undefined || Option.isNone(started.harnessSession)) {
+    throw new Error("Pi child did not record its saved session");
+  }
+  const encoded = yield* Schema.encodeEffect(
+    Schema.fromJsonString(Schema.Struct({ saved: HarnessSession, result: Schema.String })),
+  )({ saved: started.harnessSession.value, result: result.message });
+  process.stdout.write(encoded);
+}).pipe(
+  Effect.scoped,
+  Effect.provide(piSdkLive),
+  Effect.provide(ChildSessionJournal.layerNoop),
+  Effect.provide(Logger.layer([Logger.make(() => {})])),
+  Effect.runPromise,
 );

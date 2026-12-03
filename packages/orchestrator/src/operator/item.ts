@@ -91,13 +91,14 @@ export class ItemView extends Schema.Class<
 
 const Author = Schema.NullOr(Schema.Struct({ login: Schema.String }));
 const Connection = <S extends Schema.Top>(node: S) =>
-  Schema.optionalKey(
-    Schema.NullOr(Schema.Struct({ totalCount: Count, nodes: Schema.Array(node) })),
+  Schema.Struct({ totalCount: Count, nodes: Schema.Array(node) }).pipe(
+    Schema.NullOr,
+    Schema.optionalKey,
   );
 
 // The fields read here exist in every stored payload slice, old or new, so the read stays lenient.
 const ItemText = Schema.Struct({
-  body: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  body: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   author: Schema.optionalKey(Author),
   createdAt: Schema.optionalKey(Schema.String),
   comments: Connection(

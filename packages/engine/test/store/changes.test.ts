@@ -1,6 +1,6 @@
 import { jsonKey } from "@usine/core/json-key";
 import { InstanceScope } from "@usine/core/access";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { ChangeBus, changeBusLayer, type ChangeTarget } from "@usine/core/changes";
 import { CycleLimit } from "@usine/core/cycle-budget";
@@ -313,7 +313,10 @@ it.effect(
         );
       }).pipe(Effect.provide(services));
     }).pipe(
-      Effect.provide(NodeServices.layer.pipe(Layer.provideMerge(changeBusLayer))),
+      Effect.provide([
+        NodeServices.layer.pipe(Layer.provideMerge(changeBusLayer)),
+        NodeCrypto.layer,
+      ]),
       Effect.scoped,
     ),
 );
@@ -413,7 +416,7 @@ it.effect("restores only the latest future pool reset deadlines after a store re
       }),
     );
   }).pipe(
-    Effect.provide(NodeServices.layer.pipe(Layer.provideMerge(changeBusLayer))),
+    Effect.provide([NodeServices.layer.pipe(Layer.provideMerge(changeBusLayer)), NodeCrypto.layer]),
     Effect.scoped,
   ),
 );

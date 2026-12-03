@@ -75,7 +75,9 @@ export class ChildProgress extends Schema.Class<
   /** The times of the continuation turns, in epoch milliseconds. */
   continuations: Schema.Array(Schema.Finite),
   /** The native user-message items that the child observed in its last turn; None on older records. */
-  receipts: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)).pipe(
+  receipts: Schema.String.pipe(
+    Schema.Array,
+    Schema.OptionFromOptionalKey,
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
   /** The child's tool calls that started and did not finish. */

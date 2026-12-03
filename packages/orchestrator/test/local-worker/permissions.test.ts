@@ -1,6 +1,6 @@
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ChildSessionBudget } from "@usine/core/agent/session";
 import { AttemptId, AttemptTask } from "@usine/core/attempt";
@@ -165,7 +165,7 @@ describe("local worker Loop permissions", () => {
         // A read Attempt that ends without success keeps no salvage; a write one pushes it.
         assert.notInclude(branches, "usine/salvage/review/read");
         assert.include(branches, "usine/salvage/review/write");
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 

@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { type ChildHost, RemoteShell } from "@usine/agents/child-host";
 import { claudeChildLayer, claudeSdkLive } from "@usine/agents/claude";
@@ -142,7 +142,7 @@ it.live.skipIf(process.platform !== "linux")(
             Layer.provideMerge(ChildSessionJournal.layerNoop),
             Layer.provide(codexAppServerLive),
           ),
-        ).pipe(Layer.provideMerge(NodeServices.layer)),
+        ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
       ),
       Effect.timeout("20 seconds"),
     ),
@@ -203,7 +203,7 @@ it.live.skipIf(process.platform !== "linux")(
       Effect.provide(
         harnessesLive.pipe(
           Layer.provide(hostLoginLockLayer),
-          Layer.provideMerge(NodeServices.layer),
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
         ),
       ),
       Effect.timeout("20 seconds"),
@@ -379,7 +379,10 @@ describe.skipIf(process.platform !== "linux")("Claude container sessions (Linux 
               Layer.provideMerge(ChildSessionJournal.layerNoop),
               Layer.provide(claudeSdkLive),
             ),
-          ).pipe(Layer.provide(hostLoginLockLayer), Layer.provideMerge(NodeServices.layer)),
+          ).pipe(
+            Layer.provide(hostLoginLockLayer),
+            Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+          ),
         ),
         Effect.timeout("20 seconds"),
       ),

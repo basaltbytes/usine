@@ -144,7 +144,7 @@ export class LlmProviderList extends Schema.Class<
    */
   providers: Schema.Array(LlmProviderSummary),
   /** Every slot the gateway serves, in catalog order. Gateways from before the provider catalog omit it. */
-  slots: Schema.optionalKey(Schema.Array(ServedSlot)),
+  slots: ServedSlot.pipe(Schema.Array, Schema.optionalKey),
 }) {
   /** Lists every slot of `catalog` in catalog order, exposing only the credential kinds of `providers`. */
   static fromProviders(catalog: ModelProviderCatalog, providers: LlmProviders): LlmProviderList {

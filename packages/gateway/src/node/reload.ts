@@ -1,6 +1,5 @@
 import { ProviderCredentials } from "../credentials/store.ts";
 import {
-  Crypto,
   Cause,
   ConfigProvider,
   Context,
@@ -12,6 +11,7 @@ import {
   Redacted,
   Semaphore,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 
 import { ChatGptLogins } from "../chatgpt/logins.ts";
 import type { EgressAllowlist } from "../egress/egress.ts";
@@ -184,7 +184,7 @@ export const gatewayReloadLayer = (started: StartupSettings, base: ConfigProvide
       const inForce = yield* SettingsInForce;
       const logins = yield* ChatGptLogins;
       const fileSystem = yield* FileSystem.FileSystem;
-      const crypto = yield* Crypto.Crypto;
+      const random = yield* SecureRandom.SecureRandom;
       const credentials = yield* Effect.serviceOption(ProviderCredentials);
       const oneAtATime = yield* Semaphore.make(1);
       const { domain, adminToken, callerKey, catalog } = started.settings;
@@ -250,7 +250,7 @@ export const gatewayReloadLayer = (started: StartupSettings, base: ConfigProvide
           .withPermits(1)(reload())
           .pipe(
             Effect.provideService(FileSystem.FileSystem, fileSystem),
-            Effect.provideService(Crypto.Crypto, crypto),
+            Effect.provideService(SecureRandom.SecureRandom, random),
           ),
       };
     }),

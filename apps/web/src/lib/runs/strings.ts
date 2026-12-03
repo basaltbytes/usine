@@ -116,7 +116,7 @@ export const runStateLine = (
     const { message, nextAttempt, retryAt, testedByAnotherRun } = run.providerRetry;
     const when = testedByAnotherRun
       ? "after another run's attempt tests the provider"
-      : `at ${timestampLabel(DateTime.formatIso(retryAt))}`;
+      : `at ${retryAt.pipe(DateTime.formatIso, timestampLabel)}`;
     return `Provider at capacity: ${message} Next try: attempt ${nextAttempt} ${when}.`;
   }
   const attempts = run.attempts.length;

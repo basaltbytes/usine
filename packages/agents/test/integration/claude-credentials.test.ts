@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { Config, Effect, FileSystem, Layer, Option, Schema } from "effect";
@@ -86,7 +86,9 @@ it.live(
         assert.equal(unavailable._tag, "HarnessUnavailableError");
       }),
     ).pipe(
-      Effect.provide(claudeSdkLive.pipe(Layer.provideMerge(NodeServices.layer))),
+      Effect.provide(
+        claudeSdkLive.pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+      ),
       Effect.provideService(HostLoginLock, { withLock: () => (effect) => effect }),
     ),
   180_000,

@@ -164,7 +164,7 @@ const TimelineData = Schema.Struct({
               hasNextPage: Schema.Boolean,
               endCursor: Schema.NullOr(Schema.String),
             }),
-            nodes: Schema.Array(Schema.NullOr(TimelineNode)),
+            nodes: TimelineNode.pipe(Schema.NullOr, Schema.Array),
           }),
         }),
       ),

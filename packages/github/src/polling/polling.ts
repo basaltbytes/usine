@@ -2,17 +2,8 @@ import { LabelTimeline, readLabelEvents } from "./label-events.ts";
 import { canonicalContent } from "./content.ts";
 import { ItemNumber } from "@usine/core/item";
 import { CommitSha, RepositoryName, splitRepositoryName } from "@usine/core/repository";
-import {
-  Array as Arr,
-  Clock,
-  Context,
-  Crypto,
-  DateTime,
-  Effect,
-  Layer,
-  Option,
-  Schema,
-} from "effect";
+import { Array as Arr, Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
+import { Digest } from "effect/crypto";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GitHubApp } from "../github-app.ts";
 import { isTransientStatus, retryTransientRequest } from "../retry.ts";
@@ -267,19 +258,19 @@ export class GitHubPolling extends Context.Service<
 >()("@usine/github/polling/polling/GitHubPolling") {
   /**
    * Provides REST change detection and GraphQL snapshots with the App's shared token.
-   * Uses the supplied HTTP client for requests and crypto service for SHA-256 content hashes.
+   * Uses the supplied HTTP client for requests and digest service for SHA-256 content hashes.
    */
   static readonly layer: Layer.Layer<
     GitHubPolling,
     never,
-    Crypto.Crypto | GitHubApp | HttpClient.HttpClient
+    Digest.Digest | GitHubApp | HttpClient.HttpClient
   > = Layer.effect(
     GitHubPolling,
     Effect.gen(function* () {
       const app = yield* GitHubApp;
-      const crypto = yield* Crypto.Crypto;
+      const digests = yield* Digest.Digest;
       const http = yield* HttpClient.HttpClient;
-      const contentHash = makeContentHash(crypto);
+      const contentHash = makeContentHash(digests);
 
       const execute = Effect.fn("GitHubPolling.execute")(function* (
         operation: GitHubOperation,
@@ -703,15 +694,12 @@ export {
   PayloadSnapshot,
 } from "./payload.ts";
 
-const makeContentHash = (crypto: Crypto.Crypto) =>
+const makeContentHash = (digests: Digest.Digest["Service"]) =>
   Effect.fn("GitHubPolling.contentHash")(function* (payload: Schema.Json) {
     const json = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Json))(
       canonicalContent(payload),
     );
     const encoded = new TextEncoder().encode(json);
-    // An in-memory SHA-256 digest fails only on a broken platform, so a failure is a defect.
-    const digest = yield* crypto.digest("SHA-256", encoded);
-    return ContentHash.make(
-      Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join(""),
-    );
+    const hash = yield* digests.digestHex(Digest.sha256, encoded);
+    return ContentHash.make(hash);
   }, Effect.orDie);

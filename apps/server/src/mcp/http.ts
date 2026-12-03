@@ -134,24 +134,26 @@ export const mcpRoutes = (allowedOrigins: ReadonlyArray<string>) =>
             yield* Effect.logInfo("MCP tool server started", { tools: visible.length });
             // A fresh memo map gives the server its own router instead of the enclosing one.
             const memoMap = yield* Layer.makeMemoMap;
-            return yield* HttpRouter.toHttpEffect(
-              Layer.effectDiscard(registerOperatorTools(visible, call)).pipe(
-                Layer.provideMerge(
-                  McpServer.layerHttp({
-                    name: "usine",
-                    version,
-                    path: MCP_PATH,
-                    protocols: MCP_PROTOCOLS,
-                    allowedOrigins,
-                    allowSessionTermination: true,
-                  }),
-                ),
+            return yield* registerOperatorTools(visible, call).pipe(
+              Layer.effectDiscard,
+              Layer.provideMerge(
+                McpServer.layerHttp({
+                  name: "usine",
+                  version,
+                  path: MCP_PATH,
+                  protocols: MCP_PROTOCOLS,
+                  allowedOrigins,
+                  allowSessionTermination: true,
+                }),
               ),
-            ).pipe(Effect.provideService(Layer.CurrentMemoMap, memoMap), Effect.orDie);
+              HttpRouter.toHttpEffect,
+              Effect.provideService(Layer.CurrentMemoMap, memoMap),
+              Effect.orDie,
+            );
           }),
         idleTimeToLive: "1 hour",
       });
-      const sessions = sessionTable(Duration.toMillis(MCP_SESSION_IDLE));
+      const sessions = MCP_SESSION_IDLE.pipe(Duration.toMillis, sessionTable);
       // Ends the session on its tool server, which keeps it until a DELETE. The auth guard also
       // covers the tool server's routes, so the DELETE carries the credential of `caller`, with
       // the CSRF token that a cookie `GET` doesn't send.

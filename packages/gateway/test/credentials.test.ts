@@ -99,31 +99,27 @@ const CredentialUpTo030 = Schema.Struct({
 });
 
 /** `provider-credentials.json` as gateways up to 0.3.0 decode it. */
-const FileUpTo030 = Schema.fromJsonString(
-  Schema.toCodecJson(
-    Schema.Record(
-      GatewaySlot,
-      Schema.Option(
-        Schema.Union([
-          Schema.TaggedStruct("AnthropicProvider", {
-            upstream: UpstreamBase,
-            credential: Schema.Union([
-              Schema.TaggedStruct("AnthropicApiKey", { key: Secret }),
-              AnthropicSubscriptionToken,
-            ]),
-          }),
-          Schema.TaggedStruct("OpenAiProvider", {
-            upstream: UpstreamBase,
-            credential: Schema.Union([
-              Schema.TaggedStruct("OpenAiApiKey", { key: Secret }),
-              ChatGptLogin,
-            ]),
-          }),
+const FileUpTo030 = Schema.Record(
+  GatewaySlot,
+  Schema.Option(
+    Schema.Union([
+      Schema.TaggedStruct("AnthropicProvider", {
+        upstream: UpstreamBase,
+        credential: Schema.Union([
+          Schema.TaggedStruct("AnthropicApiKey", { key: Secret }),
+          AnthropicSubscriptionToken,
         ]),
-      ),
-    ),
+      }),
+      Schema.TaggedStruct("OpenAiProvider", {
+        upstream: UpstreamBase,
+        credential: Schema.Union([
+          Schema.TaggedStruct("OpenAiApiKey", { key: Secret }),
+          ChatGptLogin,
+        ]),
+      }),
+    ]),
   ),
-);
+).pipe(Schema.toCodecJson, Schema.fromJsonString);
 
 /**
  * A stand-in for a provider's upstream that records the path and the `authorization` or
@@ -409,7 +405,7 @@ it.live(
         );
         assert.deepStrictEqual(next, {});
       }),
-    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer])),
 );
 
 it.live(
@@ -546,7 +542,7 @@ it.live(
         assert.notInclude(exposed, PLAN_KEY);
       }),
     ).pipe(
-      Effect.provide([NodeServices.layer, FetchHttpClient.layer]),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer]),
       Effect.provideService(Tracer.Tracer, tracer),
     );
   },
@@ -623,7 +619,7 @@ it.live(
           Array.from({ length: 4 }, () => ["/v1/responses", `Bearer ${openaiKey}`] as const),
         );
       }),
-    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer])),
 );
 
 it.live(
@@ -713,7 +709,7 @@ it.live(
           [plan.slot, "api-key"],
         ]);
       }),
-    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer])),
 );
 
 it.live("refuses to start from a credentials file with a cleartext upstream to another host", () =>
@@ -739,7 +735,7 @@ it.live("refuses to start from a credentials file with a cleartext upstream to a
       assert.isTrue(Exit.isFailure(started));
       assert.include(String(Exit.isFailure(started) ? started.cause : ""), "provider credentials");
     }),
-  ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+  ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer])),
 );
 
 it.effect("encodes each built-in credential with the kind that gateways up to 0.3.0 accept", () =>
@@ -848,7 +844,7 @@ it.live(
         assert.include(ignored[0], `"slotProvider":"${plan.id}"`);
         assert.notInclude(warnings.join("\n"), PLAN_KEY);
       }),
-    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer])),
 );
 
 it.live(
@@ -977,7 +973,7 @@ it.live(
         assert.notInclude(warnings.join("\n"), secret);
         assert.notInclude(warnings.join("\n"), PLAN_KEY);
       }),
-    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer])),
 );
 
 it.live(
@@ -1041,7 +1037,7 @@ it.live(
           ],
         );
       }),
-    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer])),
 );
 
 /** Builds the gateway over `catalog`, with its provider credentials in `directory`. */
@@ -1125,7 +1121,7 @@ it.live.each(BUILT_IN_KEYS)(
         assert.include(ignored[0], `"kind":"${kind}"`);
         assert.notInclude(warnings.join("\n"), key);
       }),
-    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer])),
 );
 
 it.live.each(BUILT_IN_KEYS)(
@@ -1163,7 +1159,7 @@ it.live.each(BUILT_IN_KEYS)(
         assert.include(ignored[0], `"slotProvider":"${builtIn.id}"`);
         assert.notInclude(warnings.join("\n"), PLAN_KEY);
       }),
-    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer])),
 );
 
 it.live(
@@ -1211,7 +1207,7 @@ it.live(
         assert.include(ignored[0], '"kind":"AnthropicProvider"');
         assert.notInclude(warnings.join("\n"), claudeToken);
       }),
-    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer])),
 );
 
 it.live(
@@ -1271,7 +1267,7 @@ it.live(
         assert.deepStrictEqual(remaining, []);
         assert.notInclude(file, authFile);
       }),
-    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer])),
 );
 
 /** A provider-credentials file read as JSON, so a test can copy one slot's record to another slot. */
@@ -1334,5 +1330,5 @@ it.live.each([
           [openai.slot, "ChatGptLogin"],
         ]);
       }),
-    ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer])),
 );

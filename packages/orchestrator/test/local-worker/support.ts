@@ -2,7 +2,7 @@ import { harnessesLive } from "@usine/agents/harness/node";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { jsonKey } from "@usine/core/json-key";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { UsineConfig } from "@usine/config/factory";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
@@ -94,7 +94,7 @@ export const workerCredential = (value: Redacted.Redacted<string>) =>
   });
 
 export const credentialLayer = Layer.succeed(CredentialProvider)({
-  issue: () => Effect.succeed(workerCredential(Redacted.make(TOKEN))),
+  issue: () => Redacted.make(TOKEN).pipe(workerCredential, Effect.succeed),
 });
 
 export const run = Effect.fn("test.git")(function* (
@@ -273,4 +273,4 @@ export const withLocalEngine = <A, E, R>(
       const engine = yield* RunEngine;
       return yield* use({ engine, instance, remote });
     }).pipe(Effect.provide(localRuntime(instance, remote, options)));
-  }).pipe(Effect.provide(NodeServices.layer));
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));

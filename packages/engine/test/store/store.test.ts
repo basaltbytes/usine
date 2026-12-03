@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ModelId } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -29,7 +29,7 @@ describe("run store", () => {
         ).pipe(Effect.scoped, Effect.flip);
         assert.strictEqual(failure._tag, "EnginePersistenceError");
         assert.strictEqual(failure.operation, "open local database");
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 
   it.live("reads the parent model of an attempt row that an earlier version stored", () =>

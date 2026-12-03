@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -100,7 +100,7 @@ it.live(
       }).pipe(Effect.timeout("10 seconds"));
       yield* Scope.close(secondScope, Exit.void);
     }).pipe(
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.provideService(ReconcileInterval, "50 millis"),
     ),
   LIVE_TEST_TIMEOUT,

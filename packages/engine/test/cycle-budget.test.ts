@@ -1,6 +1,6 @@
 import { jsonKey } from "@usine/core/json-key";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { DatabaseSync } from "node:sqlite";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -88,7 +88,7 @@ const withDirectory = <A, E, R>(work: (directory: InstanceDirectory) => Effect.E
     });
     const directory = InstanceDirectory.make(currentDirectory);
     return yield* work(directory);
-  }).pipe(Effect.provide(NodeServices.layer));
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
 
 /** Reads the rows of `usine_cycle_ask_closures`. */
 const askClosures = (directory: InstanceDirectory) =>

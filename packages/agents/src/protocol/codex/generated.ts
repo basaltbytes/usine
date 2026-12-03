@@ -62,7 +62,7 @@ export const WorkspaceWriteSandboxPolicy = Schema.Struct({
   excludeTmpdirEnvVar: Schema.optionalKey(Schema.Boolean),
   networkAccess: Schema.optionalKey(Schema.Boolean),
   type: Schema.Literal("workspaceWrite"),
-  writableRoots: Schema.optionalKey(Schema.Array(AbsolutePathBuf)),
+  writableRoots: AbsolutePathBuf.pipe(Schema.Array, Schema.optionalKey),
 });
 
 export const SandboxPolicy = Schema.Union([
@@ -245,7 +245,7 @@ export const TextElement = Schema.Struct({
 
 export const TextUserInput = Schema.Struct({
   text: Schema.String,
-  text_elements: Schema.optionalKey(Schema.Array(TextElement)),
+  text_elements: TextElement.pipe(Schema.Array, Schema.optionalKey),
   type: Schema.Literal("text"),
 });
 
@@ -471,9 +471,9 @@ export const PlanThreadItem = Schema.Struct({
 export const ReasoningThreadItem = Schema.Struct({
   completedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   startedAtMs: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
-  content: Schema.optionalKey(Schema.Array(Schema.String)),
+  content: Schema.String.pipe(Schema.Array, Schema.optionalKey),
   id: Schema.String,
-  summary: Schema.optionalKey(Schema.Array(Schema.String)),
+  summary: Schema.String.pipe(Schema.Array, Schema.optionalKey),
   type: Schema.Literal("reasoning"),
 });
 
@@ -817,7 +817,7 @@ export const ImageGenerationThreadItem = Schema.Union([
     failure: Schema.optionalKey(Schema.Union([ImageGenerationFailure, Schema.Null])),
     generationId: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
     id: Schema.String,
-    inputImages: Schema.optionalKey(Schema.Array(ImageGenerationInputImage)),
+    inputImages: ImageGenerationInputImage.pipe(Schema.Array, Schema.optionalKey),
     revisedPrompt: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
     savedPath: Schema.optionalKey(Schema.Union([AbsolutePathBuf, Schema.Null])),
     status: Schema.String,
@@ -831,7 +831,7 @@ export const ImageGenerationThreadItem = Schema.Union([
     failure: Schema.optionalKey(Schema.Union([ImageGenerationFailure, Schema.Null])),
     generationId: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
     id: Schema.String,
-    inputImages: Schema.optionalKey(Schema.Array(ImageGenerationInputImage)),
+    inputImages: ImageGenerationInputImage.pipe(Schema.Array, Schema.optionalKey),
     revisedPrompt: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
     savedPath: Schema.optionalKey(Schema.Union([AbsolutePathBuf, Schema.Null])),
     status: Schema.String,
@@ -942,8 +942,8 @@ export const ThreadResumeResponse = Schema.Struct({
   approvalsReviewer: ApprovalsReviewer,
   collaborationMode: Schema.optionalKey(Schema.Union([CollaborationMode, Schema.Null])),
   cwd: AbsolutePathBuf,
-  disabledPluginIds: Schema.optionalKey(Schema.Array(Schema.String)),
-  instructionSources: Schema.optionalKey(Schema.Array(LegacyAppPathString)),
+  disabledPluginIds: Schema.String.pipe(Schema.Array, Schema.optionalKey),
+  instructionSources: LegacyAppPathString.pipe(Schema.Array, Schema.optionalKey),
   itemsBackwardsCursor: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
   model: Schema.String,
   modelProvider: Schema.String,
@@ -958,8 +958,8 @@ export const ThreadStartResponse = Schema.Struct({
   approvalPolicy: AskForApproval,
   approvalsReviewer: ApprovalsReviewer,
   cwd: AbsolutePathBuf,
-  disabledPluginIds: Schema.optionalKey(Schema.Array(Schema.String)),
-  instructionSources: Schema.optionalKey(Schema.Array(LegacyAppPathString)),
+  disabledPluginIds: Schema.String.pipe(Schema.Array, Schema.optionalKey),
+  instructionSources: LegacyAppPathString.pipe(Schema.Array, Schema.optionalKey),
   model: Schema.String,
   modelProvider: Schema.String,
   reasoningEffort: Schema.optionalKey(Schema.Union([ReasoningEffort, Schema.Null])),
@@ -1157,7 +1157,7 @@ export const ModelUpgradeInfo = Schema.Struct({
 });
 
 export const Model = Schema.Struct({
-  additionalSpeedTiers: Schema.optionalKey(Schema.Array(Schema.String)),
+  additionalSpeedTiers: Schema.String.pipe(Schema.Array, Schema.optionalKey),
   availabilityNux: Schema.optionalKey(Schema.Union([ModelAvailabilityNux, Schema.Null])),
   availableAccessPrograms: Schema.optionalKey(Schema.Union([ModelAccessPrograms, Schema.Null])),
   defaultReasoningEffort: ReasoningEffort,
@@ -1166,12 +1166,12 @@ export const Model = Schema.Struct({
   displayName: Schema.String,
   hidden: Schema.Boolean,
   id: Schema.String,
-  inputModalities: Schema.optionalKey(Schema.Array(InputModality)),
+  inputModalities: InputModality.pipe(Schema.Array, Schema.optionalKey),
   isDefault: Schema.Boolean,
   model: Schema.String,
   modelSpecialty: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
   multiAgentVersion: Schema.optionalKey(Schema.Union([MultiAgentVersion, Schema.Null])),
-  serviceTiers: Schema.optionalKey(Schema.Array(ModelServiceTier)),
+  serviceTiers: ModelServiceTier.pipe(Schema.Array, Schema.optionalKey),
   supportedReasoningEfforts: Schema.Array(ReasoningEffortOption),
   supportsPersonality: Schema.optionalKey(Schema.Boolean),
   upgrade: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),

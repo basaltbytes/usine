@@ -175,7 +175,10 @@ export const localPlacesFor = Effect.fn("LocalExecutor.places")(function* (
       ) =>
         credential.refresh().pipe(
           Effect.catchTag("PlatformError", (cause) =>
-            Effect.fail(failedTo(operation, "Can't write the attempt's credential files")(cause)),
+            cause.pipe(
+              failedTo(operation, "Can't write the attempt's credential files"),
+              Effect.fail,
+            ),
           ),
           Effect.andThen(
             execute(operation, command, args, {

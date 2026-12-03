@@ -251,7 +251,7 @@ export const remoteInput = <E, R>(host: RemoteHost, input: Stream.Stream<Uint8Ar
   return Stream.concat(
     Stream.suspend(() => {
       const exports = Object.entries(variables).map(
-        ([name, value]) => `export ${name}=${quote(Redacted.value(value))}`,
+        ([name, value]) => `export ${name}=${value.pipe(Redacted.value, quote)}`,
       );
       return Stream.make(new TextEncoder().encode(`${Base64.encode(exports.join(";"))}\n`));
     }),

@@ -1,5 +1,5 @@
 import { harnessesLive } from "@usine/agents/harness/node";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { ChildSessionBudget } from "@usine/core/agent/session";
 import { AttemptId, AttemptTask } from "@usine/core/attempt";
@@ -29,10 +29,14 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
 import { stubAttemptRuntime, StubStorage } from "@usine/durable/testing";
 import { testBotAccount } from "../support/github-app.ts";
 import { LIVE_TEST_TIMEOUT, harnessReady, makeRemote, testAgent } from "./support.ts";
+
+/** Returns the command's arguments with any `Redacted` value revealed. */
+const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
 it.effect(
   "renewed Git and gh credentials reach existing child environments and the salvage push after three hours",
@@ -76,7 +80,11 @@ it.effect(
             environment = { ...command.options.env };
             // The token file is removed with the Attempt scope; read it while the push runs.
             const tokenFile = command.options.env?.USINE_GITHUB_TOKEN_FILE;
-            if (command.args.includes("push") && tokenFile !== undefined)
+            if (
+              plainArgs(command).includes("push") &&
+              tokenFile !== undefined &&
+              !Redacted.isRedacted(tokenFile)
+            )
               pushToken = yield* fs.readFileString(tokenFile);
           }
           return yield* spawner.spawn(command);
@@ -122,7 +130,7 @@ it.effect(
         const inherited = { ...environment };
         assert.strictEqual(minted, 1);
         const configuration = inherited.GH_CONFIG_DIR;
-        assert(configuration !== undefined);
+        assert(configuration !== undefined && !Redacted.isRedacted(configuration));
         for (let hour = 1; hour <= 3; hour += 1) {
           yield* TestClock.adjust("55 minutes");
           assert.strictEqual(minted, hour + 1);
@@ -169,6 +177,6 @@ it.effect(
         yield* TestClock.adjust("2 hours");
         assert.strictEqual(minted, releasedCount);
       }).pipe(Effect.provide(runtime), Effect.provideService(Clock.Clock, clock));
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   LIVE_TEST_TIMEOUT,
 );

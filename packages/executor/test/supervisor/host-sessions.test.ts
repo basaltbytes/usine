@@ -2,7 +2,7 @@
 // @effect-diagnostics newPromise:off
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { readFile } from "node:fs/promises";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ExecShell, LocalProcess } from "@usine/agents/child-host";
 import {
@@ -215,6 +215,7 @@ const withClaude = <A, E>(
       Layer.succeedContext(logins),
       claudeSdk(launches),
       NodeServices.layer,
+      NodeCrypto.layer,
     );
     const harnesses = registry("claude", claudeRuntime).pipe(Layer.provide(shared));
     const context = yield* Layer.build(

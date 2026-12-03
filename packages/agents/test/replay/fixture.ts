@@ -4,7 +4,8 @@ import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, ChildSession } from "@usine/core/agent/session";
 import { GatewayCredentialKind, WorkerName } from "@usine/core/worker";
-import { Crypto, Deferred, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
+import { Deferred, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
+import type { SecureRandom } from "effect/crypto";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
@@ -306,7 +307,7 @@ export const openFixture = (
       | CodexAppServer
       | HostLoginLock
       | ChildProcessSpawner.ChildProcessSpawner
-      | Crypto.Crypto
+      | SecureRandom.SecureRandom
     > = provider === "claude" ? claudeChildLayer : codexChildLayer;
     const backend = childLayer.pipe(
       Layer.provideMerge(ChildSessionJournal.layerNoop),

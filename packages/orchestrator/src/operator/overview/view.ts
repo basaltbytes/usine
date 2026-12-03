@@ -56,11 +56,11 @@ export class ProjectView extends Schema.Class<
    * Every open run and the latest 50 closed runs across the instance, newest first within each
    * repository. Absent from a summary.
    */
-  runs: Schema.optionalKey(Schema.Array(RunSummaryView)),
+  runs: RunSummaryView.pipe(Schema.Array, Schema.optionalKey),
   /** The task cards grouped into the project lanes. */
   board: BoardView,
   /** The repository's label catalog, used to color badges on cards and lanes. Absent from a summary. */
-  labels: Schema.optionalKey(Schema.Array(LabelView)),
+  labels: LabelView.pipe(Schema.Array, Schema.optionalKey),
   /** Failures from creating this Project's declared labels, which don't block the Board. */
   preflightFindings: Schema.Array(LabelPreflightFinding),
 }) {}

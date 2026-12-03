@@ -2,7 +2,7 @@ import type { MachineProvider, WorkerName } from "@usine/core/worker";
 import { DateTime, Effect, FileSystem, Schema, SynchronizedRef } from "effect";
 import { MachineStarts, WorkerCapabilityError } from "../../executor.ts";
 
-const CountsJson = Schema.fromJsonString(Schema.Array(MachineStarts));
+const CountsJson = MachineStarts.pipe(Schema.Array, Schema.fromJsonString);
 
 /** Persists daily creation counts independently of machine deletion. */
 export const machineStartsFor = Effect.fn("SshExecutor.machineStartsFor")(function* (file: string) {

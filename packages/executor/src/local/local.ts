@@ -6,7 +6,8 @@ import type { BrainSpec } from "@usine/core/agent/brain";
 import type { RepositoryName } from "@usine/core/repository";
 import { InstanceDirectory } from "@usine/core/instance";
 import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
-import { Crypto, Effect, FileSystem, Layer, Option, Path, Result } from "effect";
+import { Effect, FileSystem, Layer, Option, Path, Result } from "effect";
+import type { Digest } from "effect/crypto";
 import { ChildProcessSpawner } from "effect/process";
 import { platform, totalmem } from "node:os";
 import { allowlistedEnvironment } from "../child-command.ts";
@@ -225,7 +226,7 @@ export const layer = (
   | AttemptRuntime
   | Harnesses
   | CredentialProvider
-  | Crypto.Crypto
+  | Digest.Digest
   | FileSystem.FileSystem
   | Path.Path
   | ChildProcessSpawner.ChildProcessSpawner

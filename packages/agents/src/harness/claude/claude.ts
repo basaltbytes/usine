@@ -30,7 +30,6 @@ import {
 } from "@usine/core/agent/session";
 import {
   type Cause,
-  Crypto,
   DateTime,
   Deferred,
   Duration,
@@ -47,6 +46,7 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { ChildProcessSpawner } from "effect/process";
 import {
   type AgentCapacityError,
@@ -239,7 +239,7 @@ const makeClaudeSessions = Effect.gen(function* () {
   const sdk = yield* ClaudeSdk;
   const logins = yield* HostLoginLock;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const crypto = yield* Crypto.Crypto;
+  const random = yield* SecureRandom.SecureRandom;
 
   /**
    * Acquires the spec's Claude login lock in a fiber of the current scope and returns an effect
@@ -255,27 +255,21 @@ const makeClaudeSessions = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan(fields);
     const held = yield* Deferred.make<void>();
     const released = yield* Deferred.make<void>();
-    yield* Effect.forkScoped(
-      logins.withLock(
-        Harness.make("claude"),
-        spec.worker,
-        spec.machine,
-      )(
-        Deferred.succeed(held, undefined).pipe(
-          Effect.andThen(Deferred.await(released)),
-          Effect.timeoutOption(LOGIN_WINDOW),
-          Effect.flatMap(
-            Option.match({
-              onSome: () => Effect.void,
-              onNone: () =>
-                Effect.logWarning(
-                  "Claude child showed no sign of its login in time; releasing its Claude login lock",
-                  fields,
-                ),
-            }),
-          ),
-        ),
+    yield* Deferred.succeed(held, undefined).pipe(
+      Effect.andThen(Deferred.await(released)),
+      Effect.timeoutOption(LOGIN_WINDOW),
+      Effect.flatMap(
+        Option.match({
+          onSome: () => Effect.void,
+          onNone: () =>
+            Effect.logWarning(
+              "Claude child showed no sign of its login in time; releasing its Claude login lock",
+              fields,
+            ),
+        }),
       ),
+      logins.withLock(Harness.make("claude"), spec.worker, spec.machine),
+      Effect.forkScoped,
     );
     yield* Deferred.await(held);
     yield* Effect.logDebug("Holding the Claude login lock to launch the child", fields);
@@ -540,7 +534,7 @@ const makeClaudeSessions = Effect.gen(function* () {
     const pauseAtBoundary: HookCallback = async (_input, _id, options) => {
       await Effect.runPromiseWith(context)(
         Effect.acquireUseRelease(
-          Effect.forkIn(Effect.flatten(Deferred.await(boundary)), scope),
+          boundary.pipe(Deferred.await, Effect.flatten, Effect.forkIn(scope)),
           Fiber.join,
           Fiber.interrupt,
         ),
@@ -553,12 +547,13 @@ const makeClaudeSessions = Effect.gen(function* () {
     const reference = yield* Option.match(startReference(start), {
       onSome: Effect.succeed,
       onNone: () =>
-        crypto.randomUUIDv4().pipe(
-          Effect.orDie,
-          Effect.map((id) =>
-            HarnessSession.make({ id: HarnessSessionId.make(id), cwd: spec.cwd, home }),
+        random
+          .uuidV4()
+          .pipe(
+            Effect.map((id) =>
+              HarnessSession.make({ id: HarnessSessionId.make(id), cwd: spec.cwd, home }),
+            ),
           ),
-        ),
     });
     const options: ClaudeQueryOptions = {
       ...optionsFor(spec, start, reference.id),
@@ -572,7 +567,7 @@ const makeClaudeSessions = Effect.gen(function* () {
     // Login-lock retries finish before the session starts.
     const startsIdle = policy.restored.paused || Option.isSome(policy.restored.idle);
     // Claude names a message with a client UUID on each result that consumed it.
-    const clientId = crypto.randomUUIDv4().pipe(Effect.orDie);
+    const clientId = random.uuidV4();
     const prompts = startsIdle
       ? []
       : yield* Effect.forEach(Option.toArray(startPrompt(start)), (text) =>
@@ -882,7 +877,7 @@ const makeClaudeSessions = Effect.gen(function* () {
           Result.succeed(message),
         ),
         Stream.catch((error): Stream.Stream<Result.Result<Schema.Json, SessionOperationError>> =>
-          Stream.make(Result.fail(error)),
+          error.pipe(Result.fail, Stream.make),
         ),
         Stream.runFoldEffect(
           () => Option.none<SessionOperationError>(),

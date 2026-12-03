@@ -499,7 +499,7 @@ describe("the recovery of a session from a lost harness process", () => {
           yield* Deferred.await(harness.failing);
           assert.isTrue((yield* harness.intervene(second, onDelivery(second.id))).queued);
           yield* Deferred.succeed(harness.failed, undefined);
-          const error = yield* Effect.flip(Fiber.join(harness.result));
+          const error = yield* harness.result.pipe(Fiber.join, Effect.flip);
           assert.strictEqual(error, lost);
           const refused = yield* Effect.flip(
             harness.intervene(Steer.make({ message: "Use pnpm." }), noDelivery),
@@ -611,7 +611,7 @@ describe("the recovery of a session from a lost harness process", () => {
         const harness = yield* scripted("lost-during-history", { historyLoses: true });
         yield* Effect.forkChild(harness.recovery.loop);
         yield* Queue.fail(harness.first, lost);
-        const error = yield* Effect.flip(Fiber.join(harness.result));
+        const error = yield* harness.result.pipe(Fiber.join, Effect.flip);
         assert.strictEqual(error, lost);
         assert.strictEqual(harness.steps.filter((step) => step === "reopen").length, 3);
         assert.isFalse(
@@ -670,7 +670,7 @@ describe("the recovery of a session from a lost harness process", () => {
         });
         yield* Effect.forkChild(harness.recovery.loop);
         yield* Queue.fail(harness.first, lost);
-        const error = yield* Effect.flip(Fiber.join(harness.result));
+        const error = yield* harness.result.pipe(Fiber.join, Effect.flip);
         assert.strictEqual(error._tag, "ContinuationLimitError");
         assert.strictEqual(
           error.message,
@@ -716,7 +716,7 @@ describe("the recovery of a session from a lost harness process", () => {
         const harness = yield* scripted(name, { host });
         yield* Effect.forkChild(harness.recovery.loop);
         yield* end(harness.first);
-        const error = yield* Effect.flip(Fiber.join(harness.result));
+        const error = yield* harness.result.pipe(Fiber.join, Effect.flip);
         assert.strictEqual(error.message, message);
         assert.deepStrictEqual(harness.steps, [`fail: ${message}`]);
       }),
@@ -743,7 +743,7 @@ describe("the recovery of a session from a lost harness process", () => {
       yield* Queue.fail(harness.first, lost);
       yield* Queue.end(harness.second);
       yield* Fiber.join(loop);
-      const error = yield* Effect.flip(Fiber.join(harness.result));
+      const error = yield* harness.result.pipe(Fiber.join, Effect.flip);
       assert.strictEqual(error, outside);
       assert.deepStrictEqual(harness.steps, []);
     }),
@@ -776,7 +776,7 @@ describe("the recovery of a session from a lost harness process", () => {
       const harness = yield* scripted("reopen-fails", { reopenFails: true });
       yield* Effect.forkChild(harness.recovery.loop);
       yield* Queue.fail(harness.first, lost);
-      const error = yield* Effect.flip(Fiber.join(harness.result));
+      const error = yield* harness.result.pipe(Fiber.join, Effect.flip);
       assert.strictEqual(error._tag, "SessionInterruptedError");
       assert.deepStrictEqual(harness.steps, [
         "processLost",
@@ -813,7 +813,7 @@ describe("the recovery of a session from a lost harness process", () => {
       yield* Deferred.await(harness.failing);
       yield* harness.recovery.report(lost);
       yield* Deferred.succeed(harness.failed, undefined);
-      const error = yield* Effect.flip(Fiber.join(harness.result));
+      const error = yield* harness.result.pipe(Fiber.join, Effect.flip);
       assert.strictEqual(error._tag, "SessionInterruptedError");
       assert.deepStrictEqual(harness.steps, [
         "processLost",

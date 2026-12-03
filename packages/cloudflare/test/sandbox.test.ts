@@ -303,7 +303,7 @@ describe("sandbox routes", () => {
     () =>
       Effect.gen(function* () {
         const { state, layer } = served();
-        const lease = DateTime.makeUnsafe(Duration.toMillis(LEASE));
+        const lease = LEASE.pipe(Duration.toMillis, DateTime.makeUnsafe);
         const current = yield* lease.pipe(storedSandbox, Schema.encodeEffect(StoredSandbox));
         const earlier = yield* Schema.decodeEffect(StoredSandbox)(
           Struct.omit(current, ["providerHosts"]),
@@ -455,14 +455,14 @@ describe("sandbox keepalive alarm", () => {
   it.effect("keeps a leased container running and sets the next alarm", () => {
     const { state, layer } = fakeSandbox();
     state.running = true;
-    state.stored = Option.some(storedSandbox(DateTime.makeUnsafe(Duration.toMillis(LEASE))));
+    state.stored = LEASE.pipe(Duration.toMillis, DateTime.makeUnsafe, storedSandbox, Option.some);
     return Effect.gen(function* () {
       yield* TestClock.adjust("1 hour");
       yield* keepAlive();
 
       expect(state.keepAlives).toBe(1);
       expect(Option.map(state.alarm, DateTime.toEpochMillis)).toEqual(
-        Option.some(Duration.toMillis(Duration.sum(Duration.hours(1), Duration.minutes(4)))),
+        Duration.hours(1).pipe(Duration.sum(Duration.minutes(4)), Duration.toMillis, Option.some),
       );
     }).pipe(Effect.provide(layer));
   });
@@ -470,7 +470,9 @@ describe("sandbox keepalive alarm", () => {
   it.effect("keeps a held container running after its lease expired", () => {
     const { state, layer } = fakeSandbox();
     state.running = true;
-    state.stored = Option.some(storedSandbox(DateTime.makeUnsafe(Duration.toMillis(LEASE)), true));
+    state.stored = Option.some(
+      storedSandbox(LEASE.pipe(Duration.toMillis, DateTime.makeUnsafe), true),
+    );
     return Effect.gen(function* () {
       yield* TestClock.adjust("3 days");
       yield* keepAlive();
@@ -483,7 +485,7 @@ describe("sandbox keepalive alarm", () => {
   it.effect("lets the container stop once usine stopped renewing its lease", () => {
     const { state, layer } = fakeSandbox();
     state.running = true;
-    state.stored = Option.some(storedSandbox(DateTime.makeUnsafe(Duration.toMillis(LEASE))));
+    state.stored = LEASE.pipe(Duration.toMillis, DateTime.makeUnsafe, storedSandbox, Option.some);
     return Effect.gen(function* () {
       yield* TestClock.adjust("3 hours");
       yield* keepAlive();

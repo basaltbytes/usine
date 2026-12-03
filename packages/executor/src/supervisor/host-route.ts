@@ -36,7 +36,6 @@ import {
 import {
   type Array as Arr,
   Context,
-  Crypto,
   DateTime,
   Effect,
   FileSystem,
@@ -46,6 +45,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient, Headers, HttpClient, HttpClientRequest } from "effect/http";
 import { type ModelRoute, ModelRouteError, type SupervisorRoute } from "./route.ts";
 
@@ -81,16 +81,18 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
   options: HostRouteOptions,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const crypto = yield* Crypto.Crypto;
+  const random = yield* SecureRandom.SecureRandom;
   const client = yield* HttpClient.HttpClient;
   const tokenUrl = options.tokenUrl ?? CHATGPT_TOKEN_URL;
   const lock = yield* Semaphore.make(1);
   /** The access tokens that a 401 already refreshed, so another 401 for one refreshes nothing. */
   const refused = new Set<string>();
-  const withHost = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Crypto.Crypto>) =>
+  const withHost = <A, E>(
+    effect: Effect.Effect<A, E, FileSystem.FileSystem | SecureRandom.SecureRandom>,
+  ) =>
     effect.pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.provideService(Crypto.Crypto, crypto),
+      Effect.provideService(SecureRandom.SecureRandom, random),
     );
 
   const read = (slot: GatewaySlot) =>

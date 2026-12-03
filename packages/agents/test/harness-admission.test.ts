@@ -76,11 +76,11 @@ const orchestrator = AdmissionContext.make({ placement: "orchestrator", credenti
 describe("brain admission", () => {
   it("admits coding agents on supported workers and returns adapter reasons for every remote Pi refusal", () => {
     for (const id of catalog.ids.filter((harness) => harness !== "opencode"))
-      assert(Result.isSuccess(admitBrain(catalog, codingAgent, brain(id), local)));
+      admitBrain(catalog, codingAgent, brain(id), local).pipe(Result.isSuccess, assert);
     for (const placement of ["ssh", "container", "sandbox"] as const) {
       const context = AdmissionContext.make({ placement, credential: "api-key" });
       for (const id of ["claude", "codex"])
-        assert(Result.isSuccess(admitBrain(catalog, codingAgent, brain(id), context)));
+        admitBrain(catalog, codingAgent, brain(id), context).pipe(Result.isSuccess, assert);
       const opencode = admitBrain(catalog, codingAgent, brain("opencode"), context);
       if (placement === "sandbox") {
         assert(Result.isFailure(opencode));
@@ -95,16 +95,12 @@ describe("brain admission", () => {
 
   it("admits OpenCode on an API key, from the attempt or the gateway, and refuses a login", () => {
     for (const credential of ["api-key", "gateway", "gateway-api-key"] as const)
-      assert(
-        Result.isSuccess(
-          admitBrain(
-            catalog,
-            codingAgent,
-            brain("opencode"),
-            AdmissionContext.make({ placement: "local", credential }),
-          ),
-        ),
-      );
+      admitBrain(
+        catalog,
+        codingAgent,
+        brain("opencode"),
+        AdmissionContext.make({ placement: "local", credential }),
+      ).pipe(Result.isSuccess, assert);
     // A local worker gives its children only the host's login.
     for (const [placement, credential] of [
       ["ssh", "host-login"],
@@ -132,7 +128,7 @@ describe("brain admission", () => {
     const admits = (placement: Placement, credential: CredentialRoute) =>
       admitBrain(catalog, codingAgent, go, AdmissionContext.make({ placement, credential }));
     for (const credential of ["gateway", "gateway-api-key"] as const)
-      assert(Result.isSuccess(admits("ssh", credential)));
+      admits("ssh", credential).pipe(Result.isSuccess, assert);
     const refused = admits("ssh", "api-key");
     assert(Result.isFailure(refused));
     assert.deepStrictEqual(refused.failure.missing, [
@@ -143,16 +139,12 @@ describe("brain admission", () => {
       }),
     ]);
     // A bare model is OpenAI's, which an attempt API key reaches.
-    assert(
-      Result.isSuccess(
-        admitBrain(
-          catalog,
-          codingAgent,
-          brain("opencode"),
-          AdmissionContext.make({ placement: "ssh", credential: "api-key" }),
-        ),
-      ),
-    );
+    admitBrain(
+      catalog,
+      codingAgent,
+      brain("opencode"),
+      AdmissionContext.make({ placement: "ssh", credential: "api-key" }),
+    ).pipe(Result.isSuccess, assert);
   });
 
   it("refuses unregistered harnesses and unsupported credentials", () => {
@@ -201,31 +193,19 @@ describe("brain admission", () => {
     const descriptor = catalog.descriptors[0];
     assert(descriptor !== undefined);
     const profile = descriptor.capabilities[0];
-    assert(Option.isNone(CapabilityProfile.makeOption({ ...profile, supported: [] })));
-    assert(
-      Option.isNone(
-        CapabilityProfile.makeOption({
-          ...profile,
-          lacking: [...profile.lacking, ...profile.lacking],
-        }),
-      ),
+    CapabilityProfile.makeOption({ ...profile, supported: [] }).pipe(Option.isNone, assert);
+    CapabilityProfile.makeOption({
+      ...profile,
+      lacking: [...profile.lacking, ...profile.lacking],
+    }).pipe(Option.isNone, assert);
+    HarnessDescriptor.makeOption({ ...descriptor, capabilities: [profile, profile] }).pipe(
+      Option.isNone,
+      assert,
     );
-    assert(
-      Option.isNone(
-        HarnessDescriptor.makeOption({ ...descriptor, capabilities: [profile, profile] }),
-      ),
-    );
-    assert(
-      Option.isNone(
-        CapabilityProfile.makeOption({
-          ...profile,
-          lacking: [
-            ...profile.lacking,
-            Lacking.make({ capability: "steer", reason: "unsupported" }),
-          ],
-        }),
-      ),
-    );
+    CapabilityProfile.makeOption({
+      ...profile,
+      lacking: [...profile.lacking, Lacking.make({ capability: "steer", reason: "unsupported" })],
+    }).pipe(Option.isNone, assert);
   });
 
   it("admits and refuses a role declared here from its requirements", () => {
@@ -238,7 +218,7 @@ describe("brain admission", () => {
     ]);
     const container = AdmissionContext.make({ placement: "container", credential: "api-key" });
     // Claude Code closes its own tools; Codex can't yet.
-    assert(Result.isSuccess(admitBrain(catalog, reviewer, brain("claude"), container)));
+    admitBrain(catalog, reviewer, brain("claude"), container).pipe(Result.isSuccess, assert);
     const refused = admitBrain(catalog, reviewer, brain("codex"), container);
     assert(Result.isFailure(refused));
     assert.strictEqual(refused.failure.role, "reviewer");

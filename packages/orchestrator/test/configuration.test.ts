@@ -646,7 +646,7 @@ describe("Configuration view", () => {
         assert.strictEqual(missing.settings.supervisor?.unavailable, credential.message);
         const preparing = yield* readConfigurationOf(
           supervisorFiles,
-          sandboxWith(Option.some(sandboxReason)),
+          sandboxReason.pipe(Option.some, sandboxWith),
         );
         assert.strictEqual(preparing.settings.supervisor?.unavailable, sandboxReason.message);
       }),

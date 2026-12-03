@@ -101,7 +101,7 @@ export const sshCredentialsFor = Effect.fn("SshExecutor.credentialsFor")(functio
     ) {
       yield* Effect.annotateCurrentSpan({ host: machine.shell.destination, directory });
       const payload = Redacted.make(
-        `${Redacted.value(value)}\n${ghHostsConfig(Redacted.value(value))}`,
+        `${Redacted.value(value)}\n${value.pipe(Redacted.value, ghHostsConfig)}`,
       );
       yield* commands
         .runWithInput(

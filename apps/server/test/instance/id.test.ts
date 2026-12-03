@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 // Synchronous Node path callbacks retain the host platform’s path semantics.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { Effect, Schema } from "effect";
 import { afterEach, assert, describe, it } from "@effect/vitest";
 import { InstanceIdError, instanceIdOf } from "../../src/instance/id.ts";
@@ -35,10 +35,10 @@ describe("instance ID", () => {
       const files = lockedFolderFiles();
 
       const first = yield* Effect.promise(() =>
-        run(instanceIdOf(files).pipe(Effect.provide(NodeServices.layer))),
+        run(instanceIdOf(files).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]))),
       );
       const second = yield* Effect.promise(() =>
-        run(instanceIdOf(files).pipe(Effect.provide(NodeServices.layer))),
+        run(instanceIdOf(files).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]))),
       );
 
       assert.strictEqual(second, first);
@@ -52,7 +52,12 @@ describe("instance ID", () => {
       writeFileSync(files.id, "github-app-4242\n");
 
       const error = yield* Effect.promise(() =>
-        run(instanceIdOf(files).pipe(Effect.flip, Effect.provide(NodeServices.layer))),
+        run(
+          instanceIdOf(files).pipe(
+            Effect.flip,
+            Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+          ),
+        ),
       );
 
       const matchesError = Schema.is(InstanceIdError)(error);

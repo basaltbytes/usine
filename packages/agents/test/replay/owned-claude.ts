@@ -1,7 +1,7 @@
 // SDK replay controls require an async iterator.
 // @effect-diagnostics asyncFunction:off
 import { assert } from "@effect/vitest";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { Effect, FileSystem, Layer, Schema } from "effect";
 import { claudeChildLayer } from "../../src/harness/claude/claude.ts";
 import { ClaudeSdk, claudeSdkLive } from "../../src/harness/claude/sdk.ts";
@@ -179,7 +179,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     Layer.provideMerge(ChildSessionJournal.layerNoop),
     Layer.provide(replaySdk),
     Layer.provide(Layer.succeed(HostLoginLock)({ withLock: () => (effect) => effect })),
-    Layer.provide(NodeServices.layer),
+    Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
   const save = Effect.gen(function* () {
     if (fault === "transport-loss") {

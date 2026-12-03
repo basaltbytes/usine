@@ -7,7 +7,8 @@ import { CycleGeneration } from "@usine/core/cycle-budget";
 import { RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
 import * as RunState from "@usine/core/run/state";
-import { type Brand, Crypto, DateTime, Effect, Match, Option, Schema } from "effect";
+import { type Brand, DateTime, Effect, Match, Option, Schema } from "effect";
+import { Digest } from "effect/crypto";
 import { RunDatabase } from "../database/database.ts";
 import {
   Claimed,
@@ -55,7 +56,7 @@ export class Claim extends Schema.Class<Claim, Brand.Brand<"@usine/engine/store/
 export const claimOperations = Effect.gen(function* () {
   const database = yield* RunDatabase;
   const bus = yield* ChangeBus;
-  const crypto = yield* Crypto.Crypto;
+  const digests = yield* Digest.Digest;
   const codec = yield* TranscriptCodec;
   const inTransaction = runTransaction(database, bus, codec);
   const queries = queueQueries(database);
@@ -89,7 +90,7 @@ export const claimOperations = Effect.gen(function* () {
   });
 
   const runIdOf = (submission: Submission) =>
-    runIdFor(submission).pipe(Effect.provideService(Crypto.Crypto, crypto));
+    runIdFor(submission).pipe(Effect.provideService(Digest.Digest, digests));
 
   /** Returns the Event's Run or ignore reason, or `None` if the Event isn't claimed yet. */
   const settlementOf = Effect.fn("RunStore.settlementOf")(function* (

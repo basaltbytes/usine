@@ -60,7 +60,7 @@ const restart = (base: ChildRequest) =>
     const resumed = yield* backend.launch(
       ChildRequest.make({ ...request, resume: Option.some(reference) }),
     );
-    const collected = yield* Effect.forkScoped(Stream.runCollect(resumed.events));
+    const collected = yield* resumed.events.pipe(Stream.runCollect, Effect.forkScoped);
     const result = yield* resumed.result.pipe(Effect.timeout("90 seconds"));
     const events = yield* Fiber.join(collected);
     assert.include(result.message, "REPLAY_DONE");

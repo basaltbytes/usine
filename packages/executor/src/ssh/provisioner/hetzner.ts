@@ -73,14 +73,10 @@ const ServerTypes = Schema.Struct({
   server_types: Schema.Array(
     Schema.Struct({
       name: Schema.String,
-      locations: Schema.optionalKey(
-        Schema.Array(
-          Schema.Struct({
-            name: Schema.String,
-            available: Schema.optionalKey(Schema.Boolean),
-          }),
-        ),
-      ),
+      locations: Schema.Struct({
+        name: Schema.String,
+        available: Schema.optionalKey(Schema.Boolean),
+      }).pipe(Schema.Array, Schema.optionalKey),
     }),
   ),
 });
@@ -89,7 +85,7 @@ const Image = Schema.Struct({
   id: Schema.Int,
   type: Schema.String,
   status: Schema.String,
-  description: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  description: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   created: Schema.optionalKey(Schema.String),
 });
 
@@ -102,11 +98,12 @@ const Server = Schema.Struct({
   labels: Schema.Record(Schema.String, Schema.String),
   public_net: Schema.optionalKey(
     Schema.Struct({
-      ipv4: Schema.optionalKey(Schema.NullOr(Schema.Struct({ ip: Schema.String }))),
+      ipv4: Schema.Struct({ ip: Schema.String }).pipe(Schema.NullOr, Schema.optionalKey),
     }),
   ),
-  private_net: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ network: Schema.Int, ip: Schema.String })),
+  private_net: Schema.Struct({ network: Schema.Int, ip: Schema.String }).pipe(
+    Schema.Array,
+    Schema.optionalKey,
   ),
 });
 

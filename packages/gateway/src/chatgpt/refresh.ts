@@ -16,7 +16,7 @@ const REJECTED_CODES: ReadonlySet<string> = new Set([
 ]);
 
 /** A string field that Codex reads as absent when it's null or empty. */
-const OptionalText = Schema.optionalKey(Schema.NullOr(Schema.String));
+const OptionalText = Schema.String.pipe(Schema.NullOr, Schema.optionalKey);
 
 const RefreshResponse = Schema.fromJsonString(
   Schema.Struct({

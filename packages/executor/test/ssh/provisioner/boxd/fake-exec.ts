@@ -109,7 +109,7 @@ export const fakeBoxdExec = (options: {
                 );
                 return handler(call, stdin);
               });
-              return Stream.toAsyncIterable(Stream.unwrap(replies));
+              return replies.pipe(Stream.unwrap, Stream.toAsyncIterable);
             },
           }),
       }),

@@ -258,7 +258,7 @@ export const archiveHome = (
             message: `The conversation's home is larger than supervisor_limits.conversation_size_mib (${limitMib} MiB), so usine kept the state that the previous turn saved`,
           }),
         ),
-        Stream.concat(Stream.drain(Stream.fromEffect(ended))),
+        Stream.concat(ended.pipe(Stream.fromEffect, Stream.drain)),
       );
     }),
   ).pipe(

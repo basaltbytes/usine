@@ -105,53 +105,49 @@ const noEnvironment = {
   allowVolatileInstance: Option.none(),
 };
 
-NodeRuntime.runMain(
-  Effect.scoped(
+Effect.gen(function* () {
+  const command = yield* parseCli(process.argv.slice(2), noEnvironment);
+  if (command._tag !== "UpCommand") {
+    return yield* Effect.die(new Error(`Unexpected arguments: ${process.argv}`));
+  }
+  const { port } = command;
+  const record = InstanceRecord.make({
+    pid: ProcessId.make(process.pid),
+    version: "0.0.0-fixture",
+    startedAt: yield* DateTime.now,
+    launch: yield* currentLaunch(command),
+    systemdUnit: systemdUnit(),
+    launchdService: existsSync(fixtureFile("fixture-launchd"))
+      ? Option.some(
+          LaunchdService.make(readFileSync(fixtureFile("fixture-launchd"), "utf8").trim()),
+        )
+      : Option.none(),
+  });
+  yield* holdInstance(directory, record);
+  const started = { value: false };
+  const answered = yield* Deferred.make();
+  yield* listen(port, started, answered);
+  if (startupPlan() === "fail") {
+    yield* Deferred.await(answered);
+    yield* Effect.sleep("1 second");
+    return yield* Effect.die(new Error("fixture migration failed"));
+  }
+  writeFileSync(join(directory, ".usine/admin-token"), "l".repeat(43), { mode: 384 });
+  const requested = yield* Deferred.make();
+  yield* withGracefulShutdown(
     Effect.gen(function* () {
-      const command = yield* parseCli(process.argv.slice(2), noEnvironment);
-      if (command._tag !== "UpCommand") {
-        return yield* Effect.die(new Error(`Unexpected arguments: ${process.argv}`));
-      }
-      const { port } = command;
-      const record = InstanceRecord.make({
-        pid: ProcessId.make(process.pid),
-        version: "0.0.0-fixture",
-        startedAt: yield* DateTime.now,
-        launch: yield* currentLaunch(command),
-        systemdUnit: systemdUnit(),
-        launchdService: existsSync(fixtureFile("fixture-launchd"))
-          ? Option.some(
-              LaunchdService.make(readFileSync(fixtureFile("fixture-launchd"), "utf8").trim()),
-            )
-          : Option.none(),
-      });
-      yield* holdInstance(directory, record);
-      const started = { value: false };
-      const answered = yield* Deferred.make();
-      yield* listen(port, started, answered);
-      if (startupPlan() === "fail") {
-        yield* Deferred.await(answered);
-        yield* Effect.sleep("1 second");
-        return yield* Effect.die(new Error("fixture migration failed"));
-      }
-      writeFileSync(join(directory, ".usine/admin-token"), "l".repeat(43), { mode: 0o600 });
-      const requested = yield* Deferred.make();
-      yield* withGracefulShutdown(
-        Effect.gen(function* () {
-          yield* startup();
-          yield* Effect.addFinalizer(() =>
-            Effect.suspend(() => (never("fixture-close") ? Effect.never : Effect.void)),
-          );
-          yield* Console.log(`fixture listening on ${port}`);
-          started.value = true;
-          return {
-            running: Effect.never,
-            drain: Effect.suspend(() => (never("fixture-drain") ? Effect.never : Effect.void)),
-          };
-        }),
-        requested,
-        Effect.succeed(Duration.infinity),
+      yield* startup();
+      yield* Effect.addFinalizer(() =>
+        Effect.suspend(() => (never("fixture-close") ? Effect.never : Effect.void)),
       );
+      yield* Console.log(`fixture listening on ${port}`);
+      started.value = true;
+      return {
+        running: Effect.never,
+        drain: Effect.suspend(() => (never("fixture-drain") ? Effect.never : Effect.void)),
+      };
     }),
-  ).pipe(Effect.provide(NodeServices.layer)),
-);
+    requested,
+    Effect.succeed(Duration.infinity),
+  );
+}).pipe(Effect.scoped, Effect.provide(NodeServices.layer), NodeRuntime.runMain);

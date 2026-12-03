@@ -174,7 +174,7 @@ describe("OpenCode bridge client", () => {
       );
       yield* bridge.sent;
       yield* bridge.emit({ id: 1, error: "Can't reach OpenCode: socket hang up" });
-      const error = yield* Effect.flip(Fiber.join(request));
+      const error = yield* request.pipe(Fiber.join, Effect.flip);
       assert.strictEqual(error.operation, "interrupt");
       assert.strictEqual(
         error.message,
@@ -191,9 +191,9 @@ describe("OpenCode bridge client", () => {
       );
       yield* bridge.sent;
       yield* Queue.end(bridge.output);
-      const rejected = yield* Effect.flip(Fiber.join(request));
+      const rejected = yield* request.pipe(Fiber.join, Effect.flip);
       const unready = yield* Effect.flip(bridge.client.ready);
-      const events = yield* Effect.flip(Stream.runDrain(bridge.client.events));
+      const events = yield* bridge.client.events.pipe(Stream.runDrain, Effect.flip);
       const later = yield* Effect.flip(
         bridge.client.request("steer", { method: "GET", path: OpenCodePath.make("/api/session") }),
       );
@@ -216,7 +216,7 @@ describe("OpenCode bridge client", () => {
       yield* TestClock.adjust("59 seconds");
       assert.isUndefined(request.pollUnsafe());
       yield* TestClock.adjust("1 second");
-      const error = yield* Effect.flip(Fiber.join(request));
+      const error = yield* request.pipe(Fiber.join, Effect.flip);
       assert.strictEqual(error.operation, "steer");
       assert.strictEqual(
         error.message,
@@ -244,7 +244,7 @@ describe("OpenCode bridge client", () => {
       yield* bridge.emitText("x".repeat(MAX_PROTOCOL_LINE_BYTES + 1));
       yield* bridge.emit({ ready: true });
       const unready = yield* Effect.flip(bridge.client.ready);
-      const events = yield* Effect.flip(Stream.runDrain(bridge.client.events));
+      const events = yield* bridge.client.events.pipe(Stream.runDrain, Effect.flip);
       for (const error of [unready, events]) {
         assert.strictEqual(error.operation, "stream");
         assert.strictEqual(
@@ -299,7 +299,7 @@ describe("OpenCode bridge client", () => {
       );
       assert.strictEqual(closing.message, "The OpenCode bridge is closing");
       yield* Queue.end(bridge.output);
-      const rejected = yield* Effect.flip(Fiber.join(request));
+      const rejected = yield* request.pipe(Fiber.join, Effect.flip);
       assert.strictEqual(rejected.operation, "steer");
       assert.strictEqual(rejected.message, "The OpenCode bridge closed before it answered");
       const events = yield* Stream.runCollect(bridge.client.events);

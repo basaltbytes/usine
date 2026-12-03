@@ -45,9 +45,9 @@ export class LoopSelectorView extends Schema.Class<
   Brand.Brand<"@usine/orchestrator/operator/configuration/view/LoopSelectorView">
 >("@usine/orchestrator/LoopSelectorView")({
   /** Explicit repository names in the selector, or null when omitted. */
-  repos: Schema.NullOr(Schema.Array(RepositoryName)),
+  repos: RepositoryName.pipe(Schema.Array, Schema.NullOr),
   /** Registry tags in the selector, or null when omitted. */
-  tags: Schema.NullOr(Schema.Array(RegistryTag)),
+  tags: RegistryTag.pipe(Schema.Array, Schema.NullOr),
 }) {}
 
 /** A parsed Loop file with its runtime pause state. */

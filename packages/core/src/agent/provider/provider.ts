@@ -396,7 +396,9 @@ export class ModelProvider extends Schema.Class<
      * The request headers that pass to the upstream besides the content headers, or `None` to pass
      * every header except hop-by-hop and credential headers. `cookie` never passes.
      */
-    passThrough: Schema.Option(Schema.Array(HeaderName)).pipe(
+    passThrough: HeaderName.pipe(
+      Schema.Array,
+      Schema.Option,
       Schema.withConstructorDefault(Effect.succeedNone),
     ),
     /** The gateway variable that replaces the upstream of each of the provider's protocols. */

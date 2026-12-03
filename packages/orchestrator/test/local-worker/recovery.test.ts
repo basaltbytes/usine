@@ -1,5 +1,5 @@
 import { harnessesLive } from "@usine/agents/harness/node";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";
 import { SalvageRef } from "@usine/core/attempt/salvage";
@@ -88,7 +88,7 @@ describe("local checkout reconciliation", () => {
       assert.strictEqual(probes.filter((path) => path.startsWith(`${attempts}/`)).length, 0);
       const currentExists = yield* fs.exists(`${attempts}/unknown`);
       assert(currentExists);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 
   it.live("remembers a failed listing, isolates Workers, and lists again after restart", () =>
@@ -129,6 +129,6 @@ describe("local checkout reconciliation", () => {
         yield* executor.recover(attempt("broken", 1), ignored, noSalvage);
       }).pipe(Effect.provide(executorLayer(root, observed)));
       assert.strictEqual(reads, 2);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 });

@@ -1,5 +1,6 @@
 import { assert, describe, expect, it } from "@effect/vitest";
 import { DateTime, Option, Redacted, Effect, Schema } from "effect";
+import type { CommandLine } from "effect/process";
 // The test reads the image's Codex configuration, which the Dockerfile copies into the image.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { readFileSync } from "node:fs";
@@ -42,6 +43,10 @@ import {
   register,
   registrationOf,
 } from "../src/sandbox/outbound.ts";
+
+/** Returns the command's arguments with any `Redacted` value revealed. */
+const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
 const issuedAt = DateTime.makeUnsafe("2026-10-26T08:00:00.000Z");
 
@@ -134,8 +139,8 @@ const effectiveBaseUrl = (environment: Record<string, string>) => {
   });
   if (command._tag !== "StandardCommand") return undefined;
   const key = `model_providers.${provider}.base_url=`;
-  const override = command.args
-    .filter((arg, index) => command.args[index - 1] === "-c" && arg.startsWith(key))
+  const override = plainArgs(command)
+    .filter((arg, index) => plainArgs(command)[index - 1] === "-c" && arg.startsWith(key))
     .map((arg) => tomlString(arg.slice(key.length)))
     .at(-1);
   return override ?? configured;

@@ -1,5 +1,5 @@
 import { jsonKey } from "@usine/core/json-key";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { githubSignature } from "@usine/core/agent";
 import { Event } from "@usine/core/event";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -260,7 +260,7 @@ describe("local worker checkout after an unconfirmed stop", () => {
           ),
         );
       }).pipe(
-        Effect.provide(NodeServices.layer),
+        Effect.provide([NodeServices.layer, NodeCrypto.layer]),
         Effect.provideService(ReconcileInterval, "50 millis"),
       ),
     LIVE_TEST_TIMEOUT,
@@ -282,7 +282,7 @@ describe("local worker checkout after an unconfirmed stop", () => {
                   writeFileSync(join(context.request.cwd, "committed.md"), "saved work\n"),
                 );
                 yield* run("git", ["add", "committed.md"], context.request.cwd).pipe(
-                  Effect.provide(NodeServices.layer),
+                  Effect.provide([NodeServices.layer, NodeCrypto.layer]),
                   Effect.orDie,
                 );
                 yield* run(
@@ -297,7 +297,7 @@ describe("local worker checkout after an unconfirmed stop", () => {
                     "Saved work",
                   ],
                   context.request.cwd,
-                ).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+                ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
               }
               return yield* InfraFailure.make({ message: "Lost parent", cause: "offline" });
             });

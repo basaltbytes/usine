@@ -21,7 +21,7 @@ export const windowStart = (
     ? Option.none()
     : Option.some(
         DateTime.makeUnsafe(
-          startOfUtcDay(DateTime.toEpochMillis(now)) - (WINDOW_DAYS[window] - 1) * DAY,
+          now.pipe(DateTime.toEpochMillis, startOfUtcDay) - (WINDOW_DAYS[window] - 1) * DAY,
         ),
       );
 

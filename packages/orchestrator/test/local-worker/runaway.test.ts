@@ -1,7 +1,7 @@
 import { harnessesLive } from "@usine/agents/harness/node";
 import { CompletionCheck } from "@usine/engine/completion-check";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Settings, UsineConfig } from "@usine/config/factory";
 import { SessionTokensUpdated, TokenCount } from "@usine/core/agent/session";
@@ -131,7 +131,7 @@ describe("local worker runaway guard", () => {
             assert(attemptId !== undefined);
             assert.strictEqual(storage.tasks.get(attemptId)?.state._tag, "canceled");
           }).pipe(Effect.provide(runtime));
-        }).pipe(Effect.provide(NodeServices.layer));
+        }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
       }),
     LIVE_TEST_TIMEOUT,
   );
@@ -200,7 +200,7 @@ describe("local worker runaway guard", () => {
             ),
           ),
         );
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     LIVE_TEST_TIMEOUT,
   );
 });

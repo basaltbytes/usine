@@ -26,7 +26,8 @@ import {
   TurnConflict,
 } from "../store.ts";
 
-const json = <S extends Schema.Top>(schema: S) => Schema.fromJsonString(Schema.toCodecJson(schema));
+const json = <S extends Schema.Top>(schema: S) =>
+  schema.pipe(Schema.toCodecJson, Schema.fromJsonString);
 
 const ConversationJson = json(Conversation);
 const MessageJson = json(Message);

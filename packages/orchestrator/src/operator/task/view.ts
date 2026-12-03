@@ -118,21 +118,22 @@ export class TaskView extends Schema.Class<
   /** The number of saved Runs on the Task's Items. */
   runsTotal: Schema.optionalKey(Schema.Int),
   /** Run identities for comments outside the first history page. */
-  commentRuns: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({ id: RunId, repository: RepositoryName, itemKey: ItemKey, loop: LoopName }),
-    ),
-  ),
+  commentRuns: Schema.Struct({
+    id: RunId,
+    repository: RepositoryName,
+    itemKey: ItemKey,
+    loop: LoopName,
+  }).pipe(Schema.Array, Schema.optionalKey),
   /**
    * The harvested comments and reviews of every Run, newest Run first, and newest first within a
    * Run. Absent from a summary read.
    */
-  comments: Schema.optionalKey(Schema.Array(TaskCommentView)),
+  comments: TaskCommentView.pipe(Schema.Array, Schema.optionalKey),
   /**
    * Recorded attempt commit ranges of every Run, including attempts that pushed no new commits.
    * Absent from a summary read.
    */
-  attemptChanges: Schema.optionalKey(Schema.Array(TaskAttemptChangesView)),
+  attemptChanges: TaskAttemptChangesView.pipe(Schema.Array, Schema.optionalKey),
 }) {}
 
 /**

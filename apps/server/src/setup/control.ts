@@ -66,7 +66,9 @@ const makeSetup = Effect.fn("Setup.make")(function* (
   const save = (secrets: GitHubAppSecrets) =>
     Effect.gen(function* () {
       // Import the signing key before replacing the file.
-      yield* Effect.scoped(Layer.build(appLayer(secrets))).pipe(
+      yield* appLayer(secrets).pipe(
+        Layer.build,
+        Effect.scoped,
         Effect.mapError(() =>
           authFailure(
             "The private key cannot sign for this App. Generate a new RSA key in the App settings.",

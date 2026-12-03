@@ -4,18 +4,23 @@ import {
   Effect,
   Fiber,
   Layer,
-  Predicate,
   PlatformError,
+  Predicate,
+  Redacted,
   Result,
   Schema,
   Sink,
   Stream,
 } from "effect";
 import { Base64 } from "effect/encoding";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
 import { CHILD_LIFELINE } from "../../src/child-host/node.ts";
 import { PROCESS_OWNER } from "../../src/child-host/supervisor.ts";
 import { isJsonObject, Tape } from "./transcript.ts";
+
+/** Returns the command's arguments with any `Redacted` value revealed. */
+const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
 // Spawn options contain optional fields that JSON omits at this boundary.
 // @effect-diagnostics-next-line schemaSync:off
@@ -86,9 +91,12 @@ export const processTransport = (
         tape.bind(process.execPath, "$NODE");
         tape.bind(CHILD_LIFELINE, "$CHILD_LIFELINE");
         tape.bind("'" + PROCESS_OWNER.replaceAll("'", `'"'"'`) + "'", "'$PROCESS_OWNER'");
-        const recorded = normalizeCommand?.({ command: command.command, args: command.args }) ?? {
+        const recorded = normalizeCommand?.({
           command: command.command,
-          args: command.args,
+          args: plainArgs(command),
+        }) ?? {
+          command: command.command,
+          args: plainArgs(command),
         };
         tape.outbound(
           port,
@@ -194,10 +202,10 @@ export const processTransport = (
           Effect.promise(() => tape.read(`${port}/stdout`)),
         ).pipe(
           Stream.catchCause((cause) =>
-            Stream.unwrap(
-              Deferred.isDone(tape.failure).pipe(
-                Effect.map((failed) => (failed ? Stream.empty : Stream.failCause(cause))),
-              ),
+            tape.failure.pipe(
+              Deferred.isDone,
+              Effect.map((failed) => (failed ? Stream.empty : Stream.failCause(cause))),
+              Stream.unwrap,
             ),
           ),
           Stream.takeWhile((entry) => entry.type !== "runtime_exit"),

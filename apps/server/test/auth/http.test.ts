@@ -569,8 +569,8 @@ const ListedTokens = Schema.Array(
   Schema.Struct({
     id: Schema.String,
     kind: Schema.String,
-    operations: Schema.optionalKey(Schema.Array(Schema.String)),
-    unknownOperations: Schema.optionalKey(Schema.Array(Schema.String)),
+    operations: Schema.String.pipe(Schema.Array, Schema.optionalKey),
+    unknownOperations: Schema.String.pipe(Schema.Array, Schema.optionalKey),
     expiresAt: Schema.NullOr(Schema.Finite),
   }),
 );

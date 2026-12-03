@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -22,7 +22,7 @@ it.live("rejects a changed outbound request through the real adapter", () =>
     ).pipe(Effect.exit);
     assert(Exit.isFailure(outcome));
     assert.include(Cause.pretty(outcome.cause), "outbound request differs");
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
 );
 
 it.effect("reports the missing transcript entry when a scenario stops sending requests", () =>
@@ -46,5 +46,5 @@ it.effect("reports the missing transcript entry when a scenario stops sending re
     assert.include(failure, "transcript entry");
     assert.include(failure, "release-command");
     assert.notInclude(failure, "TimeoutError");
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
 );

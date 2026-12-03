@@ -401,9 +401,9 @@ describe("OpenCode model check", () => {
         }).pipe(Effect.provide(scriptedBackend(server.layer)), Effect.exit);
         const [target] = yield* server.targets;
         assert(target !== undefined);
-        const config = yield* Schema.decodeUnknownEffect(GoConfig)(
-          target.environment.USINE_OPENCODE_SERVE_OPENCODE_CONFIG_CONTENT,
-        );
+        const content = target.environment.USINE_OPENCODE_SERVE_OPENCODE_CONFIG_CONTENT;
+        assert(content !== undefined);
+        const config = yield* Schema.decodeEffect(GoConfig)(content);
         assert.deepStrictEqual(config.providers["opencode-go"].settings, {
           apiKey: "{env:USINE_GATEWAY_TOKEN}",
           transport: "http",
@@ -441,9 +441,9 @@ describe("OpenCode model check", () => {
         }).pipe(Effect.provide(scriptedBackend(server.layer)), Effect.exit);
         const [target] = yield* server.targets;
         assert(target !== undefined);
-        const config = yield* Schema.decodeUnknownEffect(OpenAiConfig)(
-          target.environment.USINE_OPENCODE_SERVE_OPENCODE_CONFIG_CONTENT,
-        );
+        const content = target.environment.USINE_OPENCODE_SERVE_OPENCODE_CONFIG_CONTENT;
+        assert(content !== undefined);
+        const config = yield* Schema.decodeEffect(OpenAiConfig)(content);
         assert.deepStrictEqual(config.providers.openai.settings, {
           apiKey: "{env:OPENAI_API_KEY}",
           transport: "http",

@@ -140,7 +140,7 @@ export const claudeTransport = (
       );
       const invokeHook = async (input: ReturnType<typeof hookInput>, signal: AbortSignal) => {
         if (input.hook_event_name === "PostToolUse" && hooks !== undefined)
-          await Effect.runPromise(Deferred.await(hooks.released));
+          await hooks.released.pipe(Deferred.await, Effect.runPromise);
         const callback = options.hooks?.[input.hook_event_name]?.[0]?.hooks[0];
         assert(callback !== undefined);
         let returned = false;

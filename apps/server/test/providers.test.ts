@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { Deferred, Effect, Layer, Logger, Option, Redacted, Ref, Schema } from "effect";
 import { HttpRouter } from "effect/http";
@@ -102,7 +102,7 @@ it.live(
               disconnect: () => Effect.void,
             }),
           ]),
-          Layer.provide(NodeServices.layer),
+          Layer.provide([NodeServices.layer, NodeCrypto.layer]),
         );
         const context = yield* Layer.build(layer);
         const logins = yield* ProviderLogins.pipe(Effect.provideContext(context));

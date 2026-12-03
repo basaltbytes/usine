@@ -47,7 +47,7 @@ export class ConfigFileError extends Schema.TaggedError<
   /** The diagnostic text describing the failure. */
   message: Schema.NonEmptyString,
   /** Field-level diagnostics when available, including paths and optional expression offsets. */
-  details: Schema.optionalKey(Schema.Array(ConfigProblem)),
+  details: ConfigProblem.pipe(Schema.Array, Schema.optionalKey),
 }) {
   /**
    * Converts `error` into a schema-stage diagnostic for `file`, preserving field paths and

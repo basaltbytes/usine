@@ -1,5 +1,5 @@
 import { jsonKey } from "@usine/core/json-key";
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ItemKey, ItemNumber } from "@usine/core/item";
 import { MAX_STEP_OUTPUT_BYTES, StepOutputName, StepOutputType } from "@usine/core/step/output";
@@ -18,7 +18,7 @@ describe("local step outputs", () => {
         yield* fs.remove(`${request.cwd}/.usine/outputs`, { recursive: true });
         yield* fs.writeFileString(`${request.cwd}/.usine/outputs`, "not a directory");
         return "Completed with an unreadable output directory";
-      }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
     return withLocalEngine(
       { attemptRuntime: stubAttemptRuntime(new StubStorage(), parent) },
       ({ engine }) =>
@@ -63,7 +63,7 @@ describe("local step outputs", () => {
         );
         committed = yield* output("git", ["show", "--pretty=", "--name-only", "HEAD"], request.cwd);
         return "Completed with an output";
-      }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
     return withLocalEngine(
       { attemptRuntime: stubAttemptRuntime(new StubStorage(), parent) },
       ({ engine }) =>
@@ -114,7 +114,7 @@ describe("local step outputs", () => {
           }),
         );
         return "Completed with a diagnostic output";
-      }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
     return withLocalEngine(
       { attemptRuntime: stubAttemptRuntime(new StubStorage(), parent) },
       ({ engine }) =>
@@ -153,7 +153,7 @@ describe("local step outputs", () => {
         const fs = yield* FileSystem.FileSystem;
         yield* fs.writeFileString(`${request.cwd}/.usine/outputs/numbers.json`, body);
         return "Completed with numeric content";
-      }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
     return withLocalEngine(
       { attemptRuntime: stubAttemptRuntime(new StubStorage(), parent) },
       ({ engine }) =>
@@ -184,7 +184,7 @@ describe("local step outputs", () => {
           yield* fs.writeFileString(`${request.cwd}/.usine/outputs/walkthrough.json`, body);
           yield* fs.writeFileString(`${request.cwd}/unfinished.txt`, "save this work\n");
           return "Attempt completed";
-        }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+        }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
       return withLocalEngine(
         { attemptRuntime: stubAttemptRuntime(new StubStorage(), parent) },
         ({ engine }) =>
@@ -216,7 +216,7 @@ describe("local step outputs", () => {
           );
         }
         return "Completed";
-      }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.orDie);
     return withLocalEngine(
       { attemptRuntime: stubAttemptRuntime(new StubStorage(), parent) },
       ({ engine }) =>

@@ -176,7 +176,7 @@ const lostAppServer = (turns: ReadonlyArray<Schema.Json>) =>
                 // The process saves the turn before it exits.
                 const turn = { turn: { id: `turn-${++started}` } };
                 return first && turnStartLost
-                  ? Effect.fail(exited(Option.none()))
+                  ? Option.none().pipe(exited, Effect.fail)
                   : Effect.succeed(turn);
               }),
           } satisfies CodexConnection;
@@ -605,7 +605,7 @@ describe("Codex child backend", () => {
             resume: Option.some(saved),
           }),
         );
-        const events = yield* Effect.forkChild(Stream.runCollect(running.events));
+        const events = yield* running.events.pipe(Stream.runCollect, Effect.forkChild);
         assert.strictEqual((yield* running.result).message, "Continued.");
         const transcript = yield* Fiber.join(events);
         const started = transcript.find((event) => event._tag === "SessionStarted");
@@ -1311,7 +1311,7 @@ describe("Codex child backend", () => {
         );
         // The operator's message holds the session, so turn 1's answer doesn't return it.
         yield* running.intervene(OperatorMessage.make({ message: "Wait for me" }), noDelivery);
-        const lateInterrupt = yield* Effect.forkScoped(Effect.flip(running.interrupt));
+        const lateInterrupt = yield* running.interrupt.pipe(Effect.flip, Effect.forkScoped);
         yield* Deferred.await(firstInterruptSent);
         // Turn 1 completes before Codex answers its interrupt.
         yield* Queue.offer(notifications, {
