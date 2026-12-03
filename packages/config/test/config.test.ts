@@ -1278,15 +1278,16 @@ workers:
       const reparsed = yield* parser.parseLoopFile(file, formatLoop(listed));
       expect(reparsed.trigger).toEqual(listed.trigger);
 
-      const json = yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(single);
-      expect(json.trigger).toEqual({ on: "pr", label: ["ready-for-review"] });
-      const conditionOnly = yield* parse("  on: issue\n  if: 'true'\n");
-      expect(
-        (yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(conditionOnly)).trigger,
-      ).toEqual({
-        on: "issue",
-        if: "true",
-      });
+      const encodedTrigger = (loop: LoopFile) =>
+        Schema.encodeEffect(Schema.toCodecJson(LoopFile))(loop).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ trigger: Schema.Json }))),
+          Effect.map(({ trigger }) => trigger),
+        );
+      const labelOnly = yield* encodedTrigger(single);
+      expect(labelOnly).toEqual({ on: "pr", label: ["ready-for-review"] });
+      const conditionLoop = yield* parse("  on: issue\n  if: 'true'\n");
+      const conditionOnly = yield* encodedTrigger(conditionLoop);
+      expect(conditionOnly).toEqual({ on: "issue", if: "true" });
     }).pipe(Effect.provide(parserLayer)),
   );
 
