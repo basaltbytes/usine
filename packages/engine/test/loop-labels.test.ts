@@ -19,7 +19,18 @@ import {
 import { CommitSha } from "@usine/core/repository";
 import { StepCompletion } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
-import { Context, Deferred, Effect, Exit, Layer, Option, Ref, Schedule, Scope } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Ref,
+  Schedule,
+  Scope,
+} from "effect";
 import { RunEngine } from "../src/engine/engine.ts";
 import { runIdFor } from "../src/engine/submission.ts";
 import { LoopLabelRecords, LoopLabelWriter } from "../src/loop-labels/loop-labels.ts";
@@ -76,11 +87,17 @@ const writerLayer = (log: Ref.Ref<ReadonlyArray<string>>, failures = 0) =>
     }),
   );
 
+/** The scripted `StepExecutor` that runs `plans`, one of whose methods a test replaces. */
+const scriptedExecutor = (plans: Ref.Ref<ReadonlyArray<AttemptPlan>>) =>
+  plans.pipe(
+    executorLayer,
+    Layer.build,
+    Effect.map((services) => Context.get(services, StepExecutor)),
+  );
+
 /** The scripted `StepExecutor` with no plans, whose `execute` a test replaces. */
-const scriptedExecutor = Ref.make<ReadonlyArray<AttemptPlan>>([]).pipe(
-  Effect.map(executorLayer),
-  Effect.flatMap(Layer.build),
-  Effect.map((services) => Context.get(services, StepExecutor)),
+const unscriptedExecutor = Ref.make<ReadonlyArray<AttemptPlan>>([]).pipe(
+  Effect.flatMap(scriptedExecutor),
 );
 
 /** Returns a plan that logs that the Agent ran, then ends with `end`. */
@@ -102,6 +119,59 @@ const runtime = (
     undefined,
     writerLayer(log, failures),
   );
+
+/**
+ * Returns the labels of an Item that starts with the trigger label `ready-for-agent`, with the
+ * trigger condition and label writer that read and change them. The writer appends each change to
+ * `log` and, after GitHub applies the question change, runs `afterQuestion` before it returns.
+ * `poll` submits the Item while it has the trigger label and revokes it otherwise.
+ */
+const labeledItem = Effect.fn("test.labeledItem")(function* (
+  log: Ref.Ref<ReadonlyArray<string>>,
+  afterQuestion: Effect.Effect<void>,
+) {
+  const trigger = label("ready-for-agent");
+  const item = githubItem(30);
+  const labels = yield* Ref.make<ReadonlySet<string>>(new Set([trigger]));
+  // A queued Event opens a Run only if the Item still has the trigger label.
+  const condition = conditionLayer((queued) =>
+    Ref.get(labels).pipe(
+      Effect.map((current) =>
+        current.has(trigger)
+          ? TriggerRecheck.Matches({ settings: savedSettings(queued) })
+          : TriggerRecheck.NoLongerMatches(),
+      ),
+    ),
+  );
+  const writer = Layer.succeed(LoopLabelWriter)({
+    declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
+    apply: (_repository, _item, change) =>
+      Effect.gen(function* () {
+        yield* Ref.update(labels, (current) => {
+          const next = new Set(current);
+          for (const added of change.add) next.add(added);
+          for (const removed of change.remove) next.delete(removed);
+          return next;
+        });
+        yield* Ref.update(log, (entries) => [
+          ...entries,
+          `+[${change.add.join()}] -[${change.remove.join()}]`,
+        ]);
+        if (change === declared.question) yield* afterQuestion;
+      }),
+  });
+  const poll = (engine: RunEngine["Service"], number: number) =>
+    Ref.get(labels).pipe(
+      Effect.flatMap((current) =>
+        current.has(trigger)
+          ? engine.submit(submission({ number, item })).pipe(Effect.map(({ _tag }) => _tag))
+          : engine
+              .revoke(LoopName.make("review"), ItemKey.make(item))
+              .pipe(Effect.as("Revoked" as const)),
+      ),
+    );
+  return { trigger, item, labels, condition, writer, poll } as const;
+});
 
 describe("Label changes that a Loop declares", () => {
   it.live(
@@ -550,7 +620,7 @@ describe("Label changes that a Loop declares", () => {
           message: "GitHub refused the push (HTTP 403).",
         });
         const executor = Layer.succeed(StepExecutor)({
-          ...(yield* scriptedExecutor),
+          ...(yield* unscriptedExecutor),
           execute: (_, io) =>
             io
               .salvage(
@@ -611,8 +681,6 @@ describe("Label changes that a Loop declares", () => {
     () =>
       withInstance((directory) =>
         Effect.gen(function* () {
-          const trigger = label("ready-for-agent");
-          const labels = yield* Ref.make<ReadonlySet<string>>(new Set([trigger]));
           const log = yield* Ref.make<ReadonlyArray<string>>([]);
           const writing = yield* Deferred.make<void>();
           const release = yield* Deferred.make<void>();
@@ -621,53 +689,14 @@ describe("Label changes that a Loop declares", () => {
             agentRuns(log, Deferred.await(release).pipe(Effect.andThen(question))),
             agentRuns(log),
           ]);
-          // A queued Event opens a Run only if the Item still has the trigger label.
-          const condition = conditionLayer((queued) =>
-            Ref.get(labels).pipe(
-              Effect.map((current) =>
-                current.has(trigger)
-                  ? TriggerRecheck.Matches({ settings: savedSettings(queued) })
-                  : TriggerRecheck.NoLongerMatches(),
-              ),
-            ),
-          );
           // GitHub applies the question change, then the response doesn't arrive.
-          const writer = Layer.succeed(LoopLabelWriter)({
-            declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
-            apply: (_repository, _item, change) =>
-              Effect.gen(function* () {
-                yield* Ref.update(labels, (current) => {
-                  const next = new Set(current);
-                  for (const added of change.add) next.add(added);
-                  for (const removed of change.remove) next.delete(removed);
-                  return next;
-                });
-                yield* Ref.update(log, (entries) => [
-                  ...entries,
-                  `+[${change.add.join()}] -[${change.remove.join()}]`,
-                ]);
-                if (change === declared.question) {
-                  yield* Deferred.succeed(writing, undefined);
-                  return yield* Effect.never;
-                }
-              }),
-          });
+          const { trigger, item, labels, condition, writer, poll } = yield* labeledItem(
+            log,
+            Deferred.succeed(writing, undefined).pipe(Effect.andThen(Effect.never)),
+          );
           yield* Effect.gen(function* () {
             const engine = yield* RunEngine;
             const records = yield* LoopLabelRecords;
-            const loop = LoopName.make("review");
-            const item = githubItem(30);
-            // A poll submits the Item while it has the trigger label and revokes it otherwise.
-            const poll = (number: number) =>
-              Ref.get(labels).pipe(
-                Effect.flatMap((current) =>
-                  current.has(trigger)
-                    ? engine
-                        .submit(submission({ number, item }))
-                        .pipe(Effect.map(({ _tag }) => _tag))
-                    : engine.revoke(loop, ItemKey.make(item)).pipe(Effect.as("Revoked" as const)),
-                ),
-              );
             const asked = yield* engine.submit(submission({ number: 30, item }));
             assert(asked._tag === "Claimed");
             const runId = asked.runId;
@@ -675,12 +704,12 @@ describe("Label changes that a Loop declares", () => {
               Effect.repeat({ until: (entries) => entries.includes("agent"), schedule: polling }),
             );
             // The start change removed the trigger label.
-            const during = yield* poll(31);
+            const during = yield* poll(engine, 31);
             assert.strictEqual(during, "Revoked");
             yield* Deferred.succeed(release, undefined);
             yield* Deferred.await(writing);
             // The question change added it back, so a poll during the write queues the Item.
-            const writes = yield* poll(32);
+            const writes = yield* poll(engine, 32);
             assert.strictEqual(writes, "Queued");
             yield* engine.cancel(runId);
 
@@ -706,7 +735,7 @@ describe("Label changes that a Loop declares", () => {
               ],
             );
 
-            const after = yield* poll(33);
+            const after = yield* poll(engine, 33);
             assert.strictEqual(after, "Revoked");
             const ran = yield* Ref.get(log);
             assert.deepStrictEqual(
@@ -722,6 +751,103 @@ describe("Label changes that a Loop declares", () => {
       ),
   );
   it.live(
+    "reverts the question change when the operator's cancel commits after its write and before the Attempt finishes, so the next poll opens no Run",
+    () =>
+      withInstance((directory) =>
+        Effect.gen(function* () {
+          const log = yield* Ref.make<ReadonlyArray<string>>([]);
+          const writing = yield* Deferred.make<void>();
+          const written = yield* Deferred.make<void>();
+          const interrupting = yield* Deferred.make<void>();
+          const interrupted = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          const question = QuestionFailure.make({ question: "Which transport?" });
+          const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+            agentRuns(log, Deferred.await(release).pipe(Effect.andThen(question))),
+            agentRuns(log),
+          ]);
+          // GitHub applies the question change, and the response arrives once the test lets it.
+          const { trigger, item, labels, condition, writer, poll } = yield* labeledItem(
+            log,
+            Deferred.succeed(writing, undefined).pipe(Effect.andThen(Deferred.await(written))),
+          );
+          // The cancel commits, then waits in `interrupt` before it stops the Run's fiber, so the
+          // Attempt finishes against the canceled Run.
+          const executor = Layer.succeed(StepExecutor)({
+            ...(yield* scriptedExecutor(plans)),
+            interrupt: (_attemptId, reason) =>
+              reason === "cancel"
+                ? Deferred.succeed(interrupting, undefined).pipe(
+                    Effect.andThen(Deferred.await(interrupted)),
+                  )
+                : Effect.void,
+          });
+          yield* Effect.gen(function* () {
+            const engine = yield* RunEngine;
+            const records = yield* LoopLabelRecords;
+            const asked = yield* engine.submit(submission({ number: 40, item }));
+            assert(asked._tag === "Claimed");
+            const runId = asked.runId;
+            yield* Ref.get(log).pipe(
+              Effect.repeat({ until: (entries) => entries.includes("agent"), schedule: polling }),
+            );
+            yield* Deferred.succeed(release, undefined);
+            yield* Deferred.await(writing);
+            // The question change added the trigger label back, so a poll during the write
+            // queues the Item.
+            const writes = yield* poll(engine, 41);
+            assert.strictEqual(writes, "Queued");
+            const canceling = yield* Effect.forkScoped(engine.cancel(runId), {
+              startImmediately: true,
+            });
+            yield* Deferred.await(interrupting);
+            const committed = yield* engine.inspect(runId);
+            assert.strictEqual(committed.run.state._tag, "Canceled");
+            yield* Deferred.succeed(written, undefined);
+            yield* Ref.get(log).pipe(
+              Effect.repeat({
+                until: (entries) => entries.includes("+[] -[ready-for-agent]"),
+                schedule: polling,
+              }),
+            );
+            yield* Deferred.succeed(interrupted, undefined);
+            yield* Fiber.join(canceling);
+
+            const canceled = yield* engine.inspect(runId);
+            assert.strictEqual(canceled.run.state._tag, "Canceled");
+            const logged = yield* Ref.get(log);
+            assert.deepStrictEqual(logged, [
+              "+[agent-in-progress] -[ready-for-agent]",
+              "agent",
+              "+[ready-for-agent] -[]",
+              "+[] -[ready-for-agent]",
+            ]);
+            const reverted = yield* Ref.get(labels);
+            assert.isFalse(reverted.has(trigger));
+            const [attempt] = canceled.attempts;
+            assert(attempt !== undefined);
+            const recorded = yield* records.onItem(ItemKey.make(item), attempt.startedAt);
+            assert.deepStrictEqual(
+              recorded.map(({ moment, added, removed }) => ({ moment, added, removed })),
+              [
+                { moment: "start", added: declared.start.add, removed: declared.start.remove },
+                { moment: "question", added: declared.question.add, removed: [] },
+                { moment: "question", added: [], removed: [trigger] },
+              ],
+            );
+
+            const after = yield* poll(engine, 42);
+            assert.strictEqual(after, "Revoked");
+            const ran = yield* Ref.get(log);
+            assert.deepStrictEqual(
+              ran.filter((entry) => entry === "agent"),
+              ["agent"],
+            );
+          }).pipe(Effect.provide(engineLayer(directory, executor, condition, undefined, writer)));
+        }),
+      ),
+  );
+  it.live(
     "keeps the question change that a shutdown interrupted and applies it again after the restart",
     () =>
       withInstance((directory) =>
@@ -732,7 +858,7 @@ describe("Label changes that a Loop declares", () => {
           const live = yield* Ref.make<ReadonlySet<string>>(new Set());
           const question = QuestionFailure.make({ question: "Which transport?" });
           const executor = Layer.succeed(StepExecutor)({
-            ...(yield* scriptedExecutor),
+            ...(yield* unscriptedExecutor),
             isLive: (attemptId) => Ref.get(live).pipe(Effect.map((ids) => ids.has(attemptId))),
             execute: (execution) =>
               Ref.update(executions, (count) => count + 1).pipe(
