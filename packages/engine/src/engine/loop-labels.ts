@@ -218,14 +218,17 @@ export const loopLabelsFor = (
     );
   });
 
-  /** Applies `change` after `commit`'s write, and reverts it unless `recorded` holds. */
-  const commitAfter = (
+  /**
+   * Runs `write`, which applies `change` and then records a result, and reverts `change` unless
+   * `write` succeeds with a value for which `recorded` holds.
+   */
+  const commitAfter = <A>(
     moment: LoopLabelMoment,
     change: LoopLabelChange,
     attempt: Attempt,
     submission: Submission,
-    write: Effect.Effect<FinishDecision, RunStoreError>,
-    recorded: (decision: FinishDecision) => boolean,
+    write: Effect.Effect<A, RunStoreError>,
+    recorded: (written: A) => boolean,
   ) =>
     write.pipe(
       Effect.onExit((exit) =>
@@ -320,42 +323,43 @@ export const loopLabelsFor = (
       });
       return yield* commit(succeeded, "UnlessUnmatched");
     }
-    const written = yield* apply("outcome", picked.change, attempt, submission).pipe(Effect.result);
-    if (Result.isFailure(written)) {
-      yield* Effect.logWarning(
-        "The Attempt fails: usine couldn't apply its outcome's labels; the operator can pick the outcome again",
-        { ...fields, message: written.failure.message },
-      );
-      return yield* commitAfter(
-        "outcome",
-        picked.change,
-        attempt,
-        submission,
-        commit(
+    // The write and the commit share one guard, so a cancel during the write also reverts it.
+    const written = yield* commitAfter(
+      "outcome",
+      picked.change,
+      attempt,
+      submission,
+      Effect.gen(function* () {
+        const applied = yield* apply("outcome", picked.change, attempt, submission).pipe(
+          Effect.result,
+        );
+        if (Result.isSuccess(applied)) {
+          yield* Effect.logInfo("Applied the outcome's labels; the Run succeeds with it", fields);
+          const decision = yield* commit(succeeded, "UnlessUnmatched");
+          return { decision, recorded: decision._tag === "RunSucceeded" };
+        }
+        yield* Effect.logWarning(
+          "The Attempt fails: usine couldn't apply its outcome's labels; the operator can pick the outcome again",
+          { ...fields, message: applied.failure.message },
+        );
+        const decision = yield* commit(
           Result.fail(
             new RejectedCompletion({
               failure: AgentFailure.make({
-                message: `usine couldn't apply the labels of outcome ${picked.name}: ${written.failure.message}`,
+                message: `usine couldn't apply the labels of outcome ${picked.name}: ${applied.failure.message}`,
               }),
               result,
               outcomes: picked.outcomes,
             }),
           ),
           "UnlessUnmatched",
-        ),
+        );
         // Earlier label requests may have applied; the failed Run keeps them for the operator.
-        (decision) => decision._tag === "RunFailed",
-      );
-    }
-    yield* Effect.logInfo("Applied the outcome's labels; the Run succeeds with it", fields);
-    return yield* commitAfter(
-      "outcome",
-      picked.change,
-      attempt,
-      submission,
-      commit(succeeded, "UnlessUnmatched"),
-      (decision) => decision._tag === "RunSucceeded",
+        return { decision, recorded: decision._tag === "RunFailed" };
+      }),
+      ({ recorded }) => recorded,
     );
+    return written.decision;
   });
 
   /**
