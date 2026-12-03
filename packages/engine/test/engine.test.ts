@@ -27,7 +27,7 @@ import { CommitSha } from "@usine/core/repository";
 import { Event, EventId } from "@usine/core/event";
 import type { InstanceDirectory } from "@usine/core/instance";
 import { ItemKey } from "@usine/core/item";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, LoopOutcome } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import type { RunId } from "@usine/core/run";
 import { ApprovalSource, RunApproval } from "@usine/core/run/approval";
@@ -58,7 +58,6 @@ import {
   UnconfirmedStops,
 } from "../src/engine/engine.ts";
 import { RunReader } from "../src/run-reader/run-reader.ts";
-import { CompletionCheck } from "../src/completion-check.ts";
 import { StepExecutor } from "../src/step-executor.ts";
 import { StepOutputStore } from "../src/step-outputs/store.ts";
 import { TriggerRecheck } from "../src/trigger-condition.ts";
@@ -1092,77 +1091,84 @@ const flakyEngineLayer = (
   directory: InstanceDirectory,
   failures: Failures,
   executor: Layer.Layer<StepExecutor>,
-  check: Layer.Layer<CompletionCheck> = CompletionCheck.unverified,
+  labels: Layer.Layer<LoopLabelWriter> = LoopLabelWriter.none,
 ) =>
   layerWithDatabase(flakyDatabase(directory, failures)).pipe(
     Layer.provide(executor),
     Layer.provide(conditionLayer(stillMatches)),
-    Layer.provide(check),
-    Layer.provide(LoopLabelWriter.none),
+    Layer.provide(labels),
     Layer.provide(undeclaredPools),
     Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
 
+/** Returns a writer whose Loops declare the outcomes `passed` and `findings`; `apply` runs `onApply`. */
+const outcomeWriter = (onApply: () => Effect.Effect<void>) =>
+  Layer.succeed(LoopLabelWriter)({
+    declared: () => Effect.succeedNone,
+    outcomes: () =>
+      Effect.succeedSome({
+        passed: LoopOutcome.make({ when: "No finding.", add: [GitHubLabelName.make("passed")] }),
+        findings: LoopOutcome.make({ when: "Findings." }),
+      }),
+    apply: onApply,
+  });
+
 describe("store failures in a Run's fiber", () => {
-  it.live("verifies outcome labels once when recording the outcome is retried", () =>
+  it.live("applies an outcome's labels once when recording the success is retried", () =>
     withInstance((directory) =>
       Effect.gen(function* () {
         const failures: Failures = { left: 0 };
         const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
-          Effect.succeed(stepResult("verified once")),
+          Effect.succeed(stepResult("[usine:outcome passed]\nApplied once")),
         ]);
-        let checks = 0;
-        // The next transaction, which records the verified outcome, fails once.
-        const check = Layer.succeed(CompletionCheck)({
-          verify: () =>
-            Effect.sync(() => {
-              checks += 1;
-              failures.left = 1;
-            }),
-        });
+        let applied = 0;
+        // The next transaction, which records the success, fails once.
+        const labels = outcomeWriter(() =>
+          Effect.sync(() => {
+            applied += 1;
+            failures.left = 1;
+          }),
+        );
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
-          const accepted = yield* engine.submit(
-            Submission.make({
-              ...submission({ number: 1, item: "verified" }),
-              outcomeLabels: [GitHubLabelName.make("passed")],
-            }),
-          );
+          const accepted = yield* engine.submit(submission({ number: 1, item: jsonKey(["github", "basaltbytes/usine", 7]) }));
           assert(accepted._tag === "Claimed");
-          yield* waitFor(engine, accepted.runId, ({ run }) => run.state._tag === "Succeeded");
+          const finished = yield* waitFor(
+            engine,
+            accepted.runId,
+            ({ run }) => run.state._tag === "Succeeded",
+          );
           assert.strictEqual(failures.left, 0);
-          assert.strictEqual(checks, 1);
-        }).pipe(Effect.provide(flakyEngineLayer(directory, failures, executorLayer(plans), check)));
+          assert.strictEqual(applied, 1);
+          assert.deepStrictEqual(
+            Option.flatMap(finished.step.result, ({ outcome }) => outcome),
+            Option.some("passed"),
+          );
+        }).pipe(Effect.provide(flakyEngineLayer(directory, failures, executorLayer(plans), labels)));
       }),
     ),
   );
 
-  it.live("reads the Run once more when the read before verifying outcome labels fails", () =>
+  it.live("reads the Run once more when the read before applying an outcome's labels fails", () =>
     withInstance((directory) =>
       Effect.gen(function* () {
         const failures: Failures = { left: 0 };
         const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
-          // The next transaction, which reads the Run before the outcome label check, fails once.
+          // The next transaction, which reads the Run before applying the outcome's labels, fails once.
           Effect.sync(() => {
             failures.left = 1;
-          }).pipe(Effect.as(stepResult("verified after the read is retried"))),
+          }).pipe(Effect.as(stepResult("[usine:outcome passed]\nApplied after the read"))),
         ]);
-        let checks = 0;
-        const check = Layer.succeed(CompletionCheck)({
-          verify: () =>
-            Effect.sync(() => {
-              assert.strictEqual(failures.left, 0);
-              checks += 1;
-            }),
-        });
+        let applied = 0;
+        const labels = outcomeWriter(() =>
+          Effect.sync(() => {
+            assert.strictEqual(failures.left, 0);
+            applied += 1;
+          }),
+        );
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
-          const accepted = yield* engine.submit(
-            Submission.make({
-              ...submission({ number: 1, item: "read-before-check" }),
-              outcomeLabels: [GitHubLabelName.make("passed")],
-            }),
-          );
+          const accepted = yield* engine.submit(submission({ number: 1, item: jsonKey(["github", "basaltbytes/usine", 8]) }));
           assert(accepted._tag === "Claimed");
           const finished = yield* waitFor(
             engine,
@@ -1171,8 +1177,8 @@ describe("store failures in a Run's fiber", () => {
           );
           assert.strictEqual(finished.attempts.length, 1);
           assert.strictEqual(failures.left, 0);
-          assert.strictEqual(checks, 1);
-        }).pipe(Effect.provide(flakyEngineLayer(directory, failures, executorLayer(plans), check)));
+          assert.strictEqual(applied, 1);
+        }).pipe(Effect.provide(flakyEngineLayer(directory, failures, executorLayer(plans), labels)));
       }),
     ),
   );

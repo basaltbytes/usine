@@ -142,7 +142,7 @@ export const RETIRED_OUTCOME_LABELS_MESSAGE =
  */
 export const retiredOutcomeLabels = (
   file: InstancePath,
-  value: unknown,
+  value: Schema.Json,
   authored: boolean,
 ): Option.Option<ConfigFileError> => {
   const key = authored ? RETIRED_OUTCOME_LABEL_KEYS.authored : RETIRED_OUTCOME_LABEL_KEYS.stored;

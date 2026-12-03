@@ -72,7 +72,9 @@ export const triggerEvents = snakeCase.table(
     ciInstructions: text(),
     ciFailureHead: text(),
     ciOnGreenJson: text({ mode: "json" }).$type<Schema.Json>().notNull().default([]),
-    outcomeLabelsJson: text({ mode: "json" }).$type<Schema.Json>().notNull().default([]),
+    // The outcome list generated from the Loop's outcomes that ends `task`, before any CI
+    // instructions, or null when the Loop declares fewer than two outcomes and for older Events.
+    outcomeInstructions: text(),
     // The Loop's permissions at match time, used by every Attempt of the Run.
     permissions: text({ enum: LOOP_PERMISSIONS })
       .$type<LoopPermissions>()

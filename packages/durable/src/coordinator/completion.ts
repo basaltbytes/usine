@@ -127,11 +127,11 @@ const decisionOf = (answer: CompletionAnswer["decision"]): Result.Result<ModelDe
       ),
   });
 
-const INSTRUCTIONS = `You decide what an Attempt does next. usine ran a child session of a coding agent on a task, and the child finished with the final report in \`event.report\`. The JSON below is the Attempt: the event, the start of the task, the outcome labels and CI policy that the engine checks after a success, the earlier delegations, the end of the child's output, and the child-session budget in \`maxChildren\`.
+const INSTRUCTIONS = `You decide what an Attempt does next. usine ran a child session of a coding agent on a task, and the child finished with the final report in \`event.report\`. The JSON below is the Attempt: the event, the start of the task, the CI policy that the engine checks after a success, the earlier delegations, the end of the child's output, and the child-session budget in \`maxChildren\`.
 
 Answer with one decision and, in \`reason\`, one sentence on why:
 
-- \`Complete\`: the child did the task. The engine then verifies the outcome labels and CI. Set \`message\` to null to complete with the child's report.
+- \`Complete\`: the child did the task. The engine then verifies the loop outcome and CI. Set \`message\` to null to complete with the child's report.
 - \`RetryChild\`: the work isn't done, and another child can continue it from the checkout. Only when the latest child's number is less than \`maxChildren\`. Set \`assignment\` to what the next child must do, or to null to pass it the report.
 - \`Blocked\`: the child stopped on a blocker that only the operator can remove. Set \`message\` to null to use the report.
 - \`Question\`: the work needs a decision that only the operator can make. Set \`question\` to it.

@@ -32,6 +32,9 @@ export const LOOP_LABEL_MOMENTS = ["start", "question", "blocked", "outcome"] as
 export const LoopLabelMoment = Schema.Literals(LOOP_LABEL_MOMENTS);
 export type LoopLabelMoment = typeof LoopLabelMoment.Type;
 
+/** A moment whose label change a loop declares once: an attempt's start, question, or blocker. */
+export type LoopStageMoment = Exclude<LoopLabelMoment, "outcome">;
+
 const ChangedLabels = Schema.Array(GitHubLabelName).pipe(
   Schema.check(uniqueLabelNames((label) => label)),
   Schema.withDecodingDefaultKey(Effect.succeed([])),

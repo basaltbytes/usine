@@ -11,9 +11,8 @@ import { ItemKey } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { GitHubLabelName } from "@usine/core/label";
 import {
-  LOOP_LABEL_MOMENTS,
   LoopLabelChange,
-  type LoopLabelMoment,
+  type LoopStageMoment,
   LoopName,
 } from "@usine/core/loop";
 import { CommitSha } from "@usine/core/repository";
@@ -60,9 +59,9 @@ const declared = {
   }),
   question: LoopLabelChange.make({ add: [label("ready-for-agent")] }),
   blocked: LoopLabelChange.make({ remove: [label("agent-in-progress")] }),
-} satisfies Record<LoopLabelMoment, LoopLabelChange>;
+} satisfies Record<LoopStageMoment, LoopLabelChange>;
 const momentOf = (change: LoopLabelChange) =>
-  LOOP_LABEL_MOMENTS.find((moment) => declared[moment] === change);
+  (["start", "question", "blocked"] as const).find((moment) => declared[moment] === change);
 
 const githubItem = (number: number) => jsonKey(["github", "basaltbytes/usine", number]);
 
@@ -77,6 +76,7 @@ const writerLayer = (log: Ref.Ref<ReadonlyArray<string>>, failures = 0) =>
       const remaining = yield* Ref.make(failures);
       return LoopLabelWriter.of({
         declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
+        outcomes: () => Effect.succeedNone,
         apply: (_repository, item, change) =>
           Effect.gen(function* () {
             const fail = yield* Ref.modify(remaining, (left) => [left > 0, Math.max(0, left - 1)]);
@@ -116,7 +116,6 @@ const runtime = (
     directory,
     executorLayer(plans),
     conditionLayer(stillMatches),
-    undefined,
     writerLayer(log, failures),
   );
 
@@ -145,6 +144,7 @@ const labeledItem = Effect.fn("test.labeledItem")(function* (
   );
   const writer = Layer.succeed(LoopLabelWriter)({
     declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
+    outcomes: () => Effect.succeedNone,
     apply: (_repository, _item, change) =>
       Effect.gen(function* () {
         yield* Ref.update(labels, (current) => {
@@ -383,6 +383,7 @@ describe("Label changes that a Loop declares", () => {
             const writes = yield* Ref.make(0);
             return LoopLabelWriter.of({
               declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
+              outcomes: () => Effect.succeedNone,
               apply: () =>
                 Ref.getAndUpdate(writes, (count) => count + 1).pipe(
                   Effect.flatMap((count) =>
@@ -421,7 +422,6 @@ describe("Label changes that a Loop declares", () => {
               directory,
               executorLayer(plans),
               conditionLayer(stillMatches),
-              undefined,
               failing,
             ),
           ),
@@ -513,7 +513,6 @@ describe("Label changes that a Loop declares", () => {
           directory,
           executor,
           conditionLayer(stillMatches),
-          undefined,
           writerLayer(log),
         );
 
@@ -560,6 +559,7 @@ describe("Label changes that a Loop declares", () => {
           // GitHub applies the added label, then refuses a later request of the change.
           const refusing = Layer.succeed(LoopLabelWriter)({
             declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
+            outcomes: () => Effect.succeedNone,
             apply: (_repository, item, change) =>
               Ref.update(log, (entries) => [...entries, `${momentOf(change)}:${item}`]).pipe(
                 Effect.andThen(
@@ -601,7 +601,6 @@ describe("Label changes that a Loop declares", () => {
                 directory,
                 executorLayer(plans),
                 conditionLayer(stillMatches),
-                undefined,
                 refusing,
               ),
             ),
@@ -667,7 +666,6 @@ describe("Label changes that a Loop declares", () => {
               directory,
               executor,
               conditionLayer(stillMatches),
-              undefined,
               writerLayer(log),
             ),
           ),
@@ -744,7 +742,7 @@ describe("Label changes that a Loop declares", () => {
             );
           }).pipe(
             Effect.provide(
-              engineLayer(directory, executorLayer(plans), condition, undefined, writer),
+              engineLayer(directory, executorLayer(plans), condition, writer),
             ),
           );
         }),
@@ -843,7 +841,7 @@ describe("Label changes that a Loop declares", () => {
               ran.filter((entry) => entry === "agent"),
               ["agent"],
             );
-          }).pipe(Effect.provide(engineLayer(directory, executor, condition, undefined, writer)));
+          }).pipe(Effect.provide(engineLayer(directory, executor, condition, writer)));
         }),
       ),
   );
@@ -869,6 +867,7 @@ describe("Label changes that a Loop declares", () => {
           // The first question write applies, then the response doesn't arrive before shutdown.
           const writer = Layer.succeed(LoopLabelWriter)({
             declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
+            outcomes: () => Effect.succeedNone,
             apply: (_repository, item, change) =>
               Effect.gen(function* () {
                 const entry =
@@ -882,7 +881,6 @@ describe("Label changes that a Loop declares", () => {
             directory,
             executor,
             conditionLayer(stillMatches),
-            undefined,
             writer,
           );
 

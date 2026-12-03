@@ -111,7 +111,6 @@ const contextFor = (request: AttemptRequest, event: CoordinatorEvent) =>
     repository: request.spec.repository,
     agent: request.spec.agent.name,
     task: request.spec.task,
-    outcomeLabels: request.spec.outcomeLabels,
     requiresCi: request.spec.requiresCi,
     delegations: [],
     output: "",

@@ -10,7 +10,7 @@ import { Event } from "@usine/core/event";
 import { AttemptId } from "@usine/core/attempt";
 import { Intervention } from "@usine/core/attempt/channel";
 import { ItemKey } from "@usine/core/item";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, type OutcomeName, outcomeLabelChange } from "@usine/core/loop";
 import type { OperatorActor } from "@usine/core/operator";
 import { RunId } from "@usine/core/run";
 import { ApprovalSource } from "@usine/core/run/approval";
@@ -31,8 +31,10 @@ import {
   AttemptCancellationError,
   type EnginePersistenceError,
   LeftoversDiscardRejectedError,
+  OutcomeLabelsRefusedError,
   RunInterventionRejectedError,
   type RunEngineError,
+  RunOperationRejectedError,
 } from "./error.ts";
 import type { RunSnapshot } from "../run-reader/model.ts";
 import {
@@ -52,13 +54,14 @@ import {
   RepositoryLabelProjectionWriter,
 } from "../repository-label-projection/repository-label-projection.ts";
 import { StepExecutor } from "../step-executor.ts";
-import type { CompletionCheck } from "../completion-check.ts";
 import { TriggerCondition } from "../trigger-condition.ts";
 import { CursorStore } from "../cursor/cursor.ts";
 import { LoopControl } from "../loop-control/loop-control.ts";
 import { CycleBudgets } from "../cycle-budget/cycle-budget.ts";
 import { BoardMoves } from "../board-moves/board-moves.ts";
-import { LoopLabelRecords, type LoopLabelWriter } from "../loop-labels/loop-labels.ts";
+import { LoopLabelRecords, LoopLabelWriter } from "../loop-labels/loop-labels.ts";
+import { loopLabelsFor } from "./loop-labels.ts";
+import { pickableAttempt } from "./lifecycle.ts";
 import { AttemptAdmission } from "./admission.ts";
 import { type CapacityWait, ProviderCapacity } from "./capacity/capacity.ts";
 import { RunDriver } from "./run-driver.ts";
@@ -79,6 +82,9 @@ const makeRunEngine = Effect.gen(function* () {
   const capacity = yield* ProviderCapacity;
   const stepExecutor = yield* StepExecutor;
   const digests = yield* Digest.Digest;
+  const labelWriter = yield* LoopLabelWriter;
+  const labelRecords = yield* LoopLabelRecords;
+  const loopLabels = loopLabelsFor(labelWriter, labelRecords, store);
 
   const submit = Effect.fn("RunEngine.submit")(function* (submission: Submission) {
     const requestedRunId = yield* runIdFor(submission).pipe(
@@ -272,6 +278,50 @@ const makeRunEngine = Effect.gen(function* () {
     yield* driver.continueWithNewest(runId);
   }, Effect.uninterruptible);
 
+  const pickOutcome = Effect.fn("RunEngine.pickOutcome")(function* (
+    runId: RunId,
+    attemptId: AttemptId,
+    outcome: OutcomeName,
+    operator: Option.Option<OperatorActor>,
+  ) {
+    yield* Effect.annotateCurrentSpan({ runId, attemptId, outcome });
+    const current = yield* store.snapshot(runId);
+    const fields = { runId, attemptId, loop: current.run.loop, outcome };
+    const rejected = (reason: string) =>
+      Effect.logInfo("Outcome pick rejected", { ...fields, reason }).pipe(
+        Effect.andThen(
+          RunOperationRejectedError.make({
+            runId,
+            operation: "pickOutcome",
+            state: current.run.state._tag,
+          }),
+        ),
+      );
+    const picked = pickableAttempt(current, attemptId, outcome);
+    if (Result.isFailure(picked)) return yield* rejected(picked.failure);
+    const outcomes = yield* labelWriter.outcomes(current.run.loop);
+    const declared = Option.flatMap(outcomes, (declaredOutcomes) =>
+      Option.fromUndefinedOr(declaredOutcomes[outcome]),
+    );
+    if (Option.isNone(declared)) return yield* rejected("The Loop no longer declares the outcome");
+    yield* loopLabels
+      .apply("outcome", outcomeLabelChange(declared.value), picked.success.attempt, {
+        loop: current.run.loop,
+        itemKey: current.itemKey,
+      })
+      .pipe(
+        Effect.mapError(({ message }) =>
+          OutcomeLabelsRefusedError.make({
+            runId,
+            outcome,
+            message: `usine couldn't apply the labels of outcome ${outcome}: ${message}`,
+          }),
+        ),
+      );
+    yield* store.pickOutcome(runId, attemptId, outcome, operator);
+    yield* driver.continueWithNewest(runId);
+  }, Effect.uninterruptible);
+
   const revoke = Effect.fn("RunEngine.revoke")(function* (
     loop: LoopName,
     itemKey: ItemKey,
@@ -352,6 +402,7 @@ const makeRunEngine = Effect.gen(function* () {
     admitCiFixes: driver.admitCiFixes,
     retry,
     resolveFailure,
+    pickOutcome,
     revoke,
     runAgain,
     submit,
@@ -435,6 +486,20 @@ export class RunEngine extends Context.Service<
       operator: Option.Option<OperatorActor>,
     ) => Effect.Effect<void, RunEngineError>;
     /**
+     * Ends the failed Run whose latest Attempt, `attemptId`, reported success without an outcome
+     * that usine could apply, with the operator's pick: applies the labels that the current Loop
+     * declares for `outcome`, records it on the Attempt's report, resolves the failure, and closes
+     * the Run as succeeded. Fails with `RunOperationRejectedError` when the Run doesn't offer the
+     * outcome anymore, and with `OutcomeLabelsRefusedError`, leaving the Run failed, when GitHub
+     * refuses the labels.
+     */
+    readonly pickOutcome: (
+      runId: RunId,
+      attemptId: AttemptId,
+      outcome: OutcomeName,
+      operator: Option.Option<OperatorActor>,
+    ) => Effect.Effect<void, RunEngineError>;
+    /**
      * Requests another Attempt for a failed Run with its existing Event, applying the request's
      * task and Agent if set. A Run that waits after a capacity refusal, or that waits for its
      * capacity group without an Attempt, starts its next Attempt now, which tests the group. The
@@ -469,8 +534,8 @@ export class RunEngine extends Context.Service<
 
 /**
  * Returns the engine layers on `database`, which stores all durable Run state. Requires `Digest`
- * for Run IDs, `StepExecutor` for Workers, `TriggerCondition` to re-check queued Events,
- * `CompletionCheck` to verify outcome labels, and `LoopLabelWriter` to apply Loops' label changes.
+ * for Run IDs, `StepExecutor` for Workers, `TriggerCondition` to re-check queued Events, and
+ * `LoopLabelWriter` to read Loops' label changes and outcomes and apply them.
  */
 export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   database: Layer.Layer<
@@ -496,7 +561,6 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   RunEngineError | DatabaseError,
   | BillingPools
   | Digest.Digest
-  | CompletionCheck
   | LoopLabelWriter
   | StepExecutor
   | TriggerCondition
@@ -524,7 +588,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
         return UnconfirmedStops.of({ list: running.unconfirmedStops });
       }),
     ),
-  ).pipe(Layer.provide(driver));
+  ).pipe(Layer.provide(driver), Layer.provide(labelRecords));
   return Layer.mergeAll(
     runEngine,
     Layer.effect(StepOutputStore, StepOutputStore).pipe(Layer.provide(database)),
@@ -565,6 +629,7 @@ export { RunEngineShutdown } from "./shutdown.ts";
 export { UnconfirmedStop, UnconfirmedStops } from "./unconfirmed-stops.ts";
 export {
   RunNotFoundError,
+  OutcomeLabelsRefusedError,
   RunOperationRejectedError,
   RunRetryBlockedError,
   EnginePersistenceError,

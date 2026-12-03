@@ -1,4 +1,5 @@
 import { AttemptId } from "@usine/core/attempt";
+import { OutcomeName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Schema } from "effect";
@@ -25,6 +26,7 @@ export class RunOperationRejectedError extends Schema.TaggedError<
     "retry",
     "resolveFailure",
     "applyCiLabels",
+    "pickOutcome",
     "runAgain",
     "cancel",
   ]),
@@ -105,8 +107,21 @@ export class LeftoversDiscardRejectedError extends Schema.TaggedError<
 }) {}
 
 /** Run store failures plus failures to confirm cancellation or deliver operator input. */
+/** GitHub refused the labels of the outcome that the operator picked; earlier requests may have applied. */
+export class OutcomeLabelsRefusedError extends Schema.TaggedError<
+  OutcomeLabelsRefusedError,
+  Brand.Brand<"@usine/engine/engine/error/OutcomeLabelsRefusedError">
+>("@usine/engine/OutcomeLabelsRefusedError")("OutcomeLabelsRefusedError", {
+  runId: RunId,
+  /** The picked outcome. */
+  outcome: OutcomeName,
+  /** The operator-facing reason, such as GitHub's response. */
+  message: Schema.NonEmptyString,
+}) {}
+
 export const RunEngineError = Schema.Union([
   RunNotFoundError,
+  OutcomeLabelsRefusedError,
   RunOperationRejectedError,
   RunRetryBlockedError,
   EnginePersistenceError,

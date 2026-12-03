@@ -1,6 +1,6 @@
 import { OperatorActor } from "../operator.ts";
 import { type Brand, Effect, Option, Schema } from "effect";
-import { LoopName } from "../loop.ts";
+import { LoopName, OutcomeName } from "../loop.ts";
 import { CiHandoff } from "../ci.ts";
 import { CommitSha } from "../repository.ts";
 import { RunId } from "./id.ts";
@@ -116,6 +116,16 @@ export class Failed extends Schema.TaggedClass<Failed, Brand.Brand<"@usine/core/
   unfinishedCi: Schema.OptionFromOptionalKey(CiHandoff).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
+  /**
+   * The Loop's outcomes when its last Attempt reported success without one that usine could apply:
+   * no outcome marker, an undeclared outcome, or labels that GitHub refused. The operator picks
+   * one to close the run as succeeded. `None` for other failures.
+   */
+  pickableOutcomes: OutcomeName.pipe(
+    Schema.NonEmptyArray,
+    Schema.OptionFromOptionalKey,
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
 }) {}
 
 /** A closed run with the reason no further attempt should start. */
@@ -144,6 +154,8 @@ export type Open = typeof Open.Type;
  *                                                        attempt always finishes, ADR 0007)
  *
  *   running ──► awaiting CI ──► succeeded / handed off / failed / canceled (ADR 0033)
+ *
+ *   failed ──(operator picks an outcome)──► succeeded
  *
  * Each transition accepts only its legal source states, so an illegal transition is a type
  * error. States come from the transitions or from decoding a stored row with `RunState`.
@@ -180,6 +192,12 @@ export const operatorActions = (state: RunState) => ({
    * is already resolved.
    */
   canApplyCiLabels: state._tag === "Failed" && Option.isSome(state.unfinishedCi),
+  /**
+   * Whether the run failed because its last Attempt reported success without an outcome that usine
+   * could apply, so the operator can pick one of the Loop's outcomes; callers also check whether
+   * its latest failure is already resolved.
+   */
+  canPickOutcome: state._tag === "Failed" && Option.isSome(state.pickableOutcomes),
   /** Whether the run is open and permits operator cancellation. */
   canCancel: isOpen(state),
   /** Whether the run succeeded or was canceled, permitting a new run for the same item state. */
@@ -231,8 +249,17 @@ export const start = (_state: Startable): Running => Running.make();
 /** Returns the succeeded state for a running run after its step result is stored. */
 export const succeed = (_state: Running): Succeeded => Succeeded.make();
 
-/** Returns `Failed`. Callers use it only if `shouldAutoRetry` returns `false`. */
-export const fail = (_state: Running): Failed => Failed.make();
+/**
+ * Returns `Failed`, with the outcomes that the operator can pick when the Attempt reported success
+ * without one that usine could apply. Callers use it only if `shouldAutoRetry` returns `false`.
+ */
+export const fail = (
+  _state: Running,
+  pickableOutcomes: Option.Option<readonly [OutcomeName, ...Array<OutcomeName>]> = Option.none(),
+): Failed => Failed.make({ pickableOutcomes });
+
+/** Returns the succeeded state for a failed run whose operator picked one of its outcomes. */
+export const pickOutcome = (_state: Failed): Succeeded => Succeeded.make();
 
 /** Returns the running state for a failed run when an operator starts another attempt. */
 export const retry = (_state: Failed): Running => Running.make();

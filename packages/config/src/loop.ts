@@ -7,7 +7,7 @@ import {
   LoopName,
   ApprovalRequirement,
   LoopLabelChange,
-  type LoopLabelMoment,
+  type LoopStageMoment,
   LoopOutcomes,
   LoopPermissions,
 } from "@usine/core/loop";
@@ -120,9 +120,6 @@ export class LoopLabels extends Schema.Class<
     ),
   ).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 }) {}
-
-/** A moment whose label change a loop declares once: an attempt's start, question, or blocker. */
-export type LoopStageMoment = Exclude<LoopLabelMoment, "outcome">;
 
 /** Returns the label change that `labels` declares for `moment`, or `None`. */
 export const labelChangeAt = (

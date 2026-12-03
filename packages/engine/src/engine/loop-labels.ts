@@ -1,7 +1,13 @@
 import type { Attempt } from "@usine/core/attempt";
-import { InfraFailure } from "@usine/core/attempt/failure";
+import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
 import { GitHubItemKey } from "@usine/core/item";
-import { LoopLabelChange, type LoopLabelMoment } from "@usine/core/loop";
+import {
+  LoopLabelChange,
+  type LoopLabelMoment,
+  type LoopStageMoment,
+  type OutcomeName,
+} from "@usine/core/loop";
+import type { StepResult } from "@usine/core/step/result";
 import { DateTime, Effect, Exit, Option, Result, Schema } from "effect";
 import type { LoopLabelRecords, LoopLabelWriter } from "../loop-labels/loop-labels.ts";
 import { LoopLabelRecord } from "../loop-labels/model.ts";
@@ -13,6 +19,7 @@ import {
   type FinishDecision,
   type OperatorStop,
   operatorStop,
+  RejectedCompletion,
   resultStop,
   type StopSuppression,
 } from "./lifecycle.ts";
@@ -25,6 +32,26 @@ const STOP_MOMENTS = {
   blocker: "blocked",
 } as const satisfies Record<OperatorStop, LoopLabelMoment>;
 
+/** The Loop outcome that a successful report picked, with every outcome of the Loop. */
+export interface PickedOutcome {
+  readonly name: OutcomeName;
+  readonly change: LoopLabelChange;
+  /** The Loop's outcomes, which the operator can pick from if usine can't apply `change`. */
+  readonly outcomes: readonly [OutcomeName, ...Array<OutcomeName>];
+}
+
+/** The Run fields that a Loop's label change reads. */
+type LabeledRun = Pick<Submission, "loop" | "itemKey">;
+
+/**
+ * Records the result of an Attempt and returns the decision. `suppression` is the rule for a
+ * question or blocker.
+ */
+type Commit = (
+  result: AttemptResult,
+  suppression: StopSuppression,
+) => Effect.Effect<FinishDecision, RunStoreError>;
+
 /**
  * Returns the effects that apply the changes that a Run's Loop declares to the Run's Item when an
  * Attempt starts and when its question or blocker is recorded.
@@ -36,7 +63,7 @@ export const loopLabelsFor = (
 ) => {
   /** Returns the change that the current definition of the Run's Loop declares for `moment`. */
   const declaredFor = Effect.fn("RunDriver.declaredLoopLabels")(function* (
-    moment: LoopLabelMoment,
+    moment: LoopStageMoment,
     attempt: Attempt,
     submission: Submission,
   ) {
@@ -66,7 +93,7 @@ export const loopLabelsFor = (
     moment: LoopLabelMoment,
     change: LoopLabelChange,
     attempt: Attempt,
-    submission: Submission,
+    submission: LabeledRun,
   ) {
     const fields = {
       runId: attempt.runId,
@@ -154,11 +181,11 @@ export const loopLabelsFor = (
     );
 
   /**
-   * Reverts `change` when the Run doesn't record the question or blocker of `attempt`, for example
-   * because an operator canceled the Run while usine wrote the change. Otherwise, the trigger
-   * label that the change adds back opens a Run. Logs a revert that fails.
+   * Reverts `change` when the Run doesn't record the result of `attempt`, for example because an
+   * operator canceled the Run while usine wrote the change. Otherwise, a label that the change
+   * adds, such as the trigger label, opens a Run. Logs a revert that fails.
    */
-  const revertUnrecorded = Effect.fn("RunDriver.revertStopLabels")(function* (
+  const revertUnrecorded = Effect.fn("RunDriver.revertLoopLabels")(function* (
     moment: LoopLabelMoment,
     change: LoopLabelChange,
     attempt: Attempt,
@@ -171,7 +198,7 @@ export const loopLabelsFor = (
       itemKey: submission.itemKey,
       moment,
     };
-    const reason = yield* discarded(attempt, "read the run after applying the loop's stop labels");
+    const reason = yield* discarded(attempt, "read the run after applying the loop's labels");
     if (Option.isNone(reason)) {
       yield* Effect.logInfo(
         "Kept the Loop's label change: the Attempt stays open, and finishing it applies the change again",
@@ -180,7 +207,7 @@ export const loopLabelsFor = (
       return;
     }
     yield* Effect.logInfo(
-      "Reverting the Loop's label change: the Run doesn't record this Attempt's question or blocker",
+      "Reverting the Loop's label change: the Run doesn't record this Attempt's result",
       { ...fields, reason: reason.value },
     );
     yield* apply(
@@ -191,46 +218,18 @@ export const loopLabelsFor = (
     );
   });
 
-  /**
-   * Records `result` with `commit`. For a question or blocker, first applies the change that the
-   * Run's Loop declares for it, so the suppression that `commit` starts covers the Item's state
-   * after the change, unless the Run won't record the result. A refused change is recorded and
-   * logged; the Attempt keeps its question or blocker. When the Run doesn't record the stop after
-   * the change, because another operation closed it during the write, reverts the change.
-   */
-  const finish = Effect.fn("RunDriver.finishWithStopLabels")(function* (
+  /** Applies `change` after `commit`'s write, and reverts it unless `recorded` holds. */
+  const commitAfter = (
+    moment: LoopLabelMoment,
+    change: LoopLabelChange,
     attempt: Attempt,
-    result: AttemptResult,
     submission: Submission,
-    commit: (suppression: StopSuppression) => Effect.Effect<FinishDecision, RunStoreError>,
-  ) {
-    const stop = resultStop(result);
-    if (Option.isNone(stop)) return yield* commit("UnlessUnmatched");
-    const moment = STOP_MOMENTS[stop.value];
-    const declared = yield* declaredFor(moment, attempt, submission);
-    if (Option.isNone(declared)) return yield* commit("UnlessUnmatched");
-    const reason = yield* discarded(attempt, "read the run before applying the loop's stop labels");
-    if (Option.isSome(reason)) {
-      yield* Effect.logInfo(
-        "Changed no labels: the Run doesn't record this Attempt's question or blocker",
-        {
-          runId: attempt.runId,
-          attemptId: attempt.id,
-          loop: submission.loop,
-          moment,
-          reason: reason.value,
-        },
-      );
-      return yield* commit("UnlessUnmatched");
-    }
-    const change = declared.value;
-    // `apply` logs a refused change, and a refused change can follow an applied request, so the
-    // Item may have changed anyway.
-    return yield* apply(moment, change, attempt, submission).pipe(
-      Effect.catch(() => Effect.void),
-      Effect.andThen(commit("AfterLoopLabelChange")),
+    write: Effect.Effect<FinishDecision, RunStoreError>,
+    recorded: (decision: FinishDecision) => boolean,
+  ) =>
+    write.pipe(
       Effect.onExit((exit) =>
-        Exit.isSuccess(exit) && Option.isSome(operatorStop(exit.value, result))
+        Exit.isSuccess(exit) && recorded(exit.value)
           ? Effect.void
           : revertUnrecorded(moment, change, attempt, submission).pipe(
               Effect.catch((error) =>
@@ -245,7 +244,142 @@ export const loopLabelsFor = (
             ),
       ),
     );
+
+  /**
+   * For a question or blocker, first applies the change that the Run's Loop declares for it, so
+   * the suppression that `commit` starts covers the Item's state after the change, unless the Run
+   * won't record the result. A refused change is recorded and logged; the Attempt keeps its
+   * question or blocker.
+   */
+  const finishStop = Effect.fn("RunDriver.finishWithStopLabels")(function* (
+    stop: OperatorStop,
+    attempt: Attempt,
+    result: AttemptResult,
+    submission: Submission,
+    commit: Commit,
+  ) {
+    const moment = STOP_MOMENTS[stop];
+    const declared = yield* declaredFor(moment, attempt, submission);
+    if (Option.isNone(declared)) return yield* commit(result, "UnlessUnmatched");
+    const reason = yield* discarded(attempt, "read the run before applying the loop's stop labels");
+    if (Option.isSome(reason)) {
+      yield* Effect.logInfo(
+        "Changed no labels: the Run doesn't record this Attempt's question or blocker",
+        {
+          runId: attempt.runId,
+          attemptId: attempt.id,
+          loop: submission.loop,
+          moment,
+          reason: reason.value,
+        },
+      );
+      return yield* commit(result, "UnlessUnmatched");
+    }
+    const change = declared.value;
+    // `apply` logs a refused change, and a refused change can follow an applied request, so the
+    // Item may have changed anyway.
+    return yield* commitAfter(
+      moment,
+      change,
+      attempt,
+      submission,
+      apply(moment, change, attempt, submission).pipe(
+        Effect.catch(() => Effect.void),
+        Effect.andThen(commit(result, "AfterLoopLabelChange")),
+      ),
+      (decision) => Option.isSome(operatorStop(decision, result)),
+    );
   });
 
-  return { start, finish } as const;
+  /**
+   * For a success with the Loop outcome `picked`, first applies the outcome's labels, unless the
+   * Run won't record the success. When GitHub refuses them, records a failure that keeps the
+   * report and offers the Loop's outcomes to the operator instead.
+   */
+  const finishOutcome = Effect.fn("RunDriver.finishWithOutcomeLabels")(function* (
+    picked: PickedOutcome,
+    attempt: Attempt,
+    result: StepResult,
+    submission: Submission,
+    commit: Commit,
+  ) {
+    const fields = {
+      runId: attempt.runId,
+      attemptId: attempt.id,
+      loop: submission.loop,
+      itemKey: submission.itemKey,
+      outcome: picked.name,
+    };
+    yield* Effect.annotateCurrentSpan(fields);
+    const succeeded = Result.succeed(result);
+    const reason = yield* discarded(attempt, "read the run before applying the outcome's labels");
+    if (Option.isSome(reason)) {
+      yield* Effect.logInfo("Changed no labels: the Run doesn't record this Attempt's success", {
+        ...fields,
+        reason: reason.value,
+      });
+      return yield* commit(succeeded, "UnlessUnmatched");
+    }
+    const written = yield* apply("outcome", picked.change, attempt, submission).pipe(
+      Effect.result,
+    );
+    if (Result.isFailure(written)) {
+      yield* Effect.logWarning(
+        "The Attempt fails: usine couldn't apply its outcome's labels; the operator can pick the outcome again",
+        { ...fields, message: written.failure.message },
+      );
+      return yield* commitAfter(
+        "outcome",
+        picked.change,
+        attempt,
+        submission,
+        commit(
+          Result.fail(
+            new RejectedCompletion({
+              failure: AgentFailure.make({
+                message: `usine couldn't apply the labels of outcome ${picked.name}: ${written.failure.message}`,
+              }),
+              result,
+              outcomes: picked.outcomes,
+            }),
+          ),
+          "UnlessUnmatched",
+        ),
+        // Earlier label requests may have applied; the failed Run keeps them for the operator.
+        (decision) => decision._tag === "RunFailed",
+      );
+    }
+    yield* Effect.logInfo("Applied the outcome's labels; the Run succeeds with it", fields);
+    return yield* commitAfter(
+      "outcome",
+      picked.change,
+      attempt,
+      submission,
+      commit(succeeded, "UnlessUnmatched"),
+      (decision) => decision._tag === "RunSucceeded",
+    );
+  });
+
+  /**
+   * Records `result` with `commit`, after applying the Loop's label change for it: the change of a
+   * question or blocker, or the labels of `picked`, the outcome of a success. When the Run doesn't
+   * record the result after the change, because another operation closed it during the write,
+   * reverts the change.
+   */
+  const finish = Effect.fn("RunDriver.finishWithLoopLabels")(function* (
+    attempt: Attempt,
+    result: AttemptResult,
+    picked: Option.Option<PickedOutcome>,
+    submission: Submission,
+    commit: Commit,
+  ) {
+    const stop = resultStop(result);
+    if (Option.isSome(stop))
+      return yield* finishStop(stop.value, attempt, result, submission, commit);
+    if (Result.isSuccess(result) && Option.isSome(picked))
+      return yield* finishOutcome(picked.value, attempt, result.success, submission, commit);
+    return yield* commit(result, "UnlessUnmatched");
+  });
+
+  return { start, finish, apply } as const;
 };

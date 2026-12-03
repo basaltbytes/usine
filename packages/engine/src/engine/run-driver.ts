@@ -21,7 +21,6 @@ import {
 } from "effect";
 import { Digest } from "effect/crypto";
 import { ItemProjectionWriter } from "../item-projection/item-projection.ts";
-import { CompletionCheck } from "../completion-check.ts";
 import { LoopLabelRecords, LoopLabelWriter } from "../loop-labels/loop-labels.ts";
 import { type StepExecution, StepExecutor, type WorkerLease } from "../step-executor.ts";
 import { RunStore } from "../store/store.ts";
@@ -39,13 +38,9 @@ import type {
   RunRetryBlockedError,
   RunStoreError,
 } from "./error.ts";
-import {
-  type AttemptResult,
-  discardedSuccess,
-  type FinishDecision,
-  RejectedCompletion,
-} from "./lifecycle.ts";
+import type { FinishDecision } from "./lifecycle.ts";
 import { loopLabelsFor } from "./loop-labels.ts";
+import { outcomeResultFor } from "./outcome.ts";
 import { loopPauseHoldFor } from "./loop-pause.ts";
 import { type OpenAttempt, reattaching, startsNewAttempt } from "./open-attempt.ts";
 import { retryingStore } from "./store-retry.ts";
@@ -138,7 +133,6 @@ export class RunDriver extends Context.Service<
         ]);
       const store = yield* RunStore;
       const executor = yield* StepExecutor;
-      const completionCheck = yield* CompletionCheck;
       const outputs = yield* StepOutputStore;
       const admission = yield* AttemptAdmission;
       const capacity = yield* ProviderCapacity;
@@ -151,6 +145,7 @@ export class RunDriver extends Context.Service<
       const labelWriter = yield* LoopLabelWriter;
       const labelRecords = yield* LoopLabelRecords;
       const loopLabels = loopLabelsFor(labelWriter, labelRecords, store);
+      const outcomeResult = outcomeResultFor(labelWriter);
       const pauseHold = loopPauseHoldFor(controls, capacity, store);
       // Pending stops block admission; reconcile retries failed stops after their run fiber ends.
       const unconfirmed = yield* Ref.make<ReadonlyMap<AttemptId, UnconfirmedStop>>(new Map());
@@ -461,38 +456,6 @@ export class RunDriver extends Context.Service<
         return { lease, open: Option.isSome(reattached) ? openAttempt(runId) : found };
       });
 
-      /**
-       * Returns the result to record for `attempt`. Verifies a successful report against the
-       * Run's outcome labels, unless the Run would not record the success anyway.
-       */
-      const verifiedResult = Effect.fn("RunDriver.verifiedResult")(function* (
-        attempt: Attempt,
-        completion: Result.Result<StepCompletion, AttemptFailure>,
-        submission: Submission,
-      ) {
-        const result: AttemptResult = Result.map(completion, (value) => value.result);
-        if (Result.isFailure(completion) || submission.outcomeLabels.length === 0) return result;
-        const fields = { runId: attempt.runId, attemptId: attempt.id, loop: submission.loop };
-        const current = yield* store
-          .snapshot(attempt.runId)
-          .pipe(retryingStore(attempt.runId, "read the run before verifying its outcome labels"));
-        const discarded = discardedSuccess(current, attempt.id);
-        if (Option.isSome(discarded)) {
-          yield* Effect.logInfo(
-            "Skipped the outcome label check; the Run doesn't record this Attempt's success",
-            { ...fields, reason: discarded.value },
-          );
-          return result;
-        }
-        return yield* completionCheck.verify(attempt, submission, current.attempts).pipe(
-          Effect.match({
-            onSuccess: () => result,
-            onFailure: (failure): AttemptResult =>
-              Result.fail(new RejectedCompletion({ failure, result: completion.success.result })),
-          }),
-        );
-      });
-
       const finishCompletion = Effect.fn("RunDriver.finishCompletion")(function* (
         attempt: Attempt,
         completion: Result.Result<StepCompletion, AttemptFailure>,
@@ -514,10 +477,10 @@ export class RunDriver extends Context.Service<
             )
             .pipe(retryingStore(attempt.runId, "write the step outputs"));
         }
-        const result = yield* verifiedResult(attempt, completion, submission);
-        return yield* loopLabels.finish(attempt, result, submission, (suppression) =>
+        const { result, picked } = yield* outcomeResult(attempt, completion, submission);
+        return yield* loopLabels.finish(attempt, result, picked, submission, (recorded, suppression) =>
           store
-            .finishAttempt(attempt, result, suppression)
+            .finishAttempt(attempt, recorded, suppression)
             .pipe(retryingStore(attempt.runId, "finish the attempt")),
         );
       });

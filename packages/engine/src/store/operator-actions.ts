@@ -5,17 +5,17 @@ import { AttemptCanceled } from "@usine/core/attempt/outcome";
 import { StartedByEditAndRetry, StartedByRetry } from "@usine/core/attempt/start";
 import { Event } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, type OutcomeName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { ApprovalSource } from "@usine/core/run/approval";
 import * as RunState from "@usine/core/run/state";
 import { StepResult } from "@usine/core/step/result";
-import { Array as EffectArray, DateTime, Effect, Option } from "effect";
+import { Array as EffectArray, DateTime, Effect, Option, Result } from "effect";
 import { RunDatabase } from "../database/database.ts";
 import { RunOperationRejectedError, RunRetryBlockedError } from "../engine/error.ts";
 import type { CapacityWait } from "../engine/capacity/state.ts";
 import type { RetryOutcome, RetryRequest } from "../engine/retry.ts";
-import { cancelRun, retryRun } from "../engine/lifecycle.ts";
+import { cancelRun, pickableAttempt, retryRun } from "../engine/lifecycle.ts";
 import { persistence } from "./codec.ts";
 import { runTransaction } from "./queries/queries.ts";
 import { TranscriptCodec } from "./transcript/codec.ts";
@@ -82,6 +82,52 @@ export const operatorActions = Effect.gen(function* () {
       }),
     );
   }, persistence("resolve run failure"));
+
+  const pickOutcome = Effect.fn("RunStore.pickOutcome")(function* (
+    runId: RunId,
+    attemptId: AttemptId,
+    outcome: OutcomeName,
+    operator: Option.Option<OperatorActor>,
+  ) {
+    yield* Effect.annotateCurrentSpan({ runId, attemptId, outcome });
+    return yield* inTransaction((tx) =>
+      Effect.gen(function* () {
+        const current = yield* tx.snapshot(runId);
+        const picked = pickableAttempt(current, attemptId, outcome);
+        if (Result.isFailure(picked)) {
+          yield* Effect.logInfo("Outcome pick rejected; Run, Attempt, or outcomes changed", {
+            runId,
+            attemptId,
+            outcome,
+            reason: picked.failure,
+            state: current.run.state._tag,
+          });
+          return yield* RunOperationRejectedError.make({
+            runId,
+            operation: "pickOutcome",
+            state: current.run.state._tag,
+          });
+        }
+        const { attempt, state, result } = picked.success;
+        const resolution = FailureResolution.make({ resolvedAt: yield* DateTime.now, operator });
+        const recorded = StepResult.make({
+          ...result,
+          attemptId: Option.some(attempt.id),
+          outcome: Option.some(outcome),
+        });
+        yield* tx.resolveFailure(runId, attemptId, resolution);
+        yield* tx.recordAttemptResult(attempt.id, recorded);
+        yield* tx.updateStepResult(runId, attempt.stepName, recorded);
+        yield* tx.updateState(runId, RunState.pickOutcome(state), resolution.resolvedAt);
+        yield* Effect.logInfo("The operator picked the Run's outcome; the Run succeeded", {
+          runId,
+          attemptId,
+          outcome,
+          operator: Option.getOrNull(operator),
+        });
+      }),
+    );
+  }, persistence("pick run outcome"));
 
   const approve = Effect.fn("RunStore.approve")(function* (
     runId: RunId,
@@ -257,5 +303,5 @@ export const operatorActions = Effect.gen(function* () {
     );
   }, persistence("cancel run"));
 
-  return { approve, retry, resolveFailure, cancel } as const;
+  return { approve, retry, resolveFailure, pickOutcome, cancel } as const;
 });

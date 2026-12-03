@@ -1,4 +1,5 @@
 import { type Agent, sameAgent } from "@usine/core/agent";
+import type { OutcomeName } from "@usine/core/loop";
 import type { CommitSha } from "@usine/core/repository";
 import { ItemNumber } from "@usine/core/item";
 import type { OperatorActor } from "@usine/core/operator";
@@ -90,15 +91,17 @@ type RunAwaitingCi = {
 export type FinishDecision = RetryAttempt | RunFailed | RunSucceeded | RunAwaitingCi | Unchanged;
 
 /**
- * A successful report that the completion check rejected. The Attempt fails with `failure` and
- * keeps `result`.
+ * A successful report without a Loop outcome that usine could apply: no outcome marker, an
+ * undeclared outcome, or labels that GitHub refused. The Attempt fails with `failure` and keeps
+ * `result`, and the failed Run offers the operator `outcomes` to pick from.
  */
 export class RejectedCompletion extends Data.TaggedClass("RejectedCompletion")<{
   readonly failure: AgentFailure;
   readonly result: StepResult;
+  readonly outcomes: readonly [OutcomeName, ...Array<OutcomeName>];
 }> {}
 
-/** The executor result of an Attempt, or its successful report that the completion check rejected. */
+/** The executor result of an Attempt, or its successful report without an applicable outcome. */
 export type AttemptResult = Result.Result<StepResult, AttemptFailure | RejectedCompletion>;
 
 const openAttempt = (current: RunProgress): Option.Option<Attempt> =>
@@ -146,6 +149,7 @@ const failRunningAttempt = (
   attempt: Attempt,
   failure: AttemptFailure,
   harvested: Option.Option<StepResult> = Option.none(),
+  pickableOutcomes: Option.Option<readonly [OutcomeName, ...Array<OutcomeName>]> = Option.none(),
 ): RetryAttempt | RunFailed => {
   const outcome = AttemptFailed.make({ failure });
   if (
@@ -157,7 +161,13 @@ const failRunningAttempt = (
   ) {
     return { _tag: "RetryAttempt", attempt, outcome, harvested };
   }
-  return { _tag: "RunFailed", attempt, outcome, state: RunState.fail(state), harvested };
+  return {
+    _tag: "RunFailed",
+    attempt,
+    outcome,
+    state: RunState.fail(state, pickableOutcomes),
+    harvested,
+  };
 };
 
 /**
@@ -185,7 +195,14 @@ export const finishAttempt = (
   if (Result.isFailure(completed)) {
     const failed = completed.failure;
     return failed._tag === "RejectedCompletion"
-      ? failRunningAttempt(current, state, attempt, failed.failure, Option.some(failed.result))
+      ? failRunningAttempt(
+          current,
+          state,
+          attempt,
+          failed.failure,
+          Option.some(failed.result),
+          Option.some(failed.outcomes),
+        )
       : failRunningAttempt(current, state, attempt, failed);
   }
   const handoff = ciHandoff(completed.success.message);
@@ -606,4 +623,38 @@ export const claimRun = (
     return { _tag: "SupersedeRun", runId: run.id, state: RunState.supersede(run.state, eventId) };
   }
   return { _tag: "OpenRun" };
+};
+
+/** Why the operator can't pick `outcome` for an Attempt. */
+export type UnpickableReason =
+  | "NotPickable"
+  | "NotLatestAttempt"
+  | "AlreadyResolved"
+  | "UndeclaredOutcome"
+  | "NoReport";
+
+/**
+ * Returns the failed Attempt `attemptId` whose outcome the operator can set to `outcome`, with the
+ * Run's state and the Attempt's report, or why not: the Run didn't fail for a missing outcome,
+ * `attemptId` isn't its latest Attempt, the failure is resolved, the Run doesn't offer `outcome`,
+ * or the Attempt kept no report.
+ */
+export const pickableAttempt = (
+  current: RunProgress & { readonly resolvedFailureAttemptId: Option.Option<AttemptId> },
+  attemptId: AttemptId,
+  outcome: OutcomeName,
+): Result.Result<
+  { readonly attempt: Attempt; readonly state: RunState.Failed; readonly result: StepResult },
+  UnpickableReason
+> => {
+  const state = current.run.state;
+  if (state._tag !== "Failed" || Option.isNone(state.pickableOutcomes))
+    return Result.fail("NotPickable");
+  const attempt = current.attempts.at(-1);
+  if (attempt?.id !== attemptId) return Result.fail("NotLatestAttempt");
+  if (Option.contains(current.resolvedFailureAttemptId, attemptId))
+    return Result.fail("AlreadyResolved");
+  if (!state.pickableOutcomes.value.includes(outcome)) return Result.fail("UndeclaredOutcome");
+  if (Option.isNone(attempt.result)) return Result.fail("NoReport");
+  return Result.succeed({ attempt, state, result: attempt.result.value });
 };

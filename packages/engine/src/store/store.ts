@@ -16,7 +16,7 @@ import * as AttemptChannel from "@usine/core/attempt/channel";
 import type { AttemptRecovery, AttemptSalvage } from "@usine/core/attempt/salvage";
 import { Event } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, type OutcomeName } from "@usine/core/loop";
 import type { OperatorActor } from "@usine/core/operator";
 import { RunId } from "@usine/core/run";
 import { ApprovalSource } from "@usine/core/run/approval";
@@ -400,6 +400,18 @@ export class RunStore extends Context.Service<
       attemptId: AttemptId,
       operator: Option.Option<OperatorActor>,
     ) => Effect.Effect<boolean, RunStoreError>;
+    /**
+     * Records the operator's pick of `outcome` for the failed Attempt `attemptId`, whose report
+     * named no outcome that usine could apply: resolves the failure, records the outcome on the
+     * Attempt's report, and closes the Run as succeeded with that report. Fails with
+     * `RunOperationRejectedError` when the Run, its latest Attempt, or its outcomes changed.
+     */
+    readonly pickOutcome: (
+      runId: RunId,
+      attemptId: AttemptId,
+      outcome: OutcomeName,
+      operator: Option.Option<OperatorActor>,
+    ) => Effect.Effect<void, RunStoreError>;
     /**
      * Reopens a failed Run for its next Attempt, or records that a Run waiting after a capacity
      * refusal or for `wait` starts its next Attempt now, and returns what changed. `wait` is the

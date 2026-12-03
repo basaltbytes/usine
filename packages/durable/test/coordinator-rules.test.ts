@@ -44,7 +44,6 @@ const contextFor = (event: CoordinatorEvent, maxChildren = 3) =>
     repository: RepositoryName.make("basaltbytes/usine"),
     agent: AgentName.make("developer"),
     task: "Fix the flaky durable test.",
-    outcomeLabels: [],
     requiresCi: false,
     delegations: [],
     output: "",
@@ -156,6 +155,7 @@ describe("coordinator rules", () => {
     const events: ReadonlyArray<CoordinatorEvent> = [
       reservedReport("question", "Which base branch?"),
       reported(`${AWAITING_CI_MARKER}\n{"pull_request":12}`),
+      reported("[usine:outcome findings]\nPosted a review with two blocking findings."),
       ChildAtCapacity.make({ child: child(1), message: "HTTP 529", resetsAt: Option.none() }),
       ChildFailed.make({ child: child(1), message: "ssh: closed" }),
       ChildMisconfigured.make({
