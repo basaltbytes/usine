@@ -154,6 +154,8 @@ Run `pnpm --filter @usine/core check` after building dependencies to check TypeS
 
 `OutcomeLabels` (`/loop`) defines the labels that can prove a loop completed its task. An empty list disables verification; otherwise, any one listed label satisfies the requirement. Each entry is a `GitHubLabelName`.
 
+`LoopLabelChange` (`/loop`) is a label change that usine applies to a run's item: `add` and `remove` lists of `GitHubLabelName`, each unique ignoring case and empty by default. `LoopLabelMoment` (`LOOP_LABEL_MOMENTS`) names when usine applies it: `start`, `question`, or `blocked`.
+
 `@usine/core/label` exports `GitHubLabelName`, a trimmed label name of at most 50 characters, and `canonicalLabelName`, the case-insensitive comparison key that GitHub uses.
 
 SSH machine providers include Hetzner Cloud, Boat, and boxd. The worker schemas define boxd snapshot names, region ids, captured sizes, and egress allowlist entries.

@@ -14,6 +14,7 @@ Operations without arguments are Effect values: `yield* reader.revision`, `yield
 - `LoopControl` stores loop pause state; pausing never edits the loop file. A paused loop opens no run and starts no attempt: the run driver holds a run before it reserves a worker slot, and again if the loop pauses while the run waits for one, until `awaitUnpaused` returns. A run of a paused loop waits in its capacity group until its turn comes, then leaves the group while it is held, so runs of other loops in that group start; after the unpause it waits for its capacity turn again, unless an operator retry ended its wait. An open attempt that a restart interrupted fails before the run holds. An attempt that already runs finishes. A wait reads the pause state again every minute, so an unpause through another `LoopControl` instance or process ends it.
 - `ItemProjectionReader` and `ItemProjectionWriter` store the latest issue and pull request snapshots from polling, which the board reads after a restart without querying GitHub. `get` returns one item's projection; `list` returns the newest items first, up to `limit`; `openIssues` returns the numbers of open issues not marked gone. Writes change the projection revision only if the content hash changes.
 - `RepositoryLabelProjectionReader` and `RepositoryLabelProjectionWriter` store each repo's full label catalog from polling, so repos without items still get proposed lanes. Writes change the revision only if the label set changes.
+- `LoopLabelRecords` (`/loop-labels`) stores each label change that usine applied, or that GitHub refused, for a loop's `labels`: run, attempt, loop, repo, item, moment, send time, labels added and removed, and the refusal. `onItem(itemKey, since)` returns an item's changes from `since`, oldest first, so the factory app's label changes for the loop aren't taken for an agent's. `failed(attemptIds)` returns the refused changes of those attempts, oldest first.
 - `BoardMoves` (`/board-moves`) stores each board move: repo, item, send time, source and destination lanes, and labels added and removed. The orchestrator records a move before sending its labels, so the factory app's label change for the operator isn't taken for an agent's. `onItem(itemKey, since)` returns an item's moves from `since`, oldest first. Moves don't change the revision.
 
 `RunReader` reads each summary, including its run state, attempts, and board aggregates, from one read snapshot. Concurrent completion and retries preserve a consistent database snapshot.
@@ -137,7 +138,7 @@ To handle shutdown during startup, provide `RunEngineShutdown` (`/engine`): a fr
 
 ## Composition
 
-All subpaths are platform-free except the Node adapter `@usine/engine/local-sqlite`, whose `layer` provides SQLite, migrations, and startup recovery. Provide a `StepExecutor`, a `TriggerCondition`, and a `CompletionCheck` at the composition root:
+All subpaths are platform-free except the Node adapter `@usine/engine/local-sqlite`, whose `layer` provides SQLite, migrations, and startup recovery. Provide a `StepExecutor`, a `TriggerCondition`, a `CompletionCheck`, and a `LoopLabelWriter` at the composition root:
 
 ```ts
 import { Effect, Layer, Option } from "effect"
@@ -147,6 +148,7 @@ import { StepCompletion, StepResult } from "@usine/core/step/result"
 import { StepExecutor } from "@usine/engine/step-executor"
 import { savedSettings, TriggerCondition, TriggerRecheck } from "@usine/engine/trigger-condition"
 import { CompletionCheck } from "@usine/engine/completion-check"
+import { LoopLabelWriter } from "@usine/engine/loop-labels"
 import { layer } from "@usine/engine/local-sqlite"
 import { RunEngine } from "@usine/engine/engine"
 import { CursorStore } from "@usine/engine/cursor"
@@ -181,6 +183,8 @@ const EngineLive = layer(InstanceDirectory.make("/path/to/instance")).pipe(
   Layer.provide(TriggerConditionLive),
   // This host doesn't verify outcome labels; it accepts every completion and logs a warning.
   Layer.provide(CompletionCheck.unverified),
+  // This host's Loops declare no label changes.
+  Layer.provide(LoopLabelWriter.none),
 )
 
 const program = Effect.gen(function* () {
@@ -273,6 +277,8 @@ Run `pnpm --filter @usine/engine check` after building dependencies to check Typ
 `StepOutputStore` (`/step-outputs`) writes full documents idempotently by attempt and name. `/step-outputs/sqlite` provides the SQL adapter on the application's `SqlClient`, with gzip bodies and a separate migration ledger. `/step-outputs/memory` provides the same contract with an injected attempt-success reader. `list` reads metadata by repository, item, and optional opaque type; `read` returns a document by attempt and name. Both expose only succeeded attempts. Lists use binary order by attempt ID, then output name.
 
 The local database composition provides `StepOutputStore` alongside `RunDatabase`. `layerWithDatabase` requires both ports. The engine writes documents before `finishAttempt`; replay preserves one row per output. Run reads and exports include only `StepResult.outputs` refs.
+
+`LoopLabelWriter` (`/loop-labels`) is the host's port for the label changes that loops declare in `labels`: `declared(loop, moment)` returns the change of the loop's current definition, and `apply(repository, item, change)` writes it. Once a new attempt has begun, and before `StepExecutor.execute`, the engine applies the `start` change; a reattached attempt doesn't apply it again. If the write fails, the engine records the refusal and the attempt fails with an `InfraFailure` without running the agent, which is retried. After the engine records a question or blocker that fails the run, it applies the `question` or `blocked` change; a refusal is recorded and logged, and the attempt keeps its outcome. A run without a GitHub item applies no change. Each applied or refused change goes to `LoopLabelRecords`. A host that writes no labels provides `LoopLabelWriter.none`.
 
 `Submission.outcomeLabels` saves a loop's required verdict labels with its event. Before the engine records a successful completion, including a stored completion recovered after a restart, it calls `CompletionCheck.verify` (`/completion-check`) once, outside the retried store write. The check receives the run's attempt history so retries can reuse a verdict from the same run, including when a retry uses a different Worker's GitHub account. Each attempt records the kind of its Worker in `Attempt.workerKind`, from the `kind` of the `WorkerLease` it started on; a reattach keeps the recorded kind, and older attempts have none. A report the check rejects fails the attempt before the CI checks, which read the handoff from that report. It skips the call when the run wouldn't record the success: the run stopped running, another attempt replaced this one, or the attempt's push failed. A rejected verdict fails the attempt and the run with `AgentFailure` and starts no other attempt; the attempt keeps the report's message and facts as its result. Already failed attempts retain their original failure. `CompletionCheck` is a required service: a host that doesn't verify labels provides `CompletionCheck.unverified`. Retry retains the saved requirement, while Run again uses the loop's current requirement.
 
