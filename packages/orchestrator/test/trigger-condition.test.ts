@@ -5,6 +5,7 @@ import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { Cron, IssueTrigger, ScheduleTrigger, TimeZone } from "@usine/config/trigger";
 import { AgentName, AgentPersona } from "@usine/core/agent";
+import { GitHubLabelName } from "@usine/core/label";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
@@ -127,34 +128,41 @@ const failingGitHub: GitHubPolling["Service"] = {
     ),
 };
 
+/** Issue 28, open with `labels`. */
+const openIssue = (labels: ReadonlyArray<string>) =>
+  IssueSnapshot.make({
+    payload: {
+      number: 28,
+      title: "Issue 28",
+      body: "",
+      url: "https://github.com/basaltbytes/usine/issues/28",
+      state: "OPEN",
+      stateReason: null,
+      createdAt: "2026-09-18T04:00:00Z",
+      updatedAt: "2026-09-18T04:08:10Z",
+      closedAt: null,
+      author: null,
+      issueType: null,
+      milestone: null,
+      labelEvents: {},
+      labels: { totalCount: labels.length, nodes: labels.map((name) => ({ name })) },
+      assignees: { totalCount: 0, nodes: [] },
+      comments: { totalCount: 0, nodes: [] },
+      closedByPullRequestsReferences: { totalCount: 0, nodes: [] },
+    },
+    contentHash: ContentHash.make("c".repeat(64)),
+  });
+
 /** GitHub with issue 28 open. */
 const openIssueGitHub: GitHubPolling["Service"] = {
   ...failingGitHub,
-  snapshot: () =>
-    Effect.succeed(
-      IssueSnapshot.make({
-        payload: {
-          number: 28,
-          title: "Issue 28",
-          body: "",
-          url: "https://github.com/basaltbytes/usine/issues/28",
-          state: "OPEN",
-          stateReason: null,
-          createdAt: "2026-09-18T04:00:00Z",
-          updatedAt: "2026-09-18T04:08:10Z",
-          closedAt: null,
-          author: null,
-          issueType: null,
-          milestone: null,
-          labelEvents: {},
-          labels: { totalCount: 0, nodes: [] },
-          assignees: { totalCount: 0, nodes: [] },
-          comments: { totalCount: 0, nodes: [] },
-          closedByPullRequestsReferences: { totalCount: 0, nodes: [] },
-        },
-        contentHash: ContentHash.make("c".repeat(64)),
-      }),
-    ),
+  snapshot: () => Effect.succeed(openIssue([])),
+};
+
+/** GitHub with issue 28 open and labeled `ready`. */
+const labelledIssueGitHub: GitHubPolling["Service"] = {
+  ...failingGitHub,
+  snapshot: () => Effect.succeed(openIssue(["ready"])),
 };
 
 describe("TriggerCondition", () => {
@@ -272,6 +280,58 @@ describe("TriggerCondition", () => {
       assert(recheck._tag === "Matches");
       assert.deepStrictEqual(recheck.settings, savedSettings(queued));
     }),
+  );
+
+  it.effect("rechecks a queued Event against the labels its trigger declares", () =>
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const recheck = (label: string) => {
+        const labelled = LoadedInstance.make({
+          ...fixtureInstance,
+          loops: [
+            LoopFile.make({
+              ...issueLoop,
+              trigger: IssueTrigger.make({ on: "issue", label: [GitHubLabelName.make(label)] }),
+            }),
+          ],
+        });
+        return Effect.gen(function* () {
+          return yield* (yield* TriggerCondition).recheck(
+            submissionFor(issueLoop.name, '["github","basaltbytes/usine",28]'),
+          );
+        }).pipe(Effect.provide(layerWith(labelledIssueGitHub, fixedInstanceLayer(labelled))));
+      };
+      assert.strictEqual((yield* recheck("Ready"))._tag, "Matches");
+      assert.strictEqual((yield* recheck("blocked"))._tag, "NoLongerMatches");
+    }),
+  );
+
+  it.effect(
+    "opens a queued Event with its saved settings when the Item's labels don't decode",
+    () =>
+      Effect.gen(function* () {
+        const fixtureInstance = yield* instance;
+        const labelled = LoadedInstance.make({
+          ...fixtureInstance,
+          loops: [
+            LoopFile.make({
+              ...issueLoop,
+              trigger: IssueTrigger.make({ on: "issue", label: [GitHubLabelName.make("ready")] }),
+            }),
+          ],
+        });
+        // GitHub label names have no surrounding whitespace, so this payload's labels don't decode.
+        const undecodable: GitHubPolling["Service"] = {
+          ...failingGitHub,
+          snapshot: () => Effect.succeed(openIssue([" padded "])),
+        };
+        const queued = submissionFor(issueLoop.name, '["github","basaltbytes/usine",28]');
+        const recheck = yield* Effect.gen(function* () {
+          return yield* (yield* TriggerCondition).recheck(queued);
+        }).pipe(Effect.provide(layerWith(undecodable, fixedInstanceLayer(labelled))));
+        assert(recheck._tag === "Undetermined");
+        assert.deepStrictEqual(recheck.settings, savedSettings(queued));
+      }),
   );
 
   it.effect(

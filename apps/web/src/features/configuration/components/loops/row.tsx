@@ -6,7 +6,7 @@ import { LoopState } from "~/features/configuration/components/loops/state";
 import { type PauseLoop } from "~/features/configuration/components/loops/list";
 import { PauseButton } from "~/features/configuration/components/loops/pause-button";
 import { OpeningRow, rowLinkClass } from "~/components/opening-row";
-import { approvalLabel } from "~/features/configuration/strings";
+import { approvalLabel, triggerConditionEntries } from "~/features/configuration/strings";
 import { triggerLabel } from "~/lib/strings";
 import { TextTooltip } from "~/components/text-tooltip";
 
@@ -17,6 +17,9 @@ type LoopRowProps = {
 };
 
 export const LoopRow = ({ loop, pause, projects }: LoopRowProps) => {
+  const trigger = triggerConditionEntries(loop)
+    .map(([key, value]) => (key === "if" ? value : `${key}: ${value}`))
+    .join(" · ");
   const project = projects.find((project) => loop.name.startsWith(`${project.id}/`));
   const navigate = useNavigate();
   const params = { loop: loop.name };
@@ -48,9 +51,9 @@ export const LoopRow = ({ loop, pause, projects }: LoopRowProps) => {
       </TableCell>
       <TableCell>{triggerLabel(loop.stream)}</TableCell>
       <FillCell className="hidden lg:table-cell">
-        <TextTooltip text={loop.condition} repeats>
+        <TextTooltip text={trigger} repeats>
           <code className="block truncate font-mono text-xs text-muted-foreground ligatures-none">
-            {loop.condition}
+            {trigger}
           </code>
         </TextTooltip>
       </FillCell>

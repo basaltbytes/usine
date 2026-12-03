@@ -44,7 +44,14 @@ import {
   PromptTemplate,
 } from "./loop.ts";
 import { AgentPersona, AgentName, DecisionBrain } from "@usine/core/agent";
-import { IssueTrigger, PullRequestTrigger, ScheduleTrigger, Stream } from "./trigger.ts";
+import {
+  IssueTrigger,
+  PullRequestTrigger,
+  ScheduleTrigger,
+  Stream,
+  triggerCondition,
+  triggerLabels,
+} from "./trigger.ts";
 import { UsineConfig } from "./factory.ts";
 import { ValidSelector } from "./selector.ts";
 import { Effort, ModelId } from "@usine/core/agent/brain";
@@ -67,13 +74,26 @@ const ConditionFromYaml = Schema.Union([Schema.String, Schema.Boolean])
     }),
   );
 
+// `label: name` reads as a one-name list, and a one-name list is written back as `label: name`.
+const LabelsFromYaml = Schema.Union([Schema.String, Schema.Array(Schema.String)]).pipe(
+  Schema.decodeTo(Schema.Array(Schema.String), {
+    decode: SchemaGetter.transform((labels: string | ReadonlyArray<string>) =>
+      Predicate.isString(labels) ? [labels] : labels,
+    ),
+    encode: SchemaGetter.transform((labels: ReadonlyArray<string>) =>
+      labels.length === 1 && labels[0] !== undefined ? labels[0] : labels,
+    ),
+  }),
+);
+
+const itemTriggerFromYaml = Struct.assign({
+  if: Schema.optionalKey(ConditionFromYaml),
+  label: Schema.optionalKey(LabelsFromYaml),
+});
+
 const TriggerFromYaml = Schema.Union([
-  IssueTrigger.mapFields(Struct.assign({ if: ConditionFromYaml })).pipe(
-    Schema.decodeTo(IssueTrigger),
-  ),
-  PullRequestTrigger.mapFields(Struct.assign({ if: ConditionFromYaml })).pipe(
-    Schema.decodeTo(PullRequestTrigger),
-  ),
+  IssueTrigger.mapFields(itemTriggerFromYaml).pipe(Schema.decodeTo(IssueTrigger)),
+  PullRequestTrigger.mapFields(itemTriggerFromYaml).pipe(Schema.decodeTo(PullRequestTrigger)),
   ScheduleTrigger.mapFields(Struct.assign({ if: ConditionFromYaml })).pipe(
     Schema.decodeTo(ScheduleTrigger),
   ),
@@ -643,7 +663,7 @@ const makeParseLoopFile = (engine: ExpressionEngine["Service"]) =>
           engine,
           file,
           Option.some(loop.trigger.on),
-          Option.some(loop.trigger.if),
+          triggerCondition(loop.trigger),
           Option.some(loop.body),
           loop.priority,
           Option.some(loop.approval),
@@ -679,14 +699,23 @@ const makeConfigWarnings = (engine: ExpressionEngine["Service"]) =>
       }
     }
     for (const loop of loops) {
-      const literals = yield* engine.relatedStringLiterals(loop.trigger.if, ["item", "labels"]);
-      for (const literal of literals) {
-        const label = decodeLabelName(literal);
-        if (Option.isSome(label) && !declared.has(canonicalLabelName(label.value))) {
-          warnings.push(
-            UndeclaredTriggerLabelWarning.make({ loop: loop.name, label: label.value }),
-          );
-        }
+      const condition = triggerCondition(loop.trigger);
+      const literals = Option.isSome(condition)
+        ? yield* engine.relatedStringLiterals(condition.value, ["item", "labels"])
+        : [];
+      const undeclared = new Map<string, GitHubLabelName>();
+      const { label: required, without: excluded } = triggerLabels(loop.trigger);
+      for (const label of [
+        ...required,
+        ...excluded,
+        ...Arr.getSomes(literals.map((literal) => decodeLabelName(literal))),
+      ]) {
+        const canonical = canonicalLabelName(label);
+        if (!declared.has(canonical) && !undeclared.has(canonical))
+          undeclared.set(canonical, label);
+      }
+      for (const label of undeclared.values()) {
+        warnings.push(UndeclaredTriggerLabelWarning.make({ loop: loop.name, label }));
       }
       for (const label of declaredLabelNames(loop.labels)) {
         if (!declared.has(canonicalLabelName(label))) {
@@ -734,8 +763,8 @@ export class ConfigParser extends Context.Service<
       ConfigFileError
     >;
     /**
-     * Returns warnings for undeclared labels used by board lanes, loop conditions, outcome labels,
-     * or loop label changes.
+     * Returns warnings for undeclared labels used by board lanes, loop triggers, outcome labels, or
+     * loop label changes.
      */
     readonly configWarnings: (
       config: UsineConfig,

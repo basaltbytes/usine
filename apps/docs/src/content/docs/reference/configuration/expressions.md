@@ -153,6 +153,7 @@ In the body, `{{ item.milestone != null ? item.milestone.title : "no milestone" 
 An evaluation failure leaves the stored loop definition unchanged:
 
 - **`if` of an `issue` or `pr` loop.** usine opens no run for that loop on that item and leaves the item's queued runs as they are. Other loops, other items, and the poll cursor continue. **Needs attention** shows the failure with the loop and the item while it lasts, and usine logs it once per loop, item, and content hash. The first poll after a restart or an applied revision fetches failing items again, so a fixed loop evaluates them without waiting for a change.
+- **The labels of an `issue` or `pr` item, for a trigger with `label` or `without`.** If usine can't read the item's labels, it handles the loop as it handles a failed `if`, and **Needs attention** says that reading the item's labels failed. usine doesn't evaluate `if` on that item.
 - **`if` of a `schedule` loop.** The tick fails for that repository, and usine evaluates it again at the next wake.
 - **The recheck before a queued run opens.** usine logs a warning, and the run opens as if the check had passed.
 - **An `approval` condition.** The run requires approval and logs a warning. The saved decision explains the evaluation failure.

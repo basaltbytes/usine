@@ -864,6 +864,90 @@ it("checks CEL while typing, completes payload fields, previews, saves paused, a
   await expect.element(button("Pause")).toBeVisible();
 });
 
+it("saves a loop trigger that starts on declared labels without a condition", async () => {
+  await mount("/configuration/loops");
+  await button("New loop").click();
+  await page.getByRole("combobox", { name: "Project", exact: true }).selectOptions("usine");
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("draft-loop");
+  await button("Continue").click();
+  await page
+    .getByRole("group", { name: "Labels: at least one", exact: true })
+    .getByRole("checkbox", { name: "ready", exact: true })
+    .click();
+  await page.getByRole("textbox", { name: "Condition (CEL)", exact: true }).fill("");
+  await page
+    .getByRole("textbox", { name: "Prompt (Markdown)", exact: true })
+    .fill("Implement {{ item.title }}.");
+  await button("Save").click();
+  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
+  const [request] = await commands.configurationEditorRequests();
+  expect(request).toMatchObject({
+    method: "PUT",
+    payload: { value: { trigger: { on: "issue", label: ["ready"] } } },
+  });
+  expect(request?.payload).not.toHaveProperty("value.trigger.if");
+  expect(request?.payload).not.toHaveProperty("value.trigger.without");
+});
+
+it("saves the labels chosen under Without as the trigger's without list", async () => {
+  await mount("/configuration/loops");
+  await button("New loop").click();
+  await page.getByRole("combobox", { name: "Project", exact: true }).selectOptions("usine");
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("draft-loop");
+  await button("Continue").click();
+  await page
+    .getByRole("group", { name: "Without: none of", exact: true })
+    .getByRole("checkbox", { name: "ready", exact: true })
+    .click();
+  await page
+    .getByRole("textbox", { name: "Condition (CEL)", exact: true })
+    .fill('item.state == "OPEN"');
+  await page
+    .getByRole("textbox", { name: "Prompt (Markdown)", exact: true })
+    .fill("Implement {{ item.title }}.");
+  await button("Save").click();
+  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
+  const [request] = await commands.configurationEditorRequests();
+  expect(request).toMatchObject({
+    method: "PUT",
+    payload: {
+      value: { trigger: { on: "issue", if: 'item.state == "OPEN"', without: ["ready"] } },
+    },
+  });
+  expect(request?.payload).not.toHaveProperty("value.trigger.label");
+});
+
+it("drops a trigger's label lists and adds a condition when the loop switches to a schedule", async () => {
+  await mount("/configuration/loops");
+  await button("New loop").click();
+  await page.getByRole("combobox", { name: "Project", exact: true }).selectOptions("usine");
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("draft-loop");
+  await button("Continue").click();
+  for (const group of ["Labels: at least one", "Without: none of"]) {
+    await page
+      .getByRole("group", { name: group, exact: true })
+      .getByRole("checkbox", { name: "ready", exact: true })
+      .click();
+  }
+  await page.getByRole("textbox", { name: "Condition (CEL)", exact: true }).fill("");
+  await page.getByRole("combobox", { name: "Stream", exact: true }).selectOptions("schedule");
+  await expect
+    .element(page.getByRole("group", { name: "Labels: at least one", exact: true }))
+    .not.toBeInTheDocument();
+  await page
+    .getByRole("textbox", { name: "Prompt (Markdown)", exact: true })
+    .fill("Check {{ repo.name }}.");
+  await button("Save").click();
+  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
+  const [request] = await commands.configurationEditorRequests();
+  expect(request?.payload).toHaveProperty("value.trigger", {
+    on: "schedule",
+    if: "true",
+    cron: "0 9 * * *",
+    tz: "UTC",
+  });
+});
+
 it("keeps resume confirmation, cancellation, and request errors on the loops list", async () => {
   const router = await mount(
     "/configuration/loops",

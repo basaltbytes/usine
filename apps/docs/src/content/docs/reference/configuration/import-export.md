@@ -91,9 +91,8 @@ A loop file starts with `---`, YAML frontmatter, and a closing `---`. Its non-bl
 ---
 trigger:
   on: issue
-  if: >-
-    item.state == "OPEN" &&
-    item.labels.nodes.exists(label, label.name == "ready-for-agent")
+  label: ready-for-agent
+  if: item.state == "OPEN"
 approval: required
 agent: developer
 step: implement
@@ -120,7 +119,7 @@ Check {{ repo.name }} for outdated dependencies at {{ item.tick.scheduledAtLocal
 Open one pull request with passing checks. Do not merge.
 ```
 
-Quote cron expressions and CEL containing YAML punctuation. A loop must reference an existing agent. Selectors must reference registered repositories and tags and can only narrow project membership. Undeclared labels in conditions, lanes, or `labels`, including its `outcomes`, produce warnings. A schedule loop can't set `labels`, and a loop with a `ci` policy can't declare `labels.outcomes`. A loop that still declares outcome labels fails validation; see [Loops](/reference/configuration/loops/#retired-outcome-labels).
+Quote cron expressions and CEL containing YAML punctuation. A loop must reference an existing agent. Selectors must reference registered repositories and tags and can only narrow project membership. Undeclared labels in trigger `label` and `without` lists, conditions, lanes, or `labels`, including its `outcomes`, produce warnings. A schedule loop can't set `labels`, `label`, or `without`, and a loop with a `ci` policy can't declare `labels.outcomes`. A one-label `label` list is written as a single name. A loop that still declares outcome labels fails validation; see [Loops](/reference/configuration/loops/#retired-outcome-labels).
 
 ## Agent Markdown
 

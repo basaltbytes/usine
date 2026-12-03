@@ -149,7 +149,8 @@ Implement issue #{{ item.number }} in {{ repo.name }}.
     `---
 trigger:
   on: pr
-  if: "true"
+  label: ready
+  without: [review-pased]
 selector:
   tags: [engine]
 agent: reviewer
@@ -426,12 +427,18 @@ describe("Configuration view", () => {
         "Implement issue #{{ item.number }} in {{ repo.name }}.\n",
       );
       assert.isTrue(startDev.paused);
+      assert.deepStrictEqual(startDev.label, []);
+      assert.deepStrictEqual(startDev.without, []);
       assert.deepStrictEqual(startDev.undeclaredLabels, ["urgent"]);
       assert.isNull(startDev.labels);
       assert.deepStrictEqual(startDev.undeclaredLabelChanges, []);
 
       const review = byName.get(LoopName.make("review"));
       assert(review !== undefined, "review is loaded");
+      assert.isNull(review.condition);
+      assert.deepStrictEqual(review.label, ["ready"]);
+      assert.deepStrictEqual(review.without, ["review-pased"]);
+      assert.deepStrictEqual(review.undeclaredLabels, ["review-pased"]);
       assert.deepStrictEqual(review.selector, { repos: null, tags: ["engine"] });
       assert.deepStrictEqual(review.repositories, [usine]);
       assert.strictEqual(review.permissions, "read");

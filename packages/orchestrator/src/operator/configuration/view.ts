@@ -94,8 +94,12 @@ export class LoopFileView extends Schema.Class<
   file: InstancePath,
   /** The trigger's `on:` stream. */
   stream: Stream,
-  /** The trigger's `if:` expression as written. */
-  condition: Source,
+  /** The trigger's `if:` expression as written, or null for a trigger that only declares labels. */
+  condition: Schema.NullOr(Source),
+  /** Labels of which an item must have at least one; empty when the trigger declares none. */
+  label: Schema.Array(GitHubLabelName),
+  /** Labels of which an item must have none. */
+  without: Schema.Array(GitHubLabelName),
   /** A schedule trigger's cron and time zone, or null for the other streams. */
   cron: Schema.NullOr(Cron),
   /** The schedule time zone, or null for issue and pull request triggers. */

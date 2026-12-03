@@ -2,6 +2,7 @@ import { jsonKey } from "@usine/core/json-key";
 import type { ManagedRepo } from "@usine/config/factory";
 import type { LoopFile } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
+import { triggerLabelMatch, triggerLabels, type TriggerLabelMatch } from "@usine/config/trigger";
 import { environmentFor, repositoryContext } from "@usine/config/payload-slices";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey } from "@usine/core/event";
@@ -15,7 +16,7 @@ import {
   type ExpressionEvaluationError,
 } from "@usine/expression/expression-engine";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
-import { DateTime, Effect, Option, Result, Schema } from "effect";
+import { Array as Arr, DateTime, Effect, Option, Result, Schema } from "effect";
 import {
   DEFAULT_BRANCH_REVISION,
   type ResolvedLoop,
@@ -24,6 +25,7 @@ import {
 } from "../trigger-submission.ts";
 import { LoopEvaluationFailure } from "./evaluation-failures.ts";
 import { CiFixState, needsCiFix } from "./ci-fix-state.ts";
+import { InvalidItemLabelsError, payloadLabels } from "../item-labels.ts";
 
 const decodeCiFixState = Schema.decodeUnknownOption(CiFixState);
 
@@ -51,49 +53,102 @@ const eventKey = (
     ]),
   );
 
+/** Whether a trigger matched an Item and, when it didn't, which of its checks rejected the Item. */
+export type TriggerVerdict = TriggerLabelMatch | "condition-false";
+
 /**
- * Whether `loop`'s trigger `if:` matches one Item of `repository`, given the Item's payload slice.
+ * Compares `payload`'s labels with `loop`'s `label` and `without` lists. A trigger without either
+ * list matches without reading the labels; otherwise fails if the payload's labels don't decode.
  */
-const evaluateTrigger = (
+const labelMatch = (
+  loop: LoopFile,
+  payload: Schema.JsonObject,
+): Effect.Effect<TriggerLabelMatch, InvalidItemLabelsError> => {
+  const { label, without } = triggerLabels(loop.trigger);
+  if (loop.trigger.on === "schedule" || (label.length === 0 && without.length === 0))
+    return Effect.succeed("matched");
+  return payloadLabels(loop.trigger.on, payload).pipe(
+    Effect.mapBoth({
+      onSuccess: (labels) => triggerLabelMatch(loop.trigger, labels),
+      onFailure: (error) => InvalidItemLabelsError.make({ message: error.message }),
+    }),
+  );
+};
+
+/**
+ * Returns `matched` when `loop`'s trigger matches one Item of `repository`, given the Item's
+ * payload slice: the Item has the trigger's labels, and its `if:` holds. Otherwise returns the
+ * check that rejected the Item. `if:` is evaluated only when the labels hold.
+ */
+export const evaluateTrigger = (
   loop: LoopFile,
   repository: ManagedRepo,
   payload: Schema.JsonObject,
-): Effect.Effect<boolean, ExpressionError, ExpressionEngine> =>
+): Effect.Effect<TriggerVerdict, ExpressionError | InvalidItemLabelsError, ExpressionEngine> =>
   Effect.gen(function* () {
+    const labels = yield* labelMatch(loop, payload);
+    if (labels !== "matched") return labels;
+    if (loop.trigger.if === undefined) return "matched";
     const expressions = yield* ExpressionEngine;
-    return yield* expressions.evaluateBoolean(loop.trigger.if, environmentFor(loop.trigger.on), {
-      repo: repositoryContext(repository),
-      item: payload,
-    });
+    const holds = yield* expressions.evaluateBoolean(
+      loop.trigger.if,
+      environmentFor(loop.trigger.on),
+      { repo: repositoryContext(repository), item: payload },
+    );
+    return holds ? "matched" : "condition-false";
   });
 
 /**
- * Whether `loop`'s trigger `if:` matches each of `payloads`, checking the expression once. Results
- * follow the order of `payloads`, each with its own evaluation failure; a check failure fails the
- * whole call.
+ * Whether `loop`'s trigger matches each of `payloads`, checking its `if:` once and evaluating it
+ * only on the payloads that have the trigger's labels. Results follow the order of `payloads`,
+ * each with its own label or evaluation failure; a check failure fails the whole call.
  */
 export const evaluateTriggerOnEach = (
   loop: LoopFile,
   repository: ManagedRepo,
   payloads: ReadonlyArray<Schema.JsonObject>,
 ): Effect.Effect<
-  ReadonlyArray<Result.Result<boolean, ExpressionEvaluationError>>,
+  ReadonlyArray<Result.Result<boolean, ExpressionEvaluationError | InvalidItemLabelsError>>,
   ExpressionCheckError,
   ExpressionEngine
 > =>
   Effect.gen(function* () {
+    const labels = yield* Effect.forEach(payloads, (payload) =>
+      Effect.result(labelMatch(loop, payload)),
+    );
+    const condition = loop.trigger.if;
+    if (condition === undefined) return labels.map(Result.map((match) => match === "matched"));
+    const labelled = Arr.filterMap(Arr.zip(payloads, labels), ([item, match], index) =>
+      Result.isSuccess(match) && match.success === "matched"
+        ? Result.succeed({ index, item })
+        : Result.failVoid,
+    );
     const expressions = yield* ExpressionEngine;
     const repo = repositoryContext(repository);
-    return yield* expressions.evaluateBooleanEach(
-      loop.trigger.if,
+    const evaluated = yield* expressions.evaluateBooleanEach(
+      condition,
       environmentFor(loop.trigger.on),
-      payloads.map((item) => ({ repo, item })),
+      labelled.map(({ item }) => ({ repo, item })),
+    );
+    if (evaluated.length !== labelled.length)
+      return yield* Effect.die(
+        new Error(`Expected ${labelled.length} \`if:\` results, got ${evaluated.length}`),
+      );
+    const conditions = new Map(
+      Arr.zip(labelled, evaluated).map(([{ index }, holds]) => [index, holds]),
+    );
+    return labels.map((match, index) =>
+      Result.flatMap(match, (labelsHold) =>
+        labelsHold === "matched"
+          ? (conditions.get(index) ?? Result.succeed(false))
+          : Result.succeed(false),
+      ),
     );
   });
 
 /**
  * Evaluates a projected Item against its repository's active Loops and submits or revokes Runs.
- * Returns `if:` and prompt failures per Loop; fails on Run errors.
+ * Returns label, `if:`, and prompt failures per Loop; fails on Run errors.
  */
 export const evaluateItem = Effect.fn("PollingTriggers.evaluateItem")(function* (
   repository: ManagedRepo,
@@ -143,25 +198,29 @@ export const evaluateItem = Effect.fn("PollingTriggers.evaluateItem")(function* 
   for (const { agent, loop } of loops) {
     yield* Effect.annotateCurrentSpan({ loop: loop.name, agent: agent.name });
     const matches = yield* Effect.result(evaluateTrigger(loop, repository, payload));
-    // A failed `if:` gives no answer about the match, so the Item's queued Runs stay as they are.
+    // Labels that don't decode or a failed `if:` give no answer about the match, so the Item's
+    // queued Runs stay as they are.
     if (Result.isFailure(matches)) {
+      const failure = matches.failure;
       failures.push(
         LoopEvaluationFailure.make({
           loop: loop.name,
-          stage: "if",
-          expression: Option.some(matches.failure.source),
-          errorTag: matches.failure._tag,
-          message: matches.failure.message,
+          ...(failure._tag === "InvalidItemLabelsError"
+            ? { stage: "labels", expression: Option.none() }
+            : { stage: "if", expression: Option.some(failure.source) }),
+          errorTag: failure._tag,
+          message: failure.message,
         }),
       );
       continue;
     }
-    if (!matches.success) {
-      yield* Effect.logDebug("Item did not match its loop expression", {
+    if (matches.success !== "matched") {
+      yield* Effect.logInfo("Item did not match its loop trigger", {
         repository: repository.name,
         loop: loop.name,
         agent: agent.name,
         item: item.number,
+        reason: matches.success,
       });
       const revoked = yield* runs.revoke(loop.name, item.itemKey, revokeScope);
       revokedRuns += revoked.length;
@@ -171,6 +230,7 @@ export const evaluateItem = Effect.fn("PollingTriggers.evaluateItem")(function* 
           loop: loop.name,
           agent: agent.name,
           item: item.number,
+          reason: matches.success,
           runIds: revoked.join(", "),
         });
       }

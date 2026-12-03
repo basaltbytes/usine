@@ -7,14 +7,17 @@ import { ChangedIssue, type ChangedItem, ChangedPullRequest } from "@usine/githu
 import { type Brand, Effect, Option, Schema } from "effect";
 import { RepositoryPollFailure } from "./cycle.ts";
 
-/** A Loop that couldn't evaluate an Item: its `if:` failed or its prompt didn't render. */
+/**
+ * A Loop that couldn't evaluate an Item: the Item's labels didn't decode for the trigger's `label`
+ * and `without`, its `if:` failed, or its prompt didn't render.
+ */
 export class LoopEvaluationFailure extends Schema.Class<
   LoopEvaluationFailure,
   Brand.Brand<"@usine/orchestrator/polling/evaluation-failures/LoopEvaluationFailure">
 >("@usine/orchestrator/LoopEvaluationFailure")({
   loop: LoopName,
-  /** The failed part: the trigger's `if:` or a prompt interpolation. */
-  stage: Schema.Literals(["if", "prompt"]),
+  /** The failed part: the Item's labels, the trigger's `if:`, or a prompt interpolation. */
+  stage: Schema.Literals(["labels", "if", "prompt"]),
   expression: Schema.OptionFromNullOr(Source),
   errorTag: Schema.NonEmptyString,
   message: Schema.String,
@@ -64,12 +67,14 @@ export const failingItem = (
 };
 
 const failedPart = (failure: LoopEvaluationFailure): string =>
-  failure.stage === "if"
-    ? "if:"
-    : Option.match(failure.expression, {
-        onNone: () => "prompt",
-        onSome: (expression) => `prompt {{ ${expression} }}`,
-      });
+  failure.stage === "labels"
+    ? "reading the item's labels"
+    : failure.stage === "if"
+      ? "if:"
+      : Option.match(failure.expression, {
+          onNone: () => "prompt",
+          onSome: (expression) => `prompt {{ ${expression} }}`,
+        });
 
 /** Returns the Needs you entries of a failing Item, one per Loop. */
 export const failingItemPollFailures = (
