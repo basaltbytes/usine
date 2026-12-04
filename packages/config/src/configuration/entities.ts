@@ -2,7 +2,7 @@ import { Equal, Option, Schema } from "effect";
 import { AgentFile } from "../agent.ts";
 import { UsineConfig } from "../factory.ts";
 import type { LoadedInstance } from "../instance/instance.ts";
-import { LoopFile } from "../loop.ts";
+import { LoopFile, type QuarantinedStoredLoop } from "../loop.ts";
 import {
   ConfigurationChange,
   ConfigurationEntity,
@@ -57,6 +57,23 @@ export const configurationEntities = (
     ),
   ];
 };
+
+/** Returns the stored loops that the configuration store quarantined in `instance`. */
+export const quarantinedStoredLoops = (
+  instance: LoadedInstance,
+): ReadonlyArray<QuarantinedStoredLoop> =>
+  instance.quarantinedLoops.filter(
+    (loop): loop is QuarantinedStoredLoop => loop._tag === "QuarantinedStoredLoop",
+  );
+
+/**
+ * Returns the entities that the store keeps for `instance`: the loaded entities and the stored
+ * values of its quarantined loops.
+ */
+export const storedEntities = (instance: LoadedInstance): ReadonlyArray<ConfigurationEntity> => [
+  ...configurationEntities(instance),
+  ...quarantinedStoredLoops(instance).map(({ entity }) => entity),
+];
 
 /**
  * Returns changes from `before` to `after`, comparing values and the relative order of retained

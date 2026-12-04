@@ -12,7 +12,8 @@ const stageLabel = {
 
 type FileErrorProps = {
   readonly error: ConfigFileError;
-  readonly consequence: string;
+  /** What the failure stops, followed by how to fix the file; omit it to show the failure alone. */
+  readonly consequence?: string;
 };
 
 export const FileError = ({ error, consequence }: FileErrorProps) => {
@@ -28,10 +29,12 @@ export const FileError = ({ error, consequence }: FileErrorProps) => {
           </code>
         )}
       </div>
-      <p className="text-muted-foreground">
-        {consequence} Fix <code className="font-mono text-xs">{error.file}</code>, then reload the
-        configuration.
-      </p>
+      {consequence !== undefined && (
+        <p className="text-muted-foreground">
+          {consequence} Fix <code className="font-mono text-xs">{error.file}</code>, then reload the
+          configuration.
+        </p>
+      )}
     </div>
   );
 };

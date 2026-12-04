@@ -2,64 +2,20 @@ import { OperatorActor } from "@usine/core/operator";
 import { type Brand, Option, Schema } from "effect";
 import { ConfigFileError } from "../file.ts";
 import { LoadedInstance } from "../instance/instance.ts";
+import { ConfigurationEntityKey } from "./entity.ts";
+
+export {
+  ConfigurationEntity,
+  ConfigurationEntityId,
+  ConfigurationEntityKey,
+  ConfigurationEntityKind,
+} from "./entity.ts";
 
 /** A nonnegative revision number; zero identifies an uninitialized configuration. */
 export const ConfigurationRevisionNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
   Schema.brand("ConfigurationRevisionNumber"),
 );
 export type ConfigurationRevisionNumber = typeof ConfigurationRevisionNumber.Type;
-
-/** The configuration entity categories that can change in a revision. */
-export const ConfigurationEntityKind = Schema.Literals([
-  "settings",
-  "worker",
-  "repository",
-  "project",
-  "label",
-  "loop",
-  "agent",
-  "binding",
-]);
-export type ConfigurationEntityKind = typeof ConfigurationEntityKind.Type;
-
-/**
- * An entity identifier within its kind; settings use `instance` and version 2 loops use
- * `project/loop`.
- */
-export const ConfigurationEntityId = Schema.NonEmptyString.pipe(
-  Schema.brand("ConfigurationEntityId"),
-);
-export type ConfigurationEntityId = typeof ConfigurationEntityId.Type;
-
-/** The kind and identifier that uniquely identify one configuration entity. */
-export class ConfigurationEntityKey extends Schema.Class<
-  ConfigurationEntityKey,
-  Brand.Brand<"@usine/config/configuration/model/ConfigurationEntityKey">
->("@usine/config/ConfigurationEntityKey")({
-  /** The entity category used to interpret its value. */
-  kind: ConfigurationEntityKind,
-  /** The identifier within the category; settings use `instance`. */
-  identifier: ConfigurationEntityId,
-}) {
-  /** Returns `kind:identifier` for entity lookup and comparison. */
-  get key(): string {
-    return `${this.kind}:${this.identifier}`;
-  }
-}
-
-/**
- * Values use the JSON codec of their entity schema. Settings use the singleton identifier
- * `instance`.
- */
-export class ConfigurationEntity extends Schema.Class<
-  ConfigurationEntity,
-  Brand.Brand<"@usine/config/configuration/model/ConfigurationEntity">
->("@usine/config/ConfigurationEntity")({
-  /** The kind and identifier of this entity. */
-  key: ConfigurationEntityKey,
-  /** The entity's encoded JSON value, including parser defaults. */
-  value: Schema.Json,
-}) {}
 
 /** An entity addition, edit, removal, or worker reorder in a configuration revision. */
 export class ConfigurationChange extends Schema.Class<

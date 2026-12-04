@@ -19,7 +19,8 @@ import { commands, page, userEvent } from "vitest/browser";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { keyedProviders } from "~/features/configuration/lib/providers";
 import { entityQuery } from "~/features/configuration/queries";
-import { workerFormCopy } from "~/features/configuration/strings";
+import { editorCopy, workerFormCopy } from "~/features/configuration/strings";
+import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture";
 import { configurationFixture, configurationJson } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
@@ -355,6 +356,16 @@ it("keeps a loop draft when a refresh removes the loop", async () => {
   await expect.element(source).toHaveValue("keep this loop draft");
   await button("Cancel").click();
   await expect.element(page.getByText("Loop not found", { exact: true })).toBeVisible();
+});
+
+it("opens a quarantined loop with its stored text and the message that quarantines it", async () => {
+  await mount("/projects/usine/loops/ghost");
+  await editText();
+  await expect
+    .element(page.getByRole("textbox", { name: "Configuration text" }))
+    .toHaveValue(quarantinedLoopText);
+  await expect.element(page.getByText(quarantinedLoopMessage, { exact: true })).toBeVisible();
+  await expect.element(page.getByText(editorCopy.quarantined, { exact: true })).toBeVisible();
 });
 
 it("discards a canceled lookup for an existing name while another creation is pending", async () => {

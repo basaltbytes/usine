@@ -14,6 +14,7 @@ import {
   configurationEntities,
 } from "@usine/config/configuration";
 import { memoryConfigurationLayer } from "@usine/config/memory";
+import { sqliteConfigurationLayer } from "@usine/config/sqlite";
 import { ConfigParser } from "@usine/config/parser";
 import { LoadedInstance } from "@usine/config/instance";
 import { InstancePath } from "@usine/config/file";
@@ -33,6 +34,7 @@ import { WorkerStatus } from "@usine/orchestrator/worker-status";
 import type { BillingPools } from "@usine/core/agent/pool";
 import { Context, Effect, FileSystem, Layer, Option, Ref, Schema } from "effect";
 import { HttpRouter } from "effect/http";
+import { SqlClient } from "effect/sql";
 import { apiRoutes } from "../../src/http.ts";
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { configurationLoopControlLayer } from "../../src/configuration/store.ts";
@@ -43,9 +45,14 @@ export const agentText = "---\nharness: codex\nmodel: gpt-6.1-sol\neffort: high\
 export const loopText =
   "---\ntrigger: { on: issue, if: 'true' }\nagent: developer\n---\nImplement.\n";
 
+/**
+ * Builds the configuration API over a configuration store: `memory`, or `sqlite` in the runtime
+ * database, which `sql` reaches.
+ */
 export const harness = (
   catalog: Layer.Layer<GitHubApp | GitHubPolling> | Layer.Layer<never> = Layer.empty,
   pools: Layer.Layer<BillingPools> = catalogPools,
+  storage: "memory" | "sqlite" = "memory",
 ) =>
   Effect.gen(function* () {
     const states = yield* Ref.make(new Map<LoopName, LoopRuntimeState>());
@@ -72,11 +79,14 @@ export const harness = (
       Effect.map(InstanceDirectory.make),
       Effect.provide(NodeServices.layer),
     );
+    const database = yield* Layer.build(
+      localSqliteLayer(directory).pipe(Layer.provide(NodeServices.layer)),
+    );
     const storeLayer = configurationLoopControlLayer.pipe(
-      Layer.provide(memoryConfigurationLayer),
+      Layer.provide(storage === "sqlite" ? sqliteConfigurationLayer : memoryConfigurationLayer),
       Layer.provide(controlLayer),
       Layer.provideMerge(parserLayer),
-      Layer.provide(localSqliteLayer(directory)),
+      Layer.provide(Layer.succeedContext(database)),
       Layer.provide(NodeServices.layer),
     );
     const base = yield* Layer.build(storeLayer);
@@ -254,6 +264,7 @@ export const harness = (
       handler: app.handler,
       editor: Context.get(editorContext, ConfigurationEditor),
       store,
+      sql: Context.get(database, SqlClient.SqlClient),
       current,
       controls,
       preflightAction,

@@ -167,9 +167,10 @@ class LoopFrontmatter extends Schema.Class<
   ),
 ) {}
 
-const AuthoredLoopFrontmatter = LoopFrontmatter.pipe(
-  Schema.encodeKeys({ maxCycles: "max_cycles" }),
-);
+/** The loop frontmatter keys whose snake_case form isn't the schema's field name. */
+const AUTHORED_LOOP_KEYS = { maxCycles: "max_cycles" } as const;
+
+const AuthoredLoopFrontmatter = LoopFrontmatter.pipe(Schema.encodeKeys(AUTHORED_LOOP_KEYS));
 
 const jsonObject = Schema.decodeUnknownOption(Schema.JsonObject);
 
@@ -358,23 +359,77 @@ const dropEmptyOutcomeLabels = Effect.fnUntraced(function* (
   return dropped.value;
 });
 
+/** Writes `frontmatter` as YAML between `---` lines, followed by the Markdown `body`. */
+const markdownFile = (frontmatter: Schema.Json, body: string): string =>
+  `---\n${writeYaml(frontmatter)}---\n${body}`;
+
 /**
  * Serializes `agent` as YAML frontmatter and a Markdown persona, with snake_case keys. The name
  * remains in the filename.
  */
 export const formatAgent = (agent: AgentFile): string =>
-  // The value is already validated.
-  // @effect-diagnostics-next-line schemaSync:off
-  `---\n${writeYaml(Schema.encodeSync(AgentFrontmatter)(AgentFrontmatter.make(agent)))}---\n${agent.persona}`;
+  markdownFile(
+    // The value is already validated.
+    // @effect-diagnostics-next-line schemaSync:off
+    Schema.encodeSync(AgentFrontmatter)(AgentFrontmatter.make(agent)),
+    agent.persona,
+  );
 
 /**
  * Serializes `loop` as YAML frontmatter and a Markdown prompt, with snake_case keys. The name
  * remains in the filename.
  */
 export const formatLoop = (loop: LoopFile): string =>
-  // The value is already validated.
-  // @effect-diagnostics-next-line schemaSync:off
-  `---\n${writeYaml(Schema.encodeSync(AuthoredLoopFrontmatter)(LoopFrontmatter.make(loop)))}---\n${loop.body}`;
+  markdownFile(
+    // The value is already validated.
+    // @effect-diagnostics-next-line schemaSync:off
+    Schema.encodeSync(AuthoredLoopFrontmatter)(LoopFrontmatter.make(loop)),
+    loop.body,
+  );
+
+const StoredLoopFields = Schema.toCodecJson(Schema.Struct(LoopFile.fields));
+const AuthoredLoopFields = Schema.Struct(LoopFrontmatter.fields).pipe(
+  Schema.encodeKeys(AUTHORED_LOOP_KEYS),
+);
+
+/**
+ * Formats a stored loop `value` like `formatLoop`, without the rules that relate its fields, and
+ * writes back the keys that earlier versions read: `outcome_labels`, and `on_green` in the `ci`
+ * settings. Returns `None` when a field doesn't decode.
+ */
+export const formatStoredLoop = (value: Schema.Json): Option.Option<string> =>
+  Option.gen(function* () {
+    const fields = yield* jsonObject(value);
+    const {
+      name: _name,
+      body,
+      ...loop
+    } = yield* Schema.decodeOption(StoredLoopFields)(withoutRetiredKeys(fields, "stored"), {
+      onExcessProperty: "error",
+    });
+    const frontmatter = yield* Option.flatMap(
+      Schema.encodeUnknownOption(AuthoredLoopFields)(loop),
+      jsonObject,
+    );
+    const { authored, stored } = RETIRED_LOOP_KEYS;
+    const outcomeLabels = fields[stored.outcomeLabels];
+    const withOutcomeLabels =
+      outcomeLabels === undefined
+        ? frontmatter
+        : { ...frontmatter, [authored.outcomeLabels]: outcomeLabels };
+    const onGreen = Option.flatMap(stored.ciSettings(fields), (settings) =>
+      Option.fromUndefinedOr(settings[stored.ciOnGreen]),
+    );
+    const ci = authored.ciSettings(withOutcomeLabels);
+    const written =
+      Option.isSome(onGreen) && Option.isSome(ci)
+        ? authored.withCiSettings(withOutcomeLabels, {
+            ...ci.value,
+            [authored.ciOnGreen]: onGreen.value,
+          })
+        : withOutcomeLabels;
+    return markdownFile(written, body);
+  });
 
 interface Interpolation {
   readonly source: Source;

@@ -15,6 +15,7 @@ import { configurationQuery } from "~/lib/configuration/queries";
 import { ConfigurationEditorForm } from "./form";
 import { WriteFailure } from "./failure";
 import { ConfigurationHeader } from "~/features/configuration/components/header";
+import { FileError } from "~/features/configuration/components/file-error";
 
 type EntityMode =
   | { readonly _tag: "read" }
@@ -114,6 +115,12 @@ export const EntityEditor = ({
             }}
             cancel={() => setGeneration((count) => count + 1)}
           />
+        </div>
+      )}
+      {mode._tag === "edit" && mode.initial.quarantine !== undefined && (
+        <div className="flex flex-col gap-2">
+          <FileError error={mode.initial.quarantine} />
+          <p className="text-muted-foreground">{editorCopy.quarantined}</p>
         </div>
       )}
       {mode._tag === "edit" && (

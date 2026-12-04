@@ -287,8 +287,15 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       projects: config.projects,
       labels: instance.config.labels,
       loops,
-      quarantinedLoops: instance.quarantinedLoops.map(({ file, error }) =>
-        QuarantinedLoopView.make({ name: fileStem(file), file, error }),
+      quarantinedLoops: instance.quarantinedLoops.map((loop) =>
+        QuarantinedLoopView.make({
+          name:
+            loop._tag === "QuarantinedStoredLoop"
+              ? loop.entity.key.identifier
+              : fileStem(loop.file),
+          file: loop.file,
+          error: loop.error,
+        }),
       ),
       agents,
       invalidAgents: instance.invalidAgents.map(({ file, error }) =>

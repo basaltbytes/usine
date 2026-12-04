@@ -1,6 +1,7 @@
+import { LoopName } from "@usine/core/loop";
 import { Option, Schema } from "effect";
 import { ConfigFileError, InstancePath } from "../file.ts";
-import { QuarantinedLoop } from "../loop.ts";
+import { QuarantinedStoredLoop, loopPath } from "../loop.ts";
 import { REMOVED_KEYS, retiredLoopKeys, withoutEmptyOutcomeLabels } from "../parser.ts";
 import {
   ConfigurationChange,
@@ -24,7 +25,7 @@ export interface RetiredLoops {
    * The loops that an earlier version stored with keys that usine no longer reads, or with a CI
    * policy and no `labels.on_green`.
    */
-  readonly quarantined: ReadonlyArray<QuarantinedLoop>;
+  readonly quarantined: ReadonlyArray<QuarantinedStoredLoop>;
 }
 
 /** The validation message of a stored item loop with a CI policy and no `labels.on_green`. */
@@ -72,13 +73,14 @@ const ciWithoutGreenLabels = (
  * Separates the stored loops that validation rejects since an upgrade from the other entities: a
  * loop that still declares `outcomeLabels` or `onGreen` in its `ci` settings, or an item loop with
  * a CI policy and no `labels.onGreen`. The store quarantines such a loop and runs the others until
- * the operator rewrites it. The stored value stays in the revision history.
+ * the operator rewrites it. The quarantined loop keeps its stored value, which the operator reads
+ * and replaces as a change of that loop.
  */
 export const retiredLoops = (entities: ReadonlyArray<ConfigurationEntity>): RetiredLoops => {
   const kept: Array<ConfigurationEntity> = [];
-  const quarantined: Array<QuarantinedLoop> = [];
+  const quarantined: Array<QuarantinedStoredLoop> = [];
   for (const entity of entities) {
-    const file = InstancePath.make(`loops/${entity.key.identifier}.md`);
+    const file = loopPath(LoopName.make(entity.key.identifier));
     const retired =
       entity.key.kind === "loop"
         ? Option.orElse(retiredLoopKeys(file, entity.value, "stored"), () =>
@@ -86,7 +88,7 @@ export const retiredLoops = (entities: ReadonlyArray<ConfigurationEntity>): Reti
           )
         : Option.none();
     if (Option.isSome(retired))
-      quarantined.push(QuarantinedLoop.make({ file, error: retired.value }));
+      quarantined.push(QuarantinedStoredLoop.make({ file, error: retired.value, entity }));
     else kept.push(entity);
   }
   return { kept, quarantined };

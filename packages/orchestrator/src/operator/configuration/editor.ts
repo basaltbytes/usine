@@ -33,7 +33,8 @@ import {
   StaleRevision,
   revertConfiguration,
   type ConfigurationRevertBlocked,
-  configurationEntities,
+  quarantinedStoredLoops,
+  storedEntities,
   resolveConfigurationEntityKey,
   qualifyLoopValue,
   type ConfigurationInvalid,
@@ -41,7 +42,11 @@ import {
   type ConfigurationRevisionNumber,
   type ConfigurationStoreError,
 } from "@usine/config/configuration";
-import { formatConfigurationEntity, parseConfigurationEntity } from "@usine/config/folder-codec";
+import {
+  formatConfigurationEntity,
+  formatQuarantinedLoop,
+  parseConfigurationEntity,
+} from "@usine/config/folder-codec";
 import { ConfigParser } from "@usine/config/parser";
 import { Context, Effect, Equal, Layer, Option, Schema } from "effect";
 import {
@@ -77,11 +82,20 @@ const entityKey = (request: ConfigurationEntityRequest) =>
     ),
   );
 
+// A quarantined stored loop is an entity that an operator reads and replaces.
 const entitiesOf = (configuration: Configuration) =>
   Option.match(configuration.instance, {
     onNone: () => [],
-    onSome: configurationEntities,
+    onSome: storedEntities,
   });
+
+/** Returns the quarantined stored loop `key` in `configuration`, or `None`. */
+const quarantineOf = (configuration: Configuration, key: ConfigurationEntityKey) =>
+  Option.flatMap(configuration.instance, (instance) =>
+    Option.fromUndefinedOr(
+      quarantinedStoredLoops(instance).find(({ entity }) => entity.key.key === key.key),
+    ),
+  );
 
 /**
  * Reads configuration history and validates, previews, and commits operator edits against an
@@ -330,6 +344,19 @@ export class ConfigurationEditor extends Context.Service<
           yield* Effect.annotateCurrentSpan({ entity: key.key });
           yield* entityPermission(key, "read");
           const storedEntity = yield* findEntity(snapshot, key);
+          const quarantine = quarantineOf(snapshot, key);
+          if (Option.isSome(quarantine)) {
+            yield* Effect.logInfo("Read a quarantined stored loop with its quarantine message", {
+              entity: key.key,
+              message: quarantine.value.error.message,
+            });
+            return ConfigurationEntityView.make({
+              ...storedEntity,
+              text: yield* formatQuarantinedLoop(storedEntity),
+              number: snapshot.number,
+              quarantine: quarantine.value.error,
+            });
+          }
           const entity = repositoryEditorEntity(snapshot, storedEntity);
 
           return ConfigurationEntityView.make({

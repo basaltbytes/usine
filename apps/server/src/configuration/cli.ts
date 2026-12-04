@@ -5,7 +5,9 @@ import {
   ConfigurationStoreError,
   configurationDiff,
   configurationEntities,
+  quarantinedStoredLoops,
   resolveConfigurationEntityKey,
+  storedEntities,
   type ConfigurationChange,
   type ConfigurationEntityKey,
   type ConfigurationRevisionNumber,
@@ -13,6 +15,7 @@ import {
 import {
   ConfigurationFolder,
   formatConfigurationEntity,
+  formatQuarantinedLoop,
   parseConfigurationEntity,
 } from "@usine/config/folder-codec";
 import { ConfigParser } from "@usine/config/parser";
@@ -45,7 +48,8 @@ export const runConfigCommand = Effect.fn("Cli.config")(
       }
     }
     const { instance, number } = yield* initializeConfiguration(directory);
-    const entities = configurationEntities(instance);
+    // A quarantined stored loop is an entity that an operator reads and replaces.
+    const entities = storedEntities(instance);
     const resolveKey = (
       key: ConfigurationEntityKey,
     ): Effect.Effect<ConfigurationEntityKey, ConfigCommandError> =>
@@ -89,8 +93,19 @@ export const runConfigCommand = Effect.fn("Cli.config")(
         );
       case "ConfigImportCommand": {
         const imported = yield* folder.load(InstanceDirectory.make(path.resolve(command.folder)));
-        const before = configurationEntities(instance);
         const after = configurationEntities(imported);
+        const replaced = new Set(after.map(({ key }) => key.key));
+        const before = [...configurationEntities(instance)];
+        for (const { entity } of quarantinedStoredLoops(instance)) {
+          if (replaced.has(entity.key.key)) {
+            before.push(entity);
+            continue;
+          }
+          yield* Effect.logInfo(
+            "Kept a quarantined stored loop that the imported folder doesn't contain",
+            { entity: entity.key.key },
+          );
+        }
         return yield* save(number, configurationDiff(before, after), command.message);
       }
       case "ConfigLogCommand": {
@@ -114,7 +129,6 @@ export const runConfigCommand = Effect.fn("Cli.config")(
         );
       }
       case "ConfigEditCommand": {
-        const entities = configurationEntities(instance);
         const resolved = yield* resolveKey(command.entity);
         const entity = entities.find(({ key }) => key.key === resolved.key);
         if (entity === undefined)
@@ -130,7 +144,13 @@ export const runConfigCommand = Effect.fn("Cli.config")(
         const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "usine-config-edit-" });
         const extension = entity.key.kind === "agent" || entity.key.kind === "loop" ? "md" : "yaml";
         const file = `${temporary}/entity.${extension}`;
-        const formattedEntity = yield* formatConfigurationEntity(entity);
+        // A quarantined stored loop opens with its stored text.
+        const quarantined = quarantinedStoredLoops(instance).some(
+          (loop) => loop.entity.key.key === entity.key.key,
+        );
+        const formattedEntity = yield* quarantined
+          ? formatQuarantinedLoop(entity)
+          : formatConfigurationEntity(entity);
         yield* fs.writeFileString(file, formattedEntity);
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const exit = yield* spawner.exitCode(
