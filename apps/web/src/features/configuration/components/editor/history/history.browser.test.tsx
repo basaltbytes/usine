@@ -140,7 +140,6 @@ it.each([
     "/projects/usine/settings/repositories/basaltbytes/usine",
     "repository:basaltbytes/usine",
   ],
-  ["labels", "/configuration/labels/ready", "label:ready"],
 ])("opens filtered history in one click from %s", async (screen, path, key) => {
   const router = await mount(path);
   const link = page.getByRole("link", { name: `View history for ${key}`, exact: true });
@@ -161,13 +160,13 @@ it.each([
   await expect.element(filter(key)).toBeVisible();
 });
 
-it.each([
-  ["project-settings", "/projects/usine/settings"],
-  ["labels", "/configuration/labels"],
-])("keeps %s usable across themes and viewport sizes", async (screen, path) => {
-  await mount(path);
-  await capture(screen);
-});
+it.each([["project-settings", "/projects/usine/settings"]])(
+  "keeps %s usable across themes and viewport sizes",
+  async (screen, path) => {
+    await mount(path);
+    await capture(screen);
+  },
+);
 
 it("applies, clears, and restores the URL filter with browser navigation", async () => {
   const router = await mount("/configuration/history?kind=worker&identifier=local");

@@ -1,4 +1,5 @@
-import type { ConfigurationView } from "@usine/orchestrator/operator";
+import type { Project } from "@usine/config/project";
+import type { ProjectId } from "@usine/core/project";
 import { Option, Result, type Schema } from "effect";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { objectValue } from "~/lib/configuration/json";
@@ -16,15 +17,16 @@ import { readFlowLoop } from "~/features/configuration/lib/flow/model";
 import type { DraftFailure, EntitySave, SaveResult } from "~/features/configuration/lib/flow/save";
 
 // The storage of the Flow view's label declarations and lanes: what the view reads, what Save
-// writes, and what a save's results leave of the drafts. A label declaration is an instance `label`
-// entity; the lanes are the `lanes` of the project entity.
+// writes, and what a save's results leave of the drafts. A label declaration is a `label` entity
+// of the project, named `project/label`; the lanes are the `lanes` of the project entity. A
+// maintainer of the project changes both.
 
-/** Who can change label declarations: an instance admin; a maintainer changes the lanes only. */
-export const declarationAccess = { permission: "admin", projectScoped: false } as const;
+/** Returns the label declarations that the Flow view shows: those of `project`. */
+export const readDeclarations = (project: Project): ReadonlyArray<LabelFields> =>
+  project.labels.map(labelFields);
 
-/** Returns the label declarations that the Flow view shows: the instance's. */
-export const readDeclarations = (configuration: ConfigurationView): ReadonlyArray<LabelFields> =>
-  configuration.labels.map(labelFields);
+/** Returns the key of the `label` entity of the label `name` that `project` declares. */
+const labelKey = (project: ProjectId, name: string) => entityKey("label", `${project}/${name}`);
 
 /** Returns the form JSON of a label entity, which leaves out a color or description it hasn't. */
 const labelJson = ({ name, color, description }: LabelFields): Schema.JsonObject => {
@@ -51,11 +53,12 @@ type LabelWrites = {
 };
 
 /**
- * Returns the writes of the label draft under `key`. The delete of a renamed label waits for the
+ * Returns the writes of the label draft under `key` in `project`. The delete of a renamed label waits for the
  * create of the new one and for each of `carriers`, the saves that take the old name out of a loop
  * or the lanes. A new name that differs only in case is deleted first, then created.
  */
 const labelWrites = (
+  project: ProjectId,
   key: string,
   draft: LabelDraft,
   carriers: ReadonlyArray<string>,
@@ -68,7 +71,7 @@ const labelWrites = (
       ? null
       : {
           id: removeId(key),
-          key: entityKey("label", base.name),
+          key: labelKey(project, base.name),
           base: { value: labelJson(base), number: null },
           value: null,
           after:
@@ -81,7 +84,7 @@ const labelWrites = (
       ? null
       : {
           id: createId(key),
-          key: entityKey("label", value.name),
+          key: labelKey(project, value.name),
           base: { value: base === null || renamed ? null : labelJson(base), number: null },
           value: labelJson(value),
           after: caseOnly ? [removeId(key)] : [],
@@ -139,20 +142,26 @@ const ordered = (
 };
 
 /**
- * Returns the saves of the Flow view's drafts, in the order Save sends them: the labels it creates
- * or changes, the project's lanes, the loops, then the labels it deletes. Lanes and loops that use
+ * Returns the saves of the Flow view's drafts of `project`, in the order Save sends them: the labels
+ * it creates or changes, the project's lanes, the loops, then the labels it deletes. Lanes and loops that use
  * a new label name then reference a declared label. The delete of a renamed label isn't sent
  * unless the new label, and every loop and the lanes that used the old name, were saved. A label
  * whose name another draft deletes is created after that delete.
  */
 export const flowSaves = (
+  project: ProjectId,
   labels: LabelDrafts,
   lanes: LanesDraft | null,
   loops: ReadonlyArray<LoopDraft>,
 ): ReadonlyArray<EntitySave> => {
   const writes = [...labels].map(([key, draft]) => {
     const rename = draftRename(draft);
-    return labelWrites(key, draft, rename === null ? [] : carriersOf(rename.from, lanes, loops));
+    return labelWrites(
+      project,
+      key,
+      draft,
+      rename === null ? [] : carriersOf(rename.from, lanes, loops),
+    );
   });
   // A create of a name that another draft deletes waits for that delete.
   const late = writes.map((entry): LabelWrites => {

@@ -46,7 +46,9 @@ const identifiers = (
     case "repository":
       return configuration.repositories.map(({ name }) => name);
     case "label":
-      return configuration.labels.map(({ name }) => name);
+      return configuration.projects.flatMap(({ id, labels }) =>
+        labels.map(({ name }) => `${id}/${name}`),
+      );
     case "binding":
       return configuration.bindings.map(({ name }) => name);
     case "settings":
@@ -57,6 +59,7 @@ const identifiers = (
 /** The kinds of entity that a project has. */
 const projectKinds: ReadonlyArray<ConfigurationEntityKind> = [
   "loop",
+  "label",
   "project",
   "repository",
   "binding",

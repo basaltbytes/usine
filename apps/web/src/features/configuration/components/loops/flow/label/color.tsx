@@ -34,14 +34,13 @@ type ColorFieldProps = {
   readonly value: string | null;
   readonly onChange: (color: string | null) => void;
   readonly problem: string | null;
-  readonly disabled?: boolean;
 };
 
 /** A label's color: none, which lets GitHub pick one, a color from the system picker, or a GitHub swatch. */
-export const ColorField = ({ value, onChange, problem, disabled = false }: ColorFieldProps) => {
+export const ColorField = ({ value, onChange, problem }: ColorFieldProps) => {
   const custom = value !== null && !swatches.some((swatch) => swatch === value.toLowerCase());
   return (
-    <FieldSet disabled={disabled}>
+    <FieldSet>
       <FieldLegend variant="label">{copy.color}</FieldLegend>
       <div className="grid grid-cols-9 gap-1 self-start">
         <TextTooltip text={copy.noColor}>

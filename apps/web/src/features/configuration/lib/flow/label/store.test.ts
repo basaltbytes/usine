@@ -1,5 +1,6 @@
 import { ConfigurationRevisionNumber } from "@usine/config/configuration";
 import { GitHubLabelName } from "@usine/core/label";
+import { ProjectId } from "@usine/core/project";
 import { ConfigurationView } from "@usine/orchestrator/operator";
 import { ConfigurationEntityView, StaleRevisionRefusal } from "@usine/orchestrator/operator/http";
 import { Option, Schema } from "effect";
@@ -9,11 +10,11 @@ import { configurationJson } from "~/lib/configuration/fixture";
 import { editDraft, type LoopDraft } from "~/features/configuration/lib/flow/drafts";
 import {
   dogfoodFlowLoop,
-  dogfoodLabelsJson,
   dogfoodLoopFiles,
   dogfoodLoopNames,
   dogfoodLoopValue,
   dogfoodProjectJson,
+  dogfoodProjectViewJson,
 } from "~/features/configuration/lib/flow/fixture";
 import type { LabelFields } from "~/features/configuration/lib/flow/graph";
 import { editLabel, editLanes, type LabelDrafts } from "./drafts";
@@ -37,6 +38,8 @@ const read: ReadonlyArray<LabelFields> = [
   fields("ready-for-agent", "1f883d"),
   fields("needs-design", "c5def5"),
 ];
+
+const usine = ProjectId.make("usine");
 
 const none: LabelDrafts = new Map();
 
@@ -94,7 +97,7 @@ const save = async (
   store: EntityStore,
   loops: ReadonlyArray<LoopDraft> = [],
 ): Promise<LabelDrafts> => {
-  const results = await saveEntities(flowSaves(drafts, null, loops), store);
+  const results = await saveEntities(flowSaves(usine, drafts, null, loops), store);
   return new Map(
     [...drafts].flatMap(([key, draft]) => {
       const next = labelAfterSave(key, draft, results);
@@ -105,24 +108,29 @@ const save = async (
 
 const stored = () =>
   new Map<string, Schema.Json>([
-    ["label:ready-for-agent", { name: "ready-for-agent", color: "1f883d" }],
-    ["label:needs-design", { name: "needs-design", color: "c5def5" }],
+    ["label:usine/ready-for-agent", { name: "ready-for-agent", color: "1f883d" }],
+    ["label:usine/needs-design", { name: "needs-design", color: "c5def5" }],
   ]);
 
-it("reads the instance's label declarations", () => {
+it("reads the label declarations of the project", () => {
   const configuration = Schema.decodeUnknownSync(ConfigurationView)({
     ...configurationJson,
-    projects: [dogfoodProjectJson],
-    labels: dogfoodLabelsJson,
+    projects: [
+      dogfoodProjectViewJson,
+      { id: "other", name: "Other", repositories: ["acme/other"], labels: [{ name: "elsewhere" }] },
+    ],
   });
-  expect(readDeclarations(configuration).at(-1)).toEqual({
+  const [project, other] = configuration.projects;
+  if (project === undefined || other === undefined) throw new Error("Expected two projects");
+  expect(readDeclarations(project).at(-1)).toEqual({
     name: "needs-design",
     color: "c5def5",
     description: "Waits for a design decision",
   });
-  expect(readDeclarations(configuration).find(({ name }) => name === "review-passed")).toEqual(
+  expect(readDeclarations(project).find(({ name }) => name === "review-passed")).toEqual(
     fields("review-passed"),
   );
+  expect(readDeclarations(other)).toEqual([fields("elsewhere")]);
 });
 
 /** Returns the draft of the dogfood loop `name` with label `from` named `to`. */
@@ -166,14 +174,14 @@ it("saves new and changed labels first, then the lanes and the loops, and delete
     // This loop doesn't use the renamed label: the delete doesn't wait for it.
     renamedLoop("usine/review-pr", "ready-for-review", "review-me"),
   ];
-  const saves = flowSaves(drafts, lanes, loops);
+  const saves = flowSaves(usine, drafts, lanes, loops);
   expect(written(saves)).toEqual([
-    "label:ready-for-dev",
-    "label:needs-triage",
+    "label:usine/ready-for-dev",
+    "label:usine/needs-triage",
     "project:usine",
     "loop:usine/start-dev",
     "loop:usine/review-pr",
-    "-label:ready-for-agent",
+    "-label:usine/ready-for-agent",
   ]);
   // A label entity leaves out a color or a description it hasn't.
   expect(saves[1]?.value).toEqual({ name: "needs-triage", description: "Not looked at yet" });
@@ -192,17 +200,17 @@ it("saves new and changed labels first, then the lanes and the loops, and delete
 
 it("deletes a label without waiting for the loops that keep using it", () => {
   const drafts = editLabel(none, read, "ready-for-agent", null, "new:0");
-  const saves = flowSaves(drafts, null, [
+  const saves = flowSaves(usine, drafts, null, [
     renamedLoop("usine/review-pr", "ready-for-review", "review-me"),
   ]);
-  expect(written(saves)).toEqual(["loop:usine/review-pr", "-label:ready-for-agent"]);
+  expect(written(saves)).toEqual(["loop:usine/review-pr", "-label:usine/ready-for-agent"]);
   expect(saves[1]?.after).toEqual([]);
 });
 
 it("deletes a label before it creates one whose name differs only in case", () => {
   const drafts = editLabel(none, read, "needs-design", fields("Needs-Design", "c5def5"), "new:0");
-  const saves = flowSaves(drafts, null, []);
-  expect(written(saves)).toEqual(["-label:needs-design", "label:Needs-Design"]);
+  const saves = flowSaves(usine, drafts, null, []);
+  expect(written(saves)).toEqual(["-label:usine/needs-design", "label:usine/Needs-Design"]);
   expect(saves[1]?.after).toEqual([saves[0]?.id]);
   expect(saves[0]?.after).toEqual([]);
 });
@@ -213,19 +221,19 @@ it("keeps the old label of a rename while a loop that uses it isn't saved", asyn
   const values = stored().set("loop:usine/start-dev", loop.read.value);
   const { store, writes } = memoryStore(values, ["loop:usine/start-dev"]);
   const left = await save(drafts, store, [loop]);
-  expect(writes).toEqual(["label:ready-for-dev"]);
+  expect(writes).toEqual(["label:usine/ready-for-dev"]);
   // The new label exists; the draft still deletes the old one, and still names the rename.
   expect([...left.values()]).toEqual([
     { base: read[0], value: null, created: "ready-for-dev", failure: null },
   ]);
-  expect(written(flowSaves(left, null, [loop]))).toEqual([
+  expect(written(flowSaves(usine, left, null, [loop]))).toEqual([
     "loop:usine/start-dev",
-    "-label:ready-for-agent",
+    "-label:usine/ready-for-agent",
   ]);
   // Once the loop is saved, the old label goes.
   const again = memoryStore(values);
   expect((await save(left, again.store, [loop])).size).toBe(0);
-  expect(again.writes).toEqual(["loop:usine/start-dev", "-label:ready-for-agent"]);
+  expect(again.writes).toEqual(["loop:usine/start-dev", "-label:usine/ready-for-agent"]);
 });
 
 it("saves a label that is deleted and declared again as one change", async () => {
@@ -239,8 +247,8 @@ it("saves a label that is deleted and declared again as one change", async () =>
   );
   const { store, writes, values } = memoryStore(stored());
   expect((await save(drafts, store)).size).toBe(0);
-  expect(writes).toEqual(["label:needs-design"]);
-  expect(values.get("label:needs-design")).toEqual({ name: "needs-design", color: "d4c5f9" });
+  expect(writes).toEqual(["label:usine/needs-design"]);
+  expect(values.get("label:usine/needs-design")).toEqual({ name: "needs-design", color: "d4c5f9" });
 });
 
 it("creates a label that takes another label's old name after that label's delete", async () => {
@@ -253,17 +261,17 @@ it("creates a label that takes another label's old name after that label's delet
     fields("needs-design", "1f883d"),
     "new:1",
   );
-  expect(written(flowSaves(drafts, null, []))).toEqual([
-    "label:design",
-    "-label:needs-design",
-    "label:needs-design",
-    "-label:ready-for-agent",
+  expect(written(flowSaves(usine, drafts, null, []))).toEqual([
+    "label:usine/design",
+    "-label:usine/needs-design",
+    "label:usine/needs-design",
+    "-label:usine/ready-for-agent",
   ]);
   const { store, values } = memoryStore(stored());
   expect((await save(drafts, store)).size).toBe(0);
   expect(Object.fromEntries(values)).toEqual({
-    "label:design": { name: "design", color: "c5def5" },
-    "label:needs-design": { name: "needs-design", color: "1f883d" },
+    "label:usine/design": { name: "design", color: "c5def5" },
+    "label:usine/needs-design": { name: "needs-design", color: "1f883d" },
   });
 });
 
@@ -277,10 +285,10 @@ it("keeps both labels when the delete that a create waits for is refused", async
     "new:1",
   );
   // Another member changed needs-design: its delete is stale.
-  const { store, writes, values } = memoryStore(stored(), ["label:needs-design"]);
+  const { store, writes, values } = memoryStore(stored(), ["label:usine/needs-design"]);
   const left = await save(drafts, store);
-  expect(writes).toEqual(["label:design"]);
-  expect([...values.keys()]).toContain("label:ready-for-agent");
+  expect(writes).toEqual(["label:usine/design"]);
+  expect([...values.keys()]).toContain("label:usine/ready-for-agent");
   expect(
     [...left.values()].map(({ base, value, created }) => [base?.name, value?.name, created]),
   ).toEqual([

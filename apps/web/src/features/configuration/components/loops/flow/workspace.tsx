@@ -102,8 +102,7 @@ export const FlowWorkspace = ({
     row.map(({ name }) => name),
     layoutLoops(row, flowLoops, open),
   );
-  // Only an admin adds a label.
-  const slot = labelEditor?.declares === true ? labelSlot(layout) : null;
+  const slot = labelEditor === null ? null : labelSlot(layout);
   const height = slot === null ? layout.height : slot.y + slot.height;
   const panel =
     selected?.kind === "loop" ? loops.find(({ loop }) => loop.name === selected.name) : undefined;

@@ -70,7 +70,6 @@ const unprovisioned = {
  * failed creation, a Boat Worker, and two repositories. Machine times are relative to the load.
  */
 export const configurationJson = {
-  labels: [{ name: "ready", color: "0e8a16", description: "Ready for work" }],
   loops: [
     {
       name: "start-dev",
@@ -423,6 +422,7 @@ export const configurationJson = {
       id: "usine",
       name: "Usine",
       repositories: ["basaltbytes/usine"],
+      labels: [{ name: "ready", color: "0e8a16", description: "Ready for work" }],
       lanes: [
         { name: "Ready", sources: [{ label: "ready" }] },
         { name: "Review", sources: [{ label: "review" }] },

@@ -4,7 +4,6 @@ import {
   ArrowsClockwiseIcon,
   GearSixIcon,
   ClockCounterClockwiseIcon,
-  TagIcon,
   HardDrivesIcon,
   RobotIcon,
   ShieldCheckIcon,
@@ -108,14 +107,6 @@ const INSTANCE_PAGES = [
     open: "admins",
     menu: true,
     tab: navigationCopy.history,
-  },
-  {
-    to: "/configuration/labels",
-    label: navigationCopy.labels,
-    icon: TagIcon,
-    open: "admins",
-    menu: false,
-    tab: null,
   },
 ] as const;
 
@@ -269,7 +260,7 @@ export const InstanceCrumbs = () => {
       <BreadcrumbItem>{navigationCopy.instance}</BreadcrumbItem>
       <EntryCrumbs
         page={page === undefined ? undefined : { label: page.label, link: <Link to={page.to} /> }}
-        entry={params.binding ?? params.agent ?? params.worker ?? params.label ?? repository}
+        entry={params.binding ?? params.agent ?? params.worker ?? repository}
         repository={repository}
       />
     </>

@@ -75,9 +75,7 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
             : []),
         ]}
       />
-      {stream !== "schedule" && (
-        <TriggerLabelFields {...props} labels={configuration.data?.labels ?? []} />
-      )}
+      {stream !== "schedule" && <TriggerLabelFields {...props} labels={project?.labels ?? []} />}
       <ExpressionField
         {...props}
         onChange={(value) => {

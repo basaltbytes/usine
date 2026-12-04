@@ -25,7 +25,8 @@ export const repositoryProject = (
 
 /**
  * Returns whether the entity `key` belongs to the project `project`: the project itself, a loop
- * named `<project>/<loop>`, one of its repositories, or a role binding whose scope is the project.
+ * or label named `<project>/<name>`, one of its repositories, or a role binding whose scope is the
+ * project.
  * A deleted role binding belongs to no project, because its scope is no longer stored.
  */
 export const inProject = (
@@ -37,6 +38,7 @@ export const inProject = (
     case "project":
       return identifier === project;
     case "loop":
+    case "label":
       return identifier.startsWith(`${project}/`);
     case "repository":
       return repositoryProject(configuration, identifier)?.id === project;
@@ -84,7 +86,8 @@ export const changesInProject = <C extends RevisionChange>(
 /**
  * Returns the path of the page of the entity `key`. A repository and a role binding open under
  * their project, which `configuration` gives; without it, and for an entity of the whole
- * instance, they open under the instance pages.
+ * instance, they open under the instance pages. A label has no page of its own and opens its
+ * history: in its project's Settings, or in the instance's for a label that names no project.
  */
 export const entityHref = (
   { kind, identifier }: ConfigurationEntityKey,
@@ -110,6 +113,11 @@ export const entityHref = (
       return scope?._tag === "Project"
         ? `/projects/${segment(scope.project)}/access/${segment(identifier)}`
         : `/configuration/access/${segment(identifier)}`;
+    }
+    case "label": {
+      const project = configuration?.projects.find(({ id }) => identifier.startsWith(`${id}/`))?.id;
+      const page = project === undefined ? "/configuration" : `/projects/${segment(project)}`;
+      return `${page}/history?kind=label&identifier=${segment(identifier)}`;
     }
     default:
       return `/configuration/${kind}s/${segment(identifier)}`;
@@ -145,9 +153,11 @@ export const entityReferences = (
         .filter(({ repositories }) => repositories.some((name) => name === identifier))
         .map(({ name }) => `loop ${name}`);
     case "label":
-      return configuration.repositories
-        .filter(({ declaredLabels }) => declaredLabels.some(({ name }) => name === identifier))
-        .map(({ name }) => `project ${name}`);
+      return (
+        configuration.projects
+          .find(({ id }) => identifier.startsWith(`${id}/`))
+          ?.repositories.map((name) => `project ${name}`) ?? []
+      );
     case "worker":
       return configuration.repositories.map(({ name }) => `project ${name}`);
     case "settings":
