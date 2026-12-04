@@ -225,7 +225,7 @@ cel-js doesn't check field names after `.?`, so `item.?milestone.?titel.orValue(
 
 ## Label declarations
 
-When an instance loads, usine collects the string literals that a loop's `if` compares with a label `name` under `item.labels`, through `==`, `!=`, `in`, and the `exists`, `all`, `exists_one`, `filter`, and `map` macros. For each literal that the stored configuration doesn't declare under `labels`, it logs `Loop trigger references an undeclared GitHub label`. The loop still loads.
+When an instance loads, usine collects the string literals that a loop's `if` compares with a label `name` under `item.labels`, through `==`, `!=`, `in`, and the `exists`, `all`, `exists_one`, `filter`, and `map` macros. For each literal that the loop's project doesn't declare, it logs `Loop trigger references an undeclared GitHub label`. The loop still loads.
 
 ## Examples
 

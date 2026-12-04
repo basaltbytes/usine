@@ -3,7 +3,7 @@ title: Projects and registry
 description: Project membership, board lanes, managed repositories, and labels.
 ---
 
-Create a project with **New project** in the sidebar, and change it on the project's **Settings** page, which opens as a form. A project groups registered repositories under one board and owns its loops. A repository can belong to at most one project; a registered repository without a project has no board or loop execution.
+Create a project with **New project** in the sidebar, and change it on the project's **Settings** page, which opens as a form. A project groups registered repositories under one board and owns its loops and its declared labels. A repository can belong to at most one project; a registered repository without a project has no board or loop execution.
 
 ## Project
 
@@ -13,6 +13,7 @@ Create a project with **New project** in the sidebar, and change it on the proje
 | `name` | non-blank string | required | Display name in navigation and the board. |
 | `repositories` | list of repository names | required | Non-empty, ordered list of unique registered repositories. |
 | `lanes` | list of lanes | `[]` | Shared board lanes in display and queue-ranking order. |
+| `labels` | list of [label declarations](#label-declaration) | `[]` | Labels that usine creates in the project's repositories. In `usine.yaml` only: the configuration store keeps each one as a `label` entity. |
 
 Edit one project with `usine config edit project widgets`:
 
@@ -62,11 +63,13 @@ The GitHub App installation must include every managed repository. A loop select
 
 ## Label declaration
 
-Manage declarations in the Flow view of a project's **Loops** page or edit one with `usine config edit label ready-for-agent`.
+A declared label belongs to one project, and usine creates it in each repository of that project. Two projects can declare the same name with different colors and descriptions. A repository in no project gets no labels from usine.
+
+Manage a project's declarations in the Flow view of its **Loops** page, or edit one with `usine config edit label widgets/ready-for-agent`. The identifier is the project ID, a slash, and the label name. A project maintainer can add, change, and delete the labels of the project.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `name` | string, up to 50 characters | required | Label name without surrounding whitespace, unique without case sensitivity. |
+| `name` | string, up to 50 characters | required | Label name without surrounding whitespace, unique in its project without case sensitivity. |
 | `color` | six hexadecimal digits | omitted | GitHub color without the leading hash character. |
 | `description` | string, up to 100 characters | omitted | Description shown on GitHub. |
 
@@ -76,4 +79,18 @@ color: "0e8a16"
 description: Ready for an agent
 ```
 
-Quote colors so YAML reads them as strings. Polling creates missing declared labels and lane labels in managed repositories. Different existing colors or descriptions produce warnings; usine does not edit or delete existing GitHub labels when declarations change.
+Quote colors so YAML reads them as strings. Polling creates a project's missing declared labels and lane labels in its repositories. Different existing colors or descriptions produce warnings. usine never edits or deletes an existing GitHub label: a deleted declaration leaves the label on GitHub, and a renamed one creates the new name and leaves the old label in place.
+
+In an exported `usine.yaml`, a project's declarations are its `labels`, next to its `lanes`:
+
+```yaml
+projects:
+  - id: widgets
+    name: Widgets
+    repositories: [acme/widgets]
+    labels:
+      - name: ready-for-agent
+        color: "0e8a16"
+```
+
+Earlier versions declared labels once for the whole instance, under a top-level `labels` key. An import of a file with that key fails with a message that names the project's `labels`. When usine first opens a database that an earlier version wrote, it copies each label into every project whose lanes or loops use it, and a label that no project uses into every project. An instance without projects loses its declarations. The move is one revision in **History**.

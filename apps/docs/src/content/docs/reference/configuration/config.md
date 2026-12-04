@@ -55,7 +55,7 @@ Saving and closing the editor validates the result and commits one revision. A n
 | `worker` | worker name | required | Worker connection and capacity. |
 | `loop` | `project/loop` | required | Loop definition, with an unambiguous short name also accepted. |
 | `agent` | agent name | required | Brain spec and persona. |
-| `label` | label name | required | Declared GitHub label. |
+| `label` | `project/label` | required | GitHub label that the project declares. |
 | `binding` | binding name | required | Member role and scope. |
 
 For example, `usine config edit binding alice-widgets` edits one role binding. [Entity references](/reference/) describe the fields.

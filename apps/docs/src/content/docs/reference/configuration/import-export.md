@@ -45,9 +45,8 @@ The top-level YAML document uses snake_case keys. Each collection entry has the 
 | `auth` | browser origin and proxy settings | `{ origins: [], trusted_proxies: [] }` | Extra trusted browser origins and reverse proxies. |
 | `tracing` | tracing settings | omitted | OTLP span export destination. |
 | `repos` | list of registry entries | required | Managed repositories and selector tags. |
-| `projects` | list of projects | `[]` | Project membership and lanes. |
+| `projects` | list of projects | `[]` | Project membership, lanes, and declared labels. |
 | `workers` | non-empty list of workers | one local worker | Ordered worker records used for scheduling. |
-| `labels` | list of label declarations | `[]` | Labels created in managed repositories. |
 | `bindings` | list of role bindings | `[]` | Member roles on the instance or a project. |
 
 The smallest document is `version: 2` with `repos: []`. A complete example with one development loop uses:
@@ -69,19 +68,19 @@ projects:
         sources: [{ label: ready-for-agent }]
       - name: Review
         sources: [{ label: ready-for-review }]
+    labels:
+      - name: ready-for-agent
+        color: "0e8a16"
+      - name: ready-for-review
 workers:
   - name: local
     kind: local
     max_concurrent_attempts: 1
-labels:
-  - name: ready-for-agent
-    color: "0e8a16"
-  - name: ready-for-review
 webhooks:
   mode: off
 ```
 
-[Settings](/reference/configuration/settings/), [projects and registry](/reference/configuration/projects/), [workers](/reference/configuration/workers/), and [access](/reference/access/) list field types and defaults. Quote label colors. A project references registered repositories, and a repository belongs to at most one project.
+[Settings](/reference/configuration/settings/), [projects and registry](/reference/configuration/projects/), [workers](/reference/configuration/workers/), and [access](/reference/access/) list field types and defaults. Quote label colors. A project references registered repositories, and a repository belongs to at most one project. A project declares its own labels; a top-level `labels` key, which earlier versions read, fails the import with a message that names the project's `labels`.
 
 ## Loop Markdown
 

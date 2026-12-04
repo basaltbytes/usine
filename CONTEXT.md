@@ -27,7 +27,7 @@ A repo that the registry declares and that loops run against.
 _Avoid_: target repo
 
 **Project**:
-A named group of managed repos with one board and the loops that run on them.
+A named group of managed repos with one board, the loops that run on them, and the labels declared for them.
 _Avoid_: repo (in the UI)
 
 **Member**:
@@ -56,6 +56,10 @@ The item of a task that the board places in a lane: the item with the newest ope
 **Lane**:
 A board column that maps to one or more GitHub labels or item states.
 _Avoid_: column, status, stage
+
+**Declared label**:
+A GitHub label that a project names, with an optional color and description, so that usine creates it in the project's repositories.
+_Avoid_: instance label, factory label
 
 **Selector**:
 A repo name or tag that limits which repositories in a project a loop applies to. A loop without a selector applies to every repository in its project.

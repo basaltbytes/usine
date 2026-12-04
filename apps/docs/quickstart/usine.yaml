@@ -5,5 +5,5 @@ projects:
   - id: scratch
     name: Scratch
     repositories: [YOUR_GITHUB_LOGIN/usine-scratch]
-labels:
-  - name: ready-for-agent
+    labels:
+      - name: ready-for-agent
