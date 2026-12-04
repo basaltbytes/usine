@@ -5,6 +5,7 @@ import {
   ConfigurationStoreError,
   configurationDiff,
   configurationEntities,
+  quarantinedStoredLoops,
   resolveConfigurationEntityKey,
   storedEntities,
   type ConfigurationChange,
@@ -93,10 +94,18 @@ export const runConfigCommand = Effect.fn("Cli.config")(
       case "ConfigImportCommand": {
         const imported = yield* folder.load(InstanceDirectory.make(path.resolve(command.folder)));
         const after = configurationEntities(imported);
-        // A quarantined stored loop that the folder doesn't replace stays stored.
-        const loaded = new Set(configurationEntities(instance).map(({ key }) => key.key));
         const replaced = new Set(after.map(({ key }) => key.key));
-        const before = entities.filter(({ key }) => loaded.has(key.key) || replaced.has(key.key));
+        const before = [...configurationEntities(instance)];
+        for (const { entity } of quarantinedStoredLoops(instance)) {
+          if (replaced.has(entity.key.key)) {
+            before.push(entity);
+            continue;
+          }
+          yield* Effect.logInfo(
+            "Kept a quarantined stored loop that the imported folder doesn't contain",
+            { entity: entity.key.key },
+          );
+        }
         return yield* save(number, configurationDiff(before, after), command.message);
       }
       case "ConfigLogCommand": {
@@ -136,7 +145,10 @@ export const runConfigCommand = Effect.fn("Cli.config")(
         const extension = entity.key.kind === "agent" || entity.key.kind === "loop" ? "md" : "yaml";
         const file = `${temporary}/entity.${extension}`;
         // A quarantined stored loop opens with its stored text.
-        const formattedEntity = yield* entity.key.kind === "loop"
+        const quarantined = quarantinedStoredLoops(instance).some(
+          (loop) => loop.entity.key.key === entity.key.key,
+        );
+        const formattedEntity = yield* quarantined
           ? formatQuarantinedLoop(entity)
           : formatConfigurationEntity(entity);
         yield* fs.writeFileString(file, formattedEntity);

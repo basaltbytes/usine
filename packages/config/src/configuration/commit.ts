@@ -12,7 +12,7 @@ import {
   AgentJson,
   configurationDiff,
   configurationEntities,
-  quarantinedEntities,
+  quarantinedStoredLoops,
 } from "./entities.ts";
 import { withoutRemovedKeys } from "./upgrade.ts";
 import {
@@ -259,11 +259,11 @@ export const replay = (
     // A quarantined stored loop is part of the current configuration: a change replaces it.
     const quarantined = Option.match(current.instance, {
       onNone: () => [],
-      onSome: quarantinedEntities,
+      onSome: quarantinedStoredLoops,
     });
     const before = [
       ...Option.match(current.instance, { onNone: () => [], onSome: configurationEntities }),
-      ...quarantined,
+      ...quarantined.map(({ entity }) => entity),
     ];
     const entities = new Map(before.map((entry) => [entry.key.key, entry]));
     const seen = new Set<string>();
@@ -317,28 +317,13 @@ export const replay = (
     }
     if (Arr.isArrayNonEmpty(problems)) return yield* ConfigurationInvalid.make({ problems });
     // The quarantined loops that no change replaces stay quarantined and out of validation.
-    const kept = quarantined.filter(({ key }) => !seen.has(key.key));
-    const keptKeys = new Set(kept.map(({ key }) => key.key));
-    const keptNames = new Set<string>(kept.map(({ key }) => key.identifier));
+    const kept = quarantined.filter(({ entity }) => !seen.has(entity.key.key));
+    for (const { entity } of kept) entities.delete(entity.key.key);
     const validated = yield* validateConfiguration(parser, [
-      ...[...entities.values()].filter(
-        ({ key }) => key.kind !== "worker" && !keptKeys.has(key.key),
-      ),
+      ...[...entities.values()].filter(({ key }) => key.kind !== "worker"),
       ...ordered,
     ]);
-    const instance = LoadedInstance.make({
-      ...validated,
-      quarantinedLoops: Option.match(current.instance, {
-        onNone: () => [],
-        onSome: ({ quarantinedLoops }) =>
-          quarantinedLoops.filter(({ stored }) =>
-            Option.match(stored, {
-              onNone: () => true,
-              onSome: ({ name }) => keptNames.has(name),
-            }),
-          ),
-      }),
-    });
+    const instance = LoadedInstance.make({ ...validated, quarantinedLoops: kept });
     if (
       Option.isSome(current.instance) &&
       current.instance.value.config.version === 2 &&
@@ -359,7 +344,10 @@ export const replay = (
       revision: ConfigurationRevision.make({
         ...metadata,
         number,
-        changes: configurationDiff(before, [...canonicalEntities, ...kept]),
+        changes: configurationDiff(before, [
+          ...canonicalEntities,
+          ...kept.map(({ entity }) => entity),
+        ]),
       }),
     };
   });

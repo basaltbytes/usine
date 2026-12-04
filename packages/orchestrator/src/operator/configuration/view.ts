@@ -137,7 +137,10 @@ export class QuarantinedLoopView extends Schema.Class<
   QuarantinedLoopView,
   Brand.Brand<"@usine/orchestrator/operator/configuration/view/QuarantinedLoopView">
 >("@usine/orchestrator/QuarantinedLoopView")({
-  /** The file name without its folder and `.md` extension. */
+  /**
+   * The identifier of a quarantined stored loop (`project/loop` in version 2), or the file name
+   * without its folder and `.md` extension.
+   */
   name: Schema.NonEmptyString,
   /** The invalid file path relative to the instance folder. */
   file: InstancePath,

@@ -33,6 +33,7 @@ import {
   StaleRevision,
   revertConfiguration,
   type ConfigurationRevertBlocked,
+  quarantinedStoredLoops,
   storedEntities,
   resolveConfigurationEntityKey,
   qualifyLoopValue,
@@ -88,13 +89,11 @@ const entitiesOf = (configuration: Configuration) =>
     onSome: storedEntities,
   });
 
-/** Returns the quarantine of the stored loop `key` in `configuration`, or `None`. */
+/** Returns the quarantined stored loop `key` in `configuration`, or `None`. */
 const quarantineOf = (configuration: Configuration, key: ConfigurationEntityKey) =>
-  Option.flatMap(configuration.instance, ({ quarantinedLoops }) =>
+  Option.flatMap(configuration.instance, (instance) =>
     Option.fromUndefinedOr(
-      quarantinedLoops.find(({ stored }) =>
-        Option.exists(stored, ({ name }) => key.kind === "loop" && String(name) === key.identifier),
-      ),
+      quarantinedStoredLoops(instance).find(({ entity }) => entity.key.key === key.key),
     ),
   );
 
@@ -347,7 +346,7 @@ export class ConfigurationEditor extends Context.Service<
           const storedEntity = yield* findEntity(snapshot, key);
           const quarantine = quarantineOf(snapshot, key);
           if (Option.isSome(quarantine)) {
-            yield* Effect.logDebug("Read a quarantined stored loop with its quarantine message", {
+            yield* Effect.logInfo("Read a quarantined stored loop with its quarantine message", {
               entity: key.key,
               message: quarantine.value.error.message,
             });

@@ -83,6 +83,7 @@ export {
   configurationDiff,
   configurationEntities,
   loopKeyCandidates,
+  quarantinedStoredLoops,
   storedEntities,
   resolveConfigurationEntityKey,
   qualifyLoopValue,

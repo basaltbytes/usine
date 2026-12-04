@@ -2,7 +2,7 @@ import { Equal, Option, Schema } from "effect";
 import { AgentFile } from "../agent.ts";
 import { UsineConfig } from "../factory.ts";
 import type { LoadedInstance } from "../instance/instance.ts";
-import { LoopFile } from "../loop.ts";
+import { LoopFile, type QuarantinedStoredLoop } from "../loop.ts";
 import {
   ConfigurationChange,
   ConfigurationEntity,
@@ -58,16 +58,12 @@ export const configurationEntities = (
   ];
 };
 
-/**
- * Returns the stored values of the loops that the configuration store quarantined in `instance`,
- * as loop entities. A loop file that failed to load has no stored value and isn't returned.
- */
-export const quarantinedEntities = (instance: LoadedInstance): ReadonlyArray<ConfigurationEntity> =>
-  instance.quarantinedLoops.flatMap(({ stored }) =>
-    Option.match(stored, {
-      onNone: () => [],
-      onSome: ({ name, value }) => [entity("loop", name, value)],
-    }),
+/** Returns the stored loops that the configuration store quarantined in `instance`. */
+export const quarantinedStoredLoops = (
+  instance: LoadedInstance,
+): ReadonlyArray<QuarantinedStoredLoop> =>
+  instance.quarantinedLoops.filter(
+    (loop): loop is QuarantinedStoredLoop => loop._tag === "QuarantinedStoredLoop",
   );
 
 /**
@@ -76,7 +72,7 @@ export const quarantinedEntities = (instance: LoadedInstance): ReadonlyArray<Con
  */
 export const storedEntities = (instance: LoadedInstance): ReadonlyArray<ConfigurationEntity> => [
   ...configurationEntities(instance),
-  ...quarantinedEntities(instance),
+  ...quarantinedStoredLoops(instance).map(({ entity }) => entity),
 ];
 
 /**

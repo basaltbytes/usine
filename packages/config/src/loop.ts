@@ -20,6 +20,7 @@ import {
 } from "@usine/expression/expression-engine";
 import { environmentFor } from "./payload-slices.ts";
 import { InstancePath, ConfigFileError } from "./file.ts";
+import { ConfigurationEntity } from "./configuration/entity.ts";
 import {
   ciOutcomesOnPullRequestLoops,
   ciWithGreenLabels,
@@ -208,29 +209,36 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
   ),
 ) {}
 
-/** The value that the configuration store keeps for a loop, under the loop's name. */
-export class StoredLoop extends Schema.Class<
-  StoredLoop,
-  Brand.Brand<"@usine/config/loop/StoredLoop">
->("@usine/config/StoredLoop")({
-  /** The loop's identifier in the store: `project/loop`, or the loop name in version 1. */
-  name: LoopName,
-  /** The stored JSON value, which the current rules reject. */
-  value: Schema.Json,
-}) {}
-
-/** A loop that isn't run because its file failed to load or a reference didn't resolve. */
-export class QuarantinedLoop extends Schema.Class<
-  QuarantinedLoop,
-  Brand.Brand<"@usine/config/loop/QuarantinedLoop">
->("@usine/config/QuarantinedLoop")({
+/** A loop file that isn't run because it failed to load or a reference didn't resolve. */
+export class QuarantinedLoopFile extends Schema.TaggedClass<
+  QuarantinedLoopFile,
+  Brand.Brand<"@usine/config/loop/QuarantinedLoopFile">
+>("QuarantinedLoop/QuarantinedLoopFile")("QuarantinedLoopFile", {
   /** The rejected file path relative to the instance folder. */
   file: InstancePath,
   /** The loading or validation failure that excluded this file. */
   error: ConfigFileError,
-  /** The stored value of a loop that the configuration store quarantined, or `None` for a file. */
-  stored: Schema.Option(StoredLoop),
 }) {}
+
+/**
+ * A stored loop that the configuration store doesn't run because the current rules reject it. The
+ * operator reads and replaces `entity` as the current value of its key.
+ */
+export class QuarantinedStoredLoop extends Schema.TaggedClass<
+  QuarantinedStoredLoop,
+  Brand.Brand<"@usine/config/loop/QuarantinedStoredLoop">
+>("QuarantinedLoop/QuarantinedStoredLoop")("QuarantinedStoredLoop", {
+  /** The loop's file path in the export format. */
+  file: InstancePath,
+  /** The validation failure that quarantines the loop. */
+  error: ConfigFileError,
+  /** The loop's key and its stored JSON value. */
+  entity: ConfigurationEntity,
+}) {}
+
+/** A loop that isn't run: a file that failed to load, or a stored loop that the rules reject. */
+export const QuarantinedLoop = Schema.Union([QuarantinedLoopFile, QuarantinedStoredLoop]);
+export type QuarantinedLoop = typeof QuarantinedLoop.Type;
 
 /**
  * Returns the relative Markdown path for `name`, using `projects/<project>/loops/<loop>.md` for a

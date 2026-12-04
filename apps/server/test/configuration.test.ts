@@ -648,6 +648,75 @@ it.live(
   { timeout: 30_000 },
 );
 
+it.live(
+  "imports and edits a quarantined stored loop and keeps one that the folder doesn't contain",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* directoryFixture;
+      const fs = yield* FileSystem.FileSystem;
+      expect(run(directory, ["import", directory]).status).toBe(0);
+      const database = new DatabaseSync(join(directory, ".usine/runtime.sqlite"));
+      const storedLoop = () =>
+        database
+          .prepare(
+            "SELECT json_extract(value, '$.value.outcomeLabels') AS labels FROM usine_configuration_entities WHERE key = 'loop:acme-project/implement'",
+          )
+          .all();
+      // An earlier version stored the loop with outcome labels, so the store quarantines it.
+      const quarantine = () =>
+        database.exec(
+          "UPDATE usine_configuration_entities SET value = json_set(value, '$.value.outcomeLabels', json('[\"review\"]')) WHERE key = 'loop:acme-project/implement'",
+        );
+      try {
+        quarantine();
+
+        const withoutLoop = join(directory, "without-loop");
+        yield* fs.makeDirectory(join(withoutLoop, "agents"), { recursive: true });
+        yield* fs.makeDirectory(join(withoutLoop, "loops"));
+        yield* fs.copyFile(join(directory, "usine.yaml"), join(withoutLoop, "usine.yaml"));
+        yield* fs.copyFile(
+          join(directory, "agents/developer.md"),
+          join(withoutLoop, "agents/developer.md"),
+        );
+        const kept = run(directory, ["import", withoutLoop]);
+        expect(kept.status, kept.stderr).toBe(0);
+        expect(kept.stdout).toContain("No configuration changes.");
+        expect(storedLoop()).toEqual([{ labels: '["review"]' }]);
+
+        const opened = join(directory, "opened.md");
+        const editor = join(directory, "quarantine-editor.mjs");
+        yield* fs.writeFileString(
+          editor,
+          `import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+const [, , opened, file] = process.argv;
+copyFileSync(file, opened);
+writeFileSync(file, readFileSync(file, "utf8").replace("outcome_labels:\\n  - review\\n", ""));
+`,
+        );
+        const edited = run(
+          directory,
+          ["edit", "loop", "acme-project/implement"],
+          `${process.execPath} ${editor} ${opened}`,
+        );
+        expect(edited.status, edited.stderr).toBe(0);
+        expect(edited.stdout).toContain("Changed loop acme-project/implement");
+        const text = yield* fs.readFileString(opened);
+        expect(text).toContain("outcome_labels:\n  - review\n");
+        expect(text).toContain("Implement #{{ item.number }}.");
+        expect(storedLoop()).toEqual([{ labels: null }]);
+
+        quarantine();
+        const replaced = run(directory, ["import", directory]);
+        expect(replaced.status, replaced.stderr).toBe(0);
+        expect(replaced.stdout).toContain("Changed loop acme-project/implement");
+        expect(storedLoop()).toEqual([{ labels: null }]);
+      } finally {
+        database.close();
+      }
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  { timeout: 60_000 },
+);
+
 const migration = { repositories: ["acme/one", "acme/two"], loops: ["implement"] };
 
 it.live(

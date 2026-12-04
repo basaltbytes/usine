@@ -1,7 +1,6 @@
 import { Option, Schema } from "effect";
 import { ConfigFileError, InstancePath } from "../file.ts";
-import { LoopName } from "@usine/core/loop";
-import { QuarantinedLoop, StoredLoop } from "../loop.ts";
+import { QuarantinedStoredLoop } from "../loop.ts";
 import { REMOVED_KEYS, retiredLoopKeys, withoutEmptyOutcomeLabels } from "../parser.ts";
 import {
   ConfigurationChange,
@@ -25,7 +24,7 @@ export interface RetiredLoops {
    * The loops that an earlier version stored with keys that usine no longer reads, or with a CI
    * policy and no `labels.on_green`.
    */
-  readonly quarantined: ReadonlyArray<QuarantinedLoop>;
+  readonly quarantined: ReadonlyArray<QuarantinedStoredLoop>;
 }
 
 /** The validation message of a stored item loop with a CI policy and no `labels.on_green`. */
@@ -78,7 +77,7 @@ const ciWithoutGreenLabels = (
  */
 export const retiredLoops = (entities: ReadonlyArray<ConfigurationEntity>): RetiredLoops => {
   const kept: Array<ConfigurationEntity> = [];
-  const quarantined: Array<QuarantinedLoop> = [];
+  const quarantined: Array<QuarantinedStoredLoop> = [];
   for (const entity of entities) {
     const file = InstancePath.make(`loops/${entity.key.identifier}.md`);
     const retired =
@@ -88,15 +87,7 @@ export const retiredLoops = (entities: ReadonlyArray<ConfigurationEntity>): Reti
           )
         : Option.none();
     if (Option.isSome(retired))
-      quarantined.push(
-        QuarantinedLoop.make({
-          file,
-          error: retired.value,
-          stored: Option.some(
-            StoredLoop.make({ name: LoopName.make(entity.key.identifier), value: entity.value }),
-          ),
-        }),
-      );
+      quarantined.push(QuarantinedStoredLoop.make({ file, error: retired.value, entity }));
     else kept.push(entity);
   }
   return { kept, quarantined };

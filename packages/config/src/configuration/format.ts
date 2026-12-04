@@ -63,7 +63,7 @@ export const formatQuarantinedLoop = (entity: ConfigurationEntity): Effect.Effec
       Option.match(formatStoredLoop(entity.value), {
         onSome: Effect.succeed,
         onNone: () =>
-          Effect.logDebug("Quarantined loop no longer decodes; showing its stored JSON", {
+          Effect.logInfo("Quarantined loop no longer decodes; showing its stored JSON", {
             entity: entity.key.key,
           }).pipe(Effect.as(writeYaml(entity.value))),
       }),

@@ -460,6 +460,61 @@ it.each([{ paused: false }, { paused: true }])(
     ),
 );
 
+it("lists a quarantined project loop by its loop name and keeps it until a rewrite", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request, sql } = yield* harness(undefined, undefined, "sqlite");
+      // An earlier version stored the loop with outcome labels, which the store quarantines.
+      yield* sql`UPDATE usine_configuration_entities SET value = json_set(value, '$.value.outcomeLabels', json('["review"]')) WHERE key = 'loop:acme-project/implement'`;
+      const quarantined = {
+        name: "acme-project/implement",
+        error: { message: RETIRED_OUTCOME_LABELS_MESSAGE },
+      };
+
+      // Another project's loop with the same name is a write that leaves the quarantine.
+      expect(
+        (yield* request("PUT", "/entities/loop/acme-other%2Fimplement", {
+          expected: 1,
+          text: loopText,
+        })).status,
+      ).toBe(200);
+      const view = yield* request("GET", "");
+      expect(view).toMatchObject({ status: 200, body: { quarantinedLoops: [quarantined] } });
+      expect(view.body).toHaveProperty("loops", [
+        expect.objectContaining({ name: "acme-other/implement" }),
+      ]);
+
+      const ambiguous = yield* request("GET", "/entities/loop/implement");
+      expect(ambiguous).toMatchObject({ status: 404 });
+      const entity = yield* request("GET", "/entities/loop/acme-project%2Fimplement");
+      expect(entity).toMatchObject({
+        status: 200,
+        body: {
+          key: { kind: "loop", identifier: "acme-project/implement" },
+          number: 2,
+          quarantine: { message: RETIRED_OUTCOME_LABELS_MESSAGE },
+        },
+      });
+
+      expect(
+        (yield* request("PUT", "/entities/loop/acme-project%2Fimplement", {
+          expected: 2,
+          text: loopText,
+        })).status,
+      ).toBe(200);
+      const rewritten = yield* request("GET", "");
+      expect(rewritten).toMatchObject({ status: 200, body: { quarantinedLoops: [] } });
+      expect(rewritten.body).toHaveProperty(
+        "loops",
+        expect.arrayContaining(
+          ["acme-project/implement", "acme-other/implement"].map((name) =>
+            expect.objectContaining({ name }),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped),
+  ));
+
 it("unpauses a removed loop, so the runs its pause held start", () =>
   Effect.runPromise(
     Effect.gen(function* () {
