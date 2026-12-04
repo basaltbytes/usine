@@ -1,7 +1,13 @@
 import { Harness } from "@usine/core/agent/brain";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
-import { administratorPermissions } from "@usine/core/access";
+import {
+  administratorPermissions,
+  GitHubUserId,
+  ProjectScope,
+  RoleBinding,
+  type PermissionGrant,
+} from "@usine/core/access";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { LoopName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
@@ -19,7 +25,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { keyedProviders } from "~/features/configuration/lib/providers";
 import { entityQuery } from "~/features/configuration/queries";
-import { editorCopy, workerFormCopy } from "~/features/configuration/strings";
+import { agentCopy, editorCopy, workerFormCopy } from "~/features/configuration/strings";
 import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture";
 import { configurationFixture, configurationJson } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
@@ -87,11 +93,12 @@ const mount = async (
   path = "/configuration/workers/local",
   rejections: readonly { readonly status: number; readonly body: string }[] = [],
   resumeRejections: readonly { readonly status: number; readonly body: string }[] = [],
+  permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
 ) => {
   await commands.configurationEditorResponses(rejections, JSON.stringify(configurationJson));
   await commands.loopEditorResponses(JSON.stringify(configurationJson), resumeRejections);
   await page.viewport(390, 844);
-  client.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  client.setQueryData(sessionQuery().queryKey, { permissions });
   const router = createRouter({
     routeTree,
     context: { queryClient: client },
@@ -107,7 +114,7 @@ const mount = async (
   await router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <PermissionsContext.Provider value={permissions}>
         <QueryClientProvider client={client}>
           <RouterProvider router={router} />
         </QueryClientProvider>
@@ -333,7 +340,7 @@ it("names the entity and affected projects before deleting, and displays refusal
 
 it("edits the stored entity at a repository path in other casing", async () => {
   await mount("/projects/usine/settings/repositories/BasaltBytes/Usine");
-  await editText();
+  await button("Edit as text").click();
   await page.getByRole("textbox", { name: "Configuration text" }).fill("changed text");
   await userEvent.keyboard("{Control>}{Enter}{/Control}");
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
@@ -446,8 +453,6 @@ it.each([
         }),
       },
     ]);
-    // The Settings page shows its form at once.
-    if (scenario.kind !== "settings") await button("Edit").click();
     const field = page.getByRole(scenario.role, { name: scenario.label, exact: true });
     await expect.element(field).toHaveValue(scenario.before);
     await field.fill(scenario.after);
@@ -491,22 +496,49 @@ it.each([
   {
     page: "a project's Settings",
     path: "/projects/usine/settings",
+    role: "textbox",
     label: "Display name",
     stored: "Usine",
+    readView: null,
+    derived: null,
   },
   {
     page: "the instance's Settings",
     path: "/configuration/settings",
+    role: "textbox",
     label: "Operator GitHub login",
     stored: "",
+    readView: null,
+    derived: null,
   },
-])(
+  {
+    page: "a repository",
+    path: "/projects/usine/settings/repositories/basaltbytes/usine",
+    role: "textbox",
+    label: "Tags (comma-separated)",
+    stored: "",
+    readView: () => page.getByText("Tags", { exact: true }),
+    derived: () => page.getByRole("heading", { name: "Labels usine creates", exact: true }),
+  },
+  {
+    page: "an agent",
+    path: "/configuration/agents/developer",
+    role: "combobox",
+    label: "Model",
+    stored: "gpt-6.1-sol",
+    readView: () => page.getByRole("heading", { name: "Persona", exact: true }),
+    derived: () => page.getByRole("heading", { name: agentCopy.models, exact: true }),
+  },
+] as const)(
   "shows the form of $page at once, with Save and Discard changes disabled until a change",
   async (scenario) => {
     await mount(scenario.path);
-    const field = page.getByRole("textbox", { name: scenario.label, exact: true });
+    const field = page.getByRole(scenario.role, { name: scenario.label, exact: true });
     await expect.element(field).toHaveValue(scenario.stored);
     await expect.element(button("Edit")).not.toBeInTheDocument();
+    if (scenario.readView !== null)
+      await expect.element(scenario.readView()).not.toBeInTheDocument();
+    if (scenario.derived !== null) await expect.element(scenario.derived()).toBeVisible();
     await expect.element(button("Save")).toBeDisabled();
     await expect.element(button("Discard changes")).toBeDisabled();
     await field.fill("changed");
@@ -524,6 +556,28 @@ it.each([
     expect(await commands.configurationEditorRequests()).toHaveLength(1);
   },
 );
+
+it("keeps the read view of a repository for a member who can't edit it", async () => {
+  const viewer = RoleBinding.make({
+    name: "project-viewer",
+    member: GitHubUserId.make(3),
+    role: "viewer",
+    scope: ProjectScope.make({ project: ProjectId.make("usine") }),
+  });
+  await mount(
+    "/projects/usine/settings/repositories/basaltbytes/usine",
+    [],
+    [],
+    viewer.permissions,
+  );
+  await expect.element(page.getByText("Tags", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("heading", { name: "Labels usine creates", exact: true }))
+    .toBeVisible();
+  expect(button("Save").query()).toBeNull();
+  expect(button("Edit").query()).toBeNull();
+  expect(button("Delete").query()).toBeNull();
+});
 
 it("shows the newer revision on a conflict in the Settings form and reloads it", async () => {
   await mount("/configuration/settings", [
@@ -592,8 +646,9 @@ it("offers only unregistered installation repositories when creating a repositor
 
 it("uses supported harnesses, accepts a custom model, and previews the edited Markdown persona", async () => {
   await mount("/configuration/agents/developer");
-  await button("Edit").click();
-  const harness = page.getByRole("combobox", { name: "Harness", exact: true }).element();
+  const harnessField = page.getByRole("combobox", { name: "Harness", exact: true });
+  await expect.element(harnessField).toBeVisible();
+  const harness = harnessField.element();
   await userEvent.click(harness);
   const { harnessPresentations } = await import("@usine/agents/harness");
   for (const { label } of harnessPresentations) {

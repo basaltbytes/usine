@@ -32,7 +32,9 @@ type EntityEditorProps = {
    * `useCanEditEntity` returns false.
    */
   readonly direct?: boolean;
-  readonly children: ReactNode;
+  /** Shown under the header, above the form: what the member reads before editing. */
+  readonly notice?: ReactNode;
+  readonly children?: ReactNode;
 };
 
 export const EntityEditor = ({
@@ -40,6 +42,7 @@ export const EntityEditor = ({
   heading,
   actions,
   direct = false,
+  notice,
   children,
 }: EntityEditorProps) => {
   const canEdit = useCanEditEntity(entity);
@@ -56,6 +59,7 @@ export const EntityEditor = ({
     return (
       <>
         <ConfigurationHeader heading={heading} actions={actions} />
+        {notice}
         {children}
       </>
     );
@@ -99,6 +103,7 @@ export const EntityEditor = ({
           </>
         }
       />
+      {notice}
       {current.isError && !write.isSuccess && <ErrorAlert message={current.error.message} />}
       {direct && current.data !== undefined && !current.isError && (
         // Hidden, not removed, while the delete confirmation shows: Cancel there keeps the draft.

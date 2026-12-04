@@ -1,3 +1,4 @@
+import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import { entityKey, repositoryProject } from "~/features/configuration/lib/entities";
 import type { ConfigurationView } from "@usine/orchestrator/operator";
 import { LabelBadge } from "~/components/label-badge";
@@ -18,14 +19,19 @@ type RepositoryDetailProps = {
   readonly configuration: ConfigurationView;
 };
 
+/**
+ * A repository's page. A member who can edit the repository gets the form of its tags, then its
+ * project, its loops, and its labels. Another member reads the tags with them.
+ */
 export const RepositoryDetail = ({ owner, name, configuration }: RepositoryDetailProps) => {
   const full = `${owner}/${name}`;
   const repository = configuration.repositories.find(
     (candidate) => candidate.name.toLowerCase() === full.toLowerCase(),
   );
+  const editable = useCanEditEntity(entityKey("repository", repository?.name ?? full));
   if (repository === undefined)
     return (
-      <ConfigurationPage entity={entityKey("repository", full)} title={full}>
+      <ConfigurationPage entity={entityKey("repository", full)} title={full} direct>
         <Missing title="Repository not registered">
           The configuration has no repository {full}.
         </Missing>
@@ -36,12 +42,14 @@ export const RepositoryDetail = ({ owner, name, configuration }: RepositoryDetai
       entity={entityKey("repository", repository.name)}
       title={repository.name}
       leading={<RepositoryMark repository={repository.name} size="title" />}
+      direct
     >
       <DetailColumns
         facts={
           <RepositoryFacts
             repository={repository}
             project={repositoryProject(configuration, repository.name)}
+            tags={!editable}
           />
         }
       >

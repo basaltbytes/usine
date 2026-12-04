@@ -33,6 +33,7 @@ const revision = (number: number) =>
     .getByRole("button")
     .first();
 const select = (name: string) => page.getByRole("combobox", { name, exact: true });
+const saved = page.getByRole("status").filter({ hasText: "Saved" });
 const assertForm = async () => {
   await expect.element(select("Member")).toBeVisible();
   expect(document.querySelector('input[type="number"]')).toBeNull();
@@ -120,7 +121,8 @@ it.each([390])(
       await button("Edit as form").click();
       await expect.element(select("Role")).toHaveValue("operator");
       await button("Save").click();
-      await expect.element(button("Edit")).toBeEnabled();
+      // The new binding's page has Delete; the creation form doesn't.
+      await expect.element(button("Delete")).toBeEnabled();
       await expect
         .poll(() => client.getQueryData(configurationQuery().queryKey)?.bindings)
         .toContainEqual(
@@ -133,21 +135,35 @@ it.each([390])(
         );
       await router.navigate({ to: "/members" });
       await page.getByRole("link", { name: "operator · usine", exact: true }).click();
-      await button("Edit").click();
+      // The binding's page is its form: no Edit button, no summary line, and Save needs a change.
+      await expect.element(select("Member")).toHaveValue("2");
+      expect(button("Edit").query()).toBeNull();
+      expect(
+        page.getByText("olivia-operator · operator · usine", { exact: true }).query(),
+      ).toBeNull();
+      await expect.element(button("Save")).toBeDisabled();
+      await expect.element(button("Discard changes")).toBeDisabled();
+      await select("Role").selectOptions("maintainer");
+      await expect.element(button("Save")).toBeEnabled();
+      await button("Discard changes").click();
+      await expect.element(select("Role")).toHaveValue("operator");
+      await expect.element(button("Save")).toBeDisabled();
       await select("Member").selectOptions("3");
       await select("Role").selectOptions("maintainer");
       await capture("project-binding");
       await button("Save").click();
-      await expect.element(button("Edit")).toBeEnabled();
-      await button("Edit").click();
+      await expect.element(saved).toBeVisible();
+      await expect.element(button("Save")).toBeDisabled();
+      await expect.element(select("Role")).toHaveValue("maintainer");
       await select("Scope").selectOptions("instance");
       await expect.element(select("Role")).toHaveValue("admin");
+      await expect.element(saved).not.toBeInTheDocument();
       await select("Scope").selectOptions("project:usine");
       await expect.element(select("Role")).toHaveValue("viewer");
       await select("Scope").selectOptions("instance");
       await capture("instance-binding");
       await button("Save").click();
-      await expect.element(button("Edit")).toBeEnabled();
+      await expect.element(saved).toBeVisible();
       await expect
         .poll(() => client.getQueryData(configurationQuery().queryKey)?.bindings)
         .toContainEqual(
@@ -177,7 +193,6 @@ it.each([390])(
         to: "/projects/$project/access/$binding",
         params: { project: "usine", binding: "imported-viewer" },
       });
-      await button("Edit").click();
       await assertForm();
       await expect.element(select("Member")).toHaveValue("99999");
       await expect

@@ -144,12 +144,18 @@ it.each([
   const router = await mount(path);
   const link = page.getByRole("link", { name: `View history for ${key}`, exact: true });
   await expect.element(link).toBeVisible();
-  await expect.element(button("Edit")).toBeEnabled();
-  await capture(`${screen}-detail`);
-  await button("Edit").click();
-  await expect.element(button("Save")).toBeVisible();
-  await capture(`${screen}-form`);
-  await button("Cancel").click();
+  if (screen === "labels") {
+    await expect.element(button("Edit")).toBeEnabled();
+    await capture(`${screen}-detail`);
+    await button("Edit").click();
+    await expect.element(button("Save")).toBeVisible();
+    await capture(`${screen}-form`);
+    await button("Cancel").click();
+  } else {
+    // A repository's page shows its form at once.
+    await expect.element(button("Save")).toBeDisabled();
+    await capture(`${screen}-form`);
+  }
   await link.click();
   const separator = key.indexOf(":");
   expect(router.state.location.pathname).toBe("/configuration/history");

@@ -7,7 +7,7 @@ const NewProject = () => {
   const router = useRouter();
   return (
     <ConfigurationPage title={navigationCopy.newProject}>
-      <CreationForm kind="project" cancel={() => router.history.back()} />
+      <CreationForm kind="project" titled={false} cancel={() => router.history.back()} />
     </ConfigurationPage>
   );
 };

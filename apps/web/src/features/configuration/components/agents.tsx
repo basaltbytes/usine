@@ -1,5 +1,6 @@
 import { loopParams } from "~/lib/configuration/loops";
 import { HarnessName } from "~/components/harness-name";
+import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type {
@@ -144,17 +145,23 @@ type AgentFactsProps = {
   readonly agent: AgentFileView;
   /** The project under which a loop without a project in its name opens. */
   readonly fallback: string;
+  /** Whether the harness, model, and effort are listed; false on a page whose form has them. */
+  readonly brain: boolean;
 };
 
-const AgentFacts = ({ agent, fallback }: AgentFactsProps) => (
+const AgentFacts = ({ agent, fallback, brain }: AgentFactsProps) => (
   <Facts>
-    <Fact label="Harness">
-      <HarnessName harness={agent.harness} />
-    </Fact>
-    <Fact label="Model">
-      <code className="font-mono text-xs">{agent.model}</code>
-    </Fact>
-    <Fact label="Effort">{agent.effort}</Fact>
+    {brain && (
+      <>
+        <Fact label="Harness">
+          <HarnessName harness={agent.harness} />
+        </Fact>
+        <Fact label="Model">
+          <code className="font-mono text-xs">{agent.model}</code>
+        </Fact>
+        <Fact label="Effort">{agent.effort}</Fact>
+      </>
+    )}
     <Fact label="Loops">
       {agent.loops.length === 0 ? (
         <Unset>No loop uses this agent</Unset>
@@ -182,18 +189,32 @@ type AgentDetailProps = {
   readonly configuration: ConfigurationView;
 };
 
-/** `name` is the Agent file name without `.md`. */
+/**
+ * An agent's page; `name` is the agent file name without `.md`. A member who can edit the agent
+ * gets the form of its harness, model, effort, and persona, then the loops that use it and its
+ * model statistics. Another member reads the four values with them.
+ */
 export const AgentDetail = ({ name, configuration }: AgentDetailProps) => {
+  const entity = entityKey("agent", name);
+  const editable = useCanEditEntity(entity);
   const agent = configuration.agents.find((candidate) => candidate.name === name);
   if (agent !== undefined)
     return (
-      <ConfigurationPage entity={entityKey("agent", name)} title={agent.name} file={agent.file}>
+      <ConfigurationPage entity={entity} title={agent.name} file={agent.file} direct>
         <DetailColumns
-          facts={<AgentFacts agent={agent} fallback={configuration.projects[0]?.id ?? ""} />}
+          facts={
+            <AgentFacts
+              agent={agent}
+              fallback={configuration.projects[0]?.id ?? ""}
+              brain={!editable}
+            />
+          }
         >
-          <DetailSection title="Persona" aside="Sent to the agent with every task">
-            <Markdown className="max-w-[72ch] text-md">{agent.persona}</Markdown>
-          </DetailSection>
+          {!editable && (
+            <DetailSection title="Persona" aside="Sent to the agent with every task">
+              <Markdown className="max-w-[72ch] text-md">{agent.persona}</Markdown>
+            </DetailSection>
+          )}
           <AgentModels agent={agent} />
         </DetailColumns>
       </ConfigurationPage>
@@ -202,16 +223,21 @@ export const AgentDetail = ({ name, configuration }: AgentDetailProps) => {
   if (invalid !== undefined)
     return (
       <ConfigurationPage
-        entity={entityKey("agent", name)}
+        entity={entity}
         title={invalid.name}
         marks={<NotLoaded />}
         file={invalid.file}
-      >
-        <FileError error={invalid.error} consequence="Loops that use this agent are not loaded." />
-      </ConfigurationPage>
+        direct
+        notice={
+          <FileError
+            error={invalid.error}
+            consequence="Loops that use this agent are not loaded."
+          />
+        }
+      />
     );
   return (
-    <ConfigurationPage entity={entityKey("agent", name)} title={name}>
+    <ConfigurationPage entity={entity} title={name} direct>
       <Missing title="Agent not found">
         The configuration has no file <code>agents/{name}.md</code>.{" "}
         <Link to="/configuration/agents" className="text-primary hover:underline">

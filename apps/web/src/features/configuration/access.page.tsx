@@ -5,6 +5,7 @@ import { BindingsSection } from "~/features/configuration/components/bindings/li
 import { AllowedCalls } from "~/features/configuration/components/grants/calls";
 import { GrantsTable } from "~/features/configuration/components/grants/grants";
 import { ConfigurationPage, DetailSection } from "~/features/configuration/components/section";
+import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { bindingCopy, grantCopy } from "~/features/configuration/strings";
 import { navigationCopy } from "~/lib/configuration/strings";
@@ -64,13 +65,18 @@ type BindingDetailProps = {
   readonly configuration: ConfigurationView;
 };
 
-/** The page of one role binding: its member, role, and scope, with the editor. */
+/**
+ * The page of one role binding. A member who can edit it gets the form of its member, scope, and
+ * role. Another member gets the three values to read.
+ */
 export const BindingDetail = ({ name, configuration }: BindingDetailProps) => {
   const { data: members } = useSuspenseQuery(membersQuery());
+  const entity = entityKey("binding", name);
+  const editable = useCanEditEntity(entity);
   const binding = configuration.bindings.find((entry) => entry.name === name);
   return (
-    <ConfigurationPage title={name} entity={entityKey("binding", name)}>
-      {binding !== undefined && (
+    <ConfigurationPage title={name} entity={entity} direct>
+      {!editable && binding !== undefined && (
         <p>
           {members.find(({ id }) => id === binding.member)?.login ?? bindingCopy.unenrolledMember} ·{" "}
           {binding.role} ·{" "}

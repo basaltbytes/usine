@@ -27,6 +27,8 @@ type CreationFormProps = {
   readonly initialMember?: string | undefined;
   /** Starts a role binding with this project as its scope, and a loop in this project. */
   readonly project?: string | undefined;
+  /** False on a page whose title already says what the form creates: the form has no heading. */
+  readonly titled?: boolean;
   readonly cancel: () => void;
 };
 
@@ -34,6 +36,7 @@ export const CreationForm = ({
   kind,
   initialMember,
   project: initialProject,
+  titled = true,
   cancel,
 }: CreationFormProps) => {
   const members = useQuery({ ...membersQuery(), enabled: kind === "binding" });
@@ -55,15 +58,18 @@ export const CreationForm = ({
     bindingDraft = { ...bindingDraft, scope: { _tag: "Project", project: initialProject } };
   return (
     <section
-      aria-labelledby={headingId}
+      aria-labelledby={titled ? headingId : undefined}
+      aria-label={titled ? undefined : editorCopy.create(kind)}
       className="flex min-w-0 flex-col gap-4 border-b pb-6 last:border-b-0 last:pb-0"
     >
-      <header className="flex flex-col gap-1">
-        <h2 id={headingId} className="text-md font-semibold">
-          {editorCopy.create(kind)}
-        </h2>
-        {kind === "loop" && <p className="text-muted-foreground">{editorCopy.paused}</p>}
-      </header>
+      {titled && (
+        <header className="flex flex-col gap-1">
+          <h2 id={headingId} className="text-md font-semibold">
+            {editorCopy.create(kind)}
+          </h2>
+          {kind === "loop" && <p className="text-muted-foreground">{editorCopy.paused}</p>}
+        </header>
+      )}
       {editing === null ? (
         <form
           className="flex max-w-3xl flex-col items-start gap-3"
