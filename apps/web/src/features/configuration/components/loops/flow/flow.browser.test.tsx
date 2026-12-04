@@ -151,6 +151,9 @@ const mount = async (
   width = 1440,
 ) => {
   await page.viewport(width, 900);
+  // The pointer stays where the last test left it. Park it in the corner, off the canvas, so that
+  // no node or line is hovered when the canvas mounts.
+  await userEvent.hover(page.elementLocator(document.body), { position: { x: 0, y: 0 } });
   await commands.loopFlowResponses({ ...flowStore, permissions: JSON.stringify(permissions) });
   const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" });
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
@@ -206,9 +209,21 @@ const inCanvas = (element: Element) => {
   );
 };
 
+/**
+ * Opens a row's popover. At 1440 × 900 the rows of the loops under `ready-for-review` start below
+ * the canvas, so it first fits the flow in view, as a member would, and clicks the row only once it
+ * is inside the canvas.
+ */
+const openRow = async (loop: string, phrase: string) => {
+  const target = row(loop, phrase);
+  await page.getByRole("button", { name: "Fit the flow in view" }).click();
+  await expect.poll(() => inCanvas(target.element())).toBe(true);
+  await target.click();
+};
+
 it("saves an edited row and reads the changed labels back from the loop", async () => {
   await mount();
-  await row("review-pr", "when the run ends with passed").click();
+  await openRow("review-pr", "when the run ends with passed");
   await page.getByRole("button", { name: "Stop removing agent-review-findings" }).click();
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByText("1 loop changed")).toBeVisible();
@@ -238,11 +253,11 @@ it("saves an edited row and reads the changed labels back from the loop", async 
 
 it("saves the other loops and keeps a stale loop's draft with the conflict", async () => {
   await mount(store({ changedElsewhere: ["usine/review-pr"] }));
-  await row("review-pr", "when the run ends with findings").click();
+  await openRow("review-pr", "when the run ends with findings");
   await page.getByRole("button", { name: "Choose a label to add" }).click();
   await page.getByRole("menuitem", { name: "needs-design" }).click();
   await userEvent.keyboard("{Escape}");
-  await row("rebase-pr", "when an attempt ends with a blocker").click();
+  await openRow("rebase-pr", "when an attempt ends with a blocker");
   await page.getByRole("button", { name: "Stop removing ready-to-merge" }).click();
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByText("2 loops changed")).toBeVisible();
@@ -291,13 +306,13 @@ it("saves the other loops and keeps a stale loop's draft with the conflict", asy
 
 it("keeps a stale loop's conflict after an edit that undoes its changes", async () => {
   await mount(store({ changedElsewhere: ["usine/review-pr"] }));
-  await row("review-pr", "when the run ends with findings").click();
+  await openRow("review-pr", "when the run ends with findings");
   await page.getByRole("button", { name: "Choose a label to add" }).click();
   await page.getByRole("menuitem", { name: "needs-design" }).click();
   await userEvent.keyboard("{Escape}");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.element(page.getByText("Not saved", { exact: true })).toBeVisible();
-  await row("review-pr", "when the run ends with findings").click();
+  await openRow("review-pr", "when the run ends with findings");
   await page.getByRole("button", { name: "Stop adding needs-design" }).click();
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByText("1 loop changed")).toBeVisible();
@@ -641,29 +656,29 @@ it("shows the server's validation message on the row it concerns and nowhere els
       },
     }),
   );
-  await row("review-pr", "when an attempt starts").click();
+  await openRow("review-pr", "when an attempt starts");
   await page.getByRole("button", { name: "Choose a label to add" }).click();
   await page.getByRole("menuitem", { name: "agent-in-progress" }).click();
   await userEvent.keyboard("{Escape}");
   await closed();
-  await row("rebase-pr", "when an attempt ends with a blocker").click();
+  await openRow("rebase-pr", "when an attempt ends with a blocker");
   await page.getByRole("button", { name: "Choose a label to add" }).click();
   await page.getByRole("menuitem", { name: "needs-design" }).click();
   await userEvent.keyboard("{Escape}");
   await closed();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.element(page.getByText("Not saved", { exact: true }).nth(1)).toBeVisible();
-  await row("review-pr", "when an attempt starts").click();
+  await openRow("review-pr", "when an attempt starts");
   await expect.element(page.getByRole("alert").filter({ hasText: both })).toBeVisible();
   expect(page.getByRole("alert").filter({ hasText: blocked }).elements()).toEqual([]);
   await userEvent.keyboard("{Escape}");
   await closed();
-  await row("review-pr", "when the run ends with passed").click();
+  await openRow("review-pr", "when the run ends with passed");
   await expect.element(page.getByRole("dialog")).toBeVisible();
   expect(page.getByRole("alert").elements()).toEqual([]);
   await userEvent.keyboard("{Escape}");
   await closed();
-  await row("rebase-pr", "when an attempt ends with a blocker").click();
+  await openRow("rebase-pr", "when an attempt ends with a blocker");
   await expect.element(page.getByRole("alert").filter({ hasText: blocked })).toBeVisible();
   expect(page.getByRole("alert").filter({ hasText: both }).elements()).toEqual([]);
   await userEvent.keyboard("{Escape}");
