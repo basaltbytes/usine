@@ -14,7 +14,6 @@ import {
   sessionPool,
   type SessionTokensUpdated,
 } from "@usine/core/agent/session";
-import { handsOffCi } from "@usine/core/ci";
 import { Effect, Layer, Match, Option, Result, Schema } from "effect";
 
 import {
@@ -175,14 +174,6 @@ const make = Effect.gen(function* () {
     const { attemptId, sequence } = attempt;
     yield* Effect.annotateCurrentSpan({ attemptId, sequence, event: event._tag });
     if (event._tag !== "ChildReported") return Option.none();
-    if (handsOffCi(event.report)) {
-      yield* Effect.logInfo("The child's report hands CI off; the event's rule relays it", {
-        attemptId,
-        sequence,
-        child: event.child,
-      });
-      return Option.none();
-    }
     if (!modelEligible(event)) return Option.none();
     const agent = attempt.spec.agent;
     if (Option.isNone(agent.decision)) {
@@ -283,9 +274,9 @@ const make = Effect.gen(function* () {
 });
 
 /**
- * Decides a report without a reserved marker or a CI handoff with a structured completion from the
- * agent's `decision` brain, on the agent's harness, placement, and credential route. Every other
- * event, an agent without a `decision` brain, a completion that fails, and a decision that the rules
- * reject take the event's rule.
+ * Decides a report without a reserved marker or an outcome marker with a structured completion
+ * from the agent's `decision` brain, on the agent's harness, placement, and credential route.
+ * Every other event, an agent without a `decision` brain, a completion that fails, and a decision
+ * that the rules reject take the event's rule.
  */
 export const completionWakeUp: Layer.Layer<WakeUp, never, Harnesses> = Layer.effect(WakeUp, make);

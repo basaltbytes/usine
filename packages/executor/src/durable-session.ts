@@ -9,7 +9,6 @@ import {
   RunawayFailure,
 } from "@usine/core/attempt/failure";
 import type { AttemptRecovery, RecoverySink } from "@usine/core/attempt/salvage";
-import { ciHandoff, type CiHandoff } from "@usine/core/ci";
 import type { GatewayCredentialKind, MachineId } from "@usine/core/worker";
 import type { AttemptWindowsRead, Harvest, HarvestSpec } from "@usine/core/step/harvest";
 import type { Comment, StepCompletion } from "@usine/core/step/result";
@@ -77,7 +76,6 @@ export interface DurableCheckout {
    */
   readonly harvest: (
     windows: AttemptWindowsRead<AttemptFailure>,
-    handoff: Option.Option<CiHandoff>,
   ) => Effect.Effect<Harvest, AttemptFailure>;
   /** Reads validated documents through this checkout's command runner and container. */
   readonly readOutputs: Effect.Effect<ReadonlyArray<StepOutput>, AttemptFailure>;
@@ -386,15 +384,7 @@ export const durableSessionFor = Effect.fn("DurableSession.for")(function* (
       // Reads the windows after GitHub lists the comments, because a later Attempt of the same Agent
       // can overlap this one and a cancel can close this window first (#429). A failed read fails
       // the Attempt.
-      const parsedHandoff = ciHandoff(report.message);
-      if (Result.isFailure(parsedHandoff)) {
-        yield* Effect.logWarning("Invalid CI handoff; collecting facts before engine rejection", {
-          attemptId,
-          message: parsedHandoff.failure.message,
-        });
-      }
-      const handoff = Result.getOrElse(parsedHandoff, () => Option.none());
-      const harvest = yield* checkout.harvest(io.windows, handoff);
+      const harvest = yield* checkout.harvest(io.windows);
       const outputs = yield* checkout.readOutputs;
       const harvested = harvestedResult(report, harvest, outputs);
       if (Result.isFailure(harvested)) {

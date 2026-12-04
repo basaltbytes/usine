@@ -664,8 +664,8 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
                   provisioned.gitHooks,
                 ),
                 gatewayCredential: children.gatewayCredential,
-                harvest: (windows, handoff) =>
-                  harvestFacts(spec, harvestCommand("launch", access), windows, handoff).pipe(
+                harvest: (windows) =>
+                  harvestFacts(spec, harvestCommand("launch", access), windows).pipe(
                     Effect.mapError((error) =>
                       InfraFailure.make({
                         message: `Can't harvest the attempt's checkout: ${error.message}`,
