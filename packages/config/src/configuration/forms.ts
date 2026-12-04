@@ -13,18 +13,20 @@ const {
   bindings: _bindings,
   workers: _workers,
   repos: _repos,
-  labels: _labels,
   projects: _projects,
   ...settings
 } = UsineConfig.fields;
 const SettingsEntity = Schema.Struct(settings);
+// A project's labels are `label` entities, so the `project` entity has none.
+const { labels: _projectLabels, ...projectFields } = Project.fields;
+const ProjectEntity = Schema.Struct(projectFields);
 const ProjectDraft = Schema.Struct({
-  ...Project.fields,
+  ...projectFields,
   repositories: Schema.Array(RepositoryName),
 });
 const formSchemas = {
   binding: RoleBinding,
-  project: Project,
+  project: ProjectEntity,
   agent: AgentJson,
   loop: LoopJson,
   worker: WorkerFromYaml,

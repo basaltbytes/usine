@@ -5,7 +5,6 @@ import { BrainSpec } from "@usine/core/agent/brain";
 import { ChildSessionBudget } from "@usine/core/agent/session";
 import { OperatorLogin } from "@usine/core/operator";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
-import { uniqueLabelNames } from "@usine/core/label";
 import {
   ProvisionerTimings,
   ProvisionerReuse,
@@ -54,7 +53,6 @@ import {
 import { IpNetwork } from "effect/net";
 import { nonBlankString, uniqueRepositoryNames } from "./checks.ts";
 import { Lanes, Project } from "./project/project.ts";
-import { DeclaredLabel } from "./label.ts";
 
 /** A repository tag that loop selectors match. */
 export const RegistryTag = nonBlankString("Expected a non-blank registry tag").pipe(
@@ -68,10 +66,6 @@ const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 const uniqueNames = Schema.makeFilter<ReadonlyArray<{ readonly name: string }>>(
   (values) => new Set(values.map(({ name }) => name)).size === values.length,
   { message: "Expected unique names" },
-);
-
-const DeclaredLabels = Schema.Array(DeclaredLabel).check(
-  uniqueLabelNames<DeclaredLabel>(({ name }) => name),
 );
 
 /** A registry entry with selector tags and legacy repository lanes. */
@@ -841,8 +835,6 @@ export class UsineConfig extends Schema.Class<
       Schema.withDecodingDefaultKey(Effect.succeed([])),
       Schema.withConstructorDefault(Effect.succeed([])),
     ),
-    /** Case-insensitively unique labels to create in managed repos; decoding defaults to none. */
-    labels: DeclaredLabels.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
     /** The registry of managed repos, unique by case-insensitive repository name. */
     repos: ManagedRepos,
     /** Instance-wide settings with decoding defaults applied. */

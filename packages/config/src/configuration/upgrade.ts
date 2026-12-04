@@ -1,11 +1,17 @@
+import { canonicalLabelName } from "@usine/core/label";
 import { LoopName } from "@usine/core/loop";
 import { Option, Schema } from "effect";
 import { ConfigFileError, InstancePath } from "../file.ts";
+import type { LoadedInstance } from "../instance/instance.ts";
 import { QuarantinedStoredLoop, loopPath } from "../loop.ts";
 import { REMOVED_KEYS, retiredLoopKeys, withoutEmptyOutcomeLabels } from "../parser.ts";
+import { loopProject, repositoryProject } from "../project/operations.ts";
+import { labelIdentifier } from "./entities.ts";
 import {
   ConfigurationChange,
   type ConfigurationEntity,
+  ConfigurationEntityId,
+  ConfigurationEntityKey,
   type ConfigurationEntityKind,
 } from "./model.ts";
 
@@ -182,3 +188,98 @@ export const upgradeMessage = (upgrades: ReadonlyArray<StoredUpgrade>): string =
       : `${removed.slice(0, -1).join(", ")}, and ${removed.at(-1)}`;
   return `Removed ${listed}, which usine ignores`;
 };
+
+/**
+ * Returns whether `value` under `key` is a label that an earlier version stored for the whole
+ * instance: a `label` entity whose identifier is its label name. The identifier of a project's
+ * label also names the project.
+ */
+export const isInstanceLabel = (key: ConfigurationEntityKey, value: Schema.Json): boolean =>
+  key.kind === "label" && Option.exists(jsonObject(value), ({ name }) => name === key.identifier);
+
+/** Returns whether `change` adds, edits, or removes an instance label of an earlier version. */
+export const isInstanceLabelChange = ({ key, before, after }: ConfigurationChange): boolean =>
+  Option.exists(
+    Option.orElse(after, () => before),
+    (value) => isInstanceLabel(key, value),
+  );
+
+/** The move of the instance labels of an earlier version into projects. */
+export interface ProjectLabelUpgrade {
+  /** The removal of each instance label and the addition of each copy in a project. */
+  readonly changes: ReadonlyArray<ConfigurationChange>;
+  /** Each instance label with the projects that it's copied into. */
+  readonly moved: ReadonlyArray<{
+    readonly label: string;
+    readonly projects: ReadonlyArray<string>;
+  }>;
+  /** The instance labels removed without a copy, because the instance has no project. */
+  readonly dropped: ReadonlyArray<string>;
+}
+
+/**
+ * Returns the upgrade that moves the instance `labels` of an earlier version into the projects of
+ * `instance`, which is the stored configuration validated without them. A label is copied into
+ * each project whose lanes or loops use it, as the undeclared-label warnings of `instance` report,
+ * and a label that no project uses into every project. A project that already declares the name
+ * gets no copy. Without projects, the labels are removed.
+ */
+export const projectLabelUpgrade = (
+  labels: ReadonlyArray<ConfigurationEntity>,
+  instance: LoadedInstance,
+): ProjectLabelUpgrade => {
+  const { config } = instance;
+  const users = new Map<string, Set<string>>();
+  for (const warning of instance.warnings) {
+    const project =
+      warning._tag === "UndeclaredLaneLabelWarning"
+        ? repositoryProject(config, warning.repository)
+        : loopProject(config, warning.loop);
+    if (Option.isNone(project)) continue;
+    const name = canonicalLabelName(warning.label);
+    users.set(name, (users.get(name) ?? new Set()).add(project.value.id));
+  }
+  const changes: Array<ConfigurationChange> = [];
+  const moved: Array<ProjectLabelUpgrade["moved"][number]> = [];
+  const dropped: Array<string> = [];
+  for (const label of labels) {
+    const name = label.key.identifier;
+    changes.push(
+      ConfigurationChange.make({
+        key: label.key,
+        before: Option.some(label.value),
+        after: Option.none(),
+      }),
+    );
+    const used = users.get(canonicalLabelName(name));
+    const projects = config.projects
+      .filter(({ id }) => used === undefined || used.has(id))
+      .filter(
+        (project) =>
+          !project.labels.some(
+            (declared) => canonicalLabelName(declared.name) === canonicalLabelName(name),
+          ),
+      )
+      .map(({ id }) => id);
+    if (config.projects.length === 0) dropped.push(name);
+    else moved.push({ label: name, projects });
+    for (const project of projects)
+      changes.push(
+        ConfigurationChange.make({
+          key: ConfigurationEntityKey.make({
+            kind: "label",
+            identifier: ConfigurationEntityId.make(labelIdentifier(project, name)),
+          }),
+          before: Option.none(),
+          after: Option.some(label.value),
+        }),
+      );
+  }
+  return { changes, moved, dropped };
+};
+
+/** Returns the message of the revision that records `upgrade`. */
+export const projectLabelMessage = ({ moved }: ProjectLabelUpgrade): string =>
+  moved.length === 0
+    ? "Removed the declared labels: a label belongs to a project, and this instance has none"
+    : "Moved each declared label into the projects that use it, or into every project when none does";

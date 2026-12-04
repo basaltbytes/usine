@@ -11,6 +11,7 @@ import { LoadedInstance } from "../src/instance/instance.ts";
 import { loopReferenceFailure, referenceIndex } from "../src/instance/references.ts";
 import { ManagedRepo, UsineConfig } from "../src/factory.ts";
 import { declaredLabelNames, labelChangeAt, LoopFile } from "../src/loop.ts";
+import { LoopName } from "@usine/core/loop";
 import { LoopGreenLabels, LoopLabelChange, LoopOutcome } from "@usine/core/loop";
 import { ConfigFileError, InstancePath } from "../src/file.ts";
 import {
@@ -26,6 +27,7 @@ import {
   formatLoop,
   ConfigParser,
   RETIRED_CI_ON_GREEN_MESSAGE,
+  INSTANCE_LABELS_MESSAGE,
   RETIRED_OUTCOME_LABELS_MESSAGE,
 } from "../src/parser.ts";
 import { issueEnvironment, pullRequestEnvironment } from "../src/payload-slices.ts";
@@ -104,7 +106,6 @@ describe("ConfigParser", () => {
       expect(config.workers).toHaveLength(1);
       expect(config.workers[0]?.name).toBe("local");
       expect(config.repos).toEqual([]);
-      expect(config.labels).toEqual([]);
       expect(config.webhooks.mode).toBe("off");
       expect(Option.isNone(config.operator)).toBe(true);
 
@@ -940,52 +941,80 @@ workers:
     }).pipe(Effect.provide(parserLayer)),
   );
 
-  it.effect("parses declared labels and rejects invalid label declarations", () =>
+  it.effect("parses each project's declared labels and rejects invalid label declarations", () =>
     Effect.gen(function* () {
       const parser = yield* ConfigParser;
+      const usineYaml = (alpha: string, beta = "[{ name: ready-for-agent, color: D73A4A }]") =>
+        [
+          "version: 2",
+          "repos: [{ name: acme/one }, { name: acme/two }]",
+          "projects:",
+          "  - id: alpha",
+          "    name: Alpha",
+          "    repositories: [acme/one]",
+          `    labels: ${alpha}`,
+          "  - id: beta",
+          "    name: Beta",
+          "    repositories: [acme/two]",
+          `    labels: ${beta}`,
+        ].join("\n");
       const configured = yield* parser.parseUsineYaml(
         InstancePath.make("usine.yaml"),
-        [
-          "version: 1",
-          "labels:",
-          "  - name: ready-for-agent",
-          "    color: A2EEEF",
-          "    description: Ready for an agent to claim",
-          "  - name: ready-for-review",
-          "repos: []",
-        ].join("\n"),
+        usineYaml(
+          "[{ name: ready-for-agent, color: A2EEEF, description: Ready for an agent to claim }, { name: ready-for-review }]",
+        ),
       );
 
-      expect(configured.labels.map(({ name }) => name)).toEqual([
+      // Two projects declare the same name with different colors.
+      const [alpha, beta] = configured.projects;
+      expect(alpha?.labels.map(({ name }) => name)).toEqual([
         "ready-for-agent",
         "ready-for-review",
       ]);
-      expect(Option.getOrNull(configured.labels[0]?.color ?? Option.none())).toBe("A2EEEF");
-      expect(Option.getOrNull(configured.labels[0]?.description ?? Option.none())).toBe(
+      expect(Option.getOrNull(alpha?.labels[0]?.color ?? Option.none())).toBe("A2EEEF");
+      expect(Option.getOrNull(alpha?.labels[0]?.description ?? Option.none())).toBe(
         "Ready for an agent to claim",
       );
-      expect(Option.isNone(configured.labels[1]?.color ?? Option.none())).toBe(true);
+      expect(Option.isNone(alpha?.labels[1]?.color ?? Option.none())).toBe(true);
+      expect(Option.getOrNull(beta?.labels[0]?.color ?? Option.none())).toBe("D73A4A");
 
-      for (const source of [
-        "version: 1\nlabels: [{ name: '   ' }]\nrepos: []\n",
-        "version: 1\nlabels: [{ name: ' ready ' }]\nrepos: []\n",
-        `version: 1\nlabels: [{ name: ${"x".repeat(51)} }]\nrepos: []\n`,
-        "version: 1\nlabels: [{ name: ready, color: '#a2eeef' }]\nrepos: []\n",
-        "version: 1\nlabels: [{ name: ready, colour: a2eeef }]\nrepos: []\n",
-        `version: 1\nlabels: [{ name: ready, description: ${"x".repeat(101)} }]\nrepos: []\n`,
+      for (const labels of [
+        "[{ name: '   ' }]",
+        "[{ name: ' ready ' }]",
+        `[{ name: ${"x".repeat(51)} }]`,
+        "[{ name: ready, color: '#a2eeef' }]",
+        "[{ name: ready, colour: a2eeef }]",
+        `[{ name: ready, description: ${"x".repeat(101)} }]`,
       ]) {
         const failure = yield* parser
-          .parseUsineYaml(InstancePath.make("usine.yaml"), source)
+          .parseUsineYaml(InstancePath.make("usine.yaml"), usineYaml(labels))
           .pipe(Effect.flip);
         expect(failure.stage).toBe("schema");
       }
       const duplicate = yield* parser
         .parseUsineYaml(
           InstancePath.make("usine.yaml"),
-          "version: 1\nlabels: [{ name: Ready }, { name: ready }]\nrepos: []\n",
+          usineYaml("[{ name: Ready }, { name: ready }]"),
         )
         .pipe(Effect.flip);
       expect(duplicate.message).toContain("unique GitHub label names");
+    }).pipe(Effect.provide(parserLayer)),
+  );
+
+  it.effect("rejects labels declared for the whole instance and says where they go", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      for (const version of [1, 2]) {
+        const failure = yield* parser
+          .parseUsineYaml(
+            InstancePath.make("usine.yaml"),
+            `version: ${version}\nlabels: [{ name: ready }]\nrepos: []\n`,
+          )
+          .pipe(Effect.flip);
+        expect(failure.stage).toBe("schema");
+        expect(failure.message).toBe(INSTANCE_LABELS_MESSAGE);
+        expect(failure.details?.map(({ path }) => path)).toEqual([["labels"]]);
+      }
     }).pipe(Effect.provide(parserLayer)),
   );
 
@@ -1038,17 +1067,27 @@ workers:
         const config = yield* parser.parseUsineYaml(
           InstancePath.make("usine.yaml"),
           [
-            "version: 1",
-            "labels: [{ name: declared }]",
-            "repos:",
-            "  - name: basaltbytes/usine",
+            "version: 2",
+            "repos: [{ name: basaltbytes/usine }, { name: basaltbytes/other }]",
+            "projects:",
+            "  - id: alpha",
+            "    name: Alpha",
+            "    repositories: [basaltbytes/usine]",
+            "    labels: [{ name: declared }]",
             "    lanes:",
             "      - name: Ready",
-            "        sources: [{ label: missing-lane }]",
+            "        sources: [{ label: missing-lane }, { label: Declared }]",
+            "  - id: beta",
+            "    name: Beta",
+            "    repositories: [basaltbytes/other]",
+            "    labels: [{ name: missing-lane }, { name: missing-trigger }]",
+            "    lanes:",
+            "      - name: Ready",
+            "        sources: [{ label: missing-lane }, { label: declared }]",
           ].join("\n"),
         );
         const loop = yield* parser.parseLoopFile(
-          InstancePath.make("loops/watch-label.md"),
+          InstancePath.make("projects/alpha/loops/watch-label.md"),
           [
             "---",
             "trigger:",
@@ -1060,7 +1099,7 @@ workers:
           ].join("\n"),
         );
         const chainedMacroLoop = yield* parser.parseLoopFile(
-          InstancePath.make("loops/watch-chained-label.md"),
+          InstancePath.make("projects/alpha/loops/watch-chained-label.md"),
           [
             "---",
             "trigger:",
@@ -1073,7 +1112,7 @@ workers:
         );
 
         const conditionalLoop = yield* parser.parseLoopFile(
-          InstancePath.make("loops/watch-conditional-label.md"),
+          InstancePath.make("projects/alpha/loops/watch-conditional-label.md"),
           [
             "---",
             "trigger:",
@@ -1086,7 +1125,7 @@ workers:
         );
 
         const outcomeLoop = yield* parser.parseLoopFile(
-          InstancePath.make("loops/review.md"),
+          InstancePath.make("projects/alpha/loops/review.md"),
           [
             "---",
             "trigger:",
@@ -1108,7 +1147,7 @@ workers:
         );
 
         const declaredLabelsLoop = yield* parser.parseLoopFile(
-          InstancePath.make("loops/watch-declared-labels.md"),
+          InstancePath.make("projects/alpha/loops/watch-declared-labels.md"),
           [
             "---",
             "trigger:",
@@ -1122,13 +1161,46 @@ workers:
           ].join("\n"),
         );
 
-        const warnings = yield* parser.configWarnings(config, [
+        // The same loop in project beta, which declares another set of labels.
+        const otherLoop = LoopFile.make({
+          ...loop,
+          name: LoopName.make("beta/watch-label"),
+        });
+        const outsideLoop = LoopFile.make({
+          ...loop,
+          name: LoopName.make("watch-label"),
+        });
+        const elsewhere = yield* parser.configWarnings(config, [otherLoop, outsideLoop]);
+        expect(elsewhere).toEqual([
+          expect.objectContaining({
+            _tag: "UndeclaredLaneLabelWarning",
+            repository: "basaltbytes/usine",
+            label: "missing-lane",
+          }),
+          expect.objectContaining({
+            _tag: "UndeclaredLaneLabelWarning",
+            repository: "basaltbytes/other",
+            label: "declared",
+          }),
+          // A loop in no project has no declared labels.
+          expect.objectContaining({
+            _tag: "UndeclaredTriggerLabelWarning",
+            loop: "watch-label",
+            label: "missing-trigger",
+          }),
+        ]);
+
+        const warnings = (yield* parser.configWarnings(config, [
           loop,
           chainedMacroLoop,
           conditionalLoop,
           declaredLabelsLoop,
           outcomeLoop,
-        ]);
+        ])).filter(
+          (warning) =>
+            warning._tag !== "UndeclaredLaneLabelWarning" ||
+            warning.repository === "basaltbytes/usine",
+        );
         expect(warnings).toEqual([
           expect.objectContaining({
             _tag: "UndeclaredLaneLabelWarning",
@@ -1138,37 +1210,37 @@ workers:
           }),
           expect.objectContaining({
             _tag: "UndeclaredTriggerLabelWarning",
-            loop: "watch-label",
+            loop: "alpha/watch-label",
             label: "missing-trigger",
           }),
           expect.objectContaining({
             _tag: "UndeclaredTriggerLabelWarning",
-            loop: "watch-chained-label",
+            loop: "alpha/watch-chained-label",
             label: "missing-chained-trigger",
           }),
           expect.objectContaining({
             _tag: "UndeclaredTriggerLabelWarning",
-            loop: "watch-conditional-label",
+            loop: "alpha/watch-conditional-label",
             label: "missing-conditional-trigger",
           }),
           expect.objectContaining({
             _tag: "UndeclaredTriggerLabelWarning",
-            loop: "watch-declared-labels",
+            loop: "alpha/watch-declared-labels",
             label: "missing-required",
           }),
           expect.objectContaining({
             _tag: "UndeclaredTriggerLabelWarning",
-            loop: "watch-declared-labels",
+            loop: "alpha/watch-declared-labels",
             label: "missing-excluded",
           }),
           expect.objectContaining({
             _tag: "UndeclaredLabelChangeWarning",
-            loop: "review",
+            loop: "alpha/review",
             label: "review-in-progress",
           }),
           expect.objectContaining({
             _tag: "UndeclaredLabelChangeWarning",
-            loop: "review",
+            loop: "alpha/review",
             label: "review-pased",
           }),
         ]);

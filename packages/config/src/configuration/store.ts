@@ -82,6 +82,8 @@ export { commit, replay, validateConfiguration } from "./commit.ts";
 export {
   configurationDiff,
   configurationEntities,
+  labelIdentifier,
+  labelProject,
   loopKeyCandidates,
   quarantinedStoredLoops,
   storedEntities,

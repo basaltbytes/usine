@@ -4,7 +4,7 @@ SSH `gateway.llm_providers` lists the slots of providers in the harness catalog,
 
 Stores versioned configuration and imports and exports the files of a [usine](https://github.com/basaltbytes/usine) instance folder. The [`usine.yaml`](https://docs.usine.dev/reference/configuration/usine-yaml/), [loop file](https://docs.usine.dev/reference/configuration/loop-files/), and [agent file](https://docs.usine.dev/reference/configuration/agent-files/) references describe every key.
 
-- `usine.yaml`: schema version, factory-wide GitHub labels, the managed-repo registry, projects, settings, workers, webhook mode, and operator login.
+- `usine.yaml`: schema version, the managed-repo registry, projects with their lanes and GitHub labels, settings, workers, webhook mode, and operator login.
 - `projects/<project>/loops/*.md`: strict YAML frontmatter and a Markdown prompt. The parser type-checks trigger, approval, and priority conditions and every `{{ CEL expression }}` against the trigger's payload.
 - `agents/*.md`: harness, model, effort, an optional decision brain, and persona. Parsing ignores the `coordinator`, `parent_model`, and `parent_effort` keys of earlier versions, in agent files and in `settings`.
 
@@ -18,17 +18,23 @@ Agent files and agent configuration values validate their harness ID against `@u
 
 ## Labels and lanes
 
-Declare the labels that loops and lanes use once. usine creates missing labels in every managed repo and never edits or deletes labels:
+A project declares the labels that its loops and lanes use, in `Project.labels`. usine creates a project's missing labels in the project's repositories and never edits or deletes labels. Two projects can declare the same name, and a repository in no project gets none (`labelsForRepository` in `/project`):
 
 ```yaml
-labels:
-  - name: ready-for-agent
-    color: a2eeef
-    description: Ready for an agent to claim
-  - name: ready-for-review
+projects:
+  - id: widgets
+    name: Widgets
+    repositories: [acme/widgets]
+    labels:
+      - name: ready-for-agent
+        color: a2eeef
+        description: Ready for an agent to claim
+      - name: ready-for-review
 ```
 
-An undeclared label in a lane source, a trigger's `label` or `without` list, a trigger expression string literal, or a loop's `labels`, including its outcomes, adds a non-blocking entry to `LoadedInstance.warnings`. Prompt prose isn't checked. A schedule loop with `labels` fails schema validation.
+The configuration store keeps each declaration as a `label` entity named `project/label`, and the `project` entity has no `labels`; `configurationEntities` and `validateConfiguration` convert between the two. Removing a project removes its labels in the same revision. A top-level `labels` key in `usine.yaml`, which earlier versions read, fails parsing with `INSTANCE_LABELS_MESSAGE`. When the SQLite store opens a database with `label` entities named by label alone, `projectLabelUpgrade` copies each into every project whose lanes or loops use it, or into every project when none does, and removes it; an instance without projects loses them. The move is one revision without an actor. `replay` skips the changes of such labels in older revisions, and `commit` refuses new ones.
+
+A label that the project of a lane or loop doesn't declare, in a lane source, a trigger's `label` or `without` list, a trigger expression string literal, or a loop's `labels`, including its outcomes, adds a non-blocking entry to `LoadedInstance.warnings`. Prompt prose isn't checked. A schedule loop with `labels` fails schema validation.
 
 An issue or pull request trigger (`IssueTrigger`, `PullRequestTrigger`) can set `label`, one name or a list of which the item needs one, and `without`, a list of which it needs none. Its `if` is optional when `label` is set; `triggerCondition` returns it as an `Option`. `triggerLabels` returns both lists, and `triggerLabelMatch` compares an item's label names with them, ignoring case, and says whether the item matched or which list rejected it. A schedule trigger with either list, a label in both lists, and a trigger with neither `label` nor `if` fail schema validation.
 
@@ -119,7 +125,7 @@ Boat workers accept a gateway with `provisioner.snapshot` and `provisioner.tailn
 
 Long-lived SSH workers already on Tailscale accept `tailnet: { gateway_address: 100.64.0.2 }` with a `gateway` and `destination`. These settings contain no OAuth variables and are rejected with a provisioner. Boat retains its separate `provisioner.tailnet` settings.
 
-`Configuration.actor` returns the configured operator login for revision attribution. Schema errors include structured `details` with field paths and messages. Configuration validation associates problems in workers, repositories, and labels with their entity keys.
+`Configuration.actor` returns the configured operator login for revision attribution. Schema errors include structured `details` with field paths and messages. Configuration validation associates problems in workers, repositories, and labels with their entity keys; a problem of a project's list of labels, such as a duplicate name, names the project.
 
 `revertConfiguration(parser, target, history, current)` computes reverse changes from the revision log, restoring workers relative to surviving workers in the current snapshot. It preserves unrelated changes and returns `ConfigurationRevertBlocked` with the entity keys changed by later revisions. Commit the returned changes with the expected current revision to prevent a concurrent write from being overwritten.
 

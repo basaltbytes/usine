@@ -4,7 +4,7 @@ import { LaneName } from "../board.ts";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopFile } from "../loop.ts";
 
-/** A lane label absent from the instance's declared labels; this warning does not block loading. */
+/** A lane label that the lane's project doesn't declare; this warning does not block loading. */
 export class UndeclaredLaneLabelWarning extends Schema.TaggedClass<
   UndeclaredLaneLabelWarning,
   Brand.Brand<"@usine/config/instance/diagnostics/UndeclaredLaneLabelWarning">
@@ -13,13 +13,13 @@ export class UndeclaredLaneLabelWarning extends Schema.TaggedClass<
   repository: RepositoryName,
   /** The lane that references the undeclared label. */
   lane: LaneName,
-  /** The label absent from the instance declarations. */
+  /** The label absent from the project's declarations. */
   label: GitHubLabelName,
 }) {}
 
 /**
- * A label in a loop trigger's `label` or `without` list, or a label literal in its condition, absent
- * from the instance's declared labels; this warning does not block loading.
+ * A label in a loop trigger's `label` or `without` list, or a label literal in its condition, that
+ * the loop's project doesn't declare; this warning does not block loading.
  */
 export class UndeclaredTriggerLabelWarning extends Schema.TaggedClass<
   UndeclaredTriggerLabelWarning,
@@ -27,12 +27,12 @@ export class UndeclaredTriggerLabelWarning extends Schema.TaggedClass<
 >("@usine/config/UndeclaredTriggerLabelWarning")("UndeclaredTriggerLabelWarning", {
   /** The loop whose trigger references the label. */
   loop: LoopFile.fields.name,
-  /** The label absent from the instance declarations. */
+  /** The label absent from the project's declarations. */
   label: GitHubLabelName,
 }) {}
 
 /**
- * A label that a loop's `labels` adds or removes and the instance doesn't declare; this warning
+ * A label that a loop's `labels` adds or removes and the loop's project doesn't declare; this warning
  * doesn't block loading. GitHub refuses to add a label that the repository doesn't have, so the
  * change fails.
  */
@@ -42,7 +42,7 @@ export class UndeclaredLabelChangeWarning extends Schema.TaggedClass<
 >("@usine/config/UndeclaredLabelChangeWarning")("UndeclaredLabelChangeWarning", {
   /** The loop that declares the label change. */
   loop: LoopFile.fields.name,
-  /** The changed label absent from the instance declarations. */
+  /** The changed label absent from the project's declarations. */
   label: GitHubLabelName,
 }) {}
 

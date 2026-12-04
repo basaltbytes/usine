@@ -6,10 +6,19 @@ import { LoadedInstance } from "../../instance/instance.ts";
 import { ConfigParser } from "../../parser.ts";
 import { commit, validateConfiguration } from "../commit.ts";
 import { configurationEntities } from "../entities.ts";
-import { removedKeyUpgrades, retiredLoops, upgradeMessage } from "../upgrade.ts";
+import {
+  isInstanceLabel,
+  projectLabelMessage,
+  projectLabelUpgrade,
+  type ProjectLabelUpgrade,
+  removedKeyUpgrades,
+  retiredLoops,
+  upgradeMessage,
+} from "../upgrade.ts";
 import {
   Configuration,
   ConfigurationEntity,
+  type ConfigurationInvalid,
   ConfigurationRevision,
   ConfigurationRevisionNumber,
   ConfigurationStoreError,
@@ -88,41 +97,77 @@ export const sqliteConfigurationLayer = Layer.effect(
       if (Option.isNone(latest)) return;
       const entities = yield* storedEntities;
       const upgrades = removedKeyUpgrades(entities);
-      if (upgrades.length === 0) return;
+      const instanceLabels = entities.filter(({ key, value }) => isInstanceLabel(key, value));
+      if (upgrades.length === 0 && instanceLabels.length === 0) return;
       const upgraded = new Map(upgrades.map(({ change }) => [change.key.key, change.after]));
-      const valid = yield* validateConfiguration(
-        parser,
-        retiredLoops(entities).kept.map((entity) =>
+      const withoutLabels = retiredLoops(entities)
+        .kept.filter(({ key, value }) => !isInstanceLabel(key, value))
+        .map((entity) =>
           Option.match(upgraded.get(entity.key.key) ?? Option.none(), {
             onNone: () => entity,
             onSome: (value) => ConfigurationEntity.make({ key: entity.key, value }),
           }),
+        );
+      const kept = (problems: ConfigurationInvalid["problems"]) =>
+        Effect.logWarning("Kept stored values; the upgraded configuration is invalid", {
+          entities: [
+            ...upgrades.map(({ change }) => change.key.key),
+            ...instanceLabels.map(({ key }) => key.key),
+          ],
+          problems: problems.map(({ file, message }) => `${file}: ${message}`),
+        }).pipe(Effect.as(Option.none<ProjectLabelUpgrade>()));
+      // The labels of an earlier version belong to no project, so validation reads the
+      // configuration without them, and then with their copies in the projects.
+      const labels = yield* validateConfiguration(parser, withoutLabels).pipe(
+        Effect.map((instance) => projectLabelUpgrade(instanceLabels, instance)),
+        Effect.tap(({ changes }) =>
+          validateConfiguration(parser, [
+            ...withoutLabels,
+            ...changes.flatMap(({ key, after }) =>
+              Option.match(after, {
+                onNone: () => [],
+                onSome: (value) => [ConfigurationEntity.make({ key, value })],
+              }),
+            ),
+          ]),
         ),
-      ).pipe(
-        Effect.as(true),
-        Effect.catchTag("ConfigurationInvalid", ({ problems }) =>
-          Effect.logWarning("Kept stored values; the upgraded configuration is invalid", {
-            entities: upgrades.map(({ change }) => change.key.key),
-            problems: problems.map(({ file, message }) => `${file}: ${message}`),
-          }).pipe(Effect.as(false)),
-        ),
+        Effect.asSome,
+        Effect.catchTag("ConfigurationInvalid", ({ problems }) => kept(problems)),
       );
-      if (!valid) return;
+      if (Option.isNone(labels)) return;
+      const changes = [...upgrades.map(({ change }) => change), ...labels.value.changes];
       const revision = ConfigurationRevision.make({
         number: ConfigurationRevisionNumber.make(latest.value + 1),
         actor: Option.none(),
         time: yield* DateTime.now,
-        message: Option.some(upgradeMessage(upgrades)),
-        changes: upgrades.map(({ change }) => change),
+        message: Option.some(
+          [
+            ...(upgrades.length === 0 ? [] : [upgradeMessage(upgrades)]),
+            ...(instanceLabels.length === 0 ? [] : [projectLabelMessage(labels.value)]),
+          ].join(". "),
+        ),
+        changes,
       });
       const value = yield* Schema.encodeEffect(RevisionJson)(revision);
       yield* sql`INSERT INTO ${sql(revisionTable)} ${sql.insert({ number: revision.number, value })}`;
-      for (const { change } of upgrades) {
-        if (Option.isNone(change.after)) continue;
+      const last = yield* sql<{
+        readonly position: number | null;
+      }>`SELECT MAX(position) AS position FROM ${sql(entityTable)}`;
+      let position = last[0]?.position ?? 0;
+      for (const change of changes) {
+        if (Option.isNone(change.after)) {
+          yield* sql`DELETE FROM ${sql(entityTable)} WHERE key = ${change.key.key}`;
+          continue;
+        }
         const encoded = yield* Schema.encodeEffect(EntityJson)(
           ConfigurationEntity.make({ key: change.key, value: change.after.value }),
         );
-        yield* sql`UPDATE ${sql(entityTable)} SET value = ${encoded} WHERE key = ${change.key.key}`;
+        if (Option.isSome(change.before))
+          yield* sql`UPDATE ${sql(entityTable)} SET value = ${encoded} WHERE key = ${change.key.key}`;
+        else {
+          position += 1;
+          yield* sql`INSERT INTO ${sql(entityTable)} ${sql.insert({ key: change.key.key, position, value: encoded })}`;
+        }
       }
       for (const { change, removed } of upgrades)
         yield* Effect.logInfo("Removed stored keys that usine ignores", {
@@ -130,6 +175,17 @@ export const sqliteConfigurationLayer = Layer.effect(
           entity: change.key.key,
           removed,
         });
+      for (const { label, projects } of labels.value.moved)
+        yield* Effect.logInfo("Moved a declared label into projects", {
+          revision: revision.number,
+          label,
+          projects,
+        });
+      for (const label of labels.value.dropped)
+        yield* Effect.logWarning(
+          "Removed a declared label: a label belongs to a project, and this instance has none",
+          { revision: revision.number, label },
+        );
     }).pipe(
       sql.withTransaction,
       Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
