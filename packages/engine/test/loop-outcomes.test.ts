@@ -107,6 +107,7 @@ const writerLayer = (
       return LoopLabelWriter.of({
         declared: () => Effect.succeedNone,
         outcomes: () => Effect.asSome(declared),
+        onGreen: () => Effect.succeedNone,
         apply: (_repository, _item, change) =>
           Effect.gen(function* () {
             const fail = yield* Ref.modify(remaining, (left) => [left > 0, Math.max(0, left - 1)]);
@@ -343,6 +344,7 @@ const pausingWriter = (
       return LoopLabelWriter.of({
         declared: () => Effect.succeedNone,
         outcomes: () => Effect.succeedSome(outcomes),
+        onGreen: () => Effect.succeedNone,
         apply: (_repository, _item, change) =>
           Effect.gen(function* () {
             yield* Ref.update(log, (entries) => [...entries, change]);

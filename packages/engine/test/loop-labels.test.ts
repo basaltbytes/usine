@@ -73,6 +73,7 @@ const writerLayer = (log: Ref.Ref<ReadonlyArray<string>>, failures = 0) =>
       return LoopLabelWriter.of({
         declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
         outcomes: () => Effect.succeedNone,
+        onGreen: () => Effect.succeedNone,
         apply: (_repository, item, change) =>
           Effect.gen(function* () {
             const fail = yield* Ref.modify(remaining, (left) => [left > 0, Math.max(0, left - 1)]);
@@ -141,6 +142,7 @@ const labeledItem = Effect.fn("test.labeledItem")(function* (
   const writer = Layer.succeed(LoopLabelWriter)({
     declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
     outcomes: () => Effect.succeedNone,
+    onGreen: () => Effect.succeedNone,
     apply: (_repository, _item, change) =>
       Effect.gen(function* () {
         yield* Ref.update(labels, (current) => {
@@ -380,6 +382,7 @@ describe("Label changes that a Loop declares", () => {
             return LoopLabelWriter.of({
               declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
               outcomes: () => Effect.succeedNone,
+              onGreen: () => Effect.succeedNone,
               apply: () =>
                 Ref.getAndUpdate(writes, (count) => count + 1).pipe(
                   Effect.flatMap((count) =>
@@ -551,6 +554,7 @@ describe("Label changes that a Loop declares", () => {
           const refusing = Layer.succeed(LoopLabelWriter)({
             declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
             outcomes: () => Effect.succeedNone,
+            onGreen: () => Effect.succeedNone,
             apply: (_repository, item, change) =>
               Ref.update(log, (entries) => [...entries, `${momentOf(change)}:${item}`]).pipe(
                 Effect.andThen(
@@ -845,6 +849,7 @@ describe("Label changes that a Loop declares", () => {
           const writer = Layer.succeed(LoopLabelWriter)({
             declared: (_loop, moment) => Effect.succeedSome(declared[moment]),
             outcomes: () => Effect.succeedNone,
+            onGreen: () => Effect.succeedNone,
             apply: (_repository, item, change) =>
               Effect.gen(function* () {
                 const entry =

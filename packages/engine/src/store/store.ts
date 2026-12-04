@@ -16,7 +16,7 @@ import * as AttemptChannel from "@usine/core/attempt/channel";
 import type { AttemptRecovery, AttemptSalvage } from "@usine/core/attempt/salvage";
 import { Event } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
-import { LoopName, type OutcomeName } from "@usine/core/loop";
+import { type LoopGreenLabels, LoopName, type OutcomeName } from "@usine/core/loop";
 import type { OperatorActor } from "@usine/core/operator";
 import { RunId } from "@usine/core/run";
 import { ApprovalSource } from "@usine/core/run/approval";
@@ -302,12 +302,14 @@ export class RunStore extends Context.Service<
      * Records an executor result if `attempt` is still the Run's open Attempt, committing its
      * outcome, the Step result, and the Run state together. A question or blocker also starts the
      * Loop's suppression of the Item under the rule `suppression`. A rejected report fails the
-     * Attempt, which keeps its result.
+     * Attempt, which keeps its result. A CI wait that the result starts applies the changes that a
+     * CI fix inherited, then `greenLabels`, the Loop's changes for a passed CI, when CI passes.
      */
     readonly finishAttempt: (
       attempt: Attempt,
       result: AttemptResult,
       suppression: StopSuppression,
+      greenLabels?: Option.Option<LoopGreenLabels>,
     ) => Effect.Effect<FinishDecision, RunStoreError>;
     /**
      * Fails the Run's open Attempt `attemptId`, whose parent task a restart ended, without starting

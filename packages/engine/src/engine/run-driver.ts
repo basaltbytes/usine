@@ -478,6 +478,11 @@ export class RunDriver extends Context.Service<
             .pipe(retryingStore(attempt.runId, "write the step outputs"));
         }
         const { result, picked } = yield* outcomeResult(attempt, completion, submission);
+        // A success without an outcome on a Loop with a CI policy can start a CI wait.
+        const greenLabels =
+          Result.isSuccess(result) && Option.isSome(submission.ciPolicy) && Option.isNone(picked)
+            ? yield* labelWriter.onGreen(submission.loop)
+            : Option.none();
         return yield* loopLabels.finish(
           attempt,
           result,
@@ -485,7 +490,7 @@ export class RunDriver extends Context.Service<
           submission,
           (recorded, suppression) =>
             store
-              .finishAttempt(attempt, recorded, suppression)
+              .finishAttempt(attempt, recorded, suppression, greenLabels)
               .pipe(retryingStore(attempt.runId, "finish the attempt")),
         );
       });

@@ -1110,6 +1110,7 @@ const outcomeWriter = (onApply: () => Effect.Effect<void>) =>
         passed: LoopOutcome.make({ when: "No finding.", add: [GitHubLabelName.make("passed")] }),
         findings: LoopOutcome.make({ when: "Findings." }),
       }),
+    onGreen: () => Effect.succeedNone,
     apply: onApply,
   });
 

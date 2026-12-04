@@ -261,9 +261,9 @@ it.live("a successful retry preserves both attempts' harvested ranges across res
   ),
 );
 
-// A result harvested before reasons were recorded fails as an InfraFailure without one, which
-// the engine retries only up to the Attempt cap.
-it.live("a CI handoff without a harvested pull request or reason stops after three attempts", () =>
+// A result harvested before reasons were recorded has neither a pull request nor a reason. A
+// report that still ends with the old CI handoff is ordinary text.
+it.live("a CI loop's success without a harvested pull request or reason fails once", () =>
   withInstance((directory) =>
     Effect.gen(function* () {
       const unverified = Effect.succeed(
@@ -272,7 +272,7 @@ it.live("a CI handoff without a harvested pull request or reason stops after thr
           facts: [],
         }),
       );
-      const worker = yield* slottedExecutor([unverified, unverified, unverified]);
+      const worker = yield* slottedExecutor([unverified]);
       yield* Effect.gen(function* () {
         const engine = yield* RunEngine;
         const accepted = yield* engine.submit(required());
@@ -286,10 +286,15 @@ it.live("a CI handoff without a harvested pull request or reason stops after thr
           failed.attempts.map(({ outcome }) =>
             Option.match(outcome, {
               onNone: () => "open",
-              onSome: (ended) => (ended._tag === "Failed" ? ended.failure._tag : ended._tag),
+              onSome: (ended) =>
+                ended._tag === "Failed"
+                  ? `${ended.failure._tag}: ${ended.failure.message}`
+                  : ended._tag,
             }),
           ),
-          ["InfraFailure", "InfraFailure", "InfraFailure"],
+          [
+            "AgentFailure: This loop requires CI, but the successful report has no pushed pull request head",
+          ],
         );
       }).pipe(Effect.provide(engineLayer(directory, worker.executor)));
     }),

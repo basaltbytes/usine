@@ -12,13 +12,12 @@ import {
   shouldAutoRetry,
 } from "@usine/core/attempt";
 import {
-  ciHandoff,
   CiHandoff,
   type CiLabelMutation,
   type CiPolicy,
   unverifiedHandoffFailure,
 } from "@usine/core/ci";
-import { AttemptFailure, AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
+import { AttemptFailure, AgentFailure, type InfraFailure } from "@usine/core/attempt/failure";
 import {
   AttemptAwaitingCi,
   AttemptCanceled,
@@ -171,19 +170,26 @@ const failRunningAttempt = (
 };
 
 /**
+ * Returns the label changes that a CI wait on `pullRequest` applies when CI passes: those that a CI
+ * fix inherited, then those that the Run's Loop declares.
+ */
+export type GreenLabels = (pullRequest: ItemNumber) => ReadonlyArray<CiLabelMutation>;
+
+/**
  * Returns the changes for the executor result of `attemptId`. A capacity refusal always retries;
  * an infrastructure failure retries up to 3 Attempts in total, without those that a provider
- * refused for capacity. A late or repeated result returns `Unchanged`. A success that
- * CI must wait on, without a verified pull request at its head, fails with the failure for the
- * result's `unverifiedHandoff`. A report that the completion check rejected fails with the
- * check's failure, before the CI checks, which read the handoff from that report.
+ * refused for capacity. A late or repeated result returns `Unchanged`. A report without an
+ * applicable Loop outcome fails with its failure. A success with an outcome, or of a Loop without
+ * a CI `policy`, succeeds. Any other success waits for CI on the pull request that harvesting
+ * verified at the pushed head, with the label changes of `greenLabels`, or fails with the reason
+ * in the result's `unverifiedHandoff`.
  */
 export const finishAttempt = (
   current: RunProgress,
   attemptId: AttemptId,
   result: AttemptResult,
   policy: Option.Option<CiPolicy> = Option.none(),
-  inheritedOnGreen: ReadonlyArray<CiLabelMutation> = [],
+  greenLabels: GreenLabels = () => [],
 ): FinishDecision => {
   const running = runningAttempt(current, attemptId);
   if (Result.isFailure(running)) return running.failure;
@@ -205,39 +211,25 @@ export const finishAttempt = (
         )
       : failRunningAttempt(current, state, attempt, failed);
   }
-  const handoff = ciHandoff(completed.success.message);
-  if (Result.isFailure(handoff)) {
-    return failRunningAttempt(current, state, attempt, handoff.failure);
-  }
-  const pullRequest = completed.success.facts.find(
+  const succeeded: RunSucceeded = {
+    _tag: "RunSucceeded",
+    attempt,
+    outcome: AttemptSucceeded.make(),
+    state: RunState.succeed(state),
+    result: completed.success,
+  };
+  // An outcome reaches a Loop with a CI policy only when the Attempt pushed no new head.
+  if (Option.isNone(policy) || Option.isSome(completed.success.outcome)) return succeeded;
+  const pushed = completed.success.facts.find(
     (fact) => fact._tag === "PullRequest" && Option.isSome(fact.head),
   );
-  const required = Option.match(policy, {
-    onNone: () => handoff.success,
-    onSome: (ci) =>
-      Option.match(handoff.success, {
-        onSome: (recorded) => Option.some(CiHandoff.make({ ...recorded, ...ci })),
-        onNone: () =>
-          pullRequest?._tag === "PullRequest" && Option.isSome(pullRequest.head)
-            ? Option.some(
-                CiHandoff.make({
-                  ...ci,
-                  pullRequest: ItemNumber.make(pullRequest.number),
-                  head: pullRequest.head.value,
-                  onGreen: [],
-                }),
-              )
-            : Option.none(),
-      }),
-  });
-  // A result without a recorded reason was harvested before harvesting verified pull requests.
-  const { unverifiedHandoff } = completed.success;
-  if (Option.isSome(policy) && Option.isNone(required))
+  if (pushed?._tag !== "PullRequest" || Option.isNone(pushed.head))
     return failRunningAttempt(
       current,
       state,
       attempt,
-      Option.match(unverifiedHandoff, {
+      // A result without a recorded reason was harvested before harvesting verified pull requests.
+      Option.match(completed.success.unverifiedHandoff, {
         onSome: unverifiedHandoffFailure,
         onNone: () =>
           AgentFailure.make({
@@ -246,47 +238,19 @@ export const finishAttempt = (
           }),
       }),
     );
-  if (Option.isSome(required)) {
-    const request = CiHandoff.make({
-      ...required.value,
-      onGreen: [...inheritedOnGreen, ...required.value.onGreen],
-    });
-    if (
-      !completed.success.facts.some(
-        (fact) =>
-          fact._tag === "PullRequest" &&
-          fact.number === request.pullRequest &&
-          Option.contains(fact.head, request.head),
-      )
-    ) {
-      return failRunningAttempt(
-        current,
-        state,
-        attempt,
-        Option.match(unverifiedHandoff, {
-          onSome: unverifiedHandoffFailure,
-          onNone: () =>
-            InfraFailure.make({
-              message:
-                "The CI handoff has no harvested pull request for the checkout's pushed head",
-              cause: { pullRequest: request.pullRequest, head: request.head },
-            }),
-        }),
-      );
-    }
-    return {
-      _tag: "RunAwaitingCi",
-      attempt,
-      outcome: AttemptAwaitingCi.make(),
-      state: RunState.AwaitingCi.make({ handoff: request }),
-      result: completed.success,
-    };
-  }
+  const pullRequest = ItemNumber.make(pushed.number);
   return {
-    _tag: "RunSucceeded",
+    _tag: "RunAwaitingCi",
     attempt,
-    outcome: AttemptSucceeded.make(),
-    state: RunState.succeed(state),
+    outcome: AttemptAwaitingCi.make(),
+    state: RunState.AwaitingCi.make({
+      handoff: CiHandoff.make({
+        ...policy.value,
+        pullRequest,
+        head: pushed.head.value,
+        onGreen: greenLabels(pullRequest),
+      }),
+    }),
     result: completed.success,
   };
 };

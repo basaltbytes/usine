@@ -67,13 +67,14 @@ export const triggerEvents = snakeCase.table(
     approval: text({ enum: APPROVAL_REQUIREMENTS }).$type<ApprovalRequirement>().notNull(),
     approvalReason: text(),
     ciPolicyJson: text({ mode: "json" }).$type<Schema.Json>(),
-    // The generated CI handoff instructions that end `task`, or null without a CI policy and for
-    // older Events.
+    // The generated CI instructions that end `task`, or null without a CI policy and for older
+    // Events.
     ciInstructions: text(),
     ciFailureHead: text(),
     ciOnGreenJson: text({ mode: "json" }).$type<Schema.Json>().notNull().default([]),
     // The outcome list generated from the Loop's outcomes that ends `task`, before any CI
-    // instructions, or null when the Loop declares fewer than two outcomes and for older Events.
+    // instructions, or null when the Loop declares fewer than two outcomes and no CI policy, and
+    // for older Events.
     outcomeInstructions: text(),
     // The Loop's permissions at match time, used by every Attempt of the Run.
     permissions: text({ enum: LOOP_PERMISSIONS })

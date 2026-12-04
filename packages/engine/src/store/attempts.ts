@@ -1,6 +1,9 @@
 import { ChangeBus } from "@usine/core/changes";
 import { Attempt, AttemptId } from "@usine/core/attempt";
 import { InfraFailure } from "@usine/core/attempt/failure";
+import { distinctLabelMutations, greenLabelMutations } from "@usine/core/ci";
+import { GitHubItemKey } from "@usine/core/item";
+import type { LoopGreenLabels } from "@usine/core/loop";
 import { StartedAfterRestart } from "@usine/core/attempt/start";
 import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
@@ -308,6 +311,7 @@ export const attemptOperations = Effect.gen(function* () {
     attempt: Attempt,
     result: AttemptResult,
     suppression: StopSuppression,
+    greenLabels: Option.Option<LoopGreenLabels> = Option.none(),
   ) {
     yield* Effect.annotateCurrentSpan({ runId: attempt.runId, attemptId: attempt.id });
     return yield* inTransaction((tx) =>
@@ -315,12 +319,23 @@ export const attemptOperations = Effect.gen(function* () {
         const current = yield* tx.snapshot(attempt.runId);
         const [route] = yield* tx.eventRouteByRun(attempt.runId);
         if (route === undefined) return yield* Effect.die("A run has no recorded event");
+        const item = Option.map(
+          Schema.decodeOption(GitHubItemKey)(route.itemKey),
+          ([, , number]) => number,
+        );
         const decision = decideFinishAttempt(
           current,
           attempt.id,
           result,
           current.ciPolicy,
-          route.ciOnGreen,
+          (pullRequest) =>
+            distinctLabelMutations([
+              ...route.ciOnGreen,
+              ...Option.match(greenLabels, {
+                onNone: () => [],
+                onSome: (labels) => greenLabelMutations(labels, item, pullRequest),
+              }),
+            ]),
         );
         yield* applyFinish(tx, attempt.runId, decision);
         const stop = operatorStop(decision, result);

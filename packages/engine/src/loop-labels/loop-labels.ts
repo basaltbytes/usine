@@ -1,6 +1,12 @@
 import type { AttemptId } from "@usine/core/attempt";
 import type { ItemKey, ItemNumber } from "@usine/core/item";
-import type { LoopLabelChange, LoopName, LoopOutcomes, LoopStageMoment } from "@usine/core/loop";
+import type {
+  LoopGreenLabels,
+  LoopLabelChange,
+  LoopName,
+  LoopOutcomes,
+  LoopStageMoment,
+} from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
 import { and, asc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { Context, type DateTime, Effect, Layer, Option, Schema } from "effect";
@@ -11,8 +17,8 @@ import { encodeDateTime } from "../store/codec.ts";
 import { LoopLabelRecord, type LoopLabelWriteError } from "./model.ts";
 
 /**
- * The host's access to the label changes that Loops declare: the changes and outcomes of a Loop's
- * current definition, and the label writes on GitHub.
+ * The host's access to the label changes that Loops declare: the changes, the changes for a passed
+ * CI, and the outcomes of a Loop's current definition, and the label writes on GitHub.
  */
 export class LoopLabelWriter extends Context.Service<
   LoopLabelWriter,
@@ -31,6 +37,11 @@ export class LoopLabelWriter extends Context.Service<
      */
     readonly outcomes: (loop: LoopName) => Effect.Effect<Option.Option<LoopOutcomes>>;
     /**
+     * Returns the label changes that the current definition of `loop` declares for a passed CI,
+     * or `None` when it declares none or the Loop isn't configured anymore.
+     */
+    readonly onGreen: (loop: LoopName) => Effect.Effect<Option.Option<LoopGreenLabels>>;
+    /**
      * Adds and then removes the labels of `change` on the issue or pull request `item`. Adding a
      * present label and removing an absent one change nothing. Fails if a request fails, after
      * the earlier requests applied.
@@ -46,6 +57,7 @@ export class LoopLabelWriter extends Context.Service<
   static readonly none: Layer.Layer<LoopLabelWriter> = Layer.succeed(LoopLabelWriter)({
     declared: () => Effect.succeedNone,
     outcomes: () => Effect.succeedNone,
+    onGreen: () => Effect.succeedNone,
     apply: () => Effect.void,
   });
 }
