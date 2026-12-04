@@ -18,6 +18,8 @@ type ConfigurationPageProps = {
   readonly entity?: ConfigurationEntityKey;
   /** Shows the form of `entity` at once instead of behind Edit; see `EntityEditor`. */
   readonly direct?: boolean;
+  /** Shown under the header of an `entity` page, above its form. */
+  readonly notice?: ReactNode;
   readonly createKind?: ConfigurationEntityKind;
   /** Opens the creation form with this member's login preselected, for a role binding. */
   readonly initialMember?: string | undefined;
@@ -35,7 +37,7 @@ type ConfigurationPageProps = {
    * The row has no visible title: the breadcrumb shows it.
    */
   readonly stickyHeader?: boolean;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 };
 
 /** `file` is the export path shown on a detail page. */
@@ -43,6 +45,7 @@ export const ConfigurationPage = ({
   title,
   entity,
   direct = false,
+  notice,
   createKind,
   initialMember,
   project,
@@ -116,6 +119,7 @@ export const ConfigurationPage = ({
             heading={heading}
             actions={actions}
             direct={direct}
+            notice={notice}
           >
             {children}
           </EntityEditor>

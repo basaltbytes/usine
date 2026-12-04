@@ -157,14 +157,12 @@ it.each([390])(
                 }
               : { to: "/configuration/access/$binding", params: { binding: binding.name } },
           );
-          await page.getByRole("button", { name: "Edit", exact: true }).click();
           await page.getByRole("button", { name: "Edit as text", exact: true }).click();
           const source = page.getByRole("textbox", { name: "Configuration text", exact: true });
           await expect
             .element(source)
             .toHaveValue(expect.stringContaining(`role: ${binding.role}`));
           await commands.configurationEditorScreenshot(`776-${binding.name}-${device}-${theme}`);
-          await page.getByRole("button", { name: "Cancel", exact: true }).click();
         }
         await router.navigate({ to: "/tokens" });
         await page.getByLabelText("Token name").fill("Project automation");

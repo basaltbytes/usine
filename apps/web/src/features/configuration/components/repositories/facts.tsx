@@ -8,9 +8,11 @@ import { Fact, Facts, Unset } from "~/features/configuration/components/section"
 type RepositoryFactsProps = {
   readonly repository: RepositoryConfigurationView;
   readonly project: Project | undefined;
+  /** Whether the tags are listed; false on a page whose form has them as a field. */
+  readonly tags: boolean;
 };
 
-export const RepositoryFacts = ({ repository, project }: RepositoryFactsProps) => (
+export const RepositoryFacts = ({ repository, project, tags }: RepositoryFactsProps) => (
   <Facts>
     <Fact label={projectCopy.project}>
       {project === undefined ? (
@@ -36,9 +38,11 @@ export const RepositoryFacts = ({ repository, project }: RepositoryFactsProps) =
         </Link>
       </Fact>
     )}
-    <Fact label="Tags">
-      {repository.tags.length === 0 ? <Unset>None</Unset> : repository.tags.join(", ")}
-    </Fact>
+    {tags && (
+      <Fact label="Tags">
+        {repository.tags.length === 0 ? <Unset>None</Unset> : repository.tags.join(", ")}
+      </Fact>
+    )}
     <Fact label="Loops">
       {repository.loops.length === 0 ? (
         <Unset>Not selected by any loop</Unset>
