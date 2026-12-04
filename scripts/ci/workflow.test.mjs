@@ -588,6 +588,76 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
   const pushStep = workerImage.jobs.build.steps.find(({ id }) => id === "push");
   assert.equal(pushStep.env.UPDATE_CACHE, "${{ github.ref == 'refs/heads/main' }}");
 });
+test("the watchdog retries a failed jobs poll and cancels only on evidence of queued jobs", () => {
+  const script = workflow.jobs.watchdog.steps[0].run;
+  // Each response is one jobs-list poll: "fail" exits 1 like a 502, otherwise "<total> <queued>".
+  // The last response repeats once the list runs out.
+  const runWatchdog = (responses) => {
+    const dir = mkdtempSync(join(tmpdir(), "watchdog-"));
+    try {
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      writeFileSync(join(bin, "sleep"), "#!/usr/bin/env bash\n", { mode: 0o755 });
+      writeFileSync(
+        join(bin, "gh"),
+        `#!/usr/bin/env bash
+set -euo pipefail
+if [ "$2" = "-X" ]; then echo "$*" >>"${dir}/cancel"; exit 0; fi
+n=$(( $(cat "${dir}/count" 2>/dev/null || echo 0) + 1 ))
+echo "$n" >"${dir}/count"
+line=$(sed -n "\${n}p" "${dir}/responses")
+[ -n "$line" ] || line=$(tail -n 1 "${dir}/responses")
+if [ "$line" = fail ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
+echo "$line"
+`,
+        { mode: 0o755 },
+      );
+      writeFileSync(join(dir, "responses"), `${responses.join("\n")}\n`);
+      const result = spawnSync("bash", ["-c", script], {
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          GITHUB_REPOSITORY: "basaltbytes/usine",
+          GITHUB_RUN_ID: "1",
+          GITHUB_RUN_ATTEMPT: "1",
+        },
+        encoding: "utf8",
+      });
+      return {
+        status: result.status,
+        stdout: result.stdout,
+        polls: Number(readFileSync(join(dir, "count"), "utf8")),
+        cancelled: existsSync(join(dir, "cancel")),
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  const recovered = runWatchdog(["fail", "fail", "3 0"]);
+  assert.equal(recovered.status, 0);
+  assert.equal(recovered.polls, 3);
+  assert.equal(recovered.cancelled, false);
+  assert.match(recovered.stdout, /All jobs have started\./);
+
+  const unreachable = runWatchdog(["fail"]);
+  assert.equal(unreachable.status, 0);
+  assert.equal(unreachable.polls, 24);
+  assert.equal(unreachable.cancelled, false);
+  assert.match(unreachable.stdout, /^::warning::/m);
+
+  const stuck = runWatchdog(["3 1"]);
+  assert.equal(stuck.polls, 24);
+  assert.equal(stuck.cancelled, true);
+  assert.match(
+    stuck.stdout,
+    /^::error::1 job\(s\) remained queued after 6 minutes; cancelling run\./m,
+  );
+
+  const stuckThenUnreachable = runWatchdog(["fail", "3 2", "fail"]);
+  assert.equal(stuckThenUnreachable.cancelled, true);
+  assert.match(stuckThenUnreachable.stdout, /^::error::2 job\(s\) remained queued/m);
+});
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {
   const gate = workflow.jobs.ci;
   for (const dependency of gate.needs) {
