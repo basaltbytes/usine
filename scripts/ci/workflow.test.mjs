@@ -588,8 +588,22 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
   const pushStep = workerImage.jobs.build.steps.find(({ id }) => id === "push");
   assert.equal(pushStep.env.UPDATE_CACHE, "${{ github.ref == 'refs/heads/main' }}");
 });
+
 test("the watchdog retries a failed jobs poll and cancels only on evidence of queued jobs", () => {
-  const script = workflow.jobs.watchdog.steps[0].run;
+  const watchdog = workflow.jobs.watchdog;
+  const script = watchdog.steps[0].run;
+  // Every gh call has its own time limit, and 24 polls that each fail at that limit, plus
+  // the cancel, fit in the job timeout.
+  const calls = script.split("\n").filter((line) => /\bgh api\b/u.test(line));
+  const limits = calls.map((line) => {
+    const [, kill, limit] = line.match(/\btimeout -k (\d+) (\d+) gh api /u) ?? [];
+    assert.ok(limit, `unbounded gh call: ${line}`);
+    return Number(kill) + Number(limit);
+  });
+  assert.equal(limits.length, 2);
+  const polls = Number(script.match(/seq 1 (\d+)/u)[1]);
+  const interval = Number(script.match(/sleep (\d+)/u)[1]);
+  assert.ok(polls * (interval + limits[0]) + limits[1] < watchdog["timeout-minutes"] * 60 - 30);
   // Each response is one jobs-list poll: "fail" exits 1 like a 502, otherwise "<total> <queued>".
   // The last response repeats once the list runs out.
   const runWatchdog = (responses) => {
@@ -598,6 +612,11 @@ test("the watchdog retries a failed jobs poll and cancels only on evidence of qu
       const bin = join(dir, "bin");
       mkdirSync(bin);
       writeFileSync(join(bin, "sleep"), "#!/usr/bin/env bash\n", { mode: 0o755 });
+      writeFileSync(
+        join(bin, "timeout"),
+        '#!/bin/sh\nwhile [ "$1" = -k ]; do shift 2; done\nshift\nexec "$@"\n',
+        { mode: 0o755 },
+      );
       writeFileSync(
         join(bin, "gh"),
         `#!/usr/bin/env bash
@@ -658,6 +677,7 @@ echo "$line"
   assert.equal(stuckThenUnreachable.cancelled, true);
   assert.match(stuckThenUnreachable.stdout, /^::error::2 job\(s\) remained queued/m);
 });
+
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {
   const gate = workflow.jobs.ci;
   for (const dependency of gate.needs) {
