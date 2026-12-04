@@ -713,8 +713,6 @@ export const machineReuseCopy = {
 
 export const historyCopy = {
   title: "History",
-  projectLoaded: (revisions: number) =>
-    `Changes to this project among the ${revisions} newest revisions of the instance.`,
   view: "View history",
   forEntity: (key: string) => `View history for ${key}`,
   changedBy: (actor: string) => `Changed by ${actor}`,

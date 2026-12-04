@@ -328,3 +328,66 @@ it("shows and reverts a revision whose stored loop the current rules reject", as
   await expect.element(page.getByText("-  - Ready", { exact: true })).toBeVisible();
   await expect.element(button("Revert")).toBeVisible();
 });
+
+const reader = { name: "reader", member: 7, role: "viewer" };
+const projectLog = (count: number) =>
+  JSON.stringify(
+    Array.from({ length: count }, (_, index) => {
+      const number = count - index;
+      // Every other revision changes a loop of another project.
+      const loop = `${number % 2 === 0 ? "usine" : "other"}/implement`;
+      const changes =
+        number === count
+          ? [
+              {
+                key: { kind: "binding", identifier: "reader" },
+                before: { ...reader, scope: { _tag: "Project", project: "usine" } },
+                after: null,
+              },
+              {
+                key: { kind: "worker", identifier: "local" },
+                before: { name: "local", kind: "local", max_concurrent_attempts: 1 },
+                after: { name: "local", kind: "local", max_concurrent_attempts: 2 },
+              },
+            ]
+          : [
+              {
+                key: { kind: "loop", identifier: loop },
+                before: { ...storedLoop, name: loop, maxCycles: number },
+                after: { ...storedLoop, name: loop, maxCycles: number + 1 },
+              },
+            ];
+      return {
+        number,
+        actor: "operator",
+        time: "2026-11-04T10:00:00.000Z",
+        message: number === count ? "Remove the reader" : `Raise the cycle limit of ${loop}`,
+        entities: changes.map(({ key }) => key),
+        changes,
+      };
+    }),
+  );
+
+it("lists the revisions that the server returns for the project, a deleted role binding included", async () => {
+  await mount("/projects/usine/history", administratorPermissions, projectLog(4));
+  await expect.element(revision(4)).toBeVisible();
+  await expect.element(revision(2)).toBeVisible();
+  expect(page.getByRole("listitem").filter({ hasText: "Revision" }).elements()).toHaveLength(2);
+  // The detail shows the revision's changes to the project only.
+  await expect.element(page.getByText("--- a/binding:reader", { exact: false })).toBeVisible();
+  await expect
+    .element(page.getByText("--- a/worker:local", { exact: false }))
+    .not.toBeInTheDocument();
+});
+
+it("loads older revisions of the project a page at a time", async () => {
+  // 204 revisions of the instance are 102 of the project: two pages of 50, then 2.
+  await mount("/projects/usine/history", administratorPermissions, projectLog(204));
+  const rows = page.getByRole("listitem").filter({ hasText: "Revision" });
+  await expect.poll(() => rows.elements().length).toBe(50);
+  await button("Older revisions").click();
+  await expect.poll(() => rows.elements().length).toBe(100);
+  await button("Older revisions").click();
+  await expect.poll(() => rows.elements().length).toBe(102);
+  await expect.element(button("Older revisions")).not.toBeInTheDocument();
+});

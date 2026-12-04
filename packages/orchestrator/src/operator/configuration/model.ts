@@ -6,6 +6,7 @@ import {
 } from "@usine/config/configuration";
 import { ConfigFileError } from "@usine/config/file";
 import { OperatorActor } from "@usine/core/operator";
+import { ProjectId } from "@usine/core/project";
 import { type Brand, Option, Schema } from "effect";
 import { ConfigurationSaveId } from "../../current-instance/steps.ts";
 
@@ -18,6 +19,8 @@ export class ConfigurationRevisionQuery extends Schema.Class<
   ConfigurationRevisionQuery,
   Brand.Brand<"@usine/orchestrator/operator/configuration/model/ConfigurationRevisionQuery">
 >("ConfigurationRevisionQuery")({
+  /** Lists only the revisions that changed this project, as `projectHistory` selects them. */
+  project: Schema.optionalKey(ProjectId),
   kind: Schema.optionalKey(Schema.String),
   identifier: Schema.optionalKey(ConfigurationEntityId),
   before: Schema.optionalKey(ConfigurationRevisionNumber),

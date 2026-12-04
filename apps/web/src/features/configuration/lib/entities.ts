@@ -2,8 +2,11 @@ import {
   ConfigurationEntityId,
   ConfigurationEntityKey,
   type ConfigurationEntityKind,
+  projectChanges,
 } from "@usine/config/configuration";
+import type { ProjectId } from "@usine/core/project";
 import type { ConfigurationView } from "@usine/orchestrator/operator";
+import { Option, type Schema } from "effect";
 import { loopParams } from "~/lib/configuration/loops";
 
 export const entityKey = (kind: ConfigurationEntityKind, identifier: string) =>
@@ -45,6 +48,37 @@ export const inProject = (
     default:
       return false;
   }
+};
+
+type RevisionChange = {
+  readonly key: ConfigurationEntityKey;
+  readonly before: Schema.Json | null;
+  readonly after: Schema.Json | null;
+};
+
+/**
+ * Returns the changes in `changes`, the changes of one revision that the history of the project
+ * `project` lists, that are to the project, as the revisions API selects them. The project's
+ * repositories are its current ones and the ones in its own change. Returns every change when
+ * none matches, which is the case of a repository that the project had at the revision and no
+ * longer has.
+ */
+export const changesInProject = <C extends RevisionChange>(
+  configuration: Pick<ConfigurationView, "projects"> | undefined,
+  project: ProjectId,
+  changes: ReadonlyArray<C>,
+): ReadonlyArray<C> => {
+  const own = projectChanges(
+    changes.map((change) => ({
+      key: change.key,
+      before: Option.fromNullOr(change.before),
+      after: Option.fromNullOr(change.after),
+      change,
+    })),
+    project,
+    configuration?.projects.find(({ id }) => id === project)?.repositories ?? [],
+  );
+  return own.length === 0 ? changes : own.map(({ change }) => change);
 };
 
 /**

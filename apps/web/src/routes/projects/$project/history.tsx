@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ConfigurationEntityId, ConfigurationEntityKind } from "@usine/config/configuration";
+import { ProjectId } from "@usine/core/project";
 import { Schema } from "effect";
 import { missingProjectDescription, ProjectNotFound } from "~/components/project-not-found";
 import {
@@ -34,6 +35,8 @@ const History = () => {
   );
 };
 
+const isProjectId = Schema.is(ProjectId);
+
 const Search = Schema.Struct({
   kind: Schema.optionalKey(ConfigurationEntityKind),
   identifier: Schema.optionalKey(ConfigurationEntityId),
@@ -51,10 +54,13 @@ export const Route = createFileRoute("/projects/$project/history")({
         ? undefined
         : entityKey(search.kind, search.identifier),
   }),
-  loader: ({ context, deps }) =>
+  loader: ({ context, deps, params }) =>
     Promise.all([
       context.queryClient.ensureQueryData(configurationQuery()),
-      context.queryClient.ensureInfiniteQueryData(revisionsQuery(deps.entity)),
+      // A project ID that isn't a slug names no project, so the page says that it isn't found.
+      ...(isProjectId(params.project)
+        ? [context.queryClient.ensureInfiniteQueryData(revisionsQuery(deps.entity, params.project))]
+        : []),
     ]),
   pendingComponent: ConfigurationPending,
   errorComponent: ConfigurationUnavailable,

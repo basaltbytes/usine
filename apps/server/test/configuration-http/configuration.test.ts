@@ -163,6 +163,62 @@ const revisionNumbers = Schema.Struct({
   nextBefore: Schema.NullOr(Schema.Int),
 });
 
+it("lists the revisions that changed a project, in pages", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request } = yield* harness(undefined, undefined, "sqlite");
+      const binding = {
+        name: "project-reader",
+        member: 42,
+        role: "viewer",
+        scope: { _tag: "Project", project: "acme-project" },
+      };
+      const writes: ReadonlyArray<readonly [string, string, Schema.JsonObject]> = [
+        ["PUT", "/entities/label/ready", { value: { name: "ready" } }],
+        ["PUT", "/entities/binding/project-reader", { value: binding }],
+        ["PUT", "/entities/loop/acme-other%2Fimplement", { text: loopText }],
+        ["DELETE", "/entities/binding/project-reader", {}],
+        ["PUT", "/entities/label/ready", { text: "name: ready\ncolor: ff0000\n" }],
+        [
+          "PUT",
+          "/entities/loop/acme-project%2Fimplement",
+          { text: loopText.replace("Implement.", "Implement carefully.") },
+        ],
+        ["PUT", "/entities/repository/acme%2Fother", { text: "name: acme/other\ntags: [docs]\n" }],
+        [
+          "PUT",
+          "/entities/repository/acme%2Fproject",
+          { text: "name: acme/project\ntags: [web]\n" },
+        ],
+      ];
+      for (const [index, [method, path, body]] of writes.entries()) {
+        const saved = yield* request(method, path, { ...body, expected: index + 1 });
+        expect(saved).toMatchObject({ status: 200, body: { number: index + 2 } });
+      }
+      const pages: ReadonlyArray<readonly [string, ReadonlyArray<number>, number | null]> = [
+        ["project=acme-project", [9, 7, 5, 3, 1], null],
+        ["project=acme-project&limit=2", [9, 7], 7],
+        ["project=acme-project&limit=2&before=7", [5, 3], 3],
+        ["project=acme-project&limit=2&before=3", [1], null],
+        ["project=acme-other", [8, 4, 1], null],
+        ["project=acme-project&kind=binding", [5, 3], null],
+        // The first revision changed this repository, as a repository of the other project.
+        ["project=acme-project&kind=repository&identifier=acme%2Fother", [], null],
+        ["project=acme-missing", [], null],
+      ];
+      for (const [query, numbers, nextBefore] of pages) {
+        const response = yield* request("GET", `/revisions?${query}`);
+        const page = yield* Schema.decodeUnknownEffect(revisionNumbers)(response.body);
+        expect(
+          { numbers: page.revisions.map(({ number }) => number), nextBefore: page.nextBefore },
+          query,
+        ).toEqual({ numbers, nextBefore });
+      }
+      const invalid = yield* request("GET", "/revisions?project=Not_A_Slug");
+      expect(invalid.status).toBe(400);
+    }).pipe(Effect.scoped),
+  ));
+
 it("ends a page of revisions before 20 KB of JSON and continues it with nextBefore", () =>
   Effect.runPromise(
     Effect.gen(function* () {

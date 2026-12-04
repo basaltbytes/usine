@@ -80,6 +80,14 @@ for (const role of ["operator", "maintainer"] as const)
             status: 200,
             body: { revisions: [{ number: 3 }, { number: 2 }] },
           });
+          // A project filter lists no revision that the unfiltered log doesn't list.
+          const own = yield* request("GET", "/revisions?project=acme-project");
+          expect(own).toMatchObject({
+            status: 200,
+            body: { revisions: [{ number: 3 }, { number: 2 }], nextBefore: null },
+          });
+          const other = yield* request("GET", "/revisions?project=acme-other");
+          expect(other).toEqual({ status: 200, body: { revisions: [], nextBefore: null } });
         }
       }).pipe(Effect.scoped),
     ));
