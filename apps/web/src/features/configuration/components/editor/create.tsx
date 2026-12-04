@@ -25,14 +25,21 @@ import { ConfigurationEditorForm } from "./form";
 type CreationFormProps = {
   readonly kind: ConfigurationEntityKind;
   readonly initialMember?: string | undefined;
+  /** Starts a role binding with this project as its scope, and a loop in this project. */
+  readonly project?: string | undefined;
   readonly cancel: () => void;
 };
 
-export const CreationForm = ({ kind, initialMember, cancel }: CreationFormProps) => {
+export const CreationForm = ({
+  kind,
+  initialMember,
+  project: initialProject,
+  cancel,
+}: CreationFormProps) => {
   const members = useQuery({ ...membersQuery(), enabled: kind === "binding" });
   const selectedMember = members.data?.find(({ login }) => login === initialMember);
   const grants = usePermissions();
-  const [project, setProject] = useState("");
+  const [project, setProject] = useState(initialProject ?? "");
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +51,8 @@ export const CreationForm = ({ kind, initialMember, cancel }: CreationFormProps)
   const configuration = useQuery(configurationQuery());
   let bindingDraft: Schema.JsonObject = { name: editing ?? "", role: "viewer" };
   if (selectedMember !== undefined) bindingDraft = { ...bindingDraft, member: selectedMember.id };
+  if (initialProject !== undefined)
+    bindingDraft = { ...bindingDraft, scope: { _tag: "Project", project: initialProject } };
   return (
     <section
       aria-labelledby={headingId}
@@ -88,7 +97,7 @@ export const CreationForm = ({ kind, initialMember, cancel }: CreationFormProps)
               .finally(() => setChecking(false));
           }}
         >
-          {kind === "loop" && (
+          {kind === "loop" && initialProject === undefined && (
             <Label className="flex w-full flex-col items-start">
               {projectCopy.project}
               <NativeSelect
@@ -164,7 +173,10 @@ export const CreationForm = ({ kind, initialMember, cancel }: CreationFormProps)
             initialValue={kind === "binding" ? bindingDraft : undefined}
             cancel={cancel}
             onSaved={() => {
-              void navigate({ to: entityHref(entityKey(kind, editing)) });
+              // The saved entity's project is in the configuration that the save changed.
+              void client
+                .fetchQuery({ ...configurationQuery(), staleTime: 0 })
+                .then((saved) => navigate({ to: entityHref(entityKey(kind, editing), saved) }));
             }}
           />
         )

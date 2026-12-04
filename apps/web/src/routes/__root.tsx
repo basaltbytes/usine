@@ -62,7 +62,8 @@ import {
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "~/components/ui/sidebar";
-import { ConfigurationCrumbs } from "~/components/configuration/navigation";
+import { InstanceCrumbs, ProjectPageCrumbs } from "~/components/configuration/navigation";
+import { navigationCopy } from "~/lib/configuration/strings";
 import { NotificationTray } from "~/components/needs-you/notification-tray";
 import { PageNotShown } from "~/components/page-not-shown";
 import { loadShowsConversations, showsView, useSupervisorReady } from "~/hooks/use-web-pages";
@@ -200,13 +201,24 @@ type CrumbsProps = {
 };
 
 const Crumbs = ({ view, project, runId, task }: CrumbsProps) => {
-  if (view === "members" || view === "tokens")
+  if (view === "tokens")
     return (
       <BreadcrumbItem>
-        <BreadcrumbPage>{view === "members" ? membersLabel : tokensPageLabel}</BreadcrumbPage>
+        <BreadcrumbPage>{tokensPageLabel}</BreadcrumbPage>
       </BreadcrumbItem>
     );
-  if (view === "configuration") return <ConfigurationCrumbs />;
+  if (view === "members")
+    return (
+      <>
+        <BreadcrumbItem>{navigationCopy.instance}</BreadcrumbItem>
+        <BreadcrumbSeparator />
+        <BreadcrumbItem>
+          <BreadcrumbPage>{membersLabel}</BreadcrumbPage>
+        </BreadcrumbItem>
+      </>
+    );
+  if (view === "configuration") return <InstanceCrumbs />;
+  if (view === "project-configuration") return <ProjectPageCrumbs project={project} />;
   if (view === "conversations")
     return (
       <BreadcrumbItem>

@@ -4,17 +4,20 @@ import { labelEdit } from "~/features/configuration/lib/flow/edits";
 import {
   momentItem,
   momentRef,
+  shortName,
   type FlowLoop,
+  type LabelChange,
   type Moment,
 } from "~/features/configuration/lib/flow/model";
+import { includesLabel } from "~/features/configuration/lib/flow/graph";
 import { flowCopy } from "~/features/configuration/strings";
+import { triggerLabel } from "~/lib/strings";
 import { cn } from "~/lib/utils";
 import { problemsAt, useFlow } from "./context";
 import { ItemKindIcon } from "./item-kind";
+import { accentColor } from "~/features/configuration/components/loops/flow/label/node";
 import { ChangeEditor } from "./labels";
-
-/** Returns a loop's name without its project. */
-export const shortName = (loop: string) => loop.slice(loop.indexOf("/") + 1);
+import { MomentIcon } from "./moment-icon";
 
 /** Returns the row title of `moment`, and the phrase that says when usine applies it. */
 export const momentText = (moment: Moment) =>
@@ -28,33 +31,84 @@ type RowContentProps = {
   readonly problems: number;
 };
 
-/** The row's kind of item, title, removed labels, and a mark when the server refused it. */
-const RowContent = ({ loop, moment, problems }: RowContentProps) => (
-  <>
-    <ItemKindIcon
-      kind={momentItem(loop, moment)}
-      label={flowCopy.rowOn(momentItem(loop, moment))}
-      className="text-muted-foreground"
-    />
+type LabelTokenProps = {
+  readonly name: string;
+  /** `add` and `remove` put `+` or `−` before the name; a removed label is grey. */
+  readonly change?: "add" | "remove";
+};
+
+/** A label's name as text in the label's color, for the lines of a loop node. */
+export const LabelToken = ({ name, change }: LabelTokenProps) => {
+  const { labels } = useFlow();
+  const label = labels.find((entry) => includesLabel([entry.name], name));
+  return (
     <span
-      className={cn("shrink-0", moment.kind === "outcome" ? "font-mono" : "text-muted-foreground")}
+      className={cn(
+        "min-w-0 truncate",
+        change === "remove" && "text-muted-foreground",
+        change !== "remove" && label !== undefined && "text-(--token)",
+      )}
+      style={
+        change === "remove" || label === undefined ? undefined : { "--token": accentColor(label) }
+      }
     >
-      {momentText(moment).title}
+      {change !== undefined && (
+        <>
+          <span aria-hidden>{change === "add" ? "+ " : "− "}</span>
+          <span className="sr-only">{change === "add" ? flowCopy.adds : flowCopy.removes} </span>
+        </>
+      )}
+      {name}
     </span>
-    {moment.change.remove.length > 0 && (
-      <span className="ml-auto min-w-0 truncate text-muted-foreground">
-        {flowCopy.removesInline(moment.change.remove)}
-      </span>
-    )}
-    {problems > 0 && (
-      <WarningIcon
-        weight="fill"
-        aria-hidden
-        className="ml-auto size-3.5 shrink-0 text-destructive"
-      />
-    )}
-  </>
+  );
+};
+
+type ChangeTokensProps = { readonly change: LabelChange };
+
+/** The labels a row adds, then the ones it removes, or a dash for a row that changes none. */
+const ChangeTokens = ({ change }: ChangeTokensProps) => (
+  <span className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
+    {change.add.map((name) => (
+      <LabelToken key={`add:${name}`} name={name} change="add" />
+    ))}
+    {change.remove.map((name) => (
+      <LabelToken key={`remove:${name}`} name={name} change="remove" />
+    ))}
+  </span>
 );
+
+/**
+ * The row's moment, the kind of item when it isn't the one the loop runs on, the labels it adds
+ * and removes, and a mark when the server refused it.
+ */
+const RowContent = ({ loop, moment, problems }: RowContentProps) => {
+  const item = momentItem(loop, moment);
+  return (
+    <>
+      <span className="flex w-32 shrink-0 items-center gap-1.5 overflow-hidden">
+        <MomentIcon moment={moment} />
+        <span
+          className={cn(
+            "truncate",
+            moment.kind === "outcome" ? "font-mono" : "text-muted-foreground",
+          )}
+        >
+          {momentText(moment).title}
+        </span>
+        {item !== loop.stream && (
+          <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+            <ItemKindIcon kind={item} label={null} />
+            {triggerLabel(item)}
+          </span>
+        )}
+      </span>
+      <ChangeTokens change={moment.change} />
+      {problems > 0 && (
+        <WarningIcon weight="fill" aria-hidden className="size-3.5 shrink-0 text-destructive" />
+      )}
+    </>
+  );
+};
 
 type FlowRowProps = { readonly loop: FlowLoop; readonly moment: Moment };
 
@@ -82,7 +136,7 @@ export const FlowRow = ({ loop, moment }: FlowRowProps) => {
               type="button"
               aria-label={flowCopy.rowLabel(shortName(loop.name), phrase)}
               className={cn(
-                "flex h-7 w-full cursor-pointer items-center gap-2 px-3 text-left text-xs outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset aria-expanded:bg-muted/70",
+                "flex h-7 w-full cursor-pointer items-center gap-2 px-3 text-left text-xs outline-none transition-colors duration-150 ease-out hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset aria-expanded:bg-muted/70",
                 problems.length > 0 && "ring-1 ring-destructive/60 ring-inset",
               )}
             />

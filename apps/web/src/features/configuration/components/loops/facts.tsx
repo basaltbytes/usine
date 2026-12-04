@@ -55,7 +55,7 @@ export const LoopFacts = ({ loop, configuration }: LoopFactsProps) => {
       {project !== undefined && (
         <Fact label="Project">
           <Link
-            to="/configuration/projects/$project"
+            to="/projects/$project/settings"
             params={{ project: project.id }}
             className="text-primary hover:underline"
           >
@@ -142,10 +142,7 @@ export const LoopFacts = ({ loop, configuration }: LoopFactsProps) => {
             {loop.undeclaredLabelChanges.length > 0 && (
               <p className="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground">
                 <WarningIcon weight="fill" className="mt-0.5 size-3 shrink-0 text-warning" />
-                <span>
-                  Not declared in Configuration &gt; Labels:{" "}
-                  {loop.undeclaredLabelChanges.join(", ")}
-                </span>
+                <span>Not declared: {loop.undeclaredLabelChanges.join(", ")}</span>
               </p>
             )}
           </>

@@ -34,7 +34,7 @@ Instance admin access, an instance using SSH workers, a Linux machine with Git, 
    codex login --device-auth
    ```
 
-4. Open **Configuration > Workers > New**. Enter a name, select kind `ssh`, and set destination `usine@203.0.113.20`, identity file `~/.ssh/usine_worker`, root `/home/usine/.usine`, and concurrency `1`. Save.
+4. Open **Instance > Workers > New**. Enter a name, select kind `ssh`, and set destination `usine@203.0.113.20`, identity file `~/.ssh/usine_worker`, root `/home/usine/.usine`, and concurrency `1`. Save.
 5. Inspect preflight. The save doesn't wait for the attempt image: on a machine without it, the worker shows the image as missing and takes no work until a preflight pulls the image and checks its UID, resource controls, and logins. Fix any image, UID, resource-control, tool, or login error before running work.
 
 ## Check the result

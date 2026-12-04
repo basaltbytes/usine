@@ -1,3 +1,4 @@
+import { loopParams } from "~/lib/configuration/loops";
 import type { Project } from "@usine/config/project";
 import { projectCopy } from "~/features/configuration/strings";
 import { Link } from "@tanstack/react-router";
@@ -16,7 +17,7 @@ export const RepositoryFacts = ({ repository, project }: RepositoryFactsProps) =
         <Unset>{projectCopy.unassignedProject}</Unset>
       ) : (
         <Link
-          to="/configuration/projects/$project"
+          to="/projects/$project/settings"
           params={{ project: project.id }}
           className="text-primary hover:underline"
         >
@@ -46,8 +47,8 @@ export const RepositoryFacts = ({ repository, project }: RepositoryFactsProps) =
           {repository.loops.map((loop) => (
             <li key={loop}>
               <Link
-                to="/configuration/loops/$loop"
-                params={{ loop }}
+                to="/projects/$project/loops/$loop"
+                params={loopParams(loop, project?.id ?? "")}
                 className="text-primary hover:underline"
               >
                 {loop}

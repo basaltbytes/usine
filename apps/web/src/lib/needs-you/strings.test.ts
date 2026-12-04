@@ -113,7 +113,7 @@ describe("unconfigured Worker copy in Needs attention", () => {
   it("names the Worker, counts its Attempts, and gives both ways out", () => {
     const copy = needCopy(need(114), harnessLabel);
     assert.strictEqual(copy.title, "Worker not configured");
-    assert.include(copy.detail, "local is not in Configuration > Workers");
+    assert.include(copy.detail, "local is not in Instance > Workers");
     assert.include(copy.detail, "114 recorded attempts");
     assert.include(copy.detail, "Add the worker back");
     assert.include(copy.detail, "discard the leftovers");

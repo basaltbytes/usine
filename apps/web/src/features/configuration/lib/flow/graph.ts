@@ -2,6 +2,7 @@ import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
 import type { LoopName } from "@usine/core/loop";
 import type { ConfigurationView } from "@usine/orchestrator/operator";
 import { Option } from "effect";
+import type { FlowLane } from "./lanes";
 import type { LayoutLoop } from "./layout";
 import {
   lineId,
@@ -12,6 +13,7 @@ import {
   type FlowLoop,
   type ItemKind,
   type Labels,
+  type Moment,
   type MomentId,
 } from "./model";
 
@@ -45,19 +47,22 @@ export const accentPalette = [
 /** What a label's note says: no loop uses it, or loops start on it and only people add it. */
 export type LabelNote = "unused" | "by-hand";
 
-type Project = ConfigurationView["projects"][number];
-type DeclaredLabels = ConfigurationView["labels"];
+/** A declared label's fields, as its configuration entity has them. */
+export type LabelFields = {
+  readonly name: GitHubLabelName;
+  /** Six hex digits without `#`, or `null` to let GitHub choose the color. */
+  readonly color: string | null;
+  readonly description: string | null;
+};
 
-/** Returns the project `requested`, or else the first project with loops, or else the first. */
-export const flowProject = (
-  configuration: ConfigurationView,
-  requested: string | undefined,
-): Project | undefined =>
-  configuration.projects.find(({ id }) => id === requested) ??
-  configuration.projects.find(({ id }) =>
-    configuration.loops.some(({ name }) => name.startsWith(`${id}/`)),
-  ) ??
-  configuration.projects[0];
+/** Returns the fields of a label that the configuration view declares. */
+export const labelFields = (label: ConfigurationView["labels"][number]): LabelFields => ({
+  name: label.name,
+  color: Option.getOrNull(label.color),
+  description: Option.getOrNull(label.description),
+});
+
+type Project = ConfigurationView["projects"][number];
 
 /** Returns the loops of `project` in `configuration`: those named `<project>/<loop>`. */
 export const projectLoops = (configuration: ConfigurationView, project: Project) =>
@@ -73,11 +78,12 @@ export const projectQuarantined = (configuration: ConfigurationView, project: Pr
       file.startsWith(`projects/${project.id}/`) || file.startsWith(`loops/${project.id}/`),
   );
 
-const same = (left: string, right: string) =>
+/** Whether two label names are one label: usine compares label names without case. */
+export const sameLabel = (left: string, right: string) =>
   canonicalLabelName(left) === canonicalLabelName(right);
 
 export const includesLabel = (labels: Labels, name: string) =>
-  labels.some((label) => same(label, name));
+  labels.some((label) => sameLabel(label, name));
 
 /**
  * Returns the label row of `project`: the labels in its lanes in lane order, then the other
@@ -85,8 +91,8 @@ export const includesLabel = (labels: Labels, name: string) =>
  * label that no one declares or uses is left out.
  */
 export const labelRow = (
-  project: Project,
-  declared: DeclaredLabels,
+  project: { readonly lanes: ReadonlyArray<FlowLane> },
+  declared: ReadonlyArray<LabelFields>,
   loops: ReadonlyArray<FlowLoop>,
 ): ReadonlyArray<FlowLabel> => {
   const lanes = project.lanes.flatMap(({ name, sources }) =>
@@ -98,20 +104,59 @@ export const labelRow = (
   ]);
   const names = [...lanes.map(({ label }) => label), ...declared.map(({ name }) => name), ...used];
   return names
-    .filter((name, index) => names.findIndex((other) => same(other, name)) === index)
-    .filter((name) => declared.some((label) => same(label.name, name)) || includesLabel(used, name))
+    .filter((name, index) => names.findIndex((other) => sameLabel(other, name)) === index)
+    .filter(
+      (name) => declared.some((label) => sameLabel(label.name, name)) || includesLabel(used, name),
+    )
     .map((name, index) => {
-      const label = declared.find((entry) => same(entry.name, name));
-      const color = label === undefined ? null : Option.getOrNull(label.color);
+      const label = declared.find((entry) => sameLabel(entry.name, name));
+      const color = label?.color ?? null;
       return {
         name,
-        lane: lanes.find(({ label: lane }) => same(lane, name))?.lane ?? null,
+        lane: lanes.find(({ label: lane }) => sameLabel(lane, name))?.lane ?? null,
         color,
         accent: color ?? accentPalette[index % accentPalette.length] ?? accentPalette[0],
-        description: label === undefined ? null : Option.getOrNull(label.description),
+        description: label?.description ?? null,
       };
     });
 };
+
+/** How the loops use one label. */
+export type LabelUsage = {
+  /** The loops that start on it. */
+  readonly starts: ReadonlyArray<FlowLoop>;
+  /** The loops that skip items with it. */
+  readonly skips: ReadonlyArray<FlowLoop>;
+  /** The moments that add it, with their loop. */
+  readonly adds: ReadonlyArray<{ readonly loop: FlowLoop; readonly moment: Moment }>;
+  /** The moments that remove it, with their loop. */
+  readonly removes: ReadonlyArray<{ readonly loop: FlowLoop; readonly moment: Moment }>;
+};
+
+/** Returns how `loops` use label `name`. */
+export const labelUsage = (name: string, loops: ReadonlyArray<FlowLoop>): LabelUsage => {
+  const at = (key: "add" | "remove") =>
+    loops.flatMap((loop) =>
+      moments(loop)
+        .filter((moment) => includesLabel(moment.change[key], name))
+        .map((moment) => ({ loop, moment })),
+    );
+  return {
+    starts: loops.filter((loop) => includesLabel(loop.label, name)),
+    skips: loops.filter((loop) => includesLabel(loop.without, name)),
+    adds: at("add"),
+    removes: at("remove"),
+  };
+};
+
+/** Returns the names of the loops in `usage`, each once, in loop order. */
+export const usageLoops = (usage: LabelUsage): ReadonlyArray<LoopName> => [
+  ...new Set([
+    ...usage.starts.map(({ name }) => name),
+    ...usage.skips.map(({ name }) => name),
+    ...[...usage.adds, ...usage.removes].map(({ loop }) => loop.name),
+  ]),
+];
 
 /** Returns the note above label `name`, or `null` when loops add it. */
 export const labelNote = (name: string, loops: ReadonlyArray<FlowLoop>): LabelNote | null => {
@@ -154,7 +199,7 @@ const homeIndex = (row: ReadonlyArray<FlowLabel>, loop: FlowLoop): number | null
 /** Returns the labels that `loop` starts on other than the one it is under. */
 export const otherStartLabels = (row: ReadonlyArray<FlowLabel>, loop: FlowLoop): Labels => {
   const home = row[homeIndex(row, loop) ?? -1];
-  return loop.label.filter((label) => home === undefined || !same(label, home.name));
+  return loop.label.filter((label) => home === undefined || !sameLabel(label, home.name));
 };
 
 /** A row of a loop node, whose editor can be open. */
@@ -173,14 +218,14 @@ export const layoutLoops = (
   loops.map((loop) => ({
     id: loop.name,
     starts: row.flatMap(({ name }, index) => {
-      const label = loop.label.find((own) => same(own, name));
+      const label = loop.label.find((own) => sameLabel(own, name));
       return label === undefined ? [] : [{ id: startId(loop.name, label), label: index }];
     }),
     chipLines: (otherStartLabels(row, loop).length > 0 ? 1 : 0) + (loop.without.length > 0 ? 1 : 0),
     rows: nodeRows(loop, open).map((moment) => ({
       id: moment.id,
       lines: moment.change.add.flatMap((label) => {
-        const target = row.findIndex(({ name }) => same(name, label));
+        const target = row.findIndex(({ name }) => sameLabel(name, label));
         return target === -1 ? [] : [{ id: lineId(loop.name, moment.id, label), target }];
       }),
     })),

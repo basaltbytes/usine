@@ -11,18 +11,18 @@ export type Rect = {
 /** The sizes of the Flow view in pixels. The label and loop nodes' DOM uses the same sizes. */
 export const flowSizes = {
   /** The width of a column: one loop and the gutter beside it. */
-  column: 268,
+  column: 376,
   /** The height of the corridor below a band of loops, where lines run toward a label. */
   corridor: 76,
   /** The height of the corridor between a label and the loops that start on it. */
   connect: 44,
   row: 28,
-  label: { width: 200, height: 76 },
+  label: { width: 200, height: 52 },
   /**
    * `top` is the node's border, the rows' top border, and their padding above the first row;
    * `bottom` is the padding below the last row and the node's border.
    */
-  loop: { width: 228, head: 54, chips: 26, top: 6, bottom: 5 },
+  loop: { width: 336, head: 54, chips: 26, top: 6, bottom: 5 },
   radius: 10,
 } as const;
 
@@ -475,6 +475,17 @@ export const layoutFlow = (
     ),
   };
 };
+
+/** The space between the bottom of the layout and the slot of a new label. */
+const SLOT_GAP = 20;
+
+/** Returns the place of the slot of a new label: a label's size, below the layout, in the labels' column. */
+export const labelSlot = (layout: FlowLayout): Rect => ({
+  x: LABEL_X,
+  y: layout.height + SLOT_GAP,
+  width: LABEL.width,
+  height: LABEL.height,
+});
 
 /** Returns an SVG path through `points` whose corners are rounded with `radius`. */
 export const roundedPath = (points: ReadonlyArray<Point>, radius: number): string =>

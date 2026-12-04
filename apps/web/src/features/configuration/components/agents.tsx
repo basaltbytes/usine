@@ -1,3 +1,4 @@
+import { loopParams } from "~/lib/configuration/loops";
 import { HarnessName } from "~/components/harness-name";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -139,9 +140,13 @@ export const AgentsList = ({ configuration }: AgentsListProps) => {
   );
 };
 
-type AgentFactsProps = { readonly agent: AgentFileView };
+type AgentFactsProps = {
+  readonly agent: AgentFileView;
+  /** The project under which a loop without a project in its name opens. */
+  readonly fallback: string;
+};
 
-const AgentFacts = ({ agent }: AgentFactsProps) => (
+const AgentFacts = ({ agent, fallback }: AgentFactsProps) => (
   <Facts>
     <Fact label="Harness">
       <HarnessName harness={agent.harness} />
@@ -158,8 +163,8 @@ const AgentFacts = ({ agent }: AgentFactsProps) => (
           {agent.loops.map((loop) => (
             <li key={loop}>
               <Link
-                to="/configuration/loops/$loop"
-                params={{ loop }}
+                to="/projects/$project/loops/$loop"
+                params={loopParams(loop, fallback)}
                 className="text-primary hover:underline"
               >
                 {loop}
@@ -183,7 +188,9 @@ export const AgentDetail = ({ name, configuration }: AgentDetailProps) => {
   if (agent !== undefined)
     return (
       <ConfigurationPage entity={entityKey("agent", name)} title={agent.name} file={agent.file}>
-        <DetailColumns facts={<AgentFacts agent={agent} />}>
+        <DetailColumns
+          facts={<AgentFacts agent={agent} fallback={configuration.projects[0]?.id ?? ""} />}
+        >
           <DetailSection title="Persona" aside="Sent to the agent with every task">
             <Markdown className="max-w-[72ch] text-md">{agent.persona}</Markdown>
           </DetailSection>

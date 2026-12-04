@@ -30,7 +30,7 @@ Instance admin access, a Cloudflare Workers Paid account with Zero Trust access,
    Record the printed HTTPS origin. Deployment builds the image from `image/Dockerfile`. The container application uses the `durable_object` scheduling policy and cannot guarantee EU-only placement.
 
 4. Store the Access values and provider keys in the instance `.env` as `USINE_CF_ACCESS_CLIENT_ID`, `USINE_CF_ACCESS_CLIENT_SECRET`, and the provider variable names you will configure. Restart usine to read them.
-5. Open **Configuration > Workers > New**. Choose `cloudflare`, set the deployed Worker origin, Access variable names, image `usine`, and an instance type such as `standard-4`. Set each model provider and its API-key variable name. Save.
+5. Open **Instance > Workers > New**. Choose `cloudflare`, set the deployed Worker origin, Access variable names, image `usine`, and an instance type such as `standard-4`. Set each model provider and its API-key variable name. Save.
 6. If changing executor kind, replace the worker configuration while the orchestrator is stopped and restart it. [Configuration commands](/reference/configuration/config/) describes complete imports for changes the running UI cannot apply.
 
 ## Check the result

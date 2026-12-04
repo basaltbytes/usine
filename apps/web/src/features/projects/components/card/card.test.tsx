@@ -616,7 +616,7 @@ describe("Board drag targets", () => {
       assert.ok(!readOnly.includes('role="button"'));
       assert.ok(readOnly.includes("Actions for issue #33"));
     }
-    assert.ok(proposed.includes("Configuration &gt; Projects"));
+    assert.ok(proposed.includes("Add lanes with labels in the project&#x27;s Settings"));
     const authored = render("authored", ["ready", "review"]);
     assert.ok(authored.includes('role="button"'));
     assert.ok(authored.includes('aria-roledescription="sortable"'));

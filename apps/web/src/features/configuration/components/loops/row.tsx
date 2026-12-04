@@ -1,5 +1,6 @@
+import { loopParams } from "~/lib/configuration/loops";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { LoopFileView, ConfigurationView } from "@usine/orchestrator/operator";
+import type { LoopFileView } from "@usine/orchestrator/operator";
 import { FillCell } from "~/components/fill-cell";
 import { TableCell } from "~/components/ui/table";
 import { LoopState } from "~/features/configuration/components/loops/state";
@@ -11,43 +12,29 @@ import { triggerLabel } from "~/lib/strings";
 import { TextTooltip } from "~/components/text-tooltip";
 
 type LoopRowProps = {
-  readonly projects: ConfigurationView["projects"];
+  /** The project whose Loops page lists the row. */
+  readonly project: string;
   readonly loop: LoopFileView;
   readonly pause: PauseLoop | null;
 };
 
-export const LoopRow = ({ loop, pause, projects }: LoopRowProps) => {
+export const LoopRow = ({ loop, pause, project }: LoopRowProps) => {
   const trigger = triggerConditionEntries(loop)
     .map(([key, value]) => (key === "if" ? value : `${key}: ${value}`))
     .join(" · ");
-  const project = projects.find((project) => loop.name.startsWith(`${project.id}/`));
   const navigate = useNavigate();
-  const params = { loop: loop.name };
+  const params = loopParams(loop.name, project);
   return (
-    <OpeningRow open={() => void navigate({ to: "/configuration/loops/$loop", params })}>
+    <OpeningRow open={() => void navigate({ to: "/projects/$project/loops/$loop", params })}>
       <TableCell size="roomy">
         <Link
-          to="/configuration/loops/$loop"
+          to="/projects/$project/loops/$loop"
           params={params}
           onClick={(event) => event.stopPropagation()}
           className={rowLinkClass}
         >
           {loop.name.split("/").at(-1)}
         </Link>
-      </TableCell>
-      <TableCell className="max-w-40 whitespace-normal">
-        {project === undefined ? (
-          <span className="text-muted-foreground">None</span>
-        ) : (
-          <Link
-            to="/configuration/projects/$project"
-            params={{ project: project.id }}
-            onClick={(event) => event.stopPropagation()}
-            className="text-primary hover:underline"
-          >
-            {project.name}
-          </Link>
-        )}
       </TableCell>
       <TableCell>{triggerLabel(loop.stream)}</TableCell>
       <FillCell className="hidden lg:table-cell">

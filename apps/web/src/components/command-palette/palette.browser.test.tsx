@@ -134,7 +134,7 @@ const selection = () =>
     .elements()
     .map((option) => option.getAttribute("data-selected"));
 
-it("navigates to project boards, task lists, and configuration pages with keyboard selection", async () => {
+it("navigates to project boards, task lists, a project's Loops, and Instance pages with keyboard selection", async () => {
   await page.screenshot({ path: "../../../../../.impeccable/review/operator-count-refresh.png" });
   await search("Product board");
   await settled();
@@ -163,17 +163,25 @@ it("navigates to project boards, task lists, and configuration pages with keyboa
   await expect
     .poll(() => router.state.location.pathname, { timeout: 5_000 })
     .toBe("/projects/product/tasks");
-  await search("Configuration Loops");
+  await search("Product Loops");
   await expect
-    .element(dialog().getByRole("option", { name: "Configuration · Loops", exact: true }))
+    .element(dialog().getByRole("option", { name: "Product · Loops", exact: true }))
     .toHaveAttribute("aria-selected", "true");
   await userEvent.keyboard("{Enter}");
   await expect
     .poll(() => router.state.location.pathname, { timeout: 5_000 })
-    .toBe("/configuration/loops");
+    .toBe("/projects/product/loops");
+  await search("Instance Agents");
+  await expect
+    .element(dialog().getByRole("option", { name: "Instance · Agents", exact: true }))
+    .toHaveAttribute("aria-selected", "true");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .poll(() => router.state.location.pathname, { timeout: 5_000 })
+    .toBe("/configuration/agents");
 });
 
-it("lists no configuration pages with the essential pages", async () => {
+it("lists no Instance pages and no project Loops with the essential pages", async () => {
   const current = client.getQueryData(overviewQuery().queryKey);
   assert(current?._tag === "Ready");
   client.setQueryData(
@@ -189,8 +197,11 @@ it("lists no configuration pages with the essential pages", async () => {
     .toBeVisible();
   expect(
     dialog()
-      .getByRole("option", { name: /^Configuration · / })
+      .getByRole("option", { name: /^Instance · / })
       .elements(),
+  ).toHaveLength(0);
+  expect(
+    dialog().getByRole("option", { name: "Product · Loops", exact: true }).elements(),
   ).toHaveLength(0);
 });
 

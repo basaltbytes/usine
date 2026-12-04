@@ -19,7 +19,7 @@ import { useFlow } from "./context";
 type FlowLabelChipProps = { readonly name: string; readonly className?: string };
 
 /** A label in its GitHub color, as the label row has it. */
-export const FlowLabelChip = ({ name, className }: FlowLabelChipProps) => {
+const FlowLabelChip = ({ name, className }: FlowLabelChipProps) => {
   const { labels } = useFlow();
   return (
     <LabelBadge

@@ -1,0 +1,132 @@
+import { useId } from "react";
+import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
+import { ExpressionField } from "~/features/configuration/components/forms/loop/expression";
+import {
+  canRemoveStartLabel,
+  labelChoices,
+  labelEdit,
+} from "~/features/configuration/lib/flow/edits";
+import { fieldValue, stringValue, type FormProblem } from "~/features/configuration/lib/forms";
+import { flowCopy } from "~/features/configuration/strings";
+import {
+  messagesAt,
+  useFlow,
+  type ShownLoop,
+} from "~/features/configuration/components/loops/flow/context";
+import { Problems } from "./field";
+import { ItemKindIcon } from "~/features/configuration/components/loops/flow/item-kind";
+import { LabelList } from "~/features/configuration/components/loops/flow/labels";
+
+const copy = flowCopy.drawer;
+
+const streams = ["issue", "pr"] as const;
+
+type TriggerProps = { readonly entry: ShownLoop; readonly problems: ReadonlyArray<FormProblem> };
+
+/** Issues or pull requests, as two buttons. */
+export const StreamField = ({ entry, problems }: TriggerProps) => {
+  const { editable, setField } = useFlow();
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span id={id} className="text-xs font-medium">
+        {copy.runsOn}
+      </span>
+      {editable ? (
+        <ToggleGroup
+          aria-labelledby={id}
+          variant="outline"
+          size="sm"
+          spacing={0}
+          value={[entry.loop.stream]}
+          onValueChange={([kind]) => {
+            const next = streams.find((stream) => stream === kind);
+            if (next !== undefined) setField(entry.loop.name, "trigger.on", next);
+          }}
+        >
+          {streams.map((kind) => (
+            <ToggleGroupItem key={kind} value={kind}>
+              <ItemKindIcon kind={kind} label={null} />
+              {copy.streams[kind]}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      ) : (
+        <p aria-labelledby={id} className="flex items-center gap-1.5 text-sm">
+          <ItemKindIcon kind={entry.loop.stream} label={null} />
+          {copy.streams[entry.loop.stream]}
+        </p>
+      )}
+      <Problems messages={messagesAt(problems, "trigger")} />
+    </div>
+  );
+};
+
+type TriggerLabelsProps = { readonly entry: ShownLoop };
+
+/** The labels a loop starts on and skips, as the canvas's label lists. */
+export const TriggerLabels = ({ entry }: TriggerLabelsProps) => {
+  const { declared, edit } = useFlow();
+  const loop = entry.loop;
+  const choices = labelChoices(declared, loop.label, loop.without);
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium">{copy.startsOn}</span>
+        <LabelList
+          labels={loop.label}
+          choices={choices}
+          choose={flowCopy.panel.chooseStart}
+          stop={flowCopy.panel.stopStarting}
+          removable={canRemoveStartLabel(loop)}
+          onChange={(label, present) =>
+            edit(loop.name, labelEdit({ kind: "trigger", key: "label" }, label, present))
+          }
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium">{copy.skips}</span>
+        <LabelList
+          labels={loop.without}
+          choices={choices}
+          choose={flowCopy.panel.chooseSkip}
+          stop={flowCopy.panel.stopSkipping}
+          onChange={(label, present) =>
+            edit(loop.name, labelEdit({ kind: "trigger", key: "without" }, label, present))
+          }
+        />
+      </div>
+    </>
+  );
+};
+
+/** The trigger's `if` condition, with the payload fields of its stream. */
+export const ConditionField = ({ entry, problems }: TriggerProps) => {
+  const { editable, setField } = useFlow();
+  const label = copy.condition(entry.loop.label.length > 0);
+  const condition = stringValue(fieldValue(entry.value, "trigger.if"));
+  if (!editable)
+    return (
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium">{label}</span>
+        {condition === "" ? (
+          <p className="text-sm text-muted-foreground">{flowCopy.none}</p>
+        ) : (
+          <code className="font-mono text-xs whitespace-pre-wrap wrap-anywhere">{condition}</code>
+        )}
+      </div>
+    );
+  return (
+    <ExpressionField
+      value={entry.value}
+      problems={problems}
+      onChange={(value) => {
+        const text = stringValue(fieldValue(value, "trigger.if"));
+        setField(entry.loop.name, "trigger.if", text.trim() === "" ? undefined : text);
+      }}
+      path="trigger.if"
+      label={label}
+      stream={entry.loop.stream}
+    />
+  );
+};

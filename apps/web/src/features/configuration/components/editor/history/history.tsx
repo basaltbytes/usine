@@ -5,6 +5,7 @@ import type {
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
 } from "@usine/config/configuration";
+import type { ConfigurationView } from "@usine/orchestrator/operator";
 import type { ConfigurationRevisionPage } from "@usine/orchestrator/operator/http";
 import { format, isSameYear, isToday, isYesterday } from "date-fns";
 import { DateTime } from "effect";
@@ -16,7 +17,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/component
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { configurationDiff } from "~/features/configuration/lib/diff";
-import { entityHref } from "~/features/configuration/lib/entities";
+import { entityHref, inProject } from "~/features/configuration/lib/entities";
+import { configurationQuery } from "~/lib/configuration/queries";
 import {
   configurationHeadQuery,
   revisionQuery,
@@ -27,12 +29,16 @@ import { editorCopy, historyCopy } from "~/features/configuration/strings";
 import { WriteFailure } from "~/features/configuration/components/editor/failure";
 import { TextTooltip } from "~/components/text-tooltip";
 
+/** Whether a page that lists some entities only lists the entity `key`. */
+type Includes = (key: ConfigurationEntityKey) => boolean;
+
 type RevisionDetailProps = {
   readonly number: ConfigurationRevisionNumber;
   readonly entity?: ConfigurationEntityKey | undefined;
+  readonly includes: Includes;
 };
 
-const RevisionDetail = ({ number, entity }: RevisionDetailProps) => {
+const RevisionDetail = ({ number, entity, includes }: RevisionDetailProps) => {
   const revision = useQuery(revisionQuery(number));
   const current = useQuery(configurationHeadQuery());
   const admin = useCan("admin");
@@ -61,7 +67,7 @@ const RevisionDetail = ({ number, entity }: RevisionDetailProps) => {
       )}
       {revision.isError && <ErrorAlert message={revision.error.message} />}
       {revision.data?.changes
-        .filter(({ key }) => entity === undefined || key.key === entity.key)
+        .filter(({ key }) => (entity === undefined ? includes(key) : key.key === entity.key))
         .map((change) => (
           <CodeBlock
             key={change.key.key}
@@ -149,11 +155,20 @@ const byDay = (revisions: readonly ConfigurationRevisionSummaryView[]) => {
 type RevisionRowProps = {
   readonly revision: ConfigurationRevisionSummaryView;
   readonly entity?: ConfigurationEntityKey | undefined;
+  readonly includes: Includes;
+  readonly configuration: ConfigurationView | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 };
 
-const RevisionRow = ({ revision, entity, open, onOpenChange }: RevisionRowProps) => {
+const RevisionRow = ({
+  revision,
+  entity,
+  includes,
+  configuration,
+  open,
+  onOpenChange,
+}: RevisionRowProps) => {
   const date = DateTime.toDateUtc(revision.time);
   const message = revision.message ?? "";
   const meta = useId();
@@ -195,7 +210,7 @@ const RevisionRow = ({ revision, entity, open, onOpenChange }: RevisionRowProps)
                 <Fragment key={key.key}>
                   <span aria-hidden="true">·</span>
                   <a
-                    href={entityHref(key)}
+                    href={entityHref(key, configuration)}
                     className="relative min-w-0 rounded-sm font-mono text-primary wrap-anywhere underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                   >
                     {key.key}
@@ -210,7 +225,7 @@ const RevisionRow = ({ revision, entity, open, onOpenChange }: RevisionRowProps)
         />
       </div>
       <CollapsibleContent className="collapsible-motion sm:pl-15">
-        <RevisionDetail number={revision.number} entity={entity} />
+        <RevisionDetail number={revision.number} entity={entity} includes={includes} />
       </CollapsibleContent>
     </Collapsible>
   );
@@ -218,14 +233,26 @@ const RevisionRow = ({ revision, entity, open, onOpenChange }: RevisionRowProps)
 
 const openByDefault = 4;
 
-type ConfigurationHistoryProps = { readonly entity?: ConfigurationEntityKey | undefined };
+type ConfigurationHistoryProps = {
+  readonly entity?: ConfigurationEntityKey | undefined;
+  /**
+   * Lists only the revisions that changed an entity of this project. The server returns every
+   * revision, so the list is filtered from the pages loaded so far.
+   */
+  readonly project?: string | undefined;
+};
 
-export const ConfigurationHistory = ({ entity }: ConfigurationHistoryProps) => {
+export const ConfigurationHistory = ({ entity, project }: ConfigurationHistoryProps) => {
   const history = useInfiniteQuery(revisionsQuery(entity));
+  const { data: configuration } = useQuery(configurationQuery());
+  const includes: Includes = (key) =>
+    project === undefined || configuration === undefined || inProject(configuration, project, key);
   const [toggled, setToggled] = useState<ReadonlyMap<ConfigurationRevisionNumber, boolean>>(
     new Map(),
   );
-  const revisions = history.data?.pages.flatMap((page) => page.revisions) ?? [];
+  const loaded = history.data?.pages.flatMap((page) => page.revisions) ?? [];
+  const revisions =
+    entity === undefined ? loaded.filter(({ entities }) => entities.some(includes)) : loaded;
   const latest = new Set(revisions.slice(0, openByDefault).map(({ number }) => number));
   return (
     <section className="flex min-w-0 flex-col gap-6" aria-label={editorCopy.history}>
@@ -247,6 +274,8 @@ export const ConfigurationHistory = ({ entity }: ConfigurationHistoryProps) => {
                 key={revision.number}
                 revision={revision}
                 entity={entity}
+                includes={includes}
+                configuration={configuration}
                 open={toggled.get(revision.number) ?? latest.has(revision.number)}
                 onOpenChange={(open) =>
                   setToggled((previous) => new Map(previous).set(revision.number, open))
@@ -257,7 +286,7 @@ export const ConfigurationHistory = ({ entity }: ConfigurationHistoryProps) => {
         </section>
       ))}
       {history.hasNextPage && (
-        <div>
+        <div className="flex flex-wrap items-center gap-3">
           <Button
             variant="outline"
             disabled={history.isFetchingNextPage}
@@ -265,6 +294,11 @@ export const ConfigurationHistory = ({ entity }: ConfigurationHistoryProps) => {
           >
             {history.isFetchingNextPage ? editorCopy.loading : editorCopy.more}
           </Button>
+          {project !== undefined && entity === undefined && (
+            <p className="text-xs text-muted-foreground">
+              {historyCopy.projectLoaded(loaded.length)}
+            </p>
+          )}
         </div>
       )}
     </section>

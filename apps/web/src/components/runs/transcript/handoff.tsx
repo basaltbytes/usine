@@ -76,8 +76,7 @@ export const SessionHandoff = ({ session, attempt }: SessionHandoffProps) => {
       </p>
       {workerAccess === null && (
         <p className="wrap-anywhere">
-          Worker <span className="font-mono">{worker}</span> is no longer in Configuration &gt;
-          Workers
+          Worker <span className="font-mono">{worker}</span> is no longer in Instance &gt; Workers
         </p>
       )}
       <CodeBlock code={command} language="bash" wrap>

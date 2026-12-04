@@ -3,6 +3,7 @@ import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { LoopName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
 import { taskOverview } from "~/lib/tasks/fixture";
 import { RegistryTag } from "@usine/config/factory";
@@ -327,7 +328,7 @@ it("names the entity and affected projects before deleting, and displays refusal
 });
 
 it("edits the stored entity at a repository path in other casing", async () => {
-  await mount("/configuration/repositories/BasaltBytes/Usine");
+  await mount("/projects/usine/settings/repositories/BasaltBytes/Usine");
   await editText();
   await page.getByRole("textbox", { name: "Configuration text" }).fill("changed text");
   await userEvent.keyboard("{Control>}{Enter}{/Control}");
@@ -340,7 +341,7 @@ it("edits the stored entity at a repository path in other casing", async () => {
 });
 
 it("keeps a loop draft when a refresh removes the loop", async () => {
-  await mount("/configuration/loops/start-dev");
+  await mount("/projects/usine/loops/start-dev");
   await editText();
   const source = page.getByRole("textbox", { name: "Configuration text" });
   await source.fill("keep this loop draft");
@@ -405,7 +406,7 @@ it.each([
   {
     kind: "repository",
     identifier: "basaltbytes/usine",
-    path: "/configuration/repositories/basaltbytes/usine",
+    path: "/projects/usine/settings/repositories/basaltbytes/usine",
     label: "Tags (comma-separated)",
     role: "textbox",
     before: "",
@@ -490,7 +491,7 @@ it("blocks invalid worker values locally and keeps invalid text when returning t
 });
 
 it("offers only unregistered installation repositories when creating a repository", async () => {
-  await mount("/configuration/repositories");
+  await mount("/configuration/settings");
   await button("New repository").click();
   const picker = page.getByRole("combobox", { name: "Repository", exact: true });
   await expect.element(picker).toBeEnabled();
@@ -545,7 +546,7 @@ it("uses supported harnesses, accepts a custom model, and previews the edited Ma
 });
 
 it("reorders project lanes by keyboard and pointer, then saves renamed lanes and live label choices", async () => {
-  await mount("/configuration/projects/usine");
+  await mount("/projects/usine/settings");
   await page.viewport(1440, 1100);
   await button("Edit").click();
   const names = page.getByRole("textbox", { name: "Lane name", exact: true });
@@ -797,9 +798,8 @@ it("checks CEL while typing, completes payload fields, previews, saves paused, a
       ),
     }),
   );
-  await mount("/configuration/loops");
+  await mount("/projects/usine/loops");
   await button("New loop").click();
-  await page.getByRole("combobox", { name: "Project", exact: true }).selectOptions("usine");
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("draft-loop");
   await button("Continue").click();
   const condition = page.getByRole("textbox", { name: "Condition (CEL)", exact: true });
@@ -865,9 +865,8 @@ it("checks CEL while typing, completes payload fields, previews, saves paused, a
 });
 
 it("saves a loop trigger that starts on declared labels without a condition", async () => {
-  await mount("/configuration/loops");
+  await mount("/projects/usine/loops");
   await button("New loop").click();
-  await page.getByRole("combobox", { name: "Project", exact: true }).selectOptions("usine");
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("draft-loop");
   await button("Continue").click();
   await page
@@ -890,9 +889,8 @@ it("saves a loop trigger that starts on declared labels without a condition", as
 });
 
 it("saves the labels chosen under Without as the trigger's without list", async () => {
-  await mount("/configuration/loops");
+  await mount("/projects/usine/loops");
   await button("New loop").click();
-  await page.getByRole("combobox", { name: "Project", exact: true }).selectOptions("usine");
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("draft-loop");
   await button("Continue").click();
   await page
@@ -918,9 +916,8 @@ it("saves the labels chosen under Without as the trigger's without list", async 
 });
 
 it("drops a trigger's label lists and adds a condition when the loop switches to a schedule", async () => {
-  await mount("/configuration/loops");
+  await mount("/projects/usine/loops");
   await button("New loop").click();
-  await page.getByRole("combobox", { name: "Project", exact: true }).selectOptions("usine");
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("draft-loop");
   await button("Continue").click();
   for (const group of ["Labels: at least one", "Without: none of"]) {
@@ -950,7 +947,7 @@ it("drops a trigger's label lists and adds a condition when the loop switches to
 
 it("keeps resume confirmation, cancellation, and request errors on the loops list", async () => {
   const router = await mount(
-    "/configuration/loops",
+    "/projects/usine/loops?view=list",
     [],
     [
       {
@@ -963,39 +960,50 @@ it("keeps resume confirmation, cancellation, and request errors on the loops lis
     ],
   );
   await button("New loop").click();
-  await page.getByRole("combobox", { name: "Project", exact: true }).selectOptions("usine");
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("draft-loop");
   await button("Continue").click();
   await button("Save").click();
   await expect.element(button("Resume")).toBeVisible();
-  await router.navigate({ to: "/configuration/loops" });
+  await router.navigate({
+    to: "/projects/$project/loops",
+    params: { project: "usine" },
+    search: { view: "list" },
+  });
 
   const confirmation = page.getByRole("dialog", { name: "Resume loop: usine/draft-loop" });
   await button("Resume usine/draft-loop").click();
   await confirmation.getByText("2 matching items", { exact: true }).click();
   await expect.element(confirmation).toBeVisible();
-  expect(router.state.location.pathname).toBe("/configuration/loops");
+  expect(router.state.location.pathname).toBe("/projects/usine/loops");
   await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect.element(confirmation).not.toBeInTheDocument();
-  expect(router.state.location.pathname).toBe("/configuration/loops");
+  expect(router.state.location.pathname).toBe("/projects/usine/loops");
 
   await button("Resume usine/draft-loop").click();
   await confirmation.getByRole("button", { name: "Resume", exact: true }).click();
   await expect.element(confirmation.getByRole("alert")).toHaveTextContent("Resume is unavailable");
-  expect(router.state.location.pathname).toBe("/configuration/loops");
+  expect(router.state.location.pathname).toBe("/projects/usine/loops");
   await confirmation.getByRole("button", { name: "Resume", exact: true }).click();
   await expect.element(confirmation).not.toBeInTheDocument();
   await expect.element(button("Pause usine/draft-loop")).toBeVisible();
-  expect(router.state.location.pathname).toBe("/configuration/loops");
+  expect(router.state.location.pathname).toBe("/projects/usine/loops");
 });
 
 it("matches and removes repository selections regardless of casing", async () => {
-  await mount("/configuration/loops/usine%2Fstart-dev");
+  // The route opens `usine/start-dev` only when the configuration has a loop of that name.
+  const scoped = ConfigurationView.make({
+    ...configurationFixture(),
+    loops: configurationFixture().loops.map((loop) =>
+      loop.name === "start-dev" ? { ...loop, name: LoopName.make("usine/start-dev") } : loop,
+    ),
+  });
+  client.setQueryData(configurationQuery().queryKey, scoped);
+  await mount("/projects/usine/loops/start-dev");
   client.setQueryData(
     configurationQuery().queryKey,
     ConfigurationView.make({
-      ...configurationFixture(),
-      repositories: configurationFixture().repositories.map((repository) => ({
+      ...scoped,
+      repositories: scoped.repositories.map((repository) => ({
         ...repository,
         tags: [RegistryTag.make("Team"), RegistryTag.make("team")],
       })),
@@ -1032,7 +1040,7 @@ it("matches and removes repository selections regardless of casing", async () =>
 });
 
 it.each(["form", "text"])("clears a save refusal after changing the %s draft", async (mode) => {
-  await mount("/configuration/loops/start-dev", [
+  await mount("/projects/usine/loops/start-dev", [
     {
       status: 422,
       body: JSON.stringify({
@@ -1072,12 +1080,11 @@ it.each(["form", "text"])("clears a save refusal after changing the %s draft", a
 });
 
 it("creates a project with two ordered repositories and lanes without phone page overflow", async () => {
-  await mount("/configuration/projects");
+  await mount("/projects/new");
   client.setQueryData(
     configurationQuery().queryKey,
     ConfigurationView.make({ ...configurationFixture(), projects: [] }),
   );
-  await button("New project").click();
   const identifier = page.getByRole("textbox", { name: "Project ID", exact: true });
   await identifier.fill("My Product");
   await button("Continue").click();

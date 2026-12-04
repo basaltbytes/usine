@@ -3,8 +3,14 @@ import { useNow } from "~/hooks/use-now";
 import { refreshCopy } from "~/lib/strings";
 import { RefreshContext } from "./provider";
 import { TextTooltip } from "~/components/text-tooltip";
+import { cn } from "~/lib/utils";
 
-export const RefreshStatus = () => {
+type RefreshStatusProps = {
+  /** Replaces the full width, for a status on the same line as other content. */
+  readonly className?: string | undefined;
+};
+
+export const RefreshStatus = ({ className }: RefreshStatusProps) => {
   const { sources, connection } = useContext(RefreshContext);
   const now = useNow(1_000);
   if (sources.length === 0) return null;
@@ -18,7 +24,10 @@ export const RefreshStatus = () => {
     ),
   ];
   return (
-    <p className="w-full text-xs text-muted-foreground" aria-label={refreshCopy.label}>
+    <p
+      className={cn("w-full text-xs text-muted-foreground", className)}
+      aria-label={refreshCopy.label}
+    >
       {updatedAt === 0 ? (
         refreshCopy.waiting
       ) : (

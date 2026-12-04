@@ -17,33 +17,35 @@ import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as TokensRouteImport } from './routes/tokens'
 import { Route as ConfigurationIndexRouteImport } from './routes/configuration/index'
-import { Route as ConfigurationGrantsRouteImport } from './routes/configuration/grants'
 import { Route as ConfigurationHistoryRouteImport } from './routes/configuration/history'
-import { Route as ConfigurationSettingsRouteImport } from './routes/configuration/settings'
 import { Route as ProjectsProjectRouteImport } from './routes/projects/$project'
+import { Route as ProjectsNewRouteImport } from './routes/projects/new'
+import { Route as ConfigurationAccessIndexRouteImport } from './routes/configuration/access/index'
+import { Route as ConfigurationAccessBindingRouteImport } from './routes/configuration/access/$binding'
 import { Route as ConfigurationAgentsIndexRouteImport } from './routes/configuration/agents/index'
 import { Route as ConfigurationAgentsAgentRouteImport } from './routes/configuration/agents/$agent'
-import { Route as ConfigurationBindingsIndexRouteImport } from './routes/configuration/bindings/index'
-import { Route as ConfigurationBindingsBindingRouteImport } from './routes/configuration/bindings/$binding'
 import { Route as ConfigurationLabelsIndexRouteImport } from './routes/configuration/labels/index'
 import { Route as ConfigurationLabelsLabelRouteImport } from './routes/configuration/labels/$label'
-import { Route as ConfigurationLoopsIndexRouteImport } from './routes/configuration/loops/index'
-import { Route as ConfigurationLoopsLoopRouteImport } from './routes/configuration/loops/$loop'
-import { Route as ConfigurationProjectsIndexRouteImport } from './routes/configuration/projects/index'
-import { Route as ConfigurationProjectsProjectRouteImport } from './routes/configuration/projects/$project'
-import { Route as ConfigurationRepositoriesIndexRouteImport } from './routes/configuration/repositories/index'
+import { Route as ConfigurationSettingsIndexRouteImport } from './routes/configuration/settings/index'
 import { Route as ConfigurationWorkersIndexRouteImport } from './routes/configuration/workers/index'
 import { Route as ConfigurationWorkersWorkerRouteImport } from './routes/configuration/workers/$worker'
 import { Route as ProjectsProjectIndexRouteImport } from './routes/projects/$project/index'
 import { Route as ProjectsProjectNameRouteImport } from './routes/projects/$project/$name'
-import { Route as ConfigurationRepositoriesOwnerNameRouteImport } from './routes/configuration/repositories/$owner/$name'
+import { Route as ProjectsProjectHistoryRouteImport } from './routes/projects/$project/history'
 import { Route as ProjectsProjectNameIndexRouteImport } from './routes/projects/$project/$name/index'
+import { Route as ProjectsProjectAccessIndexRouteImport } from './routes/projects/$project/access/index'
+import { Route as ProjectsProjectAccessBindingRouteImport } from './routes/projects/$project/access/$binding'
+import { Route as ProjectsProjectLoopsIndexRouteImport } from './routes/projects/$project/loops/index'
+import { Route as ProjectsProjectLoopsLoopRouteImport } from './routes/projects/$project/loops/$loop'
 import { Route as ProjectsProjectRunsRunRouteImport } from './routes/projects/$project/runs/$run'
+import { Route as ProjectsProjectSettingsIndexRouteImport } from './routes/projects/$project/settings/index'
 import { Route as ProjectsProjectTasksIndexRouteImport } from './routes/projects/$project/tasks/index'
 import { Route as ProjectsProjectTasksNumberRouteImport } from './routes/projects/$project/tasks/$number'
+import { Route as ConfigurationSettingsRepositoriesOwnerRepoRouteImport } from './routes/configuration/settings/repositories/$owner/$repo'
 import { Route as ProjectsProjectNameRunsRunRouteImport } from './routes/projects/$project/$name/runs/$run'
 import { Route as ProjectsProjectNameTasksIndexRouteImport } from './routes/projects/$project/$name/tasks/index'
 import { Route as ProjectsProjectNameTasksNumberRouteImport } from './routes/projects/$project/$name/tasks/$number'
+import { Route as ProjectsProjectSettingsRepositoriesOwnerRepoRouteImport } from './routes/projects/$project/settings/repositories/$owner/$repo'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -85,19 +87,9 @@ const ConfigurationIndexRoute = ConfigurationIndexRouteImport.update({
   path: '/',
   getParentRoute: () => ConfigurationRouteRoute,
 } as any)
-const ConfigurationGrantsRoute = ConfigurationGrantsRouteImport.update({
-  id: '/grants',
-  path: '/grants',
-  getParentRoute: () => ConfigurationRouteRoute,
-} as any)
 const ConfigurationHistoryRoute = ConfigurationHistoryRouteImport.update({
   id: '/history',
   path: '/history',
-  getParentRoute: () => ConfigurationRouteRoute,
-} as any)
-const ConfigurationSettingsRoute = ConfigurationSettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
   getParentRoute: () => ConfigurationRouteRoute,
 } as any)
 const ProjectsProjectRoute = ProjectsProjectRouteImport.update({
@@ -105,6 +97,23 @@ const ProjectsProjectRoute = ProjectsProjectRouteImport.update({
   path: '/projects/$project',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectsNewRoute = ProjectsNewRouteImport.update({
+  id: '/projects/new',
+  path: '/projects/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfigurationAccessIndexRoute =
+  ConfigurationAccessIndexRouteImport.update({
+    id: '/access/',
+    path: '/access/',
+    getParentRoute: () => ConfigurationRouteRoute,
+  } as any)
+const ConfigurationAccessBindingRoute =
+  ConfigurationAccessBindingRouteImport.update({
+    id: '/access/$binding',
+    path: '/access/$binding',
+    getParentRoute: () => ConfigurationRouteRoute,
+  } as any)
 const ConfigurationAgentsIndexRoute =
   ConfigurationAgentsIndexRouteImport.update({
     id: '/agents/',
@@ -115,18 +124,6 @@ const ConfigurationAgentsAgentRoute =
   ConfigurationAgentsAgentRouteImport.update({
     id: '/agents/$agent',
     path: '/agents/$agent',
-    getParentRoute: () => ConfigurationRouteRoute,
-  } as any)
-const ConfigurationBindingsIndexRoute =
-  ConfigurationBindingsIndexRouteImport.update({
-    id: '/bindings/',
-    path: '/bindings/',
-    getParentRoute: () => ConfigurationRouteRoute,
-  } as any)
-const ConfigurationBindingsBindingRoute =
-  ConfigurationBindingsBindingRouteImport.update({
-    id: '/bindings/$binding',
-    path: '/bindings/$binding',
     getParentRoute: () => ConfigurationRouteRoute,
   } as any)
 const ConfigurationLabelsIndexRoute =
@@ -141,32 +138,10 @@ const ConfigurationLabelsLabelRoute =
     path: '/labels/$label',
     getParentRoute: () => ConfigurationRouteRoute,
   } as any)
-const ConfigurationLoopsIndexRoute = ConfigurationLoopsIndexRouteImport.update({
-  id: '/loops/',
-  path: '/loops/',
-  getParentRoute: () => ConfigurationRouteRoute,
-} as any)
-const ConfigurationLoopsLoopRoute = ConfigurationLoopsLoopRouteImport.update({
-  id: '/loops/$loop',
-  path: '/loops/$loop',
-  getParentRoute: () => ConfigurationRouteRoute,
-} as any)
-const ConfigurationProjectsIndexRoute =
-  ConfigurationProjectsIndexRouteImport.update({
-    id: '/projects/',
-    path: '/projects/',
-    getParentRoute: () => ConfigurationRouteRoute,
-  } as any)
-const ConfigurationProjectsProjectRoute =
-  ConfigurationProjectsProjectRouteImport.update({
-    id: '/projects/$project',
-    path: '/projects/$project',
-    getParentRoute: () => ConfigurationRouteRoute,
-  } as any)
-const ConfigurationRepositoriesIndexRoute =
-  ConfigurationRepositoriesIndexRouteImport.update({
-    id: '/repositories/',
-    path: '/repositories/',
+const ConfigurationSettingsIndexRoute =
+  ConfigurationSettingsIndexRouteImport.update({
+    id: '/settings/',
+    path: '/settings/',
     getParentRoute: () => ConfigurationRouteRoute,
   } as any)
 const ConfigurationWorkersIndexRoute =
@@ -191,23 +166,52 @@ const ProjectsProjectNameRoute = ProjectsProjectNameRouteImport.update({
   path: '/$name',
   getParentRoute: () => ProjectsProjectRoute,
 } as any)
-const ConfigurationRepositoriesOwnerNameRoute =
-  ConfigurationRepositoriesOwnerNameRouteImport.update({
-    id: '/repositories/$owner/$name',
-    path: '/repositories/$owner/$name',
-    getParentRoute: () => ConfigurationRouteRoute,
-  } as any)
+const ProjectsProjectHistoryRoute = ProjectsProjectHistoryRouteImport.update({
+  id: '/history',
+  path: '/history',
+  getParentRoute: () => ProjectsProjectRoute,
+} as any)
 const ProjectsProjectNameIndexRoute =
   ProjectsProjectNameIndexRouteImport.update({
     id: '/',
     path: '/',
     getParentRoute: () => ProjectsProjectNameRoute,
   } as any)
+const ProjectsProjectAccessIndexRoute =
+  ProjectsProjectAccessIndexRouteImport.update({
+    id: '/access/',
+    path: '/access/',
+    getParentRoute: () => ProjectsProjectRoute,
+  } as any)
+const ProjectsProjectAccessBindingRoute =
+  ProjectsProjectAccessBindingRouteImport.update({
+    id: '/access/$binding',
+    path: '/access/$binding',
+    getParentRoute: () => ProjectsProjectRoute,
+  } as any)
+const ProjectsProjectLoopsIndexRoute =
+  ProjectsProjectLoopsIndexRouteImport.update({
+    id: '/loops/',
+    path: '/loops/',
+    getParentRoute: () => ProjectsProjectRoute,
+  } as any)
+const ProjectsProjectLoopsLoopRoute =
+  ProjectsProjectLoopsLoopRouteImport.update({
+    id: '/loops/$loop',
+    path: '/loops/$loop',
+    getParentRoute: () => ProjectsProjectRoute,
+  } as any)
 const ProjectsProjectRunsRunRoute = ProjectsProjectRunsRunRouteImport.update({
   id: '/runs/$run',
   path: '/runs/$run',
   getParentRoute: () => ProjectsProjectRoute,
 } as any)
+const ProjectsProjectSettingsIndexRoute =
+  ProjectsProjectSettingsIndexRouteImport.update({
+    id: '/settings/',
+    path: '/settings/',
+    getParentRoute: () => ProjectsProjectRoute,
+  } as any)
 const ProjectsProjectTasksIndexRoute =
   ProjectsProjectTasksIndexRouteImport.update({
     id: '/tasks/',
@@ -219,6 +223,12 @@ const ProjectsProjectTasksNumberRoute =
     id: '/tasks/$number',
     path: '/tasks/$number',
     getParentRoute: () => ProjectsProjectRoute,
+  } as any)
+const ConfigurationSettingsRepositoriesOwnerRepoRoute =
+  ConfigurationSettingsRepositoriesOwnerRepoRouteImport.update({
+    id: '/settings/repositories/$owner/$repo',
+    path: '/settings/repositories/$owner/$repo',
+    getParentRoute: () => ConfigurationRouteRoute,
   } as any)
 const ProjectsProjectNameRunsRunRoute =
   ProjectsProjectNameRunsRunRouteImport.update({
@@ -238,6 +248,12 @@ const ProjectsProjectNameTasksNumberRoute =
     path: '/tasks/$number',
     getParentRoute: () => ProjectsProjectNameRoute,
   } as any)
+const ProjectsProjectSettingsRepositoriesOwnerRepoRoute =
+  ProjectsProjectSettingsRepositoriesOwnerRepoRouteImport.update({
+    id: '/settings/repositories/$owner/$repo',
+    path: '/settings/repositories/$owner/$repo',
+    getParentRoute: () => ProjectsProjectRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -247,34 +263,36 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/tokens': typeof TokensRoute
-  '/configuration/grants': typeof ConfigurationGrantsRoute
   '/configuration/history': typeof ConfigurationHistoryRoute
-  '/configuration/settings': typeof ConfigurationSettingsRoute
   '/projects/$project': typeof ProjectsProjectRouteWithChildren
+  '/projects/new': typeof ProjectsNewRoute
   '/configuration/': typeof ConfigurationIndexRoute
+  '/configuration/access/$binding': typeof ConfigurationAccessBindingRoute
   '/configuration/agents/$agent': typeof ConfigurationAgentsAgentRoute
-  '/configuration/bindings/$binding': typeof ConfigurationBindingsBindingRoute
   '/configuration/labels/$label': typeof ConfigurationLabelsLabelRoute
-  '/configuration/loops/$loop': typeof ConfigurationLoopsLoopRoute
-  '/configuration/projects/$project': typeof ConfigurationProjectsProjectRoute
   '/configuration/workers/$worker': typeof ConfigurationWorkersWorkerRoute
   '/projects/$project/$name': typeof ProjectsProjectNameRouteWithChildren
+  '/projects/$project/history': typeof ProjectsProjectHistoryRoute
+  '/configuration/access/': typeof ConfigurationAccessIndexRoute
   '/configuration/agents/': typeof ConfigurationAgentsIndexRoute
-  '/configuration/bindings/': typeof ConfigurationBindingsIndexRoute
   '/configuration/labels/': typeof ConfigurationLabelsIndexRoute
-  '/configuration/loops/': typeof ConfigurationLoopsIndexRoute
-  '/configuration/projects/': typeof ConfigurationProjectsIndexRoute
-  '/configuration/repositories/': typeof ConfigurationRepositoriesIndexRoute
+  '/configuration/settings/': typeof ConfigurationSettingsIndexRoute
   '/configuration/workers/': typeof ConfigurationWorkersIndexRoute
   '/projects/$project/': typeof ProjectsProjectIndexRoute
-  '/configuration/repositories/$owner/$name': typeof ConfigurationRepositoriesOwnerNameRoute
+  '/projects/$project/access/$binding': typeof ProjectsProjectAccessBindingRoute
+  '/projects/$project/loops/$loop': typeof ProjectsProjectLoopsLoopRoute
   '/projects/$project/runs/$run': typeof ProjectsProjectRunsRunRoute
   '/projects/$project/tasks/$number': typeof ProjectsProjectTasksNumberRoute
   '/projects/$project/$name/': typeof ProjectsProjectNameIndexRoute
+  '/projects/$project/access/': typeof ProjectsProjectAccessIndexRoute
+  '/projects/$project/loops/': typeof ProjectsProjectLoopsIndexRoute
+  '/projects/$project/settings/': typeof ProjectsProjectSettingsIndexRoute
   '/projects/$project/tasks/': typeof ProjectsProjectTasksIndexRoute
+  '/configuration/settings/repositories/$owner/$repo': typeof ConfigurationSettingsRepositoriesOwnerRepoRoute
   '/projects/$project/$name/runs/$run': typeof ProjectsProjectNameRunsRunRoute
   '/projects/$project/$name/tasks/$number': typeof ProjectsProjectNameTasksNumberRoute
   '/projects/$project/$name/tasks/': typeof ProjectsProjectNameTasksIndexRoute
+  '/projects/$project/settings/repositories/$owner/$repo': typeof ProjectsProjectSettingsRepositoriesOwnerRepoRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -283,32 +301,34 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/tokens': typeof TokensRoute
-  '/configuration/grants': typeof ConfigurationGrantsRoute
   '/configuration/history': typeof ConfigurationHistoryRoute
-  '/configuration/settings': typeof ConfigurationSettingsRoute
+  '/projects/new': typeof ProjectsNewRoute
   '/configuration': typeof ConfigurationIndexRoute
+  '/configuration/access/$binding': typeof ConfigurationAccessBindingRoute
   '/configuration/agents/$agent': typeof ConfigurationAgentsAgentRoute
-  '/configuration/bindings/$binding': typeof ConfigurationBindingsBindingRoute
   '/configuration/labels/$label': typeof ConfigurationLabelsLabelRoute
-  '/configuration/loops/$loop': typeof ConfigurationLoopsLoopRoute
-  '/configuration/projects/$project': typeof ConfigurationProjectsProjectRoute
   '/configuration/workers/$worker': typeof ConfigurationWorkersWorkerRoute
+  '/projects/$project/history': typeof ProjectsProjectHistoryRoute
+  '/configuration/access': typeof ConfigurationAccessIndexRoute
   '/configuration/agents': typeof ConfigurationAgentsIndexRoute
-  '/configuration/bindings': typeof ConfigurationBindingsIndexRoute
   '/configuration/labels': typeof ConfigurationLabelsIndexRoute
-  '/configuration/loops': typeof ConfigurationLoopsIndexRoute
-  '/configuration/projects': typeof ConfigurationProjectsIndexRoute
-  '/configuration/repositories': typeof ConfigurationRepositoriesIndexRoute
+  '/configuration/settings': typeof ConfigurationSettingsIndexRoute
   '/configuration/workers': typeof ConfigurationWorkersIndexRoute
   '/projects/$project': typeof ProjectsProjectIndexRoute
-  '/configuration/repositories/$owner/$name': typeof ConfigurationRepositoriesOwnerNameRoute
+  '/projects/$project/access/$binding': typeof ProjectsProjectAccessBindingRoute
+  '/projects/$project/loops/$loop': typeof ProjectsProjectLoopsLoopRoute
   '/projects/$project/runs/$run': typeof ProjectsProjectRunsRunRoute
   '/projects/$project/tasks/$number': typeof ProjectsProjectTasksNumberRoute
   '/projects/$project/$name': typeof ProjectsProjectNameIndexRoute
+  '/projects/$project/access': typeof ProjectsProjectAccessIndexRoute
+  '/projects/$project/loops': typeof ProjectsProjectLoopsIndexRoute
+  '/projects/$project/settings': typeof ProjectsProjectSettingsIndexRoute
   '/projects/$project/tasks': typeof ProjectsProjectTasksIndexRoute
+  '/configuration/settings/repositories/$owner/$repo': typeof ConfigurationSettingsRepositoriesOwnerRepoRoute
   '/projects/$project/$name/runs/$run': typeof ProjectsProjectNameRunsRunRoute
   '/projects/$project/$name/tasks/$number': typeof ProjectsProjectNameTasksNumberRoute
   '/projects/$project/$name/tasks': typeof ProjectsProjectNameTasksIndexRoute
+  '/projects/$project/settings/repositories/$owner/$repo': typeof ProjectsProjectSettingsRepositoriesOwnerRepoRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -319,34 +339,36 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/tokens': typeof TokensRoute
-  '/configuration/grants': typeof ConfigurationGrantsRoute
   '/configuration/history': typeof ConfigurationHistoryRoute
-  '/configuration/settings': typeof ConfigurationSettingsRoute
   '/projects/$project': typeof ProjectsProjectRouteWithChildren
+  '/projects/new': typeof ProjectsNewRoute
   '/configuration/': typeof ConfigurationIndexRoute
+  '/configuration/access/$binding': typeof ConfigurationAccessBindingRoute
   '/configuration/agents/$agent': typeof ConfigurationAgentsAgentRoute
-  '/configuration/bindings/$binding': typeof ConfigurationBindingsBindingRoute
   '/configuration/labels/$label': typeof ConfigurationLabelsLabelRoute
-  '/configuration/loops/$loop': typeof ConfigurationLoopsLoopRoute
-  '/configuration/projects/$project': typeof ConfigurationProjectsProjectRoute
   '/configuration/workers/$worker': typeof ConfigurationWorkersWorkerRoute
   '/projects/$project/$name': typeof ProjectsProjectNameRouteWithChildren
+  '/projects/$project/history': typeof ProjectsProjectHistoryRoute
+  '/configuration/access/': typeof ConfigurationAccessIndexRoute
   '/configuration/agents/': typeof ConfigurationAgentsIndexRoute
-  '/configuration/bindings/': typeof ConfigurationBindingsIndexRoute
   '/configuration/labels/': typeof ConfigurationLabelsIndexRoute
-  '/configuration/loops/': typeof ConfigurationLoopsIndexRoute
-  '/configuration/projects/': typeof ConfigurationProjectsIndexRoute
-  '/configuration/repositories/': typeof ConfigurationRepositoriesIndexRoute
+  '/configuration/settings/': typeof ConfigurationSettingsIndexRoute
   '/configuration/workers/': typeof ConfigurationWorkersIndexRoute
   '/projects/$project/': typeof ProjectsProjectIndexRoute
-  '/configuration/repositories/$owner/$name': typeof ConfigurationRepositoriesOwnerNameRoute
+  '/projects/$project/access/$binding': typeof ProjectsProjectAccessBindingRoute
+  '/projects/$project/loops/$loop': typeof ProjectsProjectLoopsLoopRoute
   '/projects/$project/runs/$run': typeof ProjectsProjectRunsRunRoute
   '/projects/$project/tasks/$number': typeof ProjectsProjectTasksNumberRoute
   '/projects/$project/$name/': typeof ProjectsProjectNameIndexRoute
+  '/projects/$project/access/': typeof ProjectsProjectAccessIndexRoute
+  '/projects/$project/loops/': typeof ProjectsProjectLoopsIndexRoute
+  '/projects/$project/settings/': typeof ProjectsProjectSettingsIndexRoute
   '/projects/$project/tasks/': typeof ProjectsProjectTasksIndexRoute
+  '/configuration/settings/repositories/$owner/$repo': typeof ConfigurationSettingsRepositoriesOwnerRepoRoute
   '/projects/$project/$name/runs/$run': typeof ProjectsProjectNameRunsRunRoute
   '/projects/$project/$name/tasks/$number': typeof ProjectsProjectNameTasksNumberRoute
   '/projects/$project/$name/tasks/': typeof ProjectsProjectNameTasksIndexRoute
+  '/projects/$project/settings/repositories/$owner/$repo': typeof ProjectsProjectSettingsRepositoriesOwnerRepoRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -358,34 +380,36 @@ export interface FileRouteTypes {
     | '/setup'
     | '/sign-in'
     | '/tokens'
-    | '/configuration/grants'
     | '/configuration/history'
-    | '/configuration/settings'
     | '/projects/$project'
+    | '/projects/new'
     | '/configuration/'
+    | '/configuration/access/$binding'
     | '/configuration/agents/$agent'
-    | '/configuration/bindings/$binding'
     | '/configuration/labels/$label'
-    | '/configuration/loops/$loop'
-    | '/configuration/projects/$project'
     | '/configuration/workers/$worker'
     | '/projects/$project/$name'
+    | '/projects/$project/history'
+    | '/configuration/access/'
     | '/configuration/agents/'
-    | '/configuration/bindings/'
     | '/configuration/labels/'
-    | '/configuration/loops/'
-    | '/configuration/projects/'
-    | '/configuration/repositories/'
+    | '/configuration/settings/'
     | '/configuration/workers/'
     | '/projects/$project/'
-    | '/configuration/repositories/$owner/$name'
+    | '/projects/$project/access/$binding'
+    | '/projects/$project/loops/$loop'
     | '/projects/$project/runs/$run'
     | '/projects/$project/tasks/$number'
     | '/projects/$project/$name/'
+    | '/projects/$project/access/'
+    | '/projects/$project/loops/'
+    | '/projects/$project/settings/'
     | '/projects/$project/tasks/'
+    | '/configuration/settings/repositories/$owner/$repo'
     | '/projects/$project/$name/runs/$run'
     | '/projects/$project/$name/tasks/$number'
     | '/projects/$project/$name/tasks/'
+    | '/projects/$project/settings/repositories/$owner/$repo'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -394,32 +418,34 @@ export interface FileRouteTypes {
     | '/setup'
     | '/sign-in'
     | '/tokens'
-    | '/configuration/grants'
     | '/configuration/history'
-    | '/configuration/settings'
+    | '/projects/new'
     | '/configuration'
+    | '/configuration/access/$binding'
     | '/configuration/agents/$agent'
-    | '/configuration/bindings/$binding'
     | '/configuration/labels/$label'
-    | '/configuration/loops/$loop'
-    | '/configuration/projects/$project'
     | '/configuration/workers/$worker'
+    | '/projects/$project/history'
+    | '/configuration/access'
     | '/configuration/agents'
-    | '/configuration/bindings'
     | '/configuration/labels'
-    | '/configuration/loops'
-    | '/configuration/projects'
-    | '/configuration/repositories'
+    | '/configuration/settings'
     | '/configuration/workers'
     | '/projects/$project'
-    | '/configuration/repositories/$owner/$name'
+    | '/projects/$project/access/$binding'
+    | '/projects/$project/loops/$loop'
     | '/projects/$project/runs/$run'
     | '/projects/$project/tasks/$number'
     | '/projects/$project/$name'
+    | '/projects/$project/access'
+    | '/projects/$project/loops'
+    | '/projects/$project/settings'
     | '/projects/$project/tasks'
+    | '/configuration/settings/repositories/$owner/$repo'
     | '/projects/$project/$name/runs/$run'
     | '/projects/$project/$name/tasks/$number'
     | '/projects/$project/$name/tasks'
+    | '/projects/$project/settings/repositories/$owner/$repo'
   id:
     | '__root__'
     | '/'
@@ -429,34 +455,36 @@ export interface FileRouteTypes {
     | '/setup'
     | '/sign-in'
     | '/tokens'
-    | '/configuration/grants'
     | '/configuration/history'
-    | '/configuration/settings'
     | '/projects/$project'
+    | '/projects/new'
     | '/configuration/'
+    | '/configuration/access/$binding'
     | '/configuration/agents/$agent'
-    | '/configuration/bindings/$binding'
     | '/configuration/labels/$label'
-    | '/configuration/loops/$loop'
-    | '/configuration/projects/$project'
     | '/configuration/workers/$worker'
     | '/projects/$project/$name'
+    | '/projects/$project/history'
+    | '/configuration/access/'
     | '/configuration/agents/'
-    | '/configuration/bindings/'
     | '/configuration/labels/'
-    | '/configuration/loops/'
-    | '/configuration/projects/'
-    | '/configuration/repositories/'
+    | '/configuration/settings/'
     | '/configuration/workers/'
     | '/projects/$project/'
-    | '/configuration/repositories/$owner/$name'
+    | '/projects/$project/access/$binding'
+    | '/projects/$project/loops/$loop'
     | '/projects/$project/runs/$run'
     | '/projects/$project/tasks/$number'
     | '/projects/$project/$name/'
+    | '/projects/$project/access/'
+    | '/projects/$project/loops/'
+    | '/projects/$project/settings/'
     | '/projects/$project/tasks/'
+    | '/configuration/settings/repositories/$owner/$repo'
     | '/projects/$project/$name/runs/$run'
     | '/projects/$project/$name/tasks/$number'
     | '/projects/$project/$name/tasks/'
+    | '/projects/$project/settings/repositories/$owner/$repo'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -468,6 +496,7 @@ export interface RootRouteChildren {
   SignInRoute: typeof SignInRoute
   TokensRoute: typeof TokensRoute
   ProjectsProjectRoute: typeof ProjectsProjectRouteWithChildren
+  ProjectsNewRoute: typeof ProjectsNewRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -528,25 +557,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConfigurationIndexRouteImport
       parentRoute: typeof ConfigurationRouteRoute
     }
-    '/configuration/grants': {
-      id: '/configuration/grants'
-      path: '/grants'
-      fullPath: '/configuration/grants'
-      preLoaderRoute: typeof ConfigurationGrantsRouteImport
-      parentRoute: typeof ConfigurationRouteRoute
-    }
     '/configuration/history': {
       id: '/configuration/history'
       path: '/history'
       fullPath: '/configuration/history'
       preLoaderRoute: typeof ConfigurationHistoryRouteImport
-      parentRoute: typeof ConfigurationRouteRoute
-    }
-    '/configuration/settings': {
-      id: '/configuration/settings'
-      path: '/settings'
-      fullPath: '/configuration/settings'
-      preLoaderRoute: typeof ConfigurationSettingsRouteImport
       parentRoute: typeof ConfigurationRouteRoute
     }
     '/projects/$project': {
@@ -555,6 +570,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects/$project'
       preLoaderRoute: typeof ProjectsProjectRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/projects/new': {
+      id: '/projects/new'
+      path: '/projects/new'
+      fullPath: '/projects/new'
+      preLoaderRoute: typeof ProjectsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/configuration/access/': {
+      id: '/configuration/access/'
+      path: '/access'
+      fullPath: '/configuration/access/'
+      preLoaderRoute: typeof ConfigurationAccessIndexRouteImport
+      parentRoute: typeof ConfigurationRouteRoute
+    }
+    '/configuration/access/$binding': {
+      id: '/configuration/access/$binding'
+      path: '/access/$binding'
+      fullPath: '/configuration/access/$binding'
+      preLoaderRoute: typeof ConfigurationAccessBindingRouteImport
+      parentRoute: typeof ConfigurationRouteRoute
     }
     '/configuration/agents/': {
       id: '/configuration/agents/'
@@ -568,20 +604,6 @@ declare module '@tanstack/react-router' {
       path: '/agents/$agent'
       fullPath: '/configuration/agents/$agent'
       preLoaderRoute: typeof ConfigurationAgentsAgentRouteImport
-      parentRoute: typeof ConfigurationRouteRoute
-    }
-    '/configuration/bindings/': {
-      id: '/configuration/bindings/'
-      path: '/bindings'
-      fullPath: '/configuration/bindings/'
-      preLoaderRoute: typeof ConfigurationBindingsIndexRouteImport
-      parentRoute: typeof ConfigurationRouteRoute
-    }
-    '/configuration/bindings/$binding': {
-      id: '/configuration/bindings/$binding'
-      path: '/bindings/$binding'
-      fullPath: '/configuration/bindings/$binding'
-      preLoaderRoute: typeof ConfigurationBindingsBindingRouteImport
       parentRoute: typeof ConfigurationRouteRoute
     }
     '/configuration/labels/': {
@@ -598,39 +620,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConfigurationLabelsLabelRouteImport
       parentRoute: typeof ConfigurationRouteRoute
     }
-    '/configuration/loops/': {
-      id: '/configuration/loops/'
-      path: '/loops'
-      fullPath: '/configuration/loops/'
-      preLoaderRoute: typeof ConfigurationLoopsIndexRouteImport
-      parentRoute: typeof ConfigurationRouteRoute
-    }
-    '/configuration/loops/$loop': {
-      id: '/configuration/loops/$loop'
-      path: '/loops/$loop'
-      fullPath: '/configuration/loops/$loop'
-      preLoaderRoute: typeof ConfigurationLoopsLoopRouteImport
-      parentRoute: typeof ConfigurationRouteRoute
-    }
-    '/configuration/projects/': {
-      id: '/configuration/projects/'
-      path: '/projects'
-      fullPath: '/configuration/projects/'
-      preLoaderRoute: typeof ConfigurationProjectsIndexRouteImport
-      parentRoute: typeof ConfigurationRouteRoute
-    }
-    '/configuration/projects/$project': {
-      id: '/configuration/projects/$project'
-      path: '/projects/$project'
-      fullPath: '/configuration/projects/$project'
-      preLoaderRoute: typeof ConfigurationProjectsProjectRouteImport
-      parentRoute: typeof ConfigurationRouteRoute
-    }
-    '/configuration/repositories/': {
-      id: '/configuration/repositories/'
-      path: '/repositories'
-      fullPath: '/configuration/repositories/'
-      preLoaderRoute: typeof ConfigurationRepositoriesIndexRouteImport
+    '/configuration/settings/': {
+      id: '/configuration/settings/'
+      path: '/settings'
+      fullPath: '/configuration/settings/'
+      preLoaderRoute: typeof ConfigurationSettingsIndexRouteImport
       parentRoute: typeof ConfigurationRouteRoute
     }
     '/configuration/workers/': {
@@ -661,12 +655,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectNameRouteImport
       parentRoute: typeof ProjectsProjectRoute
     }
-    '/configuration/repositories/$owner/$name': {
-      id: '/configuration/repositories/$owner/$name'
-      path: '/repositories/$owner/$name'
-      fullPath: '/configuration/repositories/$owner/$name'
-      preLoaderRoute: typeof ConfigurationRepositoriesOwnerNameRouteImport
-      parentRoute: typeof ConfigurationRouteRoute
+    '/projects/$project/history': {
+      id: '/projects/$project/history'
+      path: '/history'
+      fullPath: '/projects/$project/history'
+      preLoaderRoute: typeof ProjectsProjectHistoryRouteImport
+      parentRoute: typeof ProjectsProjectRoute
     }
     '/projects/$project/$name/': {
       id: '/projects/$project/$name/'
@@ -675,11 +669,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectNameIndexRouteImport
       parentRoute: typeof ProjectsProjectNameRoute
     }
+    '/projects/$project/access/': {
+      id: '/projects/$project/access/'
+      path: '/access'
+      fullPath: '/projects/$project/access/'
+      preLoaderRoute: typeof ProjectsProjectAccessIndexRouteImport
+      parentRoute: typeof ProjectsProjectRoute
+    }
+    '/projects/$project/access/$binding': {
+      id: '/projects/$project/access/$binding'
+      path: '/access/$binding'
+      fullPath: '/projects/$project/access/$binding'
+      preLoaderRoute: typeof ProjectsProjectAccessBindingRouteImport
+      parentRoute: typeof ProjectsProjectRoute
+    }
+    '/projects/$project/loops/': {
+      id: '/projects/$project/loops/'
+      path: '/loops'
+      fullPath: '/projects/$project/loops/'
+      preLoaderRoute: typeof ProjectsProjectLoopsIndexRouteImport
+      parentRoute: typeof ProjectsProjectRoute
+    }
+    '/projects/$project/loops/$loop': {
+      id: '/projects/$project/loops/$loop'
+      path: '/loops/$loop'
+      fullPath: '/projects/$project/loops/$loop'
+      preLoaderRoute: typeof ProjectsProjectLoopsLoopRouteImport
+      parentRoute: typeof ProjectsProjectRoute
+    }
     '/projects/$project/runs/$run': {
       id: '/projects/$project/runs/$run'
       path: '/runs/$run'
       fullPath: '/projects/$project/runs/$run'
       preLoaderRoute: typeof ProjectsProjectRunsRunRouteImport
+      parentRoute: typeof ProjectsProjectRoute
+    }
+    '/projects/$project/settings/': {
+      id: '/projects/$project/settings/'
+      path: '/settings'
+      fullPath: '/projects/$project/settings/'
+      preLoaderRoute: typeof ProjectsProjectSettingsIndexRouteImport
       parentRoute: typeof ProjectsProjectRoute
     }
     '/projects/$project/tasks/': {
@@ -695,6 +724,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects/$project/tasks/$number'
       preLoaderRoute: typeof ProjectsProjectTasksNumberRouteImport
       parentRoute: typeof ProjectsProjectRoute
+    }
+    '/configuration/settings/repositories/$owner/$repo': {
+      id: '/configuration/settings/repositories/$owner/$repo'
+      path: '/settings/repositories/$owner/$repo'
+      fullPath: '/configuration/settings/repositories/$owner/$repo'
+      preLoaderRoute: typeof ConfigurationSettingsRepositoriesOwnerRepoRouteImport
+      parentRoute: typeof ConfigurationRouteRoute
     }
     '/projects/$project/$name/runs/$run': {
       id: '/projects/$project/$name/runs/$run'
@@ -717,50 +753,45 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectNameTasksNumberRouteImport
       parentRoute: typeof ProjectsProjectNameRoute
     }
+    '/projects/$project/settings/repositories/$owner/$repo': {
+      id: '/projects/$project/settings/repositories/$owner/$repo'
+      path: '/settings/repositories/$owner/$repo'
+      fullPath: '/projects/$project/settings/repositories/$owner/$repo'
+      preLoaderRoute: typeof ProjectsProjectSettingsRepositoriesOwnerRepoRouteImport
+      parentRoute: typeof ProjectsProjectRoute
+    }
   }
 }
 
 interface ConfigurationRouteRouteChildren {
-  ConfigurationGrantsRoute: typeof ConfigurationGrantsRoute
   ConfigurationHistoryRoute: typeof ConfigurationHistoryRoute
-  ConfigurationSettingsRoute: typeof ConfigurationSettingsRoute
   ConfigurationIndexRoute: typeof ConfigurationIndexRoute
+  ConfigurationAccessBindingRoute: typeof ConfigurationAccessBindingRoute
   ConfigurationAgentsAgentRoute: typeof ConfigurationAgentsAgentRoute
-  ConfigurationBindingsBindingRoute: typeof ConfigurationBindingsBindingRoute
   ConfigurationLabelsLabelRoute: typeof ConfigurationLabelsLabelRoute
-  ConfigurationLoopsLoopRoute: typeof ConfigurationLoopsLoopRoute
-  ConfigurationProjectsProjectRoute: typeof ConfigurationProjectsProjectRoute
   ConfigurationWorkersWorkerRoute: typeof ConfigurationWorkersWorkerRoute
+  ConfigurationAccessIndexRoute: typeof ConfigurationAccessIndexRoute
   ConfigurationAgentsIndexRoute: typeof ConfigurationAgentsIndexRoute
-  ConfigurationBindingsIndexRoute: typeof ConfigurationBindingsIndexRoute
   ConfigurationLabelsIndexRoute: typeof ConfigurationLabelsIndexRoute
-  ConfigurationLoopsIndexRoute: typeof ConfigurationLoopsIndexRoute
-  ConfigurationProjectsIndexRoute: typeof ConfigurationProjectsIndexRoute
-  ConfigurationRepositoriesIndexRoute: typeof ConfigurationRepositoriesIndexRoute
+  ConfigurationSettingsIndexRoute: typeof ConfigurationSettingsIndexRoute
   ConfigurationWorkersIndexRoute: typeof ConfigurationWorkersIndexRoute
-  ConfigurationRepositoriesOwnerNameRoute: typeof ConfigurationRepositoriesOwnerNameRoute
+  ConfigurationSettingsRepositoriesOwnerRepoRoute: typeof ConfigurationSettingsRepositoriesOwnerRepoRoute
 }
 
 const ConfigurationRouteRouteChildren: ConfigurationRouteRouteChildren = {
-  ConfigurationGrantsRoute: ConfigurationGrantsRoute,
   ConfigurationHistoryRoute: ConfigurationHistoryRoute,
-  ConfigurationSettingsRoute: ConfigurationSettingsRoute,
   ConfigurationIndexRoute: ConfigurationIndexRoute,
+  ConfigurationAccessBindingRoute: ConfigurationAccessBindingRoute,
   ConfigurationAgentsAgentRoute: ConfigurationAgentsAgentRoute,
-  ConfigurationBindingsBindingRoute: ConfigurationBindingsBindingRoute,
   ConfigurationLabelsLabelRoute: ConfigurationLabelsLabelRoute,
-  ConfigurationLoopsLoopRoute: ConfigurationLoopsLoopRoute,
-  ConfigurationProjectsProjectRoute: ConfigurationProjectsProjectRoute,
   ConfigurationWorkersWorkerRoute: ConfigurationWorkersWorkerRoute,
+  ConfigurationAccessIndexRoute: ConfigurationAccessIndexRoute,
   ConfigurationAgentsIndexRoute: ConfigurationAgentsIndexRoute,
-  ConfigurationBindingsIndexRoute: ConfigurationBindingsIndexRoute,
   ConfigurationLabelsIndexRoute: ConfigurationLabelsIndexRoute,
-  ConfigurationLoopsIndexRoute: ConfigurationLoopsIndexRoute,
-  ConfigurationProjectsIndexRoute: ConfigurationProjectsIndexRoute,
-  ConfigurationRepositoriesIndexRoute: ConfigurationRepositoriesIndexRoute,
+  ConfigurationSettingsIndexRoute: ConfigurationSettingsIndexRoute,
   ConfigurationWorkersIndexRoute: ConfigurationWorkersIndexRoute,
-  ConfigurationRepositoriesOwnerNameRoute:
-    ConfigurationRepositoriesOwnerNameRoute,
+  ConfigurationSettingsRepositoriesOwnerRepoRoute:
+    ConfigurationSettingsRepositoriesOwnerRepoRoute,
 }
 
 const ConfigurationRouteRouteWithChildren =
@@ -785,18 +816,33 @@ const ProjectsProjectNameRouteWithChildren =
 
 interface ProjectsProjectRouteChildren {
   ProjectsProjectNameRoute: typeof ProjectsProjectNameRouteWithChildren
+  ProjectsProjectHistoryRoute: typeof ProjectsProjectHistoryRoute
   ProjectsProjectIndexRoute: typeof ProjectsProjectIndexRoute
+  ProjectsProjectAccessBindingRoute: typeof ProjectsProjectAccessBindingRoute
+  ProjectsProjectLoopsLoopRoute: typeof ProjectsProjectLoopsLoopRoute
   ProjectsProjectRunsRunRoute: typeof ProjectsProjectRunsRunRoute
   ProjectsProjectTasksNumberRoute: typeof ProjectsProjectTasksNumberRoute
+  ProjectsProjectAccessIndexRoute: typeof ProjectsProjectAccessIndexRoute
+  ProjectsProjectLoopsIndexRoute: typeof ProjectsProjectLoopsIndexRoute
+  ProjectsProjectSettingsIndexRoute: typeof ProjectsProjectSettingsIndexRoute
   ProjectsProjectTasksIndexRoute: typeof ProjectsProjectTasksIndexRoute
+  ProjectsProjectSettingsRepositoriesOwnerRepoRoute: typeof ProjectsProjectSettingsRepositoriesOwnerRepoRoute
 }
 
 const ProjectsProjectRouteChildren: ProjectsProjectRouteChildren = {
   ProjectsProjectNameRoute: ProjectsProjectNameRouteWithChildren,
+  ProjectsProjectHistoryRoute: ProjectsProjectHistoryRoute,
   ProjectsProjectIndexRoute: ProjectsProjectIndexRoute,
+  ProjectsProjectAccessBindingRoute: ProjectsProjectAccessBindingRoute,
+  ProjectsProjectLoopsLoopRoute: ProjectsProjectLoopsLoopRoute,
   ProjectsProjectRunsRunRoute: ProjectsProjectRunsRunRoute,
   ProjectsProjectTasksNumberRoute: ProjectsProjectTasksNumberRoute,
+  ProjectsProjectAccessIndexRoute: ProjectsProjectAccessIndexRoute,
+  ProjectsProjectLoopsIndexRoute: ProjectsProjectLoopsIndexRoute,
+  ProjectsProjectSettingsIndexRoute: ProjectsProjectSettingsIndexRoute,
   ProjectsProjectTasksIndexRoute: ProjectsProjectTasksIndexRoute,
+  ProjectsProjectSettingsRepositoriesOwnerRepoRoute:
+    ProjectsProjectSettingsRepositoriesOwnerRepoRoute,
 }
 
 const ProjectsProjectRouteWithChildren = ProjectsProjectRoute._addFileChildren(
@@ -812,6 +858,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignInRoute: SignInRoute,
   TokensRoute: TokensRoute,
   ProjectsProjectRoute: ProjectsProjectRouteWithChildren,
+  ProjectsNewRoute: ProjectsNewRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

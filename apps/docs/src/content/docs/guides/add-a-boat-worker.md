@@ -24,7 +24,7 @@ Instance admin access, an instance using SSH workers, a Boat account and CLI, an
    ```
 
 2. Store the provider keys as variables such as `USINE_ANTHROPIC_API_KEY` and `USINE_OPENAI_API_KEY` in `.env`. Restart usine to read them.
-3. Open **Configuration > Workers > New**. Choose `ssh`, root `/home/user/.usine`, identity file `~/.ssh/usine_boat`, and desired concurrency. Leave fixed destination and port unset.
+3. Open **Instance > Workers > New**. Choose `ssh`, root `/home/user/.usine`, identity file `~/.ssh/usine_boat`, and desired concurrency. Leave fixed destination and port unset.
 4. Select provisioner `boat`, token variable `BOAT_API_KEY`, and an account-supported size such as `default`. Set the Anthropic or OpenAI API-key variable names needed by your roster. Save.
 
 ## Check the result

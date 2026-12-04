@@ -6,6 +6,7 @@ import {
   PermissionGrant as Grant,
 } from "@usine/core/access";
 import { StandingGrantId } from "@usine/core/permission-request";
+import { ProjectId } from "@usine/core/project";
 import type { WebPages } from "@usine/config/factory";
 import { FactoryOverview, ReadyOverview } from "@usine/orchestrator/operator";
 import { Schema } from "effect";
@@ -191,21 +192,35 @@ it("offers only once and deny for an operator message, and no answer to a reader
   expect(retry.getByRole("button").elements()).toHaveLength(0);
 });
 
-it("lists standing grants with revocation, and the calls that ran", async () => {
+it("lists a project's standing grants with revocation on its Access page", async () => {
+  const project = ProjectId.make("usine");
   permissions.grants.push(
-    retryGrant(),
-    retryGrant({ id: StandingGrantId.make("g-2"), revocable: false }),
+    retryGrant({ project }),
+    retryGrant({ id: StandingGrantId.make("g-2"), project, revocable: false }),
+    retryGrant({ id: StandingGrantId.make("g-3"), summary: "Retry in another project" }),
   );
-  permissions.actions.push(retryRequest({ state: ranOnce(4), answerable: false }));
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
-  await mount("/configuration/grants", administratorPermissions);
-  const grants = page.getByRole("table").first();
+  await mount("/projects/usine/access", administratorPermissions);
+  const grants = page.getByRole("region", { name: "Standing grants" }).getByRole("table");
   await expect.element(grants.getByText("Retry a failed run").first()).toBeVisible();
+  expect(grants.getByText("Retry in another project").elements()).toHaveLength(0);
+  expect(grants.getByRole("columnheader", { name: "Project" }).elements()).toHaveLength(0);
   expect(grants.getByRole("button", { name: "Revoke" }).elements()).toHaveLength(1);
   await grants.getByRole("button", { name: "Revoke" }).click();
   await grants.getByRole("button", { name: "Confirm revocation" }).click();
-  await expect.poll(() => permissions.grants.map(({ id }) => id)).toEqual(["g-2"]);
+  await expect.poll(() => permissions.grants.map(({ id }) => id)).toEqual(["g-2", "g-3"]);
+});
+
+it("lists the calls that ran on the instance's Access page", async () => {
+  permissions.actions.push(retryRequest({ state: ranOnce(4), answerable: false }));
+  queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
+  await mount("/configuration/access", administratorPermissions);
   await expect
-    .element(page.getByRole("table").last().getByText("Allowed once by ada"))
+    .element(
+      page
+        .getByRole("region", { name: "Allowed calls" })
+        .getByRole("table")
+        .getByText("Allowed once by ada"),
+    )
     .toBeVisible();
 });

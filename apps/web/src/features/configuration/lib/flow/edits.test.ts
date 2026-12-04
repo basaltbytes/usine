@@ -2,14 +2,7 @@ import { GitHubLabelName } from "@usine/core/label";
 import { OutcomeName } from "@usine/core/loop";
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
-import {
-  applyEdit,
-  applyEdits,
-  canDeclareOutcomes,
-  labelEdit,
-  outcomeEdits,
-  parseOutcome,
-} from "./edits";
+import { applyEdit, canDeclareOutcomes, labelEdit, outcomeEdits, parseOutcome } from "./edits";
 import { dogfoodFlowLoop } from "./fixture";
 
 const label = GitHubLabelName.make;
@@ -77,14 +70,14 @@ it("adds, renames, and removes an outcome, and never replaces another with the s
 
 it("keeps a label out of the other list of its moment or trigger", () => {
   const loop = dogfoodFlowLoop("usine/review-pr");
-  const moved = applyEdits(loop, [
+  const moved = [
     labelEdit(
       { kind: "moment", moment: { kind: "outcome", outcome: outcome("passed") }, key: "remove" },
       label("ready-to-merge"),
       true,
     ),
     labelEdit({ kind: "trigger", key: "label" }, label("review-passed"), true),
-  ]);
+  ].reduce(applyEdit, loop);
   expect(moved.labels?.outcomes[0]).toMatchObject({
     add: [],
     remove: ["agent-review-findings", "ready-to-merge"],
@@ -162,4 +155,30 @@ describe("outcomeEdits", () => {
       Result.fail("taken"),
     );
   });
+});
+
+it("renames a label in a loop's start and skip labels and in every change, once", () => {
+  const review = applyEdit(dogfoodFlowLoop("usine/review-pr"), {
+    _tag: "RenameLabel",
+    from: label("Ready-For-Review"),
+    to: label("review-me"),
+  });
+  expect(review.label).toEqual(["review-me"]);
+  expect(review.labels?.onStart).toEqual({ add: [], remove: ["review-me"] });
+  expect(review.labels?.outcomes.find(({ name }) => name === "head-moved")?.add).toEqual([
+    "review-me",
+  ]);
+  const skips = applyEdit(dogfoodFlowLoop("usine/review-pr"), {
+    _tag: "RenameLabel",
+    from: label("review-passed"),
+    to: label("ready-to-merge"),
+  });
+  // The new name is already in the list: it stays once, where it was.
+  expect(skips.without).toEqual(["ready-to-merge"]);
+  const start = applyEdit(dogfoodFlowLoop("usine/start-dev"), {
+    _tag: "RenameLabel",
+    from: label("ready-for-review"),
+    to: label("review-me"),
+  });
+  expect(start.labels?.onGreen?.pullRequest).toEqual({ add: ["review-me"], remove: [] });
 });

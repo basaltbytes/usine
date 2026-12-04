@@ -6,6 +6,8 @@ import { cn } from "~/lib/utils";
 
 type PageHeadingProps = {
   readonly title: string;
+  /** Hides the title from view, for a page whose breadcrumb already shows it. */
+  readonly titleHidden?: boolean;
   /** Content before the title, centred on its first line, such as a repository mark. */
   readonly leading?: ReactNode;
   /** The count text next to the title, for example `5 loops`. */
@@ -17,14 +19,26 @@ type PageHeadingProps = {
 
 export const PageHeading = ({
   title,
+  titleHidden = false,
   leading,
   counts,
   children,
   actions,
   className,
 }: PageHeadingProps) => (
-  <header className={cn("flex flex-wrap items-baseline gap-x-3 gap-y-1", className)}>
-    <h1 className="flex items-baseline gap-2 text-xl font-semibold wrap-anywhere">
+  <header
+    className={cn(
+      "flex flex-wrap gap-x-3 gap-y-1",
+      titleHidden ? "items-center" : "items-baseline",
+      className,
+    )}
+  >
+    <h1
+      className={cn(
+        "flex items-baseline gap-2 text-xl font-semibold wrap-anywhere",
+        titleHidden && "sr-only",
+      )}
+    >
       {leading !== undefined && (
         <span className="flex h-7 shrink-0 items-center self-start">{leading}</span>
       )}
@@ -35,7 +49,7 @@ export const PageHeading = ({
     {actions !== undefined && (
       <div className="ml-auto flex items-center gap-2 self-center">{actions}</div>
     )}
-    <RefreshStatus />
+    <RefreshStatus className={titleHidden ? "w-auto" : undefined} />
   </header>
 );
 

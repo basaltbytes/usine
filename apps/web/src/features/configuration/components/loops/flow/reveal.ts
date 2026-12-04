@@ -13,13 +13,13 @@ const shift = (start: number, end: number, size: number) =>
 
 /**
  * Returns a function that pans the canvas in `pane`, at once, so that the node around `target` is
- * in view. Keyboard focus and the side panel, which narrows the canvas, use it. It reads the
- * node's place from the flow, not from the DOM, which the browser's scroll to a focused element
- * can shift for a moment.
+ * in view, clear of the `right` pixels of the pane that the loop drawer covers. Keyboard focus and
+ * the drawer use it. It reads the node's place from the flow, not from the DOM, which the
+ * browser's scroll to a focused element can shift for a moment.
  */
 export const useReveal = () => {
   const flow = useReactFlow();
-  return (pane: HTMLElement | null, target: Element | null) => {
+  return (pane: HTMLElement | null, target: Element | null, right = 0) => {
     const id = target?.closest(".react-flow__node")?.getAttribute("data-id");
     const node = id === null || id === undefined ? undefined : flow.getInternalNode(id);
     if (pane === null || node === undefined) return;
@@ -29,7 +29,7 @@ export const useReveal = () => {
     const top = nodeY * viewport.zoom + viewport.y;
     const width = (node.measured.width ?? node.width ?? 0) * viewport.zoom;
     const height = (node.measured.height ?? node.height ?? 0) * viewport.zoom;
-    const x = shift(left, left + width, pane.clientWidth);
+    const x = shift(left, left + width, pane.clientWidth - right);
     const y = shift(top, top + height, pane.clientHeight);
     if (x === 0 && y === 0) return;
     void flow.setViewport({ ...viewport, x: viewport.x + x, y: viewport.y + y });

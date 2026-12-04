@@ -12,12 +12,15 @@ import {
 } from "./fixture";
 import {
   accentPalette,
+  labelFields,
   labelItems,
   labelNote,
   labelRow,
+  labelUsage,
   layoutLoops,
   otherStartLabels,
   projectQuarantined,
+  usageLoops,
 } from "./graph";
 import { layoutFlow } from "./layout";
 
@@ -55,7 +58,7 @@ it("finds a project's quarantined loops in its folder and in the store's loops f
 
 it("puts a loop under the first label of the row that it starts on, and lists its others", () => {
   const loops = dogfoodLoopNames.map(dogfoodFlowLoop);
-  const row = labelRow(project(), configuration.labels, loops);
+  const row = labelRow(project(), configuration.labels.map(labelFields), loops);
   const rebase = dogfoodFlowLoop("usine/rebase-pr");
   // rebase-pr declares ready-to-merge first; ready-for-review comes first in the row.
   expect(rebase.label).toEqual(["ready-to-merge", "ready-for-review"]);
@@ -108,12 +111,30 @@ it("derives the kinds of item that carry a label from the loops", () => {
 it("gives labels without a declared color different accents from their neighbours", () => {
   const loops = dogfoodLoopNames.map(dogfoodFlowLoop);
   const uncolored = configuration.labels.map((label) => ({ ...label, color: Option.none() }));
-  const row = labelRow(project(), uncolored, loops);
+  const row = labelRow(project(), uncolored.map(labelFields), loops);
   row.slice(1).forEach((label, index) => {
     expect(label.accent).not.toBe(row[index]?.accent);
   });
   expect(row.every(({ accent }) => accentPalette.some((color) => color === accent))).toBe(true);
   // A declared color still wins.
-  const declared = labelRow(project(), configuration.labels, loops);
+  const declared = labelRow(project(), configuration.labels.map(labelFields), loops);
   expect(declared.find(({ name }) => name === "ready-for-agent")?.accent).toBe("1f883d");
+});
+
+it("says how the loops use a label and which loops use it", () => {
+  const loops = dogfoodLoopNames.map(dogfoodFlowLoop);
+  const usage = labelUsage("ready-for-review", loops);
+  expect(usage.starts.map(({ name }) => name)).toEqual(["usine/review-pr", "usine/rebase-pr"]);
+  expect(usage.adds.map(({ loop, moment }) => `${loop.name} ${moment.id}`)).toEqual([
+    "usine/start-dev green-pr",
+    "usine/review-pr outcome:head-moved",
+    "usine/act-on-findings outcome:nothing-to-fix",
+    "usine/act-on-findings green",
+  ]);
+  expect(usage.removes.map(({ loop }) => loop.name)).toEqual([
+    "usine/review-pr",
+    "usine/rebase-pr",
+  ]);
+  expect(usageLoops(labelUsage("review-passed", loops))).toEqual(["usine/review-pr"]);
+  expect(usageLoops(labelUsage("needs-design", loops))).toEqual([]);
 });

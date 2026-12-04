@@ -79,7 +79,7 @@ Subscription sign-in uses the installed Claude Code `setup-token` command or Cod
 
 Gateway transfers use its authenticated admin API over SSH and require `curl` on the gateway. Managed credentials persist in its state directory with mode `0600`, take precedence over environment credentials, and apply without reloading the service. ChatGPT refreshes use the gateway’s existing token refresh and atomic auth-file replacement. Worker routing changes are configuration revisions, for the providers that the orchestrator's harnesses use. Logout disables the managed provider and removes its routing from workers.
 
-Instance admins can use the same controls in setup and **Configuration > Settings > Provider connections**, which lists the same providers. Each row shows the provider's mark before its name. A provider without a subscription login shows its API key field instead of a sign-in button. Expiry and last refresh show the provider’s reported values as local dates and times; opaque Claude setup tokens report neither. Pi children authenticate with a separate Pi login.
+Instance admins can use the same controls in setup and **Instance > Settings > Provider connections**, which lists the same providers. Each row shows the provider's mark before its name. A provider without a subscription login shows its API key field instead of a sign-in button. Expiry and last refresh show the provider’s reported values as local dates and times; opaque Claude setup tokens report neither. Pi children authenticate with a separate Pi login.
 
 ## usine status
 

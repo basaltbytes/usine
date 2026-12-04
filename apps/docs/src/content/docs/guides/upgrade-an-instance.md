@@ -21,7 +21,7 @@ An instance with a gateway upgrades the gateway first; see [Upgrade the gateway]
    usine upgrade --check
    ```
 
-2. For a managed global server, choose **Configuration > Settings** and set upgrade channel `latest` or `next` and mode `propose`, `automatic`, or `off`. Proposed upgrades appear there. Automatic upgrades wait for admitted attempts to finish.
+2. For a managed global server, choose **Instance > Settings** and set upgrade channel `latest` or `next` and mode `propose`, `automatic`, or `off`. Proposed upgrades appear there. Automatic upgrades wait for admitted attempts to finish.
 3. Request the upgrade:
 
    ```sh
@@ -43,7 +43,7 @@ Startup applies runtime database migrations before readiness. The transcript mig
 
 ## Upgrade a global installation without a service manager
 
-When you run `usine up` in a terminal, as in [Run usine locally](/guides/run-usine-locally/) and [Run usine on Windows](/guides/run-usine-on-windows/), no service manager runs the instance, so managed upgrades aren't available. **Configuration > Settings** says that app upgrades require a global npm install managed by systemd or launchd. Upgrade the package yourself:
+When you run `usine up` in a terminal, as in [Run usine locally](/guides/run-usine-locally/) and [Run usine on Windows](/guides/run-usine-on-windows/), no service manager runs the instance, so managed upgrades aren't available. **Instance > Settings** says that app upgrades require a global npm install managed by systemd or launchd. Upgrade the package yourself:
 
 1. From the instance folder, back up the runtime database to a new file in an existing directory:
 

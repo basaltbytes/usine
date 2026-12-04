@@ -1,16 +1,23 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
-import type { Labels, FlowLoop, Moment } from "~/features/configuration/lib/flow/model";
+import {
+  shortName,
+  type Labels,
+  type FlowLoop,
+  type Moment,
+} from "~/features/configuration/lib/flow/model";
 import { loopNodeId } from "~/features/configuration/lib/flow/trace";
 import { flowCopy } from "~/features/configuration/strings";
 import { cn } from "~/lib/utils";
-import { useFlow } from "./context";
+import { AgentBrain } from "~/components/agent-brain";
+import { TextTooltip } from "~/components/text-tooltip";
+import { triggerLabel } from "~/lib/strings";
+import { useFlow, type FlowAgent } from "./context";
 import { ItemKindIcon } from "./item-kind";
-import { FlowLabelChip } from "./labels";
-import { FlowRow, shortName } from "./row";
+import { FlowRow, LabelToken } from "./row";
 
 export type LoopNodeData = {
   readonly loop: FlowLoop;
-  readonly agent: string;
+  readonly agent: FlowAgent;
   readonly paused: boolean;
   /** Whether the loop has a draft that Save would write. */
   readonly changed: boolean;
@@ -26,13 +33,16 @@ export const loopButtonId = (loop: string) => `flow-loop-${loop}`;
 
 type ChipLineProps = { readonly words: string; readonly labels: Labels };
 
+/** One header line: what the labels mean for the loop, then the labels, each in its color. */
 const ChipLine = ({ words, labels }: ChipLineProps) => (
-  <p className="flex h-6.5 shrink-0 items-center gap-1.5 overflow-hidden px-3">
-    <span className="shrink-0 text-xs text-muted-foreground">{words}</span>
-    {labels.map((name) => (
-      <FlowLabelChip key={name} name={name} className="min-w-0" />
-    ))}
-  </p>
+  <TextTooltip text={`${words} ${labels.join(", ")}`} repeats>
+    <p className="flex h-6.5 shrink-0 items-center gap-2 overflow-hidden px-3 text-xs">
+      <span className="shrink-0 text-muted-foreground">{words}</span>
+      {labels.map((name) => (
+        <LabelToken key={name} name={name} />
+      ))}
+    </p>
+  </TextTooltip>
 );
 
 /**
@@ -47,7 +57,7 @@ export const LoopNode = ({ data }: NodeProps<LoopNodeType>) => {
   return (
     <div
       className={cn(
-        "flex h-full w-57 flex-col rounded-lg border border-input bg-popover shadow-raised transition-opacity duration-(--duration-fast) ease-out",
+        "flex h-full w-84 flex-col rounded-lg border border-input bg-popover shadow-raised transition-opacity duration-(--duration-fast) ease-out",
         lit !== null && !lit.has(loopNodeId(loop.name)) && "opacity-15",
         isSelected && "ring-2 ring-ring/70 ring-inset",
         failed && "border-destructive/60",
@@ -57,24 +67,30 @@ export const LoopNode = ({ data }: NodeProps<LoopNodeType>) => {
         type="button"
         id={loopButtonId(loop.name)}
         aria-expanded={isSelected}
-        className="flex h-13.5 w-full shrink-0 cursor-pointer flex-col justify-center gap-0.5 rounded-t-lg px-3 text-left outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
+        className="flex h-13.5 w-full shrink-0 cursor-pointer flex-col justify-center gap-0.5 rounded-t-lg px-3 text-left outline-none transition-colors duration-150 ease-out hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
         onClick={() => select(isSelected ? null : { kind: "loop", name: loop.name })}
       >
         <span className="flex w-full items-baseline gap-2">
           <span className="truncate font-mono text-sm font-medium">{shortName(loop.name)}</span>
           {failed ? (
-            <span className="ml-auto shrink-0 text-xs text-destructive">{flowCopy.notSaved}</span>
+            <span className="shrink-0 text-xs text-destructive">{flowCopy.notSaved}</span>
           ) : (
             changed && (
-              <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                {flowCopy.changedMark}
-              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">{flowCopy.changedMark}</span>
             )
           )}
+          <TextTooltip text={flowCopy.runsOn(loop.stream)}>
+            <span className="ml-auto flex shrink-0 items-center gap-1 self-center text-xs text-muted-foreground">
+              <ItemKindIcon kind={loop.stream} label={null} />
+              {triggerLabel(loop.stream)}
+            </span>
+          </TextTooltip>
         </span>
-        <span className="flex w-full items-center gap-1.5 text-xs text-muted-foreground">
-          <ItemKindIcon kind={loop.stream} label={flowCopy.runsOn(loop.stream)} />
-          <span className="truncate">{paused ? `${agent}, ${flowCopy.paused}` : agent}</span>
+        <span className="flex w-full items-center gap-2 text-xs text-muted-foreground">
+          <span className="shrink-0">
+            {paused ? `${agent.name}, ${flowCopy.paused}` : agent.name}
+          </span>
+          {agent.brain !== null && <AgentBrain brain={agent.brain} />}
         </span>
       </button>
       {alsoOn.length > 0 && <ChipLine words={flowCopy.alsoOn} labels={alsoOn} />}

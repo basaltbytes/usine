@@ -3,6 +3,7 @@ import {
   ChatsCircleIcon,
   KanbanIcon,
   ListChecksIcon,
+  PlusIcon,
   SquaresFourIcon,
 } from "@phosphor-icons/react";
 import { conversationsTitle } from "~/lib/conversations/strings";
@@ -15,6 +16,7 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupAction,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
@@ -28,18 +30,29 @@ import {
 } from "~/components/ui/sidebar";
 import { UsineMark } from "~/components/usine-mark";
 import { cn } from "~/lib/utils";
-import { ConfigurationMenu } from "~/components/configuration/navigation";
+import {
+  InstanceMenu,
+  PROJECT_PAGES,
+  useInstancePages,
+} from "~/components/configuration/navigation";
+import { TextTooltip } from "~/components/text-tooltip";
+import { navigationCopy } from "~/lib/configuration/strings";
+import { useCan } from "~/lib/permissions";
 import { projectId, projectName } from "~/lib/overview";
 import { repositoryCountLabel } from "~/lib/strings";
 import { useShowsView } from "~/hooks/use-web-pages";
 
-/** `tasks` covers the Tasks list and Task pages; `project` covers other Project pages, such as a
- * Run page. */
+/**
+ * `tasks` covers the Tasks list and Task pages; `project-configuration` covers a Project's Loops,
+ * Access, History, and Settings pages and the page that creates a Project; `project` covers other
+ * Project pages, such as a Run page. `configuration` covers the Instance pages except Members.
+ */
 export type OperatorView =
   | "desk"
   | "board"
   | "tasks"
   | "project"
+  | "project-configuration"
   | "configuration"
   | "members"
   | "tokens"
@@ -53,6 +66,11 @@ export const useOperatorView = (): OperatorView => {
   if (matchRoute({ to: "/configuration", fuzzy: true }) !== false) return "configuration";
   if (matchRoute({ to: "/" }) !== false) return "desk";
   if (matchRoute({ to: "/projects/$project/tasks", fuzzy: true }) !== false) return "tasks";
+  if (
+    matchRoute({ to: "/projects/new" }) !== false ||
+    PROJECT_PAGES.some(({ to }) => matchRoute({ to, fuzzy: true }) !== false)
+  )
+    return "project-configuration";
   if (matchRoute({ to: "/projects/$project" }) !== false) return "board";
   return "project";
 };
@@ -89,6 +107,12 @@ export const AppSidebar = ({
 }: AppSidebarProps) => {
   const conversations = useShowsView("conversations");
   const configuration = useShowsView("configuration");
+  const admin = useCan("admin");
+  const instancePages = useInstancePages();
+  const matchRoute = useMatchRoute();
+  const projectPages = PROJECT_PAGES.filter(
+    ({ open }) => configuration && (admin || open === "members"),
+  );
   return (
     <Sidebar variant="inset">
       <SidebarHeader spacing="roomy">
@@ -146,6 +170,16 @@ export const AppSidebar = ({
         </SidebarGroup>
         <SidebarGroup spacing="section">
           <SidebarGroupLabel>Projects</SidebarGroupLabel>
+          {configuration && admin && (
+            <TextTooltip text={navigationCopy.newProject} repeats>
+              <SidebarGroupAction
+                aria-label={navigationCopy.newProject}
+                render={<Link to="/projects/new" />}
+              >
+                <PlusIcon aria-hidden="true" />
+              </SidebarGroupAction>
+            </TextTooltip>
+          )}
           <SidebarGroupContent>
             <SidebarMenu spacing="relaxed">
               {projects.map((entry) => {
@@ -170,42 +204,58 @@ export const AppSidebar = ({
                       <span>{projectName(entry)}</span>
                     </SidebarMenuButton>
                     {count > 0 && <AttentionCount count={count} />}
-                    {/* Sub-row icons line up with the project name, and fills span the full row. */}
-                    <SidebarMenuSub variant="flat" className="mx-0 translate-x-0">
-                      <SidebarMenuSubItem>
-                        <SidebarMenuSubButton
-                          indent="icon"
-                          isActive={current && view === "board"}
-                          className="translate-x-0"
-                          render={<Link to="/projects/$project" params={params} />}
-                        >
-                          <KanbanIcon aria-hidden="true" />
-                          <span>Board</span>
-                        </SidebarMenuSubButton>
-                      </SidebarMenuSubItem>
-                      <SidebarMenuSubItem>
-                        <SidebarMenuSubButton
-                          indent="icon"
-                          isActive={current && view === "tasks"}
-                          className="translate-x-0"
-                          render={<Link to="/projects/$project/tasks" params={params} />}
-                        >
-                          <ListChecksIcon aria-hidden="true" />
-                          <span>Tasks</span>
-                        </SidebarMenuSubButton>
-                      </SidebarMenuSubItem>
-                    </SidebarMenuSub>
+                    {/* The open project, and the only project, lists its pages. Sub-row icons line
+                      up with the project name, and fills span the full row. */}
+                    {(current || projects.length === 1) && (
+                      <SidebarMenuSub variant="flat" className="mx-0 translate-x-0">
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton
+                            indent="icon"
+                            isActive={current && view === "board"}
+                            className="translate-x-0"
+                            render={<Link to="/projects/$project" params={params} />}
+                          >
+                            <KanbanIcon aria-hidden="true" />
+                            <span>Board</span>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton
+                            indent="icon"
+                            isActive={current && view === "tasks"}
+                            className="translate-x-0"
+                            render={<Link to="/projects/$project/tasks" params={params} />}
+                          >
+                            <ListChecksIcon aria-hidden="true" />
+                            <span>Tasks</span>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                        {projectPages.map(({ to, label, icon: Glyph }) => (
+                          <SidebarMenuSubItem key={to}>
+                            <SidebarMenuSubButton
+                              indent="icon"
+                              isActive={current && matchRoute({ to, fuzzy: true }) !== false}
+                              className="translate-x-0"
+                              render={<Link to={to} params={params} />}
+                            >
+                              <Glyph aria-hidden="true" />
+                              <span>{label}</span>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        ))}
+                      </SidebarMenuSub>
+                    )}
                   </SidebarMenuItem>
                 );
               })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-        {configuration && (
+        {instancePages.length > 0 && (
           <SidebarGroup spacing="section">
-            <SidebarGroupLabel>Configuration</SidebarGroupLabel>
+            <SidebarGroupLabel>{navigationCopy.instance}</SidebarGroupLabel>
             <SidebarGroupContent>
-              <ConfigurationMenu inSection={view === "configuration"} />
+              <InstanceMenu />
             </SidebarGroupContent>
           </SidebarGroup>
         )}

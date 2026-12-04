@@ -3,40 +3,56 @@ import {
   MagnifyingGlassMinusIcon,
   MagnifyingGlassPlusIcon,
 } from "@phosphor-icons/react";
-import { Background, Panel, ReactFlow, useReactFlow } from "@xyflow/react";
+import { Panel, ReactFlow, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import { useRef } from "react";
 import { TextTooltip } from "~/components/text-tooltip";
 import { Button } from "~/components/ui/button";
 import type { FlowLabel, LabelNote } from "~/features/configuration/lib/flow/graph";
 import type { ItemKind } from "~/features/configuration/lib/flow/model";
-import type { FlowLayout, Point } from "~/features/configuration/lib/flow/layout";
+import type { FlowLayout, Point, Rect } from "~/features/configuration/lib/flow/layout";
 import { labelNodeId, loopNodeId, type Focus } from "~/features/configuration/lib/flow/trace";
 import { flowCopy } from "~/features/configuration/strings";
 import { useFlow } from "./context";
-import { accentColor, LabelNode, type LabelNodeType } from "./label-node";
+import {
+  accentColor,
+  LabelNode,
+  NewLabelNode,
+  type LabelNodeType,
+  type SlotNodeType,
+} from "~/features/configuration/components/loops/flow/label/node";
 import { LineEdge, type LineEdgeType } from "./line-edge";
 import { LoopNode, type LoopNodeData, type LoopNodeType } from "./loop-node";
 import { REVEAL_MARGIN } from "./reveal";
 
-const nodeTypes = { label: LabelNode, loop: LoopNode };
+const nodeTypes = { label: LabelNode, loop: LoopNode, slot: NewLabelNode };
 const edgeTypes = { line: LineEdge };
 
-type FlowNode = LabelNodeType | LoopNodeType;
+type FlowNode = LabelNodeType | LoopNodeType | SlotNodeType;
 
-const focusOf = (node: FlowNode): Focus =>
-  node.type === "label"
-    ? { kind: "label", name: node.data.label.name }
-    : { kind: "loop", name: node.data.loop.name };
+const focusOf = (node: FlowNode): Focus | null => {
+  switch (node.type) {
+    case "label":
+      return { kind: "label", name: node.data.label.name };
+    case "loop":
+      return { kind: "loop", name: node.data.loop.name };
+    default:
+      return null;
+  }
+};
 
 const MIN_ZOOM = 0.4;
 
 /** The viewport that the canvas opens at: zoom 1, or the zoom that fits `width` in `pane`. */
-const openingViewport = (width: number, pane: number) => ({
-  x: REVEAL_MARGIN,
-  y: 2 * REVEAL_MARGIN,
-  zoom: Math.max(MIN_ZOOM, Math.min(1, (pane - 2 * REVEAL_MARGIN) / width)),
-});
+const openingViewport = (width: number, pane: number) => {
+  const zoom = Math.max(MIN_ZOOM, Math.min(1, (pane - 2 * REVEAL_MARGIN) / width));
+  return {
+    // A layout narrower than the pane is centered in it.
+    x: Number.isFinite(pane) ? Math.max(REVEAL_MARGIN, (pane - width * zoom) / 2) : REVEAL_MARGIN,
+    y: REVEAL_MARGIN,
+    zoom,
+  };
+};
 
 type FlowCanvasProps = {
   readonly layout: FlowLayout;
@@ -45,6 +61,8 @@ type FlowCanvasProps = {
   >;
   /** The data of each loop node, by loop name. */
   readonly loops: ReadonlyMap<string, LoopNodeData>;
+  /** The place of the slot of a new label, or `null` for none. */
+  readonly slot: Rect | null;
 };
 
 /**
@@ -53,7 +71,7 @@ type FlowCanvasProps = {
  * positions of `layout`, and are in reading order, which is the keyboard's order: a label, its
  * loops, the next label.
  */
-export const FlowCanvas = ({ layout, row, loops }: FlowCanvasProps) => {
+export const FlowCanvas = ({ layout, row, loops, slot }: FlowCanvasProps) => {
   const { hover, select } = useFlow();
   const flow = useReactFlow();
   const root = useRef<HTMLDivElement>(null);
@@ -92,6 +110,18 @@ export const FlowCanvas = ({ layout, row, loops }: FlowCanvasProps) => {
   const nodes: Array<FlowNode> = [
     ...labelNodes.flatMap((node, index) => [node, ...loopsUnder(index)]),
     ...loopsUnder(null),
+    ...(slot === null
+      ? []
+      : [
+          {
+            id: "new-label",
+            type: "slot",
+            position: { x: slot.x, y: slot.y },
+            width: slot.width,
+            height: slot.height,
+            data: {},
+          } as const,
+        ]),
   ];
   const edge = (
     line: { readonly id: string; readonly loop: string; readonly points: ReadonlyArray<Point> },
@@ -137,8 +167,10 @@ export const FlowCanvas = ({ layout, row, loops }: FlowCanvasProps) => {
       edgesFocusable={false}
       elementsSelectable={false}
       disableKeyboardA11y
-      panOnScroll
+      // The page scrolls under the pointer; dragging pans the canvas and pinching zooms it.
+      preventScrolling={false}
       zoomOnScroll={false}
+      zoomOnPinch
       zoomOnDoubleClick={false}
       onNodeMouseEnter={(_, node) => hover(focusOf(node))}
       onNodeMouseLeave={() => hover(null)}
@@ -147,8 +179,7 @@ export const FlowCanvas = ({ layout, row, loops }: FlowCanvasProps) => {
       onEdgeClick={(_, edge) => select({ kind: "line", id: edge.id })}
       onPaneClick={() => select(null)}
     >
-      <Background gap={24} size={1} />
-      <Panel position="bottom-left" className="flex gap-1">
+      <Panel position="top-left" className="flex gap-1">
         {[
           { label: flowCopy.zoomIn, icon: <MagnifyingGlassPlusIcon />, run: () => flow.zoomIn() },
           {

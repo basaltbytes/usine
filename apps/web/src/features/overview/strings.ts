@@ -154,8 +154,9 @@ export const overviewRefreshFailed = "Could not refresh the overview";
 
 export const noProjectsCopy = {
   title: "No projects",
-  description: "Create a project from registered repositories in Configuration.",
-  action: "Open projects",
+  description:
+    "An instance admin registers repositories in Instance > Settings and creates a project from them.",
+  action: "New project",
 };
 
 export const firstTimeRightDetails =

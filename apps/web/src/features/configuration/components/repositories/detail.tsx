@@ -1,5 +1,4 @@
-import { entityKey } from "~/features/configuration/lib/entities";
-import { Link } from "@tanstack/react-router";
+import { entityKey, repositoryProject } from "~/features/configuration/lib/entities";
 import type { ConfigurationView } from "@usine/orchestrator/operator";
 import { LabelBadge } from "~/components/label-badge";
 import { RepositoryMark } from "~/components/repository-mark";
@@ -28,11 +27,7 @@ export const RepositoryDetail = ({ owner, name, configuration }: RepositoryDetai
     return (
       <ConfigurationPage entity={entityKey("repository", full)} title={full}>
         <Missing title="Repository not registered">
-          Configuration &gt; Repositories has no repository {full}.{" "}
-          <Link to="/configuration/repositories" className="text-primary hover:underline">
-            See all repositories
-          </Link>
-          .
+          The configuration has no repository {full}.
         </Missing>
       </ConfigurationPage>
     );
@@ -46,13 +41,13 @@ export const RepositoryDetail = ({ owner, name, configuration }: RepositoryDetai
         facts={
           <RepositoryFacts
             repository={repository}
-            project={configuration.projects.find((project) => project.includes(repository.name))}
+            project={repositoryProject(configuration, repository.name)}
           />
         }
       >
-        <DetailSection title="Labels usine creates" aside="From Configuration > Labels">
+        <DetailSection title="Labels usine creates" aside="The declared labels">
           {repository.declaredLabels.length === 0 ? (
-            <p className="text-muted-foreground">No labels in Configuration &gt; Labels</p>
+            <p className="text-muted-foreground">No declared labels</p>
           ) : (
             <ul className="flex flex-col gap-2">
               {repository.declaredLabels.map((label) => (

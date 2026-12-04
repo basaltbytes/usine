@@ -158,9 +158,9 @@ The optional **Supervisor** section sets up the supervisor, which answers questi
 
 Finally, select **Open usine** to activate the runtime. The bootstrap already registered `usine-scratch` and created the **Scratch** project.
 
-Expected: the terminal reports `usine is running at http://127.0.0.1:7331`, and the web UI lists **Scratch**. The App credentials are saved in `.usine/github-app.json`. Open **Configuration > Loops** and confirm that `scratch/first-pr` is running; select **Resume** if it is paused.
+Expected: the terminal reports `usine is running at http://127.0.0.1:7331`, and the web UI lists **Scratch**. The App credentials are saved in `.usine/github-app.json`. Open **Loops**, under **Scratch**, and confirm that `scratch/first-pr` is running; select **Resume** if it is paused.
 
-API-key children report usage in the API keys pool; subscription children use the matching plan pool. Configuration > Settings provides the same connect, replace, and disconnect actions as setup, and `usine logout claude` or `usine logout chatgpt` disconnects a local harness.
+API-key children report usage in the API keys pool; subscription children use the matching plan pool. Instance > Settings provides the same connect, replace, and disconnect actions as setup, and `usine logout claude` or `usine logout chatgpt` disconnects a local harness.
 
 Setup can resume at `/setup` if interrupted. See [Sign in to an instance](/guides/sign-in/) for existing App credentials and member access.
 

@@ -20,17 +20,16 @@ export type LabelSlot =
 /** An outcome name and `when` text that the outcome form parsed. */
 export type ParsedOutcome = { readonly name: OutcomeName; readonly when: string };
 
-/**
- * One edit of a loop in the Flow view. A draft keeps its edits, so that Reload loop applies them
- * to the newer revision of the loop.
- */
+/** One label edit of a loop in the Flow view, which the loop's draft applies at once. */
 export type LoopEdit =
   | { readonly _tag: "AddLabel"; readonly slot: LabelSlot; readonly label: GitHubLabelName }
   | { readonly _tag: "RemoveLabel"; readonly slot: LabelSlot; readonly label: GitHubLabelName }
   | { readonly _tag: "AddOutcome"; readonly outcome: ParsedOutcome }
   | { readonly _tag: "RenameOutcome"; readonly name: OutcomeName; readonly to: OutcomeName }
   | { readonly _tag: "DescribeOutcome"; readonly name: OutcomeName; readonly when: string }
-  | { readonly _tag: "RemoveOutcome"; readonly name: OutcomeName };
+  | { readonly _tag: "RemoveOutcome"; readonly name: OutcomeName }
+  /** Gives label `from` the name `to` wherever the loop's trigger and label changes have it. */
+  | { readonly _tag: "RenameLabel"; readonly from: GitHubLabelName; readonly to: GitHubLabelName };
 
 /** Returns the edit that adds `label` to `slot` when `present`, and else takes it out. */
 export const labelEdit = (slot: LabelSlot, label: GitHubLabelName, present: boolean): LoopEdit =>
@@ -154,23 +153,6 @@ const newName = (edit: LoopEdit): OutcomeName | null => {
   }
 };
 
-/** Returns the outcome that `edit` changes, or `null` when it changes none. */
-const changedOutcome = (edit: LoopEdit): OutcomeName | null => {
-  switch (edit._tag) {
-    case "AddLabel":
-    case "RemoveLabel":
-      return edit.slot.kind === "moment" && edit.slot.moment.kind === "outcome"
-        ? edit.slot.moment.outcome
-        : null;
-    case "AddOutcome":
-      return edit.outcome.name;
-    case "RenameOutcome":
-    case "DescribeOutcome":
-    case "RemoveOutcome":
-      return edit.name;
-  }
-};
-
 /** Whether `edit` gives an outcome a name that another outcome of `loop` already has. */
 const takesName = (loop: FlowLoop, edit: LoopEdit): boolean => {
   const name = newName(edit);
@@ -185,6 +167,48 @@ const updateOutcome = (
   withOutcomes(loop, (outcomes) =>
     outcomes.map((outcome) => (outcome.name === name ? update(outcome) : outcome)),
   );
+
+/** Returns `labels` with `from` named `to`, once, where `from` was. */
+const renamedIn = (labels: Labels, from: GitHubLabelName, to: GitHubLabelName): Labels => {
+  if (!includesLabel(labels, from)) return labels;
+  const named = labels.map((label) => (includesLabel([label], from) ? to : label));
+  return named.filter(
+    (label, index) => named.findIndex((other) => includesLabel([other], label)) === index,
+  );
+};
+
+/**
+ * Returns `loop` with label `from` named `to` in its start and skip labels and in every label
+ * change. The trigger's condition and the prompt keep their text.
+ */
+const renameLabel = (loop: FlowLoop, from: GitHubLabelName, to: GitHubLabelName): FlowLoop => {
+  const rename = (labels: Labels) => renamedIn(labels, from, to);
+  const change = <C extends LabelChange>(current: C): C => ({
+    ...current,
+    add: rename(current.add),
+    remove: rename(current.remove),
+  });
+  const optional = (current: LabelChange | null) => (current === null ? null : change(current));
+  const labels = loop.labels;
+  return {
+    ...loop,
+    label: rename(loop.label),
+    without: rename(loop.without),
+    labels:
+      labels === null
+        ? null
+        : {
+            onStart: optional(labels.onStart),
+            onQuestion: optional(labels.onQuestion),
+            onBlocked: optional(labels.onBlocked),
+            onGreen:
+              labels.onGreen === null
+                ? null
+                : { ...change(labels.onGreen), pullRequest: optional(labels.onGreen.pullRequest) },
+            outcomes: labels.outcomes.map(change),
+          },
+  };
+};
 
 /**
  * Returns `loop` after `edit`. An edit that the loop no longer allows leaves it as it is: a change
@@ -208,25 +232,10 @@ export const applyEdit = (loop: FlowLoop, edit: LoopEdit): FlowLoop => {
       return withOutcomes(loop, (outcomes) =>
         outcomes.filter((outcome) => outcome.name !== edit.name),
       );
+    case "RenameLabel":
+      return renameLabel(loop, edit.from, edit.to);
   }
 };
-
-/**
- * Returns `loop` after `edits` in order. When `loop` already has the name that an added or renamed
- * outcome takes, that outcome belongs to another revision: the edit and every later edit of that
- * name are dropped, so that none of them changes the other outcome.
- */
-export const applyEdits = (loop: FlowLoop, edits: ReadonlyArray<LoopEdit>): FlowLoop =>
-  edits.reduce<{ readonly loop: FlowLoop; readonly foreign: ReadonlySet<OutcomeName> }>(
-    (state, edit) => {
-      const changed = changedOutcome(edit);
-      const name = newName(edit);
-      if ((changed !== null && state.foreign.has(changed)) || takesName(state.loop, edit))
-        return name === null ? state : { ...state, foreign: new Set([...state.foreign, name]) };
-      return { ...state, loop: applyEdit(state.loop, edit) };
-    },
-    { loop, foreign: new Set() },
-  ).loop;
 
 /** Whether `loop` can declare outcomes: an issue loop with a CI policy can't. */
 export const canDeclareOutcomes = (loop: FlowLoop): boolean =>

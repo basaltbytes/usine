@@ -133,7 +133,7 @@ You also need a GitHub account that can create and install a GitHub App. For HTT
 
 7. Configure [remote workers](/guides/workers/). If using local workers, install and authenticate their harnesses as that user and ensure the service's `PATH` includes them. [The quickstart](/get-started/quickstart/) demonstrates authentication for each harness.
 8. [Expose the instance over HTTPS](/guides/expose-an-instance/) using Caddy, another reverse proxy, or Tailscale Serve. Set `USINE_ORIGIN` in `/home/usine/factory/.env` to the HTTPS address, update the GitHub App callback, and restart the service. Complete first-member enrollment before sharing the address.
-9. [Back up instance state](/guides/back-up-instance-state/) to protected storage on another machine, including the runtime database and the credential files. Keep a recoverable backup before [upgrading](/guides/upgrade-an-instance/). Run `/home/usine/.local/bin/usine upgrade --check` from the instance folder as `usine`; **Configuration > Settings** controls proposed or automatic upgrades. The helper backs up the runtime database before replacing the package and restores the previous package and database if installation or readiness fails.
+9. [Back up instance state](/guides/back-up-instance-state/) to protected storage on another machine, including the runtime database and the credential files. Keep a recoverable backup before [upgrading](/guides/upgrade-an-instance/). Run `/home/usine/.local/bin/usine upgrade --check` from the instance folder as `usine`; **Instance > Settings** controls proposed or automatic upgrades. The helper backs up the runtime database before replacing the package and restores the previous package and database if installation or readiness fails.
 
 ## Check the result
 

@@ -19,7 +19,7 @@ import { AgentDetail, AgentsList } from "~/features/configuration/components/age
 import { LoopsList } from "~/features/configuration/components/loops/list";
 import { LoopDetail } from "~/features/configuration/components/loops/detail";
 import { usePauseLoop } from "~/features/configuration/queries";
-import { RepositoriesList } from "~/features/configuration/components/repositories/list";
+import { RepositoriesTable } from "~/features/configuration/components/repositories/list";
 import { RepositoryDetail } from "~/features/configuration/components/repositories/detail";
 import { SettingsPage } from "~/features/configuration/settings.page";
 import { SettingsFields } from "~/features/configuration/components/forms/settings";
@@ -53,6 +53,13 @@ const render = async (page: () => ReactNode): Promise<string> => {
   );
 };
 
+/** Returns the fixture's project `usine`. */
+const usine = () => {
+  const project = configurationFixture().projects.find(({ id }) => id === "usine");
+  if (project === undefined) throw new Error("The fixture has no project usine");
+  return project;
+};
+
 const text = (markup: string): string =>
   markup
     .replace(/<[^>]+>/gu, " ")
@@ -72,7 +79,9 @@ describe("Loops page", () => {
   it("lists the files that did not load first, then each Loop with its trigger and state", async () => {
     const markup = await render(() => (
       <WithPause>
-        {(pause) => <LoopsList configuration={configurationFixture()} pause={pause} />}
+        {(pause) => (
+          <LoopsList configuration={configurationFixture()} project={usine()} pause={pause} />
+        )}
       </WithPause>
     ));
     const page = text(markup);
@@ -82,20 +91,20 @@ describe("Loops page", () => {
     assert.include(page, "Not loaded");
     assert.include(page, 'item.labels.nodes.exists(label, label.name == "ready")');
     assert.include(page, "label: ready-for-review · without: ready-to-merge · !item.isDraft");
-    assert.include(markup, 'href="/configuration/loops/start-dev"');
+    assert.include(markup, 'href="/projects/usine/loops/start-dev"');
     assert.include(page, "Paused");
     assert.include(page, "Resume");
   });
 
   it("offers no Pause or Resume while operator actions are unavailable", async () => {
     const markup = await render(() => (
-      <LoopsList configuration={configurationFixture()} pause={null} />
+      <LoopsList configuration={configurationFixture()} project={usine()} pause={null} />
     ));
     assert.deepStrictEqual(
       [...markup.matchAll(/<button[^>]*>(.*?)<\/button>/gu)].map(([, label]) =>
         text(label ?? "").trim(),
       ),
-      ["List", "Flow", "New loop"],
+      ["Flow", "List", "New loop"],
     );
   });
 
@@ -103,7 +112,12 @@ describe("Loops page", () => {
     const markup = await render(() => (
       <WithPause>
         {(pause) => (
-          <LoopDetail name="start-dev" configuration={configurationFixture()} pause={pause} />
+          <LoopDetail
+            project="usine"
+            name="start-dev"
+            configuration={configurationFixture()}
+            pause={pause}
+          />
         )}
       </WithPause>
     ));
@@ -116,11 +130,11 @@ describe("Loops page", () => {
     assert.include(page, "No selector: every registered repository");
     assert.include(
       page,
-      "Trigger uses an undeclared label: urgent. usine creates only the labels in Configuration > Labels.",
+      "Trigger uses an undeclared label: urgent. usine creates only declared labels; declare one in the Flow view.",
     );
     assert.include(markup, 'href="/configuration/agents/developer"');
     assert.include(page, "Codex · gpt-5.6-sol · high");
-    assert.include(markup, 'href="/configuration/repositories/basaltbytes/site"');
+    assert.include(markup, 'href="/configuration/settings/repositories/basaltbytes/site"');
     assert.include(page, "Required");
     assert.include(page, "3 runs per item before a reset");
     assert.include(page, "Write: push and merge");
@@ -135,7 +149,12 @@ describe("Loops page", () => {
 
   it("shows a selector as the file states it", async () => {
     const markup = await render(() => (
-      <LoopDetail name="review-pr" configuration={configurationFixture()} pause={null} />
+      <LoopDetail
+        project="usine"
+        name="review-pr"
+        configuration={configurationFixture()}
+        pause={null}
+      />
     ));
     const page = text(markup);
     assert.include(page, "tags: engine");
@@ -150,7 +169,7 @@ describe("Loops page", () => {
     }
     assert.include(page, "When the run succeeds with an outcome:");
     assert.include(page, "You posted a review with at least one blocking finding.");
-    assert.include(page, "Not declared in Configuration > Labels: review-pased");
+    assert.include(page, "Not declared: review-pased");
   });
 });
 
@@ -178,7 +197,7 @@ describe("Agents page", () => {
       <AgentDetail name="developer" configuration={configurationFixture()} />
     ));
     assert.include(markup, "<li>Keep changes small.</li>");
-    assert.include(markup, 'href="/configuration/loops/start-dev"');
+    assert.include(markup, 'href="/projects/usine/loops/start-dev"');
   });
 
   it("shows why an Agent file did not load", async () => {
@@ -287,7 +306,7 @@ describe("Workers page", () => {
     );
     assert.include(detail, "Paused");
     assert.include(detail, "takes no new attempts while paused");
-    assert.include(detail, "Clear Paused in Configuration > Workers to resume it.");
+    assert.include(detail, "Clear Paused in Instance > Workers to resume it.");
     const list = text(await render(() => <WorkersList configuration={configuration} />));
     assert.strictEqual(list.split("Paused: takes no new attempts").length, 2, "only local");
     const unpaused = text(
@@ -364,9 +383,8 @@ describe("Workers page", () => {
 describe("Repositories page", () => {
   it("lists each repository with its lanes and label standing", async () => {
     const page = text(
-      await render(() => <RepositoriesList configuration={configurationFixture()} />),
+      await render(() => <RepositoriesTable repositories={configurationFixture().repositories} />),
     );
-    assert.include(page, "2 repositories");
     assert.include(page, "1 failed, 1 missing on GitHub");
     assert.include(page, "Proposed");
     assert.include(page, "Not polled yet");
@@ -374,7 +392,9 @@ describe("Repositories page", () => {
 
   it("shows project repositories and lanes in configured order", async () => {
     const page = text(
-      await render(() => <ProjectDetail id="usine" configuration={configurationFixture()} />),
+      await render(() => (
+        <ProjectDetail project={usine()} configuration={configurationFixture()} />
+      )),
     );
     assert.include(page, "Usine");
     assert.include(page, "basaltbytes/usine");
@@ -388,7 +408,7 @@ describe("Repositories page", () => {
       )),
     );
     assert.include(page, "Repository not registered");
-    assert.include(page, "Configuration > Repositories has no repository basaltbytes/nope.");
+    assert.include(page, "The configuration has no repository basaltbytes/nope.");
   });
 });
 

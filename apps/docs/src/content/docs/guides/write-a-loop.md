@@ -7,11 +7,11 @@ Create a loop that asks an agent to work on open issues labeled `ready-for-agent
 
 ## Prerequisites
 
-A running instance, a project containing the managed repository, an existing `developer` agent, and project maintainer or instance admin access. Register `ready-for-agent` under **Configuration > Labels**.
+A running instance, a project containing the managed repository, an existing `developer` agent, and project maintainer or instance admin access. Declare `ready-for-agent` in the Flow view of the project's **Loops** page.
 
 ## Procedure
 
-1. Open **Configuration > Loops > New**. Select the project and enter `start-dev` as the loop name.
+1. Open **Loops**, under the project, and select **New loop**. Enter `start-dev` as the loop name.
 2. Choose the `issue` stream and the `developer` agent. Set approval to `required` while testing.
 3. Enter this condition:
 

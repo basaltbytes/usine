@@ -27,9 +27,11 @@ type GrantRowProps = {
   readonly grant: Grant;
   readonly revoke: (id: StandingGrantId) => void;
   readonly pending: boolean;
+  /** Whether the table is of one project, which then has no Project column. */
+  readonly scoped: boolean;
 };
 
-const GrantRow = ({ grant, revoke, pending }: GrantRowProps) => {
+const GrantRow = ({ grant, revoke, pending, scoped }: GrantRowProps) => {
   const project = useScopeName(ProjectScope.make({ project: grant.project }));
   return (
     <TableRow variant="static">
@@ -45,7 +47,7 @@ const GrantRow = ({ grant, revoke, pending }: GrantRowProps) => {
           </TextTooltip>
         )}
       </TableCell>
-      <TableCell>{project}</TableCell>
+      {!scoped && <TableCell>{project}</TableCell>}
       <TableCell>
         <span className="font-mono text-xs">{grant.member.login}</span>
       </TableCell>
@@ -76,9 +78,15 @@ const GrantRow = ({ grant, revoke, pending }: GrantRowProps) => {
   );
 };
 
+type GrantsTableProps = {
+  /** Lists only the standing grants of this project. */
+  readonly project?: string | undefined;
+};
+
 /** The standing grants that the member can read, each with revocation when the member may revoke it. */
-export const GrantsTable = () => {
+export const GrantsTable = ({ project }: GrantsTableProps) => {
   const { data } = useSuspenseQuery(grantsQuery());
+  const grants = data.grants.filter((grant) => project === undefined || grant.project === project);
   const queryClient = useQueryClient();
   const key = grantsQuery().queryKey;
   const revoke = useMutation({
@@ -105,7 +113,7 @@ export const GrantsTable = () => {
   return (
     <div className="space-y-3">
       {revoke.isError && <ErrorAlert message={rejectionMessage(revoke.error)} />}
-      {data.grants.length === 0 ? (
+      {grants.length === 0 ? (
         <EmptyList title={grantCopy.empty.title} description={grantCopy.empty.description} />
       ) : (
         <div className="-mx-2">
@@ -113,7 +121,7 @@ export const GrantsTable = () => {
             <TableHeader>
               <TableRow variant="static">
                 <TableHead>{grantCopy.operation}</TableHead>
-                <TableHead>{grantCopy.project}</TableHead>
+                {project === undefined && <TableHead>{grantCopy.project}</TableHead>}
                 <TableHead>{grantCopy.grantedBy}</TableHead>
                 <TableHead className="hidden md:table-cell">{grantCopy.created}</TableHead>
                 <TableHead className="hidden sm:table-cell">{grantCopy.lastUsed}</TableHead>
@@ -123,12 +131,13 @@ export const GrantsTable = () => {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.grants.map((grant) => (
+              {grants.map((grant) => (
                 <GrantRow
                   key={grant.id}
                   grant={grant}
                   revoke={(id) => revoke.mutate(id)}
                   pending={revoke.isPending && revoke.variables === grant.id}
+                  scoped={project !== undefined}
                 />
               ))}
             </TableBody>

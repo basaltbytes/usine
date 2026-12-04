@@ -1,5 +1,5 @@
 import type { LoopName } from "@usine/core/loop";
-import type { ConfigurationEntityView } from "@usine/orchestrator/operator/http";
+import type { Schema } from "effect";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -11,26 +11,26 @@ import {
   type FlowLabel,
   type RowKey,
 } from "~/features/configuration/lib/flow/graph";
-import { layoutFlow } from "~/features/configuration/lib/flow/layout";
+import { labelSlot, layoutFlow } from "~/features/configuration/lib/flow/layout";
 import type { LoopEdit } from "~/features/configuration/lib/flow/edits";
-import { lines, starts, type FlowLoop, type Labels } from "~/features/configuration/lib/flow/model";
+import { lines, starts, type Labels } from "~/features/configuration/lib/flow/model";
 import type { DraftFailure } from "~/features/configuration/lib/flow/save";
 import { linked, type Focus } from "~/features/configuration/lib/flow/trace";
 import { FlowCanvas } from "./canvas";
-import { FlowContext, type FlowState } from "./context";
+import type { PauseLoop } from "~/features/configuration/components/loops/list";
+import {
+  FlowContext,
+  type FlowAgent,
+  type FlowState,
+  type LabelEditor,
+  type ShownLoop,
+} from "./context";
+import {
+  drawerHeadingId,
+  LoopDrawer,
+} from "~/features/configuration/components/loops/flow/drawer/drawer";
 import { loopButtonId } from "./loop-node";
-import { LoopPanel, panelHeadingId } from "./panel";
 import { useReveal } from "./reveal";
-
-/** A loop as the canvas shows it: with its draft, if it has one, and the read the draft began from. */
-type ShownLoop = {
-  readonly loop: FlowLoop;
-  readonly read: ConfigurationEntityView;
-  readonly agent: string;
-  readonly paused: boolean;
-  /** Whether the loop has a draft that Save would write. */
-  readonly changed: boolean;
-};
 
 /** The canvas's space around the layout: the margin above it and the zoom buttons below. */
 const CANVAS_PADDING = 120;
@@ -40,54 +40,100 @@ type FlowWorkspaceProps = {
   readonly loops: ReadonlyArray<ShownLoop>;
   readonly declared: Labels;
   readonly editable: boolean;
+  /** The label editing, or `null` where the member can't change labels. */
+  readonly labelEditor: LabelEditor | null;
   readonly failures: ReadonlyMap<LoopName, DraftFailure>;
   readonly edit: (loop: LoopName, edit: LoopEdit) => void;
+  readonly setField: (loop: LoopName, path: string, value: Schema.Json | undefined) => void;
   readonly reload: (loop: LoopName) => void;
+  /** The roster's agents, for the drawer's agent choice. */
+  readonly roster: ReadonlyArray<FlowAgent>;
+  /** The project's loops, by name, for the drawer's fix loop. */
+  readonly projectLoops: ReadonlyArray<string>;
+  readonly pause: PauseLoop | null;
 };
 
 /**
- * The canvas of a project's loops and the side panel of the selected loop. It renders inside a
- * `ReactFlowProvider`.
+ * The canvas of a project's loops and the drawer of the selected loop, which floats over the
+ * canvas's right side. It renders inside a `ReactFlowProvider`.
  */
 export const FlowWorkspace = ({
   row,
   loops,
   declared,
   editable,
+  labelEditor,
   failures,
   edit,
+  setField,
   reload,
+  roster,
+  projectLoops,
+  pause,
 }: FlowWorkspaceProps) => {
   const [selected, setSelected] = useState<Focus | null>(null);
   const [hovered, setHovered] = useState<Focus | null>(null);
   const [open, setOpen] = useState<RowKey | null>(null);
+  const [creating, setCreating] = useState(false);
   const pane = useRef<HTMLDivElement>(null);
   const reveal = useReveal();
   const flowLoops = loops.map(({ loop }) => loop);
-  const focus = hovered ?? selected;
+  const flowLines = lines(flowLoops);
+  const flowStarts = starts(flowLoops);
+  // A node or line that an edit removed, such as a renamed label, sends no pointer leave event:
+  // a hover or selection of it is ignored.
+  const shown = (target: Focus | null) => {
+    switch (target?.kind) {
+      case undefined:
+        return false;
+      case "label":
+        return row.some(({ name }) => name === target.name);
+      case "loop":
+        return flowLoops.some(({ name }) => name === target.name);
+      case "line":
+        return [...flowLines, ...flowStarts].some(({ id }) => id === target.id);
+    }
+  };
+  const focus = [hovered, selected].find(shown) ?? null;
   const layout = layoutFlow(
     row.map(({ name }) => name),
     layoutLoops(row, flowLoops, open),
   );
+  // Only an admin adds a label.
+  const slot = labelEditor?.declares === true ? labelSlot(layout) : null;
+  const height = slot === null ? layout.height : slot.y + slot.height;
   const panel =
     selected?.kind === "loop" ? loops.find(({ loop }) => loop.name === selected.name) : undefined;
   const select = (next: Focus | null) => {
     flushSync(() => setSelected(next));
     if (next?.kind !== "loop") return;
-    // The panel narrows the canvas: the selected loop stays in view, and the panel takes the focus.
-    reveal(pane.current, document.getElementById(loopButtonId(next.name)));
-    document.getElementById(panelHeadingId)?.focus();
+    // The drawer covers the canvas's right side: the selected loop pans clear of it, and the
+    // drawer takes the focus. A focus scroll would also move the page, so none happens.
+    const drawer = document.querySelector('[data-slot="flow-drawer"]');
+    const floating = drawer !== null && getComputedStyle(drawer).position === "fixed";
+    const covered =
+      floating && pane.current !== null
+        ? Math.max(
+            0,
+            pane.current.getBoundingClientRect().right - drawer.getBoundingClientRect().left,
+          )
+        : 0;
+    reveal(pane.current, document.getElementById(loopButtonId(next.name)), covered);
+    document.getElementById(drawerHeadingId)?.focus({ preventScroll: true });
   };
   const closePanel = () => {
     if (selected?.kind !== "loop") return;
     flushSync(() => setSelected(null));
-    document.getElementById(loopButtonId(selected.name))?.focus();
+    document.getElementById(loopButtonId(selected.name))?.focus({ preventScroll: true });
   };
   const state: FlowState = {
     editable,
+    labelEditor,
+    creating,
+    setCreating,
     declared,
     labels: row,
-    lit: focus === null ? null : linked(focus, flowLoops, lines(flowLoops), starts(flowLoops)),
+    lit: focus === null ? null : linked(focus, flowLoops, flowLines, flowStarts),
     selected,
     failures,
     open,
@@ -95,6 +141,7 @@ export const FlowWorkspace = ({
     select,
     hover: setHovered,
     edit,
+    setField,
   };
   const escape = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || selected === null) return;
@@ -111,13 +158,13 @@ export const FlowWorkspace = ({
   return (
     <FlowContext value={state}>
       <div
-        style={{ "--flow-height": `${layout.height + CANVAS_PADDING}px` }}
-        className="flex flex-col overflow-hidden rounded-lg border border-border md:h-(--flow-height) md:max-h-[calc(100dvh-12rem)] md:min-h-136 md:flex-row"
+        style={{ "--flow-height": `${height + CANVAS_PADDING}px` }}
+        className="flex flex-col md:min-h-(--flow-height)"
         onKeyDown={escape}
       >
         <div
           ref={pane}
-          className="relative h-96 min-w-0 md:h-auto md:flex-1"
+          className="relative h-96 min-w-0 md:h-(--flow-height)"
           // Only keyboard focus pans: a pan on a pointer's focus would move the node from under it
           // before the click.
           onFocus={(event) => {
@@ -146,14 +193,18 @@ export const FlowWorkspace = ({
                 ]),
               )
             }
+            slot={slot}
           />
         </div>
         {panel !== undefined && (
-          <LoopPanel
+          <LoopDrawer
             key={panel.loop.name}
-            loop={panel.loop}
-            agent={panel.agent}
-            read={panel.read}
+            entry={panel}
+            roster={roster}
+            loops={projectLoops}
+            failure={failures.get(panel.loop.name)}
+            pause={pause}
+            pane={pane}
             reload={() => reload(panel.loop.name)}
             close={closePanel}
           />

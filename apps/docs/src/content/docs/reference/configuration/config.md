@@ -73,7 +73,7 @@ usine config log agent developer
 
 Output has tab-separated revision number, actor, ISO 8601 UTC time, and message in ascending order. An empty history prints no rows.
 
-In the web UI, **Configuration > History** shows revisions, export-format diffs, and revert controls. Revision buttons align with the content column. Expand a revision to see a diff that starts with the `---` and `+++` file headers. Choose an **Entity type**, enter an **Entity name**, and select **Filter history** to restrict the list to one entity. For loops, use the qualified name, such as `usine/start-dev`; for settings, use `instance`. The `kind` and `identifier` URL parameters preserve the filter when you share the link. **All entities** clears the filter. You can filter by a deleted entity's name.
+In the web UI, **Instance > History** shows revisions, export-format diffs, and revert controls. A project's **History** page lists only the revisions that changed the project, its loops, its repositories, or its role bindings. Revision buttons align with the content column. Expand a revision to see a diff that starts with the `---` and `+++` file headers. Choose an **Entity type**, enter an **Entity name**, and select **Filter history** to restrict the list to one entity. For loops, use the qualified name, such as `usine/start-dev`; for settings, use `instance`. The `kind` and `identifier` URL parameters preserve the filter when you share the link. **All entities** clears the filter. You can filter by a deleted entity's name.
 
 Repository links on configuration pages show the owner's GitHub avatar. The repository's initial appears while the image loads or if it fails.
 
@@ -125,7 +125,7 @@ The UI refuses a revision that requires a restart or fails preflight. CLI comman
 
 When usine opens the configuration store, it removes `coordinator`, `parent_model`, and `parent_effort` from the settings and from each agent, because earlier versions stored them and usine ignores them. It records the change as one configuration revision without an actor, with the message `Removed coordinator, parent_model, and parent_effort, which usine ignores`, and logs `Removed stored keys that usine ignores` for each entity.
 
-A stored loop that still declares outcome labels, which `labels.outcomes` replaces, is quarantined: usine runs the other loops and shows the stored value in **Configuration > History**. Rewrite the loop to run it again. See [Retired outcome labels](/reference/configuration/loops/#retired-outcome-labels).
+A stored loop that still declares outcome labels, which `labels.outcomes` replaces, is quarantined: usine runs the other loops and shows the stored value in **Instance > History**. Rewrite the loop to run it again. See [Retired outcome labels](/reference/configuration/loops/#retired-outcome-labels).
 
 If the configuration is still invalid after the change, usine keeps the stored values and logs `Kept stored values; the upgraded configuration is invalid` with the problems. Reverting a revision reads the values of earlier revisions without these keys.
 

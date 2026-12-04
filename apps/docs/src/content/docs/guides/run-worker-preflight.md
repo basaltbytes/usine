@@ -11,7 +11,7 @@ Instance admin access and a worker with no running attempt or other preflight.
 
 ## Procedure
 
-1. Open **Configuration > Workers** and select the worker.
+1. Open **Instance > Workers** and select the worker.
 2. Read its last check results and fix each failing capability on the worker or in its stored connection.
 3. Select **Run preflight** and inspect the updated checks and remediation messages.
 

@@ -136,23 +136,27 @@ it.each([390])(
         client.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
         await router.navigate({ to: "/members" });
         await expect.element(page.getByRole("columnheader", { name: "Bindings" })).toBeVisible();
-        for (const [role, name] of [
-          ["admin · Instance", "instance-admin"],
-          ["operator · usine", "project-operator"],
-          ["viewer · usine", "project-viewer"],
+        for (const [role, href] of [
+          ["admin · Instance", "/configuration/access/instance-admin"],
+          ["operator · usine", "/projects/usine/access/project-operator"],
+          ["viewer · usine", "/projects/usine/access/project-viewer"],
         ] as const) {
           await expect
             .element(page.getByRole("link", { name: role, exact: true }))
-            .toHaveAttribute("href", `/configuration/bindings/${name}`);
+            .toHaveAttribute("href", href);
         }
         await expect.element(page.getByText("No bindings", { exact: true })).toBeVisible();
         expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
         await commands.configurationEditorScreenshot(`776-members-${device}-${theme}`);
         for (const binding of bindings) {
-          await router.navigate({
-            to: "/configuration/bindings/$binding",
-            params: { binding: binding.name },
-          });
+          await router.navigate(
+            binding.scope._tag === "Project"
+              ? {
+                  to: "/projects/$project/access/$binding",
+                  params: { project: binding.scope.project, binding: binding.name },
+                }
+              : { to: "/configuration/access/$binding", params: { binding: binding.name } },
+          );
           await page.getByRole("button", { name: "Edit", exact: true }).click();
           await page.getByRole("button", { name: "Edit as text", exact: true }).click();
           const source = page.getByRole("textbox", { name: "Configuration text", exact: true });

@@ -964,7 +964,7 @@ const resumeCases: ReadonlyArray<{
     access: null,
     facts: [
       "Worktree /worker/Philippe's repo",
-      "Worker retired-worker is no longer in Configuration > Workers",
+      "Worker retired-worker is no longer in Instance > Workers",
     ],
     command: String.raw`cd -- '/worker/Philippe'\''s repo' && claude --resume 'native-session'`,
   },

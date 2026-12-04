@@ -14,7 +14,7 @@ export const cardConflictLabel = "Conflicts with base";
 export const cardAttentionLabel = "Needs attention";
 
 export const proposedLanesHint =
-  "Proposed lanes are read-only. Add lanes with labels in Configuration > Projects to enable moves.";
+  "Proposed lanes are read-only. Add lanes with labels in the project's Settings to enable moves.";
 
 export const runHistoryLoading = "Loading runs…";
 export const runHistoryFailed = "Could not load runs. Retry";

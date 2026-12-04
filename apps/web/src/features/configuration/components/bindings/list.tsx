@@ -1,5 +1,5 @@
-import { Link, useNavigate } from "@tanstack/react-router";
-import type { GitHubUserId } from "@usine/core/access";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
 import type { ConfigurationView } from "@usine/orchestrator/operator";
 import { FillCell } from "~/components/fill-cell";
 import {
@@ -10,8 +10,9 @@ import {
   TableHeader,
   TableRow,
 } from "~/components/ui/table";
-import { ListEmpty } from "~/features/configuration/components/list-empty";
-import { ConfigurationPage } from "~/features/configuration/components/section";
+import { EmptyList } from "~/components/empty-list";
+import { DetailSection } from "~/features/configuration/components/section";
+import { membersQuery } from "~/lib/members/queries";
 import { OpeningRow, rowLinkClass } from "~/components/opening-row";
 import { bindingCopy, emptyListCopy, plural } from "~/features/configuration/strings";
 
@@ -25,21 +26,24 @@ const projectName = (configuration: ConfigurationView, { scope }: Binding) =>
 type BindingRowProps = {
   readonly binding: Binding;
   readonly member: string | undefined;
+  /** The name of the project of the binding's scope, shown only on the instance's page. */
   readonly project: string | undefined;
+  readonly scoped: boolean;
 };
 
-const BindingRow = ({ binding, member, project }: BindingRowProps) => {
+const BindingRow = ({ binding, member, project, scoped }: BindingRowProps) => {
   const navigate = useNavigate();
-  const params = { binding: binding.name };
+  const link =
+    binding.scope._tag === "Project"
+      ? linkOptions({
+          to: "/projects/$project/access/$binding",
+          params: { project: binding.scope.project, binding: binding.name },
+        })
+      : linkOptions({ to: "/configuration/access/$binding", params: { binding: binding.name } });
   return (
-    <OpeningRow open={() => void navigate({ to: "/configuration/bindings/$binding", params })}>
+    <OpeningRow open={() => void navigate(link)}>
       <TableCell size="roomy">
-        <Link
-          to="/configuration/bindings/$binding"
-          params={params}
-          onClick={(event) => event.stopPropagation()}
-          className={rowLinkClass}
-        >
+        <Link {...link} onClick={(event) => event.stopPropagation()} className={rowLinkClass}>
           {binding.name}
         </Link>
       </TableCell>
@@ -51,58 +55,68 @@ const BindingRow = ({ binding, member, project }: BindingRowProps) => {
         )}
       </TableCell>
       <TableCell>{bindingCopy.roles[binding.role]}</TableCell>
-      <FillCell className="hidden whitespace-normal sm:table-cell">
-        {binding.scope._tag === "Instance" ? (
-          <span className="text-muted-foreground">{bindingCopy.instance}</span>
-        ) : (
-          (project ?? binding.scope.project)
-        )}
-      </FillCell>
+      {scoped ? (
+        <FillCell />
+      ) : (
+        <FillCell className="hidden whitespace-normal sm:table-cell">
+          {binding.scope._tag === "Instance" ? (
+            <span className="text-muted-foreground">{bindingCopy.instance}</span>
+          ) : (
+            (project ?? binding.scope.project)
+          )}
+        </FillCell>
+      )}
     </OpeningRow>
   );
 };
 
-type BindingsListProps = {
+type BindingsSectionProps = {
   readonly configuration: ConfigurationView;
-  readonly members: ReadonlyArray<{ readonly id: GitHubUserId; readonly login: string }>;
-  readonly initialMember: string | undefined;
+  /** Lists the role bindings whose scope is this project; without it, those of the instance. */
+  readonly project?: string | undefined;
 };
 
-/** `initialMember` opens the creation form with that member's login preselected. */
-export const BindingsList = ({ configuration, members, initialMember }: BindingsListProps) => (
-  <ConfigurationPage
-    key={initialMember}
-    title={bindingCopy.title}
-    createKind="binding"
-    initialMember={initialMember}
-    empty={configuration.bindings.length === 0}
-    counts={plural(configuration.bindings.length, "role binding")}
-  >
-    {configuration.bindings.length === 0 ? (
-      <ListEmpty {...emptyListCopy.binding} />
-    ) : (
-      <div className="-mx-2">
-        <Table>
-          <TableHeader>
-            <TableRow variant="static">
-              <TableHead>Role binding</TableHead>
-              <TableHead>{bindingCopy.member}</TableHead>
-              <TableHead>{bindingCopy.role}</TableHead>
-              <TableHead className="hidden sm:table-cell">{bindingCopy.scope}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {configuration.bindings.map((binding) => (
-              <BindingRow
-                key={binding.name}
-                binding={binding}
-                member={members.find(({ id }) => id === binding.member)?.login}
-                project={projectName(configuration, binding)}
-              />
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    )}
-  </ConfigurationPage>
-);
+/** The role bindings of one scope. Only an instance admin can read the members that it names. */
+export const BindingsSection = ({ configuration, project }: BindingsSectionProps) => {
+  const { data: members } = useSuspenseQuery(membersQuery());
+  const bindings = configuration.bindings.filter(({ scope }) =>
+    project === undefined
+      ? scope._tag === "Instance"
+      : scope._tag === "Project" && scope.project === project,
+  );
+  return (
+    <DetailSection title={bindingCopy.title} aside={plural(bindings.length, "role binding")}>
+      {bindings.length === 0 ? (
+        <EmptyList {...emptyListCopy.binding} />
+      ) : (
+        <div className="-mx-2">
+          <Table>
+            <TableHeader>
+              <TableRow variant="static">
+                <TableHead>Role binding</TableHead>
+                <TableHead>{bindingCopy.member}</TableHead>
+                <TableHead>{bindingCopy.role}</TableHead>
+                {project === undefined ? (
+                  <TableHead className="hidden sm:table-cell">{bindingCopy.scope}</TableHead>
+                ) : (
+                  <TableHead />
+                )}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {bindings.map((binding) => (
+                <BindingRow
+                  key={binding.name}
+                  binding={binding}
+                  member={members.find(({ id }) => id === binding.member)?.login}
+                  project={projectName(configuration, binding)}
+                  scoped={project !== undefined}
+                />
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </DetailSection>
+  );
+};

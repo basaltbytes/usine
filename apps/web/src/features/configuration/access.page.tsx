@@ -1,0 +1,82 @@
+import { useSuspenseQuery } from "@tanstack/react-query";
+import type { Project } from "@usine/config/project";
+import type { ConfigurationView } from "@usine/orchestrator/operator";
+import { BindingsSection } from "~/features/configuration/components/bindings/list";
+import { AllowedCalls } from "~/features/configuration/components/grants/calls";
+import { GrantsTable } from "~/features/configuration/components/grants/grants";
+import { ConfigurationPage, DetailSection } from "~/features/configuration/components/section";
+import { entityKey } from "~/features/configuration/lib/entities";
+import { bindingCopy, grantCopy } from "~/features/configuration/strings";
+import { navigationCopy } from "~/lib/configuration/strings";
+import { membersQuery } from "~/lib/members/queries";
+import { useCan } from "~/lib/permissions";
+
+type ProjectAccessProps = {
+  readonly configuration: ConfigurationView;
+  readonly project: Project;
+};
+
+/** A project's Access page: its role bindings, for an instance admin, and its standing grants. */
+export const ProjectAccess = ({ configuration, project }: ProjectAccessProps) => {
+  const admin = useCan("admin");
+  return (
+    <ConfigurationPage title={navigationCopy.access} createKind="binding" project={project.id}>
+      {admin && <BindingsSection configuration={configuration} project={project.id} />}
+      <DetailSection title={grantCopy.title}>
+        <p className="max-w-2xl text-muted-foreground">{grantCopy.description}</p>
+        <GrantsTable project={project.id} />
+      </DetailSection>
+    </ConfigurationPage>
+  );
+};
+
+type InstanceAccessProps = {
+  readonly configuration: ConfigurationView;
+  /** Opens the form for a new role binding with this member's login selected. */
+  readonly initialMember: string | undefined;
+};
+
+/**
+ * The instance's Access page: the role bindings whose scope is the instance, for an instance
+ * admin, and the calls that supervisor turns ran. A standing grant always has a project, so it is
+ * on that project's Access page.
+ */
+export const InstanceAccess = ({ configuration, initialMember }: InstanceAccessProps) => {
+  const admin = useCan("admin");
+  return (
+    <ConfigurationPage
+      key={initialMember}
+      title={navigationCopy.access}
+      createKind="binding"
+      initialMember={admin ? initialMember : undefined}
+    >
+      {admin && <BindingsSection configuration={configuration} />}
+      <DetailSection title={grantCopy.calls}>
+        <p className="max-w-2xl text-muted-foreground">{grantCopy.callsDescription}</p>
+        <AllowedCalls />
+      </DetailSection>
+    </ConfigurationPage>
+  );
+};
+
+type BindingDetailProps = {
+  readonly name: string;
+  readonly configuration: ConfigurationView;
+};
+
+/** The page of one role binding: its member, role, and scope, with the editor. */
+export const BindingDetail = ({ name, configuration }: BindingDetailProps) => {
+  const { data: members } = useSuspenseQuery(membersQuery());
+  const binding = configuration.bindings.find((entry) => entry.name === name);
+  return (
+    <ConfigurationPage title={name} entity={entityKey("binding", name)}>
+      {binding !== undefined && (
+        <p>
+          {members.find(({ id }) => id === binding.member)?.login ?? bindingCopy.unenrolledMember} ·{" "}
+          {binding.role} ·{" "}
+          {binding.scope._tag === "Instance" ? bindingCopy.instance : binding.scope.project}
+        </p>
+      )}
+    </ConfigurationPage>
+  );
+};

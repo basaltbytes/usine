@@ -194,7 +194,7 @@ export const SetupPage = ({ error }: SetupPageProps) => {
           ) : (
             <Button
               disabled={activate.isPending}
-              onClick={() => activate.mutate("/configuration/repositories")}
+              onClick={() => activate.mutate("/configuration/settings")}
             >
               {activate.isPending ? openingInstance : pickRepositories}
             </Button>

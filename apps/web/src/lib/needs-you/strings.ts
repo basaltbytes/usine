@@ -115,7 +115,7 @@ export const needCopy = (need: NeedView, harnessLabel: (id: Harness) => string):
     }),
     ConfigFileNeed: ({ kind, error }) => ({
       title: kind === "loop" ? "Loop file not loaded" : "Agent file not loaded",
-      detail: `${error.file}: ${error.message.replace(/\.$/u, "")}. Fix the file, then reload the configuration from Configuration > Loops`,
+      detail: `${error.file}: ${error.message.replace(/\.$/u, "")}. Fix the file, then reload the configuration`,
       repository: null,
       runId: null,
     }),
@@ -147,8 +147,8 @@ export const needCopy = (need: NeedView, harnessLabel: (id: Harness) => string):
       title: "Worker not configured",
       detail:
         running > 0
-          ? `${worker} is not in Configuration > Workers. ${running} ${running === 1 ? "attempt" : "attempts"} still running on it. Discard the leftovers after they end`
-          : `${worker} is not in Configuration > Workers. Startup does not reconcile the ${attempts} recorded ${attempts === 1 ? "attempt" : "attempts"} on it. Add the worker back and restart usine up, or discard the leftovers`,
+          ? `${worker} is not in Instance > Workers. ${running} ${running === 1 ? "attempt" : "attempts"} still running on it. Discard the leftovers after they end`
+          : `${worker} is not in Instance > Workers. Startup does not reconcile the ${attempts} recorded ${attempts === 1 ? "attempt" : "attempts"} on it. Add the worker back and restart usine up, or discard the leftovers`,
       repository: null,
       runId: null,
     }),

@@ -23,6 +23,8 @@ type ConflictProps = {
   /** What the conflict means and what reloading keeps, when it isn't the text editor's draft. */
   readonly message?: string;
   readonly reloadLabel?: string;
+  /** Whether Reload is unavailable for now, such as while a save runs. */
+  readonly disabled?: boolean;
 };
 
 export const Conflict = ({
@@ -32,6 +34,7 @@ export const Conflict = ({
   reload,
   message = editorCopy.conflict,
   reloadLabel = editorCopy.reload,
+  disabled = false,
 }: ConflictProps) => {
   const current = useQuery({ ...entityQuery(entity), staleTime: 0, refetchOnMount: "always" });
   const deleted =
@@ -56,6 +59,7 @@ export const Conflict = ({
           <div>
             <Button
               variant="outline"
+              disabled={disabled}
               onClick={() => {
                 reload({ text, number: loadedNumber });
               }}

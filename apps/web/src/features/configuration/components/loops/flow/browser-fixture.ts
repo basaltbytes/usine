@@ -14,10 +14,19 @@ export type LoopFlowStore = {
    * cycle limit, a new outcome `approved-elsewhere`, and a blocked change that adds `needs-design`.
    */
   readonly changedElsewhere?: ReadonlyArray<string>;
+  /** Labels that another member recolors after the page read them, just before the page saves. */
+  readonly labelsChangedElsewhere?: ReadonlyArray<string>;
   /**
    * Validation problems that the store returns for a save of a loop, by loop name. A problem names
    * the saved loop unless it names another loop in `loop`.
    */
+  /** Problems that the loop check returns for a loop, by loop name, whatever its value. */
+  readonly checks?: Readonly<
+    Record<
+      string,
+      ReadonlyArray<{ readonly path: ReadonlyArray<string>; readonly message: string }>
+    >
+  >;
   readonly invalid?: Readonly<
     Record<
       string,
@@ -30,12 +39,23 @@ export type LoopFlowStore = {
   >;
 };
 
-type Write = { readonly loop: string; readonly value: unknown; readonly expected: number };
+/** A write of a configuration entity; a deletion has no value. */
+export type EntityWrite = {
+  readonly kind: string;
+  readonly identifier: string;
+  readonly value: unknown;
+  readonly expected: number;
+};
 
-const writes = new WeakMap<Page, Array<Write>>();
+const writes = new WeakMap<Page, Array<EntityWrite>>();
 
 const Replacement = Schema.Struct({ value: Schema.Unknown, expected: Schema.Finite });
+const Deletion = Schema.Struct({ expected: Schema.Finite });
 const JsonRecord = Schema.Record(Schema.String, Schema.Unknown);
+const ShownConfiguration = Schema.Struct({
+  labels: Schema.Array(JsonRecord),
+  projects: Schema.Array(JsonRecord),
+});
 const DeclaredLabels = Schema.Struct({ value: JsonRecord });
 
 /** Returns the form JSON of `loop` after the other member's revision. */
@@ -68,9 +88,81 @@ export const loopFlowResponses = async (
 ) => {
   const values = new Map(Object.entries(store.loops));
   const pending = new Set(store.changedElsewhere ?? []);
-  const log: Array<Write> = [];
+  const pendingLabels = new Set(store.labelsChangedElsewhere ?? []);
+  const log: Array<EntityWrite> = [];
   writes.set(page, log);
   let head = 7;
+  const shown = Schema.decodeUnknownSync(ShownConfiguration)(JSON.parse(store.configuration));
+  const labels = new Map<string, unknown>(shown.labels.map((label) => [String(label.name), label]));
+  const projects = new Map<string, unknown>(
+    shown.projects.map((project) => [String(project.id), project]),
+  );
+  /** The configuration view, with the labels and projects that the store has now. */
+  const configuration = () =>
+    JSON.stringify({
+      ...Schema.decodeUnknownSync(JsonRecord)(JSON.parse(store.configuration)),
+      labels: [...labels.values()],
+      projects: [...projects.values()],
+    });
+  const revision = (kind: string, identifier: string) => ({
+    number: head,
+    actor: "operator",
+    time: "2026-12-04T10:00:00.000Z",
+    message: null,
+    entities: [{ kind, identifier }],
+    changes: [],
+  });
+  const stale = (expected: number) => ({
+    status: 409,
+    json: {
+      error: "StaleRevision",
+      message: "The configuration changed since this editor read it.",
+      expected,
+      current: head,
+    },
+  });
+  const notFound = {
+    status: 404,
+    json: { error: "ConfigurationNotFound", message: "Entity not found" },
+  };
+  /** Serves the reads and writes of the labels or projects in `entities`, by identifier. */
+  const entityRoutes = (kind: "label" | "project", entities: Map<string, unknown>) =>
+    page.route(`**/api/configuration/entities/${kind}/*`, async (route) => {
+      const request = route.request();
+      const identifier = decodeURIComponent(
+        new URL(request.url()).pathname.split("/").at(-1) ?? "",
+      );
+      const found = entities.get(identifier);
+      if (request.method() === "GET") {
+        await route.fulfill(
+          found === undefined
+            ? notFound
+            : { json: { key: { kind, identifier }, value: found, text: "", number: head } },
+        );
+        return;
+      }
+      if (kind === "label" && pendingLabels.delete(identifier) && found !== undefined) {
+        entities.set(identifier, {
+          ...Schema.decodeUnknownSync(JsonRecord)(found),
+          color: "000000",
+        });
+        head += 1;
+      }
+      const removing = request.method() === "DELETE";
+      const { expected } = Schema.decodeUnknownSync(Deletion)(request.postDataJSON());
+      const value = removing
+        ? null
+        : Schema.decodeUnknownSync(Replacement)(request.postDataJSON()).value;
+      log.push({ kind, identifier, value, expected });
+      if (expected !== head) {
+        await route.fulfill(stale(expected));
+        return;
+      }
+      if (removing) entities.delete(identifier);
+      else entities.set(identifier, value);
+      head += 1;
+      await route.fulfill({ json: revision(kind, identifier) });
+    });
   const entity = (loop: string) => {
     const stored = values.get(loop);
     return stored === undefined
@@ -98,8 +190,20 @@ export const loopFlowResponses = async (
     }),
   );
   await page.route("**/api/configuration", (route) =>
-    route.fulfill({ contentType: "application/json", body: store.configuration }),
+    route.fulfill({ contentType: "application/json", body: configuration() }),
   );
+  await page.route("**/api/configuration/head", (route) =>
+    route.fulfill({ json: { number: head } }),
+  );
+  await entityRoutes("label", labels);
+  await entityRoutes("project", projects);
+  // The loop check is a dry run: it answers with the test's problems for the loop and saves nothing.
+  await page.route("**/api/configuration/loops/check", (route) => {
+    const { name } = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String }))(
+      route.request().postDataJSON(),
+    );
+    return route.fulfill({ json: { problems: store.checks?.[name] ?? [] } });
+  });
   await page.route("**/api/configuration/entities/loop/*", async (route) => {
     const request = route.request();
     const loop = decodeURIComponent(new URL(request.url()).pathname.split("/").at(-1) ?? "");
@@ -113,7 +217,7 @@ export const loopFlowResponses = async (
       return;
     }
     const { value, expected } = Schema.decodeUnknownSync(Replacement)(request.postDataJSON());
-    log.push({ loop, value, expected });
+    log.push({ kind: "loop", identifier: loop, value, expected });
     const before = values.get(loop);
     if (pending.delete(loop) && before !== undefined) {
       values.set(loop, {
@@ -139,15 +243,7 @@ export const loopFlowResponses = async (
       return;
     }
     if (expected !== head) {
-      await route.fulfill({
-        status: 409,
-        json: {
-          error: "StaleRevision",
-          message: "The configuration changed since this editor read it.",
-          expected,
-          current: head,
-        },
-      });
+      await route.fulfill(stale(expected));
       return;
     }
     const stored = values.get(loop);
@@ -167,4 +263,10 @@ export const loopFlowResponses = async (
 };
 
 /** Returns the loop saves that the store received, in order. */
-export const loopFlowWrites = ({ page }: { readonly page: Page }) => writes.get(page) ?? [];
+export const loopFlowWrites = ({ page }: { readonly page: Page }) =>
+  (writes.get(page) ?? [])
+    .filter(({ kind }) => kind === "loop")
+    .map(({ identifier, value, expected }) => ({ loop: identifier, value, expected }));
+
+/** Returns every entity write that the store received, in order. */
+export const flowEntityWrites = ({ page }: { readonly page: Page }) => writes.get(page) ?? [];

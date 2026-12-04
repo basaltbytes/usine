@@ -50,8 +50,8 @@ export const LoadedLoop = ({ loop, configuration, pause }: LoadedLoopProps) => {
               <span>
                 Trigger uses{" "}
                 {loop.undeclaredLabels.length === 1 ? "an undeclared label" : "undeclared labels"}:{" "}
-                {loop.undeclaredLabels.join(", ")}. usine creates only the labels in Configuration
-                &gt; Labels.
+                {loop.undeclaredLabels.join(", ")}. usine creates only declared labels; declare one
+                in the Flow view.
               </span>
             </p>
           )}

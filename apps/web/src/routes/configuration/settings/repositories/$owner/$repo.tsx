@@ -4,11 +4,11 @@ import { configurationQuery } from "~/lib/configuration/queries";
 import { RepositoryDetail } from "~/features/configuration/components/repositories/detail";
 
 const Repository = () => {
-  const { owner, name } = Route.useParams();
+  const { owner, repo } = Route.useParams();
   const { data } = useSuspenseQuery(configurationQuery());
-  return <RepositoryDetail owner={owner} name={name} configuration={data} />;
+  return <RepositoryDetail owner={owner} name={repo} configuration={data} />;
 };
 
-export const Route = createFileRoute("/configuration/repositories/$owner/$name")({
+export const Route = createFileRoute("/configuration/settings/repositories/$owner/$repo")({
   component: Repository,
 });

@@ -1,8 +1,9 @@
+import { loopParams } from "~/lib/configuration/loops";
 import { Link } from "@tanstack/react-router";
 import { useId, type ReactNode } from "react";
 import { NotLoaded } from "~/features/configuration/components/section";
+import { shortName } from "~/features/configuration/lib/flow/model";
 import { flowCopy } from "~/features/configuration/strings";
-import { shortName } from "./row";
 
 type StripProps = {
   readonly title: string;
@@ -27,17 +28,20 @@ const Strip = ({ title, description, children }: StripProps) => {
   );
 };
 
-type ScheduleStripProps = { readonly loops: ReadonlyArray<string> };
+type ScheduleStripProps = {
+  readonly project: string;
+  readonly loops: ReadonlyArray<string>;
+};
 
 /** The project's schedule loops by name. They change no labels, so the canvas has no node for them. */
-export const ScheduleStrip = ({ loops }: ScheduleStripProps) => (
+export const ScheduleStrip = ({ project, loops }: ScheduleStripProps) => (
   <Strip title={flowCopy.schedules.title} description={flowCopy.schedules.description}>
     <ul className="flex flex-wrap gap-x-5 gap-y-1">
       {loops.map((loop) => (
         <li key={loop}>
           <Link
-            to="/configuration/loops/$loop"
-            params={{ loop }}
+            to="/projects/$project/loops/$loop"
+            params={loopParams(loop, project)}
             className="font-mono text-sm text-primary hover:underline"
           >
             {shortName(loop)}
@@ -54,21 +58,24 @@ export type QuarantinedNode = {
   readonly message: string;
 };
 
-type QuarantinedStripProps = { readonly loops: ReadonlyArray<QuarantinedNode> };
+type QuarantinedStripProps = {
+  readonly project: string;
+  readonly loops: ReadonlyArray<QuarantinedNode>;
+};
 
 /** The project's loops that didn't load, each with its error. They have no rows. */
-export const QuarantinedStrip = ({ loops }: QuarantinedStripProps) => (
+export const QuarantinedStrip = ({ project, loops }: QuarantinedStripProps) => (
   <Strip title={flowCopy.quarantined.title} description={flowCopy.quarantined.consequence}>
     <ul className="flex flex-wrap gap-3">
       {loops.map(({ name, message }) => (
         <li
           key={name}
-          className="flex w-57 flex-col gap-1.5 rounded-lg border border-destructive/40 bg-popover px-3 py-2.5 shadow-raised"
+          className="flex w-84 flex-col gap-1.5 rounded-lg border border-destructive/40 bg-popover px-3 py-2.5 shadow-raised"
         >
           <span className="flex items-center gap-2">
             <Link
-              to="/configuration/loops/$loop"
-              params={{ loop: name }}
+              to="/projects/$project/loops/$loop"
+              params={loopParams(name, project)}
               className="min-w-0 truncate font-mono text-sm font-medium text-primary hover:underline"
             >
               {shortName(name)}

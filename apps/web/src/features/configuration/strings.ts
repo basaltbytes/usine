@@ -6,7 +6,6 @@ import { UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
 import type { LoopPermissions } from "@usine/core/loop";
 import { CONTAINER_LIMITS, type ContainerLimit, type WorkerKind } from "@usine/core/worker";
 import type {
-  ConfigurationView,
   ContainerView,
   LoopFileView,
   PreflightCheckView,
@@ -178,11 +177,13 @@ export const preflightSummary = (worker: WorkerConfigurationView): PreflightSumm
 };
 
 /** Returns the count text for the Loops heading, for example `5 loops, 1 paused, 1 not loaded`. */
-export const loopCounts = (configuration: ConfigurationView): string => {
-  const paused = configuration.loops.filter(({ paused: isPaused }) => isPaused).length;
-  const quarantined = configuration.quarantinedLoops.length;
+export const loopCounts = (
+  loops: ReadonlyArray<{ readonly paused: boolean }>,
+  quarantined: number,
+): string => {
+  const paused = loops.filter(({ paused: isPaused }) => isPaused).length;
   return [
-    plural(configuration.loops.length, "loop"),
+    plural(loops.length, "loop"),
     ...(paused > 0 ? [`${paused} paused`] : []),
     ...(quarantined > 0 ? [`${quarantined} not loaded`] : []),
   ].join(", ");
@@ -259,8 +260,14 @@ export const emptyListCopy = {
   { title: string; description: string }
 >;
 
-export const noProjectForLoop = "Creating a loop requires a project.";
-export const openProjects = "Open Projects";
+export const repositoryCount = (count: number): string =>
+  count === 1 ? "1 repository" : `${count} repositories`;
+
+export const unassignedCopy = {
+  title: "Repositories without a project",
+  description:
+    "Register a repository here, then add it to a project: open the project's Settings and select Edit. Loops run only on the repositories of a project.",
+};
 
 /** What each step of a configuration save does, as a slow save shows it. */
 const saveSteps = {
@@ -551,8 +558,7 @@ export const loopFormCopy = {
   triggerWithout: "Without: none of",
   triggerLabelsHint:
     "Labels compare ignoring case. With a label chosen, the condition is optional and can hold the checks that aren't labels.",
-  noDeclaredLabels:
-    "No labels declared. Declare them in Configuration > Labels to choose them here.",
+  noDeclaredLabels: "No labels declared. Declare them in the Flow view to choose them here.",
   prompt: "Prompt (Markdown)",
   repositories: "Repositories",
   tags: "Tags",
@@ -595,6 +601,9 @@ export const loopFormCopy = {
 };
 
 export const projectCopy = {
+  noRepositories: "No repositories",
+  addRepository:
+    "To add a repository, select Edit and choose it under Repositories. A repository that usine doesn't have yet is registered first, in Instance > Settings.",
   invalidId: "Use lowercase letters, numbers, and hyphens for the project ID",
   title: "Projects",
   chooseProject: "Choose a project",
@@ -697,7 +706,9 @@ export const machineReuseCopy = {
 };
 
 export const historyCopy = {
-  title: "Configuration history",
+  title: "History",
+  projectLoaded: (revisions: number) =>
+    `Changes to this project among the ${revisions} newest revisions of the instance.`,
   view: "View history",
   forEntity: (key: string) => `View history for ${key}`,
   changedBy: (actor: string) => `Changed by ${actor}`,
@@ -724,9 +735,37 @@ export const labelDetailCopy = {
   noDescription: "No description",
 };
 
+/** How many loops, labels, and lane maps of the Flow view one sentence counts. */
+export type FlowCounts = {
+  readonly loops: number;
+  readonly labels: number;
+  /** One for the project's lanes, or zero. */
+  readonly lanes: number;
+};
+
+const flowTotal = ({ loops, labels, lanes }: FlowCounts) => loops + labels + lanes;
+
+/** Lists `counts` in a sentence, such as `1 loop, 2 labels, and the lanes`. */
+const flowList = ({ loops, labels, lanes }: FlowCounts) => {
+  const parts = [
+    ...(loops > 0 ? [plural(loops, "loop")] : []),
+    ...(labels > 0 ? [plural(labels, "label")] : []),
+    ...(lanes > 0 ? ["the lanes"] : []),
+  ];
+  const last = parts.at(-1) ?? "";
+  return parts.length <= 2 ? parts.join(" and ") : `${parts.slice(0, -1).join(", ")}, and ${last}`;
+};
+
+const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+/** A list of loop names in a sentence, such as `start-dev and review-pr`. */
+const loopList = (loops: ReadonlyArray<string>) =>
+  loops.length <= 2
+    ? loops.join(" and ")
+    : `${loops.slice(0, -1).join(", ")}, and ${loops.at(-1) ?? ""}`;
+
 export const flowCopy = {
   views: { label: "Loops view", list: "List", flow: "Flow" },
-  project: "Project",
   canvas: "Label changes of the project's loops",
   noLoops: {
     title: "No loops in this project",
@@ -739,16 +778,14 @@ export const flowCopy = {
   labelOn: (kinds: ReadonlyArray<"issue" | "pr">) =>
     `On ${kinds.map((kind) => (kind === "pr" ? "pull requests" : "issues")).join(" and ")}`,
   runsOn: (kind: "issue" | "pr") => (kind === "pr" ? "Runs on pull requests" : "Runs on issues"),
-  rowOn: (kind: "issue" | "pr") => (kind === "pr" ? "On the pull request" : "On the issue"),
-  alsoOn: "also on",
-  without: "without",
+  alsoOn: "Also starts on",
+  without: "Skips items with",
   changesNoLabel: "Changes no label",
-  removesInline: (labels: ReadonlyArray<string>) => `removes ${labels.join(", ")}`,
   moments: {
     start: { title: "At start", phrase: "when an attempt starts" },
     green: { title: "CI passes", phrase: "when CI passes on the pushed commit" },
     "green-pr": {
-      title: "CI passes, on the pull request",
+      title: "CI passes",
       phrase: "on the pull request when CI passes",
     },
     question: { title: "Question", phrase: "when an attempt ends with a question" },
@@ -766,33 +803,152 @@ export const flowCopy = {
   paused: "paused",
   notSaved: "Not saved",
   changedMark: "Changed",
-  changed: (count: number) => `${plural(count, "loop")} changed`,
+  unsaved: "Unsaved changes",
   save: "Save",
   saving: "Saving…",
   discard: "Discard",
-  saveSummary: (saved: number, failed: number) =>
+  leave: {
+    title: "Discard unsaved changes?",
+    description: "Leaving this page drops the changes that you haven't saved.",
+    stay: "Keep editing",
+    discard: "Discard",
+  },
+  saveSummary: (saved: FlowCounts, failed: FlowCounts) =>
     [
-      ...(saved > 0 ? [`Saved ${plural(saved, "loop")}.`] : []),
-      ...(failed > 0
-        ? [`${plural(failed, "loop")} not saved. Select a loop marked Not saved to see why.`]
+      ...(flowTotal(saved) > 0 ? [`Saved ${flowList(saved)}.`] : []),
+      ...(flowTotal(failed) > 0
+        ? [
+            `${capitalized(flowList(failed))} not saved.${failed.loops > 0 ? " Select a loop marked Not saved to see why." : ""}`,
+          ]
         : []),
     ].join(" "),
+  label: {
+    newLabel: "New label",
+    defaultName: "new-label",
+    undeclared:
+      "Loops use this label, but it isn't declared, so usine doesn't create it in the project's repositories.",
+    adminOnly: "Only an admin can change its name, color, and description.",
+    name: "Name",
+    renames: "Loops that use this label are updated with the new name.",
+    customColor: "Custom color",
+    newLane: (name: string) => `New lane "${name}"`,
+    color: "Color",
+    noColor: "No color",
+    /** The accessible name of a color swatch: its hex color. */
+    swatch: (color: string) => `#${color}`,
+    description: "Description",
+    lane: "Lane",
+    laneHint: "Its column on the board.",
+    add: "Add label",
+    declare: "Declare label",
+    done: "Done",
+    cancel: "Cancel",
+    remove: "Delete label",
+    removeTitle: (name: string) => `Delete the declaration of ${name}?`,
+    removeNew: "It isn't saved yet.",
+    removeUnused: "No loop uses it. GitHub keeps the label on the items that have it.",
+    removeUsed: (loops: ReadonlyArray<string>) =>
+      loops.length === 1
+        ? `${loopList(loops)} still uses it. The loop keeps the label, and it shows here as not declared. GitHub keeps the label.`
+        : `${loopList(loops)} still use it. The loops keep the label, and it shows here as not declared. GitHub keeps the label.`,
+    problems: {
+      blank: "Enter a name.",
+      long: "GitHub allows at most 50 characters.",
+      taken: "Another label has this name.",
+      color: "Use six hex digits, such as 0e8a16.",
+      description: "GitHub allows at most 100 characters.",
+    },
+    notSaved: (name: string) => `Label ${name} not saved.`,
+    lanesNotSaved: "The lanes not saved.",
+    conflict: "The configuration changed since this page read it. Reload drops this change.",
+    reloadLabel: "Reload label",
+    reloadLanes: "Reload lanes",
+  },
   panel: {
     close: "Close the loop",
-    startsOn: "Starts on",
-    skips: "Skips items with",
     chooseStart: "Choose a label to start on",
     chooseSkip: "Choose a label to skip items with",
     stopStarting: (label: string) => `Stop starting on ${label}`,
     stopSkipping: (label: string) => `Stop skipping items with ${label}`,
-    changes: "Label changes",
-    openEditor: "Open the loop's editor",
+  },
+  drawer: {
+    sections: {
+      triggers: "Triggers",
+      task: "Agent task",
+      labels: "Label changes",
+      more: "More settings",
+    },
+    runsOn: "Runs on",
+    streams: { issue: "Issues", pr: "Pull requests" },
+    startsOn: "Starts on items with",
+    skips: "Skips items with",
+    condition: (optional: boolean) => (optional ? "Condition (CEL), optional" : "Condition (CEL)"),
+    agent: "Agent",
+    editAgent: "Edit agent",
+    notInRoster: (agent: string) => `${agent} (not in the roster)`,
+    missingAgent: (agent: string) =>
+      `${agent} isn't in the roster, so the loop can't start a run. Choose an agent.`,
+    prompt: "Prompt",
+    promptCounts: (lines: number, fields: number) =>
+      `${lines} ${lines === 1 ? "line" : "lines"}, ${fields} ${fields === 1 ? "field" : "fields"}`,
+    done: "Done",
+    editPrompt: "Edit the prompt",
+    emptyPrompt: "The prompt is empty. Click to write it.",
+    insert: "Insert",
+    promptHint: {
+      before: "Markdown. Write",
+      after: "to fill in a field of the item;",
+      fields: "show the fields",
+      end: "or press Ctrl+Space.",
+    },
+    larger: "Write in a larger editor",
+    promptOf: (loop: string) => `Prompt of ${loop}`,
+    groups: { start: "start", outcomes: "outcomes", ci: "ci", stops: "stops" },
+    noCi: "This loop doesn't wait for CI. Turn it on in Settings to change labels when CI passes.",
+    noOutcome:
+      "No outcome yet. An outcome is an end of the run that the agent names in its report.",
+    noOutcomes: "An issue loop that waits for CI ends when CI passes, so it has no outcomes.",
+    noChange: "No label change",
+    timeline: "Label changes during a run",
+    editRow: (title: string, phrase: string) => `${title}: edit the label changes ${phrase}`,
+    declaredOutcome: "Outcome declared by this loop",
+    renameOutcome: "Rename or describe",
+    removeOutcome: "Remove outcome",
+    noLabels: "This loop changes no labels. The agent changes them itself, if its prompt says so.",
+    declareLabels: "Declare label changes",
+    pause: "Pause",
+    resume: "Resume",
+    approval: "Approval",
+    approvalHint: "With approval, a new run waits for a member before its first attempt.",
+    approvals: {
+      none: "Not required",
+      required: "Always required",
+      condition: "When a condition is true",
+    },
+    approvalCondition: "Approval condition (CEL)",
+    waitForCi: "Wait for CI after the agent pushes",
+    noWait: "Doesn't wait for CI after the agent pushes.",
+    fixLoop: "Fix loop",
+    fixLoopHint: "Runs when CI fails on the pushed commit.",
+    timeout: "Timeout, minutes",
+    timeoutHint: "At most 1,440.",
+    cycles: "Cycle limit",
+    cyclesHint: "Runs this loop can open on one item before a member resets it.",
+    permissions: "Permissions",
+    permissionHints: {
+      read: "Comments and reviews, no pushes.",
+      write: "Pushes, merges, and workflow changes.",
+    },
+    permissionNames: { write: "Write", read: "Read" },
+    step: "Step",
+    stepHint: "Names the run's step in attempt IDs and logs.",
+    priority: "Priority",
+    priorityPlaceholder: "0",
+    priorityHint: "An integer or a CEL expression. Higher goes first; blank is 0.",
     refused: "The server refused this loop:",
   },
   outcome: {
     add: "Add outcome",
-    edit: (name: string) => `Edit outcome ${name}`,
-    remove: (name: string) => `Remove outcome ${name}`,
     name: "Name",
     when: "When the agent picks it",
     done: "Done",
@@ -804,9 +960,8 @@ export const flowCopy = {
     },
   },
   conflict:
-    "The configuration changed since this page read the loop. Review the newer revision, then reload the loop to apply your label changes to it.",
+    "The configuration changed since this page read the loop. Review the newer revision: Reload loop shows it and drops your changes to this loop.",
   reload: "Reload loop",
-  nowSchedule: "The newer revision runs this loop on a schedule, so it changes no labels.",
   schedules: {
     title: "Schedule loops",
     description: "They start on a clock and change no labels.",

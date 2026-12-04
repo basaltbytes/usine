@@ -6,6 +6,9 @@ import { objectValue } from "~/lib/configuration/json";
 
 export type Labels = ReadonlyArray<GitHubLabelName>;
 
+/** Returns a loop's name without its project. */
+export const shortName = (loop: string) => loop.slice(loop.indexOf("/") + 1);
+
 /** The labels that usine adds to and removes from an item at one moment. */
 export type LabelChange = { readonly add: Labels; readonly remove: Labels };
 
@@ -205,18 +208,14 @@ export const writeFlowLoop = (base: Schema.JsonObject, loop: FlowLoop): Schema.J
 };
 
 /**
- * Returns every moment at which `loop` can change labels, in the order a run reaches them: at
- * start, CI passes (on the pull request too for an issue loop), each outcome, question, blocked.
+ * Returns every moment at which `loop` can change labels, in the order the Flow view lists them: at
+ * start, each outcome, CI passes (on the pull request too for an issue loop), question, blocked.
  */
 export const moments = (loop: FlowLoop): ReadonlyArray<Moment> => {
   const labels = loop.labels;
   const green = labels?.onGreen ?? null;
   return [
     { kind: "start", id: "start", change: labels?.onStart ?? noChange },
-    ...(green === null ? [] : [{ kind: "green", id: "green", change: change(green) } as const]),
-    ...(green === null || loop.stream !== "issue"
-      ? []
-      : [{ kind: "green-pr", id: "green-pr", change: green.pullRequest ?? noChange } as const]),
     ...(labels?.outcomes ?? []).map(
       (outcome) =>
         ({
@@ -226,6 +225,10 @@ export const moments = (loop: FlowLoop): ReadonlyArray<Moment> => {
           change: change(outcome),
         }) as const,
     ),
+    ...(green === null ? [] : [{ kind: "green", id: "green", change: change(green) } as const]),
+    ...(green === null || loop.stream !== "issue"
+      ? []
+      : [{ kind: "green-pr", id: "green-pr", change: green.pullRequest ?? noChange } as const]),
     { kind: "question", id: "question", change: labels?.onQuestion ?? noChange },
     { kind: "blocked", id: "blocked", change: labels?.onBlocked ?? noChange },
   ];
@@ -242,13 +245,53 @@ const changesLabels = (moment: Moment): boolean =>
 export const rows = (loop: FlowLoop, open: MomentId | null = null): ReadonlyArray<Moment> =>
   moments(loop).filter((moment) => changesLabels(moment) || moment.id === open);
 
-/** Where a validation problem at `path` in a loop's form JSON shows: a row, the trigger, or the loop. */
+/** A field of the loop drawer that a validation problem can concern. */
+export type ProblemField =
+  | "trigger"
+  | "condition"
+  | "agent"
+  | "prompt"
+  | "approval"
+  | "ci"
+  | "cycles"
+  | "permissions"
+  | "step"
+  | "priority";
+
+/** Returns the drawer field of a top-level key of the loop's form JSON, or `loop` for none. */
+const fieldOf = (key: string | number | undefined): ProblemField | "loop" => {
+  switch (key) {
+    case "agent":
+      return "agent";
+    case "body":
+      return "prompt";
+    case "approval":
+      return "approval";
+    case "ci":
+      return "ci";
+    case "maxCycles":
+      return "cycles";
+    case "permissions":
+      return "permissions";
+    case "step":
+      return "step";
+    case "priority":
+      return "priority";
+    default:
+      return "loop";
+  }
+};
+
+/**
+ * Where a validation problem at `path` in a loop's form JSON shows: a row, a field of the loop
+ * drawer, or the loop as a whole.
+ */
 export const problemPlace = (
   path: ReadonlyArray<string | number>,
-): MomentId | "trigger" | "loop" => {
+): MomentId | ProblemField | "loop" => {
   const [field, ...rest] = path;
-  if (field === "trigger") return "trigger";
-  if (field !== "labels") return "loop";
+  if (field === "trigger") return rest[0] === "if" ? "condition" : "trigger";
+  if (field !== "labels") return fieldOf(field);
   // An Option in form JSON can put its `value` key in the path.
   const [key, name] = rest[0] === "value" ? rest.slice(1) : rest;
   switch (key) {

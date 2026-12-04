@@ -1,8 +1,15 @@
 import { expect, it } from "vitest";
 import { applyEdit } from "./edits";
 import { dogfoodFlowLoop, dogfoodLabels, dogfoodLoopNames, dogfoodProject } from "./fixture";
-import { labelRow, layoutLoops } from "./graph";
-import { layoutFlow, type FlowLayout, type LayoutLoop, type Point, type Rect } from "./layout";
+import { labelFields, labelRow, layoutLoops } from "./graph";
+import {
+  labelSlot,
+  layoutFlow,
+  type FlowLayout,
+  type LayoutLoop,
+  type Point,
+  type Rect,
+} from "./layout";
 import type { FlowLoop } from "./model";
 
 type Segment = { readonly line: string; readonly from: Point; readonly to: Point };
@@ -41,7 +48,7 @@ const shareTrack = (a: Segment, b: Segment) => {
 };
 
 const dogfood = (loops: ReadonlyArray<FlowLoop>) => {
-  const row = labelRow(dogfoodProject(), dogfoodLabels(), loops);
+  const row = labelRow(dogfoodProject(), dogfoodLabels().map(labelFields), loops);
   return layoutFlow(
     row.map(({ name }) => name),
     layoutLoops(row, loops),
@@ -231,4 +238,15 @@ it("runs a line down into a later label, and back up the side gutter into an ear
     .map(({ points }) => Math.max(...points.map(([x]) => x)))
     .filter((x) => x > right);
   expect(new Set(sideTracks).size).toBe(sideTracks.length);
+});
+
+it("puts the slot of a new label below the layout, in the labels' column, at a label's size", () => {
+  const layout = dogfood(dogfoodLoopNames.map(dogfoodFlowLoop));
+  const slot = labelSlot(layout);
+  const [first] = layout.labels;
+  expect(slot.x).toBe(first?.x);
+  expect([slot.width, slot.height]).toEqual([first?.width, first?.height]);
+  expect(slot.y).toBeGreaterThan(layout.height);
+  const bottoms = [...layout.labels, ...layout.loops].map(({ y, height }) => y + height);
+  expect(Math.max(...bottoms)).toBeLessThan(slot.y);
 });
