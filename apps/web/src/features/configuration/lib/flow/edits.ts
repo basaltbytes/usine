@@ -262,3 +262,28 @@ export const parseOutcome = (
   const when = draft.when.trim();
   return when === "" ? Result.fail("when") : Result.succeed({ name: name.value, when });
 };
+
+/**
+ * Returns the edits that save `draft` from the outcome form, or fails with what keeps it from being
+ * an outcome. A new outcome (`current` is `null`) is one `AddOutcome`. For an existing outcome, the
+ * edits are a `RenameOutcome` when the name changed and a `DescribeOutcome` of the new name when
+ * the `when` changed; `current.when` is compared trimmed, as the draft is read, so a stored block
+ * scalar that the member didn't change records no edit.
+ */
+export const outcomeEdits = (
+  loop: FlowLoop,
+  draft: OutcomeDraft,
+  current: FlowOutcome | null,
+): Result.Result<ReadonlyArray<LoopEdit>, OutcomeProblem> =>
+  Result.map(parseOutcome(loop, draft, current?.name ?? null), (outcome): ReadonlyArray<LoopEdit> =>
+    current === null
+      ? [{ _tag: "AddOutcome", outcome }]
+      : [
+          ...(outcome.name === current.name
+            ? []
+            : [{ _tag: "RenameOutcome", name: current.name, to: outcome.name } as const]),
+          ...(outcome.when === current.when.trim()
+            ? []
+            : [{ _tag: "DescribeOutcome", name: outcome.name, when: outcome.when } as const]),
+        ],
+  );

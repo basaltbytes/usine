@@ -1,8 +1,15 @@
 import { GitHubLabelName } from "@usine/core/label";
 import { OutcomeName } from "@usine/core/loop";
 import { Result } from "effect";
-import { expect, it } from "vitest";
-import { applyEdit, applyEdits, canDeclareOutcomes, labelEdit, parseOutcome } from "./edits";
+import { describe, expect, it } from "vitest";
+import {
+  applyEdit,
+  applyEdits,
+  canDeclareOutcomes,
+  labelEdit,
+  outcomeEdits,
+  parseOutcome,
+} from "./edits";
 import { dogfoodFlowLoop } from "./fixture";
 
 const label = GitHubLabelName.make;
@@ -90,4 +97,69 @@ it("doesn't offer outcomes on an issue loop with a CI policy", () => {
   expect(canDeclareOutcomes(dogfoodFlowLoop("usine/start-dev"))).toBe(false);
   expect(canDeclareOutcomes(dogfoodFlowLoop("usine/act-on-findings"))).toBe(true);
   expect(canDeclareOutcomes(dogfoodFlowLoop("usine/review-pr"))).toBe(true);
+});
+
+describe("outcomeEdits", () => {
+  // A YAML block scalar (`when: |`) decodes with its trailing newline.
+  const block = "No finding blocks the merge.\n";
+  const reviewPr = () => {
+    const loop = dogfoodFlowLoop("usine/review-pr");
+    const labels = loop.labels;
+    if (labels === null) throw new Error("Expected review-pr to declare labels");
+    return {
+      ...loop,
+      labels: {
+        ...labels,
+        outcomes: labels.outcomes.map((entry) =>
+          entry.name === "passed" ? { ...entry, when: block } : entry,
+        ),
+      },
+    };
+  };
+  const passed = (loop: ReturnType<typeof reviewPr>) => {
+    const found = loop.labels.outcomes.find(({ name }) => name === "passed");
+    if (found === undefined) throw new Error("Expected outcome passed");
+    return found;
+  };
+
+  it("records no edit for Done on an outcome whose block-scalar when is unchanged", () => {
+    const loop = reviewPr();
+    expect(outcomeEdits(loop, { name: "passed", when: block }, passed(loop))).toEqual(
+      Result.succeed([]),
+    );
+  });
+
+  it("records only a rename when the when is unchanged", () => {
+    const loop = reviewPr();
+    expect(outcomeEdits(loop, { name: "approved", when: block }, passed(loop))).toEqual(
+      Result.succeed([{ _tag: "RenameOutcome", name: "passed", to: "approved" }]),
+    );
+  });
+
+  it("describes the renamed outcome by its new name when the when changed too", () => {
+    const loop = reviewPr();
+    expect(outcomeEdits(loop, { name: "approved", when: " Approved. " }, passed(loop))).toEqual(
+      Result.succeed([
+        { _tag: "RenameOutcome", name: "passed", to: "approved" },
+        { _tag: "DescribeOutcome", name: "approved", when: "Approved." },
+      ]),
+    );
+  });
+
+  it("records only a description when the name is unchanged", () => {
+    const loop = reviewPr();
+    expect(outcomeEdits(loop, { name: "passed", when: "Approved." }, passed(loop))).toEqual(
+      Result.succeed([{ _tag: "DescribeOutcome", name: "passed", when: "Approved." }]),
+    );
+  });
+
+  it("adds a new outcome, and refuses a draft that parseOutcome refuses", () => {
+    const loop = reviewPr();
+    expect(outcomeEdits(loop, { name: "approved", when: "Approved." }, null)).toEqual(
+      Result.succeed([{ _tag: "AddOutcome", outcome: { name: "approved", when: "Approved." } }]),
+    );
+    expect(outcomeEdits(loop, { name: "findings", when: "Found." }, passed(loop))).toEqual(
+      Result.fail("taken"),
+    );
+  });
 });

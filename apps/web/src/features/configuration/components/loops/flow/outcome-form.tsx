@@ -4,7 +4,7 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
-import { parseOutcome, type OutcomeProblem } from "~/features/configuration/lib/flow/edits";
+import { outcomeEdits, type OutcomeProblem } from "~/features/configuration/lib/flow/edits";
 import type { FlowLoop, FlowOutcome } from "~/features/configuration/lib/flow/model";
 import { flowCopy } from "~/features/configuration/strings";
 import { useFlow } from "./context";
@@ -37,19 +37,12 @@ export const OutcomeForm = ({ loop, current, close }: OutcomeFormProps) => {
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        const parsed = parseOutcome(loop, { name, when }, current?.name ?? null);
-        if (Result.isFailure(parsed)) {
-          setProblem(parsed.failure);
+        const edits = outcomeEdits(loop, { name, when }, current);
+        if (Result.isFailure(edits)) {
+          setProblem(edits.failure);
           return;
         }
-        const outcome = parsed.success;
-        if (current === null) edit(loop.name, { _tag: "AddOutcome", outcome });
-        else {
-          if (outcome.name !== current.name)
-            edit(loop.name, { _tag: "RenameOutcome", name: current.name, to: outcome.name });
-          if (outcome.when !== current.when)
-            edit(loop.name, { _tag: "DescribeOutcome", name: outcome.name, when: outcome.when });
-        }
+        for (const change of edits.success) edit(loop.name, change);
         close();
       }}
     >
