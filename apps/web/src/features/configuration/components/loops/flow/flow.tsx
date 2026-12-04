@@ -11,9 +11,15 @@ import { NativeSelect } from "~/components/ui/native-select";
 import { Skeleton } from "~/components/ui/skeleton";
 import { ListEmpty } from "~/features/configuration/components/list-empty";
 import { ConfigurationPage } from "~/features/configuration/components/section";
-import { useLoopDrafts, type StoredLoop } from "~/features/configuration/hooks/loop-drafts";
+import { useLoopDrafts } from "~/features/configuration/hooks/loop-drafts";
+import type { StoredLoop } from "~/features/configuration/lib/flow/drafts";
 import { entityKey } from "~/features/configuration/lib/entities";
-import { flowProject, labelRow, projectLoops } from "~/features/configuration/lib/flow/graph";
+import {
+  flowProject,
+  labelRow,
+  projectLoops,
+  projectQuarantined,
+} from "~/features/configuration/lib/flow/graph";
 import { readFlowLoop } from "~/features/configuration/lib/flow/model";
 import { entityQuery } from "~/features/configuration/queries";
 import { flowCopy, loopCounts } from "~/features/configuration/strings";
@@ -62,9 +68,9 @@ export const LoopsFlow = ({ configuration, project: requested }: LoopsFlowProps)
       : [];
   });
   const quarantined = [
-    ...configuration.quarantinedLoops
-      .filter(({ file }) => project !== undefined && file.startsWith(`projects/${project.id}/`))
-      .map(({ name, error }) => ({ name, message: error.message })),
+    ...(project === undefined ? [] : projectQuarantined(configuration, project)).map(
+      ({ name, error }) => ({ name, message: error.message }),
+    ),
     ...unreadable,
   ];
   const loading = reads.some(({ isPending }) => isPending);

@@ -1,7 +1,8 @@
 import type { LoopName } from "@usine/core/loop";
 import { createContext, use } from "react";
 import type { FlowLabel, RowKey } from "~/features/configuration/lib/flow/graph";
-import { problemPlace, type FlowLoop, type Labels } from "~/features/configuration/lib/flow/model";
+import type { LoopEdit } from "~/features/configuration/lib/flow/edits";
+import { problemPlace, type Labels } from "~/features/configuration/lib/flow/model";
 import type { DraftFailure } from "~/features/configuration/lib/flow/save";
 import type { Focus } from "~/features/configuration/lib/flow/trace";
 
@@ -20,7 +21,7 @@ export type FlowState = {
   readonly setOpen: (row: RowKey | null) => void;
   readonly select: (focus: Focus | null) => void;
   readonly hover: (focus: Focus | null) => void;
-  readonly edit: (loop: LoopName, change: (loop: FlowLoop) => FlowLoop) => void;
+  readonly edit: (loop: LoopName, edit: LoopEdit) => void;
 };
 
 /** Returns the messages of the server's validation problems that `failure` places at `place`. */

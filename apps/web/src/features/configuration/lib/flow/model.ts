@@ -1,6 +1,6 @@
 import { LoopFile } from "@usine/config/loop";
 import type { GitHubLabelName } from "@usine/core/label";
-import type { LoopName } from "@usine/core/loop";
+import { OutcomeName, type LoopName } from "@usine/core/loop";
 import { Option, Result, Schema } from "effect";
 import { objectValue } from "~/lib/configuration/json";
 
@@ -9,7 +9,7 @@ export type Labels = ReadonlyArray<GitHubLabelName>;
 /** The labels that usine adds to and removes from an item at one moment. */
 export type LabelChange = { readonly add: Labels; readonly remove: Labels };
 
-export type FlowOutcome = LabelChange & { readonly name: string; readonly when: string };
+export type FlowOutcome = LabelChange & { readonly name: OutcomeName; readonly when: string };
 
 /** `pullRequest` is `null` when the loop changes no label on the pull request. */
 type GreenChange = LabelChange & { readonly pullRequest: LabelChange | null };
@@ -37,6 +37,11 @@ export type FlowLoop = {
 
 type MomentKind = "start" | "green" | "green-pr" | "outcome" | "question" | "blocked";
 
+/** A moment of a loop, as an edit names it: by its kind, and an outcome by its name. */
+export type MomentRef =
+  | { readonly kind: Exclude<MomentKind, "outcome"> }
+  | { readonly kind: "outcome"; readonly outcome: OutcomeName };
+
 /** A moment at which usine changes labels, with the change the loop declares for it. */
 export type Moment =
   | {
@@ -52,6 +57,11 @@ export type Moment =
     };
 
 export type MomentId = Moment["id"];
+
+export const momentRef = (moment: Moment): MomentRef =>
+  moment.kind === "outcome"
+    ? { kind: "outcome", outcome: moment.outcome.name }
+    : { kind: moment.kind };
 
 /** A line from a row of a loop to a label that usine adds at that moment. */
 export type FlowLine = {
@@ -107,7 +117,7 @@ export const readFlowLoop = (value: Schema.Json): Result.Result<FlowLoop | null,
                     onNone: () => [],
                     onSome: (outcomes) =>
                       Object.entries(outcomes).map(([outcome, { when, add, remove }]) => ({
-                        name: outcome,
+                        name: OutcomeName.make(outcome),
                         when,
                         add,
                         remove,

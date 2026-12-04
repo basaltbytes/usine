@@ -8,6 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
+import type { GitHubLabelName } from "@usine/core/label";
 import { includesLabel } from "~/features/configuration/lib/flow/graph";
 import type { LabelChange, Labels } from "~/features/configuration/lib/flow/model";
 import { labelChoices } from "~/features/configuration/lib/flow/edits";
@@ -39,7 +40,8 @@ type LabelListProps = {
   readonly stop: (label: string) => string;
   /** Whether a label can be taken out; the last start label of a loop without `if` can't. */
   readonly removable?: boolean;
-  readonly onChange: (labels: Labels) => void;
+  /** Called with `true` to add `label` to the list, and `false` to take it out. */
+  readonly onChange: (label: GitHubLabelName, present: boolean) => void;
 };
 
 /** A list of labels, each with a button that takes it out, and a menu that adds one. */
@@ -65,7 +67,7 @@ export const LabelList = ({
               size="icon-xs"
               tone="muted"
               aria-label={stop(name)}
-              onClick={() => onChange(labels.filter((label) => label !== name))}
+              onClick={() => onChange(name, false)}
             >
               <XIcon />
             </Button>
@@ -83,7 +85,7 @@ export const LabelList = ({
           </TextTooltip>
           <DropdownMenuContent className="w-56">
             {choices.map((name) => (
-              <DropdownMenuItem key={name} onClick={() => onChange([...labels, name])}>
+              <DropdownMenuItem key={name} onClick={() => onChange(name, true)}>
                 <FlowLabelChip name={name} />
               </DropdownMenuItem>
             ))}
@@ -96,7 +98,8 @@ export const LabelList = ({
 
 type ChangeEditorProps = {
   readonly change: LabelChange;
-  readonly onChange: (change: LabelChange) => void;
+  /** Called with the list that `label` is added to (`present`) or taken out of. */
+  readonly onChange: (key: "add" | "remove", label: GitHubLabelName, present: boolean) => void;
   readonly className?: string;
 };
 
@@ -118,7 +121,7 @@ export const ChangeEditor = ({ change, onChange, className }: ChangeEditorProps)
           choices={choices}
           choose={flowCopy.chooseAdd}
           stop={flowCopy.stopAdding}
-          onChange={(add) => onChange({ ...change, add })}
+          onChange={(label, present) => onChange("add", label, present)}
         />
       </dd>
       <dt className="flex h-5 items-center text-muted-foreground">{flowCopy.removes}</dt>
@@ -128,7 +131,7 @@ export const ChangeEditor = ({ change, onChange, className }: ChangeEditorProps)
           choices={choices}
           choose={flowCopy.chooseRemove}
           stop={flowCopy.stopRemoving}
-          onChange={(remove) => onChange({ ...change, remove })}
+          onChange={(label, present) => onChange("remove", label, present)}
         />
       </dd>
     </dl>

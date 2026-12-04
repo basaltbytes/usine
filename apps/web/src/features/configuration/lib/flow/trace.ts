@@ -1,11 +1,12 @@
-import { canonicalLabelName } from "@usine/core/label";
+import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
+import type { LoopName } from "@usine/core/loop";
 import { includesLabel } from "./graph";
 import type { FlowLine, FlowLoop } from "./model";
 
 /** The label, loop, or line that the pointer is on or that is selected. */
 export type Focus =
-  | { readonly kind: "label"; readonly name: string }
-  | { readonly kind: "loop"; readonly name: string }
+  | { readonly kind: "label"; readonly name: GitHubLabelName }
+  | { readonly kind: "loop"; readonly name: LoopName }
   | { readonly kind: "line"; readonly id: string };
 
 export const labelNodeId = (name: string) => `label:${canonicalLabelName(name)}`;

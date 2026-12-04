@@ -86,6 +86,17 @@ const configuration = {
         message: 'Unknown agent "triager": agents/triager.md is missing or invalid.',
       },
     },
+    {
+      // An upgrade quarantines a stored loop under the store's own path.
+      name: "close-stale",
+      file: "loops/usine/close-stale.md",
+      error: {
+        _tag: "ConfigFileError",
+        file: "loops/usine/close-stale.md",
+        stage: "schema",
+        message: "Expected labels.on_green on an item loop with a CI policy",
+      },
+    },
   ],
 };
 
@@ -129,8 +140,9 @@ afterEach(() => {
 const mount = async (
   flowStore: LoopFlowStore = store(),
   permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
+  width = 1440,
 ) => {
-  await page.viewport(1440, 900);
+  await page.viewport(width, 900);
   await commands.loopFlowResponses({ ...flowStore, permissions: JSON.stringify(permissions) });
   const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" });
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
@@ -161,6 +173,30 @@ const mount = async (
 
 const row = (loop: string, phrase: string) =>
   page.getByRole("button", { name: `Label changes of ${loop} ${phrase}` });
+
+const loopNode = (loop: string) => {
+  const node = document.getElementById(`flow-loop-usine/${loop}`)?.closest(".react-flow__node");
+  if (!(node instanceof HTMLElement)) throw new Error(`No node for loop ${loop}`);
+  return node;
+};
+
+const canvasBox = () => {
+  const pane = document.querySelector(".react-flow");
+  if (pane === null) throw new Error("No canvas");
+  return pane.getBoundingClientRect();
+};
+
+/** Whether `element`'s box is inside the canvas's box. */
+const inCanvas = (element: Element) => {
+  const box = element.getBoundingClientRect();
+  const pane = canvasBox();
+  return (
+    box.left >= pane.left &&
+    box.right <= pane.right &&
+    box.top >= pane.top &&
+    box.bottom <= pane.bottom
+  );
+};
 
 it("saves an edited row and reads the changed labels back from the loop", async () => {
   await mount();
@@ -221,19 +257,107 @@ it("saves the other loops and keeps a stale loop's draft with the conflict", asy
   await expect.element(row("review-pr", "when the run ends with findings")).toBeVisible();
   await page.getByRole("button", { name: "Reload loop" }).click();
   await expect.element(page.getByRole("button", { name: "Reload loop" })).not.toBeInTheDocument();
+  // The canvas shows the newer revision with the edit on top: the other member's blocked row.
+  await expect.element(row("review-pr", "when an attempt ends with a blocker")).toBeVisible();
+  await expect.element(page.getByText("approved-elsewhere").first()).toBeVisible();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.element(page.getByRole("status").filter({ hasText: "Saved 1 loop." })).toBeVisible();
   const [last] = (await commands.loopFlowWrites()).slice(-1);
-  // The other member's change stays, under the label added here.
+  // The other member's changes stay, with the label added here.
   expect(last).toMatchObject({
     loop: "usine/review-pr",
     value: {
       maxCycles: 5,
       labels: {
-        value: { outcomes: { findings: { add: ["agent-review-findings", "needs-design"] } } },
+        value: {
+          onBlocked: { add: ["needs-design"], remove: [] },
+          outcomes: {
+            findings: { add: ["agent-review-findings", "needs-design"] },
+            "approved-elsewhere": { when: "A maintainer approved it." },
+          },
+        },
       },
     },
   });
+});
+
+it("keeps a stale loop's conflict after an edit that undoes its changes", async () => {
+  await mount(store({ changedElsewhere: ["usine/review-pr"] }));
+  await row("review-pr", "when the run ends with findings").click();
+  await page.getByRole("button", { name: "Choose a label to add" }).click();
+  await page.getByRole("menuitem", { name: "needs-design" }).click();
+  await userEvent.keyboard("{Escape}");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.element(page.getByText("Not saved", { exact: true })).toBeVisible();
+  await row("review-pr", "when the run ends with findings").click();
+  await page.getByRole("button", { name: "Stop adding needs-design" }).click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByText("1 loop changed")).toBeVisible();
+  await expect.element(page.getByText("Not saved", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /^review-pr/ }).click();
+  await expect.element(page.getByRole("button", { name: "Reload loop" })).toBeVisible();
+});
+
+it("adds, renames, and removes an outcome, and refuses a bad name or a blank when", async () => {
+  await mount();
+  await page.getByRole("button", { name: /^start-dev/ }).click();
+  await expect.element(page.getByRole("heading", { name: "start-dev" })).toBeVisible();
+  // An issue loop with a CI policy declares no outcome.
+  expect(page.getByRole("button", { name: "Add outcome" }).elements()).toEqual([]);
+  await page.getByRole("button", { name: /^review-pr/ }).click();
+  await page.getByRole("button", { name: "Add outcome" }).click();
+  const name = page.getByRole("textbox", { name: "Name" });
+  const when = page.getByRole("textbox", { name: "When the agent picks it" });
+  await name.fill("Approved Elsewhere");
+  await when.fill("A maintainer approved it.");
+  await page.getByRole("button", { name: "Add outcome" }).click();
+  await expect.element(name).toHaveAccessibleDescription(/kebab-case/);
+  await name.fill("findings");
+  await page.getByRole("button", { name: "Add outcome" }).click();
+  await expect
+    .element(name)
+    .toHaveAccessibleDescription("Another outcome of this loop has this name.");
+  await name.fill("approved-elsewhere");
+  await when.fill("  ");
+  await page.getByRole("button", { name: "Add outcome" }).click();
+  await expect.element(when).toHaveAccessibleDescription(/Describe when/);
+  await when.fill("A maintainer approved it.");
+  await page.getByRole("button", { name: "Add outcome" }).click();
+  await expect.element(page.getByText("1 loop changed")).toBeVisible();
+  await page.getByRole("button", { name: "Edit outcome head-moved" }).click();
+  await name.fill("passed");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect
+    .element(name)
+    .toHaveAccessibleDescription("Another outcome of this loop has this name.");
+  await name.fill("pushed-over");
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Remove outcome findings" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.element(page.getByRole("status").filter({ hasText: "Saved 1 loop." })).toBeVisible();
+  const [last] = (await commands.loopFlowWrites()).slice(-1);
+  expect(last?.value).toMatchObject({
+    labels: {
+      value: {
+        outcomes: {
+          passed: { add: ["ready-to-merge"] },
+          "pushed-over": { add: ["ready-for-review"] },
+          "approved-elsewhere": { when: "A maintainer approved it.", add: [], remove: [] },
+        },
+      },
+    },
+  });
+  expect(
+    Object.keys(
+      Schema.decodeUnknownSync(
+        Schema.Struct({
+          labels: Schema.Struct({
+            value: Schema.Struct({ outcomes: Schema.Record(Schema.String, Schema.Unknown) }),
+          }),
+        }),
+      )(last?.value).labels.value.outcomes,
+    ),
+  ).toEqual(["passed", "pushed-over", "approved-elsewhere"]);
 });
 
 it("reaches a row with Tab in reading order, edits it with Enter, and closes it with Escape", async () => {
@@ -293,19 +417,87 @@ it("notes the labels that no loop uses and the ones that only people add", async
   await expect.poll(() => document.querySelectorAll(".react-flow__edge").length).toBe(8);
   await expect.element(page.getByRole("link", { name: "weekly-audit" })).toBeVisible();
   await expect.element(page.getByText('Unknown agent "triager"', { exact: false })).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "close-stale" })).toBeVisible();
 });
 
-it("shows the server's validation message on the row it concerns", async () => {
+it("lists a loop's other start labels and its skip labels in its header", async () => {
+  await mount();
+  const rebase = page.elementLocator(loopNode("rebase-pr"));
+  await expect.element(rebase.getByText("also on")).toBeVisible();
+  await expect.element(rebase.getByText("ready-to-merge")).toBeVisible();
+  const review = page.elementLocator(loopNode("review-pr"));
+  await expect.element(review.getByText("without")).toBeVisible();
+  await expect.element(review.getByText("review-passed")).toBeVisible();
+  expect(review.getByText("also on").elements()).toEqual([]);
+});
+
+it("fades everything not linked to the hovered loop", async () => {
+  await mount();
+  await userEvent.hover(page.getByRole("button", { name: /^start-dev/ }));
+  const opacity = (element: Element | null) =>
+    element === null ? null : getComputedStyle(element).opacity;
+  await expect.poll(() => opacity(loopNode("review-pr").firstElementChild)).toBe("0.15");
+  expect(opacity(loopNode("start-dev").firstElementChild)).toBe("1");
+  const linkedLabel = document.querySelector('[data-id="label:agent-in-progress"] > div');
+  const otherLabel = document.querySelector('[data-id="label:needs-design"] > div');
+  expect(opacity(linkedLabel)).toBe("1");
+  expect(opacity(otherLabel)).toBe("0.15");
+  await userEvent.unhover(page.getByRole("button", { name: /^start-dev/ }));
+  await expect.poll(() => opacity(loopNode("review-pr").firstElementChild)).toBe("1");
+});
+
+it("opens fitted to the canvas width when the flow is wider, and at zoom 1 when it fits", async () => {
+  await mount();
+  const loops = ["start-dev", "review-pr", "act-on-findings", "rebase-pr"];
+  await expect.poll(() => loops.filter((loop) => !inCanvas(loopNode(loop)))).toEqual([]);
+  // The canvas pans sideways; the page doesn't scroll.
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(1440);
+  flushSync(() => root.unmount());
+  root = createRoot(host);
+  await mount(store(), administratorPermissions, 2560);
+  expect(document.querySelector(".react-flow__viewport")?.getAttribute("style")).toMatch(
+    /scale\(1\)/,
+  );
+});
+
+it("pans a focused node into view at once", async () => {
+  await mount();
+  for (let step = 0; step < 4; step++) await page.getByRole("button", { name: "Zoom in" }).click();
+  const header = document.getElementById("flow-loop-usine/rebase-pr");
+  expect(header === null ? null : inCanvas(header)).toBe(false);
+  header?.focus();
+  expect(header === null ? null : inCanvas(header)).toBe(true);
+});
+
+it("closes only the innermost of a label menu, a row's popover, and the panel with Escape", async () => {
+  await mount();
+  await page.getByRole("button", { name: /^review-pr/ }).click();
+  const heading = page.getByRole("heading", { name: "review-pr" });
+  await expect.element(heading).toBeVisible();
+  await row("review-pr", "when an attempt starts").click();
+  const choose = page.getByRole("dialog").getByRole("button", { name: "Choose a label to add" });
+  await choose.click();
+  const menu = page.getByRole("menuitem", { name: "needs-design" });
+  await expect.element(menu).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(menu).not.toBeInTheDocument();
+  await expect.element(choose).toBeVisible();
+  await expect.element(heading).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(choose).not.toBeInTheDocument();
+  await expect.element(heading).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(heading).not.toBeInTheDocument();
+});
+
+it("shows the server's validation message on the row it concerns and nowhere else", async () => {
+  const both = 'Expected each label in add or remove, not both; "ready-for-review" is in both';
+  const blocked = "Expected a declared label; ready-to-merge is not declared";
   await mount(
     store({
       invalid: {
-        "usine/review-pr": [
-          {
-            path: ["labels", "onStart", "remove"],
-            message:
-              'Expected each label in add or remove, not both; "ready-for-review" is in both',
-          },
-        ],
+        "usine/review-pr": [{ path: ["labels", "onStart", "remove"], message: both }],
+        "usine/rebase-pr": [{ path: ["labels", "value", "onBlocked", "remove"], message: blocked }],
       },
     }),
   );
@@ -313,12 +505,27 @@ it("shows the server's validation message on the row it concerns", async () => {
   await page.getByRole("button", { name: "Choose a label to add" }).click();
   await page.getByRole("menuitem", { name: "agent-in-progress" }).click();
   await userEvent.keyboard("{Escape}");
+  await row("rebase-pr", "when an attempt ends with a blocker").click();
+  await page.getByRole("button", { name: "Choose a label to add" }).click();
+  await page.getByRole("menuitem", { name: "needs-design" }).click();
+  await userEvent.keyboard("{Escape}");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect.element(page.getByText("Not saved", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Not saved", { exact: true }).nth(1)).toBeVisible();
   await row("review-pr", "when an attempt starts").click();
-  await expect
-    .element(page.getByRole("alert").filter({ hasText: '"ready-for-review" is in both' }))
-    .toBeVisible();
+  await expect.element(page.getByRole("alert").filter({ hasText: both })).toBeVisible();
+  expect(page.getByRole("alert").filter({ hasText: blocked }).elements()).toEqual([]);
+  await userEvent.keyboard("{Escape}");
+  await row("review-pr", "when the run ends with passed").click();
+  expect(page.getByRole("alert").elements()).toEqual([]);
+  await userEvent.keyboard("{Escape}");
+  await row("rebase-pr", "when an attempt ends with a blocker").click();
+  await expect.element(page.getByRole("alert").filter({ hasText: blocked })).toBeVisible();
+  expect(page.getByRole("alert").filter({ hasText: both }).elements()).toEqual([]);
+  await userEvent.keyboard("{Escape}");
+  // The panel shows each problem in its moment only, and none under the trigger's labels.
+  await page.getByRole("button", { name: /^review-pr/ }).click();
+  await expect.element(page.getByRole("alert").filter({ hasText: both })).toBeVisible();
+  expect(page.getByRole("alert").elements()).toHaveLength(1);
 });
 
 it("fades and pans without a transition when the system reduces motion", async () => {

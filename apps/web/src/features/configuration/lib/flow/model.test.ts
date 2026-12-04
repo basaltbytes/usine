@@ -1,7 +1,8 @@
 import { GitHubLabelName } from "@usine/core/label";
+import { OutcomeName } from "@usine/core/loop";
 import { Result } from "effect";
 import { expect, it } from "vitest";
-import { setChange } from "./edits";
+import { applyEdit, labelEdit } from "./edits";
 import { dogfoodFlowLoop, dogfoodLoopNames, dogfoodLoopValue } from "./fixture";
 import { lines, readFlowLoop, rows, writeFlowLoop } from "./model";
 
@@ -42,13 +43,34 @@ it("writes a loop that declared no labels without labels after an edit is undone
   const value = { ...dogfoodLoopValue("usine/review-pr"), labels: { _tag: "None" } };
   const loop = Result.getOrThrow(readFlowLoop(value));
   if (loop === null) throw new Error("Expected an item loop");
-  const added = setChange(loop, "start", {
-    add: [GitHubLabelName.make("agent-in-progress")],
-    remove: [],
-  });
+  const label = GitHubLabelName.make("agent-in-progress");
+  const slot = { kind: "moment", moment: { kind: "start" }, key: "add" } as const;
+  const added = applyEdit(loop, labelEdit(slot, label, true));
   expect(writeFlowLoop(value, added).labels).toEqual({
     _tag: "Some",
     value: { onStart: { add: ["agent-in-progress"], remove: [] } },
   });
-  expect(writeFlowLoop(value, setChange(added, "start", { add: [], remove: [] }))).toEqual(value);
+  expect(writeFlowLoop(value, applyEdit(added, labelEdit(slot, label, false)))).toEqual(value);
+});
+
+it("keeps a declared labels block, empty, after the loop's last label change is removed", () => {
+  const value = dogfoodLoopValue("usine/rebase-pr");
+  const loop = dogfoodFlowLoop("usine/rebase-pr");
+  const removed = ["ready-for-review", "ready-to-merge"].reduce(
+    (current, name) =>
+      applyEdit(
+        current,
+        labelEdit(
+          { kind: "moment", moment: { kind: "blocked" }, key: "remove" },
+          GitHubLabelName.make(name),
+          false,
+        ),
+      ),
+    loop,
+  );
+  const outcomes = ["rebased", "head-moved"].reduce(
+    (current, name) => applyEdit(current, { _tag: "RemoveOutcome", name: OutcomeName.make(name) }),
+    removed,
+  );
+  expect(writeFlowLoop(value, outcomes).labels).toEqual({ _tag: "Some", value: {} });
 });

@@ -11,6 +11,7 @@ import {
   type RowKey,
 } from "~/features/configuration/lib/flow/graph";
 import { layoutFlow } from "~/features/configuration/lib/flow/layout";
+import type { LoopEdit } from "~/features/configuration/lib/flow/edits";
 import { lines, type FlowLoop, type Labels } from "~/features/configuration/lib/flow/model";
 import type { DraftFailure } from "~/features/configuration/lib/flow/save";
 import { linked, type Focus } from "~/features/configuration/lib/flow/trace";
@@ -39,7 +40,7 @@ type FlowWorkspaceProps = {
   readonly declared: Labels;
   readonly editable: boolean;
   readonly failures: ReadonlyMap<LoopName, DraftFailure>;
-  readonly edit: (loop: LoopName, change: (loop: FlowLoop) => FlowLoop) => void;
+  readonly edit: (loop: LoopName, edit: LoopEdit) => void;
   readonly reload: (loop: LoopName) => void;
 };
 

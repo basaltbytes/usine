@@ -1,7 +1,7 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
-import { setChange } from "~/features/configuration/lib/flow/edits";
-import type { FlowLoop, Moment } from "~/features/configuration/lib/flow/model";
+import { labelEdit } from "~/features/configuration/lib/flow/edits";
+import { momentRef, type FlowLoop, type Moment } from "~/features/configuration/lib/flow/model";
 import { flowCopy } from "~/features/configuration/strings";
 import { cn } from "~/lib/utils";
 import { problemsAt, useFlow } from "./context";
@@ -95,8 +95,11 @@ export const FlowRow = ({ loop, moment }: FlowRowProps) => {
           ))}
           <ChangeEditor
             change={moment.change}
-            onChange={(change) =>
-              edit(loop.name, (current) => setChange(current, moment.id, change))
+            onChange={(key, label, present) =>
+              edit(
+                loop.name,
+                labelEdit({ kind: "moment", moment: momentRef(moment), key }, label, present),
+              )
             }
           />
         </PopoverContent>

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { removeOutcome } from "./edits";
+import { applyEdit } from "./edits";
 import { dogfoodFlowLoop, dogfoodLabels, dogfoodLoopNames, dogfoodProject } from "./fixture";
 import { labelRow, layoutLoops } from "./graph";
 import { layoutFlow, type FlowLayout, type LayoutLoop, type Point, type Rect } from "./layout";
@@ -119,7 +119,9 @@ it("keeps every other node in place when a loop loses an outcome", () => {
   const before = positions(dogfood(loops));
   for (const loop of loops)
     for (const { name } of loop.labels?.outcomes ?? []) {
-      const after = loops.map((other) => (other === loop ? removeOutcome(loop, name) : other));
+      const after = loops.map((other) =>
+        other === loop ? applyEdit(loop, { _tag: "RemoveOutcome", name }) : other,
+      );
       expect(positions(dogfood(after)), `${loop.name} without ${name}`).toEqual(before);
     }
 });

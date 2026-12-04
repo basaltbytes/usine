@@ -35,6 +35,16 @@ export const flowProject = (
 export const projectLoops = (configuration: ConfigurationView, project: Project) =>
   configuration.loops.filter(({ name }) => name.startsWith(`${project.id}/`));
 
+/**
+ * Returns the quarantined loops of `project`: those whose file is in the project's folder, and
+ * those that an upgrade quarantined from the store, whose file is `loops/<project>/<loop>.md`.
+ */
+export const projectQuarantined = (configuration: ConfigurationView, project: Project) =>
+  configuration.quarantinedLoops.filter(
+    ({ file }) =>
+      file.startsWith(`projects/${project.id}/`) || file.startsWith(`loops/${project.id}/`),
+  );
+
 const same = (left: string, right: string) =>
   canonicalLabelName(left) === canonicalLabelName(right);
 

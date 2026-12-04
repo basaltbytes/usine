@@ -9,7 +9,10 @@ export type LoopFlowStore = {
   readonly permissions: string;
   /** Each loop's form JSON and text, by loop name. */
   readonly loops: Readonly<Record<string, { readonly value: unknown; readonly text: string }>>;
-  /** Loops that another member changes after the page read them, just before the page saves. */
+  /**
+   * Loops that another member changes after the page read them, just before the page saves: the
+   * cycle limit, a new outcome `approved-elsewhere`, and a blocked change that adds `needs-design`.
+   */
   readonly changedElsewhere?: ReadonlyArray<string>;
   /** Validation problems that the store returns for a save of a loop, by loop name. */
   readonly invalid?: Readonly<
@@ -26,6 +29,27 @@ const writes = new WeakMap<Page, Array<Write>>();
 
 const Replacement = Schema.Struct({ value: Schema.Unknown, expected: Schema.Finite });
 const JsonRecord = Schema.Record(Schema.String, Schema.Unknown);
+const DeclaredLabels = Schema.Struct({ value: JsonRecord });
+
+/** Returns the form JSON of `loop` after the other member's revision. */
+const changedElsewhere = (loop: typeof JsonRecord.Type) => {
+  const labels = Schema.decodeUnknownSync(DeclaredLabels)(loop.labels).value;
+  return {
+    ...loop,
+    maxCycles: 5,
+    labels: {
+      _tag: "Some",
+      value: {
+        ...labels,
+        onBlocked: { add: ["needs-design"], remove: [] },
+        outcomes: {
+          ...Schema.decodeUnknownSync(JsonRecord)(labels.outcomes ?? {}),
+          "approved-elsewhere": { when: "A maintainer approved it.", add: [], remove: [] },
+        },
+      },
+    },
+  };
+};
 
 /**
  * Serves the configuration and loops of a Flow view test from an in-memory store with one revision
@@ -85,9 +109,8 @@ export const loopFlowResponses = async (
     log.push({ loop, value, expected });
     const before = values.get(loop);
     if (pending.delete(loop) && before !== undefined) {
-      // Another member raises the loop's cycle limit in a revision of their own.
       values.set(loop, {
-        value: { ...Schema.decodeUnknownSync(JsonRecord)(before.value), maxCycles: 5 },
+        value: changedElsewhere(Schema.decodeUnknownSync(JsonRecord)(before.value)),
         text: before.text.replace("---\n", "---\nmax_cycles: 5\n"),
       });
       head += 1;

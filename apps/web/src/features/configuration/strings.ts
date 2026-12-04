@@ -799,8 +799,9 @@ export const flowCopy = {
     },
   },
   conflict:
-    "The configuration changed since this page read the loop. Review the newer revision, then reload the loop to keep your label changes on top of it.",
+    "The configuration changed since this page read the loop. Review the newer revision, then reload the loop to apply your label changes to it.",
   reload: "Reload loop",
+  nowSchedule: "The newer revision runs this loop on a schedule, so it changes no labels.",
   schedules: {
     title: "Schedule loops",
     description: "They start on a clock and change no labels.",

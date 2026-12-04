@@ -1,14 +1,10 @@
+import { Result } from "effect";
 import { useId, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
-import {
-  addOutcome,
-  editOutcome,
-  outcomeProblem,
-  type OutcomeProblem,
-} from "~/features/configuration/lib/flow/edits";
+import { parseOutcome, type OutcomeProblem } from "~/features/configuration/lib/flow/edits";
 import type { FlowLoop, FlowOutcome } from "~/features/configuration/lib/flow/model";
 import { flowCopy } from "~/features/configuration/strings";
 import { useFlow } from "./context";
@@ -41,12 +37,16 @@ export const OutcomeForm = ({ loop, current, close }: OutcomeFormProps) => {
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        const draft = { name: name.trim(), when };
-        const found = outcomeProblem(loop, draft, current?.name ?? null);
-        setProblem(found);
-        if (found !== null) return;
-        edit(loop.name, (latest) =>
-          current === null ? addOutcome(latest, draft) : editOutcome(latest, current.name, draft),
+        const parsed = parseOutcome(loop, { name, when }, current?.name ?? null);
+        if (Result.isFailure(parsed)) {
+          setProblem(parsed.failure);
+          return;
+        }
+        edit(
+          loop.name,
+          current === null
+            ? { _tag: "AddOutcome", outcome: parsed.success }
+            : { _tag: "EditOutcome", name: current.name, outcome: parsed.success },
         );
         close();
       }}

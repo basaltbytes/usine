@@ -9,12 +9,15 @@ import {
   canDeclareOutcomes,
   canRemoveStartLabel,
   labelChoices,
-  removeOutcome,
-  setChange,
-  setTriggerLabels,
+  labelEdit,
 } from "~/features/configuration/lib/flow/edits";
 import { entityKey } from "~/features/configuration/lib/entities";
-import { moments, type FlowLoop, type Moment } from "~/features/configuration/lib/flow/model";
+import {
+  momentRef,
+  moments,
+  type FlowLoop,
+  type Moment,
+} from "~/features/configuration/lib/flow/model";
 import { flowCopy } from "~/features/configuration/strings";
 import { triggerLabel } from "~/lib/strings";
 import { cn } from "~/lib/utils";
@@ -90,7 +93,7 @@ const MomentItem = ({ loop, moment }: MomentItemProps) => {
               tone="muted"
               visibility="contextual"
               aria-label={flowCopy.outcome.remove(outcome.name)}
-              onClick={() => edit(loop.name, (latest) => removeOutcome(latest, outcome.name))}
+              onClick={() => edit(loop.name, { _tag: "RemoveOutcome", name: outcome.name })}
             >
               <XIcon />
             </Button>
@@ -100,7 +103,12 @@ const MomentItem = ({ loop, moment }: MomentItemProps) => {
       {outcome !== null && <p className="text-xs text-muted-foreground">{outcome.when}</p>}
       <ChangeEditor
         change={moment.change}
-        onChange={(change) => edit(loop.name, (latest) => setChange(latest, moment.id, change))}
+        onChange={(key, label, present) =>
+          edit(
+            loop.name,
+            labelEdit({ kind: "moment", moment: momentRef(moment), key }, label, present),
+          )
+        }
       />
       <Problems messages={problemsAt(failures.get(loop.name), moment.id)} />
     </li>
@@ -180,8 +188,8 @@ export const LoopPanel = ({ loop, agent, read, reload, close }: LoopPanelProps) 
           choose={flowCopy.panel.chooseStart}
           stop={flowCopy.panel.stopStarting}
           removable={canRemoveStartLabel(loop)}
-          onChange={(labels) =>
-            edit(loop.name, (latest) => setTriggerLabels(latest, "label", labels))
+          onChange={(label, present) =>
+            edit(loop.name, labelEdit({ kind: "trigger", key: "label" }, label, present))
           }
         />
       </Section>
@@ -191,8 +199,8 @@ export const LoopPanel = ({ loop, agent, read, reload, close }: LoopPanelProps) 
           choices={startChoices}
           choose={flowCopy.panel.chooseSkip}
           stop={flowCopy.panel.stopSkipping}
-          onChange={(labels) =>
-            edit(loop.name, (latest) => setTriggerLabels(latest, "without", labels))
+          onChange={(label, present) =>
+            edit(loop.name, labelEdit({ kind: "trigger", key: "without" }, label, present))
           }
         />
         <Problems messages={problemsAt(failure, "trigger")} />

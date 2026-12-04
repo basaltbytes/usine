@@ -1,7 +1,35 @@
+import type { GitHubLabelName } from "@usine/core/label";
 import { OutcomeName } from "@usine/core/loop";
-import { Schema } from "effect";
+import { Option, Result, Schema } from "effect";
 import { includesLabel } from "./graph";
-import type { FlowLabels, FlowLoop, FlowOutcome, LabelChange, Labels, MomentId } from "./model";
+import type { FlowLabels, FlowLoop, FlowOutcome, LabelChange, Labels, MomentRef } from "./model";
+
+/** A list of labels of a loop that the Flow view edits. */
+export type LabelSlot =
+  | { readonly kind: "trigger"; readonly key: "label" | "without" }
+  | { readonly kind: "moment"; readonly moment: MomentRef; readonly key: "add" | "remove" };
+
+/** An outcome name and `when` text that the outcome form parsed. */
+export type ParsedOutcome = { readonly name: OutcomeName; readonly when: string };
+
+/**
+ * One edit of a loop in the Flow view. A draft keeps its edits, so that Reload loop applies them
+ * to the newer revision of the loop.
+ */
+export type LoopEdit =
+  | { readonly _tag: "AddLabel"; readonly slot: LabelSlot; readonly label: GitHubLabelName }
+  | { readonly _tag: "RemoveLabel"; readonly slot: LabelSlot; readonly label: GitHubLabelName }
+  | { readonly _tag: "AddOutcome"; readonly outcome: ParsedOutcome }
+  | {
+      readonly _tag: "EditOutcome";
+      readonly name: OutcomeName;
+      readonly outcome: ParsedOutcome;
+    }
+  | { readonly _tag: "RemoveOutcome"; readonly name: OutcomeName };
+
+/** Returns the edit that adds `label` to `slot` when `present`, and else takes it out. */
+export const labelEdit = (slot: LabelSlot, label: GitHubLabelName, present: boolean): LoopEdit =>
+  present ? { _tag: "AddLabel", slot, label } : { _tag: "RemoveLabel", slot, label };
 
 const noLabels: FlowLabels = {
   onStart: null,
@@ -11,50 +39,139 @@ const noLabels: FlowLabels = {
   outcomes: [],
 };
 
-const outcomeOf = (id: MomentId) => (id.startsWith("outcome:") ? id.slice(8) : null);
+const noChange: LabelChange = { add: [], remove: [] };
 
-/** Returns `loop` with the label change of moment `id` replaced by `next`. */
-export const setChange = (loop: FlowLoop, id: MomentId, next: LabelChange): FlowLoop => {
+const withLabel = (labels: Labels, label: GitHubLabelName): Labels =>
+  includesLabel(labels, label) ? labels : [...labels, label];
+
+const withoutLabel = (labels: Labels, label: GitHubLabelName): Labels =>
+  labels.filter((other) => !includesLabel([other], label));
+
+/** A moment without a change declares none, as a file that leaves the key out. */
+const declared = (change: LabelChange): LabelChange | null =>
+  change.add.length + change.remove.length === 0 ? null : change;
+
+/** The `labels` key of each moment that a loop can declare or leave out. */
+const optionalMoments = { start: "onStart", question: "onQuestion", blocked: "onBlocked" } as const;
+
+/**
+ * Returns `loop` with `update` applied to the change of `moment`. A moment that the loop doesn't
+ * have, such as an outcome that another revision removed, leaves `loop` as it is.
+ */
+const updateChange = (
+  loop: FlowLoop,
+  moment: MomentRef,
+  update: (change: LabelChange) => LabelChange,
+): FlowLoop => {
   const labels = loop.labels ?? noLabels;
-  const change = { add: next.add, remove: next.remove };
-  // A moment without a change declares none, as a file that leaves the key out.
-  const declared = change.add.length + change.remove.length === 0 ? null : change;
   const green = labels.onGreen;
-  const name = outcomeOf(id);
-  return {
-    ...loop,
-    labels:
-      name !== null
-        ? {
-            ...labels,
-            outcomes: labels.outcomes.map((outcome) =>
-              outcome.name === name ? { ...outcome, ...change } : outcome,
-            ),
-          }
-        : id === "start"
-          ? { ...labels, onStart: declared }
-          : id === "question"
-            ? { ...labels, onQuestion: declared }
-            : id === "blocked"
-              ? { ...labels, onBlocked: declared }
-              : green === null
-                ? labels
-                : {
-                    ...labels,
-                    onGreen:
-                      id === "green-pr"
-                        ? { ...green, pullRequest: declared }
-                        : { ...green, ...change },
-                  },
+  const next = (current: LabelChange) => {
+    const { add, remove } = update(current);
+    return { add, remove };
   };
+  switch (moment.kind) {
+    case "start":
+    case "question":
+    case "blocked": {
+      const key = optionalMoments[moment.kind];
+      return { ...loop, labels: { ...labels, [key]: declared(next(labels[key] ?? noChange)) } };
+    }
+    case "green":
+      return green === null
+        ? loop
+        : { ...loop, labels: { ...labels, onGreen: { ...green, ...next(green) } } };
+    case "green-pr":
+      return green === null
+        ? loop
+        : {
+            ...loop,
+            labels: {
+              ...labels,
+              onGreen: { ...green, pullRequest: declared(next(green.pullRequest ?? noChange)) },
+            },
+          };
+    case "outcome":
+      return {
+        ...loop,
+        labels: {
+          ...labels,
+          outcomes: labels.outcomes.map((outcome) =>
+            outcome.name === moment.outcome ? { ...outcome, ...next(outcome) } : outcome,
+          ),
+        },
+      };
+  }
 };
 
-/** Returns `loop` with its trigger's `key` list set to `labels`. */
-export const setTriggerLabels = (
+/**
+ * Returns `loop` with `label` added to or removed from `slot`. A label that a moment adds leaves
+ * that moment's `remove` list and the other way round, and a start label leaves `without` and the
+ * other way round, so that no label is in both lists.
+ */
+const setLabel = (
   loop: FlowLoop,
-  key: "label" | "without",
-  labels: Labels,
-): FlowLoop => ({ ...loop, [key]: labels });
+  slot: LabelSlot,
+  label: GitHubLabelName,
+  present: boolean,
+): FlowLoop => {
+  const into = (labels: Labels) =>
+    present ? withLabel(labels, label) : withoutLabel(labels, label);
+  const outOf = (labels: Labels) => (present ? withoutLabel(labels, label) : labels);
+  if (slot.kind === "trigger") {
+    const other = slot.key === "label" ? "without" : "label";
+    return { ...loop, [slot.key]: into(loop[slot.key]), [other]: outOf(loop[other]) };
+  }
+  return updateChange(loop, slot.moment, (change) =>
+    slot.key === "add"
+      ? { add: into(change.add), remove: outOf(change.remove) }
+      : { add: outOf(change.add), remove: into(change.remove) },
+  );
+};
+
+const withOutcomes = (
+  loop: FlowLoop,
+  change: (outcomes: ReadonlyArray<FlowOutcome>) => ReadonlyArray<FlowOutcome>,
+): FlowLoop => {
+  const labels = loop.labels ?? noLabels;
+  return { ...loop, labels: { ...labels, outcomes: change(labels.outcomes) } };
+};
+
+const hasOutcome = (loop: FlowLoop, name: OutcomeName) =>
+  (loop.labels?.outcomes ?? []).some((outcome) => outcome.name === name);
+
+/**
+ * Returns `loop` after `edit`. An edit that the loop no longer allows leaves it as it is: a label
+ * change of a moment it doesn't have, an outcome added or renamed to a name it already has, and an
+ * edit of an outcome it doesn't have.
+ */
+export const applyEdit = (loop: FlowLoop, edit: LoopEdit): FlowLoop => {
+  switch (edit._tag) {
+    case "AddLabel":
+      return setLabel(loop, edit.slot, edit.label, true);
+    case "RemoveLabel":
+      return setLabel(loop, edit.slot, edit.label, false);
+    case "AddOutcome":
+      return hasOutcome(loop, edit.outcome.name)
+        ? loop
+        : withOutcomes(loop, (outcomes) => [...outcomes, { ...edit.outcome, ...noChange }]);
+    case "EditOutcome":
+      return !hasOutcome(loop, edit.name) ||
+        (edit.outcome.name !== edit.name && hasOutcome(loop, edit.outcome.name))
+        ? loop
+        : withOutcomes(loop, (outcomes) =>
+            outcomes.map((outcome) =>
+              outcome.name === edit.name ? { ...outcome, ...edit.outcome } : outcome,
+            ),
+          );
+    case "RemoveOutcome":
+      return withOutcomes(loop, (outcomes) =>
+        outcomes.filter((outcome) => outcome.name !== edit.name),
+      );
+  }
+};
+
+export const applyEdits = (loop: FlowLoop, edits: ReadonlyArray<LoopEdit>): FlowLoop =>
+  edits.reduce(applyEdit, loop);
 
 /** Whether `loop` can declare outcomes: an issue loop with a CI policy can't. */
 export const canDeclareOutcomes = (loop: FlowLoop): boolean =>
@@ -68,48 +185,25 @@ export const canRemoveStartLabel = (loop: FlowLoop): boolean =>
 export const labelChoices = (declared: Labels, ...taken: ReadonlyArray<Labels>): Labels =>
   declared.filter((name) => !taken.some((labels) => includesLabel(labels, name)));
 
+/** The outcome form's fields, as the member typed them. */
 export type OutcomeDraft = { readonly name: string; readonly when: string };
 
 export type OutcomeProblem = "name" | "taken" | "when";
 
+const decodeOutcomeName = Schema.decodeUnknownOption(OutcomeName);
+
 /**
- * Returns what keeps `draft` from being an outcome of `loop`, or `null`. `current` is the name of
- * the outcome being edited, or `null` for a new one.
+ * Parses `draft` into an outcome of `loop`, or fails with what keeps it from being one. `current`
+ * is the name of the outcome being edited, or `null` for a new one.
  */
-export const outcomeProblem = (
+export const parseOutcome = (
   loop: FlowLoop,
   draft: OutcomeDraft,
-  current: string | null,
-): OutcomeProblem | null => {
-  if (!Schema.is(OutcomeName)(draft.name)) return "name";
-  const taken = (loop.labels?.outcomes ?? []).some(
-    ({ name }) => name === draft.name && name !== current,
-  );
-  if (taken) return "taken";
-  return draft.when.trim() === "" ? "when" : null;
+  current: OutcomeName | null,
+): Result.Result<ParsedOutcome, OutcomeProblem> => {
+  const name = decodeOutcomeName(draft.name.trim());
+  if (Option.isNone(name)) return Result.fail("name");
+  if (name.value !== current && hasOutcome(loop, name.value)) return Result.fail("taken");
+  const when = draft.when.trim();
+  return when === "" ? Result.fail("when") : Result.succeed({ name: name.value, when });
 };
-
-const withOutcomes = (
-  loop: FlowLoop,
-  change: (outcomes: ReadonlyArray<FlowOutcome>) => ReadonlyArray<FlowOutcome>,
-): FlowLoop => {
-  const labels = loop.labels ?? noLabels;
-  return { ...loop, labels: { ...labels, outcomes: change(labels.outcomes) } };
-};
-
-export const addOutcome = (loop: FlowLoop, draft: OutcomeDraft): FlowLoop =>
-  withOutcomes(loop, (outcomes) => [
-    ...outcomes,
-    { name: draft.name, when: draft.when.trim(), add: [], remove: [] },
-  ]);
-
-/** Returns `loop` with outcome `name` renamed and its `when` text replaced, in place. */
-export const editOutcome = (loop: FlowLoop, name: string, draft: OutcomeDraft): FlowLoop =>
-  withOutcomes(loop, (outcomes) =>
-    outcomes.map((outcome) =>
-      outcome.name === name ? { ...outcome, name: draft.name, when: draft.when.trim() } : outcome,
-    ),
-  );
-
-export const removeOutcome = (loop: FlowLoop, name: string): FlowLoop =>
-  withOutcomes(loop, (outcomes) => outcomes.filter((outcome) => outcome.name !== name));

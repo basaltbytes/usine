@@ -3,8 +3,9 @@ import {
   MagnifyingGlassMinusIcon,
   MagnifyingGlassPlusIcon,
 } from "@phosphor-icons/react";
-import { Background, Panel, ReactFlow, useReactFlow, type Edge, type Node } from "@xyflow/react";
+import { Background, Panel, ReactFlow, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
+import { useRef } from "react";
 import { labelTextColor } from "~/components/label-badge";
 import { TextTooltip } from "~/components/text-tooltip";
 import { Button } from "~/components/ui/button";
@@ -21,10 +22,21 @@ import { REVEAL_MARGIN } from "./reveal";
 const nodeTypes = { label: LabelNode, loop: LoopNode };
 const edgeTypes = { line: LineEdge };
 
-const focusOf = (id: string): Focus =>
-  id.startsWith("label:")
-    ? { kind: "label", name: id.slice("label:".length) }
-    : { kind: "loop", name: id.slice("loop:".length) };
+type FlowNode = LabelNodeType | LoopNodeType;
+
+const focusOf = (node: FlowNode): Focus =>
+  node.type === "label"
+    ? { kind: "label", name: node.data.label.name }
+    : { kind: "loop", name: node.data.loop.name };
+
+const MIN_ZOOM = 0.4;
+
+/** The viewport that the canvas opens at: zoom 1, or the zoom that fits `width` in `pane`. */
+const openingViewport = (width: number, pane: number) => ({
+  x: REVEAL_MARGIN,
+  y: 2 * REVEAL_MARGIN,
+  zoom: Math.max(MIN_ZOOM, Math.min(1, (pane - 2 * REVEAL_MARGIN) / width)),
+});
 
 const lineColor = (label: FlowLabel | undefined) =>
   label?.color === null || label?.color === undefined
@@ -45,6 +57,7 @@ type FlowCanvasProps = {
 export const FlowCanvas = ({ layout, row, loops }: FlowCanvasProps) => {
   const { hover, select } = useFlow();
   const flow = useReactFlow();
+  const root = useRef<HTMLDivElement>(null);
   const labelNodes = layout.labels.flatMap((rect, index): ReadonlyArray<LabelNodeType> => {
     const label = row[index];
     if (label === undefined) return [];
@@ -75,7 +88,7 @@ export const FlowCanvas = ({ layout, row, loops }: FlowCanvasProps) => {
           },
         ];
   });
-  const nodes: Array<Node> = [...labelNodes, ...loopNodes];
+  const nodes: Array<FlowNode> = [...labelNodes, ...loopNodes];
   const edges: Array<LineEdgeType> = layout.lines.flatMap((line) => {
     const label = row[line.target];
     return label === undefined
@@ -91,14 +104,20 @@ export const FlowCanvas = ({ layout, row, loops }: FlowCanvasProps) => {
         ];
   });
   return (
-    <ReactFlow<Node, Edge>
+    <ReactFlow<FlowNode, LineEdgeType>
+      ref={root}
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       aria-label={flowCopy.canvas}
-      defaultViewport={{ x: REVEAL_MARGIN, y: 2 * REVEAL_MARGIN, zoom: 1 }}
-      minZoom={0.4}
+      defaultViewport={openingViewport(layout.width, Infinity)}
+      // A layout wider than the pane opens zoomed out to fit its width.
+      onInit={(instance) => {
+        const pane = root.current?.clientWidth ?? 0;
+        if (pane > 0) void instance.setViewport(openingViewport(layout.width, pane));
+      }}
+      minZoom={MIN_ZOOM}
       maxZoom={1.5}
       nodesDraggable={false}
       nodesConnectable={false}
@@ -109,7 +128,7 @@ export const FlowCanvas = ({ layout, row, loops }: FlowCanvasProps) => {
       panOnScroll
       zoomOnScroll={false}
       zoomOnDoubleClick={false}
-      onNodeMouseEnter={(_, node) => hover(focusOf(node.id))}
+      onNodeMouseEnter={(_, node) => hover(focusOf(node))}
       onNodeMouseLeave={() => hover(null)}
       onEdgeMouseEnter={(_, edge) => hover({ kind: "line", id: edge.id })}
       onEdgeMouseLeave={() => hover(null)}
