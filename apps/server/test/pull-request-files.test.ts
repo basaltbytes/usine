@@ -51,7 +51,6 @@ const file = {
 };
 const configuration = ConfigurationView.make({
   projects: [Project.make({ id: project, name: "Workspace", repositories: [repository] })],
-  labels: [],
   loops: [],
   quarantinedLoops: [],
   agents: [],

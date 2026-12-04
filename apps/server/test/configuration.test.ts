@@ -128,12 +128,20 @@ it.live(
       const directory = yield* directoryFixture;
       const source = join(directory, "usine.yaml");
       {
-        const awaited1 = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
-          fileSystem.readFileString(source),
+        // A project declares the label, so the folder is the project form of the fixture.
+        const fileSystem = yield* FileSystem.FileSystem;
+        yield* fileSystem.writeFileString(
+          source,
+          "version: 2\noperator: operator\nrepos: [{ name: acme/project }]\nprojects:\n  - id: acme-project\n    name: acme/project\n    repositories: [acme/project]\n    labels: [{ name: ready }]\n",
         );
-        yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
-          fileSystem.writeFileString(source, `${awaited1}labels: [{ name: ready }]\n`),
+        yield* fileSystem.makeDirectory(join(directory, "projects/acme-project"), {
+          recursive: true,
+        });
+        yield* fileSystem.rename(
+          join(directory, "loops"),
+          join(directory, "projects/acme-project/loops"),
         );
+        yield* fileSystem.makeDirectory(join(directory, "loops"));
       }
       const exported = join(directory, "exported");
       const result = run(directory, ["export", exported]);

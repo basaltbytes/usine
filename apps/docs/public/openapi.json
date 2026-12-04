@@ -68216,6 +68216,31 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "labels": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "pattern": "^\\S(?:.*\\S)?$",
+                        "maxLength": 50
+                      },
+                      "color": {
+                        "type": "string",
+                        "pattern": "^[0-9a-fA-F]{6}$"
+                      },
+                      "description": {
+                        "type": "string",
+                        "maxLength": 100
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
@@ -68298,12 +68323,6 @@
               "additionalProperties": false
             }
           },
-          "labels": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/_usine_config_DeclaredLabelEncoded"
-            }
-          },
           "loops": {
             "type": "array",
             "items": {
@@ -68351,7 +68370,6 @@
           }
         },
         "required": [
-          "labels",
           "loops",
           "quarantinedLoops",
           "agents",
@@ -69889,28 +69907,6 @@
         ],
         "additionalProperties": false
       },
-      "_usine_config_DeclaredLabelEncoded": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^\\S(?:.*\\S)?$",
-            "maxLength": 50
-          },
-          "color": {
-            "type": "string",
-            "pattern": "^[0-9a-fA-F]{6}$"
-          },
-          "description": {
-            "type": "string",
-            "maxLength": 100
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "additionalProperties": false
-      },
       "_usine_orchestrator_ConfigurationSummaryViewEncoded": {
         "type": "object",
         "properties": {
@@ -70011,9 +70007,7 @@
           "labels": {
             "type": "array",
             "items": {
-              "type": "string",
-              "pattern": "^\\S(?:.*\\S)?$",
-              "maxLength": 50
+              "type": "string"
             }
           },
           "bindings": {

@@ -6,7 +6,7 @@ import { InstancePath } from "@usine/config/file";
 import type { LoadedInstance } from "@usine/config/instance";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import { loopPath } from "@usine/config/loop";
-import { boardRepositories, matchesLoop } from "@usine/config/project";
+import { boardRepositories, matchesLoop, repositoryProject } from "@usine/config/project";
 import { triggerLabels } from "@usine/config/trigger";
 import type { EnginePersistenceError } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
@@ -102,8 +102,12 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       projection,
       ({ labels }) => new Map(labels.map((label) => [canonicalLabelName(label.name), label])),
     );
+    const declaredLabels = Option.match(repositoryProject(instance.config, repository.name), {
+      onNone: () => [],
+      onSome: ({ labels }) => labels,
+    });
     const declared = new Map(
-      instance.config.labels.map((label) => [canonicalLabelName(label.name), label]),
+      declaredLabels.map((label) => [canonicalLabelName(label.name), label]),
     );
     const labelState = (name: GitHubLabelName) => {
       const key = canonicalLabelName(name);
@@ -147,7 +151,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
           ),
         }),
       ),
-      declaredLabels: instance.config.labels.map(({ name }) => labelState(name)),
+      declaredLabels: declaredLabels.map(({ name }) => labelState(name)),
       loops: instance.loops
         .filter((loop) => matchesLoop(instance.config, loop, repository))
         .map(({ name }) => name),
@@ -285,7 +289,6 @@ const makeOperatorConfiguration = Effect.gen(function* () {
     const configuration = ConfigurationView.make({
       bindings: config.bindings,
       projects: config.projects,
-      labels: instance.config.labels,
       loops,
       quarantinedLoops: instance.quarantinedLoops.map((loop) =>
         QuarantinedLoopView.make({
@@ -356,7 +359,6 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       removedWorkers: [],
       invalidAgents: [],
       quarantinedLoops: [],
-      labels: [],
       projects: configuration.projects.filter(({ id }) =>
         permits(grants, "read", ProjectScope.make({ project: id })),
       ),

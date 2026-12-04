@@ -45,11 +45,15 @@ import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
 
-const usineYaml = (maxConcurrentAttempts = 1) => `version: 1
-labels:
-  - name: ready
+const usineYaml = (maxConcurrentAttempts = 1) => `version: 2
 repos:
   - name: basaltbytes/usine
+projects:
+  - id: usine
+    name: usine
+    repositories: [basaltbytes/usine]
+    labels:
+      - name: ready
 workers:
   - name: local
     kind: local
@@ -80,7 +84,7 @@ Implement issue #{{ item.number }}.
 const initialFiles = [
   ["usine.yaml", usineYaml()],
   ["agents/developer.md", agentFile("gpt-5.6-sol")],
-  ["loops/start-dev.md", loopFile("developer")],
+  ["projects/usine/loops/start-dev.md", loopFile("developer")],
 ] as const;
 
 /** Runs `test` against a reloadable instance in a new folder with `initialFiles`. */
@@ -157,10 +161,13 @@ describe("CurrentInstance", () => {
         yield* writeInstanceFiles(root, [
           [
             "usine.yaml",
-            usineYaml().replace("  - name: ready\n", "  - name: ready\n  - name: triage\n"),
+            usineYaml().replace(
+              "      - name: ready\n",
+              "      - name: ready\n      - name: triage\n",
+            ),
           ],
           ["agents/developer.md", agentFile("gpt-5.7-sol")],
-          ["loops/triage.md", loopFile("developer")],
+          ["projects/usine/loops/triage.md", loopFile("developer")],
         ]);
         const report = yield* instances.reload;
         const journal = yield* bus.open;
@@ -174,7 +181,7 @@ describe("CurrentInstance", () => {
             ),
         );
         assert.deepStrictEqual(report.loops, {
-          added: [LoopName.make("triage")],
+          added: [LoopName.make("usine/triage")],
           removed: [],
           changed: [],
         });
@@ -192,7 +199,7 @@ describe("CurrentInstance", () => {
         const current = yield* instances.get;
         assert.deepStrictEqual(
           current.loops.map(({ name }) => name),
-          ["start-dev", "triage"],
+          ["usine/start-dev", "usine/triage"],
         );
         assert.strictEqual(current.agents[0]?.model, "gpt-5.7-sol");
       }).pipe(Effect.scoped),
@@ -254,7 +261,7 @@ describe("CurrentInstance", () => {
 
         yield* writeInstanceFiles(root, [
           ["agents/developer.md", agentFile("gpt-5.6-sol", "codex", "Implement and test it.")],
-          ["loops/triage.md", loopFile("developer")],
+          ["projects/usine/loops/triage.md", loopFile("developer")],
         ]);
         const sameBrains = yield* instances.reload;
         assert.deepStrictEqual(sameBrains.agents.changed, [AgentName.make("developer")]);
@@ -276,7 +283,7 @@ describe("CurrentInstance", () => {
         const running = yield* instances.get;
         yield* writeInstanceFiles(root, [
           ["agents/reviewer.md", agentFile("claude-fable-5-1", "claude")],
-          ["loops/review.md", loopFile("reviewer")],
+          ["projects/usine/loops/review.md", loopFile("reviewer")],
         ]);
         const failure = yield* Effect.flip(instances.reload);
         assert(failure._tag === "ReloadPreflightError", failure._tag);
@@ -304,24 +311,24 @@ it.live(
         Effect.provide(InstanceFolder.layer.pipe(Layer.provide(parser))),
       );
       const startDev = configurationEntities(loaded).find(
-        ({ key }) => key.key === "loop:start-dev",
+        ({ key }) => key.key === "loop:usine/start-dev",
       );
       assert(startDev !== undefined);
       const fields = yield* Schema.decodeUnknownEffect(Schema.JsonObject)(startDev.value);
       const ghost = ConfigurationEntity.make({
         key: ConfigurationEntityKey.make({
           kind: "loop",
-          identifier: ConfigurationEntityId.make("ghost"),
+          identifier: ConfigurationEntityId.make("usine/ghost"),
         }),
-        value: { ...fields, name: "ghost", outcomeLabels: ["review"] },
+        value: { ...fields, name: "usine/ghost", outcomeLabels: ["review"] },
       });
       const initial = LoadedInstance.make({
         ...loaded,
         quarantinedLoops: [
           QuarantinedStoredLoop.make({
-            file: InstancePath.make("loops/ghost.md"),
+            file: InstancePath.make("projects/usine/loops/ghost.md"),
             error: ConfigFileError.make({
-              file: InstancePath.make("loops/ghost.md"),
+              file: InstancePath.make("projects/usine/loops/ghost.md"),
               stage: "schema",
               expression: Option.none(),
               message: RETIRED_OUTCOME_LABELS_MESSAGE,
@@ -377,7 +384,7 @@ it.live(
         ),
       );
       const edited = yield* next(({ loops }) =>
-        loops.some(({ name, body }) => name === "start-dev" && body.startsWith("Work")),
+        loops.some(({ name, body }) => name === "usine/start-dev" && body.startsWith("Work")),
       );
       assert.deepStrictEqual(edited.quarantinedLoops, initial.quarantinedLoops);
 
@@ -389,17 +396,20 @@ it.live(
           ConfigurationChange.make({
             key: ghost.key,
             before: Option.some(ghost.value),
-            after: Option.some({ ...fields, name: "ghost" }),
+            after: Option.some({ ...fields, name: "usine/ghost" }),
           }),
         ),
       );
-      const rewritten = yield* next(({ loops }) => loops.some(({ name }) => name === "ghost"));
+      const rewritten = yield* next(({ loops }) =>
+        loops.some(({ name }) => name === "usine/ghost"),
+      );
       assert.deepStrictEqual(rewritten.quarantinedLoops, []);
     }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );
 
-const gatewayWorkers = `version: 1
+const gatewayWorkers = `version: 2
 repos: [{ name: basaltbytes/usine }]
+projects: [{ id: usine, name: usine, repositories: [basaltbytes/usine] }]
 workers:
   - name: first
     kind: ssh

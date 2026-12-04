@@ -87,14 +87,16 @@ export const visibleInstance = (instance: LoadedInstance) =>
 
 /**
  * Returns the permission and scope that reading or changing the entity `key` needs: `permission`
- * on the loop's or project's scope, and instance admin for every other kind. `None` for a project
- * identifier that isn't a project ID, which no permission allows.
+ * on the project's scope for a project, a loop, or a label, and instance admin for every other
+ * kind. A loop or label whose identifier names no project needs `permission` on the instance.
+ * `None` for a project identifier that isn't a project ID, which no permission allows.
  */
 export const entityRequirement = <P extends "read" | "maintain">(
   key: ConfigurationEntityKey,
   permission: P,
 ): Option.Option<{ readonly permission: P | "admin"; readonly scope: AccessScope }> => {
-  if (key.kind === "loop") return Option.some({ permission, scope: loopScope(key.identifier) });
+  if (key.kind === "loop" || key.kind === "label")
+    return Option.some({ permission, scope: loopScope(key.identifier) });
   if (key.kind === "project")
     return Option.map(Schema.decodeOption(ProjectId)(key.identifier), (project) => ({
       permission,

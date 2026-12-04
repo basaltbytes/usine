@@ -131,6 +131,25 @@ const samples: Samples = {
     },
     {
       raw: {
+        params: { kind: "label", identifier: "acme-project/ready" },
+        body: { expected: 1, value: { name: "ready" } },
+      },
+      stated: {
+        target: "label acme-project/ready",
+        scope: project,
+        permission: "maintain",
+        parameters: { identifier: "acme-project/ready" },
+      },
+      call: Option.some((editor, expected) =>
+        editor.replace(entity("label", "acme-project/ready"), {
+          expected,
+          value: { name: "ready", color: "A2EEEF" },
+        }),
+      ),
+      elsewhere: maintainerOf(other),
+    },
+    {
+      raw: {
         params: { kind: "agent", identifier: "developer" },
         body: { expected: 1, text: agentText },
       },

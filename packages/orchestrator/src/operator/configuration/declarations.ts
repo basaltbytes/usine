@@ -166,7 +166,7 @@ const entityWrite: Omit<ConfigurationDeclaration<ConfigurationEntityRequest>, "g
       }),
     }));
     // As for a worker, the scope of an instance entity is not read.
-    return yield* kind === "loop" || kind === "project"
+    return yield* kind === "loop" || kind === "project" || kind === "label"
       ? readable(kind, lookup, ({ found }) => found.scope)
       : findable(kind, lookup);
   }),

@@ -4,7 +4,7 @@ import { LoopApproval } from "@usine/config/loop";
 import { Cron, Stream } from "@usine/config/trigger";
 import { AgentName } from "@usine/core/agent";
 import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
-import { GitHubLabelName } from "@usine/core/label";
+import { labelIdentifier } from "@usine/config/configuration";
 import { LoopName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
@@ -114,8 +114,8 @@ export class ConfigurationSummaryView extends Schema.TaggedClass<
   workers: Schema.Array(WorkerSummaryView),
   /** Workers removed from configuration that still have running Attempts. */
   removedWorkers: Schema.Array(RemovedWorkerView),
-  /** The names of the labels declared for creation in managed repositories. */
-  labels: Schema.Array(GitHubLabelName),
+  /** The labels that each project declares for creation in its repositories, as `project/label`. */
+  labels: Schema.Array(Schema.String),
   /** The number of role bindings. */
   bindings: Schema.Int,
   /** Instance settings with defaults applied and secrets omitted. */
@@ -143,7 +143,9 @@ export const configurationSummary = (view: ConfigurationView): ConfigurationSumm
       WorkerSummaryView.make({ name, kind, maxConcurrentAttempts, paused, slots }),
     ),
     removedWorkers: view.removedWorkers,
-    labels: view.labels.map(({ name }) => name),
+    labels: view.projects.flatMap(({ id, labels }) =>
+      labels.map(({ name }) => labelIdentifier(id, name)),
+    ),
     bindings: view.bindings.length,
     settings: view.settings,
   });

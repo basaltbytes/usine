@@ -41,7 +41,7 @@ const agent = AgentFile.make({
   persona: AgentPersona.make("Implement the issue."),
 });
 const loop = LoopFile.make({
-  name: LoopName.make("start-dev"),
+  name: LoopName.make("usine/start-dev"),
   trigger: IssueTrigger.make({ on: "issue", if: Source.make("true") }),
   selector: Option.some(Selector.make({ repos: Option.some([repository]), tags: Option.none() })),
   approval: "required",
@@ -50,9 +50,16 @@ const loop = LoopFile.make({
   body: PromptTemplate.make("Implement it."),
 });
 const config = Schema.decodeEffect(UsineConfig)({
-  version: 1,
-  labels: [{ name: "ready", color: "A2EEEF" }],
+  version: 2,
   repos: [{ name: repository }],
+  projects: [
+    {
+      id: "usine",
+      name: "usine",
+      repositories: [repository],
+      labels: [{ name: "ready", color: "A2EEEF" }],
+    },
+  ],
 });
 const instance = Effect.gen(function* () {
   const fixtureConfig = yield* config;
@@ -116,6 +123,70 @@ describe("PollingTriggers label preflight", () => {
       const cycle = yield* polling.poll(fixtureInstance);
 
       assert.deepStrictEqual(operations, ["catalog", "create:ready", "changes"]);
+      assert.deepStrictEqual(cycle.preflightFindings, []);
+    }).pipe(Effect.provide(pollingTestLayer(github, [], writer)));
+  });
+
+  it.effect("creates each project's labels in its own repositories and none elsewhere", () => {
+    const created: Array<string> = [];
+    const github: GitHubPolling["Service"] = {
+      itemLabels: () => Effect.die("unused item labels"),
+      baseRefHead: unmovedBaseRefHead,
+      missingIssues: () => Effect.succeed([]),
+      labels: () => Effect.succeed(emptyCatalog),
+      changes: (_repository, cursor) =>
+        Effect.succeed(RepositoryNotModified.make({ cursor, nextPollAt: Option.none() })),
+      snapshot: () => Effect.die("an unchanged repository has no snapshots"),
+    };
+    const writer: GitHubLabelWriter["Service"] = {
+      create: (name, label) =>
+        Effect.sync(() => {
+          created.push(`${name}:${label.name}:${Option.getOrElse(label.color, () => "")}`);
+          return RepositoryLabel.make({
+            name: label.name,
+            color: Option.getOrElse(label.color, () => RepositoryLabelColor.make("ededed")),
+            description: label.description,
+          });
+        }),
+    };
+
+    return Effect.gen(function* () {
+      const projects = yield* Schema.decodeEffect(UsineConfig)({
+        version: 2,
+        repos: [{ name: "acme/one" }, { name: "acme/two" }, { name: "acme/alone" }],
+        projects: [
+          {
+            id: "alpha",
+            name: "Alpha",
+            repositories: ["acme/one"],
+            labels: [{ name: "ready", color: "A2EEEF" }],
+          },
+          {
+            id: "beta",
+            name: "Beta",
+            repositories: ["acme/two"],
+            labels: [{ name: "ready", color: "D73A4A" }, { name: "triaged" }],
+          },
+        ],
+      });
+      const polling = yield* PollingTriggers;
+
+      const cycle = yield* polling.poll(
+        LoadedInstance.make({
+          config: projects,
+          agents: [agent],
+          invalidAgents: [],
+          loops: [],
+          quarantinedLoops: [],
+          warnings: [],
+        }),
+      );
+
+      assert.deepStrictEqual(created.sort(), [
+        "acme/one:ready:A2EEEF",
+        "acme/two:ready:D73A4A",
+        "acme/two:triaged:",
+      ]);
       assert.deepStrictEqual(cycle.preflightFindings, []);
     }).pipe(Effect.provide(pollingTestLayer(github, [], writer)));
   });

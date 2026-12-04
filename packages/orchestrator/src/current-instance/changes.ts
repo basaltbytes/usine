@@ -98,6 +98,9 @@ const changesBy = <A, N>(
   };
 };
 
+const projectLabels = ({ config }: LoadedInstance) =>
+  config.projects.flatMap(({ id, labels }) => labels.map((label) => ({ project: id, label })));
+
 /** Compares a newly loaded instance folder with the running instance. */
 export const instanceReload = (running: LoadedInstance, loaded: LoadedInstance): InstanceReload =>
   InstanceReload.make({
@@ -114,10 +117,10 @@ export const instanceReload = (running: LoadedInstance, loaded: LoadedInstance):
       ({ name }) => name,
     ),
     labels: changesBy(
-      running.config.labels,
-      loaded.config.labels,
-      ({ name }) => name,
-      ({ name }) => canonicalLabelName(name),
+      projectLabels(running),
+      projectLabels(loaded),
+      ({ label }) => label.name,
+      ({ project, label }) => `${project}/${canonicalLabelName(label.name)}`,
     ),
     projects: changesBy(
       running.config.projects,
