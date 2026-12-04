@@ -210,6 +210,15 @@ const canvasBox = () => {
   return pane.getBoundingClientRect();
 };
 
+/** The element that scrolls the page. */
+const pageScroller = () => {
+  for (let element = document.querySelector(".react-flow")?.parentElement; element;) {
+    if (/auto|scroll/u.test(getComputedStyle(element).overflowY)) return element;
+    element = element.parentElement;
+  }
+  throw new Error("No page scroller");
+};
+
 /** Whether `element`'s box is inside the canvas's box. */
 const inCanvas = (element: Element) => {
   const box = element.getBoundingClientRect();
@@ -223,14 +232,14 @@ const inCanvas = (element: Element) => {
 };
 
 /**
- * Opens a row's popover. At 1440 × 900 the rows of the loops under `ready-for-review` start below
- * the canvas, so it first fits the flow in view, as a member would, and clicks the row only once it
- * is inside the canvas.
+ * Opens a row's popover, after the popover of another row has closed: while it closes, it can
+ * cover the row. It first fits the flow in view, which shows every node at any zoom.
  */
 const openRow = async (loop: string, phrase: string) => {
   const target = row(loop, phrase);
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Fit the flow in view" }).click();
-  await expect.poll(() => inCanvas(target.element())).toBe(true);
+  expect(inCanvas(target.element())).toBe(true);
   await target.click();
 };
 
@@ -325,7 +334,11 @@ it("adds, renames, and removes an outcome, and refuses a bad name or a blank whe
   await expect.element(page.getByRole("heading", { name: "start-dev" })).toBeVisible();
   // An issue loop with a CI policy declares no outcome.
   expect(page.getByRole("button", { name: "Add outcome" }).elements()).toEqual([]);
-  await page.getByRole("button", { name: /^review-pr/ }).click();
+  // The drawer covers the right of review-pr's header, and its middle: the loop's name is clear.
+  await page
+    .getByRole("button", { name: /^review-pr/ })
+    .getByText("review-pr")
+    .click();
   await page.getByRole("button", { name: "Add outcome" }).click();
   const name = page.getByRole("textbox", { name: "Name" });
   const when = page.getByRole("textbox", { name: "When the agent picks it" });
@@ -498,7 +511,19 @@ it("fades everything not linked to the hovered loop", async () => {
 });
 
 it("reads top to bottom, and opens at zoom 1 when the flow fits the canvas's width", async () => {
+  // The canvas opens at its viewport: a pan after its first frame would move a node from under a
+  // pointer.
+  const viewports = new Set<string | null>();
+  const record = () => {
+    const viewport = document.querySelector(".react-flow__viewport");
+    if (viewport !== null) viewports.add(viewport.getAttribute("style"));
+  };
+  const observer = new MutationObserver(record);
+  observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ["style"] });
   await mount();
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  observer.disconnect();
+  expect([...viewports]).toEqual(["transform: translate(169px, 24px) scale(1);"]);
   const top = (element: Element) => element.getBoundingClientRect().top;
   const label = (name: string) => {
     const node = document.querySelector(`[data-id="label:${name}"]`);
@@ -618,6 +643,71 @@ it("pans a focused node into view at once", async () => {
   await userEvent.tab();
   expect(document.activeElement).toBe(header);
   expect(header === null ? null : inCanvas(header)).toBe(true);
+});
+
+it("pans a node that the keyboard focuses clear of the open drawer", async () => {
+  await mount();
+  await page.getByRole("button", { name: /^start-dev/ }).click();
+  const drawer = page.getByRole("complementary", { name: "start-dev" });
+  await expect.element(drawer).toBeVisible();
+  const header = document.getElementById("flow-loop-usine/review-pr");
+  const left = drawer.element().getBoundingClientRect().left;
+  // The drawer covers the right of review-pr's header.
+  expect(header?.getBoundingClientRect().right).toBeGreaterThan(left);
+  // Tab from the last row of rebase-pr, the loop before it, reaches the header.
+  const before = row("rebase-pr", "when an attempt ends with a blocker").element();
+  if (before instanceof HTMLElement) before.focus({ preventScroll: true });
+  await userEvent.tab();
+  expect(document.activeElement).toBe(header);
+  expect(header?.getBoundingClientRect().right).toBeLessThanOrEqual(left);
+});
+
+it("scrolls a row that the keyboard focuses from under the page's sticky header", async () => {
+  await mount();
+  const scroller = pageScroller();
+  const bottom = () =>
+    document.querySelector("[data-sticky]")?.getBoundingClientRect().bottom ?? Infinity;
+  const start = row("start-dev", "when an attempt starts").element();
+  const top = () => start.getBoundingClientRect().top;
+  // Under the header and inside the scroller's box, where no scroll to a focused element helps.
+  scroller.scrollTop += top() - scroller.getBoundingClientRect().top - 10;
+  expect(top()).toBeLessThan(bottom());
+  // Shift+Tab from the label below start-dev reaches its last row, then the rows above it.
+  const label = document.querySelector('[data-id="label:agent-in-progress"] button');
+  if (label instanceof HTMLElement) label.focus({ preventScroll: true });
+  for (let step = 0; step < 6 && document.activeElement !== start; step++)
+    await userEvent.tab({ shift: true });
+  expect(document.activeElement).toBe(start);
+  expect(top()).toBeGreaterThanOrEqual(bottom());
+});
+
+it("fits the flow in view at once", async () => {
+  await mount();
+  const transform = () => document.querySelector(".react-flow__viewport")?.getAttribute("style");
+  const fit = page.getByRole("button", { name: "Fit the flow in view" });
+  await fit.click();
+  const fitted = transform();
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  expect(transform()).not.toBe(fitted);
+  // A DOM click, to read the viewport in the same task: a later frame would be too late for a
+  // click that follows the fit.
+  const button = fit.element();
+  if (button instanceof HTMLElement) button.click();
+  expect(transform()).toBe(fitted);
+  const nodes = [...document.querySelectorAll(".react-flow__node")];
+  expect(nodes.filter((node) => !inCanvas(node))).toEqual([]);
+});
+
+it("fits the flow in the part of the canvas that the open drawer leaves", async () => {
+  await mount();
+  await page.getByRole("button", { name: /^review-pr/ }).click();
+  const drawer = page.getByRole("complementary", { name: "review-pr" });
+  await expect.element(drawer).toBeVisible();
+  await page.getByRole("button", { name: "Fit the flow in view" }).click();
+  const left = drawer.element().getBoundingClientRect().left;
+  const nodes = [...document.querySelectorAll(".react-flow__node")];
+  expect(nodes.filter((node) => !inCanvas(node))).toEqual([]);
+  expect(nodes.filter((node) => node.getBoundingClientRect().right > left)).toEqual([]);
 });
 
 it("doesn't pan when a pointer focuses a node, so that the click lands", async () => {
@@ -961,7 +1051,7 @@ const labelButton = (name: string) =>
 /** Fits the flow in view, opens the form of label `name` on its node, and returns the form. */
 const openLabel = async (name: string) => {
   await page.getByRole("button", { name: "Fit the flow in view" }).click();
-  await expect.poll(() => inCanvas(labelButton(name).element())).toBe(true);
+  expect(inCanvas(labelButton(name).element())).toBe(true);
   await labelButton(name).click();
   const form = page.getByRole("dialog");
   await expect.element(form).toBeVisible();

@@ -14,6 +14,7 @@ export const ConfigurationHeader = ({
   sticky = false,
 }: ConfigurationHeaderProps) => (
   <div
+    data-sticky={sticky ? "" : undefined}
     className={cn(
       "flex min-w-0 flex-wrap items-start justify-between gap-x-6 gap-y-3",
       // The negative margins cover the page's padding, so content scrolls under an opaque band.
