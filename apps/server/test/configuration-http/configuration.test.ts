@@ -211,11 +211,12 @@ it("lists the revisions that changed a project, in pages", () =>
         scope: { _tag: "Project", project: "acme-project" },
       };
       const writes: ReadonlyArray<readonly [string, string, Schema.JsonObject]> = [
-        ["PUT", "/entities/label/ready", { value: { name: "ready" } }],
+        // A label of the other project is a change to that project only.
+        ["PUT", "/entities/label/acme-other%2Fready", { value: { name: "ready" } }],
         ["PUT", "/entities/binding/project-reader", { value: binding }],
         ["PUT", "/entities/loop/acme-other%2Fimplement", { text: loopText }],
         ["DELETE", "/entities/binding/project-reader", {}],
-        ["PUT", "/entities/label/ready", { text: "name: ready\ncolor: ff0000\n" }],
+        ["PUT", "/entities/label/acme-other%2Fready", { text: "name: ready\ncolor: ff0000\n" }],
         [
           "PUT",
           "/entities/loop/acme-project%2Fimplement",
@@ -237,7 +238,9 @@ it("lists the revisions that changed a project, in pages", () =>
         ["project=acme-project&limit=2", [9, 7], 7],
         ["project=acme-project&limit=2&before=7", [5, 3], 3],
         ["project=acme-project&limit=2&before=3", [1], null],
-        ["project=acme-other", [8, 4, 1], null],
+        ["project=acme-other", [8, 6, 4, 2, 1], null],
+        ["project=acme-other&kind=label", [6, 2], null],
+        ["project=acme-project&kind=label", [], null],
         ["project=acme-project&kind=binding", [5, 3], null],
         // The first revision changed this repository, as a repository of the other project.
         ["project=acme-project&kind=repository&identifier=acme%2Fother", [], null],
