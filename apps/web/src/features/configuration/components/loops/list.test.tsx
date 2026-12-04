@@ -198,11 +198,22 @@ describe("Agents page", () => {
     assert.include(markup, 'href="/configuration/agents/reviewer"');
   });
 
-  it("shows an Agent's persona and the Loops that name it", async () => {
+  it("shows an Agent's brain, persona, and the Loops that name it to a member who can't edit", async () => {
+    const markup = await render(
+      () => <AgentDetail name="developer" configuration={configurationFixture()} />,
+      reader,
+    );
+    assert.include(markup, "gpt-5.6-sol");
+    assert.include(markup, "<li>Keep changes small.</li>");
+    assert.include(markup, 'href="/projects/usine/loops/start-dev"');
+  });
+
+  it("leaves an Agent's brain and persona to the form for an instance admin", async () => {
     const markup = await render(() => (
       <AgentDetail name="developer" configuration={configurationFixture()} />
     ));
-    assert.include(markup, "<li>Keep changes small.</li>");
+    assert.notInclude(markup, "gpt-5.6-sol");
+    assert.notInclude(markup, "<li>Keep changes small.</li>");
     assert.include(markup, 'href="/projects/usine/loops/start-dev"');
   });
 
