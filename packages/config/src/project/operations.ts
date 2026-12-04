@@ -1,4 +1,4 @@
-import { ProjectId } from "@usine/core/project";
+import { ProjectId, qualifyingProject } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import { Array as Arr, Option, Result, Schema } from "effect";
@@ -124,7 +124,9 @@ export const migrateProjects = (
 
 /** Returns the project in `config` whose identifier qualifies the loop or label name `name`. */
 export const loopProject = (config: UsineConfig, name: string): Option.Option<Project> =>
-  Option.fromUndefinedOr(config.projects.find(({ id }) => name.startsWith(`${id}/`)));
+  Option.flatMap(qualifyingProject(name), (project) =>
+    Option.fromUndefinedOr(config.projects.find(({ id }) => id === project)),
+  );
 
 /** Returns the project in `config` that `repository` belongs to; a repository has at most one. */
 export const repositoryProject = (

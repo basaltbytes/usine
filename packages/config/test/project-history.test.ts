@@ -87,6 +87,9 @@ describe("projectHistory", () => {
       // An earlier version stored a label for the whole instance, under its name alone.
       [change("label", "ready", null, ready)],
       [change("label", "web", null, { name: "web" })],
+      // An instance label whose name starts with the project is no label of the project.
+      [change("label", "web/old", null, { name: "web/old" })],
+      [change("label", "web/old", { name: "web/old" }, null)],
       // The upgrade removes the instance label and copies it into the projects that use it.
       [
         change("label", "ready", ready, null),
@@ -99,8 +102,8 @@ describe("projectHistory", () => {
       [1, ["project:web"]],
       [2, ["label:web/ready"]],
       [4, ["label:web/area/ui"]],
-      [8, ["label:web/ready"]],
-      [9, ["label:web/ready"]],
+      [10, ["label:web/ready"]],
+      [11, ["label:web/ready"]],
     ]);
     // No project lists the instance labels, which the unfiltered history still holds.
     for (const id of ["api", "ready", "website"])

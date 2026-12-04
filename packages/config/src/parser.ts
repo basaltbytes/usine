@@ -603,24 +603,38 @@ const render = (
 export const INSTANCE_LABELS_MESSAGE =
   "The top-level labels key was removed. Declare each label in a project, under labels next to its lanes; usine creates it in that project's repositories";
 
+/** The validation message of a version 1 `usine.yaml` that declares labels. */
+export const VERSION_1_LABELS_MESSAGE =
+  "A version 1 file has no projects, and a label belongs to a project. Remove the top-level labels key, import the folder, which converts each repository to a project, then declare each label in its project";
+
 const parseUsineYaml = Effect.fn("ConfigParser.parseUsineYaml")(
   (file: InstancePath, source: string): Effect.Effect<UsineConfig, ConfigFileError> =>
     Effect.gen(function* () {
       const yaml = yield* parseYaml(file, source);
       const fields = jsonObject(yaml);
-      if (Option.exists(fields, (value) => Object.hasOwn(value, "labels")))
+      // An empty list, which earlier versions exported, declares nothing and is dropped.
+      const declared = Option.flatMap(fields, ({ labels }) => Option.fromUndefinedOr(labels));
+      if (Option.exists(declared, (labels) => !Array.isArray(labels) || labels.length > 0)) {
+        const message = Option.exists(fields, ({ version }) => version === 1)
+          ? VERSION_1_LABELS_MESSAGE
+          : INSTANCE_LABELS_MESSAGE;
         return yield* ConfigFileError.make({
           file,
           stage: "schema",
           expression: Option.none(),
-          message: INSTANCE_LABELS_MESSAGE,
-          details: [{ path: ["labels"], message: INSTANCE_LABELS_MESSAGE }],
+          message,
+          details: [{ path: ["labels"], message }],
         });
-      const settings = Option.flatMap(fields, (value) => Option.fromUndefinedOr(value.settings));
-      const config =
-        Option.isSome(fields) && Option.isSome(settings)
-          ? { ...fields.value, settings: yield* dropRemovedKeys(file, settings.value) }
-          : yaml;
+      }
+      const withoutLabels = Option.map(fields, ({ labels: _labels, ...rest }) => rest);
+      const settings = Option.flatMap(withoutLabels, (value) =>
+        Option.fromUndefinedOr(value.settings),
+      );
+      const config = Option.isNone(withoutLabels)
+        ? yaml
+        : Option.isSome(settings)
+          ? { ...withoutLabels.value, settings: yield* dropRemovedKeys(file, settings.value) }
+          : withoutLabels.value;
       return yield* Schema.decodeUnknownEffect(UsineConfig)(config, {
         onExcessProperty: "error",
         errors: "all",

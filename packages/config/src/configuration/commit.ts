@@ -1,4 +1,6 @@
 import { brainAdmissionProblems, supervisorAdmissionProblems } from "../instance/admission.ts";
+import { GitHubLabelName } from "@usine/core/label";
+import { qualifyingProject } from "@usine/core/project";
 import { Array as Arr, Effect, Equal, Option, Result, Schema } from "effect";
 import { exeDevWorkerRefusal, type UsineConfig } from "../factory.ts";
 import { AgentFile } from "../agent.ts";
@@ -13,10 +15,9 @@ import {
   configurationDiff,
   configurationEntities,
   labelIdentifier,
-  labelProject,
   quarantinedStoredLoops,
 } from "./entities.ts";
-import { isInstanceLabelChange, withoutRemovedKeys } from "./upgrade.ts";
+import { withoutRemovedKeys } from "./upgrade.ts";
 import {
   Configuration,
   ConfigurationChange,
@@ -24,6 +25,8 @@ import {
   ConfigurationInvalid,
   ConfigurationRevision,
   ConfigurationRevisionNumber,
+  isInstanceLabel,
+  isInstanceLabelChange,
   StaleRevision,
 } from "./model.ts";
 
@@ -38,6 +41,10 @@ const problem = (file: string, message: string) =>
 /** The validation message of a `label` entity whose identifier names no project. */
 export const LABEL_WITHOUT_PROJECT_MESSAGE =
   "Expected a label identifier in an existing project: project/label";
+
+/** Returns whether the project `project` qualifies the loop or label name `identifier`. */
+const qualifiedBy = (identifier: string, project: string) =>
+  Option.exists(qualifyingProject(identifier), (id) => id === project);
 
 export const configurationWarnings = (
   parser: ConfigParser["Service"],
@@ -81,21 +88,22 @@ export const validateConfiguration = (
     const settingsFields = Result.getOrElse(fields, () => ({}));
     const projects = entities.filter(({ key }) => key.kind === "project");
     const labelsOf = (project: string) =>
-      entities.filter(
-        ({ key }) => key.kind === "label" && Option.contains(labelProject(key.identifier), project),
-      );
+      entities.filter(({ key }) => key.kind === "label" && qualifiedBy(key.identifier, project));
     for (const entry of entities.filter(({ key }) => key.kind === "label")) {
-      const project = labelProject(entry.key.identifier);
-      if (!projects.some(({ key }) => Option.contains(project, key.identifier))) {
+      const project = qualifyingProject(entry.key.identifier);
+      if (!projects.some(({ key }) => qualifiedBy(entry.key.identifier, key.identifier))) {
         problems.push(problem(entry.key.key, LABEL_WITHOUT_PROJECT_MESSAGE));
         continue;
       }
-      const named = Schema.decodeUnknownResult(Schema.Struct({ name: Schema.String }))(entry.value);
+      // A name that isn't a label name is a schema problem of the project's labels.
+      const named = Schema.decodeUnknownOption(Schema.Struct({ name: GitHubLabelName }))(
+        entry.value,
+      );
       if (
-        Result.isSuccess(named) &&
-        !Option.contains(
-          Option.map(project, (id) => labelIdentifier(id, named.success.name)),
-          entry.key.identifier,
+        Option.isSome(named) &&
+        !Option.exists(
+          project,
+          (id) => labelIdentifier(id, named.value.name) === entry.key.identifier,
         )
       )
         problems.push(problem(entry.key.key, "Entity identifier does not match its name"));
@@ -279,17 +287,8 @@ export const commit = (
   expected: ConfigurationRevisionNumber,
   changes: ReadonlyArray<ConfigurationChange>,
   metadata: Pick<ConfigurationRevision, "actor" | "time" | "message">,
-) => {
-  const instanceLabels = changes.filter(isInstanceLabelChange);
-  if (Arr.isArrayNonEmpty(instanceLabels))
-    return Effect.fail(
-      ConfigurationInvalid.make({
-        problems: Arr.map(instanceLabels, ({ key }) =>
-          problem(key.key, LABEL_WITHOUT_PROJECT_MESSAGE),
-        ),
-      }),
-    );
-  return replay(parser, current, expected, changes, metadata).pipe(
+) =>
+  apply(parser, current, expected, changes, metadata).pipe(
     Effect.flatMap((result) => {
       const problems = Option.match(result.configuration.instance, {
         onNone: () => [],
@@ -303,18 +302,40 @@ export const commit = (
         : Effect.succeed(result);
     }),
   );
-};
+
+/**
+ * Returns `changes` of a stored revision without what they did to the instance labels of earlier
+ * versions, which no project declares: a change that adds, edits, or removes one is left out, and
+ * a change that replaces one with a project's label of the same identifier adds that label.
+ */
+const withoutInstanceLabels = (
+  changes: ReadonlyArray<ConfigurationChange>,
+): ReadonlyArray<ConfigurationChange> =>
+  changes.flatMap((change) => {
+    if (isInstanceLabelChange(change)) return [];
+    return Option.exists(change.before, (value) => isInstanceLabel(change.key, value))
+      ? [ConfigurationChange.make({ ...change, before: Option.none() })]
+      : [change];
+  });
 
 /**
  * Applies changes like `commit`, but accepts exe.dev workers and skips changes of the instance
- * labels of earlier versions, which no project declares. Use it for revisions that the store
- * already accepted, such as those stored before the store refused exe.dev workers.
+ * labels of earlier versions. Use it for revisions that the store already accepted, such as those
+ * stored before the store refused exe.dev workers.
  */
 export const replay = (
   parser: ConfigParser["Service"],
   current: Configuration,
   expected: ConfigurationRevisionNumber,
   stored: ReadonlyArray<ConfigurationChange>,
+  metadata: Pick<ConfigurationRevision, "actor" | "time" | "message">,
+) => apply(parser, current, expected, withoutInstanceLabels(stored), metadata);
+
+const apply = (
+  parser: ConfigParser["Service"],
+  current: Configuration,
+  expected: ConfigurationRevisionNumber,
+  changes: ReadonlyArray<ConfigurationChange>,
   metadata: Pick<ConfigurationRevision, "actor" | "time" | "message">,
 ): Effect.Effect<
   {
@@ -326,7 +347,6 @@ export const replay = (
   Effect.gen(function* () {
     if (current.number !== expected)
       return yield* StaleRevision.make({ expected, actual: current.number });
-    const changes = stored.filter((change) => !isInstanceLabelChange(change));
     // A quarantined stored loop is part of the current configuration: a change replaces it.
     const quarantined = Option.match(current.instance, {
       onNone: () => [],
@@ -370,7 +390,7 @@ export const replay = (
         if (
           entity.key.kind === "label" &&
           !seen.has(entity.key.key) &&
-          Option.contains(labelProject(entity.key.identifier), key.identifier)
+          qualifiedBy(entity.key.identifier, key.identifier)
         )
           entities.delete(entity.key.key);
     }

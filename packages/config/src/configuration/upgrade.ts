@@ -1,4 +1,6 @@
-import { canonicalLabelName } from "@usine/core/label";
+import { jsonKey } from "@usine/core/json-key";
+import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
+import type { ProjectId } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
 import { Option, Schema } from "effect";
 import { ConfigFileError, InstancePath } from "../file.ts";
@@ -10,7 +12,6 @@ import { labelIdentifier } from "./entities.ts";
 import {
   ConfigurationChange,
   type ConfigurationEntity,
-  ConfigurationEntityId,
   ConfigurationEntityKey,
   type ConfigurationEntityKind,
 } from "./model.ts";
@@ -189,33 +190,20 @@ export const upgradeMessage = (upgrades: ReadonlyArray<StoredUpgrade>): string =
   return `Removed ${listed}, which usine ignores`;
 };
 
-/**
- * Returns whether `value` under `key` is a label that an earlier version stored for the whole
- * instance: a `label` entity whose identifier is its label name. The identifier of a project's
- * label also names the project.
- */
-export const isInstanceLabel = (key: ConfigurationEntityKey, value: Schema.Json): boolean =>
-  key.kind === "label" && Option.exists(jsonObject(value), ({ name }) => name === key.identifier);
-
-/** Returns whether `change` adds, edits, or removes an instance label of an earlier version. */
-export const isInstanceLabelChange = ({ key, before, after }: ConfigurationChange): boolean =>
-  Option.exists(
-    Option.orElse(after, () => before),
-    (value) => isInstanceLabel(key, value),
-  );
-
 /** The move of the instance labels of an earlier version into projects. */
 export interface ProjectLabelUpgrade {
-  /** The removal of each instance label and the addition of each copy in a project. */
+  /** The removal of every instance label, then the addition of each copy in a project. */
   readonly changes: ReadonlyArray<ConfigurationChange>;
   /** Each instance label with the projects that it's copied into. */
   readonly moved: ReadonlyArray<{
     readonly label: string;
-    readonly projects: ReadonlyArray<string>;
+    readonly projects: ReadonlyArray<ProjectId>;
   }>;
   /** The instance labels removed without a copy, because the instance has no project. */
   readonly dropped: ReadonlyArray<string>;
 }
+
+const decodeLabelName = Schema.decodeUnknownOption(GitHubLabelName);
 
 /**
  * Returns the upgrade that moves the instance `labels` of an earlier version into the projects of
@@ -223,59 +211,92 @@ export interface ProjectLabelUpgrade {
  * each project whose lanes or loops use it, as the undeclared-label warnings of `instance` report,
  * and a label that no project uses into every project. A project that already declares the name
  * gets no copy. Without projects, the labels are removed.
+ *
+ * Validation doesn't read the loops in `quarantined`, so a label counts as used by a quarantined
+ * loop when the loop's stored value contains its name anywhere, in any case: by the loop's
+ * project, or by every project for a loop that names none. That can copy a label that the loop
+ * only mentions, and never leaves out one that it uses.
+ *
+ * Two copies never get the same identifier, because a project identifier has no `/`: the copy of
+ * `x` into `alpha` is `alpha/x`, and the copy of a label named `alpha/x` is `<project>/alpha/x`.
+ * A copy can have the identifier of an instance label, which `changes` removes first.
  */
 export const projectLabelUpgrade = (
   labels: ReadonlyArray<ConfigurationEntity>,
   instance: LoadedInstance,
+  quarantined: ReadonlyArray<ConfigurationEntity>,
 ): ProjectLabelUpgrade => {
   const { config } = instance;
-  const users = new Map<string, Set<string>>();
+  const users = new Map<string, Set<ProjectId>>();
+  const use = (label: string, project: ProjectId) => {
+    const name = canonicalLabelName(label);
+    users.set(name, (users.get(name) ?? new Set()).add(project));
+  };
   for (const warning of instance.warnings) {
     const project =
       warning._tag === "UndeclaredLaneLabelWarning"
         ? repositoryProject(config, warning.repository)
         : loopProject(config, warning.loop);
-    if (Option.isNone(project)) continue;
-    const name = canonicalLabelName(warning.label);
-    users.set(name, (users.get(name) ?? new Set()).add(project.value.id));
+    if (Option.isSome(project)) use(warning.label, project.value.id);
   }
-  const changes: Array<ConfigurationChange> = [];
+  for (const loop of quarantined) {
+    const text = jsonKey(loop.value).toLowerCase();
+    const projects = Option.match(loopProject(config, loop.key.identifier), {
+      onNone: () => config.projects,
+      onSome: (project) => [project],
+    });
+    for (const { key } of labels)
+      // The stored value is JSON, so the name is compared as JSON writes it.
+      if (text.includes(jsonKey(key.identifier).slice(1, -1).toLowerCase()))
+        for (const { id } of projects) use(key.identifier, id);
+  }
+  const copies: Array<ConfigurationChange> = [];
   const moved: Array<ProjectLabelUpgrade["moved"][number]> = [];
   const dropped: Array<string> = [];
   for (const label of labels) {
-    const name = label.key.identifier;
-    changes.push(
-      ConfigurationChange.make({
-        key: label.key,
-        before: Option.some(label.value),
-        after: Option.none(),
-      }),
-    );
-    const used = users.get(canonicalLabelName(name));
+    const name = decodeLabelName(label.key.identifier);
+    // The store validated every label name with the same rule, so each one decodes.
+    if (config.projects.length === 0 || Option.isNone(name)) {
+      dropped.push(label.key.identifier);
+      continue;
+    }
+    const used = users.get(canonicalLabelName(name.value));
     const projects = config.projects
       .filter(({ id }) => used === undefined || used.has(id))
       .filter(
         (project) =>
           !project.labels.some(
-            (declared) => canonicalLabelName(declared.name) === canonicalLabelName(name),
+            (declared) => canonicalLabelName(declared.name) === canonicalLabelName(name.value),
           ),
       )
       .map(({ id }) => id);
-    if (config.projects.length === 0) dropped.push(name);
-    else moved.push({ label: name, projects });
+    moved.push({ label: name.value, projects });
     for (const project of projects)
-      changes.push(
+      copies.push(
         ConfigurationChange.make({
           key: ConfigurationEntityKey.make({
             kind: "label",
-            identifier: ConfigurationEntityId.make(labelIdentifier(project, name)),
+            identifier: labelIdentifier(project, name.value),
           }),
           before: Option.none(),
           after: Option.some(label.value),
         }),
       );
   }
-  return { changes, moved, dropped };
+  return {
+    changes: [
+      ...labels.map((label) =>
+        ConfigurationChange.make({
+          key: label.key,
+          before: Option.some(label.value),
+          after: Option.none(),
+        }),
+      ),
+      ...copies,
+    ],
+    moved,
+    dropped,
+  };
 };
 
 /** Returns the message of the revision that records `upgrade`. */
@@ -283,3 +304,26 @@ export const projectLabelMessage = ({ moved }: ProjectLabelUpgrade): string =>
   moved.length === 0
     ? "Removed the declared labels: a label belongs to a project, and this instance has none"
     : "Moved each declared label into the projects that use it, or into every project when none does";
+
+/**
+ * Returns `changes`, the changes of one revision in the order they apply, with one change for each
+ * entity: from its value before the first to its value after the last. Leaves out an entity that
+ * the changes add and then remove.
+ */
+export const mergedChanges = (
+  changes: ReadonlyArray<ConfigurationChange>,
+): ReadonlyArray<ConfigurationChange> => {
+  const merged = new Map<string, ConfigurationChange>();
+  for (const change of changes) {
+    const first = merged.get(change.key.key);
+    merged.set(
+      change.key.key,
+      first === undefined
+        ? change
+        : ConfigurationChange.make({ key: change.key, before: first.before, after: change.after }),
+    );
+  }
+  return [...merged.values()].filter(
+    ({ before, after }) => Option.isSome(before) || Option.isSome(after),
+  );
+};

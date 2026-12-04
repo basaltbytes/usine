@@ -1,10 +1,11 @@
 import { ProjectScope } from "@usine/core/access";
-import type { ProjectId } from "@usine/core/project";
+import { type ProjectId, qualifyingProject } from "@usine/core/project";
 import { Option, Schema } from "effect";
 import {
   type ConfigurationChange,
   type ConfigurationEntityKey,
   ConfigurationRevision,
+  isInstanceLabelChange,
 } from "./model.ts";
 
 const ProjectValue = Schema.Struct({ repositories: Schema.Array(Schema.String) });
@@ -37,7 +38,8 @@ const ownChange = (changes: ReadonlyArray<Change>, project: ProjectId) =>
  * Returns the changes in `changes`, the changes of one revision, that are to the project
  * `project`: the project itself, a loop or label named `<project>/<name>`, a role binding whose
  * scope is the project before or after the change, and a repository of the project. A label of an
- * earlier version, whose identifier is its name alone, is a change to no project. The project's repositories
+ * earlier version, whose identifier is its name alone, is a change to no project, even when the
+ * name starts with `<project>/`. The project's repositories
  * are `repositories` and the ones in its own value before or after the change in `changes`.
  */
 export const projectChanges = <C extends Change>(
@@ -50,13 +52,16 @@ export const projectChanges = <C extends Change>(
     ...Array.from(repositories, canonical),
     ...(own === undefined ? [] : [...repositoriesOf(own.before), ...repositoriesOf(own.after)]),
   ]);
+  const qualifies = (identifier: string) =>
+    Option.exists(qualifyingProject(identifier), (id) => id === project);
   return changes.filter(({ key, before, after }) => {
     switch (key.kind) {
       case "project":
         return isProject(key, project);
       case "loop":
+        return qualifies(key.identifier);
       case "label":
-        return key.identifier.startsWith(`${project}/`);
+        return qualifies(key.identifier) && !isInstanceLabelChange({ key, before, after });
       case "binding":
         return bindsProject(before, project) || bindsProject(after, project);
       case "repository":

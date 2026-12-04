@@ -1,3 +1,5 @@
+import { GitHubLabelName } from "@usine/core/label";
+import { ProjectId } from "@usine/core/project";
 import { Equal, Option, Schema } from "effect";
 import { AgentFile } from "../agent.ts";
 import { UsineConfig } from "../factory.ts";
@@ -21,17 +23,8 @@ const entity = (kind: ConfigurationEntityKind, identifier: string, value: Schema
   });
 
 /** Returns the identifier of the `label` entity of the label `name` that `project` declares. */
-export const labelIdentifier = (project: string, name: string): string => `${project}/${name}`;
-
-/**
- * Returns the project identifier that qualifies the `label` entity `identifier`: the text before
- * its first `/`. Returns `None` for an identifier without one. A label name can contain `/`, and
- * a project identifier can't.
- */
-export const labelProject = (identifier: string): Option.Option<string> => {
-  const end = identifier.indexOf("/");
-  return end <= 0 ? Option.none() : Option.some(identifier.slice(0, end));
-};
+export const labelIdentifier = (project: ProjectId, name: GitHubLabelName): ConfigurationEntityId =>
+  ConfigurationEntityId.make(`${project}/${name}`);
 
 /**
  * Encodes `instance` as configuration entities with defaults applied. Worker order preserves
@@ -59,7 +52,14 @@ export const configurationEntities = (
     ),
     ...(projects ?? []).map(({ labels: _labels, ...value }) => entity("project", value.id, value)),
     ...(projects ?? []).flatMap(({ id, labels }) =>
-      (labels ?? []).map((value) => entity("label", labelIdentifier(id, value.name), value)),
+      (labels ?? []).map((value) =>
+        // The value is already validated.
+        entity(
+          "label",
+          labelIdentifier(ProjectId.make(id), GitHubLabelName.make(value.name)),
+          value,
+        ),
+      ),
     ),
     ...instance.agents.map((value) =>
       // The value is already validated.

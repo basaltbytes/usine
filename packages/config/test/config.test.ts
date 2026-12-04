@@ -29,6 +29,7 @@ import {
   RETIRED_CI_ON_GREEN_MESSAGE,
   INSTANCE_LABELS_MESSAGE,
   RETIRED_OUTCOME_LABELS_MESSAGE,
+  VERSION_1_LABELS_MESSAGE,
 } from "../src/parser.ts";
 import { issueEnvironment, pullRequestEnvironment } from "../src/payload-slices.ts";
 import { matchesSelector } from "../src/selector.ts";
@@ -1004,7 +1005,10 @@ workers:
   it.effect("rejects labels declared for the whole instance and says where they go", () =>
     Effect.gen(function* () {
       const parser = yield* ConfigParser;
-      for (const version of [1, 2]) {
+      for (const [version, message] of [
+        [1, VERSION_1_LABELS_MESSAGE],
+        [2, INSTANCE_LABELS_MESSAGE],
+      ] as const) {
         const failure = yield* parser
           .parseUsineYaml(
             InstancePath.make("usine.yaml"),
@@ -1012,8 +1016,14 @@ workers:
           )
           .pipe(Effect.flip);
         expect(failure.stage).toBe("schema");
-        expect(failure.message).toBe(INSTANCE_LABELS_MESSAGE);
+        expect(failure.message).toBe(message);
         expect(failure.details?.map(({ path }) => path)).toEqual([["labels"]]);
+        // An empty list, which earlier versions exported, declares nothing.
+        const empty = yield* parser.parseUsineYaml(
+          InstancePath.make("usine.yaml"),
+          `version: ${version}\nlabels: []\nrepos: []\n`,
+        );
+        expect(empty.repos).toEqual([]);
       }
     }).pipe(Effect.provide(parserLayer)),
   );
