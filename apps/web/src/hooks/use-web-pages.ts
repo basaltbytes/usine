@@ -8,6 +8,7 @@ import { canReadOverview, usePermissions } from "~/lib/permissions";
 /** The views that `settings.web_pages: essential` hides. */
 const HIDDEN_VIEWS: ReadonlySet<OperatorView> = new Set([
   "configuration",
+  "project-configuration",
   "members",
   "tokens",
   "conversations",

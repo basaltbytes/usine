@@ -1,3 +1,4 @@
+import { loopParams } from "~/lib/configuration/loops";
 import { useQuery } from "@tanstack/react-query";
 import { Link, linkOptions } from "@tanstack/react-router";
 import type { ProjectId } from "@usine/core/project";
@@ -23,10 +24,14 @@ import {
 } from "~/lib/references/syntax";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 
-const configurationLink = (kind: ConfigurationKind, name: string) => {
+/** `project` is where a loop without a project in its name opens. */
+const configurationLink = (kind: ConfigurationKind, name: string, project: string) => {
   switch (kind) {
     case "loop":
-      return linkOptions({ to: "/configuration/loops/$loop", params: { loop: name } });
+      return linkOptions({
+        to: "/projects/$project/loops/$loop",
+        params: loopParams(name, project),
+      });
     case "agent":
       return linkOptions({ to: "/configuration/agents/$agent", params: { agent: name } });
     case "worker":
@@ -72,7 +77,15 @@ const Resolved = ({ reference, place, data, written }: ResolvedProps) => {
       return <LabelBadge name={resolution.label.name} label={resolution.label} />;
     case "Configuration":
       return configuration ? (
-        <Link {...configurationLink(resolution.kind, resolution.name)}>{written}</Link>
+        <Link
+          {...configurationLink(
+            resolution.kind,
+            resolution.name,
+            data.configuration?.projects[0]?.id ?? "",
+          )}
+        >
+          {written}
+        </Link>
       ) : (
         written
       );

@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, linkOptions } from "@tanstack/react-router";
 import { configurationQuery } from "~/lib/configuration/queries";
 import {
   Table,
@@ -120,8 +120,15 @@ export const MembersPage = () => {
                       .map((binding) => (
                         <li key={binding.name}>
                           <Link
-                            to="/configuration/bindings/$binding"
-                            params={{ binding: binding.name }}
+                            {...(binding.scope._tag === "Project"
+                              ? linkOptions({
+                                  to: "/projects/$project/access/$binding",
+                                  params: { project: binding.scope.project, binding: binding.name },
+                                })
+                              : linkOptions({
+                                  to: "/configuration/access/$binding",
+                                  params: { binding: binding.name },
+                                }))}
                             className="text-primary hover:underline"
                           >
                             {binding.role} ·{" "}
@@ -139,7 +146,7 @@ export const MembersPage = () => {
               <TableCell>
                 <div className="flex flex-wrap justify-end gap-2">
                   <ButtonLink
-                    to="/configuration/bindings"
+                    to="/configuration/access"
                     search={{ member: member.login }}
                     aria-label={`${addBinding} · ${member.login}`}
                     variant="outline"

@@ -11,7 +11,7 @@ A running instance, a project with managed repositories, an agent, and project m
 
 ## Procedure
 
-1. Open **Configuration > Loops > New**, select the project, and enter `weekly-dependencies`.
+1. Open **Loops**, under the project, select **New loop**, and enter `weekly-dependencies`.
 2. Select the `schedule` stream. Set cron to `0 6 * * 1`, time zone to `Europe/Paris`, and condition to `true`.
 3. Choose the agent and enter the task:
 

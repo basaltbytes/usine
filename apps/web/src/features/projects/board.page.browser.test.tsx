@@ -218,7 +218,7 @@ it.each([404, 503])(
         await expect
           .element(
             page.getByText(
-              `No project has the ID ${projectId(project)}. Admins manage projects in Configuration > Projects.`,
+              `No project has the ID ${projectId(project)}. An instance admin creates a project with New project in the sidebar.`,
               { exact: true },
             ),
           )

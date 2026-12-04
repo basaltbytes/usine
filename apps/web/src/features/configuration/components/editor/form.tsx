@@ -40,6 +40,13 @@ type ConfigurationEditorFormProps = {
   readonly entity: ConfigurationEntityKey;
   readonly initial: { readonly text: string; readonly number: ConfigurationRevisionNumber };
   readonly initialValue?: Schema.JsonObject | undefined;
+  /**
+   * For a form that stays on its page: Save needs a change to the draft, and the second button is
+   * Discard changes, which needs one too.
+   */
+  readonly requireChange?: boolean;
+  /** Called at each change to the draft. */
+  readonly onEdit?: () => void;
   readonly onSaved: () => void;
   readonly cancel: () => void;
 };
@@ -48,6 +55,8 @@ export const ConfigurationEditorForm = ({
   entity,
   initial,
   initialValue,
+  requireChange = false,
+  onEdit,
   onSaved,
   cancel,
 }: ConfigurationEditorFormProps) => {
@@ -57,6 +66,9 @@ export const ConfigurationEditorForm = ({
       ? initialDraft(entity, initial.text)
       : { mode: "form", value: initialValue },
   );
+  const text = editor.mode === "text" ? editor.text : formText(entity, editor.value);
+  /** The text of the draft as it was loaded, which `text` is compared with to find a change. */
+  const [loaded, setLoaded] = useState(text);
   const [draft, setDraft] = useState<string | null>(null);
   const [problems, setProblems] = useState<readonly FormProblem[]>([]);
   const [message, setMessage] = useState("");
@@ -65,8 +77,10 @@ export const ConfigurationEditorForm = ({
     setEditor(next);
     setProblems([]);
     if (Schema.is(ConfigurationInvalidRefusal)(write.error)) write.reset();
+    onEdit?.();
   };
-  const text = editor.mode === "text" ? editor.text : formText(entity, editor.value);
+  const stale = Schema.is(StaleRevisionRefusal)(write.error);
+  const changed = text !== loaded;
   const serverProblems = Schema.is(ConfigurationInvalidRefusal)(write.error)
     ? write.error.problems.filter((problem) => problem.entity.key === entity.key)
     : [];
@@ -82,7 +96,7 @@ export const ConfigurationEditorForm = ({
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (write.isPending || Schema.is(StaleRevisionRefusal)(write.error)) return;
+        if (write.isPending || stale || (requireChange && !changed)) return;
         if (editor.mode === "form") {
           const validated = validateForm(entity, editor.value);
           if (Result.isFailure(validated)) {
@@ -161,8 +175,10 @@ export const ConfigurationEditorForm = ({
             before={base.text}
             number={write.error.current}
             reload={(current) => {
+              const next = initialDraft(entity, current.text);
               setDraft(text);
-              setEditor(initialDraft(entity, current.text));
+              setEditor(next);
+              setLoaded(next.mode === "text" ? next.text : formText(entity, next.value));
               setBase(current);
               setProblems([]);
               write.reset();
@@ -183,18 +199,20 @@ export const ConfigurationEditorForm = ({
         <CommandButton
           command={editorCopy.save}
           type="submit"
-          disabled={write.isPending || Schema.is(StaleRevisionRefusal)(write.error)}
+          disabled={write.isPending || stale || (requireChange && !changed)}
         >
           {write.isPending ? editorCopy.saving : editorCopy.save}
         </CommandButton>
         <CommandButton
-          command={editorCopy.cancel}
+          command={requireChange ? editorCopy.discard : editorCopy.cancel}
           type="button"
           variant="ghost"
           onClick={cancel}
-          disabled={write.isPending}
+          disabled={
+            write.isPending || (requireChange && !changed && draft === null && !write.isError)
+          }
         >
-          {editorCopy.cancel}
+          {requireChange ? editorCopy.discard : editorCopy.cancel}
         </CommandButton>
       </div>
       {write.isPending &&

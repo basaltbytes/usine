@@ -17,7 +17,7 @@ A running instance and project operator, project maintainer, or instance admin a
 
 ## Procedure
 
-1. Open **Configuration > Loops** and select the loop.
+1. Open **Loops**, under the project, and select the loop.
 2. Select **Pause**. Running attempts finish; cancel them separately if required.
 3. Make and review the configuration change. Select **Resume** when the loop can open runs and start attempts again.
 

@@ -281,7 +281,9 @@ it("shows runs, labels, and configuration names in code spans", async () => {
   const run = link(/fix-ci/u);
   await expect.element(run).toHaveAttribute("href", "/projects/basaltbytes-usine/runs/run-again");
   expect(run.element().textContent).toContain("Running");
-  await expect.element(link("review-pr")).toHaveAttribute("href", "/configuration/loops/review-pr");
+  await expect
+    .element(link("review-pr"))
+    .toHaveAttribute("href", "/projects/usine/loops/review-pr");
   await expect
     .element(link("developer"))
     .toHaveAttribute("href", "/configuration/agents/developer");

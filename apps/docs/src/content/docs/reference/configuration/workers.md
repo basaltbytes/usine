@@ -3,7 +3,7 @@ title: Workers
 description: Worker connections, containers, gateways, provisioners, and Cloudflare settings.
 ---
 
-Manage workers in **Configuration > Workers**, or edit an existing worker with `usine config edit worker <name>`. All workers in an instance must use the same executor kind. Without an explicit worker list, an instance has one local worker named `local` with one slot.
+Manage workers in **Instance > Workers**, or edit an existing worker with `usine config edit worker <name>`. All workers in an instance must use the same executor kind. Without an explicit worker list, an instance has one local worker named `local` with one slot.
 
 This version of usine doesn't run `exe.dev` workers. Saving one in the configuration fails. When `usine up` starts running attempts, it refuses a stored one and stops. Both refusals use the same message:
 

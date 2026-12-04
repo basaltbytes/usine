@@ -9,13 +9,15 @@ import { LoopState } from "~/features/configuration/components/loops/state";
 import { ConfigurationPage, Missing, NotLoaded } from "~/features/configuration/components/section";
 
 type LoopDetailProps = {
+  /** The project whose Loops page leads to the loop. */
+  readonly project: string;
   readonly name: string;
   readonly configuration: ConfigurationView;
   readonly pause: PauseLoop | null;
 };
 
 /** `name` is the Loop file name without `.md`. */
-export const LoopDetail = ({ name, configuration, pause }: LoopDetailProps) => {
+export const LoopDetail = ({ project, name, configuration, pause }: LoopDetailProps) => {
   const loop = configuration.loops.find((candidate) => candidate.name === name);
   if (loop !== undefined)
     return (
@@ -45,8 +47,12 @@ export const LoopDetail = ({ name, configuration, pause }: LoopDetailProps) => {
     <ConfigurationPage entity={entityKey("loop", name)} title={name}>
       <Missing title="Loop not found">
         The configuration has no file <code>loops/{name}.md</code>.{" "}
-        <Link to="/configuration/loops" className="text-primary hover:underline">
-          See all loops
+        <Link
+          to="/projects/$project/loops"
+          params={{ project }}
+          className="text-primary hover:underline"
+        >
+          See the loops of the project
         </Link>
         .
       </Missing>

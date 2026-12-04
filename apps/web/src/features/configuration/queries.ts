@@ -13,8 +13,9 @@ import {
   type LoopDraft,
   LoopPreviewRequest,
   ConfigurationWrite,
+  OperatorHttpError,
 } from "@usine/orchestrator/operator/http";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { agentsQuery } from "~/lib/configuration/queries";
 import { deskQuery } from "~/lib/desk/queries";
 import { runDetailKeys } from "~/lib/runs/queries";
@@ -29,6 +30,7 @@ import type { LoopName } from "@usine/core/loop";
 import { api } from "~/lib/api";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery } from "~/lib/overview";
+import { saveEntities, type EntitySave } from "~/features/configuration/lib/flow/save";
 
 export const usePauseLoop = () => {
   const queryClient = useQueryClient();
@@ -176,6 +178,58 @@ export const useConfigurationWrite = () => {
   });
 };
 
+/**
+ * Saves the labels, lanes, and loops that the Flow view changed, one after the other, and returns
+ * each entity's result. It reads the configuration again before it resolves, so a saved entity
+ * shows its stored value.
+ */
+export const useSaveEntities = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (saves: ReadonlyArray<EntitySave>) =>
+      saveEntities(saves, {
+        replace: (key, value, expected) =>
+          api((operator) =>
+            operator.replaceConfigurationEntity({
+              params: key,
+              payload: { value, expected, save: newConfigurationSaveId() },
+            }),
+          ).then(() => undefined),
+        remove: (key, expected) =>
+          api((operator) =>
+            operator.deleteConfigurationEntity({
+              params: key,
+              payload: ConfigurationWrite.make({ expected, save: newConfigurationSaveId() }),
+            }),
+          ).then(() => undefined),
+        read: async (key) => {
+          try {
+            const { value, number } = await client.fetchQuery({
+              ...entityQuery(key),
+              staleTime: 0,
+            });
+            return { value, number };
+          } catch (error) {
+            // An entity that doesn't exist reads as none, at the current revision.
+            if (!Schema.is(OperatorHttpError)(error) || error.error !== "ConfigurationNotFound")
+              throw error;
+            const { number } = await client.fetchQuery({
+              ...configurationHeadQuery(),
+              staleTime: 0,
+            });
+            return { value: null, number };
+          }
+        },
+      }),
+    onSettled: () =>
+      Promise.all(
+        [configurationEditorKeys, configurationQuery().queryKey, overviewQuery().queryKey].map(
+          (queryKey) => client.invalidateQueries({ queryKey }),
+        ),
+      ),
+  });
+};
+
 export const installationRepositoriesQuery = () =>
   queryOptions({
     queryKey: [...configurationEditorKeys, "installation-repositories"],
@@ -193,6 +247,8 @@ export const loopCheckQuery = (draft: LoopDraft) =>
     queryKey: [...configurationEditorKeys, "loop-check", draft],
     queryFn: () => api((client) => client.checkLoop({ payload: draft })),
     retry: false,
+    // The key holds the whole form, and every edit makes a new one: drop old checks soon.
+    gcTime: 30_000,
   });
 
 export const loopPreviewQuery = (draft: LoopPreviewRequest) =>

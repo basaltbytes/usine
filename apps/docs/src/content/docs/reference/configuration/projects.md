@@ -3,7 +3,7 @@ title: Projects and registry
 description: Project membership, board lanes, managed repositories, and labels.
 ---
 
-Manage projects in **Configuration > Projects**. A project groups registered repositories under one board and owns its loops. A repository can belong to at most one project; a registered repository without a project has no board or loop execution.
+Create a project with **New project** in the sidebar, and change it on the project's **Settings** page, which opens as a form. A project groups registered repositories under one board and owns its loops. A repository can belong to at most one project; a registered repository without a project has no board or loop execution.
 
 ## Project
 
@@ -46,7 +46,7 @@ Moving a task into a label lane adds that lane's labels and removes the other au
 
 ## Registry entry
 
-Manage registry entries in **Configuration > Repositories** or edit one with `usine config edit repository acme/widgets`.
+Register a repository with **New repository** in **Instance > Settings**, under **Repositories without a project**, then add it to a project on the project's **Settings** page. Below its form, the page lists the project's repositories. You can also edit one with `usine config edit repository acme/widgets`.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -62,7 +62,7 @@ The GitHub App installation must include every managed repository. A loop select
 
 ## Label declaration
 
-Manage declarations in **Configuration > Labels** or edit one with `usine config edit label ready-for-agent`.
+Manage declarations in the Flow view of a project's **Loops** page or edit one with `usine config edit label ready-for-agent`.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |

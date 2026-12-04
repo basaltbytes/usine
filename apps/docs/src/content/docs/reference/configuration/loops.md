@@ -3,7 +3,7 @@ title: Loops
 description: Stored loop fields, triggers, selectors, tasks, approval, label changes, and queue priority.
 ---
 
-Manage loops in **Configuration > Loops** or edit an existing loop with `usine config edit loop widgets/start-dev`. A loop belongs to a project and uses an agent from the instance. Its identity is `project/loop`; short names work only when unambiguous. New loops start paused. Review **Preview** before selecting **Resume**.
+Manage loops in a project's **Loops** page or edit an existing loop with `usine config edit loop widgets/start-dev`. A loop belongs to a project and uses an agent from the instance. Its identity is `project/loop`; short names work only when unambiguous. New loops start paused. Review **Preview** before selecting **Resume**.
 
 ## Loop
 
@@ -61,7 +61,7 @@ trigger:
 
 usine evaluates `if` only on items that pass the label checks. When an item doesn't match, usine logs `Item did not match its loop trigger` with a `reason`: `missing-label` when the item has none of the `label` labels, `excluded-label` when it has a `without` label, and `condition-false` when `if` is false.
 
-Label names compare without case sensitivity, so `label: Ready` matches an item labeled `ready`. A label can't appear in both `label` and `without`, and a list can't repeat a label. `if` can also read labels, for example to check who added one through `item.labelEvents`. A label in `label`, `without`, or the condition that `usine.yaml` doesn't declare under `labels` still loads, but usine logs `Loop trigger references an undeclared GitHub label`, and the loop's page in **Configuration > Loops** shows a warning under its trigger. The loop's page shows `label` and `without` above the condition. In the loop form, choose them from the declared labels.
+Label names compare without case sensitivity, so `label: Ready` matches an item labeled `ready`. A label can't appear in both `label` and `without`, and a list can't repeat a label. `if` can also read labels, for example to check who added one through `item.labelEvents`. A label in `label`, `without`, or the condition that `usine.yaml` doesn't declare under `labels` still loads, but usine logs `Loop trigger references an undeclared GitHub label`, and the loop's page, under the project's **Loops**, shows a warning under its trigger. The loop's page shows `label` and `without` above the condition. In the loop form, choose them from the declared labels.
 
 For example, a weekly schedule uses cron `0 6 * * 1`, time zone `Europe/Paris`, and condition `true`. After downtime, only the latest missed tick fires, once per selected repository. On a daylight saving change, a local time that the clock skips fires later by the length of the gap, so `30 2 * * *` fires at 03:30 on the spring-forward day in `Europe/Paris`. A local time that occurs twice fires at both instants.
 
@@ -133,7 +133,7 @@ usine reads the changes from the loop's current definition when it applies them,
 
 When a loop declares `labels`, usine adds a sentence to the task, before any outcome list and CI instructions, that tells the agent that usine moves the item's labels and not to add or remove labels. The task that usine records for a CI fix excludes the sentence, and the fix's task gets the sentence of its own loop.
 
-A schedule loop can't set `labels` because its runs have no item to label; the loop fails to load with a schema error at `labels`. A label that `usine.yaml` doesn't declare under `labels` still loads, but usine logs `Loop label change uses a label that isn't declared`, and the loop's page in **Configuration > Loops** shows a warning under **Label changes**.
+A schedule loop can't set `labels` because its runs have no item to label; the loop fails to load with a schema error at `labels`. A label that `usine.yaml` doesn't declare under `labels` still loads, but usine logs `Loop label change uses a label that isn't declared`, and the loop's page, under the project's **Loops**, shows a warning under **Label changes**.
 
 ### Labels when CI passes
 
@@ -220,7 +220,7 @@ labels:
 
 #### Retired outcome labels
 
-Earlier versions required a verdict label with `outcome_labels`. `labels.outcomes` replaces it, with no compatibility period. A loop file or stored loop that sets `outcome_labels` to a non-empty list fails validation with a message that names `labels.outcomes`. Earlier versions exported and stored `outcome_labels: []` for every loop without outcome labels: usine ignores an empty list in a loop file and logs a warning, and removes it from a stored loop when it opens the configuration, in a revision with the message `Removed empty outcome_labels, which usine ignores`. When usine opens a stored configuration that has such a loop, it quarantines that loop, runs the others, and logs `Quarantined a stored loop that the current rules reject; rewrite it as the message says`. **Configuration > Loops** shows the stored text of the loop and the message. Rewrite the loop with `labels.outcomes` to run it again; the loop keeps its paused or running state. See [Stored configuration](/reference/configuration/config/#stored-configuration).
+Earlier versions required a verdict label with `outcome_labels`. `labels.outcomes` replaces it, with no compatibility period. A loop file or stored loop that sets `outcome_labels` to a non-empty list fails validation with a message that names `labels.outcomes`. Earlier versions exported and stored `outcome_labels: []` for every loop without outcome labels: usine ignores an empty list in a loop file and logs a warning, and removes it from a stored loop when it opens the configuration, in a revision with the message `Removed empty outcome_labels, which usine ignores`. When usine opens a stored configuration that has such a loop, it quarantines that loop, runs the others, and logs `Quarantined a stored loop that the current rules reject; rewrite it as the message says`. The project's **Loops** page shows the stored text of the loop and the message. Rewrite the loop with `labels.outcomes` to run it again; the loop keeps its paused or running state. See [Stored configuration](/reference/configuration/config/#stored-configuration).
 
 ## Priority
 

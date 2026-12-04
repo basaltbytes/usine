@@ -174,8 +174,8 @@ it.each([390])(
         )
         .toEqual(["instance-admin", "imported-viewer"]);
       await router.navigate({
-        to: "/configuration/bindings/$binding",
-        params: { binding: "imported-viewer" },
+        to: "/projects/$project/access/$binding",
+        params: { project: "usine", binding: "imported-viewer" },
       });
       await button("Edit").click();
       await assertForm();
@@ -192,7 +192,7 @@ it.each([390])(
   },
 );
 
-it("starts a binding from Configuration with an explicit member choice", async () => {
+it("starts a binding from the instance Access page with an explicit member choice", async () => {
   const configuration = JSON.stringify(
     Schema.encodeSync(ConfigurationView)(configurationFixture()),
   );
@@ -205,7 +205,7 @@ it("starts a binding from Configuration with an explicit member choice", async (
   const router = createRouter({
     routeTree,
     context: { queryClient: client },
-    history: createMemoryHistory({ initialEntries: ["/configuration/bindings"] }),
+    history: createMemoryHistory({ initialEntries: ["/configuration/access"] }),
   });
   const host = document.createElement("div");
   document.body.append(host);

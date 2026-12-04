@@ -4,18 +4,81 @@ import {
   type ConfigurationEntityKind,
 } from "@usine/config/configuration";
 import type { ConfigurationView } from "@usine/orchestrator/operator";
+import { loopParams } from "~/lib/configuration/loops";
 
 export const entityKey = (kind: ConfigurationEntityKind, identifier: string) =>
   ConfigurationEntityKey.make({ kind, identifier: ConfigurationEntityId.make(identifier) });
 
-export const entityHref = ({ kind, identifier }: ConfigurationEntityKey): string => {
+type Scopes = Pick<ConfigurationView, "bindings" | "projects">;
+
+/** Returns the project that has `repository`, compared as GitHub compares names. */
+export const repositoryProject = (
+  configuration: Pick<ConfigurationView, "projects"> | undefined,
+  repository: string,
+) =>
+  configuration?.projects.find(({ repositories }) =>
+    repositories.some((name) => name.toLowerCase() === repository.toLowerCase()),
+  );
+
+/**
+ * Returns whether the entity `key` belongs to the project `project`: the project itself, a loop
+ * named `<project>/<loop>`, one of its repositories, or a role binding whose scope is the project.
+ * A deleted role binding belongs to no project, because its scope is no longer stored.
+ */
+export const inProject = (
+  configuration: Scopes,
+  project: string,
+  { kind, identifier }: ConfigurationEntityKey,
+): boolean => {
+  switch (kind) {
+    case "project":
+      return identifier === project;
+    case "loop":
+      return identifier.startsWith(`${project}/`);
+    case "repository":
+      return repositoryProject(configuration, identifier)?.id === project;
+    case "binding":
+      return configuration.bindings.some(
+        ({ name, scope }) =>
+          name === identifier && scope._tag === "Project" && scope.project === project,
+      );
+    default:
+      return false;
+  }
+};
+
+/**
+ * Returns the path of the page of the entity `key`. A repository and a role binding open under
+ * their project, which `configuration` gives; without it, and for an entity of the whole
+ * instance, they open under the instance pages.
+ */
+export const entityHref = (
+  { kind, identifier }: ConfigurationEntityKey,
+  configuration: Scopes | undefined,
+): string => {
+  const segment = encodeURIComponent;
   switch (kind) {
     case "settings":
       return "/configuration/settings";
-    case "repository":
-      return `/configuration/repositories/${identifier.split("/").map(encodeURIComponent).join("/")}`;
+    case "project":
+      return `/projects/${segment(identifier)}/settings`;
+    case "loop": {
+      const { project, loop } = loopParams(identifier, configuration?.projects[0]?.id ?? "");
+      return `/projects/${segment(project)}/loops/${segment(loop)}`;
+    }
+    case "repository": {
+      const project = repositoryProject(configuration, identifier)?.id;
+      const page = project === undefined ? "/configuration" : `/projects/${segment(project)}`;
+      return `${page}/settings/repositories/${identifier.split("/").map(segment).join("/")}`;
+    }
+    case "binding": {
+      const scope = configuration?.bindings.find(({ name }) => name === identifier)?.scope;
+      return scope?._tag === "Project"
+        ? `/projects/${segment(scope.project)}/access/${segment(identifier)}`
+        : `/configuration/access/${segment(identifier)}`;
+    }
     default:
-      return `/configuration/${kind}s/${encodeURIComponent(identifier)}`;
+      return `/configuration/${kind}s/${segment(identifier)}`;
   }
 };
 

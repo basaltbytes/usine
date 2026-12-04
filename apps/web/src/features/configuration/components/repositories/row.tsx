@@ -1,9 +1,12 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { splitRepositoryName } from "@usine/core/repository";
+import { useQuery } from "@tanstack/react-query";
 import type { LabelStateView, RepositoryConfigurationView } from "@usine/orchestrator/operator";
 import { FillCell } from "~/components/fill-cell";
 import { RepositoryMark } from "~/components/repository-mark";
 import { TableCell } from "~/components/ui/table";
+import { repositoryLink } from "~/features/configuration/components/repositories/link";
+import { repositoryProject } from "~/features/configuration/lib/entities";
+import { configurationQuery } from "~/lib/configuration/queries";
 import { laneLabels } from "~/features/configuration/lib/repositories";
 import type { LabelStanding } from "~/features/configuration/lib/repositories";
 import { OpeningRow, rowLinkClass } from "~/components/opening-row";
@@ -32,16 +35,17 @@ type RepositoryRowProps = { readonly repository: RepositoryConfigurationView };
 
 export const RepositoryRow = ({ repository }: RepositoryRowProps) => {
   const navigate = useNavigate();
-  const params = splitRepositoryName(repository.name);
+  const { data: configuration } = useQuery(configurationQuery());
+  const link = repositoryLink(
+    repository.name,
+    repositoryProject(configuration, repository.name)?.id,
+  );
   const standing = labelStanding(repository);
   return (
-    <OpeningRow
-      open={() => void navigate({ to: "/configuration/repositories/$owner/$name", params })}
-    >
+    <OpeningRow open={() => void navigate(link)}>
       <TableCell size="roomy">
         <Link
-          to="/configuration/repositories/$owner/$name"
-          params={params}
+          {...link}
           onClick={(event) => event.stopPropagation()}
           className={cn(rowLinkClass, "flex w-fit items-center gap-2")}
         >

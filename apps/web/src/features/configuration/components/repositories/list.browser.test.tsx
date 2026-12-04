@@ -16,7 +16,7 @@ import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
 it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
-  "opens the installation picker from an empty registry on $device in $theme",
+  "opens the installation picker from Settings with an empty registry on $device in $theme",
   async ({ device, width, height, theme }) => {
     await page.viewport(width, height);
     await commands.reducedMotion(true);
@@ -40,7 +40,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
     const router = createRouter({
       routeTree,
       context: { queryClient: client },
-      history: createMemoryHistory({ initialEntries: ["/configuration/repositories"] }),
+      history: createMemoryHistory({ initialEntries: ["/configuration/settings"] }),
     });
     const host = document.createElement("div");
     document.body.append(host);
@@ -63,7 +63,9 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
           </PermissionsContext.Provider>,
         ),
       );
-      await expect.element(page.getByText("No repositories", { exact: true })).toBeVisible();
+      await expect
+        .element(page.getByRole("heading", { name: "Repositories without a project" }))
+        .toBeVisible();
       await page.getByRole("button", { name: "New repository", exact: true }).click();
       const picker = page.getByRole("combobox", { name: "Repository", exact: true });
       await expect.element(picker).toBeEnabled();

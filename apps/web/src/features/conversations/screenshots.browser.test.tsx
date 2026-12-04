@@ -12,6 +12,7 @@ import {
   TurnSource,
 } from "@usine/core/conversation";
 import { OperationName, StandingGrantId } from "@usine/core/permission-request";
+import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
 import { DeskView, FactoryOverview, ProjectView } from "@usine/orchestrator/operator";
 import { Schema } from "effect";
@@ -282,6 +283,36 @@ const asking = (server: ConversationServer, retry: ReturnType<typeof retryReques
   );
 };
 
+/**
+ * Two standing grants of the configuration fixture's project, and two calls that ran. The grants
+ * are on the project's Access page, and the calls on the instance's.
+ */
+const grantsAndCalls = (_server: ConversationServer, supervisor: PermissionServer) => {
+  const project = ProjectId.make("usine");
+  supervisor.grants.push(
+    retryGrant({ project }),
+    retryGrant({
+      id: StandingGrantId.make("r-9:grant"),
+      operation: OperationName.make("moveBoardItem"),
+      summary: "Move a repository item",
+      project,
+      member: grace,
+      lastUsedAt: null,
+      applies: false,
+    }),
+  );
+  supervisor.actions.push(
+    retryRequest({
+      id: "r-3",
+      target: "run run-7502",
+      arguments: { runId: "run-7502" },
+      state: failedUnderGrant(9),
+      answerable: false,
+    }),
+    retryRequest({ state: ranOnce(4), answerable: false }),
+  );
+};
+
 const permissionScenes: ReadonlyArray<Scene> = [
   {
     name: "request-waiting",
@@ -316,31 +347,16 @@ const permissionScenes: ReadonlyArray<Scene> = [
   },
   {
     name: "grants",
-    path: "/configuration/grants",
+    path: "/projects/usine/access",
     permissions: administratorPermissions,
-    arrange: (_server, supervisor) => {
-      supervisor.grants.push(
-        retryGrant(),
-        retryGrant({
-          id: StandingGrantId.make("r-9:grant"),
-          operation: OperationName.make("moveBoardItem"),
-          summary: "Move a repository item",
-          member: grace,
-          lastUsedAt: null,
-          applies: false,
-        }),
-      );
-      supervisor.actions.push(
-        retryRequest({
-          id: "r-3",
-          target: "run run-7502",
-          arguments: { runId: "run-7502" },
-          state: failedUnderGrant(9),
-          answerable: false,
-        }),
-        retryRequest({ state: ranOnce(4), answerable: false }),
-      );
-    },
+    arrange: grantsAndCalls,
+    ready: "Move a repository item",
+  },
+  {
+    name: "allowed-calls",
+    path: "/configuration/access",
+    permissions: administratorPermissions,
+    arrange: grantsAndCalls,
     ready: "Allowed calls",
   },
 ];

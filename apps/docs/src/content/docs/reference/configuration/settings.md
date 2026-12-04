@@ -3,7 +3,7 @@ title: Settings
 description: Instance settings, webhook hints, browser origins, trusted proxies, and tracing.
 ---
 
-Edit stored instance settings in **Configuration > Settings** or with `usine config edit settings instance`. The editor contains `version`, `settings`, `operator`, `webhooks`, `auth`, and `tracing`. Secrets come from the instance environment; they are separate from configuration revisions.
+Edit stored instance settings in **Instance > Settings** or with `usine config edit settings instance`. The editor contains `version`, `settings`, `operator`, `webhooks`, `auth`, and `tracing`. Secrets come from the instance environment; they are separate from configuration revisions.
 
 ## Instance settings
 
@@ -71,7 +71,7 @@ settings:
     effort: medium
 ```
 
-Without `supervisor`, the instance starts and **Configuration > Settings** reports the supervisor as not configured. Saving refuses a harness that can't serve the role and names what it lacks: the harness must serve usine tool sets, reopen a saved conversation, take steering and interrupts, and report token usage. Claude Code, Codex, and Pi serve the role. The supervisor choices in the web UI list only these harnesses.
+Without `supervisor`, the instance starts and **Instance > Settings** reports the supervisor as not configured. Saving refuses a harness that can't serve the role and names what it lacks: the harness must serve usine tool sets, reopen a saved conversation, take steering and interrupts, and report token usage. Claude Code, Codex, and Pi serve the role. The supervisor choices in the web UI list only these harnesses.
 
 The **Supervisor** section of setup saves `supervisor` before **Open usine**, starting from the harness, model, and effort of the first agent whose harness can serve the role. Setup doesn't check the host: usine checks it after **Open usine**. An instance admin can open `/setup` later to see the supervisor's status, with the reason when it isn't ready, and to change the supervisor; with [`web_pages: essential`](#web-pages), `/setup` is the page for this. A save in setup creates a configuration revision and leaves the bootstrap `usine.yaml` as it is.
 
@@ -82,7 +82,7 @@ usine decides at startup from the workers in `usine.yaml`, and logs `Chose where
 - **On the orchestrator host**, when a worker has `kind: local`, including an instance that also has SSH workers.
 - **In the supervisor sandbox**, a read-only container on the orchestrator host, when no worker is local.
 
-`GET /api/conversations/status` returns the placement as `placement`, `host` or `container`, and **Configuration > Settings** and setup describe the supervisor by it.
+`GET /api/conversations/status` returns the placement as `placement`, `host` or `container`, and **Instance > Settings** and setup describe the supervisor by it.
 
 #### On the orchestrator host
 
@@ -116,7 +116,7 @@ Pi's `read` accepts regular files of at most 2 MiB. Each host command limits com
 
 Pi's `grep` and `find` accept patterns that start with `-`, such as `--network`, so the supervisor can search for command-line flags and filenames that begin with a dash.
 
-**Configuration > Settings** and the settings form say when the selected harness keeps all its own tools, with the reason that its descriptor gives.
+**Instance > Settings** and the settings form say when the selected harness keeps all its own tools, with the reason that its descriptor gives.
 
 ### Model route
 
@@ -127,7 +127,7 @@ The relay's model requests go through one of two routes, and neither puts a prov
 - **With a worker gateway.** When an SSH worker has a `gateway`, the orchestrator sends each request through the gateway of the first such worker, which adds the credential that you connected on it. The orchestrator host needs no provider login. Startup logs `The supervisor reaches the model through a worker gateway`.
 - **Without a gateway.** The orchestrator sends each request to the provider and adds the credential of the orchestrator host's harness login: a Claude setup token or Anthropic API key in Claude Code's `settings.json` (in `CLAUDE_CONFIG_DIR`, or `~/.claude`), and a ChatGPT login or OpenAI API key in Codex's `auth.json` (in `CODEX_HOME`, or `~/.codex`). **Settings > Provider connections** and `usine login` write these credentials, so the supervisor needs no other sign-in. The orchestrator reads them at each request, so a connection that you change applies to the next turn. It refreshes a ChatGPT login only when its access token has expired or the provider refuses it, and writes the new tokens back to `auth.json`. In the sandbox, the supervisor doesn't use Claude Code's own login (`claude auth login`); connect Claude through usine instead. These are the logins of the user who runs `usine up`. Startup logs `The supervisor reaches the model from this host, with the credentials of its harness logins`.
 
-Without a gateway, when no host login holds a credential for the provider of the supervisor's harness, **Configuration > Settings** and `GET /api/conversations/status` report the supervisor as `setup-required`, with the provider and the fix, and usine refuses turns. Pi uses its own login on either route.
+Without a gateway, when no host login holds a credential for the provider of the supervisor's harness, **Instance > Settings** and `GET /api/conversations/status` report the supervisor as `setup-required`, with the provider and the fix, and usine refuses turns. Pi uses its own login on either route.
 
 ### Host requirements
 
@@ -147,7 +147,7 @@ Native Windows isn't supported. usine uses Podman when both runtimes are install
 
 Image pulls have no timeout by default, so large layers can finish on slow connections. Set `settings.supervisor_image_pull_timeout_minutes` to a positive whole number to stop each pull after that many minutes and retry one minute later. Restart the orchestrator after changing this setting; choose a timeout long enough for the largest layer to download on your connection. Shutdown stops an active pull.
 
-Once the image is ready, usine runs a startup check in the background: it starts a container with a turn's limits, in-memory home, and model relay, sends one request from inside the container through the relay, verifies the cgroup limits, and copies a small home into the container and back out. When the container can't reach the relay, the check fails with the cause: the request's error, or the exit code and the first line of the standard error of the relay's exec process. **Configuration > Settings** and `GET /api/conversations/status` report the supervisor as ready only after the check passes. Until then, they say what usine is doing, such as preparing the image. If the check fails, they give the reason, and usine refuses turns until you fix the cause and restart it. A turn that arrives during the check waits up to 30 seconds for it.
+Once the image is ready, usine runs a startup check in the background: it starts a container with a turn's limits, in-memory home, and model relay, sends one request from inside the container through the relay, verifies the cgroup limits, and copies a small home into the container and back out. When the container can't reach the relay, the check fails with the cause: the request's error, or the exit code and the first line of the standard error of the relay's exec process. **Instance > Settings** and `GET /api/conversations/status` report the supervisor as ready only after the check passes. Until then, they say what usine is doing, such as preparing the image. If the check fails, they give the reason, and usine refuses turns until you fix the cause and restart it. A turn that arrives during the check waits up to 30 seconds for it.
 
 Without a runtime, limits that leave the harness enough memory, or, without a gateway, a host login for the provider of the supervisor's harness, the supervisor refuses turns. The instance still starts and logs the reason.
 
@@ -209,11 +209,11 @@ With `essential`, every member, including instance admins, sees these pages:
 - Task pages and run pages, with their actions, such as **Approve**.
 - The supervisor inbox in the page header and **Conversations**, while `GET /api/conversations/status` reports the [supervisor](#supervisor) as `ready`.
 
-The web UI hides **Configuration**, **Members**, **Tokens**, and **Statistics**. It also hides the links into those pages, such as **Open worker** on a Needs attention entry and the links on loop, agent, and worker names. A hidden page opened by its URL shows **Page not shown**, and the URL stays as it is. For these pages, **Page not shown** names this setting and the command that changes it; for `/conversations`, it gives the supervisor's status instead, as the next paragraph says. A saved change applies to open pages without a reload.
+The web UI hides the **Instance** pages, which include **Members**, each project's **Loops**, **Access**, **History**, and **Settings**, and **Tokens** and **Statistics**. It also hides the links into those pages, such as **Open worker** on a Needs attention entry and the links on loop, agent, and worker names. A hidden page opened by its URL shows **Page not shown**, and the URL stays as it is. For these pages, **Page not shown** names this setting and the command that changes it; for `/conversations`, it gives the supervisor's status instead, as the next paragraph says. A saved change applies to open pages without a reload.
 
 While the supervisor isn't ready, the web UI also hides the supervisor inbox, with the existing conversations and their permission requests, and ignores the `conversation` parameter of a URL. `/conversations` then shows **Supervisor not ready** with the status's reason and says that an instance admin sets it up at `/setup`. The inbox appears without a reload when the status changes to `ready`, and an inbox that is open closes when it changes back. A permission request offers **Allow once** and **Deny**, without **Allow always for**, because the page that lists and revokes standing grants is hidden; standing grants created earlier still apply.
 
-**Configuration > Settings** is one of the hidden pages. To show every page again, run this command in the instance folder, with the orchestrator running or stopped, and change `web_pages: essential` to `web_pages: all`:
+**Instance > Settings** is one of the hidden pages. To show every page again, run this command in the instance folder, with the orchestrator running or stopped, and change `web_pages: essential` to `web_pages: all`:
 
 ```sh
 usine config edit settings instance
@@ -221,7 +221,7 @@ usine config edit settings instance
 
 Manage provider logins with `usine login <provider>` and `usine logout <provider>`.
 
-`essential` expects the bootstrap `usine.yaml` to register the repositories and a project. When setup finishes without a registered repository, it opens **Configuration > Repositories**, which shows **Page not shown**. The sign-in and setup pages work with either value, and an instance admin sees the supervisor's status and changes the supervisor at `/setup`.
+`essential` expects the bootstrap `usine.yaml` to register the repositories and a project. When setup finishes without a registered repository, it opens **Instance > Settings**, which shows **Page not shown**. The sign-in and setup pages work with either value, and an instance admin sees the supervisor's status and changes the supervisor at `/setup`.
 
 ## Instance metadata
 

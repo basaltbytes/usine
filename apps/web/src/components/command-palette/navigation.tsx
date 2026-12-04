@@ -1,7 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
 import type { FactoryOverview } from "@usine/orchestrator/operator";
 import { Option } from "effect";
-import { CONFIGURATION_PAGES } from "~/components/configuration/navigation";
+import { PROJECT_PAGES, useInstancePages } from "~/components/configuration/navigation";
+import { navigationCopy } from "~/lib/configuration/strings";
+import { useCan } from "~/lib/permissions";
 import { ItemHeading } from "~/components/item/heading";
 import { cardIdentity } from "~/components/item/identity";
 import { RepositoryMark } from "~/components/repository-mark";
@@ -20,7 +22,12 @@ type NavigationCommandsProps = {
 export const NavigationCommands = ({ overview, select, searching }: NavigationCommandsProps) => {
   const navigate = useNavigate();
   const projectLinks = useProjectLinks();
-  const configurationPages = useShowsView("configuration") ? CONFIGURATION_PAGES : [];
+  const instancePages = useInstancePages();
+  const admin = useCan("admin");
+  const configuration = useShowsView("configuration");
+  const projectPages = PROJECT_PAGES.filter(
+    ({ open }) => configuration && (admin || open === "members"),
+  );
   const tasks = new Map(
     overview.projects
       .flatMap(({ board }) => board.lanes.flatMap(({ items }) => items))
@@ -40,14 +47,14 @@ export const NavigationCommands = ({ overview, select, searching }: NavigationCo
         <CommandItem value="Overview" onSelect={() => select(() => void navigate({ to: "/" }))}>
           Overview
         </CommandItem>
-        {configurationPages.map(({ to, label, icon: Icon }) => (
+        {instancePages.map(({ to, label, icon: Icon }) => (
           <CommandItem
             key={to}
-            value={`Configuration ${label}`}
+            value={`${navigationCopy.instance} ${label}`}
             onSelect={() => select(() => void navigate({ to }))}
           >
             <Icon aria-hidden="true" />
-            Configuration · {label}
+            {navigationCopy.instance} · {label}
           </CommandItem>
         ))}
       </CommandGroup>
@@ -85,6 +92,18 @@ export const NavigationCommands = ({ overview, select, searching }: NavigationCo
             <RepositoryMark repository={project.repository} />
             {projectName(project)} · Tasks
           </CommandItem>,
+          ...projectPages.map(({ to, label }) => (
+            <CommandItem
+              key={`${projectId(project)}:${to}`}
+              value={`${projectName(project)} ${project.repositories.join(" ")} ${label}`}
+              onSelect={() =>
+                select(() => void navigate({ to, params: { project: projectId(project) } }))
+              }
+            >
+              <RepositoryMark repository={project.repository} />
+              {projectName(project)} · {label}
+            </CommandItem>
+          )),
         ])}
       </CommandGroup>
       {searching && (

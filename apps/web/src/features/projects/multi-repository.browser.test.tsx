@@ -192,7 +192,7 @@ it("names the repository of a legacy URL that no project includes", async () => 
   await expect
     .element(
       page.getByText(
-        "No project includes the repository acme/widget. Admins manage projects in Configuration > Projects.",
+        "No project includes the repository acme/widget. An instance admin creates a project with New project in the sidebar.",
         { exact: true },
       ),
     )
@@ -231,7 +231,7 @@ it("says a run belongs to another project instead of calling the URL project mis
   await expect
     .element(
       page.getByText(
-        `Run ${run.id} does not belong to the project other. Admins manage projects in Configuration > Projects.`,
+        `Run ${run.id} does not belong to the project other. An instance admin creates a project with New project in the sidebar.`,
         { exact: true },
       ),
     )

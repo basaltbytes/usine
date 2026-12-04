@@ -30,3 +30,17 @@ export const supervisorFieldsCopy = {
       `The harness's own tools stay on, and the read-only container limits what they reach: ${reason}.`,
   } satisfies Record<SupervisorPlacementKind, ((reason: string) => string) | null>,
 };
+
+/** The names of the menu groups, their pages, and the breadcrumbs of those pages. */
+export const navigationCopy = {
+  instance: "Instance",
+  loops: "Loops",
+  access: "Access",
+  history: "History",
+  settings: "Settings",
+  general: "General",
+  agents: "Agents",
+  workers: "Workers",
+  labels: "Labels",
+  newProject: "New project",
+};

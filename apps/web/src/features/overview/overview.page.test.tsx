@@ -354,11 +354,12 @@ describe("Desk with each web pages setting", () => {
     );
   };
 
-  it("shows Statistics and links to Configuration > Projects with every page", () => {
+  it("shows Statistics and links to New project with every page", () => {
     const html = renderDesk("all");
     assert.include(html, 'id="desk-statistics"');
-    assert.include(html, 'href="/configuration/projects"');
+    assert.include(html, 'href="/projects/new"');
     assert.include(text(html), "No projects");
+    assert.include(text(html), "New project");
     assert.include(html, 'href="/configuration/settings"');
     assert.include(html, 'href="/configuration/workers/eu-1"');
     assert.include(text(html), "Open worker");
@@ -368,6 +369,7 @@ describe("Desk with each web pages setting", () => {
     const html = renderDesk("essential");
     assert.notInclude(html, 'id="desk-statistics"');
     assert.notInclude(html, 'href="/configuration');
+    assert.notInclude(html, 'href="/projects/new"');
     assert.include(text(html), "No projects");
     assert.include(text(html), "Needs attention");
     assert.include(text(html), "Upgrade waiting");

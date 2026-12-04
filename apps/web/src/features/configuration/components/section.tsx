@@ -16,9 +16,13 @@ import {
 type ConfigurationPageProps = {
   readonly title: string;
   readonly entity?: ConfigurationEntityKey;
+  /** Shows the form of `entity` at once instead of behind Edit; see `EntityEditor`. */
+  readonly direct?: boolean;
   readonly createKind?: ConfigurationEntityKind;
   /** Opens the creation form with this member's login preselected, for a role binding. */
   readonly initialMember?: string | undefined;
+  /** The project of the page: a new role binding has it as scope, and a new loop is in it. */
+  readonly project?: string | undefined;
   /** Whether the list is empty; its `ListEmpty` then holds the create button instead of the title row. */
   readonly empty?: boolean;
   readonly leading?: ReactNode;
@@ -26,6 +30,11 @@ type ConfigurationPageProps = {
   readonly marks?: ReactNode;
   readonly file?: string;
   readonly actions?: ReactNode;
+  /**
+   * Keeps the header row in view while the page scrolls, for a page with unsaved changes in it.
+   * The row has no visible title: the breadcrumb shows it.
+   */
+  readonly stickyHeader?: boolean;
   readonly children: ReactNode;
 };
 
@@ -33,19 +42,27 @@ type ConfigurationPageProps = {
 export const ConfigurationPage = ({
   title,
   entity,
+  direct = false,
   createKind,
   initialMember,
+  project,
   empty = false,
   leading,
   counts,
   marks,
   file,
   actions,
+  stickyHeader = false,
   children,
 }: ConfigurationPageProps) => {
   const heading = (
     <div className="flex min-w-0 flex-col gap-1">
-      <PageHeading title={title} leading={leading} counts={empty ? undefined : counts}>
+      <PageHeading
+        title={title}
+        titleHidden={stickyHeader}
+        leading={leading}
+        counts={empty ? undefined : counts}
+      >
         {marks}
       </PageHeading>
       <div className="flex min-w-0 flex-wrap items-center gap-x-4">
@@ -70,6 +87,7 @@ export const ConfigurationPage = ({
           >
             <ConfigurationHeader
               heading={heading}
+              sticky={stickyHeader}
               actions={
                 createKind === undefined || empty ? (
                   actions
@@ -85,13 +103,20 @@ export const ConfigurationPage = ({
               <CreationForm
                 kind={createKind}
                 initialMember={initialMember}
+                project={project}
                 cancel={() => setCreating(false)}
               />
             )}
             {children}
           </CreationContext.Provider>
         ) : (
-          <EntityEditor key={entity.key} entity={entity} heading={heading} actions={actions}>
+          <EntityEditor
+            key={entity.key}
+            entity={entity}
+            heading={heading}
+            actions={actions}
+            direct={direct}
+          >
             {children}
           </EntityEditor>
         )}

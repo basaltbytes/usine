@@ -1,4 +1,5 @@
 import { useCan } from "~/lib/permissions";
+import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import type { ConfigurationEntityView } from "@usine/orchestrator/operator/http";
 import { useQuery } from "@tanstack/react-query";
 import type { ConfigurationEntityKey } from "@usine/config/configuration";
@@ -25,24 +26,31 @@ type EntityEditorProps = {
   readonly entity: ConfigurationEntityKey;
   readonly heading: ReactNode;
   readonly actions?: ReactNode;
+  /**
+   * Shows the form at once, with no Edit button, to a member who can edit. `children` then follow
+   * the form: give the read view of the entity's values only to a member for whom
+   * `useCanEditEntity` returns false.
+   */
+  readonly direct?: boolean;
   readonly children: ReactNode;
 };
 
-export const EntityEditor = ({ entity, heading, actions, children }: EntityEditorProps) => {
-  const canEdit = useCan(
-    entity.kind === "loop" || entity.kind === "project" ? "maintain" : "admin",
-    entity.kind === "project"
-      ? entity.identifier
-      : entity.kind === "loop"
-        ? entity.identifier.split("/")[0]
-        : undefined,
-  );
+export const EntityEditor = ({
+  entity,
+  heading,
+  actions,
+  direct = false,
+  children,
+}: EntityEditorProps) => {
+  const canEdit = useCanEditEntity(entity);
   const admin = useCan("admin");
   const current = useQuery(entityQuery(entity));
   const configuration = useQuery(configurationQuery());
   const [mode, setMode] = useState<EntityMode>({ _tag: "read" });
   const [message, setMessage] = useState("");
   const [saved, setSaved] = useState(false);
+  /** The count of saves and discards of the `direct` form, each of which starts it again. */
+  const [generation, setGeneration] = useState(0);
   const write = useConfigurationWrite();
   if (!canEdit)
     return (
@@ -58,17 +66,19 @@ export const EntityEditor = ({ entity, heading, actions, children }: EntityEdito
         actions={
           <>
             {actions}
-            <CommandButton
-              command={editorCopy.edit}
-              variant="outline"
-              disabled={current.data === undefined || current.isError || mode._tag !== "read"}
-              onClick={() => {
-                setSaved(false);
-                if (current.data !== undefined) setMode({ _tag: "edit", initial: current.data });
-              }}
-            >
-              {editorCopy.edit}
-            </CommandButton>
+            {!direct && (
+              <CommandButton
+                command={editorCopy.edit}
+                variant="outline"
+                disabled={current.data === undefined || current.isError || mode._tag !== "read"}
+                onClick={() => {
+                  setSaved(false);
+                  if (current.data !== undefined) setMode({ _tag: "edit", initial: current.data });
+                }}
+              >
+                {editorCopy.edit}
+              </CommandButton>
+            )}
             {(admin || entity.kind !== "project") && (
               <CommandButton
                 command={editorCopy.delete}
@@ -90,6 +100,23 @@ export const EntityEditor = ({ entity, heading, actions, children }: EntityEdito
         }
       />
       {current.isError && !write.isSuccess && <ErrorAlert message={current.error.message} />}
+      {direct && current.data !== undefined && !current.isError && (
+        // Hidden, not removed, while the delete confirmation shows: Cancel there keeps the draft.
+        <div hidden={mode._tag === "delete"}>
+          <ConfigurationEditorForm
+            key={generation}
+            entity={entity}
+            initial={current.data}
+            requireChange
+            onEdit={() => setSaved(false)}
+            onSaved={() => {
+              setGeneration((count) => count + 1);
+              setSaved(true);
+            }}
+            cancel={() => setGeneration((count) => count + 1)}
+          />
+        </div>
+      )}
       {mode._tag === "edit" && mode.initial.quarantine !== undefined && (
         <div className="flex flex-col gap-2">
           <FileError error={mode.initial.quarantine} />
@@ -155,7 +182,7 @@ export const EntityEditor = ({ entity, heading, actions, children }: EntityEdito
           </div>
         </form>
       )}
-      {mode._tag === "read" && children}
+      {(direct || mode._tag === "read") && children}
     </div>
   );
 };

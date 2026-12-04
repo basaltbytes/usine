@@ -135,17 +135,21 @@ const capture = async (name: string) => {
 };
 
 it.each([
-  ["repositories/basaltbytes/usine", "repository:basaltbytes/usine"],
-  ["labels/ready", "label:ready"],
-])("opens filtered history in one click from %s", async (path, key) => {
-  const router = await mount(`/configuration/${path}`);
+  [
+    "repositories",
+    "/projects/usine/settings/repositories/basaltbytes/usine",
+    "repository:basaltbytes/usine",
+  ],
+  ["labels", "/configuration/labels/ready", "label:ready"],
+])("opens filtered history in one click from %s", async (screen, path, key) => {
+  const router = await mount(path);
   const link = page.getByRole("link", { name: `View history for ${key}`, exact: true });
   await expect.element(link).toBeVisible();
   await expect.element(button("Edit")).toBeEnabled();
-  await capture(`${path.split("/")[0]}-detail`);
+  await capture(`${screen}-detail`);
   await button("Edit").click();
   await expect.element(button("Save")).toBeVisible();
-  await capture(`${path.split("/")[0]}-form`);
+  await capture(`${screen}-form`);
   await button("Cancel").click();
   await link.click();
   const separator = key.indexOf(":");
@@ -157,13 +161,13 @@ it.each([
   await expect.element(filter(key)).toBeVisible();
 });
 
-it.each(["projects", "labels"])(
-  "keeps %s usable across themes and viewport sizes",
-  async (screen) => {
-    await mount(`/configuration/${screen}`);
-    await capture(screen);
-  },
-);
+it.each([
+  ["project-settings", "/projects/usine/settings"],
+  ["labels", "/configuration/labels"],
+])("keeps %s usable across themes and viewport sizes", async (screen, path) => {
+  await mount(path);
+  await capture(screen);
+});
 
 it("applies, clears, and restores the URL filter with browser navigation", async () => {
   const router = await mount("/configuration/history?kind=worker&identifier=local");
@@ -241,9 +245,9 @@ const maintainer = RoleBinding.make({
   scope: ProjectScope.make({ project: ProjectId.make("usine") }),
 }).permissions;
 
-it("allows a project maintainer to revert a single-entity revision from filtered History", async () => {
+it("allows a project maintainer to revert a single-entity revision from the project's filtered History", async () => {
   await mount(
-    "/configuration/history?kind=project&identifier=usine",
+    "/projects/usine/history?kind=project&identifier=usine",
     maintainer,
     projectRevision("project"),
   );
@@ -261,7 +265,7 @@ it("allows a project maintainer to revert a single-entity revision from filtered
 
 it("keeps mixed-entity revision reverts restricted to admins", async () => {
   await mount(
-    "/configuration/history?kind=project&identifier=usine",
+    "/projects/usine/history?kind=project&identifier=usine",
     maintainer,
     projectRevision("project-and-worker"),
   );
@@ -276,8 +280,9 @@ it("keeps history reachable for a reader without edit access", async () => {
     role: "viewer",
     scope: ProjectScope.make({ project: ProjectId.make("usine") }),
   }).permissions;
-  await mount("/configuration/projects/usine", viewer, projectRevision("project"));
+  const router = await mount("/projects/usine/settings", viewer, projectRevision("project"));
   await page.getByRole("link", { name: "View history for project:usine", exact: true }).click();
+  expect(router.state.location.pathname).toBe("/projects/usine/history");
   await expect.element(page.getByText("+name: Factory", { exact: false })).toBeVisible();
   await expect.element(button("Revert")).not.toBeInTheDocument();
   await revision(2).click();

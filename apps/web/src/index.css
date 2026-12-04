@@ -307,6 +307,13 @@
   }
 }
 
+/* The Flow view's canvas (@xyflow/react) on the work panel, with dots in the hairline colour. */
+.react-flow {
+  --xy-background-color: transparent;
+  --xy-background-pattern-dots-color: var(--border);
+  --xy-attribution-background-color: transparent;
+}
+
 @media (width < 40rem), (pointer: coarse) {
   :is([data-slot="configuration"], [data-slot="setup"]) :is(input, select, textarea) {
     font-size: var(--text-lg);

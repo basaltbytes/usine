@@ -15,7 +15,7 @@ import type { ConfigurationEntityKey, ConfigurationEntityKind } from "@usine/con
 import type { ConfigurationView } from "@usine/orchestrator/operator";
 import { FilterBar } from "~/components/filter/bar";
 import type { FilterField } from "~/components/filter/field";
-import { entityKey } from "~/features/configuration/lib/entities";
+import { entityKey, inProject } from "~/features/configuration/lib/entities";
 import { historyCopy } from "~/features/configuration/strings";
 import { configurationQuery } from "~/lib/configuration/queries";
 
@@ -54,13 +54,28 @@ const identifiers = (
   }
 };
 
-type HistoryFilterProps = { readonly entity?: ConfigurationEntityKey | undefined };
+/** The kinds of entity that a project has. */
+const projectKinds: ReadonlyArray<ConfigurationEntityKind> = [
+  "loop",
+  "project",
+  "repository",
+  "binding",
+];
 
-export const HistoryFilter = ({ entity }: HistoryFilterProps) => {
+type HistoryFilterProps = {
+  readonly entity?: ConfigurationEntityKey | undefined;
+  /** Offers only the entities of this project. */
+  readonly project?: string | undefined;
+};
+
+export const HistoryFilter = ({ entity, project }: HistoryFilterProps) => {
   const { data } = useSuspenseQuery(configurationQuery());
-  const navigate = useNavigate({ from: "/configuration/history" });
-  const fields: readonly FilterField<ConfigurationEntityKind>[] = fieldKinds.map(([kind, icon]) => {
-    const names = identifiers(kind, data);
+  const navigate = useNavigate();
+  const kinds = fieldKinds.filter(([kind]) => project === undefined || projectKinds.includes(kind));
+  const fields: readonly FilterField<ConfigurationEntityKind>[] = kinds.map(([kind, icon]) => {
+    const names = identifiers(kind, data).filter(
+      (name) => project === undefined || inProject(data, project, entityKey(kind, name)),
+    );
     // A filter from the URL can name an entity that no longer exists.
     const missing =
       entity?.kind === kind && !names.includes(entity.identifier) ? [entity.identifier] : [];
@@ -79,6 +94,7 @@ export const HistoryFilter = ({ entity }: HistoryFilterProps) => {
         const latest = next.at(-1);
         const key = latest === undefined ? undefined : entityKey(latest.field, latest.value);
         void navigate({
+          to: ".",
           search: key === undefined ? {} : { kind: key.kind, identifier: key.identifier },
         });
       }}

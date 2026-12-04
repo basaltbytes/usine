@@ -25,7 +25,7 @@ Instance admin access, an instance using SSH workers, a Hetzner project, `hcloud
 
    For a gateway worker, also set `NETWORK=usine-gateway` and `GATEWAY_SSH=usine-gateway`, with the gateway’s address and domain overrides if needed. The script prints the snapshot ID and description, then deletes its temporary machine. The snapshot and target server must share an architecture and have sufficient disk capacity.
 
-3. Restart usine to read the new environment variables. Open **Configuration > Workers > New**, choose `ssh`, and set a name, root `/home/usine/.usine`, identity file `~/.ssh/usine_worker`, and desired concurrency.
+3. Restart usine to read the new environment variables. Open **Instance > Workers > New**, choose `ssh`, and set a name, root `/home/usine/.usine`, identity file `~/.ssh/usine_worker`, and desired concurrency.
 4. Select provisioner `hetzner`. Set token variable `HCLOUD_TOKEN`, server type such as `cx33`, location such as `fsn1`, the snapshot ID, and SSH key name `usine-worker`. Leave fixed destination and port unset.
 5. Set model API-key variable names for the rostered harnesses, or set the gateway and its provider list. Gateway workers also require the gateway network in the provisioner. Save.
 

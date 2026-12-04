@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { BootScreen } from "~/components/boot-screen";
 import { Button } from "~/components/ui/button";
 
-const manageProjects = "Admins manage projects in Configuration > Projects.";
+const manageProjects = "An instance admin creates a project with New project in the sidebar.";
 
 /** Describes a Project URL whose project ID names no project. */
 export const missingProjectDescription = (project: string): string =>

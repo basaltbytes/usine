@@ -35,6 +35,11 @@ export const accessResponses = async (
       ],
     }),
   );
+  // The Access pages read the standing grants and the allowed calls.
+  await page.route("**/api/supervisor/grants", (route) => route.fulfill({ json: { grants: [] } }));
+  await page.route("**/api/supervisor/actions", (route) =>
+    route.fulfill({ json: { actions: [] } }),
+  );
   await page.route("**/api/configuration", (route) =>
     route.fulfill({ contentType: "application/json", body: configuration }),
   );

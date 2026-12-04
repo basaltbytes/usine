@@ -61,13 +61,13 @@ const links = (
     </PermissionsContext.Provider>,
   );
   return {
-    hrefs: [...html.matchAll(/href="([^"]+)"/gu)].map(([, href]) => href),
+    hrefs: [...html.matchAll(/href="([^"]+)"/gu)].map(([, href]) => href ?? ""),
     text: html.replaceAll(/<[^>]+>/gu, " ").replaceAll(/\s+/gu, " "),
   };
 };
 
 describe("AppSidebar", () => {
-  it("lists Conversations, Configuration, Members, and Tokens with every page", () => {
+  it("lists Conversations, the Instance pages, and Tokens with every page", () => {
     const { hrefs, text } = links("all");
     assert.includeMembers(hrefs, [
       "/",
@@ -75,10 +75,37 @@ describe("AppSidebar", () => {
       "/configuration/settings",
       "/members",
       "/tokens",
+      "/projects/new",
       "/projects/basaltbytes-usine",
       "/projects/basaltbytes-usine/tasks",
     ]);
     assert.include(text, "Sign out");
+  });
+
+  it("lists Board, Tasks, Loops, and Settings for the only project", () => {
+    const { hrefs } = links("all");
+    assert.deepStrictEqual(
+      hrefs.filter((href) => href.startsWith("/projects/basaltbytes-usine")),
+      [
+        // The project row and its Board row open the same page.
+        "/projects/basaltbytes-usine",
+        "/projects/basaltbytes-usine",
+        "/projects/basaltbytes-usine/tasks",
+        "/projects/basaltbytes-usine/loops",
+        // One Settings row for the General, Access, and History tabs.
+        "/projects/basaltbytes-usine/settings",
+      ],
+    );
+  });
+
+  it("lists Agents, Workers, Members, and Settings under Instance", () => {
+    const { hrefs, text } = links("all");
+    assert.deepStrictEqual(
+      hrefs.filter((href) => href.startsWith("/configuration") || href === "/members"),
+      ["/configuration/agents", "/configuration/workers", "/members", "/configuration/settings"],
+    );
+    assert.include(text, "Instance");
+    assert.notInclude(text, "Configuration");
   });
 
   it("keeps Overview, boards, tasks, and Sign out for an admin with the essential pages", () => {
@@ -87,10 +114,26 @@ describe("AppSidebar", () => {
       [...new Set(hrefs)],
       ["/", "/projects/basaltbytes-usine", "/projects/basaltbytes-usine/tasks"],
     );
-    assert.notInclude(text, "Configuration");
+    assert.notInclude(text, "Instance");
+    assert.notInclude(text, "New project");
     assert.notInclude(text, "Conversations");
     assert.include(text, "Overview");
     assert.include(text, "Sign out");
+  });
+
+  it("keeps only Board and Tasks under a project with the essential pages", () => {
+    const { hrefs, text } = links("essential");
+    assert.deepStrictEqual(
+      hrefs.filter((href) => href.startsWith("/projects/")),
+      [
+        "/projects/basaltbytes-usine",
+        "/projects/basaltbytes-usine",
+        "/projects/basaltbytes-usine/tasks",
+      ],
+    );
+    assert.include(text, "Board");
+    assert.include(text, "Tasks");
+    for (const page of ["Loops", "Access", "History", "Settings"]) assert.notInclude(text, page);
   });
 
   it("lists Conversations with the essential pages once the supervisor is ready", () => {
@@ -100,6 +143,6 @@ describe("AppSidebar", () => {
       ["/", "/conversations", "/projects/basaltbytes-usine", "/projects/basaltbytes-usine/tasks"],
     );
     assert.include(text, "Conversations");
-    assert.notInclude(text, "Configuration");
+    assert.notInclude(text, "Instance");
   });
 });
