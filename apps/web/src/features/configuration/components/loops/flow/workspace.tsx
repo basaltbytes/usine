@@ -30,7 +30,7 @@ import {
   LoopDrawer,
 } from "~/features/configuration/components/loops/flow/drawer/drawer";
 import { loopButtonId } from "./loop-node";
-import { useReveal } from "./reveal";
+import { useFit, useReveal } from "./reveal";
 
 /** The canvas's space around the layout: the margin above it and the zoom buttons below. */
 const CANVAS_PADDING = 120;
@@ -76,7 +76,10 @@ export const FlowWorkspace = ({
   const [open, setOpen] = useState<RowKey | null>(null);
   const [creating, setCreating] = useState(false);
   const pane = useRef<HTMLDivElement>(null);
+  // The canvas mounts once the pane has a width, so that it opens at its viewport.
+  const [paneWidth, setPaneWidth] = useState<number | null>(null);
   const reveal = useReveal();
+  const fit = useFit();
   const flowLoops = loops.map(({ loop }) => loop);
   const flowLines = lines(flowLoops);
   const flowStarts = starts(flowLoops);
@@ -104,21 +107,22 @@ export const FlowWorkspace = ({
   const height = slot === null ? layout.height : slot.y + slot.height;
   const panel =
     selected?.kind === "loop" ? loops.find(({ loop }) => loop.name === selected.name) : undefined;
+  /** Returns the width of the pane's right side that the drawer covers, in pixels. */
+  const covered = () => {
+    const drawer = document.querySelector('[data-slot="flow-drawer"]');
+    return drawer !== null && getComputedStyle(drawer).position === "fixed" && pane.current !== null
+      ? Math.max(
+          0,
+          pane.current.getBoundingClientRect().right - drawer.getBoundingClientRect().left,
+        )
+      : 0;
+  };
   const select = (next: Focus | null) => {
     flushSync(() => setSelected(next));
     if (next?.kind !== "loop") return;
     // The drawer covers the canvas's right side: the selected loop pans clear of it, and the
     // drawer takes the focus. A focus scroll would also move the page, so none happens.
-    const drawer = document.querySelector('[data-slot="flow-drawer"]');
-    const floating = drawer !== null && getComputedStyle(drawer).position === "fixed";
-    const covered =
-      floating && pane.current !== null
-        ? Math.max(
-            0,
-            pane.current.getBoundingClientRect().right - drawer.getBoundingClientRect().left,
-          )
-        : 0;
-    reveal(pane.current, document.getElementById(loopButtonId(next.name)), covered);
+    reveal(pane.current, document.getElementById(loopButtonId(next.name)), covered());
     document.getElementById(drawerHeadingId)?.focus({ preventScroll: true });
   };
   const closePanel = () => {
@@ -163,38 +167,46 @@ export const FlowWorkspace = ({
         onKeyDown={escape}
       >
         <div
-          ref={pane}
+          ref={(element) => {
+            pane.current = element;
+            if (element !== null) setPaneWidth(element.clientWidth);
+          }}
           className="relative h-96 min-w-0 md:h-(--flow-height)"
           // Only keyboard focus pans: a pan on a pointer's focus would move the node from under it
           // before the click.
           onFocus={(event) => {
-            if (event.target.matches(":focus-visible")) reveal(pane.current, event.target);
+            if (event.target.matches(":focus-visible"))
+              reveal(pane.current, event.target, covered());
           }}
         >
-          <FlowCanvas
-            layout={layout}
-            row={row.map((label) => ({
-              ...label,
-              note: labelNote(label.name, flowLoops),
-              items: labelItems(label.name, flowLoops),
-            }))}
-            loops={
-              new Map(
-                loops.map(({ loop, agent, paused, changed }) => [
-                  loop.name,
-                  {
-                    loop,
-                    agent,
-                    paused,
-                    changed,
-                    alsoOn: otherStartLabels(row, loop),
-                    rows: nodeRows(loop, open),
-                  },
-                ]),
-              )
-            }
-            slot={slot}
-          />
+          {paneWidth !== null && (
+            <FlowCanvas
+              layout={layout}
+              row={row.map((label) => ({
+                ...label,
+                note: labelNote(label.name, flowLoops),
+                items: labelItems(label.name, flowLoops),
+              }))}
+              loops={
+                new Map(
+                  loops.map(({ loop, agent, paused, changed }) => [
+                    loop.name,
+                    {
+                      loop,
+                      agent,
+                      paused,
+                      changed,
+                      alsoOn: otherStartLabels(row, loop),
+                      rows: nodeRows(loop, open),
+                    },
+                  ]),
+                )
+              }
+              slot={slot}
+              paneWidth={paneWidth}
+              fit={() => fit(pane.current, covered())}
+            />
+          )}
         </div>
         {panel !== undefined && (
           <LoopDrawer

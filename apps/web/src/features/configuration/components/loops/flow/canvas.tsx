@@ -5,7 +5,6 @@ import {
 } from "@phosphor-icons/react";
 import { Panel, ReactFlow, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
-import { useRef } from "react";
 import { TextTooltip } from "~/components/text-tooltip";
 import { Button } from "~/components/ui/button";
 import type { FlowLabel, LabelNote } from "~/features/configuration/lib/flow/graph";
@@ -23,7 +22,7 @@ import {
 } from "~/features/configuration/components/loops/flow/label/node";
 import { LineEdge, type LineEdgeType } from "./line-edge";
 import { LoopNode, type LoopNodeData, type LoopNodeType } from "./loop-node";
-import { REVEAL_MARGIN } from "./reveal";
+import { REVEAL_MARGIN, ZOOM } from "./reveal";
 
 const nodeTypes = { label: LabelNode, loop: LoopNode, slot: NewLabelNode };
 const edgeTypes = { line: LineEdge };
@@ -41,14 +40,16 @@ const focusOf = (node: FlowNode): Focus | null => {
   }
 };
 
-const MIN_ZOOM = 0.4;
-
-/** The viewport that the canvas opens at: zoom 1, or the zoom that fits `width` in `pane`. */
+/**
+ * The viewport that the canvas opens at: zoom 1, or the zoom that fits `width` in `pane`. A pane
+ * without a width, such as a hidden one, opens at zoom 1.
+ */
 const openingViewport = (width: number, pane: number) => {
-  const zoom = Math.max(MIN_ZOOM, Math.min(1, (pane - 2 * REVEAL_MARGIN) / width));
+  if (pane <= 0) return { x: REVEAL_MARGIN, y: REVEAL_MARGIN, zoom: 1 };
+  const zoom = Math.max(ZOOM.min, Math.min(1, (pane - 2 * REVEAL_MARGIN) / width));
   return {
     // A layout narrower than the pane is centered in it.
-    x: Number.isFinite(pane) ? Math.max(REVEAL_MARGIN, (pane - width * zoom) / 2) : REVEAL_MARGIN,
+    x: Math.max(REVEAL_MARGIN, (pane - width * zoom) / 2),
     y: REVEAL_MARGIN,
     zoom,
   };
@@ -63,6 +64,10 @@ type FlowCanvasProps = {
   readonly loops: ReadonlyMap<string, LoopNodeData>;
   /** The place of the slot of a new label, or `null` for none. */
   readonly slot: Rect | null;
+  /** The width of the canvas's pane in pixels when the canvas mounts. */
+  readonly paneWidth: number;
+  /** Zooms and pans the canvas so that every node is in view. */
+  readonly fit: () => void;
 };
 
 /**
@@ -71,10 +76,9 @@ type FlowCanvasProps = {
  * positions of `layout`, and are in reading order, which is the keyboard's order: a label, its
  * loops, the next label.
  */
-export const FlowCanvas = ({ layout, row, loops, slot }: FlowCanvasProps) => {
+export const FlowCanvas = ({ layout, row, loops, slot, paneWidth, fit }: FlowCanvasProps) => {
   const { hover, select } = useFlow();
   const flow = useReactFlow();
-  const root = useRef<HTMLDivElement>(null);
   const labelNodes = layout.labels.flatMap((rect, index): ReadonlyArray<LabelNodeType> => {
     const label = row[index];
     if (label === undefined) return [];
@@ -147,20 +151,15 @@ export const FlowCanvas = ({ layout, row, loops, slot }: FlowCanvasProps) => {
   ];
   return (
     <ReactFlow<FlowNode, LineEdgeType>
-      ref={root}
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       aria-label={flowCopy.canvas}
-      defaultViewport={openingViewport(layout.width, Infinity)}
       // A layout wider than the pane opens zoomed out to fit its width.
-      onInit={(instance) => {
-        const pane = root.current?.clientWidth ?? 0;
-        if (pane > 0) void instance.setViewport(openingViewport(layout.width, pane));
-      }}
-      minZoom={MIN_ZOOM}
-      maxZoom={1.5}
+      defaultViewport={openingViewport(layout.width, paneWidth)}
+      minZoom={ZOOM.min}
+      maxZoom={ZOOM.max}
       nodesDraggable={false}
       nodesConnectable={false}
       nodesFocusable={false}
@@ -187,11 +186,7 @@ export const FlowCanvas = ({ layout, row, loops, slot }: FlowCanvasProps) => {
             icon: <MagnifyingGlassMinusIcon />,
             run: () => flow.zoomOut(),
           },
-          {
-            label: flowCopy.fit,
-            icon: <ArrowsInIcon />,
-            run: () => flow.fitView({ padding: 0.08 }),
-          },
+          { label: flowCopy.fit, icon: <ArrowsInIcon />, run: fit },
         ].map(({ label, icon, run }) => (
           <TextTooltip key={label} text={label} repeats>
             <Button variant="outline" size="icon-sm" aria-label={label} onClick={() => void run()}>

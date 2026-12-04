@@ -1,7 +1,10 @@
-import { useReactFlow } from "@xyflow/react";
+import { getNodesBounds, getViewportForBounds, useReactFlow } from "@xyflow/react";
 
-/** The space kept between a node and the edge of the canvas when the canvas pans to show it. */
+/** The space kept between a node and the canvas's edge when the canvas pans or zooms to show it. */
 export const REVEAL_MARGIN = 24;
+
+/** The least and the greatest zoom of the canvas. */
+export const ZOOM = { min: 0.4, max: 1.5 } as const;
 
 /** Returns how far to move the span `start` to `end` so that it fits in `0` to `size`. */
 const shift = (start: number, end: number, size: number) =>
@@ -33,5 +36,28 @@ export const useReveal = () => {
     const y = shift(top, top + height, pane.clientHeight);
     if (x === 0 && y === 0) return;
     void flow.setViewport({ ...viewport, x: viewport.x + x, y: viewport.y + y });
+  };
+};
+
+/**
+ * Returns a function that zooms and pans the canvas in `pane`, at once, so that every node is in
+ * view, clear of the `right` pixels of the pane that the loop drawer covers. It reads the nodes'
+ * places from the flow. xyflow's `fitView` waits until xyflow has measured the nodes, which it does
+ * again after each render, and then fits only the nodes measured so far.
+ */
+export const useFit = () => {
+  const flow = useReactFlow();
+  return (pane: HTMLElement | null, right = 0) => {
+    if (pane === null) return;
+    void flow.setViewport(
+      getViewportForBounds(
+        getNodesBounds(flow.getNodes()),
+        pane.clientWidth - right,
+        pane.clientHeight,
+        ZOOM.min,
+        ZOOM.max,
+        REVEAL_MARGIN,
+      ),
+    );
   };
 };
