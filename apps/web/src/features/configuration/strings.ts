@@ -297,6 +297,8 @@ export const editorCopy = {
   conflict:
     "The configuration changed since this editor opened. Review the newer revision before saving. Reloading keeps your unsaved draft below for copying.",
   paused: "New loops start paused. Review the loop before resuming it.",
+  quarantined:
+    "This loop opens no runs until you save a text that loads. Saving keeps its paused or running state.",
   emptyHistory: "No revisions",
   more: "Older revisions",
   loading: "Loading…",
