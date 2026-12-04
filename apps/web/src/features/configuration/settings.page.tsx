@@ -1,22 +1,17 @@
 import {
+  settingsStatusTitle,
   supervisorCopy,
   webhookStatusCopy,
   webPagesEffect,
 } from "~/features/configuration/strings";
 import { entityKey } from "~/features/configuration/lib/entities";
+import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import type { ConfigurationView, SettingsView } from "@usine/orchestrator/operator";
 import type { ReactNode } from "react";
 import { BrainLine } from "~/components/brain-line";
 import { supervisorFieldsCopy } from "~/lib/configuration/strings";
 import { ConfigurationPage } from "~/features/configuration/components/section";
-import { cn } from "~/lib/utils";
-
-interface Setting {
-  readonly key: string;
-  readonly value: ReactNode;
-  /** A one-sentence description of what the value does. */
-  readonly effect: string;
-}
+import { SettingsGroup, type Setting } from "~/features/configuration/components/settings-group";
 
 /** The group whose keys sit in a panel, like the supervisor's row in setup. The others are flat. */
 const panelGroup = "Supervisor";
@@ -51,6 +46,47 @@ const supervisorToolsRow = (
         effect: supervisorFieldsCopy.ownToolsEffect.container(ownTools),
       };
 };
+
+/**
+ * The supervisor's rows that report state instead of a stored value: its tools, and whether the
+ * place it runs in is available.
+ */
+const supervisorStatus = (
+  supervisor: NonNullable<SettingsView["supervisor"]>,
+  placement: SettingsView["supervisorPlacement"],
+): ReadonlyArray<Setting> => [
+  supervisorToolsRow(placement, supervisor.ownTools),
+  supervisor.unavailable === null
+    ? {
+        key: supervisorCopy.placementKey[placement],
+        value: supervisorCopy.available,
+        effect: supervisorCopy.availableEffect[placement],
+      }
+    : {
+        key: supervisorCopy.placementKey[placement],
+        value: unset(supervisorCopy.unavailable),
+        effect: `${supervisor.unavailable}.`,
+      },
+];
+
+const lastHint = (settings: SettingsView): Setting => ({
+  key: webhookStatusCopy.lastHint,
+  value:
+    settings.lastHintAt === null ? (
+      unset(webhookStatusCopy.never)
+    ) : (
+      <time dateTime={settings.lastHintAt}>{settings.lastHintAt}</time>
+    ),
+  effect: webhookStatusCopy.hintEffect,
+});
+
+/** The rows that aren't fields of the form, for a member who gets the form. */
+const status = (settings: SettingsView): ReadonlyArray<Setting> => [
+  ...(settings.supervisor === null
+    ? []
+    : supervisorStatus(settings.supervisor, settings.supervisorPlacement)),
+  lastHint(settings),
+];
 
 const groups = (
   settings: SettingsView,
@@ -137,18 +173,7 @@ const groups = (
             value: <BrainLine brain={settings.supervisor} />,
             effect: supervisorCopy.effect,
           },
-          supervisorToolsRow(settings.supervisorPlacement, settings.supervisor.ownTools),
-          settings.supervisor.unavailable === null
-            ? {
-                key: supervisorCopy.placementKey[settings.supervisorPlacement],
-                value: supervisorCopy.available,
-                effect: supervisorCopy.availableEffect[settings.supervisorPlacement],
-              }
-            : {
-                key: supervisorCopy.placementKey[settings.supervisorPlacement],
-                value: unset(supervisorCopy.unavailable),
-                effect: `${settings.supervisor.unavailable}.`,
-              },
+          ...supervisorStatus(settings.supervisor, settings.supervisorPlacement),
         ],
   ],
   [
@@ -172,16 +197,7 @@ const groups = (
         value: mono(settings.webhooks),
         effect: webhookStatusCopy.mode[settings.webhooks],
       },
-      {
-        key: webhookStatusCopy.lastHint,
-        value:
-          settings.lastHintAt === null ? (
-            unset(webhookStatusCopy.never)
-          ) : (
-            <time dateTime={settings.lastHintAt}>{settings.lastHintAt}</time>
-          ),
-        effect: webhookStatusCopy.hintEffect,
-      },
+      lastHint(settings),
       ...(settings.webhooksPublicUrl === null
         ? []
         : [
@@ -224,39 +240,38 @@ type SettingsPageProps = {
   readonly children?: ReactNode;
 };
 
-/** Renders the `settings`, `operator`, and `tracing` keys of `usine.yaml` and the webhooks mode, with defaults applied. */
-export const SettingsPage = ({ configuration, children }: SettingsPageProps) => (
-  <ConfigurationPage entity={entityKey("settings", "instance")} title="Settings">
-    <div className="flex max-w-4xl flex-col gap-8 pt-2">
-      {children}
-      {groups(configuration.settings).map(([group, settings]) => (
-        <section key={group} className="flex flex-col gap-3">
-          <h2 className="text-md font-semibold">{group}</h2>
-          <dl
-            className={
-              group === panelGroup
-                ? "divide-y overflow-hidden rounded-lg border bg-card"
-                : "border-t"
-            }
-          >
-            {settings.map(({ key, value, effect }) => (
-              <div
-                key={key}
-                className={cn(
-                  "grid gap-x-6 gap-y-1 py-3 sm:grid-cols-[16rem_minmax(0,1fr)]",
-                  group === panelGroup ? "px-3" : "border-b",
-                )}
-              >
-                <dt className="font-mono text-xs leading-5 text-muted-foreground">{key}</dt>
-                <dd className="flex flex-col gap-0.5 wrap-anywhere">
-                  <span>{value}</span>
-                  <span className="text-xs text-muted-foreground">{effect}</span>
-                </dd>
-              </div>
+const entity = entityKey("settings", "instance");
+
+/**
+ * The instance's Settings page. An instance admin gets the form of the settings entity, then the
+ * state that isn't a field of it, then `children`. Another member gets `children`, then the
+ * `settings`, `operator`, and `tracing` keys of `usine.yaml` and the webhooks mode to read, with
+ * defaults applied.
+ */
+export const SettingsPage = ({ configuration, children }: SettingsPageProps) => {
+  const editable = useCanEditEntity(entity);
+  return (
+    <ConfigurationPage entity={entity} title="Settings" direct>
+      <div className="flex max-w-4xl flex-col gap-8 pt-2">
+        {editable ? (
+          <>
+            <SettingsGroup title={settingsStatusTitle} settings={status(configuration.settings)} />
+            {children}
+          </>
+        ) : (
+          <>
+            {children}
+            {groups(configuration.settings).map(([group, settings]) => (
+              <SettingsGroup
+                key={group}
+                title={group}
+                settings={settings}
+                panel={group === panelGroup}
+              />
             ))}
-          </dl>
-        </section>
-      ))}
-    </div>
-  </ConfigurationPage>
-);
+          </>
+        )}
+      </div>
+    </ConfigurationPage>
+  );
+};

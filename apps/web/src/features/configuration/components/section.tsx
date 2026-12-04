@@ -16,6 +16,8 @@ import {
 type ConfigurationPageProps = {
   readonly title: string;
   readonly entity?: ConfigurationEntityKey;
+  /** Shows the form of `entity` at once instead of behind Edit; see `EntityEditor`. */
+  readonly direct?: boolean;
   readonly createKind?: ConfigurationEntityKind;
   /** Opens the creation form with this member's login preselected, for a role binding. */
   readonly initialMember?: string | undefined;
@@ -40,6 +42,7 @@ type ConfigurationPageProps = {
 export const ConfigurationPage = ({
   title,
   entity,
+  direct = false,
   createKind,
   initialMember,
   project,
@@ -107,7 +110,13 @@ export const ConfigurationPage = ({
             {children}
           </CreationContext.Provider>
         ) : (
-          <EntityEditor key={entity.key} entity={entity} heading={heading} actions={actions}>
+          <EntityEditor
+            key={entity.key}
+            entity={entity}
+            heading={heading}
+            actions={actions}
+            direct={direct}
+          >
             {children}
           </EntityEditor>
         )}

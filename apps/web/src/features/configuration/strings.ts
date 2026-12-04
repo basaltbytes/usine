@@ -266,7 +266,7 @@ export const repositoryCount = (count: number): string =>
 export const unassignedCopy = {
   title: "Repositories without a project",
   description:
-    "Register a repository here, then add it to a project: open the project's Settings and select Edit. Loops run only on the repositories of a project.",
+    "Register a repository here, then add it to a project in the project's Settings. Loops run only on the repositories of a project.",
 };
 
 /** What each step of a configuration save does, as a slow save shows it. */
@@ -288,6 +288,7 @@ export const editorCopy = {
   savingSlowly: "Still saving…",
   saveStep: (step: RevisionStep) => `Still saving: ${saveSteps[step]} (${step}).`,
   cancel: "Cancel",
+  discard: "Discard changes",
   delete: "Delete",
   confirmDelete: "Confirm delete",
   continue: "Continue",
@@ -603,7 +604,7 @@ export const loopFormCopy = {
 export const projectCopy = {
   noRepositories: "No repositories",
   addRepository:
-    "To add a repository, select Edit and choose it under Repositories. A repository that usine doesn't have yet is registered first, in Instance > Settings.",
+    "To add a repository, choose it under Add a repository in the form, then save. A repository that usine doesn't have yet is registered first, in Instance > Settings.",
   invalidId: "Use lowercase letters, numbers, and hyphens for the project ID",
   title: "Projects",
   chooseProject: "Choose a project",
@@ -636,6 +637,9 @@ export const webhookStatusCopy = {
   hintEffect:
     "The last self-write or webhook hint received since startup. Polling runs independently.",
 };
+
+/** The title, on the Settings page, of the rows that report state instead of a stored value. */
+export const settingsStatusTitle = "Status";
 
 export const upgradeCancel = "Cancel pending upgrade";
 export const upgradeTarget = (version: string): string => `Requested version: ${version}`;

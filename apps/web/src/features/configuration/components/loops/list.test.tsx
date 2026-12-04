@@ -2,7 +2,7 @@ import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { harnessPresentations } from "@usine/agents/harness";
 import { Harness, ModelId } from "@usine/core/agent/brain";
-import { administratorPermissions } from "@usine/core/access";
+import { administratorPermissions, InstanceScope, PermissionGrant } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
 import { ProjectDetail } from "~/features/configuration/components/projects/detail";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -33,7 +33,13 @@ import {
   configurationJson,
 } from "~/lib/configuration/fixture";
 
-const render = async (page: () => ReactNode): Promise<string> => {
+/** The permissions of a member who reads the instance and edits nothing. */
+const reader = [PermissionGrant.make({ permission: "read", scope: InstanceScope.make() })];
+
+const render = async (
+  page: () => ReactNode,
+  permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
+): Promise<string> => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
@@ -45,7 +51,7 @@ const render = async (page: () => ReactNode): Promise<string> => {
   });
   await router.load();
   return renderToStaticMarkup(
-    <PermissionsContext.Provider value={administratorPermissions}>
+    <PermissionsContext.Provider value={permissions}>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
       </QueryClientProvider>
@@ -390,11 +396,12 @@ describe("Repositories page", () => {
     assert.include(page, "Not polled yet");
   });
 
-  it("shows project repositories and lanes in configured order", async () => {
+  it("shows project repositories and lanes in configured order to a member who can't edit", async () => {
     const page = text(
-      await render(() => (
-        <ProjectDetail project={usine()} configuration={configurationFixture()} />
-      )),
+      await render(
+        () => <ProjectDetail project={usine()} configuration={configurationFixture()} />,
+        reader,
+      ),
     );
     assert.include(page, "Usine");
     assert.include(page, "basaltbytes/usine");
@@ -415,27 +422,30 @@ describe("Repositories page", () => {
 describe("Settings page", () => {
   it("reports a supervisor that is not configured, and shows a configured one", async () => {
     const configuration = configurationFixture();
-    const unset = text(await render(() => <SettingsPage configuration={configuration} />));
+    const unset = text(await render(() => <SettingsPage configuration={configuration} />, reader));
     assert.include(unset, "settings.supervisor Not configured The instance runs no supervisor.");
     const page = text(
-      await render(() => (
-        <SettingsPage
-          configuration={ConfigurationView.make({
-            ...configuration,
-            settings: SettingsView.make({
-              ...configuration.settings,
-              supervisor: {
-                harness: Harness.make("claude"),
-                model: ModelId.make("claude-sonnet-5-5"),
-                effort: "medium",
-                ownTools: null,
-                unavailable:
-                  "Supervisor sessions run in a container, and Podman or Docker isn't installed on the orchestrator host",
-              },
-            }),
-          })}
-        />
-      )),
+      await render(
+        () => (
+          <SettingsPage
+            configuration={ConfigurationView.make({
+              ...configuration,
+              settings: SettingsView.make({
+                ...configuration.settings,
+                supervisor: {
+                  harness: Harness.make("claude"),
+                  model: ModelId.make("claude-sonnet-5-5"),
+                  effort: "medium",
+                  ownTools: null,
+                  unavailable:
+                    "Supervisor sessions run in a container, and Podman or Docker isn't installed on the orchestrator host",
+                },
+              }),
+            })}
+          />
+        ),
+        reader,
+      ),
     );
     assert.include(page, "settings.supervisor Claude Code · claude-sonnet-5-5 · medium");
     assert.include(page, "Supervisor tools Read and search The harness lists only its tools");
@@ -448,24 +458,27 @@ describe("Settings page", () => {
   it("says a supervisor on the orchestrator host runs with the harness's login and tools, for instance admins only", async () => {
     const configuration = configurationFixture();
     const onHost = (ownTools: string | null) =>
-      render(() => (
-        <SettingsPage
-          configuration={ConfigurationView.make({
-            ...configuration,
-            settings: SettingsView.make({
-              ...configuration.settings,
-              supervisorPlacement: "host",
-              supervisor: {
-                harness: Harness.make("codex"),
-                model: ModelId.make("gpt-6-astra"),
-                effort: "medium",
-                ownTools,
-                unavailable: null,
-              },
-            }),
-          })}
-        />
-      )).then(text);
+      render(
+        () => (
+          <SettingsPage
+            configuration={ConfigurationView.make({
+              ...configuration,
+              settings: SettingsView.make({
+                ...configuration.settings,
+                supervisorPlacement: "host",
+                supervisor: {
+                  harness: Harness.make("codex"),
+                  model: ModelId.make("gpt-6-astra"),
+                  effort: "medium",
+                  ownTools,
+                  unavailable: null,
+                },
+              }),
+            })}
+          />
+        ),
+        reader,
+      ).then(text);
     const page = await onHost("Codex lists apply_patch in every thread");
     assert.include(
       page,
@@ -480,8 +493,18 @@ describe("Settings page", () => {
     assert.notInclude(page, "Read and search");
   });
 
-  it("lists settings, the operator, the webhooks mode, and tracing with what each does", async () => {
+  it("shows an instance admin only the rows that aren't fields of the form", async () => {
     const page = text(await render(() => <SettingsPage configuration={configurationFixture()} />));
+    assert.include(page, "Status");
+    assert.include(page, "Last hint received None since startup");
+    assert.notInclude(page, "settings.poll_interval");
+    assert.notInclude(page, "webhooks.mode");
+  });
+
+  it("lists settings, the operator, the webhooks mode, and tracing with what each does", async () => {
+    const page = text(
+      await render(() => <SettingsPage configuration={configurationFixture()} />, reader),
+    );
     assert.include(page, "settings.poll_interval 60");
     assert.include(page, "settings.max_attempt_minutes Not set No wall-clock ceiling");
     assert.include(page, "settings.max_attempt_tokens 20000000");
@@ -503,18 +526,21 @@ describe("Settings page", () => {
     const configuration = configurationFixture();
     const at = "2026-10-29T12:00:00.000Z";
     const page = text(
-      await render(() => (
-        <SettingsPage
-          configuration={ConfigurationView.make({
-            ...configuration,
-            settings: SettingsView.make({
-              ...configuration.settings,
-              webhooks: "endpoint",
-              lastHintAt: at,
-            }),
-          })}
-        />
-      )),
+      await render(
+        () => (
+          <SettingsPage
+            configuration={ConfigurationView.make({
+              ...configuration,
+              settings: SettingsView.make({
+                ...configuration.settings,
+                webhooks: "endpoint",
+                lastHintAt: at,
+              }),
+            })}
+          />
+        ),
+        reader,
+      ),
     );
     assert.include(page, "webhooks.mode endpoint");
     assert.include(page, "Receives signed webhook deliveries");

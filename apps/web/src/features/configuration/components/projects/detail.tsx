@@ -12,6 +12,7 @@ import { entityKey, repositoryProject } from "~/features/configuration/lib/entit
 import { projectCopy, repositoryCount } from "~/features/configuration/strings";
 import { navigationCopy } from "~/lib/configuration/strings";
 import { useCan } from "~/lib/permissions";
+import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 
 type ProjectDetailProps = {
   readonly project: Project;
@@ -19,22 +20,27 @@ type ProjectDetailProps = {
 };
 
 /**
- * A project's Settings page: its name and ID, its repositories with their tags, and its lanes.
- * Edit changes the name, the repositories, and the lanes.
+ * A project's Settings page. A member who can edit the project gets the form of its name,
+ * repositories, and lanes, then the repositories with their tags. Another member gets the name and
+ * ID, the repositories, and the lanes to read.
  */
 export const ProjectDetail = ({ project, configuration }: ProjectDetailProps) => {
   const admin = useCan("admin");
+  const entity = entityKey("project", project.id);
+  const editable = useCanEditEntity(entity);
   const repositories = configuration.repositories.filter(
     ({ name }) => repositoryProject(configuration, name)?.id === project.id,
   );
   return (
-    <ConfigurationPage title={navigationCopy.settings} entity={entityKey("project", project.id)}>
-      <Facts>
-        <Fact label={projectCopy.name}>{project.name}</Fact>
-        <Fact label={projectCopy.id}>
-          <span className="font-mono text-xs">{project.id}</span>
-        </Fact>
-      </Facts>
+    <ConfigurationPage title={navigationCopy.settings} entity={entity} direct>
+      {!editable && (
+        <Facts>
+          <Fact label={projectCopy.name}>{project.name}</Fact>
+          <Fact label={projectCopy.id}>
+            <span className="font-mono text-xs">{project.id}</span>
+          </Fact>
+        </Facts>
+      )}
       <DetailSection title={projectCopy.repositories} aside={repositoryCount(repositories.length)}>
         {repositories.length === 0 ? (
           <p>
@@ -45,20 +51,22 @@ export const ProjectDetail = ({ project, configuration }: ProjectDetailProps) =>
         )}
         {admin && <p className="max-w-2xl text-muted-foreground">{projectCopy.addRepository}</p>}
       </DetailSection>
-      <DetailSection title={projectCopy.lanes}>
-        <ol className="space-y-2">
-          {project.lanes.map((lane) => (
-            <li key={lane.name} className="flex flex-wrap gap-2">
-              <span>{lane.name}</span>
-              <span className="text-muted-foreground">
-                {lane.sources
-                  .map((source) => ("label" in source ? source.label : source.state))
-                  .join(", ")}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </DetailSection>
+      {!editable && (
+        <DetailSection title={projectCopy.lanes}>
+          <ol className="space-y-2">
+            {project.lanes.map((lane) => (
+              <li key={lane.name} className="flex flex-wrap gap-2">
+                <span>{lane.name}</span>
+                <span className="text-muted-foreground">
+                  {lane.sources
+                    .map((source) => ("label" in source ? source.label : source.state))
+                    .join(", ")}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </DetailSection>
+      )}
     </ConfigurationPage>
   );
 };

@@ -432,7 +432,8 @@ it.each([
         }),
       },
     ]);
-    await button("Edit").click();
+    // The Settings page shows its form at once.
+    if (scenario.kind !== "settings") await button("Edit").click();
     const field = page.getByRole(scenario.role, { name: scenario.label, exact: true });
     await expect.element(field).toHaveValue(scenario.before);
     await field.fill(scenario.after);
@@ -472,6 +473,69 @@ it.each([
   },
 );
 
+it.each([
+  {
+    page: "a project's Settings",
+    path: "/projects/usine/settings",
+    label: "Display name",
+    stored: "Usine",
+  },
+  {
+    page: "the instance's Settings",
+    path: "/configuration/settings",
+    label: "Operator GitHub login",
+    stored: "",
+  },
+])(
+  "shows the form of $page at once, with Save and Discard changes disabled until a change",
+  async (scenario) => {
+    await mount(scenario.path);
+    const field = page.getByRole("textbox", { name: scenario.label, exact: true });
+    await expect.element(field).toHaveValue(scenario.stored);
+    await expect.element(button("Edit")).not.toBeInTheDocument();
+    await expect.element(button("Save")).toBeDisabled();
+    await expect.element(button("Discard changes")).toBeDisabled();
+    await field.fill("changed");
+    await expect.element(button("Save")).toBeEnabled();
+    await field.fill(scenario.stored);
+    await expect.element(button("Save")).toBeDisabled();
+    await field.fill("changed");
+    await button("Discard changes").click();
+    await expect.element(field).toHaveValue(scenario.stored);
+    await expect.element(button("Save")).toBeDisabled();
+    await field.fill("changed");
+    await button("Save").click();
+    await expect.element(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+    await expect.element(button("Save")).toBeDisabled();
+    expect(await commands.configurationEditorRequests()).toHaveLength(1);
+  },
+);
+
+it("shows the newer revision on a conflict in the Settings form and reloads it", async () => {
+  await mount("/configuration/settings", [
+    {
+      status: 409,
+      body: JSON.stringify({
+        error: "StaleRevision",
+        message: "Configuration changed",
+        expected: 2,
+        current: 3,
+      }),
+    },
+  ]);
+  const field = page.getByRole("spinbutton", { name: "Poll interval (seconds)", exact: true });
+  await field.fill("90");
+  await button("Save").click();
+  await expect.element(button("Reload text")).toBeVisible();
+  await expect.element(button("Save")).toBeDisabled();
+  await button("Reload text").click();
+  await expect
+    .element(page.getByRole("textbox", { name: "Unsaved draft" }))
+    .toHaveValue(expect.stringContaining("poll_interval: 90"));
+  await expect.element(button("Save")).toBeDisabled();
+  await expect.element(button("Discard changes")).toBeEnabled();
+});
+
 it("blocks invalid worker values locally and keeps invalid text when returning to the form", async () => {
   await mount();
   await button("Edit").click();
@@ -503,7 +567,8 @@ it("offers only unregistered installation repositories when creating a repositor
   await expect
     .element(page.getByRole("textbox", { name: "Repository", exact: true }))
     .toHaveValue("basaltbytes/new-project");
-  await button("Save").click();
+  // The first Save is the one of the settings form, above the repositories.
+  await button("Save").last().click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
   expect((await commands.configurationEditorRequests())[0]).toMatchObject({
     url: "/api/configuration/entities/repository/basaltbytes%2Fnew-project",
@@ -548,7 +613,6 @@ it("uses supported harnesses, accepts a custom model, and previews the edited Ma
 it("reorders project lanes by keyboard and pointer, then saves renamed lanes and live label choices", async () => {
   await mount("/projects/usine/settings");
   await page.viewport(1440, 1100);
-  await button("Edit").click();
   const names = page.getByRole("textbox", { name: "Lane name", exact: true });
   await expect.element(names.nth(0)).toHaveValue("Ready");
   button("Reorder lane 1").element().focus();
