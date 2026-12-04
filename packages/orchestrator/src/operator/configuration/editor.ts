@@ -306,6 +306,8 @@ export class ConfigurationEditor extends Context.Service<
             const key = yield* resolveKey(snapshot, requestedKey);
             identifier = key.identifier;
           }
+          if (query.project !== undefined)
+            yield* Effect.annotateCurrentSpan({ project: query.project });
           const history = yield* store.list(Option.none());
           const allowed = yield* Effect.filter(history, (revision) =>
             Effect.forEach(revision.changes, ({ key }) => entityPermission(key, "read")).pipe(
