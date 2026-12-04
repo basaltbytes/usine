@@ -4,7 +4,7 @@ import {
   type ConfigurationEntityKind,
   projectChanges,
 } from "@usine/config/configuration";
-import type { ProjectId } from "@usine/core/project";
+import { type ProjectId, qualifyingProject } from "@usine/core/project";
 import type { ConfigurationView } from "@usine/orchestrator/operator";
 import { Option, type Schema } from "effect";
 import { loopParams } from "~/lib/configuration/loops";
@@ -27,7 +27,9 @@ export const repositoryProject = (
  * Returns whether the entity `key` belongs to the project `project`: the project itself, a loop
  * or label named `<project>/<name>`, one of its repositories, or a role binding whose scope is the
  * project.
- * A deleted role binding belongs to no project, because its scope is no longer stored.
+ * A deleted role binding belongs to no project, because its scope is no longer stored. `key` is an
+ * entity of the current configuration: a label of an earlier version, which a revision can still
+ * name, is told apart by its value, as `changesInProject` does.
  */
 export const inProject = (
   configuration: Scopes,
@@ -39,7 +41,7 @@ export const inProject = (
       return identifier === project;
     case "loop":
     case "label":
-      return identifier.startsWith(`${project}/`);
+      return Option.exists(qualifyingProject(identifier), (id) => id === project);
     case "repository":
       return repositoryProject(configuration, identifier)?.id === project;
     case "binding":

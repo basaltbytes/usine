@@ -4,7 +4,7 @@ import { LoopApproval } from "@usine/config/loop";
 import { Cron, Stream } from "@usine/config/trigger";
 import { AgentName } from "@usine/core/agent";
 import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
-import { labelIdentifier } from "@usine/config/configuration";
+import { ConfigurationEntityId, labelIdentifier } from "@usine/config/configuration";
 import { LoopName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
@@ -115,7 +115,7 @@ export class ConfigurationSummaryView extends Schema.TaggedClass<
   /** Workers removed from configuration that still have running Attempts. */
   removedWorkers: Schema.Array(RemovedWorkerView),
   /** The labels that each project declares for creation in its repositories, as `project/label`. */
-  labels: Schema.Array(Schema.String),
+  labels: Schema.Array(ConfigurationEntityId),
   /** The number of role bindings. */
   bindings: Schema.Int,
   /** Instance settings with defaults applied and secrets omitted. */
