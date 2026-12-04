@@ -376,6 +376,50 @@ export const formatLoop = (loop: LoopFile): string =>
   // @effect-diagnostics-next-line schemaSync:off
   `---\n${writeYaml(Schema.encodeSync(AuthoredLoopFrontmatter)(LoopFrontmatter.make(loop)))}---\n${loop.body}`;
 
+const StoredLoopFields = Schema.toCodecJson(Schema.Struct(LoopFile.fields));
+const AuthoredLoopFields = Schema.Struct(LoopFrontmatter.fields).pipe(
+  Schema.encodeKeys({ maxCycles: "max_cycles" }),
+);
+
+/**
+ * Formats a stored loop `value` like `formatLoop`, without the rules that relate its fields, and
+ * writes back the keys that earlier versions read: `outcome_labels`, and `on_green` in the `ci`
+ * settings. Returns `None` when a field doesn't decode.
+ */
+export const formatStoredLoop = (value: Schema.Json): Option.Option<string> =>
+  Option.gen(function* () {
+    const fields = yield* jsonObject(value);
+    const {
+      name: _name,
+      body,
+      ...loop
+    } = yield* Schema.decodeOption(StoredLoopFields)(withoutRetiredKeys(fields, "stored"), {
+      onExcessProperty: "error",
+    });
+    const frontmatter = yield* Option.flatMap(
+      Schema.encodeUnknownOption(AuthoredLoopFields)(loop),
+      jsonObject,
+    );
+    const { authored, stored } = RETIRED_LOOP_KEYS;
+    const outcomeLabels = fields[stored.outcomeLabels];
+    const withOutcomeLabels =
+      outcomeLabels === undefined
+        ? frontmatter
+        : { ...frontmatter, [authored.outcomeLabels]: outcomeLabels };
+    const onGreen = Option.flatMap(stored.ciSettings(fields), (settings) =>
+      Option.fromUndefinedOr(settings[stored.ciOnGreen]),
+    );
+    const ci = authored.ciSettings(withOutcomeLabels);
+    const written =
+      Option.isSome(onGreen) && Option.isSome(ci)
+        ? authored.withCiSettings(withOutcomeLabels, {
+            ...ci.value,
+            [authored.ciOnGreen]: onGreen.value,
+          })
+        : withOutcomeLabels;
+    return `---\n${writeYaml(written)}---\n${body}`;
+  });
+
 interface Interpolation {
   readonly source: Source;
   readonly start: number;

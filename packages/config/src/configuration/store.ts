@@ -83,6 +83,7 @@ export {
   configurationDiff,
   configurationEntities,
   loopKeyCandidates,
+  storedEntities,
   resolveConfigurationEntityKey,
   qualifyLoopValue,
 } from "./entities.ts";

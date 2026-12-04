@@ -44,7 +44,8 @@ import {
   RETIRED_OUTCOME_LABELS_MESSAGE,
 } from "../src/parser.ts";
 import { CI_WITHOUT_GREEN_LABELS_MESSAGE } from "../src/configuration/upgrade.ts";
-import { LoopFile } from "../src/loop.ts";
+import { LoopFile, StoredLoop } from "../src/loop.ts";
+import { LoopName } from "@usine/core/loop";
 import { CycleLimit } from "@usine/core/cycle-budget";
 import { InstancePath } from "../src/file.ts";
 import { writeYaml } from "../src/yaml/writer.ts";
@@ -65,6 +66,7 @@ import {
 import {
   ConfigurationFolder,
   formatConfigurationEntity,
+  formatQuarantinedLoop,
   formatRevisionEntity,
   parseConfigurationEntity,
 } from "../src/configuration/folder.ts";
@@ -966,6 +968,19 @@ it.live("quarantines a stored loop that declares outcome labels and runs the oth
     expect(
       loaded.instance.value.quarantinedLoops.map(({ file, error }) => [file, error.message]),
     ).toEqual([["loops/implement.md", RETIRED_OUTCOME_LABELS_MESSAGE]]);
+    const storedValue = { ...entity.value, outcomeLabels: ["review"] };
+    expect(loaded.instance.value.quarantinedLoops.map(({ stored }) => stored)).toEqual([
+      Option.some(StoredLoop.make({ name: LoopName.make("implement"), value: storedValue })),
+    ]);
+    const implementKey = ConfigurationEntityKey.make({
+      kind: "loop",
+      identifier: ConfigurationEntityId.make("implement"),
+    });
+    const text = yield* formatQuarantinedLoop(
+      ConfigurationEntity.make({ key: implementKey, value: storedValue }),
+    );
+    expect(text).toContain("outcome_labels:\n  - review\n");
+    expect(text).toContain("\n---\n");
 
     // Another change keeps the stored loop, which stays quarantined.
     const limited = yield* Schema.encodeEffect(LoopJson)(
@@ -983,6 +998,7 @@ it.live("quarantines a stored loop that declares outcome labels and runs the oth
       ...metadata,
     });
     expect(edited.number).toBe(2);
+    expect(edited.changes.map(({ key }) => key.key)).toEqual(["loop:nightly"]);
     const [kept] = yield* sql<{
       readonly value: string;
     }>`SELECT value FROM usine_configuration_entities WHERE key = 'loop:implement'`;
@@ -993,22 +1009,42 @@ it.live("quarantines a stored loop that declares outcome labels and runs the oth
       "loops/implement.md",
     ]);
 
-    // Writing the loop again in the current format runs it.
+    // A change that expects no stored loop is refused: the quarantined loop is stored.
+    const added = yield* reopened
+      .commit({
+        expected: after.number,
+        changes: [
+          ConfigurationChange.make({
+            key: implementKey,
+            before: Option.none(),
+            after: Option.some(entity.value),
+          }),
+        ],
+        ...metadata,
+      })
+      .pipe(Effect.flip);
+    expect(added._tag).toBe("ConfigurationInvalid");
+
+    // Writing the loop again in the current format changes the stored loop and runs it.
     const rewritten = yield* reopened.commit({
       expected: after.number,
       changes: [
         ConfigurationChange.make({
-          key: ConfigurationEntityKey.make({
-            kind: "loop",
-            identifier: ConfigurationEntityId.make("implement"),
-          }),
-          before: Option.none(),
+          key: implementKey,
+          before: Option.some(storedValue),
           after: Option.some(entity.value),
         }),
       ],
       ...metadata,
     });
     expect(rewritten.number).toBe(3);
+    expect(rewritten.changes).toEqual([
+      ConfigurationChange.make({
+        key: implementKey,
+        before: Option.some(storedValue),
+        after: Option.some(entity.value),
+      }),
+    ]);
     const fixed = yield* reopened.read;
     assert(Option.isSome(fixed.instance));
     expect(fixed.instance.value.loops.map(({ name }) => name).sort()).toEqual([
@@ -1084,13 +1120,45 @@ it.live.each([
       });
       yield* sql`UPDATE usine_configuration_entities SET value = ${legacy} WHERE key = 'loop:implement'`;
 
-      const loaded = yield* (yield* open).read;
+      const reopened = yield* open;
+      const loaded = yield* reopened.read;
       assert(Option.isSome(loaded.instance));
       expect(loaded.instance.value.loops.map(({ name }) => name)).not.toContain("implement");
       expect(loaded.instance.value.loops.map(({ name }) => name)).toContain("nightly");
       expect(
         loaded.instance.value.quarantinedLoops.map(({ file, error }) => [file, error.message]),
       ).toEqual([["loops/implement.md", message]]);
+
+      const implementKey = ConfigurationEntityKey.make({
+        kind: "loop",
+        identifier: ConfigurationEntityId.make("implement"),
+      });
+      const storedValue = { ...entity.value, ci: { _tag: "Some", value: ci } };
+      const text = yield* formatQuarantinedLoop(
+        ConfigurationEntity.make({ key: implementKey, value: storedValue }),
+      );
+      expect(text).toContain("ci:\n  fix_loop: nightly\n  timeout_seconds: 60\n");
+      expect(text.includes("  on_green: []\n")).toBe(Object.hasOwn(ci, "onGreen"));
+
+      // Writing the loop again changes the stored loop.
+      const rewritten = yield* reopened.commit({
+        expected: loaded.number,
+        changes: [
+          ConfigurationChange.make({
+            key: implementKey,
+            before: Option.some(storedValue),
+            after: Option.some(entity.value),
+          }),
+        ],
+        ...metadata,
+      });
+      expect(rewritten.changes.map(({ key, before }) => [key.key, before])).toEqual([
+        ["loop:implement", Option.some(storedValue)],
+      ]);
+      const fixed = yield* reopened.read;
+      assert(Option.isSome(fixed.instance));
+      expect(fixed.instance.value.loops.map(({ name }) => name)).toContain("implement");
+      expect(fixed.instance.value.quarantinedLoops).toEqual([]);
     }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );
 

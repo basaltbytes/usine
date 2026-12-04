@@ -143,7 +143,11 @@ export class InstanceFolder extends Context.Service<
               for (const entry of parsed.loops) {
                 if (Result.isFailure(entry.result)) {
                   quarantinedLoops.push(
-                    QuarantinedLoop.make({ file: entry.file, error: entry.result.failure }),
+                    QuarantinedLoop.make({
+                      file: entry.file,
+                      error: entry.result.failure,
+                      stored: Option.none(),
+                    }),
                   );
                   continue;
                 }
@@ -154,7 +158,11 @@ export class InstanceFolder extends Context.Service<
                 );
                 if (Option.isSome(referenceFailure)) {
                   quarantinedLoops.push(
-                    QuarantinedLoop.make({ file: entry.file, error: referenceFailure.value }),
+                    QuarantinedLoop.make({
+                      file: entry.file,
+                      error: referenceFailure.value,
+                      stored: Option.none(),
+                    }),
                   );
                 } else loops.push(entry.result.success);
               }

@@ -208,6 +208,17 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
   ),
 ) {}
 
+/** The value that the configuration store keeps for a loop, under the loop's name. */
+export class StoredLoop extends Schema.Class<
+  StoredLoop,
+  Brand.Brand<"@usine/config/loop/StoredLoop">
+>("@usine/config/StoredLoop")({
+  /** The loop's identifier in the store: `project/loop`, or the loop name in version 1. */
+  name: LoopName,
+  /** The stored JSON value, which the current rules reject. */
+  value: Schema.Json,
+}) {}
+
 /** A loop that isn't run because its file failed to load or a reference didn't resolve. */
 export class QuarantinedLoop extends Schema.Class<
   QuarantinedLoop,
@@ -217,6 +228,8 @@ export class QuarantinedLoop extends Schema.Class<
   file: InstancePath,
   /** The loading or validation failure that excluded this file. */
   error: ConfigFileError,
+  /** The stored value of a loop that the configuration store quarantined, or `None` for a file. */
+  stored: Schema.Option(StoredLoop),
 }) {}
 
 /**

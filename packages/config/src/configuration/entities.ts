@@ -59,6 +59,27 @@ export const configurationEntities = (
 };
 
 /**
+ * Returns the stored values of the loops that the configuration store quarantined in `instance`,
+ * as loop entities. A loop file that failed to load has no stored value and isn't returned.
+ */
+export const quarantinedEntities = (instance: LoadedInstance): ReadonlyArray<ConfigurationEntity> =>
+  instance.quarantinedLoops.flatMap(({ stored }) =>
+    Option.match(stored, {
+      onNone: () => [],
+      onSome: ({ name, value }) => [entity("loop", name, value)],
+    }),
+  );
+
+/**
+ * Returns the entities that the store keeps for `instance`: the loaded entities and the stored
+ * values of its quarantined loops.
+ */
+export const storedEntities = (instance: LoadedInstance): ReadonlyArray<ConfigurationEntity> => [
+  ...configurationEntities(instance),
+  ...quarantinedEntities(instance),
+];
+
+/**
  * Returns changes from `before` to `after`, comparing values and the relative order of retained
  * workers. Other entity order changes are ignored; worker positions are zero-based among workers
  * in `after`.
