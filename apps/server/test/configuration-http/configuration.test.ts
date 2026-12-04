@@ -191,52 +191,31 @@ it("lists the revisions that changed a project, in pages", () =>
           { text: "name: acme/project\ntags: [web]\n" },
         ],
       ];
-      for (const [index, [method, path, body]] of writes.entries())
-        expect(yield* request(method, path, { ...body, expected: index + 1 })).toMatchObject({
-          status: 200,
-          body: { number: index + 2 },
-        });
-      const page = (path: string) =>
-        request("GET", path).pipe(
-          Effect.flatMap(({ body }) => Schema.decodeUnknownEffect(revisionNumbers)(body)),
-          Effect.map(({ revisions, nextBefore }) => ({
-            numbers: revisions.map(({ number }) => number),
-            nextBefore,
-          })),
-        );
-      expect(yield* page("/revisions?project=acme-project")).toEqual({
-        numbers: [9, 7, 5, 3, 1],
-        nextBefore: null,
-      });
-      expect(yield* page("/revisions?project=acme-project&limit=2")).toEqual({
-        numbers: [9, 7],
-        nextBefore: 7,
-      });
-      expect(yield* page("/revisions?project=acme-project&limit=2&before=7")).toEqual({
-        numbers: [5, 3],
-        nextBefore: 3,
-      });
-      expect(yield* page("/revisions?project=acme-project&limit=2&before=3")).toEqual({
-        numbers: [1],
-        nextBefore: null,
-      });
-      expect(yield* page("/revisions?project=acme-other")).toEqual({
-        numbers: [8, 4, 1],
-        nextBefore: null,
-      });
-      expect(yield* page("/revisions?project=acme-project&kind=binding")).toEqual({
-        numbers: [5, 3],
-        nextBefore: null,
-      });
-      // The first revision changed this repository, as a repository of the other project.
-      expect(
-        yield* page("/revisions?project=acme-project&kind=repository&identifier=acme%2Fother"),
-      ).toEqual({ numbers: [], nextBefore: null });
-      expect(yield* page("/revisions?project=acme-missing")).toEqual({
-        numbers: [],
-        nextBefore: null,
-      });
-      expect((yield* request("GET", "/revisions?project=Not_A_Slug")).status).toBe(400);
+      for (const [index, [method, path, body]] of writes.entries()) {
+        const saved = yield* request(method, path, { ...body, expected: index + 1 });
+        expect(saved).toMatchObject({ status: 200, body: { number: index + 2 } });
+      }
+      const pages: ReadonlyArray<readonly [string, ReadonlyArray<number>, number | null]> = [
+        ["project=acme-project", [9, 7, 5, 3, 1], null],
+        ["project=acme-project&limit=2", [9, 7], 7],
+        ["project=acme-project&limit=2&before=7", [5, 3], 3],
+        ["project=acme-project&limit=2&before=3", [1], null],
+        ["project=acme-other", [8, 4, 1], null],
+        ["project=acme-project&kind=binding", [5, 3], null],
+        // The first revision changed this repository, as a repository of the other project.
+        ["project=acme-project&kind=repository&identifier=acme%2Fother", [], null],
+        ["project=acme-missing", [], null],
+      ];
+      for (const [query, numbers, nextBefore] of pages) {
+        const response = yield* request("GET", `/revisions?${query}`);
+        const page = yield* Schema.decodeUnknownEffect(revisionNumbers)(response.body);
+        expect(
+          { numbers: page.revisions.map(({ number }) => number), nextBefore: page.nextBefore },
+          query,
+        ).toEqual({ numbers, nextBefore });
+      }
+      const invalid = yield* request("GET", "/revisions?project=Not_A_Slug");
+      expect(invalid.status).toBe(400);
     }).pipe(Effect.scoped),
   ));
 

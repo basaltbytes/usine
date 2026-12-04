@@ -27,6 +27,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { LoopName } from "@usine/core/loop";
+import type { ProjectId } from "@usine/core/project";
 import { api } from "~/lib/api";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery } from "~/lib/overview";
@@ -63,20 +64,26 @@ export const entityQuery = (key: ConfigurationEntityKey) =>
     queryFn: () => api((client) => client.configurationEntity({ params: key })),
   });
 
-export const revisionsQuery = (key?: ConfigurationEntityKey) =>
+/**
+ * The revision log, newest first, in pages of 50: every revision, the revisions that changed the
+ * entity `key`, or, with `project`, the revisions that changed that project.
+ */
+export const revisionsQuery = (key?: ConfigurationEntityKey, project?: ProjectId) =>
   infiniteQueryOptions({
-    queryKey: [...configurationEditorKeys, "history", key?.kind, key?.identifier],
+    queryKey: [...configurationEditorKeys, "history", key?.kind, key?.identifier, project],
     meta: { refreshLabel: "Configuration", changes: changes.kind("configuration") },
     initialPageParam: undefined,
-    queryFn: ({ pageParam }: { readonly pageParam: ConfigurationRevisionNumber | undefined }) =>
-      api((client) =>
+    queryFn: ({ pageParam }: { readonly pageParam: ConfigurationRevisionNumber | undefined }) => {
+      const filter = project === undefined ? { ...key } : { ...key, project };
+      return api((client) =>
         client.configurationRevisions({
           query:
             pageParam === undefined
-              ? { ...key, limit: 50 }
-              : { ...key, before: pageParam, limit: 50 },
+              ? { ...filter, limit: 50 }
+              : { ...filter, before: pageParam, limit: 50 },
         }),
-      ),
+      );
+    },
     getNextPageParam: (page) => page.nextBefore ?? undefined,
   });
 
