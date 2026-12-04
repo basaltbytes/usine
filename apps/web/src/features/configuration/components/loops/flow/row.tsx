@@ -1,10 +1,16 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
 import { labelEdit } from "~/features/configuration/lib/flow/edits";
-import { momentRef, type FlowLoop, type Moment } from "~/features/configuration/lib/flow/model";
+import {
+  momentItem,
+  momentRef,
+  type FlowLoop,
+  type Moment,
+} from "~/features/configuration/lib/flow/model";
 import { flowCopy } from "~/features/configuration/strings";
 import { cn } from "~/lib/utils";
 import { problemsAt, useFlow } from "./context";
+import { ItemKindIcon } from "./item-kind";
 import { ChangeEditor } from "./labels";
 
 /** Returns a loop's name without its project. */
@@ -16,10 +22,20 @@ export const momentText = (moment: Moment) =>
     ? { title: moment.outcome.name, phrase: flowCopy.outcomePhrase(moment.outcome.name) }
     : flowCopy.moments[moment.kind];
 
-type RowContentProps = { readonly moment: Moment; readonly problems: number };
+type RowContentProps = {
+  readonly loop: FlowLoop;
+  readonly moment: Moment;
+  readonly problems: number;
+};
 
-const RowContent = ({ moment, problems }: RowContentProps) => (
+/** The row's kind of item, title, removed labels, and a mark when the server refused it. */
+const RowContent = ({ loop, moment, problems }: RowContentProps) => (
   <>
+    <ItemKindIcon
+      kind={momentItem(loop, moment)}
+      label={flowCopy.rowOn(momentItem(loop, moment))}
+      className="text-muted-foreground"
+    />
     <span
       className={cn("shrink-0", moment.kind === "outcome" ? "font-mono" : "text-muted-foreground")}
     >
@@ -50,7 +66,7 @@ export const FlowRow = ({ loop, moment }: FlowRowProps) => {
   if (!editable)
     return (
       <li className="flex h-7 items-center gap-2 px-3 text-xs">
-        <RowContent moment={moment} problems={problems.length} />
+        <RowContent loop={loop} moment={moment} problems={problems.length} />
       </li>
     );
   const isOpen = open?.loop === loop.name && open.moment === moment.id;
@@ -72,7 +88,7 @@ export const FlowRow = ({ loop, moment }: FlowRowProps) => {
             />
           }
         >
-          <RowContent moment={moment} problems={problems.length} />
+          <RowContent loop={loop} moment={moment} problems={problems.length} />
         </PopoverTrigger>
         <PopoverContent
           variant="detail"

@@ -1,9 +1,9 @@
 import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
 import type { LoopName } from "@usine/core/loop";
 import { includesLabel } from "./graph";
-import type { FlowLine, FlowLoop } from "./model";
+import type { FlowLine, FlowLoop, FlowStart } from "./model";
 
-/** The label, loop, or line that the pointer is on or that is selected. */
+/** The label, loop, or line or connector that the pointer is on or that is selected. */
 export type Focus =
   | { readonly kind: "label"; readonly name: GitHubLabelName }
   | { readonly kind: "loop"; readonly name: LoopName }
@@ -13,20 +13,25 @@ export const labelNodeId = (name: string) => `label:${canonicalLabelName(name)}`
 export const loopNodeId = (name: string) => `loop:${name}`;
 
 /**
- * Returns the ids of the nodes and lines linked to `focus`. For a label: the loops that start on
- * it, the lines into it and their loops, and the lines of those loops with the labels they add.
- * For a loop: its lines, the labels they lead to, and the labels it starts on. For a line: its
- * loop and its label.
+ * Returns the ids of the nodes, lines, and connectors linked to `focus`. For a label: the loops
+ * that start on it with their connectors, the lines into it and their loops, and the lines of
+ * those loops with the labels they add. For a loop: its lines, the labels they lead to, and the
+ * labels it starts on with their connectors. For a line or a connector: its loop and its label.
  */
 export const linked = (
   focus: Focus,
   loops: ReadonlyArray<FlowLoop>,
   lines: ReadonlyArray<FlowLine>,
+  starts: ReadonlyArray<FlowStart>,
 ): ReadonlySet<string> => {
-  const withEnds = (line: FlowLine) => [line.id, loopNodeId(line.loop), labelNodeId(line.label)];
+  const withEnds = (line: FlowLine | FlowStart) => [
+    line.id,
+    loopNodeId(line.loop),
+    labelNodeId(line.label),
+  ];
   switch (focus.kind) {
     case "line": {
-      const line = lines.find(({ id }) => id === focus.id);
+      const line = [...lines, ...starts].find(({ id }) => id === focus.id);
       return new Set(line === undefined ? [focus.id] : withEnds(line));
     }
     case "loop": {
@@ -34,7 +39,7 @@ export const linked = (
       return new Set([
         loopNodeId(focus.name),
         ...(loop?.label ?? []).map(labelNodeId),
-        ...lines.filter((line) => line.loop === focus.name).flatMap(withEnds),
+        ...[...lines, ...starts].filter((line) => line.loop === focus.name).flatMap(withEnds),
       ]);
     }
     case "label": {
@@ -47,6 +52,7 @@ export const linked = (
         ...lines
           .filter((line) => includesLabel([line.label], focus.name) || starters.has(line.loop))
           .flatMap(withEnds),
+        ...starts.filter((start) => includesLabel([start.label], focus.name)).flatMap(withEnds),
       ]);
     }
   }

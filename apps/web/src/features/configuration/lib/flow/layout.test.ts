@@ -8,7 +8,7 @@ import type { FlowLoop } from "./model";
 type Segment = { readonly line: string; readonly from: Point; readonly to: Point };
 
 const segments = (layout: FlowLayout): ReadonlyArray<Segment> =>
-  layout.lines.flatMap(({ id, points }) =>
+  [...layout.lines, ...layout.starts].flatMap(({ id, points }) =>
     points.slice(1).flatMap((to, index) => {
       const from = points[index];
       return from === undefined ? [] : [{ line: id, from, to }];
@@ -66,7 +66,12 @@ const crowded = (seed: number) => {
   const labels = Array.from({ length: 2 + pick(7) }, (_, index) => `label-${index}`);
   const loops = Array.from({ length: 1 + pick(7) }, (_, index): LayoutLoop => ({
     id: `loop-${index}`,
-    home: next() < 0.15 ? null : pick(labels.length),
+    starts:
+      next() < 0.15
+        ? []
+        : [...new Set(Array.from({ length: 1 + pick(3) }, () => pick(labels.length)))]
+            .sort((a, b) => a - b)
+            .map((label) => ({ id: `loop-${index}|trigger|${label}`, label })),
     chipLines: pick(3),
     rows: Array.from({ length: pick(7) }, (_, row) => ({
       id: `row-${row}`,
@@ -88,7 +93,7 @@ const layouts = () => [
   }),
 ];
 
-it("routes no line through a label or a loop", () => {
+it("routes no line or connector through a label or a loop", () => {
   for (const layout of layouts()) {
     const nodes = [...layout.labels, ...layout.loops];
     const crossings = segments(layout).flatMap((segment) =>
@@ -98,7 +103,7 @@ it("routes no line through a label or a loop", () => {
   }
 });
 
-it("gives two lines no shared track", () => {
+it("gives two lines or connectors no shared track", () => {
   for (const layout of layouts()) {
     const all = segments(layout);
     const shared = all.flatMap((a, index) =>
@@ -112,29 +117,118 @@ it("gives two lines no shared track", () => {
 });
 
 const positions = (layout: FlowLayout) =>
-  new Map([...layout.labels, ...layout.loops].map(({ id, x, y }) => [id, [x, y]]));
+  new Map([...layout.labels, ...layout.loops].map(({ id, x, y }) => [id, [x, y] as const]));
 
-it("keeps every other node in place when a loop loses an outcome", () => {
+/**
+ * Expects every node of `after` at the x of `before`, and every node of `before` that starts above
+ * `bottom` at its y.
+ */
+const expectInPlace = (before: FlowLayout, after: FlowLayout, bottom: number, message: string) => {
+  const moved = positions(after);
+  for (const [id, [x, y]] of positions(before)) {
+    expect(moved.get(id)?.[0], `${message}: x of ${id}`).toBe(x);
+    if (y < bottom) expect(moved.get(id)?.[1], `${message}: y of ${id}`).toBe(y);
+  }
+};
+
+it("moves no node sideways, and none above the band of a loop that loses an outcome", () => {
   const loops = dogfoodLoopNames.map(dogfoodFlowLoop);
-  const before = positions(dogfood(loops));
+  const before = dogfood(loops);
   for (const loop of loops)
     for (const { name } of loop.labels?.outcomes ?? []) {
       const after = loops.map((other) =>
         other === loop ? applyEdit(loop, { _tag: "RemoveOutcome", name }) : other,
       );
-      expect(positions(dogfood(after)), `${loop.name} without ${name}`).toEqual(before);
+      const node = before.loops.find(({ id }) => id === loop.name);
+      expectInPlace(before, dogfood(after), (node?.y ?? 0) + 1, `${loop.name} without ${name}`);
     }
 });
 
-it("keeps every other node in place when a crowded loop loses a row", () => {
+it("moves no node sideways, and none above the band of a crowded loop that loses a row", () => {
   for (const seed of seeds) {
     const { labels, loops } = crowded(seed);
-    const before = positions(layoutFlow(labels, loops));
+    const before = layoutFlow(labels, loops);
     for (const loop of loops) {
       const fewer = loops.map((other) =>
         other === loop ? { ...loop, rows: loop.rows.slice(1) } : other,
       );
-      expect(positions(layoutFlow(labels, fewer)), `seed ${seed}, ${loop.id}`).toEqual(before);
+      const node = before.loops.find(({ id }) => id === loop.id);
+      expectInPlace(
+        before,
+        layoutFlow(labels, fewer),
+        (node?.y ?? 0) + 1,
+        `seed ${seed}, ${loop.id}`,
+      );
     }
   }
+});
+
+it("places the labels top to bottom and each loop below the first label it starts on", () => {
+  for (const layout of layouts()) {
+    const ys = layout.labels.map(({ y }) => y);
+    expect(ys).toEqual([...ys].sort((a, b) => a - b));
+    for (const loop of layout.loops) {
+      const home = loop.home === null ? undefined : layout.labels[loop.home];
+      const next = loop.home === null ? undefined : layout.labels[loop.home + 1];
+      if (home !== undefined) expect(loop.y).toBeGreaterThan(home.y + home.height);
+      if (next !== undefined) expect(loop.y + loop.height).toBeLessThan(next.y);
+      if (loop.home === null)
+        expect(loop.y).toBeGreaterThan(Math.max(0, ...layout.labels.map(({ y }) => y)));
+    }
+  }
+});
+
+it("draws one connector from each label a loop starts on into the top of the loop", () => {
+  const layout = dogfood(dogfoodLoopNames.map(dogfoodFlowLoop));
+  expect(layout.starts.map(({ id }) => id).sort()).toEqual(
+    [
+      "usine/act-on-findings|trigger|agent-review-findings",
+      "usine/rebase-pr|trigger|ready-for-review",
+      "usine/rebase-pr|trigger|ready-to-merge",
+      "usine/review-pr|trigger|ready-for-review",
+      "usine/start-dev|trigger|ready-for-agent",
+    ].sort(),
+  );
+  for (const start of layout.starts) {
+    const label = layout.labels[start.label];
+    const loop = layout.loops.find(({ id }) => id === start.loop);
+    const [first, ...rest] = start.points;
+    const last = rest.at(-1);
+    if (label === undefined || loop === undefined || first === undefined || last === undefined)
+      throw new Error(`Expected the ends of ${start.id}`);
+    // It leaves the label's bottom or right side, and enters the loop's top from above.
+    const onBottom = first[1] === label.y + label.height;
+    const onRight = first[0] === label.x + label.width;
+    expect(onBottom || onRight, start.id).toBe(true);
+    expect(last[1], start.id).toBe(loop.y);
+    expect(last[0]).toBeGreaterThan(loop.x);
+    expect(last[0]).toBeLessThan(loop.x + loop.width);
+    expect(start.points.at(-2)?.[1]).toBeLessThan(loop.y);
+  }
+});
+
+it("runs a line down into a later label, and back up the side gutter into an earlier one", () => {
+  const layout = dogfood(dogfoodLoopNames.map(dogfoodFlowLoop));
+  const right = Math.max(...[...layout.labels, ...layout.loops].map(({ x, width }) => x + width));
+  const line = (id: string) => {
+    const found = layout.lines.find((entry) => entry.id === id);
+    if (found === undefined) throw new Error(`No line ${id}`);
+    const label = layout.labels[found.target];
+    const end = found.points.at(-1);
+    if (label === undefined || end === undefined) throw new Error(`No end of ${id}`);
+    return { found, label, end };
+  };
+  // start-dev adds agent-in-progress, which is later: the line enters the label's top.
+  const down = line("usine/start-dev|start|agent-in-progress");
+  expect(down.end[1]).toBe(down.label.y);
+  expect(down.found.points.at(-2)?.[1]).toBeLessThan(down.label.y);
+  // act-on-findings adds ready-for-review, which is earlier: the line returns along the side gutter.
+  const back = line("usine/act-on-findings|green|ready-for-review");
+  expect(back.end[0]).toBe(back.label.x + back.label.width);
+  expect(Math.max(...back.found.points.map(([x]) => x))).toBeGreaterThan(right);
+  // Each line back up has its own track in the side gutter.
+  const sideTracks = layout.lines
+    .map(({ points }) => Math.max(...points.map(([x]) => x)))
+    .filter((x) => x > right);
+  expect(new Set(sideTracks).size).toBe(sideTracks.length);
 });

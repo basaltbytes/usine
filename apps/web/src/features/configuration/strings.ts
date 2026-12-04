@@ -735,6 +735,11 @@ export const flowCopy = {
   },
   noLane: "No lane",
   notes: { unused: "No loop uses this label", "by-hand": "Added by hand" },
+  /** Says which kinds of item carry a label, for example `On issues and pull requests`. */
+  labelOn: (kinds: ReadonlyArray<"issue" | "pr">) =>
+    `On ${kinds.map((kind) => (kind === "pr" ? "pull requests" : "issues")).join(" and ")}`,
+  runsOn: (kind: "issue" | "pr") => (kind === "pr" ? "Runs on pull requests" : "Runs on issues"),
+  rowOn: (kind: "issue" | "pr") => (kind === "pr" ? "On the pull request" : "On the issue"),
   alsoOn: "also on",
   without: "without",
   changesNoLabel: "Changes no label",

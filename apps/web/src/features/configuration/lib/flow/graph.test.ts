@@ -1,7 +1,7 @@
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopName } from "@usine/core/loop";
 import { ConfigurationView } from "@usine/orchestrator/operator";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { expect, it } from "vitest";
 import { configurationJson } from "~/lib/configuration/fixture";
 import {
@@ -10,7 +10,16 @@ import {
   dogfoodLoopNames,
   dogfoodProjectJson,
 } from "./fixture";
-import { labelNote, labelRow, layoutLoops, otherStartLabels, projectQuarantined } from "./graph";
+import {
+  accentPalette,
+  labelItems,
+  labelNote,
+  labelRow,
+  layoutLoops,
+  otherStartLabels,
+  projectQuarantined,
+} from "./graph";
+import { layoutFlow } from "./layout";
 
 const quarantined = (file: string) => ({
   name: file.slice(file.lastIndexOf("/") + 1, -".md".length),
@@ -50,8 +59,11 @@ it("puts a loop under the first label of the row that it starts on, and lists it
   const rebase = dogfoodFlowLoop("usine/rebase-pr");
   // rebase-pr declares ready-to-merge first; ready-for-review comes first in the row.
   expect(rebase.label).toEqual(["ready-to-merge", "ready-for-review"]);
-  const [input] = layoutLoops(row, [rebase]);
-  expect(row[input?.home ?? -1]?.name).toBe("ready-for-review");
+  const [node] = layoutFlow(
+    row.map(({ name }) => name),
+    layoutLoops(row, [rebase]),
+  ).loops;
+  expect(row[node?.home ?? -1]?.name).toBe("ready-for-review");
   expect(otherStartLabels(row, rebase)).toEqual(["ready-to-merge"]);
 });
 
@@ -72,4 +84,36 @@ it("notes a label that loops only remove as used", () => {
     },
   };
   expect(labelNote("needs-design", [...loops, removing])).toBeNull();
+});
+
+it("derives the kinds of item that carry a label from the loops", () => {
+  const loops = dogfoodLoopNames.map(dogfoodFlowLoop);
+  // start-dev starts on it, on the issue.
+  expect(labelItems("ready-for-agent", loops)).toEqual(["issue"]);
+  // start-dev adds it on the issue and removes it there when CI passes.
+  expect(labelItems("agent-in-progress", loops)).toEqual(["issue"]);
+  // review-pr and act-on-findings change it on the pull request.
+  expect(labelItems("agent-review-findings", loops)).toEqual(["pr"]);
+  // start-dev adds it to the pull request when CI passes; the pull request loops start on it.
+  expect(labelItems("ready-for-review", loops)).toEqual(["pr"]);
+  expect(labelItems("needs-design", loops)).toEqual([]);
+  const both = {
+    ...dogfoodFlowLoop("usine/start-dev"),
+    name: LoopName.make("usine/triage"),
+    label: [GitHubLabelName.make("ready-for-review")],
+  };
+  expect(labelItems("ready-for-review", [...loops, both])).toEqual(["issue", "pr"]);
+});
+
+it("gives labels without a declared color different accents from their neighbours", () => {
+  const loops = dogfoodLoopNames.map(dogfoodFlowLoop);
+  const uncolored = configuration.labels.map((label) => ({ ...label, color: Option.none() }));
+  const row = labelRow(project(), uncolored, loops);
+  row.slice(1).forEach((label, index) => {
+    expect(label.accent).not.toBe(row[index]?.accent);
+  });
+  expect(row.every(({ accent }) => accentPalette.some((color) => color === accent))).toBe(true);
+  // A declared color still wins.
+  const declared = labelRow(project(), configuration.labels, loops);
+  expect(declared.find(({ name }) => name === "ready-for-agent")?.accent).toBe("1f883d");
 });

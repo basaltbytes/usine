@@ -3,6 +3,7 @@ import type { ConfigurationEntityView } from "@usine/orchestrator/operator/http"
 import { useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import {
+  labelItems,
   labelNote,
   layoutLoops,
   nodeRows,
@@ -12,7 +13,7 @@ import {
 } from "~/features/configuration/lib/flow/graph";
 import { layoutFlow } from "~/features/configuration/lib/flow/layout";
 import type { LoopEdit } from "~/features/configuration/lib/flow/edits";
-import { lines, type FlowLoop, type Labels } from "~/features/configuration/lib/flow/model";
+import { lines, starts, type FlowLoop, type Labels } from "~/features/configuration/lib/flow/model";
 import type { DraftFailure } from "~/features/configuration/lib/flow/save";
 import { linked, type Focus } from "~/features/configuration/lib/flow/trace";
 import { FlowCanvas } from "./canvas";
@@ -31,7 +32,7 @@ type ShownLoop = {
   readonly changed: boolean;
 };
 
-/** The canvas's space around the layout: the notes above the labels and the zoom buttons below. */
+/** The canvas's space around the layout: the margin above it and the zoom buttons below. */
 const CANVAS_PADDING = 120;
 
 type FlowWorkspaceProps = {
@@ -86,7 +87,7 @@ export const FlowWorkspace = ({
     editable,
     declared,
     labels: row,
-    lit: focus === null ? null : linked(focus, flowLoops, lines(flowLoops)),
+    lit: focus === null ? null : linked(focus, flowLoops, lines(flowLoops), starts(flowLoops)),
     selected,
     failures,
     open,
@@ -117,11 +118,19 @@ export const FlowWorkspace = ({
         <div
           ref={pane}
           className="relative h-96 min-w-0 md:h-auto md:flex-1"
-          onFocus={(event) => reveal(pane.current, event.target)}
+          // Only keyboard focus pans: a pan on a pointer's focus would move the node from under it
+          // before the click.
+          onFocus={(event) => {
+            if (event.target.matches(":focus-visible")) reveal(pane.current, event.target);
+          }}
         >
           <FlowCanvas
             layout={layout}
-            row={row.map((label) => ({ ...label, note: labelNote(label.name, flowLoops) }))}
+            row={row.map((label) => ({
+              ...label,
+              note: labelNote(label.name, flowLoops),
+              items: labelItems(label.name, flowLoops),
+            }))}
             loops={
               new Map(
                 loops.map(({ loop, agent, paused, changed }) => [

@@ -6,15 +6,15 @@ import {
 import { Background, Panel, ReactFlow, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import { useRef } from "react";
-import { labelTextColor } from "~/components/label-badge";
 import { TextTooltip } from "~/components/text-tooltip";
 import { Button } from "~/components/ui/button";
 import type { FlowLabel, LabelNote } from "~/features/configuration/lib/flow/graph";
-import type { FlowLayout } from "~/features/configuration/lib/flow/layout";
+import type { ItemKind } from "~/features/configuration/lib/flow/model";
+import type { FlowLayout, Point } from "~/features/configuration/lib/flow/layout";
 import { labelNodeId, loopNodeId, type Focus } from "~/features/configuration/lib/flow/trace";
 import { flowCopy } from "~/features/configuration/strings";
 import { useFlow } from "./context";
-import { LabelNode, type LabelNodeType } from "./label-node";
+import { accentColor, LabelNode, type LabelNodeType } from "./label-node";
 import { LineEdge, type LineEdgeType } from "./line-edge";
 import { LoopNode, type LoopNodeData, type LoopNodeType } from "./loop-node";
 import { REVEAL_MARGIN } from "./reveal";
@@ -38,21 +38,20 @@ const openingViewport = (width: number, pane: number) => ({
   zoom: Math.max(MIN_ZOOM, Math.min(1, (pane - 2 * REVEAL_MARGIN) / width)),
 });
 
-const lineColor = (label: FlowLabel | undefined) =>
-  label?.color === null || label?.color === undefined
-    ? "var(--muted-foreground)"
-    : labelTextColor(label.color);
-
 type FlowCanvasProps = {
   readonly layout: FlowLayout;
-  readonly row: ReadonlyArray<FlowLabel & { readonly note: LabelNote | null }>;
+  readonly row: ReadonlyArray<
+    FlowLabel & { readonly note: LabelNote | null; readonly items: ReadonlyArray<ItemKind> }
+  >;
   /** The data of each loop node, by loop name. */
   readonly loops: ReadonlyMap<string, LoopNodeData>;
 };
 
 /**
- * The canvas of the Flow view: labels in a row, loops under them, and the lines between. It pans
- * and zooms with xyflow; the nodes keep the positions of `layout`.
+ * The canvas of the Flow view: labels top to bottom, each with the loops that start on it below,
+ * and the lines and connectors between. It pans and zooms with xyflow; the nodes keep the
+ * positions of `layout`, and are in reading order, which is the keyboard's order: a label, its
+ * loops, the next label.
  */
 export const FlowCanvas = ({ layout, row, loops }: FlowCanvasProps) => {
   const { hover, select } = useFlow();
@@ -61,7 +60,7 @@ export const FlowCanvas = ({ layout, row, loops }: FlowCanvasProps) => {
   const labelNodes = layout.labels.flatMap((rect, index): ReadonlyArray<LabelNodeType> => {
     const label = row[index];
     if (label === undefined) return [];
-    const { note, ...data } = label;
+    const { note, items, ...data } = label;
     return [
       {
         id: labelNodeId(label.name),
@@ -69,7 +68,7 @@ export const FlowCanvas = ({ layout, row, loops }: FlowCanvasProps) => {
         position: { x: rect.x, y: rect.y },
         width: rect.width,
         height: rect.height,
-        data: { label: data, note },
+        data: { label: data, note, items },
       },
     ];
   });
@@ -88,9 +87,18 @@ export const FlowCanvas = ({ layout, row, loops }: FlowCanvasProps) => {
           },
         ];
   });
-  const nodes: Array<FlowNode> = [...labelNodes, ...loopNodes];
-  const edges: Array<LineEdgeType> = layout.lines.flatMap((line) => {
-    const label = row[line.target];
+  const loopsUnder = (home: number | null) =>
+    loopNodes.filter((_, index) => layout.loops[index]?.home === home);
+  const nodes: Array<FlowNode> = [
+    ...labelNodes.flatMap((node, index) => [node, ...loopsUnder(index)]),
+    ...loopsUnder(null),
+  ];
+  const edge = (
+    line: { readonly id: string; readonly loop: string; readonly points: ReadonlyArray<Point> },
+    target: number,
+    kind: "adds" | "start",
+  ): ReadonlyArray<LineEdgeType> => {
+    const label = row[target];
     return label === undefined
       ? []
       : [
@@ -99,10 +107,14 @@ export const FlowCanvas = ({ layout, row, loops }: FlowCanvasProps) => {
             type: "line",
             source: loopNodeId(line.loop),
             target: labelNodeId(label.name),
-            data: { points: line.points, color: lineColor(label) },
+            data: { points: line.points, color: accentColor(label), kind },
           },
         ];
-  });
+  };
+  const edges: Array<LineEdgeType> = [
+    ...layout.starts.flatMap((start) => edge(start, start.label, "start")),
+    ...layout.lines.flatMap((line) => edge(line, line.target, "adds")),
+  ];
   return (
     <ReactFlow<FlowNode, LineEdgeType>
       ref={root}

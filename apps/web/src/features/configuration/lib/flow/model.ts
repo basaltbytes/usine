@@ -270,6 +270,29 @@ export const problemPlace = (
 export const lineId = (loop: LoopName, moment: MomentId, label: string) =>
   `${loop}|${moment}|${label}`;
 
+/** Returns the id of the connector from label `label`, which `loop` starts on, into the loop. */
+export const startId = (loop: LoopName, label: string) => `${loop}|trigger|${label}`;
+
+/** A connector from a label that a loop starts on into the loop. */
+export type FlowStart = {
+  readonly id: string;
+  readonly loop: LoopName;
+  readonly label: GitHubLabelName;
+};
+
+/** Returns one connector for each label that `loops` start on, in loop and declaration order. */
+export const starts = (loops: ReadonlyArray<FlowLoop>): ReadonlyArray<FlowStart> =>
+  loops.flatMap((loop) =>
+    loop.label.map((label) => ({ id: startId(loop.name, label), loop: loop.name, label })),
+  );
+
+/** The kind of item that a loop runs on, or that carries a label. */
+export type ItemKind = "issue" | "pr";
+
+/** Returns the kind of item whose labels usine changes at `moment` of `loop`. */
+export const momentItem = (loop: FlowLoop, moment: Moment): ItemKind =>
+  moment.kind === "green-pr" ? "pr" : loop.stream;
+
 /** Returns one line for each label that `loops` add, in loop, moment, and declaration order. */
 export const lines = (loops: ReadonlyArray<FlowLoop>): ReadonlyArray<FlowLine> =>
   loops.flatMap((loop) =>

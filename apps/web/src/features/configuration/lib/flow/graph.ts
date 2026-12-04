@@ -3,16 +3,44 @@ import type { LoopName } from "@usine/core/loop";
 import type { ConfigurationView } from "@usine/orchestrator/operator";
 import { Option } from "effect";
 import type { LayoutLoop } from "./layout";
-import { lineId, rows, type FlowLoop, type Labels, type MomentId } from "./model";
+import {
+  lineId,
+  moments,
+  momentItem,
+  rows,
+  startId,
+  type FlowLoop,
+  type ItemKind,
+  type Labels,
+  type MomentId,
+} from "./model";
 
 /** A label of the Flow view's label row. */
 export type FlowLabel = {
   readonly name: GitHubLabelName;
   /** The project lane whose sources include the label, or `null` for none. */
   readonly lane: string | null;
+  /** The declared color, a six-digit hex without `#`, or `null` for none. */
   readonly color: string | null;
+  /** The color of the label's node and lines: its declared color, or one of `accentPalette`. */
+  readonly accent: string;
   readonly description: string | null;
 };
+
+/**
+ * The accents of labels that declare no color, by position in the label order, so that two
+ * neighbours differ. Each is a six-digit hex without `#`.
+ */
+export const accentPalette = [
+  "0969da",
+  "bf3989",
+  "1a7f37",
+  "bc4c00",
+  "8250df",
+  "1b7c83",
+  "9a6700",
+  "cf222e",
+] as const;
 
 /** What a label's note says: no loop uses it, or loops start on it and only people add it. */
 export type LabelNote = "unused" | "by-hand";
@@ -72,12 +100,14 @@ export const labelRow = (
   return names
     .filter((name, index) => names.findIndex((other) => same(other, name)) === index)
     .filter((name) => declared.some((label) => same(label.name, name)) || includesLabel(used, name))
-    .map((name) => {
+    .map((name, index) => {
       const label = declared.find((entry) => same(entry.name, name));
+      const color = label === undefined ? null : Option.getOrNull(label.color);
       return {
         name,
         lane: lanes.find(({ label: lane }) => same(lane, name))?.lane ?? null,
-        color: label === undefined ? null : Option.getOrNull(label.color),
+        color,
+        accent: color ?? accentPalette[index % accentPalette.length] ?? accentPalette[0],
         description: label === undefined ? null : Option.getOrNull(label.description),
       };
     });
@@ -91,6 +121,28 @@ export const labelNote = (name: string, loops: ReadonlyArray<FlowLoop>): LabelNo
   if (added) return null;
   if (started) return "by-hand";
   return changes.some(({ remove }) => includesLabel(remove, name)) ? null : "unused";
+};
+
+/**
+ * Returns the kinds of item that carry label `name`, issue first: a loop's start labels and its
+ * changes are on the item that its trigger names, and the change on the pull request when CI
+ * passes is on the pull request. A label that no loop starts on, adds, or removes has none.
+ */
+export const labelItems = (
+  name: string,
+  loops: ReadonlyArray<FlowLoop>,
+): ReadonlyArray<ItemKind> => {
+  const kinds = new Set(
+    loops.flatMap((loop): ReadonlyArray<ItemKind> => [
+      ...(includesLabel(loop.label, name) ? [loop.stream] : []),
+      ...moments(loop)
+        .filter(
+          ({ change }) => includesLabel(change.add, name) || includesLabel(change.remove, name),
+        )
+        .map((moment) => momentItem(loop, moment)),
+    ]),
+  );
+  return (["issue", "pr"] as const).filter((kind) => kinds.has(kind));
 };
 
 /** Returns the index in `row` of the first label that `loop` starts on, or `null` for none. */
@@ -120,7 +172,10 @@ export const layoutLoops = (
 ): ReadonlyArray<LayoutLoop> =>
   loops.map((loop) => ({
     id: loop.name,
-    home: homeIndex(row, loop),
+    starts: row.flatMap(({ name }, index) => {
+      const label = loop.label.find((own) => same(own, name));
+      return label === undefined ? [] : [{ id: startId(loop.name, label), label: index }];
+    }),
     chipLines: (otherStartLabels(row, loop).length > 0 ? 1 : 0) + (loop.without.length > 0 ? 1 : 0),
     rows: nodeRows(loop, open).map((moment) => ({
       id: moment.id,

@@ -100,8 +100,16 @@ const configuration = {
   ],
 };
 
-const store = (overrides: Partial<LoopFlowStore> = {}): LoopFlowStore => ({
-  configuration: JSON.stringify(configuration),
+/** The configuration that the page reads, with any declared labels. */
+type ShownConfiguration = Omit<typeof configuration, "labels"> & {
+  readonly labels: ReadonlyArray<{ readonly name: string; readonly color?: string }>;
+};
+
+const store = (
+  overrides: Partial<LoopFlowStore> = {},
+  shown: ShownConfiguration = configuration,
+): LoopFlowStore => ({
+  configuration: JSON.stringify(shown),
   permissions: JSON.stringify(administratorPermissions),
   loops: Object.fromEntries(
     dogfoodLoopNames.map((name) => [
@@ -151,7 +159,7 @@ const mount = async (
   client.setQueryData(sessionQuery().queryKey, { permissions });
   client.setQueryData(
     configurationQuery().queryKey,
-    Schema.decodeUnknownSync(ConfigurationView)(configuration),
+    Schema.decodeUnknownSync(ConfigurationView)(JSON.parse(flowStore.configuration)),
   );
   const router = createRouter({
     routeTree,
@@ -367,8 +375,8 @@ it("reaches a row with Tab in reading order, edits it with Enter, and closes it 
     .first()
     .element();
   if (first instanceof HTMLElement) first.focus();
-  // Seven labels, then the first loop's header, then its first row.
-  for (let step = 0; step < 8; step++) await userEvent.tab();
+  // The first label, then the loop under it, then its first row.
+  for (let step = 0; step < 2; step++) await userEvent.tab();
   const start = row("start-dev", "when an attempt starts");
   await expect.element(start).toHaveFocus();
   await userEvent.keyboard("{Enter}");
@@ -414,7 +422,8 @@ it("notes the labels that no loop uses and the ones that only people add", async
   await expect
     .element(page.getByRole("button", { name: /ready-for-agent/ }).first())
     .toHaveAccessibleDescription("Added by hand");
-  await expect.poll(() => document.querySelectorAll(".react-flow__edge").length).toBe(8);
+  // Eight lines that add a label, and five connectors from a start label.
+  await expect.poll(() => document.querySelectorAll(".react-flow__edge").length).toBe(13);
   await expect.element(page.getByRole("link", { name: "weekly-audit" })).toBeVisible();
   await expect.element(page.getByText('Unknown agent "triager"', { exact: false })).toBeVisible();
   await expect.element(page.getByRole("link", { name: "close-stale" })).toBeVisible();
@@ -446,18 +455,128 @@ it("fades everything not linked to the hovered loop", async () => {
   await expect.poll(() => opacity(loopNode("review-pr").firstElementChild)).toBe("1");
 });
 
-it("opens fitted to the canvas width when the flow is wider, and at zoom 1 when it fits", async () => {
+it("reads top to bottom, and opens at zoom 1 when the flow fits the canvas's width", async () => {
   await mount();
-  const loops = ["start-dev", "review-pr", "act-on-findings", "rebase-pr"];
-  await expect.poll(() => loops.filter((loop) => !inCanvas(loopNode(loop)))).toEqual([]);
-  // The canvas pans sideways; the page doesn't scroll.
-  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(1440);
-  flushSync(() => root.unmount());
-  root = createRoot(host);
-  await mount(store(), administratorPermissions, 2560);
+  const top = (element: Element) => element.getBoundingClientRect().top;
+  const label = (name: string) => {
+    const node = document.querySelector(`[data-id="label:${name}"]`);
+    if (node === null) throw new Error(`No node for label ${name}`);
+    return node;
+  };
+  // Each loop is below the label it starts on and above the next label.
+  expect(top(label("ready-for-agent"))).toBeLessThan(top(loopNode("start-dev")));
+  expect(top(loopNode("start-dev"))).toBeLessThan(top(label("agent-in-progress")));
+  expect(top(label("ready-for-review"))).toBeLessThan(top(loopNode("review-pr")));
+  expect(top(loopNode("review-pr"))).toBe(top(loopNode("rebase-pr")));
+  expect(top(loopNode("review-pr"))).toBeLessThan(top(label("agent-review-findings")));
+  expect(top(label("agent-review-findings"))).toBeLessThan(top(loopNode("act-on-findings")));
   expect(document.querySelector(".react-flow__viewport")?.getAttribute("style")).toMatch(
     /scale\(1\)/,
   );
+  const loops = ["start-dev", "review-pr", "act-on-findings", "rebase-pr"];
+  const across = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    const pane = canvasBox();
+    return box.left >= pane.left && box.right <= pane.right;
+  };
+  expect(loops.filter((loop) => !across(loopNode(loop)))).toEqual([]);
+  // The canvas pans; the page doesn't scroll sideways.
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(1440);
+});
+
+it("opens fitted to the canvas width when the flow is wider", async () => {
+  await mount(store(), administratorPermissions, 800);
+  const loops = ["start-dev", "review-pr", "act-on-findings", "rebase-pr"];
+  const across = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    const pane = canvasBox();
+    return box.left >= pane.left && box.right <= pane.right;
+  };
+  await expect.poll(() => loops.filter((loop) => !across(loopNode(loop)))).toEqual([]);
+  expect(document.querySelector(".react-flow__viewport")?.getAttribute("style")).not.toMatch(
+    /scale\(1\)/,
+  );
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(800);
+});
+
+it("draws a connector from each label a loop starts on into the loop", async () => {
+  await mount();
+  const connectors = () =>
+    [...document.querySelectorAll('.react-flow__edge [data-kind="start"]')].map(
+      (element) => element.closest(".react-flow__edge")?.getAttribute("data-id") ?? null,
+    );
+  await expect.poll(() => connectors().length).toBe(5);
+  expect(connectors()).toEqual(
+    expect.arrayContaining([
+      "usine/start-dev|trigger|ready-for-agent",
+      "usine/rebase-pr|trigger|ready-for-review",
+      "usine/rebase-pr|trigger|ready-to-merge",
+    ]),
+  );
+  // A connector fades with the loop it leads to.
+  await userEvent.hover(page.getByRole("button", { name: /^review-pr/ }));
+  const opacity = (id: string) => {
+    const edge = document.querySelector(`.react-flow__edge[data-id="${id}"] [data-kind]`);
+    return edge === null ? null : getComputedStyle(edge).opacity;
+  };
+  await expect.poll(() => opacity("usine/start-dev|trigger|ready-for-agent")).toBe("0.15");
+  expect(opacity("usine/review-pr|trigger|ready-for-review")).toBe("1");
+});
+
+it("gives the lines of two labels without a declared color different colors", async () => {
+  const uncolored = {
+    ...configuration,
+    labels: dogfoodLabelsJson.map(({ name }) => ({ name })),
+  };
+  await mount(store({}, uncolored));
+  const color = (id: string) =>
+    document
+      .querySelector(`.react-flow__edge[data-id="${id}"] [data-kind]`)
+      ?.getAttribute("style") ?? null;
+  await expect.poll(() => color("usine/start-dev|start|agent-in-progress")).not.toBeNull();
+  const progress = color("usine/start-dev|start|agent-in-progress");
+  const review = color("usine/start-dev|green-pr|ready-for-review");
+  expect(progress).toMatch(/--line/);
+  expect(review).toMatch(/--line/);
+  expect(progress).not.toBe(review);
+});
+
+it("shows the kind of item that carries each label and that each loop runs on", async () => {
+  await mount();
+  const labelButton = (name: string) =>
+    page.elementLocator(
+      document.querySelector(`[data-id="label:${name}"] button`) ?? document.body,
+    );
+  await expect.element(labelButton("ready-for-agent")).toHaveAccessibleName(/On issues$/);
+  await expect.element(labelButton("ready-for-review")).toHaveAccessibleName(/On pull requests$/);
+  await expect.element(labelButton("needs-design")).not.toHaveAccessibleName(/ On /);
+  await expect
+    .element(
+      page.elementLocator(loopNode("start-dev")).getByRole("img", { name: "Runs on issues" }),
+    )
+    .toBeVisible();
+  await expect
+    .element(
+      page
+        .elementLocator(loopNode("review-pr"))
+        .getByRole("img", { name: "Runs on pull requests" }),
+    )
+    .toBeVisible();
+  // A row says which item its changes are on: start-dev changes the pull request when CI passes.
+  await expect
+    .element(row("start-dev", "on the pull request when CI passes").getByRole("img"))
+    .toHaveAccessibleName("On the pull request");
+  await expect
+    .element(row("start-dev", "when an attempt starts").getByRole("img"))
+    .toHaveAccessibleName("On the issue");
+  await page.getByRole("button", { name: /^start-dev/ }).click();
+  await expect
+    .element(
+      page
+        .getByRole("complementary", { name: "start-dev" })
+        .getByRole("img", { name: "Runs on issues" }),
+    )
+    .toBeVisible();
 });
 
 it("pans a focused node into view at once", async () => {
@@ -465,8 +584,19 @@ it("pans a focused node into view at once", async () => {
   for (let step = 0; step < 4; step++) await page.getByRole("button", { name: "Zoom in" }).click();
   const header = document.getElementById("flow-loop-usine/rebase-pr");
   expect(header === null ? null : inCanvas(header)).toBe(false);
-  header?.focus();
+  // Tab from the label that rebase-pr is under reaches its header.
+  const label = document.querySelector('[data-id="label:ready-for-review"] button');
+  if (label instanceof HTMLElement) label.focus();
+  await userEvent.tab();
+  expect(document.activeElement).toBe(header);
   expect(header === null ? null : inCanvas(header)).toBe(true);
+});
+
+it("doesn't pan when a pointer focuses a node, so that the click lands", async () => {
+  await mount();
+  // review-pr's header is partly below the canvas at 1440 × 900.
+  await page.getByRole("button", { name: /^review-pr/ }).click();
+  await expect.element(page.getByRole("heading", { name: "review-pr" })).toBeVisible();
 });
 
 it("closes only the innermost of a label menu, a row's popover, and the panel with Escape", async () => {

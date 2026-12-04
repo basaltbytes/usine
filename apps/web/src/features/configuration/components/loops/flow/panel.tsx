@@ -22,6 +22,7 @@ import { flowCopy } from "~/features/configuration/strings";
 import { triggerLabel } from "~/lib/strings";
 import { cn } from "~/lib/utils";
 import { problemsAt, useFlow } from "./context";
+import { ItemKindIcon } from "./item-kind";
 import { ChangeEditor, LabelList } from "./labels";
 import { OutcomeForm } from "./outcome-form";
 import { momentText, shortName } from "./row";
@@ -148,7 +149,8 @@ export const LoopPanel = ({ loop, agent, read, reload, close }: LoopPanelProps) 
           >
             {shortName(loop.name)}
           </h2>
-          <p className="text-xs text-muted-foreground">
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <ItemKindIcon kind={loop.stream} label={flowCopy.runsOn(loop.stream)} />
             {agent} · {triggerLabel(loop.stream)}
           </p>
         </div>

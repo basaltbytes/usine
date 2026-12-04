@@ -4,6 +4,7 @@ import { loopNodeId } from "~/features/configuration/lib/flow/trace";
 import { flowCopy } from "~/features/configuration/strings";
 import { cn } from "~/lib/utils";
 import { useFlow } from "./context";
+import { ItemKindIcon } from "./item-kind";
 import { FlowLabelChip } from "./labels";
 import { FlowRow, shortName } from "./row";
 
@@ -35,7 +36,7 @@ const ChipLine = ({ words, labels }: ChipLineProps) => (
 );
 
 /**
- * A loop: its name and agent, the other labels it starts on, the labels it starts without, and one
+ * A loop: its name, the kind of item it runs on, its agent, the other labels it starts on, the labels it starts without, and one
  * row per moment at which usine changes labels. Its heights match `flowSizes.loop`.
  */
 export const LoopNode = ({ data }: NodeProps<LoopNodeType>) => {
@@ -71,8 +72,9 @@ export const LoopNode = ({ data }: NodeProps<LoopNodeType>) => {
             )
           )}
         </span>
-        <span className="truncate text-xs text-muted-foreground">
-          {paused ? `${agent}, ${flowCopy.paused}` : agent}
+        <span className="flex w-full items-center gap-1.5 text-xs text-muted-foreground">
+          <ItemKindIcon kind={loop.stream} label={flowCopy.runsOn(loop.stream)} />
+          <span className="truncate">{paused ? `${agent}, ${flowCopy.paused}` : agent}</span>
         </span>
       </button>
       {alsoOn.length > 0 && <ChipLine words={flowCopy.alsoOn} labels={alsoOn} />}
