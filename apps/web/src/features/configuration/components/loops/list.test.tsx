@@ -95,7 +95,7 @@ describe("Loops page", () => {
       [...markup.matchAll(/<button[^>]*>(.*?)<\/button>/gu)].map(([, label]) =>
         text(label ?? "").trim(),
       ),
-      ["New loop"],
+      ["List", "Flow", "New loop"],
     );
   });
 

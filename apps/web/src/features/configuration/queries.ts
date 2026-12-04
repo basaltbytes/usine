@@ -29,6 +29,8 @@ import type { LoopName } from "@usine/core/loop";
 import { api } from "~/lib/api";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery } from "~/lib/overview";
+import { entityKey } from "~/features/configuration/lib/entities";
+import { saveLoops, type LoopSave } from "~/features/configuration/lib/flow/save";
 
 export const usePauseLoop = () => {
   const queryClient = useQueryClient();
@@ -173,6 +175,34 @@ export const useConfigurationWrite = () => {
         client.invalidateQueries({ queryKey: configurationQuery().queryKey }),
         client.invalidateQueries({ queryKey: configurationEditorKeys }),
       ]),
+  });
+};
+
+/**
+ * Saves the loops that the Flow view changed, one after the other, and returns each loop's result.
+ * It reads the configuration again before it resolves, so a saved loop shows its stored value.
+ */
+export const useSaveLoops = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (saves: ReadonlyArray<LoopSave>) =>
+      saveLoops(saves, {
+        replace: (loop, value, expected) =>
+          api((operator) =>
+            operator.replaceConfigurationEntity({
+              params: entityKey("loop", loop),
+              payload: { value, expected, save: newConfigurationSaveId() },
+            }),
+          ).then(() => undefined),
+        read: (loop) =>
+          client.fetchQuery({ ...entityQuery(entityKey("loop", loop)), staleTime: 0 }),
+      }),
+    onSettled: () =>
+      Promise.all(
+        [configurationEditorKeys, configurationQuery().queryKey, overviewQuery().queryKey].map(
+          (queryKey) => client.invalidateQueries({ queryKey }),
+        ),
+      ),
   });
 };
 

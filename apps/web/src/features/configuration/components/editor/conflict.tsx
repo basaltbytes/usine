@@ -20,18 +20,28 @@ type ConflictProps = {
     readonly text: string;
     readonly number: ConfigurationRevisionNumber;
   }) => void;
+  /** What the conflict means and what reloading keeps, when it isn't the text editor's draft. */
+  readonly message?: string;
+  readonly reloadLabel?: string;
 };
 
-export const Conflict = ({ entity, before, number, reload }: ConflictProps) => {
+export const Conflict = ({
+  entity,
+  before,
+  number,
+  reload,
+  message = editorCopy.conflict,
+  reloadLabel = editorCopy.reload,
+}: ConflictProps) => {
   const current = useQuery({ ...entityQuery(entity), staleTime: 0, refetchOnMount: "always" });
   const deleted =
     Schema.is(OperatorHttpError)(current.error) && current.error.error === "ConfigurationNotFound";
   const text = deleted ? "" : current.data?.text;
   const loadedNumber = deleted ? number : current.data?.number;
   return (
-    <section className="flex min-w-0 flex-col gap-3" aria-label={editorCopy.conflict}>
+    <section className="flex min-w-0 flex-col gap-3" aria-label={message}>
       <p role="alert" className="text-warning">
-        {editorCopy.conflict}
+        {message}
       </p>
       {current.isPending && <p role="status">{editorCopy.loading}</p>}
       {current.isError && !deleted && <ErrorAlert message={current.error.message} />}
@@ -50,7 +60,7 @@ export const Conflict = ({ entity, before, number, reload }: ConflictProps) => {
                 reload({ text, number: loadedNumber });
               }}
             >
-              {editorCopy.reload}
+              {reloadLabel}
             </Button>
           </div>
         </>

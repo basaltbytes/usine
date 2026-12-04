@@ -8,6 +8,10 @@ import {
 import { signInResponses } from "./src/features/sign-in/browser-fixture.ts";
 import { loopEditorResponses } from "./src/features/configuration/components/forms/loop/browser-fixture.ts";
 import {
+  loopFlowResponses,
+  loopFlowWrites,
+} from "./src/features/configuration/components/loops/flow/browser-fixture.ts";
+import {
   delayConfigurationLookup,
   delayConfigurationSave,
   releaseConfigurationLookup,
@@ -141,6 +145,8 @@ export default mergeConfig(
                 configurationEditorResponses,
                 configurationHistoryResponses,
                 configurationEditorRequests,
+                loopFlowResponses,
+                loopFlowWrites,
                 configurationEditorScreenshot: (context, name: string) =>
                   configurationEditorScreenshot(context, name).pipe(
                     Effect.provide(NodeServices.layer),

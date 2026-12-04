@@ -9,6 +9,7 @@ import { QuarantinedRow } from "~/features/configuration/components/loops/quaran
 import { ListEmpty } from "~/features/configuration/components/list-empty";
 import { ConfigurationPage } from "~/features/configuration/components/section";
 import { usePauseLoop } from "~/features/configuration/queries";
+import { LoopsViewSwitch } from "./view-switch";
 import {
   emptyListCopy,
   loopCounts,
@@ -37,6 +38,7 @@ export const LoopsList = ({ configuration, pause }: LoopsListProps) => {
       createKind="loop"
       empty={empty}
       counts={loopCounts(configuration)}
+      actions={configuration.projects.length > 0 && <LoopsViewSwitch view="list" />}
     >
       {pause?.isError === true && <ErrorAlert message={pause.error.message} />}
       {empty ? (

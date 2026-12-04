@@ -1,0 +1,273 @@
+import { LoopFile } from "@usine/config/loop";
+import type { GitHubLabelName } from "@usine/core/label";
+import type { LoopName } from "@usine/core/loop";
+import { Option, Result, Schema } from "effect";
+import { objectValue } from "~/lib/configuration/json";
+
+export type Labels = ReadonlyArray<GitHubLabelName>;
+
+/** The labels that usine adds to and removes from an item at one moment. */
+export type LabelChange = { readonly add: Labels; readonly remove: Labels };
+
+export type FlowOutcome = LabelChange & { readonly name: string; readonly when: string };
+
+/** `pullRequest` is `null` when the loop changes no label on the pull request. */
+type GreenChange = LabelChange & { readonly pullRequest: LabelChange | null };
+
+export type FlowLabels = {
+  readonly onStart: LabelChange | null;
+  readonly onQuestion: LabelChange | null;
+  readonly onBlocked: LabelChange | null;
+  /** Declared exactly when the loop has a CI policy. */
+  readonly onGreen: GreenChange | null;
+  readonly outcomes: ReadonlyArray<FlowOutcome>;
+};
+
+/** The part of an issue or pull request loop that the Flow view draws and edits. */
+export type FlowLoop = {
+  readonly name: LoopName;
+  readonly stream: "issue" | "pr";
+  /** Whether the trigger has an `if` condition, so it can start on no label. */
+  readonly condition: boolean;
+  readonly label: Labels;
+  readonly without: Labels;
+  /** `null` when the loop declares no `labels` and leaves label changes to the agent. */
+  readonly labels: FlowLabels | null;
+};
+
+type MomentKind = "start" | "green" | "green-pr" | "outcome" | "question" | "blocked";
+
+/** A moment at which usine changes labels, with the change the loop declares for it. */
+export type Moment =
+  | {
+      readonly kind: Exclude<MomentKind, "outcome">;
+      readonly id: Exclude<MomentKind, "outcome">;
+      readonly change: LabelChange;
+    }
+  | {
+      readonly kind: "outcome";
+      readonly id: `outcome:${string}`;
+      readonly outcome: FlowOutcome;
+      readonly change: LabelChange;
+    };
+
+export type MomentId = Moment["id"];
+
+/** A line from a row of a loop to a label that usine adds at that moment. */
+export type FlowLine = {
+  readonly id: string;
+  readonly loop: LoopName;
+  readonly moment: MomentId;
+  readonly label: GitHubLabelName;
+};
+
+const LoopJson = Schema.toCodecJson(LoopFile);
+
+const noChange: LabelChange = { add: [], remove: [] };
+
+const change = (declared: { readonly add: Labels; readonly remove: Labels }): LabelChange => ({
+  add: declared.add,
+  remove: declared.remove,
+});
+
+const optionalChange = (declared: Option.Option<LabelChange>) =>
+  Option.match(declared, { onNone: () => null, onSome: change });
+
+/**
+ * Reads a stored loop's form JSON. Returns `null` for a schedule loop, which declares no labels,
+ * and fails with the decoding message for a value that isn't a loop.
+ */
+export const readFlowLoop = (value: Schema.Json): Result.Result<FlowLoop | null, string> =>
+  Result.match(Schema.decodeResult(LoopJson)(value), {
+    onFailure: (error) => Result.fail(error.message),
+    onSuccess: ({ name, trigger, labels }) =>
+      Result.succeed(
+        trigger.on === "schedule"
+          ? null
+          : {
+              name,
+              stream: trigger.on,
+              condition: trigger.if !== undefined,
+              label: trigger.label,
+              without: trigger.without,
+              labels: Option.match(labels, {
+                onNone: () => null,
+                onSome: (declared) => ({
+                  onStart: optionalChange(declared.onStart),
+                  onQuestion: optionalChange(declared.onQuestion),
+                  onBlocked: optionalChange(declared.onBlocked),
+                  onGreen: Option.match(declared.onGreen, {
+                    onNone: () => null,
+                    onSome: (green) => ({
+                      ...change(green),
+                      pullRequest: optionalChange(green.pullRequest),
+                    }),
+                  }),
+                  outcomes: Option.match(declared.outcomes, {
+                    onNone: () => [],
+                    onSome: (outcomes) =>
+                      Object.entries(outcomes).map(([outcome, { when, add, remove }]) => ({
+                        name: outcome,
+                        when,
+                        add,
+                        remove,
+                      })),
+                  }),
+                }),
+              }),
+            },
+      ),
+  });
+
+const changeJson = ({ add, remove }: LabelChange): Schema.JsonObject => ({
+  add: [...add],
+  remove: [...remove],
+});
+
+/** Returns `entries` as a JSON object without the entries whose value is `null`. */
+const present = (
+  entries: ReadonlyArray<readonly [string, Schema.Json | null]>,
+): Schema.JsonObject =>
+  Object.fromEntries(
+    entries.flatMap(([key, value]) => (value === null ? [] : [[key, value] as const])),
+  );
+
+const optionalJson = (change: LabelChange | null) => (change === null ? null : changeJson(change));
+
+const labelsJson = (labels: FlowLabels): Schema.JsonObject =>
+  present([
+    ["onStart", optionalJson(labels.onStart)],
+    ["onQuestion", optionalJson(labels.onQuestion)],
+    ["onBlocked", optionalJson(labels.onBlocked)],
+    [
+      "onGreen",
+      labels.onGreen === null
+        ? null
+        : {
+            ...changeJson(labels.onGreen),
+            ...present([["pullRequest", optionalJson(labels.onGreen.pullRequest)]]),
+          },
+    ],
+    [
+      "outcomes",
+      labels.outcomes.length === 0
+        ? null
+        : Object.fromEntries(
+            labels.outcomes.map(({ name, when, ...outcome }) => [
+              name,
+              { when, ...changeJson(outcome) },
+            ]),
+          ),
+    ],
+  ]);
+
+const declaresNothing = (labels: FlowLabels) =>
+  labels.onStart === null &&
+  labels.onQuestion === null &&
+  labels.onBlocked === null &&
+  labels.onGreen === null &&
+  labels.outcomes.length === 0;
+
+/**
+ * Returns the stored form JSON `base` of a loop with the trigger labels and `labels` of `loop`.
+ * Every other field keeps its stored value, and a loop that declared no `labels` and still
+ * declares no change keeps none.
+ */
+export const writeFlowLoop = (base: Schema.JsonObject, loop: FlowLoop): Schema.JsonObject => {
+  const { label: _label, without: _without, ...trigger } = objectValue(base.trigger);
+  const labels = loop.labels;
+  return {
+    ...base,
+    // An empty `label` or `without` list is left out, as the trigger's encoding does.
+    trigger: {
+      ...trigger,
+      ...present([
+        ["label", loop.label.length === 0 ? null : [...loop.label]],
+        ["without", loop.without.length === 0 ? null : [...loop.without]],
+      ]),
+    },
+    labels:
+      labels === null || (declaresNothing(labels) && objectValue(base.labels)._tag === "None")
+        ? { _tag: "None" }
+        : { _tag: "Some", value: labelsJson(labels) },
+  };
+};
+
+/**
+ * Returns every moment at which `loop` can change labels, in the order a run reaches them: at
+ * start, CI passes (on the pull request too for an issue loop), each outcome, question, blocked.
+ */
+export const moments = (loop: FlowLoop): ReadonlyArray<Moment> => {
+  const labels = loop.labels;
+  const green = labels?.onGreen ?? null;
+  return [
+    { kind: "start", id: "start", change: labels?.onStart ?? noChange },
+    ...(green === null ? [] : [{ kind: "green", id: "green", change: change(green) } as const]),
+    ...(green === null || loop.stream !== "issue"
+      ? []
+      : [{ kind: "green-pr", id: "green-pr", change: green.pullRequest ?? noChange } as const]),
+    ...(labels?.outcomes ?? []).map(
+      (outcome) =>
+        ({
+          kind: "outcome",
+          id: `outcome:${outcome.name}`,
+          outcome,
+          change: change(outcome),
+        }) as const,
+    ),
+    { kind: "question", id: "question", change: labels?.onQuestion ?? noChange },
+    { kind: "blocked", id: "blocked", change: labels?.onBlocked ?? noChange },
+  ];
+};
+
+/** Whether `moment` adds or removes a label. */
+const changesLabels = (moment: Moment): boolean =>
+  moment.change.add.length > 0 || moment.change.remove.length > 0;
+
+/**
+ * Returns the rows of `loop`'s node: the moments that change a label, and moment `open`, whose
+ * editor is open, so that the row stays while its last label is taken out.
+ */
+export const rows = (loop: FlowLoop, open: MomentId | null = null): ReadonlyArray<Moment> =>
+  moments(loop).filter((moment) => changesLabels(moment) || moment.id === open);
+
+/** Where a validation problem at `path` in a loop's form JSON shows: a row, the trigger, or the loop. */
+export const problemPlace = (
+  path: ReadonlyArray<string | number>,
+): MomentId | "trigger" | "loop" => {
+  const [field, ...rest] = path;
+  if (field === "trigger") return "trigger";
+  if (field !== "labels") return "loop";
+  // An Option in form JSON can put its `value` key in the path.
+  const [key, name] = rest[0] === "value" ? rest.slice(1) : rest;
+  switch (key) {
+    case "onStart":
+      return "start";
+    case "onQuestion":
+      return "question";
+    case "onBlocked":
+      return "blocked";
+    case "onGreen":
+      return name === "pullRequest" ? "green-pr" : "green";
+    case "outcomes":
+      return name === undefined ? "loop" : `outcome:${String(name)}`;
+    default:
+      return "loop";
+  }
+};
+
+export const lineId = (loop: LoopName, moment: MomentId, label: string) =>
+  `${loop}|${moment}|${label}`;
+
+/** Returns one line for each label that `loops` add, in loop, moment, and declaration order. */
+export const lines = (loops: ReadonlyArray<FlowLoop>): ReadonlyArray<FlowLine> =>
+  loops.flatMap((loop) =>
+    rows(loop).flatMap((moment) =>
+      moment.change.add.map((label) => ({
+        id: lineId(loop.name, moment.id, label),
+        loop: loop.name,
+        moment: moment.id,
+        label,
+      })),
+    ),
+  );

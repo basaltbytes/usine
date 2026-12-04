@@ -723,3 +723,90 @@ export const labelDetailCopy = {
   description: "Description",
   noDescription: "No description",
 };
+
+export const flowCopy = {
+  views: { label: "Loops view", list: "List", flow: "Flow" },
+  project: "Project",
+  canvas: "Label changes of the project's loops",
+  noLoops: {
+    title: "No loops in this project",
+    description:
+      "A loop starts an agent run for each item in the project that matches its trigger. New loops start paused.",
+  },
+  noLane: "No lane",
+  notes: { unused: "No loop uses this label", "by-hand": "Added by hand" },
+  alsoOn: "also on",
+  without: "without",
+  changesNoLabel: "Changes no label",
+  removesInline: (labels: ReadonlyArray<string>) => `removes ${labels.join(", ")}`,
+  moments: {
+    start: { title: "At start", phrase: "when an attempt starts" },
+    green: { title: "CI passes", phrase: "when CI passes on the pushed commit" },
+    "green-pr": {
+      title: "CI passes, on the pull request",
+      phrase: "on the pull request when CI passes",
+    },
+    question: { title: "Question", phrase: "when an attempt ends with a question" },
+    blocked: { title: "Blocked", phrase: "when an attempt ends with a blocker" },
+  },
+  outcomePhrase: (name: string) => `when the run ends with ${name}`,
+  rowLabel: (loop: string, phrase: string) => `Label changes of ${loop} ${phrase}`,
+  adds: "Adds",
+  removes: "Removes",
+  none: "None",
+  chooseAdd: "Choose a label to add",
+  chooseRemove: "Choose a label to remove",
+  stopAdding: (label: string) => `Stop adding ${label}`,
+  stopRemoving: (label: string) => `Stop removing ${label}`,
+  paused: "paused",
+  notSaved: "Not saved",
+  changedMark: "Changed",
+  changed: (count: number) => `${plural(count, "loop")} changed`,
+  save: "Save",
+  saving: "Saving…",
+  discard: "Discard",
+  saveSummary: (saved: number, failed: number) =>
+    [
+      ...(saved > 0 ? [`Saved ${plural(saved, "loop")}.`] : []),
+      ...(failed > 0
+        ? [`${plural(failed, "loop")} not saved. Select a loop marked Not saved to see why.`]
+        : []),
+    ].join(" "),
+  panel: {
+    close: "Close the loop",
+    startsOn: "Starts on",
+    skips: "Skips items with",
+    chooseStart: "Choose a label to start on",
+    chooseSkip: "Choose a label to skip items with",
+    stopStarting: (label: string) => `Stop starting on ${label}`,
+    stopSkipping: (label: string) => `Stop skipping items with ${label}`,
+    changes: "Label changes",
+    openEditor: "Open the loop's editor",
+    refused: "The server refused this loop:",
+  },
+  outcome: {
+    add: "Add outcome",
+    edit: (name: string) => `Edit outcome ${name}`,
+    remove: (name: string) => `Remove outcome ${name}`,
+    name: "Name",
+    when: "When the agent picks it",
+    done: "Done",
+    cancel: "Cancel",
+    problems: {
+      name: "Use a kebab-case name, such as passed or head-moved.",
+      taken: "Another outcome of this loop has this name.",
+      when: "Describe when the agent picks this outcome.",
+    },
+  },
+  conflict:
+    "The configuration changed since this page read the loop. Review the newer revision, then reload the loop to keep your label changes on top of it.",
+  reload: "Reload loop",
+  schedules: {
+    title: "Schedule loops",
+    description: "They start on a clock and change no labels.",
+  },
+  quarantined: { title: "Not loaded", consequence: "No runs until the file loads." },
+  zoomIn: "Zoom in",
+  zoomOut: "Zoom out",
+  fit: "Fit the flow in view",
+};

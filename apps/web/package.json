@@ -30,6 +30,7 @@
     "@usine/gateway": "workspace:*",
     "@usine/github": "workspace:*",
     "@usine/orchestrator": "workspace:*",
+    "@xyflow/react": "^13.0.3",
     "ansi-to-react": "6.2.6",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
