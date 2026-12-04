@@ -46,22 +46,22 @@ it("adds, renames, and removes an outcome, and never replaces another with the s
     }),
   ).toEqual(loop);
   const renamed = applyEdit(loop, {
-    _tag: "EditOutcome",
+    _tag: "RenameOutcome",
     name: outcome("passed"),
-    outcome: { name: outcome("approved"), when: "Approved." },
+    to: outcome("approved"),
   });
   expect(renamed.labels?.outcomes[0]).toMatchObject({
     name: "approved",
-    when: "Approved.",
+    when: "No finding blocks the merge.",
     add: ["ready-to-merge"],
   });
   expect(
-    applyEdit(loop, {
-      _tag: "EditOutcome",
-      name: outcome("passed"),
-      outcome: { name: outcome("findings"), when: "Found." },
-    }),
+    applyEdit(loop, { _tag: "RenameOutcome", name: outcome("passed"), to: outcome("findings") }),
   ).toEqual(loop);
+  expect(
+    applyEdit(loop, { _tag: "DescribeOutcome", name: outcome("passed"), when: "Approved." }).labels
+      ?.outcomes[0],
+  ).toMatchObject({ name: "passed", when: "Approved.", add: ["ready-to-merge"] });
   expect(names(applyEdit(loop, { _tag: "RemoveOutcome", name: outcome("findings") }))).toEqual([
     "passed",
     "head-moved",

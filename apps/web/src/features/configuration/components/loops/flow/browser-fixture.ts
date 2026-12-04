@@ -14,11 +14,18 @@ export type LoopFlowStore = {
    * cycle limit, a new outcome `approved-elsewhere`, and a blocked change that adds `needs-design`.
    */
   readonly changedElsewhere?: ReadonlyArray<string>;
-  /** Validation problems that the store returns for a save of a loop, by loop name. */
+  /**
+   * Validation problems that the store returns for a save of a loop, by loop name. A problem names
+   * the saved loop unless it names another loop in `loop`.
+   */
   readonly invalid?: Readonly<
     Record<
       string,
-      ReadonlyArray<{ readonly path: ReadonlyArray<string>; readonly message: string }>
+      ReadonlyArray<{
+        readonly loop?: string;
+        readonly path: ReadonlyArray<string>;
+        readonly message: string;
+      }>
     >
   >;
 };
@@ -122,10 +129,10 @@ export const loopFlowResponses = async (
         json: {
           error: "ConfigurationInvalid",
           message: "The configuration is invalid.",
-          problems: problems.map(({ path, message }) => ({
-            entity: { kind: "loop", identifier: loop },
-            path,
-            message,
+          problems: problems.map((problem) => ({
+            entity: { kind: "loop", identifier: problem.loop ?? loop },
+            path: problem.path,
+            message: problem.message,
           })),
         },
       });

@@ -42,12 +42,14 @@ export const OutcomeForm = ({ loop, current, close }: OutcomeFormProps) => {
           setProblem(parsed.failure);
           return;
         }
-        edit(
-          loop.name,
-          current === null
-            ? { _tag: "AddOutcome", outcome: parsed.success }
-            : { _tag: "EditOutcome", name: current.name, outcome: parsed.success },
-        );
+        const outcome = parsed.success;
+        if (current === null) edit(loop.name, { _tag: "AddOutcome", outcome });
+        else {
+          if (outcome.name !== current.name)
+            edit(loop.name, { _tag: "RenameOutcome", name: current.name, to: outcome.name });
+          if (outcome.when !== current.when)
+            edit(loop.name, { _tag: "DescribeOutcome", name: outcome.name, when: outcome.when });
+        }
         close();
       }}
     >

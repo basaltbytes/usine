@@ -2,7 +2,15 @@ import type { GitHubLabelName } from "@usine/core/label";
 import { OutcomeName } from "@usine/core/loop";
 import { Option, Result, Schema } from "effect";
 import { includesLabel } from "./graph";
-import type { FlowLabels, FlowLoop, FlowOutcome, LabelChange, Labels, MomentRef } from "./model";
+import {
+  noChange,
+  type FlowLabels,
+  type FlowLoop,
+  type FlowOutcome,
+  type LabelChange,
+  type Labels,
+  type MomentRef,
+} from "./model";
 
 /** A list of labels of a loop that the Flow view edits. */
 export type LabelSlot =
@@ -20,11 +28,8 @@ export type LoopEdit =
   | { readonly _tag: "AddLabel"; readonly slot: LabelSlot; readonly label: GitHubLabelName }
   | { readonly _tag: "RemoveLabel"; readonly slot: LabelSlot; readonly label: GitHubLabelName }
   | { readonly _tag: "AddOutcome"; readonly outcome: ParsedOutcome }
-  | {
-      readonly _tag: "EditOutcome";
-      readonly name: OutcomeName;
-      readonly outcome: ParsedOutcome;
-    }
+  | { readonly _tag: "RenameOutcome"; readonly name: OutcomeName; readonly to: OutcomeName }
+  | { readonly _tag: "DescribeOutcome"; readonly name: OutcomeName; readonly when: string }
   | { readonly _tag: "RemoveOutcome"; readonly name: OutcomeName };
 
 /** Returns the edit that adds `label` to `slot` when `present`, and else takes it out. */
@@ -38,8 +43,6 @@ const noLabels: FlowLabels = {
   onGreen: null,
   outcomes: [],
 };
-
-const noChange: LabelChange = { add: [], remove: [] };
 
 const withLabel = (labels: Labels, label: GitHubLabelName): Labels =>
   includesLabel(labels, label) ? labels : [...labels, label];
@@ -139,30 +142,68 @@ const withOutcomes = (
 const hasOutcome = (loop: FlowLoop, name: OutcomeName) =>
   (loop.labels?.outcomes ?? []).some((outcome) => outcome.name === name);
 
+/** Returns the name that `edit` gives an outcome, or `null` when it gives none. */
+const newName = (edit: LoopEdit): OutcomeName | null => {
+  switch (edit._tag) {
+    case "AddOutcome":
+      return edit.outcome.name;
+    case "RenameOutcome":
+      return edit.to === edit.name ? null : edit.to;
+    default:
+      return null;
+  }
+};
+
+/** Returns the outcome that `edit` changes, or `null` when it changes none. */
+const changedOutcome = (edit: LoopEdit): OutcomeName | null => {
+  switch (edit._tag) {
+    case "AddLabel":
+    case "RemoveLabel":
+      return edit.slot.kind === "moment" && edit.slot.moment.kind === "outcome"
+        ? edit.slot.moment.outcome
+        : null;
+    case "AddOutcome":
+      return edit.outcome.name;
+    case "RenameOutcome":
+    case "DescribeOutcome":
+    case "RemoveOutcome":
+      return edit.name;
+  }
+};
+
+/** Whether `edit` gives an outcome a name that another outcome of `loop` already has. */
+const takesName = (loop: FlowLoop, edit: LoopEdit): boolean => {
+  const name = newName(edit);
+  return name !== null && hasOutcome(loop, name);
+};
+
+const updateOutcome = (
+  loop: FlowLoop,
+  name: OutcomeName,
+  update: (outcome: FlowOutcome) => FlowOutcome,
+): FlowLoop =>
+  withOutcomes(loop, (outcomes) =>
+    outcomes.map((outcome) => (outcome.name === name ? update(outcome) : outcome)),
+  );
+
 /**
- * Returns `loop` after `edit`. An edit that the loop no longer allows leaves it as it is: a label
- * change of a moment it doesn't have, an outcome added or renamed to a name it already has, and an
- * edit of an outcome it doesn't have.
+ * Returns `loop` after `edit`. An edit that the loop no longer allows leaves it as it is: a change
+ * of a moment or an outcome it doesn't have, and an outcome added or renamed to a name it already
+ * has.
  */
 export const applyEdit = (loop: FlowLoop, edit: LoopEdit): FlowLoop => {
+  if (takesName(loop, edit)) return loop;
   switch (edit._tag) {
     case "AddLabel":
       return setLabel(loop, edit.slot, edit.label, true);
     case "RemoveLabel":
       return setLabel(loop, edit.slot, edit.label, false);
     case "AddOutcome":
-      return hasOutcome(loop, edit.outcome.name)
-        ? loop
-        : withOutcomes(loop, (outcomes) => [...outcomes, { ...edit.outcome, ...noChange }]);
-    case "EditOutcome":
-      return !hasOutcome(loop, edit.name) ||
-        (edit.outcome.name !== edit.name && hasOutcome(loop, edit.outcome.name))
-        ? loop
-        : withOutcomes(loop, (outcomes) =>
-            outcomes.map((outcome) =>
-              outcome.name === edit.name ? { ...outcome, ...edit.outcome } : outcome,
-            ),
-          );
+      return withOutcomes(loop, (outcomes) => [...outcomes, { ...edit.outcome, ...noChange }]);
+    case "RenameOutcome":
+      return updateOutcome(loop, edit.name, (outcome) => ({ ...outcome, name: edit.to }));
+    case "DescribeOutcome":
+      return updateOutcome(loop, edit.name, (outcome) => ({ ...outcome, when: edit.when }));
     case "RemoveOutcome":
       return withOutcomes(loop, (outcomes) =>
         outcomes.filter((outcome) => outcome.name !== edit.name),
@@ -170,8 +211,22 @@ export const applyEdit = (loop: FlowLoop, edit: LoopEdit): FlowLoop => {
   }
 };
 
+/**
+ * Returns `loop` after `edits` in order. When `loop` already has the name that an added or renamed
+ * outcome takes, that outcome belongs to another revision: the edit and every later edit of that
+ * name are dropped, so that none of them changes the other outcome.
+ */
 export const applyEdits = (loop: FlowLoop, edits: ReadonlyArray<LoopEdit>): FlowLoop =>
-  edits.reduce(applyEdit, loop);
+  edits.reduce<{ readonly loop: FlowLoop; readonly foreign: ReadonlySet<OutcomeName> }>(
+    (state, edit) => {
+      const changed = changedOutcome(edit);
+      const name = newName(edit);
+      if ((changed !== null && state.foreign.has(changed)) || takesName(state.loop, edit))
+        return name === null ? state : { ...state, foreign: new Set([...state.foreign, name]) };
+      return { ...state, loop: applyEdit(state.loop, edit) };
+    },
+    { loop, foreign: new Set() },
+  ).loop;
 
 /** Whether `loop` can declare outcomes: an issue loop with a CI policy can't. */
 export const canDeclareOutcomes = (loop: FlowLoop): boolean =>

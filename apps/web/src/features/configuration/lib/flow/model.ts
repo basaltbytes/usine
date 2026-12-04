@@ -73,7 +73,8 @@ export type FlowLine = {
 
 const LoopJson = Schema.toCodecJson(LoopFile);
 
-const noChange: LabelChange = { add: [], remove: [] };
+/** The change of a moment that changes no label. */
+export const noChange: LabelChange = { add: [], remove: [] };
 
 const change = (declared: { readonly add: Labels; readonly remove: Labels }): LabelChange => ({
   add: declared.add,

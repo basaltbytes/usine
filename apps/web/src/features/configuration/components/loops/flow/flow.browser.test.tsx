@@ -493,10 +493,20 @@ it("closes only the innermost of a label menu, a row's popover, and the panel wi
 it("shows the server's validation message on the row it concerns and nowhere else", async () => {
   const both = 'Expected each label in add or remove, not both; "ready-for-review" is in both';
   const blocked = "Expected a declared label; ready-to-merge is not declared";
+  const elsewhere = "Expected a declared label; approved is not declared";
+  const closed = () => expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   await mount(
     store({
       invalid: {
-        "usine/review-pr": [{ path: ["labels", "onStart", "remove"], message: both }],
+        "usine/review-pr": [
+          { path: ["labels", "onStart", "remove"], message: both },
+          // A problem of another loop, at a path that names a row of review-pr.
+          {
+            loop: "usine/rebase-pr",
+            path: ["labels", "value", "outcomes", "passed", "add"],
+            message: elsewhere,
+          },
+        ],
         "usine/rebase-pr": [{ path: ["labels", "value", "onBlocked", "remove"], message: blocked }],
       },
     }),
@@ -505,23 +515,29 @@ it("shows the server's validation message on the row it concerns and nowhere els
   await page.getByRole("button", { name: "Choose a label to add" }).click();
   await page.getByRole("menuitem", { name: "agent-in-progress" }).click();
   await userEvent.keyboard("{Escape}");
+  await closed();
   await row("rebase-pr", "when an attempt ends with a blocker").click();
   await page.getByRole("button", { name: "Choose a label to add" }).click();
   await page.getByRole("menuitem", { name: "needs-design" }).click();
   await userEvent.keyboard("{Escape}");
+  await closed();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.element(page.getByText("Not saved", { exact: true }).nth(1)).toBeVisible();
   await row("review-pr", "when an attempt starts").click();
   await expect.element(page.getByRole("alert").filter({ hasText: both })).toBeVisible();
   expect(page.getByRole("alert").filter({ hasText: blocked }).elements()).toEqual([]);
   await userEvent.keyboard("{Escape}");
+  await closed();
   await row("review-pr", "when the run ends with passed").click();
+  await expect.element(page.getByRole("dialog")).toBeVisible();
   expect(page.getByRole("alert").elements()).toEqual([]);
   await userEvent.keyboard("{Escape}");
+  await closed();
   await row("rebase-pr", "when an attempt ends with a blocker").click();
   await expect.element(page.getByRole("alert").filter({ hasText: blocked })).toBeVisible();
   expect(page.getByRole("alert").filter({ hasText: both }).elements()).toEqual([]);
   await userEvent.keyboard("{Escape}");
+  await closed();
   // The panel shows each problem in its moment only, and none under the trigger's labels.
   await page.getByRole("button", { name: /^review-pr/ }).click();
   await expect.element(page.getByRole("alert").filter({ hasText: both })).toBeVisible();
