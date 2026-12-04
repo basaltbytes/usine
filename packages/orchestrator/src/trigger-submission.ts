@@ -2,27 +2,17 @@ import type { ExpressionEngine } from "@usine/expression/expression-engine";
 import { approvalFor } from "./approval.ts";
 import type { ConfigFileError } from "@usine/config/file";
 import type { LoadedInstance } from "@usine/config/instance";
-import { type LoopFile, loopCiPolicy } from "@usine/config/loop";
+import type { LoopFile } from "@usine/config/loop";
 import type { ManagedRepo } from "@usine/config/factory";
 import { Agent, AgentName } from "@usine/core/agent";
 import { AttemptTask } from "@usine/core/attempt";
-import type { CiPolicy } from "@usine/core/ci";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleGeneration, type CycleLimit } from "@usine/core/cycle-budget";
 import { ItemKey } from "@usine/core/item";
 import { LoopName, type LoopOutcomes, OutcomeName, outcomeMarker } from "@usine/core/loop";
 import { RepositoryRevision } from "@usine/core/repository";
 import { Submission, type SubmissionResult } from "@usine/engine/engine";
-import {
-  Array as Arr,
-  type Brand,
-  type DateTime,
-  Effect,
-  Match,
-  Option,
-  Result,
-  Schema,
-} from "effect";
+import { type Brand, type DateTime, Effect, Match, Option, Result, Schema } from "effect";
 
 /**
  * The revision for issue and schedule Attempts, which resolve the remote's default branch at
@@ -113,19 +103,16 @@ export const loopSettings = Effect.fn("TriggerRouting.loopSettings")(function* (
   return {
     ...decision,
     permissions: loop.permissions,
-    ciPolicy: loopCiPolicy(loop),
+    ciPolicy: loop.ci,
     cycleLimit: cycleLimitOf(loop),
     agent,
   };
 });
 
-const ciInstructions = (
-  { fixLoop, timeoutSeconds }: Pick<CiPolicy, "fixLoop" | "timeoutSeconds">,
-  loopDeclaresLabels: boolean,
-) =>
-  Schema.NonEmptyString.make(
-    `\n\nAfter pushing, end with [usine:awaiting-ci] followed by a JSON object with pull_request, head, fix_loop ("${fixLoop}"), timeout_seconds (${timeoutSeconds}), and on_green (an array of {item, add, remove} label changes to apply after CI passes${loopDeclaresLabels ? "; it can be empty, because the loop declares its completion labels" : ""}). Do not apply completion labels or wait for CI in the agent session. Relay this handoff unchanged from a child. usine verifies CI before completing the run.`,
-  );
+/** The instructions that end the task of a loop with a CI policy. */
+export const CI_INSTRUCTIONS = Schema.NonEmptyString.make(
+  "\n\nusine waits for CI on the pull request that you push to. Push your commits to the pull request's branch before you end, and don't wait for CI.",
+);
 
 /** The sentence that tells the agent that usine changes the item's labels. */
 export const LABEL_INSTRUCTIONS =
@@ -133,14 +120,21 @@ export const LABEL_INSTRUCTIONS =
 
 /**
  * Returns the list that tells the agent how to end its final report with one of `outcomes`: one
- * line per outcome with its marker and its `when` text on one line. Returns `None` for fewer than
- * two outcomes, because a loop with one outcome needs no marker.
+ * line per outcome with its marker and its `when` text on one line. On a loop with a CI policy,
+ * the list says that an outcome applies only when the agent pushes no commit. Returns `None` for
+ * one outcome of a loop without a CI policy, which needs no marker.
  */
-const outcomeInstructions = (outcomes: LoopOutcomes): Option.Option<string> => {
+const outcomeInstructions = (outcomes: LoopOutcomes, ci: boolean): Option.Option<string> => {
   const lines = Object.entries(outcomes).map(
     ([name, { when }]) =>
       `- ${outcomeMarker(OutcomeName.make(name))}: ${when.trim().replace(/\s+/gu, " ")}`,
   );
+  if (ci)
+    return Option.some(
+      Schema.NonEmptyString.make(
+        `\n\nIf you push no commit to the pull request, CI doesn't run again, so start your final report with the marker of the outcome that matches how your work ended. usine then applies the outcome's label changes. When you push a commit, CI decides and usine ignores the marker. A question or blocker marker takes precedence.\n${lines.join("\n")}`,
+      ),
+    );
   return lines.length < 2
     ? Option.none()
     : Option.some(
@@ -152,10 +146,9 @@ const outcomeInstructions = (outcomes: LoopOutcomes): Option.Option<string> => {
 
 /**
  * Returns `prompt` followed by the instructions that usine generates for `loop`: the label sentence
- * when the loop declares `labels`, the outcome list when it declares two or more outcomes, then
- * the CI handoff instructions of its `ci` settings. Also returns the outcome list and the CI
- * handoff instructions. When the loop declares labels in `on_green`, the CI handoff instructions
- * say that the handoff's `on_green` can be empty.
+ * when the loop declares `labels`, the outcome list when it declares two or more outcomes or any
+ * outcome with a `ci` policy, then the CI instructions of its `ci` policy. Also returns the
+ * outcome list and the CI instructions.
  */
 export const withGeneratedInstructions = (
   prompt: string,
@@ -164,11 +157,9 @@ export const withGeneratedInstructions = (
   const labels = Option.isSome(loop.labels) ? LABEL_INSTRUCTIONS : "";
   const outcomes = Option.flatMap(
     Option.flatMap(loop.labels, (declared) => declared.outcomes),
-    outcomeInstructions,
+    (declared) => outcomeInstructions(declared, Option.isSome(loop.ci)),
   );
-  const instructions = Option.map(loop.ci, (settings) =>
-    ciInstructions(settings, Option.exists(settings.onGreen, Arr.isReadonlyArrayNonEmpty)),
-  );
+  const instructions = Option.map(loop.ci, () => CI_INSTRUCTIONS);
   return {
     task: AttemptTask.make(
       `${prompt}${labels}${Option.getOrElse(outcomes, () => "")}${Option.getOrElse(instructions, () => "")}`,
@@ -179,8 +170,8 @@ export const withGeneratedInstructions = (
 };
 
 /**
- * The CI handoff instructions that `recordedPrompt` removed: the ones recorded with the Event, the
- * ones its CI policy generates now for an Event recorded without them, or none.
+ * The CI instructions that `recordedPrompt` removed: the ones recorded with the Event, the ones its
+ * CI policy generates now for an Event recorded without them, or none.
  */
 type RemovedCiInstructions = "recorded" | "current-wording" | "none";
 
@@ -191,10 +182,10 @@ interface RecordedSuffix {
 
 /**
  * Returns the prompt of a recorded Submission: its task without the instructions that usine
- * generated. It removes the CI handoff instructions recorded with it; for an Event recorded before
- * the instructions were stored, the ones that the Event's CI policy generates now, if the task ends
+ * generated. It removes the CI instructions recorded with it; for an Event recorded before the
+ * instructions were stored, the ones that the Event's CI policy generates now, if the task ends
  * with them. Then it removes the outcome list recorded with it and the label sentence, each if the
- * rest ends with it. `removed` states which CI handoff instructions it removed, and
+ * rest ends with it. `removed` states which CI instructions it removed, and
  * `removedLabelInstructions` whether it removed the label sentence; with neither, the task is
  * returned unchanged apart from the outcome list.
  */
@@ -208,8 +199,8 @@ export const recordedPrompt = (
   const suffix = Option.match(submission.ciInstructions, {
     onSome: (instructions) => Option.some<RecordedSuffix>({ instructions, removed: "recorded" }),
     onNone: () =>
-      Option.map(submission.ciPolicy, (policy): RecordedSuffix => ({
-        instructions: ciInstructions(policy, false),
+      Option.map(submission.ciPolicy, (): RecordedSuffix => ({
+        instructions: CI_INSTRUCTIONS,
         removed: "current-wording",
       })),
   });

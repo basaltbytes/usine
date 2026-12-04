@@ -1,18 +1,19 @@
 import { assert, it } from "@effect/vitest";
-import { LoopCiPolicy, LoopLabels } from "@usine/config/loop";
+import { LoopLabels } from "@usine/config/loop";
 import { GitHubLabelName } from "@usine/core/label";
 import { AttemptTask } from "@usine/core/attempt";
 import { CiPolicy } from "@usine/core/ci";
 import { LoopLabelChange, LoopName, LoopOutcome } from "@usine/core/loop";
 import { Option, Schema } from "effect";
 import {
+  CI_INSTRUCTIONS,
   LABEL_INSTRUCTIONS,
   recordedPrompt,
   withGeneratedInstructions,
 } from "../src/trigger-submission.ts";
 
 const policy = CiPolicy.make({ fixLoop: LoopName.make("fix"), timeoutSeconds: 1800 });
-const ci = Option.some(LoopCiPolicy.make(policy));
+const ci = Option.some(policy);
 const prompt = "Fix the failing checks.";
 const noOutcome = Option.none<string>();
 const withCiInstructions = (text: string, settings: typeof ci) =>
@@ -33,7 +34,7 @@ it("removes the recorded CI handoff instructions, whatever their wording", () =>
   });
   const replaced = withCiInstructions(recordedPrompt(recorded).prompt, ci);
   assert.notInclude(replaced.task, earlier);
-  assert.strictEqual(replaced.task.split("After pushing, end with").length, 2);
+  assert.strictEqual(replaced.task.split(CI_INSTRUCTIONS).length, 2);
 });
 
 it("removes the current CI handoff instructions from an Event recorded without them", () => {
@@ -174,4 +175,39 @@ it("ends the task with the generated outcome list, and the recorded prompt exclu
   });
   assert(Option.isNone(single.outcomeInstructions));
   assert.strictEqual(single.task, `${prompt}${LABEL_INSTRUCTIONS}`);
+});
+
+it("tells the agent of a loop with a CI policy to push and not to wait, without a handoff", () => {
+  const { task, ciInstructions } = withCiInstructions(prompt, ci);
+  assert.deepStrictEqual(ciInstructions, Option.some(CI_INSTRUCTIONS));
+  assert.strictEqual(task, `${prompt}${CI_INSTRUCTIONS}`);
+  assert.include(CI_INSTRUCTIONS, "Push your commits to the pull request's branch before you end");
+  assert.include(CI_INSTRUCTIONS, "don't wait for CI");
+  assert.notInclude(task, "[usine:");
+  assert.notInclude(task, "on_green");
+});
+
+it("lists even one outcome of a loop with a CI policy, for an attempt that pushes no commit", () => {
+  const generated = withGeneratedInstructions(prompt, {
+    ci,
+    labels: Option.some(
+      LoopLabels.make({
+        outcomes: Option.some({
+          "nothing-to-fix": LoopOutcome.make({ when: "CI has nothing to fix." }),
+        }),
+      }),
+    ),
+  });
+  assert(Option.isSome(generated.outcomeInstructions));
+  assert.include(generated.outcomeInstructions.value, "If you push no commit to the pull request");
+  assert.include(generated.outcomeInstructions.value, "usine ignores the marker");
+  assert.strictEqual(
+    generated.task,
+    `${prompt}${LABEL_INSTRUCTIONS}${generated.outcomeInstructions.value}${CI_INSTRUCTIONS}`,
+  );
+  assert.isTrue(
+    generated.outcomeInstructions.value.endsWith(
+      "- [usine:outcome nothing-to-fix]: CI has nothing to fix.",
+    ),
+  );
 });

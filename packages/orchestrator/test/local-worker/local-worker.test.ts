@@ -348,7 +348,7 @@ describe("local worker", () => {
   );
 
   it.live(
-    "harvests with the parent's CI handoff and fails with why its pull request isn't verified",
+    "completes a report that still ends with the old CI handoff as text on a loop without CI",
     () =>
       withGitHubEngine(
         pullRequestParent(
@@ -361,15 +361,15 @@ describe("local worker", () => {
           Effect.gen(function* () {
             const accepted = yield* engine.submit(submission(1));
             assert(accepted._tag === "Claimed");
-            const snapshot = yield* waitFor(engine, accepted.runId, "Failed");
-            // Origin has no `refs/pull/71/head`, so the handoff's pull request isn't found, while
-            // GitHub's index lists pull request 71 at the head.
-            assert.deepStrictEqual(attemptFailures(snapshot.attempts), [
-              [
-                "AgentFailure",
-                "CI can't wait on the pushed pull request: origin has no pull request #71",
-              ],
-            ]);
+            const snapshot = yield* waitFor(engine, accepted.runId, "Succeeded");
+            assert(Option.isSome(snapshot.step.result));
+            assert.isTrue(snapshot.step.result.value.message.startsWith("[usine:awaiting-ci]"));
+            assert.deepStrictEqual(
+              snapshot.step.result.value.facts
+                .filter((fact) => fact._tag === "PullRequest")
+                .map((fact) => fact.number),
+              [71],
+            );
           }),
       ),
     LIVE_TEST_TIMEOUT,
