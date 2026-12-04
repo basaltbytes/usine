@@ -4,13 +4,11 @@ import { entityKey } from "./entities";
 import { formText, readForm, withField } from "./forms";
 
 const ciPolicy = "ci: { fix_loop: widgets/fix, timeout_seconds: 3600 }\n";
-const ciLabels =
-  "ci: { fix_loop: widgets/fix, timeout_seconds: 3600, on_green: [{ item: pullRequest.number, add: [ready-for-review] }] }\n";
 
 it.each([
   { priority: "10", ci: "" },
   { priority: "-1", ci: ciPolicy },
-  { priority: "'item.tick.cron == \"0 9 * * *\" ? -1 : 0'", ci: ciLabels },
+  { priority: "'item.tick.cron == \"0 9 * * *\" ? -1 : 0'", ci: ciPolicy },
 ])(
   "preserves priority $priority and CI policy '$ci' when switching between form and text",
   ({ priority, ci }) => {
@@ -86,6 +84,23 @@ it("preserves declared label changes when editing another field in an issue loop
   expect(exported).toContain("on_start:");
   expect(exported).toContain("on_question:");
   expect(exported).not.toContain("onStart");
+  expect(readForm(key, exported)).toEqual(Result.succeed(edited));
+});
+
+it("preserves labels.on_green and its pull request change when editing another field", () => {
+  const key = entityKey("loop", "implement");
+  const draft = readForm(
+    key,
+    "---\ntrigger: { on: issue, if: 'true' }\nagent: developer\nci: { fix_loop: widgets/fix, timeout_seconds: 3600 }\nlabels:\n  on_green:\n    remove: [agent-in-progress]\n    pull_request: { add: [ready-for-review] }\n---\nImplement the issue.\n",
+  );
+  expect(Result.isSuccess(draft)).toBe(true);
+  if (Result.isFailure(draft)) return;
+  const edited = withField(draft.success, "maxCycles", 5);
+  const exported = formText(key, edited);
+  expect(exported).toContain("on_green:");
+  expect(exported).toContain("pull_request:");
+  expect(exported).not.toContain("onGreen");
+  expect(exported).not.toContain("pullRequest");
   expect(readForm(key, exported)).toEqual(Result.succeed(edited));
 });
 

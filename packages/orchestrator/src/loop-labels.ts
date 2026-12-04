@@ -1,6 +1,12 @@
 import { labelChangeAt } from "@usine/config/loop";
 import type { ItemNumber } from "@usine/core/item";
-import type { LoopLabelChange, LoopLabelMoment, LoopName, LoopStageMoment } from "@usine/core/loop";
+import {
+  LoopGreenLabels,
+  type LoopLabelChange,
+  type LoopLabelMoment,
+  type LoopName,
+  type LoopStageMoment,
+} from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
 import { LoopLabelWriter, LoopLabelWriteError } from "@usine/engine/loop-labels";
 import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
@@ -8,8 +14,8 @@ import { Effect, Layer, Option } from "effect";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 
 /**
- * Reads the label changes and outcomes from the current definition of each Loop and writes them
- * with the GitHub App's installation token.
+ * Reads the label changes, the changes for a passed CI, and the outcomes from the current
+ * definition of each Loop and writes them with the GitHub App's installation token.
  */
 export const loopLabelWriterLayer: Layer.Layer<
   LoopLabelWriter,
@@ -21,7 +27,10 @@ export const loopLabelWriterLayer: Layer.Layer<
     const instances = yield* CurrentInstance;
     const writer = yield* GitHubItemWriter;
     /** Returns the current definition of the Loop `name`, or logs that it isn't configured. */
-    const configured = Effect.fnUntraced(function* (name: LoopName, moment: LoopLabelMoment) {
+    const configured = Effect.fnUntraced(function* (
+      name: LoopName,
+      moment: LoopLabelMoment | "green",
+    ) {
       const { loops } = yield* instances.get;
       const loop = loops.find((candidate) => candidate.name === name);
       if (loop === undefined)
@@ -45,6 +54,16 @@ export const loopLabelWriterLayer: Layer.Layer<
         const loop = yield* configured(name, "outcome");
         return Option.flatMap(loop, ({ labels }) =>
           Option.flatMap(labels, ({ outcomes }) => outcomes),
+        );
+      }),
+      onGreen: Effect.fn("LoopLabelWriter.onGreen")(function* (name: LoopName) {
+        yield* Effect.annotateCurrentSpan({ loop: name });
+        const loop = yield* configured(name, "green");
+        return Option.map(loop, ({ labels }) =>
+          Option.getOrElse(
+            Option.flatMap(labels, ({ onGreen }) => onGreen),
+            () => LoopGreenLabels.make({}),
+          ),
         );
       }),
       apply: Effect.fn("LoopLabelWriter.apply")(

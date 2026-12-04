@@ -1,6 +1,5 @@
 import { ConfigParser } from "@usine/config/parser";
 import type { LoadedInstance } from "@usine/config/instance";
-import { evaluateOnGreen } from "@usine/config/loop";
 import { matchesLoop } from "@usine/config/project";
 import { repositoryContext } from "@usine/config/payload-slices";
 import { AttemptTask } from "@usine/core/attempt";
@@ -15,7 +14,7 @@ import {
   CiPullRequestClosed,
   CiSuperseded,
   CiTimedOut,
-  distinctLabelMutations,
+  missingLoopLabels,
 } from "@usine/core/ci";
 import type { AttemptId } from "@usine/core/attempt";
 import type { OperatorActor } from "@usine/core/operator";
@@ -37,7 +36,7 @@ import {
 } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
 import { RunReader, type RunSnapshot } from "@usine/engine/run-reader";
-import { ExpressionEngine, type ExpressionError } from "@usine/expression/expression-engine";
+import { ExpressionEngine } from "@usine/expression/expression-engine";
 import {
   type CheckFailureEvidence,
   type FailedCheck,
@@ -53,12 +52,12 @@ import { ItemProjectionWriter } from "@usine/engine/item-projection";
 import { ChangedPullRequest, GitHubPolling } from "@usine/github/polling";
 import { type GitHubAppError, isRefusal } from "@usine/github/github-app";
 import {
-  Array as Arr,
   type Brand,
   Context,
   DateTime,
   Effect,
   Layer,
+  Match,
   Option,
   Result,
   Schema,
@@ -229,46 +228,33 @@ const pullRequestUrl = (repository: RepositoryName, pullRequest: number) =>
 const checksUrl = (repository: RepositoryName, pullRequest: number) =>
   `${pullRequestUrl(repository, pullRequest)}/checks`;
 
-const afterGreen = (head: CommitSha) =>
-  `After CI on head ${head} passes, apply the completion labels from Needs attention.`;
-
-const expressionFailure = (wait: RunSnapshot, error: ExpressionError) =>
-  `the on_green item expression ${error.source} of loop ${wait.run.loop} failed: ${error.message}`;
-
-/** The label changes to apply when CI passes, and whether the Run's loop sets `ci.on_green`. */
-interface CompletionLabels {
-  readonly mutations: ReadonlyArray<CiLabelMutation>;
-  /** Whether the loop sets `ci.on_green`, so that an empty `mutations` is the loop's choice. */
-  readonly loopSetsOnGreen: boolean;
-}
-
 /**
- * Returns the label changes to apply after green CI, or the operator-facing reason why an open
- * pull request would be left without labels: an `on_green` item expression failed, or neither the
- * handoff nor the loop names a label and the loop doesn't set `ci.on_green`. A merged pull request
- * needs no label to move on.
+ * Returns the operator-facing explanation of why the label changes of the CI wait `handoff` lack
+ * those of a Loop, or `None` when they include them.
  */
-const greenLabels = (
-  wait: RunSnapshot,
-  { head, pullRequest }: CiHandoff,
-  merged: boolean,
-  labels: Result.Result<CompletionLabels, ExpressionError>,
-): Result.Result<ReadonlyArray<CiLabelMutation>, string> => {
-  const unlabeled = (reason: string, advice: string) =>
-    Result.fail(
-      `CI passed on head ${head}, but ${reason}. Pull request #${pullRequest} has no completion labels. Apply them by hand, then mark the failure resolved.${advice} Pull request: ${pullRequestUrl(wait.repository, pullRequest)}`,
+const missingLabelsMessage = (wait: RunSnapshot, handoff: CiHandoff): Option.Option<string> => {
+  const { head, pullRequest } = handoff;
+  return Option.map(missingLoopLabels(handoff, wait.run.loop), ({ loop, reason }) => {
+    const chain = loop === wait.run.loop ? "" : `, whose run this run's CI fix continues,`;
+    const why = Match.value(reason).pipe(
+      Match.when(
+        "unconfigured",
+        () =>
+          `loop ${loop}${chain} wasn't configured when its attempt ended, so the wait has none of its labels.on_green changes`,
+      ),
+      Match.when(
+        "unrecorded",
+        () =>
+          `an earlier version of usine recorded the CI wait of loop ${loop}${chain} and read its ci.on_green only when CI passed, and ci.on_green was removed`,
+      ),
+      Match.exhaustive,
     );
-  return Result.match(labels, {
-    onFailure: (error) => unlabeled(expressionFailure(wait, error), ""),
-    onSuccess: ({ mutations, loopSetsOnGreen }) =>
-      Arr.isReadonlyArrayNonEmpty(mutations) || loopSetsOnGreen || merged
-        ? Result.succeed(mutations)
-        : unlabeled(
-            `the attempt recorded no labels to apply, and loop ${wait.run.loop} doesn't set ci.on_green`,
-            " For later runs, declare the labels in the loop's ci.on_green, or set on_green: [] if the loop applies none.",
-          ),
+    return `CI passed on head ${head}, and usine applied the ${handoff.onGreen.length} label changes that the CI wait recorded, but ${why}. Apply loop ${loop}'s labels to pull request #${pullRequest} or its issue by hand, then mark the failure resolved. Pull request: ${pullRequestUrl(wait.repository, pullRequest)}`;
   });
 };
+
+const afterGreen = (head: CommitSha) =>
+  `After CI on head ${head} passes, apply the completion labels from Needs attention.`;
 
 /**
  * CI on the recorded head of a failed CI wait hasn't passed, or its pull request closed without a
@@ -281,16 +267,6 @@ export class CiNotPassedError extends Schema.TaggedError<
   runId: RunId,
   head: CommitSha,
   /** An operator-facing explanation of what CI on the head still lacks. */
-  message: Schema.NonEmptyString,
-}) {}
-
-/** An `on_green` item expression of the Run's loop failed, so usine applied no completion labels. */
-export class CiLabelExpressionError extends Schema.TaggedError<
-  CiLabelExpressionError,
-  Brand.Brand<"@usine/orchestrator/ci/CiLabelExpressionError">
->("@usine/orchestrator/CiLabelExpressionError")("CiLabelExpressionError", {
-  runId: RunId,
-  /** An operator-facing explanation that names the expression and its error. */
   message: Schema.NonEmptyString,
 }) {}
 
@@ -316,24 +292,19 @@ export class CiMonitor extends Context.Service<
       EnginePersistenceError
     >;
     /**
-     * Applies the completion labels of a Run whose CI wait ended because CI on its head didn't
-     * finish, then resolves the failure of `attemptId`. The labels are the handoff's and those
-     * that the Run's loop in `instance` declares in `ci.on_green`. CI on the recorded head must
-     * read green with every workflow run on it concluded in full, and the pull request must not be
-     * closed without a merge. If GitHub refuses the workflow-run read, the check rollup decides
-     * alone. Fails with `CiNotPassedError` otherwise, with `CiLabelExpressionError` if an
-     * `on_green` item expression fails, or with `RunOperationRejectedError` if the Run kept no CI
-     * handoff or `attemptId` isn't its unresolved latest failure.
+     * Applies the label changes that a Run recorded when its CI wait started, after the wait ended
+     * because CI on its head didn't finish, then resolves the failure of `attemptId`. CI on the
+     * recorded head must read green with every workflow run on it concluded in full, and the pull
+     * request must not be closed without a merge. If GitHub refuses the workflow-run read, the
+     * check rollup decides alone. Fails with `CiNotPassedError` otherwise, or with
+     * `RunOperationRejectedError` if the Run kept no CI wait or `attemptId` isn't its unresolved
+     * latest failure.
      */
     readonly applyLabelsAfterGreen: (
-      instance: LoadedInstance,
       runId: RunId,
       attemptId: AttemptId,
       operator: Option.Option<OperatorActor>,
-    ) => Effect.Effect<
-      void,
-      CiNotPassedError | CiLabelExpressionError | RunEngineError | GitHubAppError
-    >;
+    ) => Effect.Effect<void, CiNotPassedError | RunEngineError | GitHubAppError>;
   }
 >()("@usine/orchestrator/ci/CiMonitor") {
   static readonly layer = Layer.effect(
@@ -365,40 +336,6 @@ export class CiMonitor extends Context.Service<
               ).pipe(Effect.as(noWorkflowRuns)),
           ),
         );
-
-      // Returns the handoff's label changes, then those that the Run's current loop declares in
-      // `ci.on_green`, without repeats.
-      const completionLabels = Effect.fn("CiMonitor.completionLabels")(function* (
-        instance: LoadedInstance,
-        wait: RunSnapshot,
-        handoff: CiHandoff,
-      ) {
-        const { id: runId, loop: name } = wait.run;
-        yield* Effect.annotateCurrentSpan({ runId, loop: name });
-        const declared = yield* Option.match(
-          Option.fromUndefinedOr(instance.loops.find((loop) => loop.name === name)),
-          {
-            onNone: () =>
-              Effect.logInfo(
-                "The run's loop isn't configured anymore; only the handoff's label changes apply",
-                { runId, loop: name },
-              ).pipe(Effect.as(Option.none<ReadonlyArray<CiLabelMutation>>())),
-            onSome: (loop) =>
-              evaluateOnGreen(expressions, loop, {
-                repo: repositoryContext({ name: wait.repository }),
-                item: wait.event.payload,
-                pullRequest: { number: handoff.pullRequest },
-              }),
-          },
-        );
-        return {
-          mutations: distinctLabelMutations([
-            ...handoff.onGreen,
-            ...Option.getOrElse(declared, () => []),
-          ]),
-          loopSetsOnGreen: Option.isSome(declared),
-        } satisfies CompletionLabels;
-      });
 
       const applyLabels = (repository: RepositoryName, mutations: ReadonlyArray<CiLabelMutation>) =>
         Effect.forEach(
@@ -727,30 +664,25 @@ export class CiMonitor extends Context.Service<
           });
         else if (yield* settleUnfinished(unfinished, pendingChecks)) return;
         if (observed.state === "success") {
-          const evaluated = yield* completionLabels(instance, wait, handoff).pipe(Effect.result);
-          const labels = greenLabels(
-            wait,
-            handoff,
-            observed.pullRequestState === "merged",
-            evaluated,
-          );
-          if (Result.isFailure(labels)) {
+          yield* applyLabels(wait.repository, handoff.onGreen);
+          yield* Effect.logInfo("CI passed; the CI wait's label changes applied", {
+            runId,
+            head,
+            applied: handoff.onGreen.length,
+          });
+          const missing = missingLabelsMessage(wait, handoff);
+          // A merged pull request needs no label to move on.
+          if (Option.isSome(missing) && observed.pullRequestState !== "merged") {
             yield* Effect.logWarning(
-              "CI passed with no completion labels to apply; the run needs attention",
-              { runId, head, pullRequest, detail: labels.failure },
+              "CI passed, but the CI wait lacks the label changes of the Run's Loop; the run needs attention",
+              { runId, head, pullRequest, loopLabels: handoff.loopLabels },
             );
             return yield* engine.settleCi(
               runId,
               head,
-              CiPassedWithoutLabels.make({ message: labels.failure }),
+              CiPassedWithoutLabels.make({ message: missing.value }),
             );
           }
-          yield* applyLabels(wait.repository, labels.success);
-          yield* Effect.logInfo("CI passed; completion actions applied", {
-            runId,
-            head,
-            applied: labels.success.length,
-          });
           return yield* engine.settleCi(runId, head, CiPassed.make());
         }
         const failureReason =
@@ -826,15 +758,8 @@ export class CiMonitor extends Context.Service<
           repo: repositoryContext(repository),
           item: observation.projection.payload,
         });
-        const inherited = yield* completionLabels(instance, wait, handoff).pipe(
-          Effect.map(({ mutations }) => mutations),
-          Effect.catch((error) =>
-            Effect.logWarning(
-              "The fix inherits only the handoff's label changes because an on_green item expression failed",
-              { runId, head, detail: expressionFailure(wait, error) },
-            ).pipe(Effect.as(handoff.onGreen)),
-          ),
-        );
+        const inherited = handoff.onGreen;
+        const inheritedMissing = missingLoopLabels(handoff, wait.run.loop);
         const submission = yield* triggerSubmission(expressions, {
           ...fix,
           repository,
@@ -853,6 +778,7 @@ export class CiMonitor extends Context.Service<
             ...submission,
             ciFailureHead: Option.some(head),
             ciOnGreen: inherited,
+            ciInheritedMissingLabels: inheritedMissing,
           }),
         );
         yield* Effect.logInfo("CI fix routed through the fix loop's cycle budget", {
@@ -861,6 +787,10 @@ export class CiMonitor extends Context.Service<
           fixLoop: fix.loop.name,
           result: result._tag,
           inheritedActions: inherited.length,
+          inheritedLoopLabels: Option.match(inheritedMissing, {
+            onNone: () => "recorded",
+            onSome: ({ loop, reason }) => `${reason} for loop ${loop}`,
+          }),
           reason: failure.reason,
         });
         if (result._tag === "Queued") {
@@ -902,7 +832,6 @@ export class CiMonitor extends Context.Service<
       });
 
       const applyLabelsAfterGreen = Effect.fn("CiMonitor.applyLabelsAfterGreen")(function* (
-        instance: LoadedInstance,
         runId: RunId,
         attemptId: AttemptId,
         operator: Option.Option<OperatorActor>,
@@ -963,22 +892,14 @@ export class CiMonitor extends Context.Service<
           return yield* notPassed(
             `CI on head ${head} reads green, but these workflow runs on it didn't finish in full: ${workflowRunDetails([...incomplete, ...running])}.`,
           );
-        const { mutations } = yield* completionLabels(instance, failed, handoff).pipe(
-          Effect.mapError((error) =>
-            CiLabelExpressionError.make({
-              runId,
-              message: `usine applied no completion labels because ${expressionFailure(failed, error)}`,
-            }),
-          ),
-          Effect.tapError(({ message }) =>
-            Effect.logInfo("CI labels not applied; an on_green item expression failed", {
-              runId,
-              head,
-              message,
-            }),
-          ),
-        );
+        const mutations = handoff.onGreen;
         yield* applyLabels(failed.repository, mutations);
+        const missing = missingLabelsMessage(failed, handoff);
+        if (Option.isSome(missing))
+          yield* Effect.logWarning(
+            "The applied CI labels lack those of the Run's Loop; the operator applies them",
+            { runId, attemptId, head, pullRequest, detail: missing.value },
+          );
         yield* engine.resolveFailure(runId, attemptId, operator);
         yield* Effect.logInfo(
           "CI on the recorded head passed after its wait ended; completion labels applied and the failure resolved",

@@ -1776,6 +1776,7 @@ describe("Operator", () => {
         fixLoop: loopName,
         timeoutSeconds: 1800,
         onGreen: [],
+        loopLabels: "recorded",
       });
       for (const unfinishedCi of [Option.none<CiHandoff>(), Option.some(handoff)]) {
         const failed = RunSnapshot.make({

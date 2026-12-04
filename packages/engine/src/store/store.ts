@@ -36,7 +36,12 @@ import { leftoverQueries } from "./queries/leftovers.ts";
 import { persistence, submissionFromRow } from "./codec.ts";
 import { queriesFor, runTransaction } from "./queries/queries.ts";
 import type { PendingQueue, QueuedEvents } from "./queries/queue.ts";
-import type { FinishDecision, AttemptResult, StopSuppression } from "../engine/lifecycle.ts";
+import type {
+  AttemptResult,
+  CiGreenLabels,
+  FinishDecision,
+  StopSuppression,
+} from "../engine/lifecycle.ts";
 import {
   type AttemptRecoveryFailed,
   type AttemptStarted,
@@ -302,12 +307,14 @@ export class RunStore extends Context.Service<
      * Records an executor result if `attempt` is still the Run's open Attempt, committing its
      * outcome, the Step result, and the Run state together. A question or blocker also starts the
      * Loop's suppression of the Item under the rule `suppression`. A rejected report fails the
-     * Attempt, which keeps its result.
+     * Attempt, which keeps its result. A CI wait that the result starts applies the label changes
+     * of `greenLabels` when CI passes.
      */
     readonly finishAttempt: (
       attempt: Attempt,
       result: AttemptResult,
       suppression: StopSuppression,
+      greenLabels: CiGreenLabels,
     ) => Effect.Effect<FinishDecision, RunStoreError>;
     /**
      * Fails the Run's open Attempt `attemptId`, whose parent task a restart ended, without starting

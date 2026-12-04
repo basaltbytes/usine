@@ -72,6 +72,19 @@ export class ConfigurationFailureView extends Schema.TaggedClass<
 }) {}
 
 /**
+ * Green CI on a wait that lacked a Loop's label changes, because the operator changed the Loop or
+ * upgraded usine while the wait was open. The operator applies the labels; the Agent did nothing
+ * wrong.
+ */
+export class MissingLabelsFailureView extends Schema.TaggedClass<
+  MissingLabelsFailureView,
+  Brand.Brand<"@usine/orchestrator/operator/attempt/MissingLabelsFailureView">
+>("@usine/orchestrator/MissingLabelsFailureView")("MissingLabelsFailure", {
+  /** Which label changes usine didn't apply, and where the operator applies them. */
+  message: Schema.String,
+}) {}
+
+/**
  * The blocker an Agent reported when it stopped. The Item's next state opens no Run of the Loop
  * (ADR 0017).
  */
@@ -123,6 +136,7 @@ export const FailureView = Schema.Union([
   DefectFailureView,
   AgentFailureView,
   ConfigurationFailureView,
+  MissingLabelsFailureView,
   BlockedFailureView,
   QuestionFailureView,
   RunawayFailureView,

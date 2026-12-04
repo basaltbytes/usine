@@ -313,7 +313,7 @@ export class CheckoutRequest extends Schema.Class<
   ),
   /**
    * Whether the Run's Loop has a CI policy, copied into the RunSpec. If true, harvesting a
-   * success without a CI handoff verifies the pull request of the checkout's branch on origin.
+   * success verifies the pull request of the checkout's branch on origin.
    */
   requiresCi: Schema.Boolean,
   /**

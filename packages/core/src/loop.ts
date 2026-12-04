@@ -54,6 +54,23 @@ export class LoopLabelChange extends Schema.Class<
   remove: ChangedLabels,
 }) {}
 
+/**
+ * The labels that usine changes when CI on a run's pushed head passes: `add` and `remove` on the
+ * item that started the run, and `pullRequest` on the pull request whose CI passed. Every list
+ * defaults to empty, so `on_green: {}` changes no label.
+ */
+export class LoopGreenLabels extends Schema.Class<
+  LoopGreenLabels,
+  Brand.Brand<"@usine/core/loop/LoopGreenLabels">
+>("LoopGreenLabels")({
+  add: ChangedLabels,
+  remove: ChangedLabels,
+  /** The change on the pull request whose CI passed; `None` changes no label on it. */
+  pullRequest: Schema.OptionFromOptionalKey(LoopLabelChange).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
+}) {}
+
 /** A loop outcome's name: kebab-case, unique in its loop, such as `passed` or `head-moved`. */
 export const OutcomeName = Schema.String.check(
   Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u, {

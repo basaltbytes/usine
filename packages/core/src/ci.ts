@@ -1,13 +1,10 @@
-import { Array as Arr, type Brand, Match, Option, Order, Result, Schema } from "effect";
+import { Array as Arr, type Brand, Effect, Match, Option, Order, Schema } from "effect";
 import { AgentFailure, InfraFailure } from "./attempt/failure.ts";
 import { ItemNumber } from "./item.ts";
 import { jsonKey } from "./json-key.ts";
-import { LoopName } from "./loop.ts";
+import { type LoopGreenLabels, LoopName } from "./loop.ts";
 import { RunId } from "./run/id.ts";
 import { CommitSha, RepositoryName } from "./repository.ts";
-
-/** The final-answer marker that transfers CI waiting to the orchestrator. */
-export const AWAITING_CI_MARKER = "[usine:awaiting-ci]";
 
 const Labels = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique());
 
@@ -44,7 +41,35 @@ export class CiPolicy extends Schema.Class<CiPolicy, Brand.Brand<"@usine/core/ci
   timeoutSeconds: Schema.Int.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(86400)),
 }) {}
 
-/** The pushed head, fix loop, deadline, and completion actions recorded by an agent. */
+/**
+ * Why a CI wait lacks the label changes of a Loop: `unconfigured` when the Loop wasn't configured
+ * when the Attempt ended, and `unrecorded` for a wait that an earlier version recorded, which read
+ * the Loop's `ci.on_green` only when CI passed.
+ */
+export const CiMissingReason = Schema.Literals(["unconfigured", "unrecorded"]);
+export type CiMissingReason = typeof CiMissingReason.Type;
+
+/**
+ * Whether the label changes of a CI wait include those of every Loop whose changes it carries:
+ * `recorded` when they do, or the `CiMissingReason` that they don't.
+ */
+export const CiLoopLabels = Schema.Literals(["recorded", ...CiMissingReason.literals]);
+export type CiLoopLabels = typeof CiLoopLabels.Type;
+
+/** The Loop whose `labels.on_green` changes a CI wait lacks, and why. */
+export class CiMissingLoopLabels extends Schema.Class<
+  CiMissingLoopLabels,
+  Brand.Brand<"@usine/core/ci/CiMissingLoopLabels">
+>("CiMissingLoopLabels")({
+  loop: LoopName,
+  reason: CiMissingReason,
+}) {}
+
+/**
+ * A CI wait as the run records it: the pull request and pushed head that usine harvested from the
+ * checkout, the fix loop and deadline of the loop's CI policy, and the label changes to apply when
+ * CI on the head passes.
+ */
 export class CiHandoff extends Schema.Class<CiHandoff, Brand.Brand<"@usine/core/ci/CiHandoff">>(
   "CiHandoff",
 )({
@@ -52,38 +77,57 @@ export class CiHandoff extends Schema.Class<CiHandoff, Brand.Brand<"@usine/core/
   head: CommitSha,
   ...CiPolicy.fields,
   onGreen: Schema.Array(CiLabelMutation),
+  loopLabels: CiLoopLabels.pipe(
+    Schema.withDecodingDefaultTypeKey(Effect.succeed<CiLoopLabels>("unrecorded")),
+  ),
+  /**
+   * The Loop whose label changes the wait lacks when `loopLabels` isn't `recorded`: `None` for the
+   * Run's Loop, or the Loop of an earlier Run in the CI fix chain whose wait already lacked them.
+   */
+  missingLabelsOf: Schema.OptionFromOptionalKey(LoopName).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
 }) {}
 
-const HandoffFromJson = Schema.fromJsonString(
-  CiHandoff.pipe(
-    Schema.encodeKeys({
-      pullRequest: "pull_request",
-      fixLoop: "fix_loop",
-      timeoutSeconds: "timeout_seconds",
-      onGreen: "on_green",
+/**
+ * Returns the Loop whose label changes the CI wait `handoff` of a Run of `loop` lacks, and why, or
+ * `None` when the wait has them all.
+ */
+export const missingLoopLabels = (
+  handoff: CiHandoff,
+  loop: LoopName,
+): Option.Option<CiMissingLoopLabels> =>
+  handoff.loopLabels === "recorded"
+    ? Option.none()
+    : Option.some(
+        CiMissingLoopLabels.make({
+          loop: Option.getOrElse(handoff.missingLabelsOf, () => loop),
+          reason: handoff.loopLabels,
+        }),
+      );
+
+/**
+ * Returns the label changes of `labels` for a CI wait on `pullRequest`: the changes on `item`, the
+ * item that started the run, then the changes on the pull request. A change without a label is
+ * left out, and so are the item's changes when the run has no item.
+ */
+export const greenLabelMutations = (
+  labels: LoopGreenLabels,
+  item: Option.Option<ItemNumber>,
+  pullRequest: ItemNumber,
+): ReadonlyArray<CiLabelMutation> =>
+  distinctLabelMutations([
+    ...Option.match(item, {
+      onNone: () => [],
+      onSome: (number) => [
+        CiLabelMutation.make({ item: number, add: labels.add, remove: labels.remove }),
+      ],
     }),
-  ),
-);
-
-/** Whether `message` starts with `AWAITING_CI_MARKER`, ignoring leading whitespace. */
-export const handsOffCi = (message: string): boolean =>
-  message.trim().startsWith(AWAITING_CI_MARKER);
-
-/** Decodes a handoff following the marker, or returns `None` for an ordinary final answer. */
-export const ciHandoff = (
-  message: string,
-): Result.Result<Option.Option<CiHandoff>, AgentFailure> => {
-  if (!handsOffCi(message)) return Result.succeed(Option.none());
-  const answer = message.trim();
-  return Schema.decodeResult(HandoffFromJson)(answer.slice(AWAITING_CI_MARKER.length).trim(), {
-    onExcessProperty: "error",
-  }).pipe(
-    Result.map(Option.some),
-    Result.mapError((error) =>
-      AgentFailure.make({ message: `Invalid CI handoff: ${error.message}` }),
-    ),
-  );
-};
+    ...Option.match(labels.pullRequest, {
+      onNone: () => [],
+      onSome: ({ add, remove }) => [CiLabelMutation.make({ item: pullRequest, add, remove })],
+    }),
+  ]);
 
 /** CI passed for the recorded head. */
 export class CiPassed extends Schema.TaggedClass<
@@ -92,14 +136,14 @@ export class CiPassed extends Schema.TaggedClass<
 >()("CiPassed", {}) {}
 
 /**
- * CI passed for the recorded head, but usine had no label change to apply, so no loop picks up
- * the pull request. The operator applies the labels.
+ * CI passed for the recorded head, but the wait lacked the label changes of the Run's Loop, so the
+ * pull request may lack the labels that move it on. The operator applies them.
  */
 export class CiPassedWithoutLabels extends Schema.TaggedClass<
   CiPassedWithoutLabels,
   Brand.Brand<"@usine/core/ci/CiPassedWithoutLabels">
 >()("CiPassedWithoutLabels", {
-  /** An operator-facing explanation of why usine applied no labels. */
+  /** An operator-facing explanation of which label changes usine didn't apply. */
   message: Schema.NonEmptyString,
 }) {}
 
@@ -168,30 +212,17 @@ export const CiResolution = Schema.Union([
 ]);
 export type CiResolution = typeof CiResolution.Type;
 
-/** The checkout's HEAD isn't the head that the CI handoff names. */
-export class HeadMismatch extends Schema.TaggedClass<
-  HeadMismatch,
-  Brand.Brand<"@usine/core/ci/HeadMismatch">
->()("HeadMismatch", {
-  pullRequest: ItemNumber,
-  /** The head that the handoff names. */
-  handedOff: CommitSha,
-  head: CommitSha,
-}) {}
-
-/** Origin has no pull request that the handoff names or that the checkout's branch heads. */
+/** Origin has no open pull request that the checkout's branch or HEAD heads. */
 export class PullRequestNotFound extends Schema.TaggedClass<
   PullRequestNotFound,
   Brand.Brand<"@usine/core/ci/PullRequestNotFound">
 >()("PullRequestNotFound", {
-  /** The pull request that the handoff names, or `None` for a success without a handoff. */
-  pullRequest: Schema.OptionFromOptionalKey(ItemNumber),
-  /** The checkout's branch, or `None` for a handoff or a detached checkout. */
+  /** The checkout's branch, or `None` for a detached checkout. */
   branch: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
   head: CommitSha,
 }) {}
 
-/** The handoff's pull request comes from a repository other than the Run's. */
+/** The pull request at the checkout's HEAD comes from a repository other than the Run's. */
 export class RepositoryMismatch extends Schema.TaggedClass<
   RepositoryMismatch,
   Brand.Brand<"@usine/core/ci/RepositoryMismatch">
@@ -206,15 +237,30 @@ export class BranchNotAtHead extends Schema.TaggedClass<
   BranchNotAtHead,
   Brand.Brand<"@usine/core/ci/BranchNotAtHead">
 >()("BranchNotAtHead", {
-  /** The pull request that the handoff names, or `None` for a success without a handoff. */
-  pullRequest: Schema.OptionFromOptionalKey(ItemNumber),
   branch: Schema.NonEmptyString,
   /** The branch's commit on origin, or `None` if origin has no such branch. */
   branchHead: Schema.OptionFromOptionalKey(CommitSha),
   head: CommitSha,
 }) {}
 
-/** The handoff's pull request is closed or merged, so CI on it would never settle. */
+/**
+ * The checkout's HEAD wasn't the head that the agent's CI handoff named. Versions with a CI
+ * handoff recorded it; the schema decodes their results.
+ */
+export class HeadMismatch extends Schema.TaggedClass<
+  HeadMismatch,
+  Brand.Brand<"@usine/core/ci/HeadMismatch">
+>()("HeadMismatch", {
+  pullRequest: ItemNumber,
+  /** The head that the handoff named. */
+  handedOff: CommitSha,
+  head: CommitSha,
+}) {}
+
+/**
+ * The pull request that the agent's CI handoff named was closed or merged. Versions with a CI
+ * handoff recorded it; the schema decodes their results.
+ */
 export class PullRequestNotOpen extends Schema.TaggedClass<
   PullRequestNotOpen,
   Brand.Brand<"@usine/core/ci/PullRequestNotOpen">
@@ -253,47 +299,39 @@ export class VerificationTimedOut extends Schema.TaggedClass<
 
 /** The reason harvesting couldn't verify the pull request that CI waits on. */
 export const UnverifiedHandoff = Schema.Union([
-  HeadMismatch,
   PullRequestNotFound,
-  PullRequestNotOpen,
   RepositoryMismatch,
   BranchNotAtHead,
   GitHubReadFailed,
   GitReadFailed,
   VerificationTimedOut,
+  HeadMismatch,
+  PullRequestNotOpen,
 ]);
 export type UnverifiedHandoff = typeof UnverifiedHandoff.Type;
-
-const ofPullRequest = (pullRequest: Option.Option<ItemNumber>) =>
-  Option.match(pullRequest, {
-    onNone: () => "",
-    onSome: (number) => ` of pull request #${number}`,
-  });
 
 /** Returns an operator-facing sentence fragment that explains `reason`. */
 export const describeUnverifiedHandoff = (reason: UnverifiedHandoff): string =>
   Match.valueTags(reason, {
-    HeadMismatch: ({ pullRequest, handedOff, head }) =>
-      `the handoff names head ${handedOff} for pull request #${pullRequest}, but the checkout's HEAD is ${head}`,
-    PullRequestNotFound: ({ pullRequest, branch, head }) =>
-      Option.isSome(pullRequest)
-        ? `origin has no pull request #${pullRequest.value}`
-        : Option.isSome(branch)
-          ? `no open pull request has branch ${branch.value} as its head`
-          : `no open pull request has the checkout's HEAD ${head} as its head`,
-    PullRequestNotOpen: ({ pullRequest, state }) => `pull request #${pullRequest} is ${state}`,
+    PullRequestNotFound: ({ branch, head }) =>
+      Option.isSome(branch)
+        ? `no open pull request has branch ${branch.value} as its head`
+        : `no open pull request has the checkout's HEAD ${head} as its head`,
     RepositoryMismatch: ({ pullRequest, headRepository }) =>
       `pull request #${pullRequest} comes from ${Option.getOrElse(headRepository, () => "a deleted repository")}, not from the Run's repository`,
-    BranchNotAtHead: ({ pullRequest, branch, branchHead, head }) =>
+    BranchNotAtHead: ({ branch, branchHead, head }) =>
       Option.match(branchHead, {
-        onNone: () => `branch ${branch}${ofPullRequest(pullRequest)} isn't on origin`,
+        onNone: () => `branch ${branch} isn't on origin`,
         onSome: (commit) =>
-          `branch ${branch}${ofPullRequest(pullRequest)} is at ${commit} on origin, not at the checkout's HEAD ${head}`,
+          `branch ${branch} is at ${commit} on origin, not at the checkout's HEAD ${head}`,
       }),
     GitHubReadFailed: ({ message }) => `GitHub couldn't be read: ${message}`,
     GitReadFailed: ({ message }) => `git couldn't read the checkout or origin: ${message}`,
     VerificationTimedOut: ({ seconds }) =>
       `the git and GitHub reads didn't finish within ${seconds} seconds`,
+    HeadMismatch: ({ pullRequest, handedOff, head }) =>
+      `the handoff named head ${handedOff} for pull request #${pullRequest}, but the checkout's HEAD was ${head}`,
+    PullRequestNotOpen: ({ pullRequest, state }) => `pull request #${pullRequest} was ${state}`,
   });
 
 const isReadFailure = Schema.is(

@@ -707,7 +707,6 @@ describe("Task view", () => {
                   ]),
                 ]),
           Effect.succeed(AttemptWindows.make({ own: Option.none(), overlapping: [] })),
-          Option.none(),
         );
         assert.deepStrictEqual(
           facts.flatMap((fact) => (fact._tag === "Commit" ? [fact.sha] : [])).slice(0, 1),
@@ -760,6 +759,7 @@ describe("Task view", () => {
               fixLoop: LoopName.make("fix-ci"),
               timeoutSeconds: 1800,
               onGreen: [],
+              loopLabels: "recorded",
             }),
           }),
         }),

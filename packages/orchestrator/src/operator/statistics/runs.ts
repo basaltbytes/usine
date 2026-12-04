@@ -79,12 +79,24 @@ export const durationSummary = (durations: ReadonlyArray<number>): DurationSumma
 
 type Outcome = "succeeded" | "failed" | "canceled";
 
+/**
+ * Returns whether `attempt` failed only because its CI wait lacked a Loop's labels, which the
+ * operator caused by changing the Loop or upgrading usine. CI passed, so it isn't the Agent's
+ * failure.
+ */
+const missingLabels = (attempt: AttemptSummary | undefined): boolean =>
+  attempt !== undefined &&
+  Option.exists(
+    attempt.outcome,
+    (outcome) => outcome._tag === "Failed" && outcome.failure._tag === "MissingLabelsFailure",
+  );
+
 const runOutcome = (summary: RunSummary): Outcome | null => {
   switch (summary.run.state._tag) {
     case "Succeeded":
       return "succeeded";
     case "Failed":
-      return "failed";
+      return missingLabels(summary.attempts.at(-1)) ? null : "failed";
     case "Canceled":
       return "canceled";
     default:
@@ -96,7 +108,7 @@ const attemptOutcome = (attempt: AttemptSummary): Outcome | null =>
   Option.match(attempt.outcome, {
     onNone: () => null,
     onSome: ({ _tag }) =>
-      _tag === "AwaitingCi" || _tag === "HandedOff"
+      _tag === "AwaitingCi" || _tag === "HandedOff" || missingLabels(attempt)
         ? null
         : _tag === "Succeeded"
           ? "succeeded"

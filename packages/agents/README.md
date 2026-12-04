@@ -385,9 +385,9 @@ Each harness reports `ProviderAnswered` once per harness process at the model's 
 
 `reportText` relays capacity refusals with `[usine:provider-capacity]`; `reportedOutcome` restores their classification. Pi children classify the final assistant error when a turn settles, including when SDK retries are disabled or the SDK does not retry that error. A successful SDK retry completes normally.
 
-## CI handoff
+## CI waits
 
-For a loop with a CI policy, the task instructs the agent to push, record completion labels in a `[usine:awaiting-ci]` JSON answer, and end its session. The coordinator completes the attempt with that answer unchanged. usine checks the harvested PR head and waits for CI before applying those labels. The agent must leave completion labels for the monitor. Other loops retain ordinary final answers.
+For a loop with a CI policy, the task instructs the agent to push to the pull request's branch and end its session without waiting for CI. The agent ends with an ordinary report. usine reads the pull request and the pushed head from the checkout and waits for CI. For other loops, the fixed instructions treat a pending CI check as unfinished work.
 
 ## Schema contracts
 

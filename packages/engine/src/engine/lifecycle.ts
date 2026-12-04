@@ -1,5 +1,5 @@
 import { type Agent, sameAgent } from "@usine/core/agent";
-import type { OutcomeName } from "@usine/core/loop";
+import type { LoopGreenLabels, OutcomeName } from "@usine/core/loop";
 import type { CommitSha } from "@usine/core/repository";
 import { ItemNumber } from "@usine/core/item";
 import type { OperatorActor } from "@usine/core/operator";
@@ -12,13 +12,15 @@ import {
   shouldAutoRetry,
 } from "@usine/core/attempt";
 import {
-  ciHandoff,
   CiHandoff,
   type CiLabelMutation,
+  type CiMissingLoopLabels,
   type CiPolicy,
+  distinctLabelMutations,
+  greenLabelMutations,
   unverifiedHandoffFailure,
 } from "@usine/core/ci";
-import { AttemptFailure, AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
+import { AttemptFailure, AgentFailure, type InfraFailure } from "@usine/core/attempt/failure";
 import {
   AttemptAwaitingCi,
   AttemptCanceled,
@@ -171,19 +173,60 @@ const failRunningAttempt = (
 };
 
 /**
+ * The label changes that a CI wait started by an Attempt applies when CI passes: `inherited`, which
+ * a CI fix took over from its source wait, then the Loop's `labels.on_green` for `item`, the Item
+ * that started the Run, and the waited pull request. `inheritedMissing` names the Loop whose
+ * changes the source wait lacked. `loop` is `None` when the Loop isn't configured anymore, and for
+ * a Run without a CI policy, which starts no wait.
+ */
+export interface CiGreenLabels {
+  readonly inherited: ReadonlyArray<CiLabelMutation>;
+  readonly inheritedMissing: Option.Option<CiMissingLoopLabels>;
+  readonly loop: Option.Option<LoopGreenLabels>;
+  readonly item: Option.Option<ItemNumber>;
+}
+
+/**
+ * Returns whether the wait's label changes include those of every Loop they carry, and which Loop
+ * they lack otherwise: the Run's Loop when it isn't configured, else the Loop that the source wait
+ * of a CI fix lacked.
+ */
+const ciWaitLoopLabels = (
+  labels: CiGreenLabels,
+): Pick<CiHandoff, "loopLabels" | "missingLabelsOf"> =>
+  Option.isNone(labels.loop)
+    ? { loopLabels: "unconfigured", missingLabelsOf: Option.none() }
+    : Option.match(labels.inheritedMissing, {
+        onNone: () => ({ loopLabels: "recorded", missingLabelsOf: Option.none() }),
+        onSome: ({ loop, reason }) => ({ loopLabels: reason, missingLabelsOf: Option.some(loop) }),
+      });
+
+/** Returns the label changes of `labels` for a CI wait on `pullRequest`, without repeats. */
+const ciWaitLabels = (labels: CiGreenLabels, pullRequest: ItemNumber) =>
+  distinctLabelMutations([
+    ...labels.inherited,
+    ...Option.match(labels.loop, {
+      onNone: () => [],
+      onSome: (declared) => greenLabelMutations(declared, labels.item, pullRequest),
+    }),
+  ]);
+
+/**
  * Returns the changes for the executor result of `attemptId`. A capacity refusal always retries;
  * an infrastructure failure retries up to 3 Attempts in total, without those that a provider
- * refused for capacity. A late or repeated result returns `Unchanged`. A success that
- * CI must wait on, without a verified pull request at its head, fails with the failure for the
- * result's `unverifiedHandoff`. A report that the completion check rejected fails with the
- * check's failure, before the CI checks, which read the handoff from that report.
+ * refused for capacity. A late or repeated result returns `Unchanged`. A report without an
+ * applicable Loop outcome fails with its failure. A success with an outcome, or of a Loop without
+ * a CI `policy`, succeeds. Any other success waits for CI on the pull request that harvesting
+ * verified at the pushed head, with the label changes of `greenLabels`, or fails with the reason
+ * in the result's `unverifiedHandoff`. A wait without the Loop's labels records that they're
+ * missing, so that green CI asks the operator for them.
  */
 export const finishAttempt = (
   current: RunProgress,
   attemptId: AttemptId,
   result: AttemptResult,
-  policy: Option.Option<CiPolicy> = Option.none(),
-  inheritedOnGreen: ReadonlyArray<CiLabelMutation> = [],
+  policy: Option.Option<CiPolicy>,
+  greenLabels: CiGreenLabels,
 ): FinishDecision => {
   const running = runningAttempt(current, attemptId);
   if (Result.isFailure(running)) return running.failure;
@@ -205,39 +248,25 @@ export const finishAttempt = (
         )
       : failRunningAttempt(current, state, attempt, failed);
   }
-  const handoff = ciHandoff(completed.success.message);
-  if (Result.isFailure(handoff)) {
-    return failRunningAttempt(current, state, attempt, handoff.failure);
-  }
-  const pullRequest = completed.success.facts.find(
+  const succeeded: RunSucceeded = {
+    _tag: "RunSucceeded",
+    attempt,
+    outcome: AttemptSucceeded.make(),
+    state: RunState.succeed(state),
+    result: completed.success,
+  };
+  // An outcome reaches a Loop with a CI policy only when the Attempt pushed no new head.
+  if (Option.isNone(policy) || Option.isSome(completed.success.outcome)) return succeeded;
+  const pushed = completed.success.facts.find(
     (fact) => fact._tag === "PullRequest" && Option.isSome(fact.head),
   );
-  const required = Option.match(policy, {
-    onNone: () => handoff.success,
-    onSome: (ci) =>
-      Option.match(handoff.success, {
-        onSome: (recorded) => Option.some(CiHandoff.make({ ...recorded, ...ci })),
-        onNone: () =>
-          pullRequest?._tag === "PullRequest" && Option.isSome(pullRequest.head)
-            ? Option.some(
-                CiHandoff.make({
-                  ...ci,
-                  pullRequest: ItemNumber.make(pullRequest.number),
-                  head: pullRequest.head.value,
-                  onGreen: [],
-                }),
-              )
-            : Option.none(),
-      }),
-  });
-  // A result without a recorded reason was harvested before harvesting verified pull requests.
-  const { unverifiedHandoff } = completed.success;
-  if (Option.isSome(policy) && Option.isNone(required))
+  if (pushed?._tag !== "PullRequest" || Option.isNone(pushed.head))
     return failRunningAttempt(
       current,
       state,
       attempt,
-      Option.match(unverifiedHandoff, {
+      // A result without a recorded reason was harvested before harvesting verified pull requests.
+      Option.match(completed.success.unverifiedHandoff, {
         onSome: unverifiedHandoffFailure,
         onNone: () =>
           AgentFailure.make({
@@ -246,47 +275,20 @@ export const finishAttempt = (
           }),
       }),
     );
-  if (Option.isSome(required)) {
-    const request = CiHandoff.make({
-      ...required.value,
-      onGreen: [...inheritedOnGreen, ...required.value.onGreen],
-    });
-    if (
-      !completed.success.facts.some(
-        (fact) =>
-          fact._tag === "PullRequest" &&
-          fact.number === request.pullRequest &&
-          Option.contains(fact.head, request.head),
-      )
-    ) {
-      return failRunningAttempt(
-        current,
-        state,
-        attempt,
-        Option.match(unverifiedHandoff, {
-          onSome: unverifiedHandoffFailure,
-          onNone: () =>
-            InfraFailure.make({
-              message:
-                "The CI handoff has no harvested pull request for the checkout's pushed head",
-              cause: { pullRequest: request.pullRequest, head: request.head },
-            }),
-        }),
-      );
-    }
-    return {
-      _tag: "RunAwaitingCi",
-      attempt,
-      outcome: AttemptAwaitingCi.make(),
-      state: RunState.AwaitingCi.make({ handoff: request }),
-      result: completed.success,
-    };
-  }
+  const pullRequest = ItemNumber.make(pushed.number);
   return {
-    _tag: "RunSucceeded",
+    _tag: "RunAwaitingCi",
     attempt,
-    outcome: AttemptSucceeded.make(),
-    state: RunState.succeed(state),
+    outcome: AttemptAwaitingCi.make(),
+    state: RunState.AwaitingCi.make({
+      handoff: CiHandoff.make({
+        ...policy.value,
+        pullRequest,
+        head: pushed.head.value,
+        onGreen: ciWaitLabels(greenLabels, pullRequest),
+        ...ciWaitLoopLabels(greenLabels),
+      }),
+    }),
     result: completed.success,
   };
 };

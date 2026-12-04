@@ -44,7 +44,7 @@ const checkout: DurableCheckout = {
 };
 
 describe("durable session settlement", () => {
-  it.live("passes the final CI handoff to checkout harvesting", () =>
+  it.live("harvests the checkout of a report that ends with the old CI handoff as text", () =>
     Effect.gen(function* () {
       const head = CommitSha.make("b".repeat(40));
       const message = `[usine:awaiting-ci]\n${jsonKey({ pull_request: 71, head, fix_loop: "fix", timeout_seconds: 1800, on_green: [] })}`;
@@ -53,17 +53,15 @@ describe("durable session settlement", () => {
         const session = yield* durableSessionFor({ interruptGrace: "1 second" });
         const completed = yield* session.launch(workspace, recording().sink, {
           ...checkout,
-          harvest: (_windows, handoff) =>
+          harvest: () =>
             Effect.succeed({
-              facts: Option.toArray(handoff).map((request) =>
+              facts: [
                 PullRequest.make({
-                  number: request.pullRequest,
-                  url: new URL(
-                    `https://github.com/${workspace.spec.repository}/pull/${request.pullRequest}`,
-                  ),
-                  head: Option.some(request.head),
+                  number: 71,
+                  url: new URL(`https://github.com/${workspace.spec.repository}/pull/71`),
+                  head: Option.some(head),
                 }),
-              ),
+              ],
               unverifiedHandoff: Option.none(),
             }),
         });

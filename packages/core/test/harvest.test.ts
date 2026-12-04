@@ -13,9 +13,6 @@ import {
   harvestFacts,
   harvestPostedComments,
 } from "../src/step/harvest.ts";
-import { CiHandoff } from "../src/ci.ts";
-import { ItemNumber } from "../src/item.ts";
-import { LoopName } from "../src/loop.ts";
 import type { StepResultFact } from "../src/step/result.ts";
 import { BotLogin } from "../src/worker.ts";
 
@@ -78,7 +75,6 @@ const harvest = (
   github: ReadonlyArray<readonly [string, Answer]> = [],
   harvested: HarvestSpec = spec,
   windows: AttemptWindowsRead<CommandFailed> = Effect.succeed(ALONE),
-  handoff: Option.Option<CiHandoff> = Option.none(),
 ) => {
   const commands: Array<string> = [];
   const warnings: Array<string> = [];
@@ -99,7 +95,6 @@ const harvest = (
       return answers.get(line) ?? Effect.die(`unexpected command ${line}`);
     },
     windows,
-    handoff,
   ).pipe(
     Effect.map(({ facts, unverifiedHandoff }) => ({
       facts,
@@ -119,33 +114,35 @@ const harvest = (
   );
 };
 
-/** Returns GitHub's REST response for an open pull request of `acme/demo` whose head is `sha`. */
+/**
+ * Returns GitHub's REST response for a pull request into `acme/demo`, which has repository ID 1,
+ * whose head is `sha`. It's open and comes from `acme/demo` unless `state`, `mergedAt`, or `repo`
+ * say otherwise.
+ */
 const pullResponse = (
   number: number,
   sha: CommitSha,
-  { state = "open", mergedAt = null }: { state?: string; mergedAt?: string | null } = {},
+  {
+    state = "open",
+    mergedAt = null,
+    repo = { id: 1, full_name: "acme/demo" },
+  }: {
+    state?: string;
+    mergedAt?: string | null;
+    repo?: { readonly id: number; readonly full_name: string };
+  } = {},
 ) => ({
   number,
   html_url: `https://github.com/acme/demo/pull/${number}`,
   state,
   merged_at: mergedAt,
-  head: { sha, ref: "usine/fix", repo: { id: 1, full_name: "acme/demo" } },
+  head: { sha, ref: "usine/fix", repo },
   base: { repo: { id: 1 } },
 });
 
 const GH_FAILED = CommandFailed.make({ message: "gh exited with code 1" });
 const PULL_71 = "gh api repos/acme/demo/pulls/71";
 const LS_REMOTE = "git ls-remote origin refs/heads/* refs/pull/*/head";
-const HANDOFF_71 = Option.some(
-  CiHandoff.make({
-    pullRequest: ItemNumber.make(71),
-    head: HEAD,
-    fixLoop: LoopName.make("fix"),
-    timeoutSeconds: 1800,
-    onGreen: [],
-  }),
-);
-
 const NEVER_ASKED: Answer = Effect.die("the final commit was never pushed");
 const BOT = "usine-test[bot]";
 const SINCE = "2026-10-19T12:00:00Z";
@@ -202,108 +199,6 @@ describe("harvesting an Attempt's facts", () => {
     }),
   );
 
-  // GitHub answers for a renamed repository under its new name, so repositories match by ID.
-  it.effect.each([
-    { branchHead: HEAD, repository: { id: 1, full_name: "acme/old-demo" }, expected: [71, 72] },
-    { branchHead: OTHER, repository: { id: 1, full_name: "acme/demo" }, expected: [] },
-    { branchHead: HEAD, repository: { id: 2, full_name: "acme/demo" }, expected: [] },
-  ])(
-    "verifies a handoff with a stale PR head from $repository.full_name at $branchHead",
-    ({ branchHead, repository, expected }) =>
-      Effect.gen(function* () {
-        const { facts, warnings } = yield* harvest(
-          [`${branchHead}\trefs/heads/usine/fix`, `${HEAD}\trefs/heads/unrelated`],
-          pages(pullResponse(71, HEAD), pullResponse(72, HEAD)),
-          [
-            [
-              "gh api repos/acme/demo/pulls/71",
-              Effect.succeed([
-                jsonKey({
-                  ...pullResponse(71, BASE),
-                  head: { sha: BASE, ref: "usine/fix", repo: repository },
-                }),
-              ]),
-            ],
-          ],
-          spec,
-          Effect.succeed(ALONE),
-          Option.some(
-            CiHandoff.make({
-              pullRequest: ItemNumber.make(71),
-              head: HEAD,
-              fixLoop: LoopName.make("fix"),
-              timeoutSeconds: 1800,
-              onGreen: [],
-            }),
-          ),
-        );
-        assert.deepStrictEqual(
-          facts.flatMap((fact) =>
-            fact._tag === "PullRequest" && Option.contains(fact.head, HEAD) ? [fact.number] : [],
-          ),
-          expected,
-        );
-        assert.deepStrictEqual(warnings, []);
-      }),
-  );
-
-  it.effect("names a merged handoff pull request as merged", () =>
-    Effect.gen(function* () {
-      const { unverifiedHandoff } = yield* harvest(
-        [`${HEAD}\trefs/heads/usine/fix`, `${HEAD}\trefs/pull/71/head`],
-        NEVER_ASKED,
-        [
-          [
-            PULL_71,
-            Effect.succeed([
-              jsonKey(
-                pullResponse(71, HEAD, { state: "closed", mergedAt: "2026-10-19T12:05:00Z" }),
-              ),
-            ]),
-          ],
-        ],
-        spec,
-        Effect.succeed(ALONE),
-        HANDOFF_71,
-      );
-      assert(Option.isSome(unverifiedHandoff));
-      assert(unverifiedHandoff.value._tag === "PullRequestNotOpen");
-      assert.strictEqual(unverifiedHandoff.value.state, "merged");
-    }),
-  );
-
-  it.effect(
-    "adds only the open pull requests from the Run's repository at the handoff's head",
-    () =>
-      Effect.gen(function* () {
-        const { facts, infos } = yield* harvest(
-          [`${HEAD}\trefs/heads/usine/fix`, `${HEAD}\trefs/pull/71/head`],
-          pages(
-            pullResponse(71, HEAD),
-            pullResponse(72, HEAD),
-            pullResponse(73, HEAD, { state: "closed" }),
-            pullResponse(74, HEAD, { state: "closed", mergedAt: "2026-10-19T12:05:00Z" }),
-            {
-              ...pullResponse(75, HEAD),
-              head: { sha: HEAD, ref: "fix", repo: { id: 2, full_name: "someone/demo" } },
-            },
-          ),
-          [[PULL_71, Effect.succeed([jsonKey(pullResponse(71, HEAD))])]],
-          spec,
-          Effect.succeed(ALONE),
-          HANDOFF_71,
-        );
-        assert.deepStrictEqual(
-          facts.flatMap((fact) => (fact._tag === "PullRequest" ? [fact.number] : [])),
-          [71, 72],
-        );
-        assert.deepInclude(infos, [
-          "Left out the indexed pull requests at the handoff's head that aren't open or come from another repository",
-          { attemptId: spec.attemptId, repository: spec.repository, pullRequests: [73, 74, 75] },
-        ]);
-      }),
-  );
-
   it.effect.each([
     { pullRequestHead: HEAD, verified: [71] },
     { pullRequestHead: OTHER, verified: [] },
@@ -328,6 +223,52 @@ describe("harvesting an Attempt's facts", () => {
       }),
   );
 
+  it.effect.each([
+    {
+      pullRequest: "from a renamed repository with the Run's repository ID",
+      response: { repo: { id: 1, full_name: "acme/renamed" } },
+      verified: [71],
+      reason: Option.none(),
+    },
+    {
+      pullRequest: "from another repository",
+      response: { repo: { id: 2, full_name: "someone/demo" } },
+      verified: [],
+      reason: Option.some("RepositoryMismatch"),
+    },
+    {
+      pullRequest: "that is closed",
+      response: { state: "closed" },
+      verified: [],
+      reason: Option.some("PullRequestNotFound"),
+    },
+    {
+      pullRequest: "that is merged",
+      response: { state: "closed", mergedAt: "2026-10-19T12:01:00Z" },
+      verified: [],
+      reason: Option.some("PullRequestNotFound"),
+    },
+  ])(
+    "verifies a detached HEAD's pull request ref read by number only if it's open from the Run's repository: $pullRequest",
+    ({ response, verified, reason }) =>
+      Effect.gen(function* () {
+        const { facts, unverifiedHandoff } = yield* harvest(
+          [`${HEAD}\trefs/pull/71/head`],
+          NEVER_ASKED,
+          [[PULL_71, Effect.succeed([jsonKey(pullResponse(71, HEAD, response))])]],
+          { ...spec, requiresCi: true },
+        );
+        assert.deepStrictEqual(
+          facts.flatMap((fact) => (fact._tag === "PullRequest" ? [fact.number] : [])),
+          verified,
+        );
+        assert.deepStrictEqual(
+          Option.map(unverifiedHandoff, ({ _tag }) => _tag),
+          reason,
+        );
+      }),
+  );
+
   it.effect("keeps the runner's error as the cause of a failed git read", () =>
     Effect.gen(function* () {
       const failure = CommandFailed.make({ message: "git exited with code 128" });
@@ -335,9 +276,7 @@ describe("harvesting an Attempt's facts", () => {
         [],
         NEVER_ASKED,
         [[LS_REMOTE, Effect.fail(failure)]],
-        spec,
-        Effect.succeed(ALONE),
-        HANDOFF_71,
+        { ...spec, requiresCi: true },
       );
       assert(Option.isSome(unverifiedHandoff));
       assert(unverifiedHandoff.value._tag === "GitReadFailed");
@@ -351,14 +290,10 @@ describe("harvesting an Attempt's facts", () => {
   ])("keeps the last error as the cause of $read of GitHub after retries", ({ answer, cause }) =>
     Effect.gen(function* () {
       const running = yield* Effect.forkChild(
-        harvest(
-          [`${HEAD}\trefs/heads/usine/fix`, `${HEAD}\trefs/pull/71/head`],
-          NEVER_ASKED,
-          [[PULL_71, answer]],
-          spec,
-          Effect.succeed(ALONE),
-          HANDOFF_71,
-        ),
+        harvest([`${HEAD}\trefs/pull/71/head`], NEVER_ASKED, [[PULL_71, answer]], {
+          ...spec,
+          requiresCi: true,
+        }),
       );
       // The two retries wait about 1 and 3 seconds, with jitter.
       yield* TestClock.adjust("5 seconds");

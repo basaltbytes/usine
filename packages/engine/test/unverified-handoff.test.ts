@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { AttemptWindows } from "@usine/core/attempt";
-import { ciHandoff, CiPolicy } from "@usine/core/ci";
+import { CiPolicy } from "@usine/core/ci";
 import { Event } from "@usine/core/event";
 import { jsonKey } from "@usine/core/json-key";
 import { LoopName } from "@usine/core/loop";
@@ -16,6 +16,7 @@ import type { StepExecution } from "../src/step-executor.ts";
 import { RunStore } from "../src/store/store.ts";
 import { withRunStore } from "./store/support.ts";
 import { submission } from "./support.ts";
+import { noGreenLabels } from "./store/fixtures.ts";
 
 class GhFailed extends Schema.TaggedError<GhFailed, { readonly Brand: unique symbol }>()(
   "GhFailed",
@@ -41,8 +42,9 @@ const URL_815 = "https://github.com/basaltbytes/usine/pull/815";
 
 const policy = CiPolicy.make({ fixLoop: LoopName.make("fix"), timeoutSeconds: 3600 });
 
+/** A report that ends as earlier versions asked, with a handoff that names `head` and labels. */
 const handoff = (head: CommitSha) =>
-  `[usine:awaiting-ci]\n${jsonKey({ pull_request: 815, head, fix_loop: "fix", timeout_seconds: 3600, on_green: [] })}`;
+  `[usine:awaiting-ci]\n${jsonKey({ pull_request: 815, head, fix_loop: "fix", timeout_seconds: 3600, on_green: [{ item: 815, add: ["ready-for-review"], remove: [] }] })}`;
 
 const OWN = { id: 1, full_name: "basaltbytes/usine" };
 const FORK = { id: 2, full_name: "someone/usine" };
@@ -183,7 +185,6 @@ const finishHarvested = (
           },
           scripted(checkout, commands),
           Effect.succeed(AttemptWindows.make({ own: Option.none(), overlapping: [] })),
-          Result.getOrElse(ciHandoff(message), () => Option.none()),
         ),
       ).pipe(
         Effect.provide(
@@ -199,6 +200,7 @@ const finishHarvested = (
         execution.attempt,
         Result.succeed(StepResult.make({ message, ...harvest })),
         "UnlessUnmatched",
+        noGreenLabels,
       );
       const snapshot = yield* store.snapshot(runId);
       const failure = Option.flatMap(snapshot.attempts[0]?.outcome ?? Option.none(), (outcome) =>
@@ -302,27 +304,10 @@ it.live(
 
 it.live.each([
   {
-    reason: "HeadMismatch",
-    message: handoff(OTHER),
-    checkout: { branch: BRANCH, origin: [branchAt(OTHER), PULL_REF], github: [] },
-    failure: "AgentFailure",
-    detail: `the handoff names head ${OTHER} for pull request #815, but the checkout's HEAD is ${HEAD}`,
-    reads: 0,
-  },
-  {
-    reason: "PullRequestNotFound",
-    message: handoff(HEAD),
-    checkout: { branch: BRANCH, origin: [branchAt(HEAD)], github: [[PULL_REQUEST, [ghFailed]]] },
-    failure: "AgentFailure",
-    detail: "origin has no pull request #815",
-    reads: 1,
-  },
-  {
     reason: "RepositoryMismatch",
-    message: handoff(HEAD),
     checkout: {
-      branch: BRANCH,
-      origin: [branchAt(HEAD), PULL_REF],
+      branch: "",
+      origin: [PULL_REF],
       github: [[PULL_REQUEST, [pullRequest(BRANCH, FORK)]]],
     },
     failure: "AgentFailure",
@@ -331,10 +316,9 @@ it.live.each([
   },
   {
     reason: "VerificationTimedOut",
-    message: handoff(HEAD),
     checkout: {
-      branch: BRANCH,
-      origin: [branchAt(HEAD), PULL_REF],
+      branch: "",
+      origin: [PULL_REF],
       github: [[PULL_REQUEST, [Effect.never]]],
     },
     failure: "InfraFailure",
@@ -343,10 +327,9 @@ it.live.each([
   },
   {
     reason: "GitHubReadFailed on invalid output after retries",
-    message: handoff(HEAD),
     checkout: {
-      branch: BRANCH,
-      origin: [branchAt(HEAD), PULL_REF],
+      branch: "",
+      origin: [PULL_REF],
       github: [[PULL_REQUEST, [Effect.succeed(["invalid JSON"])]]],
     },
     failure: "InfraFailure",
@@ -355,16 +338,15 @@ it.live.each([
   },
 ] satisfies ReadonlyArray<{
   readonly reason: string;
-  readonly message: string;
   readonly checkout: Checkout;
   readonly failure: "AgentFailure" | "InfraFailure";
   readonly detail: string;
   readonly reads: number;
 }>)(
-  "an unverified CI handoff ($reason) fails with an $failure that names the reason",
-  ({ message, checkout, failure, detail, reads }) =>
+  "an unverified pull request ($reason) fails with an $failure that names the reason",
+  ({ checkout, failure, detail, reads }) =>
     Effect.gen(function* () {
-      const finished = yield* finishHarvested(message, checkout);
+      const finished = yield* finishHarvested("Finished the change.", checkout);
       assert.strictEqual(
         finished.decision._tag,
         failure === "InfraFailure" ? "RetryAttempt" : "RunFailed",
@@ -389,39 +371,26 @@ it.live.each([
 );
 
 it.live(
-  "a CI handoff from a renamed repository keeps its pull request when the index can't be read",
+  "a report that still ends with the old CI handoff waits on the harvested head without its labels",
   () =>
     Effect.gen(function* () {
-      const finished = yield* finishHarvested(handoff(HEAD), {
+      const finished = yield* finishHarvested(handoff(OTHER), {
         branch: BRANCH,
-        origin: [branchAt(HEAD), PULL_REF],
+        origin: [branchAt(HEAD)],
         github: [
-          // GitHub answers for the renamed repository under its old name.
-          [PULL_REQUEST, [pullRequest(BRANCH, { id: 1, full_name: "basaltbytes/old-usine" })]],
-          [INDEX, [ghFailed]],
+          [BRANCH_PULL_REQUESTS, [Effect.succeed([jsonKey([pullResponse({ head: HEAD })])])]],
         ],
       });
-      assert(finished.decision._tag === "RunAwaitingCi");
-      assert.deepStrictEqual(
-        finished.decision.result.facts.flatMap((fact) =>
-          fact._tag === "PullRequest" && Option.contains(fact.head, HEAD) ? [fact.number] : [],
-        ),
-        [815],
-      );
-      assert.lengthOf(
-        finished.warnings.filter(
-          (logged) =>
-            Array.isArray(logged) &&
-            logged[0] ===
-              "Pull request discovery failed; keeping only the CI handoff's pull request",
-        ),
-        1,
-      );
+      assert.strictEqual(finished.decision._tag, "RunAwaitingCi");
+      assert(finished.state._tag === "AwaitingCi");
+      assert.strictEqual(finished.state.handoff.head, HEAD);
+      assert.strictEqual(finished.state.handoff.pullRequest, 815);
+      assert.deepStrictEqual(finished.state.handoff.onGreen, []);
     }),
 );
 
 it.live(
-  "a CI loop's success without a handoff fails with an AgentFailure when the pushed branch has no open pull request",
+  "a CI loop's success fails with an AgentFailure when the pushed branch has no open pull request",
   () =>
     Effect.gen(function* () {
       const finished = yield* finishHarvested("Finished the change.", {

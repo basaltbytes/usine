@@ -1,7 +1,8 @@
 import { catalog } from "@usine/agents/harness";
 import { boardRepositories } from "./project/operations.ts";
 import { StepName } from "@usine/core/step";
-import { ApprovalRequirement, LoopName } from "@usine/core/loop";
+import { CiPolicy } from "@usine/core/ci";
+import { ApprovalRequirement, LoopGreenLabels, LoopName } from "@usine/core/loop";
 import {
   ExpressionEngine,
   type ExpressionCheckError,
@@ -20,6 +21,7 @@ import {
   Schema,
   SchemaGetter,
   SchemaIssue,
+  SchemaTransformation,
   Struct,
 } from "effect";
 import { splitMarkdown } from "./frontmatter.ts";
@@ -32,10 +34,15 @@ import {
   UndeclaredTriggerLabelWarning,
   UndeclaredLabelChangeWarning,
 } from "./instance/diagnostics.ts";
-import { ciWithoutOutcomes, disjointLabelChanges, scheduleWithoutLabels } from "./checks.ts";
+import {
+  ciOutcomesOnPullRequestLoops,
+  ciWithGreenLabels,
+  disjointLabelChanges,
+  pullRequestGreenLabels,
+  scheduleWithoutLabels,
+} from "./checks.ts";
 import {
   declaredLabelNames,
-  LoopCiPolicy,
   LoopFile,
   LoopLabels,
   loopPath,
@@ -55,7 +62,7 @@ import {
 import { UsineConfig } from "./factory.ts";
 import { ValidSelector } from "./selector.ts";
 import { Effort, ModelId } from "@usine/core/agent/brain";
-import { environmentFor, onGreenEnvironmentFor } from "./payload-slices.ts";
+import { environmentFor } from "./payload-slices.ts";
 import { parseYamlDocument } from "./yaml/document.ts";
 import { writeYaml } from "./yaml/writer.ts";
 import { loopReferenceFailure, type ReferenceIndex } from "./instance/references.ts";
@@ -99,6 +106,29 @@ const TriggerFromYaml = Schema.Union([
   ),
 ]);
 
+// `on_green.pull_request` is nested, so the YAML form of `labels` renames its keys in two levels.
+const LoopLabelsFromYaml = LoopLabels.mapFields(
+  Struct.assign({
+    onGreen: Schema.OptionFromOptionalKey(
+      LoopGreenLabels.pipe(Schema.encodeKeys({ pullRequest: "pull_request" })),
+    ),
+  }),
+).pipe(
+  Schema.encodeKeys({
+    onStart: "on_start",
+    onQuestion: "on_question",
+    onBlocked: "on_blocked",
+    onGreen: "on_green",
+  }),
+  Schema.decodeTo(
+    Schema.toType(LoopLabels),
+    SchemaTransformation.transform({
+      decode: (fields) => LoopLabels.make(fields),
+      encode: (labels) => ({ ...labels }),
+    }),
+  ),
+);
+
 class LoopFrontmatter extends Schema.Class<
   LoopFrontmatter,
   Brand.Brand<"@usine/config/parser/LoopFrontmatter">
@@ -112,31 +142,26 @@ class LoopFrontmatter extends Schema.Class<
     maxCycles: LoopFile.fields.maxCycles,
     permissions: LoopFile.fields.permissions,
     ci: Schema.OptionFromOptionalKey(
-      LoopCiPolicy.pipe(
+      CiPolicy.pipe(
         Schema.encodeKeys({
           fixLoop: "fix_loop",
           timeoutSeconds: "timeout_seconds",
-          onGreen: "on_green",
         }),
       ),
     ),
-    labels: Schema.OptionFromOptionalKey(
-      LoopLabels.pipe(
-        Schema.encodeKeys({
-          onStart: "on_start",
-          onQuestion: "on_question",
-          onBlocked: "on_blocked",
-        }),
-      ),
-    ),
+    labels: Schema.OptionFromOptionalKey(LoopLabelsFromYaml),
     priority: Schema.OptionFromOptionalKey(LoopPriority),
   }).check(
     scheduleWithoutLabels("labels"),
-    ciWithoutOutcomes(["labels", "outcomes"]),
+    ciWithGreenLabels(["labels", "on_green"]),
+    pullRequestGreenLabels(["labels", "on_green", "pull_request"]),
+    ciOutcomesOnPullRequestLoops(["labels", "outcomes"]),
     disjointLabelChanges("labels", {
       onStart: "on_start",
       onQuestion: "on_question",
       onBlocked: "on_blocked",
+      onGreen: "on_green",
+      pullRequest: "pull_request",
       outcomes: "outcomes",
     }),
   ),
@@ -146,11 +171,54 @@ const AuthoredLoopFrontmatter = LoopFrontmatter.pipe(
   Schema.encodeKeys({ maxCycles: "max_cycles" }),
 );
 
+const jsonObject = Schema.decodeUnknownOption(Schema.JsonObject);
+
 /**
- * The loop key that earlier versions read for the labels that proved a run's success, as authored
- * and as stored. A loop that has it fails validation with `RETIRED_OUTCOME_LABELS_MESSAGE`.
+ * The form of a loop value: `authored` as a loop file's frontmatter, with snake_case keys, or
+ * `stored` as the configuration store keeps it, with camelCase keys and encoded `Option` fields.
  */
-const RETIRED_OUTCOME_LABEL_KEYS = { authored: "outcome_labels", stored: "outcomeLabels" } as const;
+export type LoopForm = "authored" | "stored";
+
+/** Where a form of a loop value keeps the keys that earlier versions read. */
+interface RetiredLoopKeys {
+  /**
+   * The key of the labels that proved a run's success. A loop that has it fails validation with
+   * `RETIRED_OUTCOME_LABELS_MESSAGE`, unless it holds the empty list.
+   */
+  readonly outcomeLabels: string;
+  /** The key of `on_green` in the `ci` settings. */
+  readonly ciOnGreen: string;
+  /** Returns the `ci` settings of loop `fields`, or `None`. */
+  readonly ciSettings: (fields: Schema.JsonObject) => Option.Option<Schema.JsonObject>;
+  /** Returns loop `fields` with `settings` as their `ci` settings. */
+  readonly withCiSettings: (
+    fields: Schema.JsonObject,
+    settings: Schema.JsonObject,
+  ) => Schema.JsonObject;
+}
+
+const jsonObjectAt = (fields: Schema.JsonObject, key: string) =>
+  Object.hasOwn(fields, key) ? jsonObject(fields[key]) : Option.none();
+
+const RETIRED_LOOP_KEYS = {
+  authored: {
+    outcomeLabels: "outcome_labels",
+    ciOnGreen: "on_green",
+    ciSettings: (fields) => jsonObjectAt(fields, "ci"),
+    withCiSettings: (fields, settings) => ({ ...fields, ci: settings }),
+  },
+  stored: {
+    outcomeLabels: "outcomeLabels",
+    ciOnGreen: "onGreen",
+    ciSettings: (fields) =>
+      Option.flatMap(jsonObjectAt(fields, "ci"), (option) => jsonObjectAt(option, "value")),
+    withCiSettings: (fields, settings) =>
+      Option.match(jsonObjectAt(fields, "ci"), {
+        onNone: () => fields,
+        onSome: (option) => ({ ...fields, ci: { ...option, value: settings } }),
+      }),
+  },
+} satisfies Record<LoopForm, RetiredLoopKeys>;
 
 /** The validation message of a loop that still declares `outcome_labels`. */
 export const RETIRED_OUTCOME_LABELS_MESSAGE =
@@ -166,40 +234,79 @@ const declaresRetiredOutcomeLabels = (fields: Schema.JsonObject, key: string): b
 };
 
 /**
- * Returns `fields` without the retired outcome labels `key` when it holds the empty list, or
- * `None` when it doesn't.
+ * Returns loop `fields` in `form` without the retired outcome labels when they hold the empty
+ * list, or `None` when they don't.
  */
 export const withoutEmptyOutcomeLabels = (
   fields: Schema.JsonObject,
-  authored: boolean,
+  form: LoopForm,
 ): Option.Option<Schema.JsonObject> => {
-  const key = authored ? RETIRED_OUTCOME_LABEL_KEYS.authored : RETIRED_OUTCOME_LABEL_KEYS.stored;
+  const key = RETIRED_LOOP_KEYS[form].outcomeLabels;
   return Object.hasOwn(fields, key) && !declaresRetiredOutcomeLabels(fields, key)
     ? Option.some(Struct.omit(fields, [key]))
     : Option.none();
 };
 
+/** The validation message of a loop that still declares `on_green` in its `ci` settings. */
+export const RETIRED_CI_ON_GREEN_MESSAGE =
+  "ci.on_green was removed. Declare the labels to change when CI passes in labels.on_green: add and remove change the item that started the run, and pull_request changes the pull request";
+
+/** Returns whether the `ci` settings of loop `fields` in `form` declare `on_green`. */
+const declaresCiOnGreen = (fields: Schema.JsonObject, form: LoopForm): boolean => {
+  const keys = RETIRED_LOOP_KEYS[form];
+  return Option.exists(keys.ciSettings(fields), (settings) =>
+    Object.hasOwn(settings, keys.ciOnGreen),
+  );
+};
+
 /**
- * Returns the problem of a loop value that still declares outcome labels under the retired key,
- * as authored or as stored, or `None`. An empty list declares none, so it isn't a problem.
+ * Returns loop `fields` in `form` without the keys that earlier versions read and that
+ * `retiredLoopKeys` reports, so that schema validation doesn't report them again.
  */
-export const retiredOutcomeLabels = (
+const withoutRetiredKeys = (fields: Schema.JsonObject, form: LoopForm): Schema.JsonObject => {
+  const keys = RETIRED_LOOP_KEYS[form];
+  const rest = Struct.omit(fields, [keys.outcomeLabels]);
+  return Option.match(keys.ciSettings(rest), {
+    onNone: () => rest,
+    onSome: (settings) =>
+      Object.hasOwn(settings, keys.ciOnGreen)
+        ? keys.withCiSettings(rest, Struct.omit(settings, [keys.ciOnGreen]))
+        : rest,
+  });
+};
+
+const retiredKeyProblem = (
+  file: InstancePath,
+  path: ReadonlyArray<string>,
+  message: string,
+): ConfigFileError =>
+  ConfigFileError.make({
+    file,
+    stage: "schema",
+    expression: Option.none(),
+    message,
+    details: [{ path, message }],
+  });
+
+/**
+ * Returns the problem of a loop value in `form` that still declares a key that earlier versions
+ * read: outcome labels other than the empty list, or `on_green` in its `ci` settings. Returns
+ * `None` without one.
+ */
+export const retiredLoopKeys = (
   file: InstancePath,
   value: Schema.Json,
-  authored: boolean,
+  form: LoopForm,
 ): Option.Option<ConfigFileError> => {
-  const key = authored ? RETIRED_OUTCOME_LABEL_KEYS.authored : RETIRED_OUTCOME_LABEL_KEYS.stored;
+  const keys = RETIRED_LOOP_KEYS[form];
   const fields = jsonObject(value);
-  return Option.isSome(fields) && declaresRetiredOutcomeLabels(fields.value, key)
-    ? Option.some(
-        ConfigFileError.make({
-          file,
-          stage: "schema",
-          expression: Option.none(),
-          message: RETIRED_OUTCOME_LABELS_MESSAGE,
-          details: [{ path: [key], message: RETIRED_OUTCOME_LABELS_MESSAGE }],
-        }),
-      )
+  if (Option.isNone(fields)) return Option.none();
+  if (declaresRetiredOutcomeLabels(fields.value, keys.outcomeLabels))
+    return Option.some(
+      retiredKeyProblem(file, [keys.outcomeLabels], RETIRED_OUTCOME_LABELS_MESSAGE),
+    );
+  return declaresCiOnGreen(fields.value, form)
+    ? Option.some(retiredKeyProblem(file, ["ci", keys.ciOnGreen], RETIRED_CI_ON_GREEN_MESSAGE))
     : Option.none();
 };
 
@@ -218,8 +325,6 @@ class AgentFrontmatter extends Schema.Class<
  * `usine.yaml`. Parsing drops them and logs a warning.
  */
 export const REMOVED_KEYS = ["coordinator", "parent_model", "parent_effort"] as const;
-
-const jsonObject = Schema.decodeUnknownOption(Schema.JsonObject);
 
 /** Returns `fields` without `REMOVED_KEYS`, and logs the keys it drops from `file`. */
 const dropRemovedKeys = Effect.fnUntraced(function* (file: InstancePath, fields: Schema.Json) {
@@ -243,12 +348,12 @@ const dropEmptyOutcomeLabels = Effect.fnUntraced(function* (
   fields: Schema.Json,
 ) {
   const dropped = Option.flatMap(jsonObject(fields), (object) =>
-    withoutEmptyOutcomeLabels(object, true),
+    withoutEmptyOutcomeLabels(object, "authored"),
   );
   if (Option.isNone(dropped)) return fields;
   yield* Effect.logWarning("Ignored keys that usine doesn't read; remove them from the file", {
     file,
-    keys: [RETIRED_OUTCOME_LABEL_KEYS.authored],
+    keys: [RETIRED_LOOP_KEYS.authored.outcomeLabels],
   });
   return dropped.value;
 });
@@ -488,7 +593,7 @@ export const parseLoopDraft = (file: InstancePath, source: string) =>
     const markdown = yield* splitMarkdown(file, source);
     const authored = yield* parseYaml(file, markdown.yaml);
     const yaml = yield* dropEmptyOutcomeLabels(file, authored);
-    const retired = retiredOutcomeLabels(file, yaml, true);
+    const retired = retiredLoopKeys(file, yaml, "authored");
     if (Option.isSome(retired)) return yield* retired.value;
     const frontmatter = yield* Schema.decodeUnknownEffect(AuthoredLoopFrontmatter)(yaml, {
       onExcessProperty: "error",
@@ -507,12 +612,6 @@ export const parseLoopDraft = (file: InstancePath, source: string) =>
     return LoopFile.make({ name, ...frontmatter, body });
   });
 
-const onGreenItems = (ci: Option.Option<LoopCiPolicy>): ReadonlyArray<Source> =>
-  Option.match(
-    Option.flatMap(ci, ({ onGreen }) => onGreen),
-    { onNone: () => [], onSome: (mutations) => mutations.map(({ item }) => item) },
-  );
-
 const checkExpressions = (
   engine: ExpressionEngine["Service"],
   file: InstancePath,
@@ -521,7 +620,6 @@ const checkExpressions = (
   body: Option.Option<PromptTemplate>,
   priority: Option.Option<LoopPriority>,
   approval: Option.Option<LoopApproval>,
-  onGreen: ReadonlyArray<Source>,
 ) =>
   Effect.gen(function* () {
     const failures: Array<ConfigFileError> = [];
@@ -551,13 +649,6 @@ const checkExpressions = (
       if (Result.isFailure(checked))
         failures.push(expressionError(file, checked.failure, ["body"]));
     }
-    for (const [index, item] of onGreen.entries()) {
-      const checked = yield* engine
-        .checkInteger(item, onGreenEnvironmentFor(stream.value))
-        .pipe(Effect.result);
-      if (Result.isFailure(checked))
-        failures.push(expressionError(file, checked.failure, ["ci", "on_green", index, "item"]));
-    }
     return failures;
   });
 
@@ -586,7 +677,7 @@ const makeCheckLoopDraft = (engine: ExpressionEngine["Service"]) =>
 
           const parsed = Schema.decodeUnknownResult(LoopText)(
             {
-              frontmatter: Struct.omit(fields, [RETIRED_OUTCOME_LABEL_KEYS.authored]),
+              frontmatter: withoutRetiredKeys(fields, "authored"),
               name: yield* loopName(file),
               body: markdown.body,
             },
@@ -612,13 +703,13 @@ const makeCheckLoopDraft = (engine: ExpressionEngine["Service"]) =>
           parsed: Schema.decodeResult(LoopJson)(
             Option.match(jsonObject(input.value), {
               onNone: () => input.value,
-              onSome: (fields) => Struct.omit(fields, [RETIRED_OUTCOME_LABEL_KEYS.stored]),
+              onSome: (fields) => withoutRetiredKeys(fields, "stored"),
             }),
             { errors: "all", onExcessProperty: "error" },
           ).pipe(Result.mapError((error) => schemaError(file, error))),
         });
     const problems: Array<ConfigFileError> = [
-      ...Option.toArray(retiredOutcomeLabels(file, value, authored)),
+      ...Option.toArray(retiredLoopKeys(file, value, authored ? "authored" : "stored")),
       ...(Result.isFailure(parsed) ? [parsed.failure] : []),
     ];
     if (!authored) {
@@ -653,12 +744,6 @@ const makeCheckLoopDraft = (engine: ExpressionEngine["Service"]) =>
       }),
     )(value);
     const approval = Schema.decodeUnknownOption(Schema.Struct({ approval: LoopApproval }))(value);
-    const ci = Schema.decodeUnknownOption(
-      Schema.Struct({
-        ci: authored ? LoopFrontmatter.fields.ci : Schema.toCodecJson(LoopFile.fields.ci),
-      }),
-    )(value);
-
     problems.push(
       ...(yield* checkExpressions(
         engine,
@@ -668,7 +753,6 @@ const makeCheckLoopDraft = (engine: ExpressionEngine["Service"]) =>
         Option.map(body, ({ body }) => body),
         Option.flatMap(priority, ({ priority }) => priority),
         Option.map(approval, ({ approval }) => approval),
-        onGreenItems(Option.flatMap(ci, ({ ci }) => ci)),
       )),
     );
     const agent = Schema.decodeUnknownOption(Schema.Struct({ agent: AgentName }))(value);
@@ -710,7 +794,6 @@ const makeParseLoopFile = (engine: ExpressionEngine["Service"]) =>
           Option.some(loop.body),
           loop.priority,
           Option.some(loop.approval),
-          onGreenItems(loop.ci),
         );
         if (Arr.isArrayNonEmpty(failures)) return yield* expressionFailures(file, failures);
         return loop;

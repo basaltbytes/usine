@@ -30,6 +30,7 @@ import {
   CanceledAttemptView,
   ChildSessionBudgetFailureView,
   ConfigurationFailureView,
+  MissingLabelsFailureView,
   DefectFailureView,
   FailedAttemptView,
   type FailureView,
@@ -70,6 +71,7 @@ export const failureView = (failure: AttemptFailure): FailureView =>
     AgentFailure: ({ message }) => AgentFailureView.make({ message }),
     ConfigurationFailure: ({ agent, harness, model, message }) =>
       ConfigurationFailureView.make({ agent, harness, model, message }),
+    MissingLabelsFailure: ({ message }) => MissingLabelsFailureView.make({ message }),
     BlockedFailure: ({ message }) => BlockedFailureView.make({ message }),
     QuestionFailure: ({ question }) => QuestionFailureView.make({ question }),
     RunawayFailure: ({ ceiling }) => RunawayFailureView.make({ ceiling }),

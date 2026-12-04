@@ -45,7 +45,7 @@ const logFields = (submission: Submission) => ({
  * on any other GitHub failure, or after five seconds. A queued trigger match keeps its saved settings and takes the loaded
  * definition of its Loop's Agent, so a run held for the Agent's configuration opens with the
  * corrected Agent. A queued CI fix keeps its recorded prompt and failure evidence; its approval,
- * Agent, models, permissions, CI policy, generated CI handoff instructions, outcome labels, and
+ * Agent, models, permissions, CI policy, generated CI instructions, outcome labels, and
  * cycle limit follow its Loop's current configuration. The settings don't depend on the Item, so an
  * `Undetermined` recheck carries them too.
  */
@@ -96,7 +96,7 @@ export const triggerConditionLayer: Layer.Layer<
       });
       if (recorded.removed === "none" && Option.isSome(submission.ciPolicy)) {
         yield* Effect.logWarning(
-          "Queued CI fix's task doesn't end with known CI handoff instructions; none were removed",
+          "Queued CI fix's task doesn't end with known CI instructions; none were removed",
           { ...logFields(submission), appendsCiInstructions: Option.isSome(settings.ciPolicy) },
         );
       }

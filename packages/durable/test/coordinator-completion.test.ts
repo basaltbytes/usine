@@ -29,7 +29,6 @@ import {
   UsdAmount,
 } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
-import { AWAITING_CI_MARKER } from "@usine/core/ci";
 import { MachineId } from "@usine/core/worker";
 import {
   Array as Arr,
@@ -213,8 +212,8 @@ const wake = (
     return { decision, recorded, calls: harnesses.calls, logged, fellBack };
   });
 
-/** A child's final report that hands CI off to usine. */
-const handoff = `${AWAITING_CI_MARKER}
+/** A child's final report that ends with the CI handoff that earlier versions asked for. */
+const handoff = `[usine:awaiting-ci]
 {"pull_request":12,"head":"${"a".repeat(40)}","fix_loop":"act-on-findings","timeout_seconds":1800,"on_green":[{"item":12,"add":["ready-for-review"],"remove":[]}]}`;
 
 const retry = {
@@ -570,40 +569,19 @@ describe("structured completion wake-up", () => {
     }),
   );
 
-  it.effect("leaves a report that hands CI off to the rule without a model call", () =>
+  it.effect("decides a report that ends with the old CI handoff like any other report", () =>
     Effect.gen(function* () {
       const complete = {
-        decision: { _tag: "Complete", message: "Opened #12 and handed CI off to usine." },
+        decision: { _tag: "Complete", message: "Opened #12." },
         reason: "The pull request is open.",
       };
-      const { decision, calls, recorded, logged } = yield* wake(
+      const { decision, calls } = yield* wake(
         answering(complete),
         requestFor("completion/handoff"),
         reported(`\n${handoff}`),
       );
-
-      assert.isTrue(Option.isNone(decision));
-      assert.strictEqual(calls.length, 0);
-      assert.strictEqual(recorded.length, 0);
-      assert.isTrue(
-        logged.some(({ level, entry }) => level === "Info" && entry.includes("hands CI off")),
-      );
-
-      const sameLine = yield* wake(
-        answering(complete),
-        requestFor("completion/handoff-same-line"),
-        reported(handoff.replace("\n", " ")),
-      );
-      assert.isTrue(Option.isNone(sameLine.decision));
-      assert.strictEqual(sameLine.calls.length, 0);
-
-      const quoted = yield* wake(
-        answering(complete),
-        requestFor("completion/handoff-quoted"),
-        reported(`The task configures no CI, so I didn't return ${AWAITING_CI_MARKER}.`),
-      );
-      assert.isTrue(Option.isSome(quoted.decision));
-      assert.strictEqual(quoted.calls.length, 1);
+      assert.isTrue(Option.isSome(decision));
+      assert.strictEqual(calls.length, 1);
     }),
   );
 });

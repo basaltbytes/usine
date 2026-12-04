@@ -145,7 +145,7 @@ export const sqliteConfigurationLayer = Layer.effect(
       const instance = yield* validateConfiguration(parser, kept);
       for (const { file, error } of quarantined)
         yield* Effect.logWarning(
-          "Quarantined a stored loop that declares outcome_labels; rewrite it with labels.outcomes",
+          "Quarantined a stored loop that the current rules reject; rewrite it as the message says",
           { file, message: error.message },
         );
       return Configuration.make({

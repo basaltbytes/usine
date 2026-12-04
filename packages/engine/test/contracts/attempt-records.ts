@@ -24,7 +24,7 @@ import { Effect, Option, Result } from "effect";
 import { plainRetry } from "../../src/engine/retry.ts";
 import { Submission } from "../../src/engine/submission.ts";
 import { RunStore } from "../../src/store/store.ts";
-import { lifecycleSubmission } from "../store/fixtures.ts";
+import { lifecycleSubmission, noGreenLabels } from "../store/fixtures.ts";
 import { type PersistenceAdapter, withPersistence } from "./adapter.ts";
 
 export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
@@ -96,6 +96,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
               started.execution.attempt,
               Result.fail(AgentFailure.make({ message: "Guard tripped" })),
               "UnlessUnmatched",
+              noGreenLabels,
             );
             yield* store.recordSalvage(started.execution.attempt.id, pushed);
             yield* store.retry(retriedRun, plainRetry, Option.none());
@@ -115,6 +116,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
               resumed.execution.attempt,
               Result.fail(AgentFailure.make({ message: "Guard tripped again" })),
               "UnlessUnmatched",
+              noGreenLabels,
             );
             yield* store.recordSalvage(
               resumed.execution.attempt.id,
@@ -147,6 +149,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
               fresh.execution.attempt,
               Result.fail(AgentFailure.make({ message: "Guard tripped a third time" })),
               "UnlessUnmatched",
+              noGreenLabels,
             );
             const partlyPushed = SalvagePartlyPushed.make({
               ref: SalvageRef.make("usine/salvage/salvaged-retry/3"),
@@ -181,6 +184,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
               afterPartial.execution.attempt,
               Result.succeed(StepResult.make({ message: "delivered", facts: [] })),
               "UnlessUnmatched",
+              noGreenLabels,
             );
             // A recovery whose push GitHub refused records the rejection, and the next startup's
             // recovery gets it, so it doesn't push the same commit again.
@@ -250,6 +254,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
               started.execution.attempt,
               Result.succeed(StepResult.make({ message: "Review posted", facts: [] })),
               "UnlessUnmatched",
+              noGreenLabels,
             );
             const candidates = yield* store.salvageCandidates;
             assert.deepStrictEqual(
@@ -304,6 +309,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
               reattached.execution.attempt,
               Result.fail(AgentFailure.make({ message: "The test gate was killed" })),
               "UnlessUnmatched",
+              noGreenLabels,
             );
             yield* store.retry(runId, plainRetry, Option.none());
             const retried = yield* store.beginAttempt(
@@ -356,6 +362,7 @@ export const attemptRecordsContract = (adapter: PersistenceAdapter) => {
             first.execution.attempt,
             Result.fail(InfraFailure.make({ message: "worker lost", cause: "test" })),
             "UnlessUnmatched",
+            noGreenLabels,
           );
           const second = yield* store.beginAttempt(runId, worker, "ssh", Option.none());
           assert(second._tag === "AttemptStarted");

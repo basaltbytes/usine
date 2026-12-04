@@ -204,7 +204,6 @@ const errorStatuses = {
   RunOperationRejectedError: 409,
   OutcomeLabelsRefusedError: 502,
   CiNotPassedError: 409,
-  CiLabelExpressionError: 422,
   RunRetryBlockedError: 409,
   RunInterventionRejectedError: 409,
   LeftoversDiscardRejectedError: 409,

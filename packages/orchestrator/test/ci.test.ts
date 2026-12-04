@@ -13,25 +13,21 @@ import { NodeServices } from "@effect/platform-node";
 import { AgentFile } from "@usine/config/agent";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
-import {
-  LoopCiLabelMutation,
-  LoopCiPolicy,
-  LoopFile,
-  loopCiPolicy,
-  PromptTemplate,
-} from "@usine/config/loop";
+import { LoopFile, LoopLabels, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
 import { IssueTrigger, PullRequestTrigger } from "@usine/config/trigger";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { declaredWorkers, runSummaryView, runView } from "../src/operator/projection.ts";
+import { MissingLabelsFailureView } from "../src/operator/attempt.ts";
 import { runNeedsAttention } from "../src/board/items.ts";
 import { CiPolicy } from "@usine/core/ci";
 import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
-import { LoopName } from "@usine/core/loop";
+import { GitHubLabelName } from "@usine/core/label";
+import { LoopGreenLabels, LoopLabelChange, LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { ItemNumber } from "@usine/core/item";
 import * as RunState from "@usine/core/run/state";
@@ -82,6 +78,7 @@ import {
   FileSystem,
   Fiber,
   Layer,
+  Logger,
   Option,
   Ref,
   Schedule,
@@ -94,7 +91,11 @@ import { fixedInstance } from "./support/current-instance.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { CiMonitor } from "../src/ci.ts";
 import { PollingTriggers } from "../src/polling-triggers.ts";
-import { triggerSubmission, withGeneratedInstructions } from "../src/trigger-submission.ts";
+import {
+  CI_INSTRUCTIONS,
+  triggerSubmission,
+  withGeneratedInstructions,
+} from "../src/trigger-submission.ts";
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 import { inertLabelReconcilerLayer, unmovedBaseRefHead } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
@@ -167,6 +168,16 @@ const payload = Schema.decodeEffect(PullRequestPayload)({
   reviewThreads: { totalCount: 0, nodes: [] },
 });
 
+// The development loop's labels for a passed CI, which change the item that started its run.
+const developmentGreen = LoopGreenLabels.make({
+  add: [GitHubLabelName.make("implemented")],
+  remove: [GitHubLabelName.make("agent-in-progress")],
+});
+
+/** Returns `labels.on_green` with `green`, which a loop with a CI policy declares. */
+const greenLabels = (green: LoopGreenLabels = LoopGreenLabels.make({})) =>
+  Option.some(LoopLabels.make({ onGreen: Option.some(green) }));
+
 const scenario = Effect.fn("test.ciScenario")(function* (
   timeoutSeconds: number,
   configured: LoadedInstance | undefined = undefined,
@@ -174,6 +185,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     StepResult.make({ message: "Fixed", facts: [] }),
   ),
   report: "handoff" | "prose" = "handoff",
+  green: Readonly<Record<string, LoopGreenLabels>> = { development: developmentGreen },
 ) {
   const fixtureInstance = yield* instance;
   const fixturePayload = yield* payload;
@@ -201,7 +213,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
   const result = StepResult.make({
     message:
       report === "handoff"
-        ? `[usine:awaiting-ci]\n${jsonKey({ pull_request: 815, head, fix_loop: "fix", timeout_seconds: timeoutSeconds, on_green: [{ item: 811, add: ["implemented"], remove: ["agent-in-progress"] }] })}`
+        ? `[usine:awaiting-ci]\n${jsonKey({ pull_request: 815, head, fix_loop: "fix", timeout_seconds: timeoutSeconds, on_green: [{ item: 815, add: ["implemented"], remove: ["agent-in-progress"] }] })}`
         : "Implemented #811 and opened pull request #815.",
     facts: [
       PullRequest.make({
@@ -380,7 +392,14 @@ const scenario = Effect.fn("test.ciScenario")(function* (
   const engine = engineLayer(directory).pipe(
     Layer.provide(catalogPools),
     Layer.provide(executor),
-    Layer.provide(LoopLabelWriter.none),
+    Layer.provide(
+      Layer.succeed(LoopLabelWriter)({
+        declared: () => Effect.succeedNone,
+        outcomes: () => Effect.succeedNone,
+        onGreen: (name) => Effect.succeed(Option.fromUndefinedOr(green[name])),
+        apply: () => Effect.void,
+      }),
+    ),
     Layer.provide(
       triggerConditionLayer.pipe(
         Layer.provide(polling),
@@ -467,16 +486,20 @@ const openWaitOf = Effect.fn("test.openCiWaitOf")(function* (
   return accepted.runId;
 });
 
+// The head of pull request 815 when its Run started, before the Attempt pushed `head`.
+const startingHead = CommitSha.make("0".repeat(40));
+
 const openWait = Effect.fn("test.openCiWait")(function* (timeoutSeconds: number, sameLoop = false) {
   const fixturePayload = yield* payload;
   return yield* openWaitOf(
     LoopFile.make({
       ...loop,
       name: sameLoop === true ? loop.name : LoopName.make("development"),
-      ci: Option.some(LoopCiPolicy.make({ fixLoop: loop.name, timeoutSeconds })),
+      ci: Option.some(CiPolicy.make({ fixLoop: loop.name, timeoutSeconds })),
+      labels: greenLabels(developmentGreen),
     }),
     815,
-    fixturePayload,
+    PullRequestPayload.make({ ...fixturePayload, headRefOid: startingHead }),
   );
 });
 
@@ -501,23 +524,24 @@ const issuePayload = Schema.decodeEffect(IssuePayload)({
 });
 
 // A development loop on issues that ends with a pull request whose CI must pass.
-const issueLoop = (onGreen: LoopCiPolicy["onGreen"]) =>
+const issueLoop = (green: LoopGreenLabels) =>
   LoopFile.make({
     ...loop,
     name: LoopName.make("development"),
     trigger: IssueTrigger.make({ on: "issue", if: Source.make("false") }),
-    ci: Option.some(LoopCiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600, onGreen })),
+    ci: Option.some(CiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600 })),
+    labels: greenLabels(green),
   });
 
-// Runs an Attempt of a development loop that declares `onGreen` and reports without a CI handoff,
-// then observes green CI on its pull request.
+// Runs an Attempt of a development loop that declares `green` and reports without the old CI
+// handoff, then observes green CI on its pull request.
 const greenAfterProseReport = Effect.fn("test.greenAfterProseReport")(function* (
-  onGreen: LoopCiPolicy["onGreen"],
+  green: LoopGreenLabels,
 ) {
   const fixtureInstance = yield* instance;
-  const development = issueLoop(onGreen);
+  const development = issueLoop(green);
   const configured = LoadedInstance.make({ ...fixtureInstance, loops: [loop, development] });
-  const setup = yield* scenario(3600, configured, undefined, "prose");
+  const setup = yield* scenario(3600, configured, undefined, "prose", { development: green });
   return yield* Effect.gen(function* () {
     const engine = yield* RunEngine;
     const issue = yield* issuePayload;
@@ -539,36 +563,32 @@ const greenAfterProseReport = Effect.fn("test.greenAfterProseReport")(function* 
   }).pipe(Effect.provide(setup.runtime));
 });
 
-it.live("green CI after a report without a handoff applies the loop's on_green labels", () =>
+it.live("green CI applies the issue's and the pull request's labels from labels.on_green", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { settled, applied, view } = yield* greenAfterProseReport(
-        Option.some([
-          LoopCiLabelMutation.make({
-            item: Source.make("pullRequest.number"),
-            add: ["ready-for-review"],
-          }),
-          LoopCiLabelMutation.make({
-            item: Source.make("item.number"),
-            remove: ["agent-in-progress"],
-          }),
-        ]),
+        LoopGreenLabels.make({
+          remove: [GitHubLabelName.make("agent-in-progress")],
+          pullRequest: Option.some(
+            LoopLabelChange.make({ add: [GitHubLabelName.make("ready-for-review")] }),
+          ),
+        }),
       );
 
       assert.strictEqual(settled.run.state._tag, "Succeeded");
       assert.deepStrictEqual(applied, [
-        { item: 815, add: ["ready-for-review"], remove: [] },
         { item: 811, add: [], remove: ["agent-in-progress"] },
+        { item: 815, add: ["ready-for-review"], remove: [] },
       ]);
       assert.isFalse(runNeedsAttention(view, false));
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("green CI after a report without a handoff passes when the loop sets on_green: []", () =>
+it.live("green CI passes without labels when the loop sets on_green: {}", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { settled, applied, view } = yield* greenAfterProseReport(Option.some([]));
+      const { settled, applied, view } = yield* greenAfterProseReport(LoopGreenLabels.make({}));
 
       assert.strictEqual(settled.run.state._tag, "Succeeded");
       assert.deepStrictEqual(applied, []);
@@ -577,19 +597,74 @@ it.live("green CI after a report without a handoff passes when the loop sets on_
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live(
-  "green CI after a report without a handoff from a loop without on_green needs attention",
-  () =>
+// A report that still ends with the CI handoff of earlier versions names other labels, which
+// usine doesn't apply.
+it.live("green CI applies the loop's labels and none from a report's old CI handoff", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const setup = yield* scenario(3600);
+      yield* Effect.gen(function* () {
+        const runId = yield* openWait(setup.timeoutSeconds);
+        yield* Ref.set(
+          setup.observed,
+          CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
+        );
+        const fixtureInstance = yield* instance;
+        yield* (yield* CiMonitor).reconcile(fixtureInstance, Option.none());
+        const settled = yield* (yield* RunEngine).inspect(runId);
+        assert.strictEqual(settled.run.state._tag, "Succeeded");
+        assert.deepStrictEqual(
+          (yield* Ref.get(setup.mutations)).map(({ item, mutation }) => ({
+            item,
+            add: mutation.add,
+            remove: mutation.remove,
+          })),
+          [{ item: 815, add: ["implemented"], remove: ["agent-in-progress"] }],
+        );
+      }).pipe(Effect.provide(setup.runtime));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+// The development loop isn't configured when its Attempt ends, so the wait lacks its labels.
+it.live.each([
+  { pullRequestState: "open" as const, state: "Failed", attention: true },
+  { pullRequestState: "merged" as const, state: "Succeeded", attention: false },
+])(
+  "green CI on a wait without the loop's labels on a $pullRequestState pull request ends $state",
+  ({ pullRequestState, state, attention }) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { settled, applied, view } = yield* greenAfterProseReport(Option.none());
-
-        assert.strictEqual(settled.run.state._tag, "Failed");
-        assert.deepStrictEqual(applied, []);
-        assert.isTrue(runNeedsAttention(view, false));
-        const outcome = Option.getOrNull(settled.attempts.at(-1)?.outcome ?? Option.none());
-        assert(outcome?._tag === "Failed" && outcome.failure._tag === "AgentFailure");
-        assert.include(outcome.failure.message, `https://github.com/${repository}/pull/815`);
+        const setup = yield* scenario(3600, undefined, undefined, "prose", {});
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const runId = yield* openWait(setup.timeoutSeconds);
+          const waiting = yield* engine.inspect(runId);
+          assert(waiting.run.state._tag === "AwaitingCi");
+          assert.strictEqual(waiting.run.state.handoff.loopLabels, "unconfigured");
+          yield* Ref.set(
+            setup.observed,
+            CheckSnapshot.make({ pullRequestState, head, state: "success" }),
+          );
+          const fixtureInstance = yield* instance;
+          yield* (yield* CiMonitor).reconcile(fixtureInstance, Option.none());
+          const settled = yield* engine.inspect(runId);
+          assert.strictEqual(settled.run.state._tag, state);
+          const view = runView(settled, new Set(), declaredWorkers([]));
+          assert.strictEqual(runNeedsAttention(view, false), attention);
+          if (attention) {
+            const outcome = Option.getOrNull(settled.attempts.at(-1)?.outcome ?? Option.none());
+            assert(outcome?._tag === "Failed" && outcome.failure._tag === "MissingLabelsFailure");
+            assert.include(outcome.failure.message, "loop development wasn't configured");
+            assert.include(outcome.failure.message, "pull request #815");
+            const shown = view.attempts.at(-1)?.outcome;
+            assert(shown?._tag === "Failed");
+            assert.deepStrictEqual(
+              shown.failure,
+              MissingLabelsFailureView.make({ message: outcome.failure.message }),
+            );
+          }
+        }).pipe(Effect.provide(setup.runtime));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -925,7 +1000,7 @@ it.live(
           assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
           const view = runView(failed, new Set(), declaredWorkers([]));
           assert.strictEqual(runNeedsAttention(view, false), true);
-          // The CI-failed Attempt keeps the report that handed off to CI; Run lists omit it.
+          // The CI-failed Attempt keeps the report of the Attempt that pushed the head; Run lists omit it.
           const projected = view.attempts.at(-1)?.outcome;
           assert(projected?._tag === "Failed");
           assert.isNotNull(projected.report);
@@ -1804,7 +1879,7 @@ it.live("a later green run on the same head applies the recorded labels and reso
 
         // The rerun is still queued, so the labels wait.
         const pending = yield* Effect.flip(
-          monitor.applyLabelsAfterGreen(fixtureInstance, runId, attemptId, Option.none()),
+          monitor.applyLabelsAfterGreen(runId, attemptId, Option.none()),
         );
         assert(pending._tag === "CiNotPassedError");
         assert.include(pending.message, `CI on head ${head} is still pending.`);
@@ -1814,7 +1889,7 @@ it.live("a later green run on the same head applies the recorded labels and reso
           CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
         );
         const unfinished = yield* Effect.flip(
-          monitor.applyLabelsAfterGreen(fixtureInstance, runId, attemptId, Option.none()),
+          monitor.applyLabelsAfterGreen(runId, attemptId, Option.none()),
         );
         assert(unfinished._tag === "CiNotPassedError");
         assert.include(unfinished.message, "CI (run 43097310882, queued)");
@@ -1826,7 +1901,7 @@ it.live("a later green run on the same head applies the recorded labels and reso
           Effect.succeed(HeadWorkflowRunState.make({ failed: [partialRun], running: [] })),
         );
         const partial = yield* Effect.flip(
-          monitor.applyLabelsAfterGreen(fixtureInstance, runId, attemptId, Option.none()),
+          monitor.applyLabelsAfterGreen(runId, attemptId, Option.none()),
         );
         assert(partial._tag === "CiNotPassedError");
         assert.include(partial.message, `CI (run 42672750451, failure): ${partialRun.url}`);
@@ -1836,7 +1911,7 @@ it.live("a later green run on the same head applies the recorded labels and reso
           setup.workflowRuns,
           Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [] })),
         );
-        yield* monitor.applyLabelsAfterGreen(fixtureInstance, runId, attemptId, Option.none());
+        yield* monitor.applyLabelsAfterGreen(runId, attemptId, Option.none());
 
         const resolved = yield* engine.inspect(runId);
         assert.isTrue(Option.contains(resolved.resolvedFailureAttemptId, attemptId));
@@ -1849,15 +1924,64 @@ it.live("a later green run on the same head applies the recorded labels and reso
             add: mutation.add,
             remove: mutation.remove,
           })),
-          [{ item: 811, add: ["implemented"], remove: ["agent-in-progress"] }],
+          [{ item: 815, add: ["implemented"], remove: ["agent-in-progress"] }],
         );
         const again = yield* Effect.flip(
-          monitor.applyLabelsAfterGreen(fixtureInstance, runId, attemptId, Option.none()),
+          monitor.applyLabelsAfterGreen(runId, attemptId, Option.none()),
         );
         assert.strictEqual(again._tag, "RunOperationRejectedError");
         assert.strictEqual((yield* Ref.get(setup.mutations)).length, 1);
         assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
       }).pipe(Effect.provide(setup.runtime));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+// The development loop isn't configured when its Attempt ends, so the wait lacks its labels and
+// Apply CI labels can't apply them either.
+it.live("Apply CI labels on a wait without the loop's labels resolves it with a warning", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const setup = yield* scenario(1, undefined, undefined, "prose", {});
+      const warnings: Array<string> = [];
+      const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+        if (logLevel === "Warn") warnings.push(jsonKey(message));
+      });
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const monitor = yield* CiMonitor;
+        const runId = yield* openWait(setup.timeoutSeconds);
+        yield* Ref.set(
+          setup.workflowRuns,
+          Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [queuedRun] })),
+        );
+        yield* Effect.sleep("1100 millis");
+        yield* monitor.reconcile(fixtureInstance, Option.none());
+        const failed = yield* engine.inspect(runId);
+        assert(failed.run.state._tag === "Failed");
+        assert(Option.isSome(failed.run.state.unfinishedCi));
+        assert.strictEqual(failed.run.state.unfinishedCi.value.loopLabels, "unconfigured");
+        const { attemptId } = failedAttempt(failed);
+        yield* Ref.set(
+          setup.observed,
+          CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
+        );
+        yield* Ref.set(
+          setup.workflowRuns,
+          Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [] })),
+        );
+        warnings.length = 0;
+
+        yield* monitor.applyLabelsAfterGreen(runId, attemptId, Option.none());
+
+        const resolved = yield* engine.inspect(runId);
+        assert.isTrue(Option.contains(resolved.resolvedFailureAttemptId, attemptId));
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+        const warning = warnings.find((line) => line.includes("lack those of the Run's Loop"));
+        assert.isDefined(warning);
+        assert.include(warning, "loop development wasn't configured");
+      }).pipe(Effect.provide(Layer.merge(setup.runtime, Logger.layer([logger]))));
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -1890,7 +2014,7 @@ it.live("unreadable workflow runs leave Apply CI labels to the check rollup", ()
         const { attemptId } = failedAttempt(timedOut);
 
         const pending = yield* Effect.flip(
-          monitor.applyLabelsAfterGreen(fixtureInstance, runId, attemptId, Option.none()),
+          monitor.applyLabelsAfterGreen(runId, attemptId, Option.none()),
         );
         assert(pending._tag === "CiNotPassedError");
         assert.include(pending.message, `CI on head ${head} is still pending.`);
@@ -1899,7 +2023,7 @@ it.live("unreadable workflow runs leave Apply CI labels to the check rollup", ()
           setup.observed,
           CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
         );
-        yield* monitor.applyLabelsAfterGreen(fixtureInstance, runId, attemptId, Option.none());
+        yield* monitor.applyLabelsAfterGreen(runId, attemptId, Option.none());
 
         const resolved = yield* engine.inspect(runId);
         assert.isTrue(Option.contains(resolved.resolvedFailureAttemptId, attemptId));
@@ -1909,7 +2033,7 @@ it.live("unreadable workflow runs leave Apply CI labels to the check rollup", ()
             add: mutation.add,
             remove: mutation.remove,
           })),
-          [{ item: 811, add: ["implemented"], remove: ["agent-in-progress"] }],
+          [{ item: 815, add: ["implemented"], remove: ["agent-in-progress"] }],
         );
       }).pipe(Effect.provide(setup.runtime));
     }),
@@ -1939,7 +2063,7 @@ it.live("a new head after an unfinished CI wait leaves its labels unapplied", ()
         );
 
         const moved = yield* Effect.flip(
-          monitor.applyLabelsAfterGreen(fixtureInstance, runId, attemptId, Option.none()),
+          monitor.applyLabelsAfterGreen(runId, attemptId, Option.none()),
         );
 
         assert(moved._tag === "CiNotPassedError");
@@ -1977,7 +2101,7 @@ it.live("green CI on a closed pull request after an unfinished CI wait applies n
         );
 
         const applied = yield* Effect.result(
-          monitor.applyLabelsAfterGreen(fixtureInstance, runId, attemptId, Option.none()),
+          monitor.applyLabelsAfterGreen(runId, attemptId, Option.none()),
         );
 
         assert(applied._tag === "Failure");
@@ -2000,7 +2124,7 @@ it.live("an earlier failed attempt doesn't apply the labels of a later unfinishe
         undefined,
         Effect.succeed(
           StepResult.make({
-            message: `[usine:awaiting-ci]\n${jsonKey({ pull_request: 815, head, fix_loop: "fix", timeout_seconds: 1, on_green: [{ item: 811, add: ["retried"], remove: [] }] })}`,
+            message: "Retried the pull request.",
             facts: [
               PullRequest.make({
                 number: 815,
@@ -2045,18 +2169,13 @@ it.live("an earlier failed attempt doesn't apply the labels of a later unfinishe
         );
 
         const stale = yield* Effect.flip(
-          monitor.applyLabelsAfterGreen(fixtureInstance, runId, earlier.attemptId, Option.none()),
+          monitor.applyLabelsAfterGreen(runId, earlier.attemptId, Option.none()),
         );
 
         assert.strictEqual(stale._tag, "RunOperationRejectedError");
         assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
 
-        yield* monitor.applyLabelsAfterGreen(
-          fixtureInstance,
-          runId,
-          later.attemptId,
-          Option.none(),
-        );
+        yield* monitor.applyLabelsAfterGreen(runId, later.attemptId, Option.none());
 
         assert.deepStrictEqual(
           (yield* Ref.get(setup.mutations)).map(({ item, mutation }) => ({
@@ -2064,7 +2183,7 @@ it.live("an earlier failed attempt doesn't apply the labels of a later unfinishe
             add: mutation.add,
             remove: mutation.remove,
           })),
-          [{ item: 811, add: ["retried"], remove: [] }],
+          [{ item: 815, add: ["implemented"], remove: ["agent-in-progress"] }],
         );
       }).pipe(Effect.provide(setup.runtime));
     }),
@@ -2210,7 +2329,7 @@ it.live("red CI observed after the deadline starts one budgeted fix with failure
 );
 
 it.live(
-  "handoff and loop completion actions survive an initial failure and successive CI fixes",
+  "the loops' label changes for a passed CI survive an initial failure and successive CI fixes",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -2218,22 +2337,23 @@ it.live(
         const fixturePayload = yield* payload;
         const heads = [CommitSha.make("b".repeat(40)), CommitSha.make("c".repeat(40))];
         const completedFixes = yield* Ref.make(0);
+        const fixGreen = LoopGreenLabels.make({
+          add: [GitHubLabelName.make("ready-for-review")],
+          remove: [GitHubLabelName.make("agent-review-findings")],
+        });
         const configured = LoadedInstance.make({
           ...fixtureInstance,
           loops: [
-            loop,
+            LoopFile.make({
+              ...loop,
+              ci: Option.some(CiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600 })),
+              labels: greenLabels(fixGreen),
+            }),
             LoopFile.make({
               ...loop,
               name: LoopName.make("development"),
-              ci: Option.some(
-                LoopCiPolicy.make({
-                  fixLoop: loop.name,
-                  timeoutSeconds: 3600,
-                  onGreen: Option.some([
-                    LoopCiLabelMutation.make({ item: Source.make("item.number"), add: ["tested"] }),
-                  ]),
-                }),
-              ),
+              ci: Option.some(CiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600 })),
+              labels: greenLabels(developmentGreen),
             }),
           ],
         });
@@ -2245,7 +2365,7 @@ it.live(
             Effect.map((count) => {
               const fixedHead = heads[count - 1] ?? assert.fail("unexpected fix attempt");
               return StepResult.make({
-                message: `[usine:awaiting-ci]\n${jsonKey({ pull_request: 815, head: fixedHead, fix_loop: "fix", timeout_seconds: 3600, on_green: [{ item: 815, add: [count === 1 ? "fix-validated" : "ready-for-review"], remove: ["agent-review-findings"] }] })}`,
+                message: `Pushed fix ${count}.`,
                 facts: [
                   PullRequest.make({
                     number: 815,
@@ -2256,6 +2376,8 @@ it.live(
               });
             }),
           ),
+          "handoff",
+          { development: developmentGreen, [loop.name]: fixGreen },
         );
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
@@ -2303,9 +2425,7 @@ it.live(
               remove: mutation.remove,
             })),
             [
-              { item: 811, add: ["implemented"], remove: ["agent-in-progress"] },
-              { item: 815, add: ["tested"], remove: [] },
-              { item: 815, add: ["fix-validated"], remove: ["agent-review-findings"] },
+              { item: 815, add: ["implemented"], remove: ["agent-in-progress"] },
               { item: 815, add: ["ready-for-review"], remove: ["agent-review-findings"] },
             ],
           );
@@ -2314,6 +2434,99 @@ it.live(
         }).pipe(Effect.provide(setup.runtime));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+// The development loop isn't configured when its Attempt ends. The fix inherits that its wait lacks
+// the development loop's labels, so green CI on the fix asks for them.
+it.live("a CI fix of a wait without the loop's labels keeps them missing at green CI", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const fixturePayload = yield* payload;
+      const fixedHead = CommitSha.make("b".repeat(40));
+      const fixGreen = LoopGreenLabels.make({ add: [GitHubLabelName.make("ready-for-review")] });
+      const configured = LoadedInstance.make({
+        ...fixtureInstance,
+        loops: [
+          LoopFile.make({
+            ...loop,
+            ci: Option.some(CiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600 })),
+            labels: greenLabels(fixGreen),
+          }),
+        ],
+      });
+      const setup = yield* scenario(
+        3600,
+        configured,
+        Effect.succeed(
+          StepResult.make({
+            message: "Pushed a fix.",
+            facts: [
+              PullRequest.make({
+                number: 815,
+                url: new URL(fixturePayload.url),
+                head: Option.some(fixedHead),
+              }),
+            ],
+          }),
+        ),
+        "handoff",
+        { [loop.name]: fixGreen },
+      );
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const monitor = yield* CiMonitor;
+        const sourceId = yield* openWait(setup.timeoutSeconds);
+        yield* Ref.set(
+          setup.observed,
+          CheckSnapshot.make({ pullRequestState: "open", head, state: "failure" }),
+        );
+
+        yield* monitor.reconcile(configured, Option.none());
+
+        const source = yield* engine.inspect(sourceId);
+        assert(source.run.state._tag === "HandedOff");
+        const fixId = source.run.state.fixRunId;
+        const waiting = yield* engine.inspect(fixId).pipe(
+          Effect.repeat({
+            until: ({ run }) => run.state._tag === "AwaitingCi",
+            schedule: Schedule.spaced("10 millis"),
+          }),
+          Effect.timeout("5 seconds"),
+        );
+        assert(waiting.run.state._tag === "AwaitingCi");
+        assert.strictEqual(waiting.run.state.handoff.loopLabels, "unconfigured");
+        assert.deepStrictEqual(
+          waiting.run.state.handoff.missingLabelsOf,
+          Option.some(LoopName.make("development")),
+        );
+        yield* Ref.set(
+          setup.observed,
+          CheckSnapshot.make({ pullRequestState: "open", head: fixedHead, state: "success" }),
+        );
+
+        yield* monitor.reconcile(configured, Option.none());
+
+        const settled = yield* engine.inspect(fixId);
+        assert.strictEqual(settled.run.state._tag, "Failed");
+        assert.isTrue(runNeedsAttention(runView(settled, new Set(), declaredWorkers([])), false));
+        const outcome = Option.getOrNull(settled.attempts.at(-1)?.outcome ?? Option.none());
+        assert(outcome?._tag === "Failed" && outcome.failure._tag === "MissingLabelsFailure");
+        assert.include(
+          outcome.failure.message,
+          "loop development, whose run this run's CI fix continues, wasn't configured",
+        );
+        assert.deepStrictEqual(
+          (yield* Ref.get(setup.mutations)).map(({ item, mutation }) => ({
+            item,
+            add: mutation.add,
+            remove: mutation.remove,
+          })),
+          [{ item: 815, add: ["ready-for-review"], remove: [] }],
+        );
+      }).pipe(Effect.provide(setup.runtime));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.live("a pending check timeout records infrastructure failure with job diagnostics", () =>
@@ -2998,11 +3211,11 @@ it.live.each(["removed", "changed"] as const)(
     Effect.scoped(
       Effect.gen(function* () {
         const fixtureInstance = yield* instance;
-        const oldPolicy = LoopCiPolicy.make({
+        const oldPolicy = CiPolicy.make({
           fixLoop: LoopName.make("old-fix"),
           timeoutSeconds: 60,
         });
-        const newPolicy = LoopCiPolicy.make({
+        const newPolicy = CiPolicy.make({
           fixLoop: LoopName.make("new-fix"),
           timeoutSeconds: 7200,
         });
@@ -3013,6 +3226,7 @@ it.live.each(["removed", "changed"] as const)(
               ...loop,
               maxCycles: CycleLimit.make(1),
               ci: Option.some(oldPolicy),
+              labels: greenLabels(),
             }),
           ],
         });
@@ -3032,6 +3246,7 @@ it.live.each(["removed", "changed"] as const)(
             "This edited prompt must not replace the recorded failure task.",
           ),
           ci: change === "removed" ? Option.none() : Option.some(newPolicy),
+          labels: change === "removed" ? Option.none() : greenLabels(),
         });
         const edited = LoadedInstance.make({
           ...fixtureInstance,
@@ -3073,7 +3288,7 @@ it.live.each(["removed", "changed"] as const)(
           );
           assert.deepStrictEqual(fix.agent, editedAgent.agent);
           assert.strictEqual(fix.permissions, "read");
-          assert.deepStrictEqual(fix.ciPolicy, loopCiPolicy(editedLoop));
+          assert.deepStrictEqual(fix.ciPolicy, editedLoop.ci);
           yield* engine.approve(
             fixId.value,
             Event.make({
@@ -3125,20 +3340,13 @@ it.live.each(["removed", "changed"] as const)(
           assert.include(fix.task, "TypeError: failing CI log");
           assert.include(fix.task, `Head: ${head}`);
           assert.notInclude(fix.task, "This edited prompt");
-          assert.notInclude(fix.task, 'fix_loop ("old-fix")');
-          assert.notInclude(fix.task, "timeout_seconds (60)");
           if (change === "removed") {
-            assert.notInclude(fix.task, "[usine:awaiting-ci]");
-            assert.notInclude(fix.task, "Do not apply completion labels");
+            assert.notInclude(fix.task, CI_INSTRUCTIONS);
             assert(Option.isNone(saved.ciInstructions));
           } else {
-            assert(Option.isSome(saved.ciInstructions));
-            assert(fix.task.endsWith(saved.ciInstructions.value));
-            assert.include(saved.ciInstructions.value, 'fix_loop ("new-fix")');
-            assert.include(fix.task, 'fix_loop ("new-fix")');
-            assert.include(fix.task, "timeout_seconds (7200)");
-            assert.include(fix.task, "Do not apply completion labels");
-            assert.strictEqual(fix.task.split("After pushing, end with").length, 2);
+            assert.deepStrictEqual(saved.ciInstructions, Option.some(CI_INSTRUCTIONS));
+            assert(fix.task.endsWith(CI_INSTRUCTIONS));
+            assert.strictEqual(fix.task.split(CI_INSTRUCTIONS).length, 2);
           }
           assert.deepStrictEqual(saved.ciFailureHead, Option.some(head));
           const links = yield* reader.ciFixRuns([sourceId]);
@@ -3149,102 +3357,105 @@ it.live.each(["removed", "changed"] as const)(
     ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("a replayed CI fix recorded with an earlier wording ends with one current CI handoff", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const fixtureInstance = yield* instance;
-      const policy = CiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600 });
-      const configured = LoadedInstance.make({
-        ...fixtureInstance,
-        loops: [
-          LoopFile.make({
-            ...loop,
-            maxCycles: CycleLimit.make(1),
-            approval: "required",
-            ci: Option.some(LoopCiPolicy.make(policy)),
-          }),
-        ],
-      });
-      const setup = yield* scenario(3600, configured);
-      yield* Effect.gen(function* () {
-        const engine = yield* RunEngine;
-        const reader = yield* RunReader;
-        const budgets = yield* CycleBudgets;
-        yield* openWait(setup.timeoutSeconds, true);
-        yield* Ref.set(
-          setup.observed,
-          CheckSnapshot.make({ pullRequestState: "open", head, state: "failure" }),
-        );
-        yield* (yield* CiMonitor).reconcile(configured, Option.none());
-        const ask = (yield* budgets.asks)[0] ?? assert.fail("missing cycle ask");
-        const blocked = ask.blocks[0] ?? assert.fail("missing CI block");
-        const earlier = "\n\nAn earlier wording of the CI handoff.";
-        // Stands for an Event recorded by an earlier release with other instructions.
-        const withDatabase = <A>(use: (database: DatabaseSync) => A) =>
-          Effect.sync(() => {
-            const database = new DatabaseSync(join(setup.directory, ".usine/runtime.sqlite"));
-            try {
-              return use(database);
-            } finally {
-              database.close();
-            }
-          });
-        const row = yield* withDatabase((database) =>
-          database
-            .prepare("SELECT task, ci_instructions FROM usine_trigger_events WHERE event_id = ?")
-            .get(blocked.eventId),
-        ).pipe(
-          Effect.flatMap(
-            Schema.decodeUnknownEffect(
-              Schema.Struct({ task: Schema.String, ci_instructions: Schema.String }),
+it.live(
+  "a replayed CI fix recorded with an earlier wording ends with one current CI instruction",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixtureInstance = yield* instance;
+        const policy = CiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600 });
+        const configured = LoadedInstance.make({
+          ...fixtureInstance,
+          loops: [
+            LoopFile.make({
+              ...loop,
+              maxCycles: CycleLimit.make(1),
+              approval: "required",
+              ci: Option.some(policy),
+              labels: greenLabels(),
+            }),
+          ],
+        });
+        const setup = yield* scenario(3600, configured);
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const reader = yield* RunReader;
+          const budgets = yield* CycleBudgets;
+          yield* openWait(setup.timeoutSeconds, true);
+          yield* Ref.set(
+            setup.observed,
+            CheckSnapshot.make({ pullRequestState: "open", head, state: "failure" }),
+          );
+          yield* (yield* CiMonitor).reconcile(configured, Option.none());
+          const ask = (yield* budgets.asks)[0] ?? assert.fail("missing cycle ask");
+          const blocked = ask.blocks[0] ?? assert.fail("missing CI block");
+          const earlier = "\n\nAn earlier wording of the CI handoff.";
+          // Stands for an Event recorded by an earlier release with other instructions.
+          const withDatabase = <A>(use: (database: DatabaseSync) => A) =>
+            Effect.sync(() => {
+              const database = new DatabaseSync(join(setup.directory, ".usine/runtime.sqlite"));
+              try {
+                return use(database);
+              } finally {
+                database.close();
+              }
+            });
+          const row = yield* withDatabase((database) =>
+            database
+              .prepare("SELECT task, ci_instructions FROM usine_trigger_events WHERE event_id = ?")
+              .get(blocked.eventId),
+          ).pipe(
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(
+                Schema.Struct({ task: Schema.String, ci_instructions: Schema.String }),
+              ),
             ),
-          ),
-        );
-        const current = withGeneratedInstructions("", {
-          ci: Option.some(LoopCiPolicy.make(policy)),
-          labels: Option.none(),
-        }).ciInstructions;
-        assert(Option.isSome(current));
-        assert.strictEqual(row.ci_instructions, current.value);
-        assert(row.task.endsWith(current.value));
-        const stored = {
-          prompt: row.task.slice(0, -row.ci_instructions.length),
-          instructions: row.ci_instructions,
-        };
-        yield* withDatabase((database) =>
-          database
-            .prepare(
-              "UPDATE usine_trigger_events SET task = ?, ci_instructions = ? WHERE event_id = ?",
-            )
-            .run(`${stored.prompt}${earlier}`, earlier, blocked.eventId),
-        );
-        yield* budgets.reset(
-          ask.id,
-          Event.make({
-            id: EventId.make("reset-recorded-instructions"),
-            dedupKey: DedupKey.make("reset-recorded-instructions"),
-            receivedAt: yield* DateTime.now,
-            payload: {},
-          }),
-        );
-        yield* engine.reconcile;
-        const fixId = yield* reader.runForEvent(DedupKey.make(blocked.eventId));
-        assert(Option.isSome(fixId));
-        const fix = yield* engine.inspect(fixId.value).pipe(
-          Effect.repeat({
-            until: ({ run }) => run.state._tag === "Waiting",
-            schedule: Schedule.spaced("10 millis"),
-          }),
-          Effect.timeout("5 seconds"),
-        );
-        assert.include(stored.prompt, "TypeError: failing CI log");
-        assert.strictEqual(fix.task, `${stored.prompt}${stored.instructions}`);
-        assert.notInclude(fix.task, earlier);
-        assert.strictEqual(fix.task.split("After pushing, end with").length, 2);
-        yield* engine.drain;
-      }).pipe(Effect.provide(setup.runtime));
-    }),
-  ).pipe(Effect.provide(NodeServices.layer)),
+          );
+          const current = withGeneratedInstructions("", {
+            ci: Option.some(policy),
+            labels: greenLabels(),
+          }).ciInstructions;
+          assert(Option.isSome(current));
+          assert.strictEqual(row.ci_instructions, current.value);
+          assert(row.task.endsWith(current.value));
+          const stored = {
+            prompt: row.task.slice(0, -row.ci_instructions.length),
+            instructions: row.ci_instructions,
+          };
+          yield* withDatabase((database) =>
+            database
+              .prepare(
+                "UPDATE usine_trigger_events SET task = ?, ci_instructions = ? WHERE event_id = ?",
+              )
+              .run(`${stored.prompt}${earlier}`, earlier, blocked.eventId),
+          );
+          yield* budgets.reset(
+            ask.id,
+            Event.make({
+              id: EventId.make("reset-recorded-instructions"),
+              dedupKey: DedupKey.make("reset-recorded-instructions"),
+              receivedAt: yield* DateTime.now,
+              payload: {},
+            }),
+          );
+          yield* engine.reconcile;
+          const fixId = yield* reader.runForEvent(DedupKey.make(blocked.eventId));
+          assert(Option.isSome(fixId));
+          const fix = yield* engine.inspect(fixId.value).pipe(
+            Effect.repeat({
+              until: ({ run }) => run.state._tag === "Waiting",
+              schedule: Schedule.spaced("10 millis"),
+            }),
+            Effect.timeout("5 seconds"),
+          );
+          assert.include(stored.prompt, "TypeError: failing CI log");
+          assert.strictEqual(fix.task, `${stored.prompt}${stored.instructions}`);
+          assert.notInclude(fix.task, earlier);
+          assert.strictEqual(fix.task.split(CI_INSTRUCTIONS).length, 2);
+          yield* engine.drain;
+        }).pipe(Effect.provide(setup.runtime));
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.live("revokes a replayed CI fix when its loop's agent leaves the roster", () =>

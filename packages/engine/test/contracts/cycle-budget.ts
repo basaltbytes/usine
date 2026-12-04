@@ -12,7 +12,7 @@ import { CycleBudgets } from "../../src/cycle-budget/cycle-budget.ts";
 import { CycleBudgetReset } from "../../src/cycle-budget/model.ts";
 import { Submission } from "../../src/engine/submission.ts";
 import { RunStore } from "../../src/store/store.ts";
-import { lifecycleSubmission } from "../store/fixtures.ts";
+import { lifecycleSubmission, noGreenLabels } from "../store/fixtures.ts";
 import { type PersistenceAdapter, withPersistence } from "./adapter.ts";
 
 export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
@@ -52,6 +52,7 @@ export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
             started.execution.attempt,
             Result.succeed(StepResult.make({ message: "Done", facts: [] })),
             "UnlessUnmatched",
+            noGreenLabels,
           );
           const event = Event.make({
             ...first.event,

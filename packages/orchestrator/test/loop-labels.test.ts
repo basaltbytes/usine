@@ -3,12 +3,13 @@ import { AgentFile } from "@usine/config/agent";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, LoopLabels, PromptTemplate } from "@usine/config/loop";
-import { IssueTrigger } from "@usine/config/trigger";
+import { Cron, IssueTrigger, ScheduleTrigger, TimeZone } from "@usine/config/trigger";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
+import { CiPolicy } from "@usine/core/ci";
 import { ItemNumber } from "@usine/core/item";
 import { GitHubLabelName } from "@usine/core/label";
-import { LoopLabelChange, LoopName, LoopOutcome } from "@usine/core/loop";
+import { LoopGreenLabels, LoopLabelChange, LoopName, LoopOutcome } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
@@ -45,9 +46,24 @@ const loop = LoopFile.make({
   body: PromptTemplate.make("Implement the issue."),
 });
 
+// A schedule loop with a CI policy can't declare labels, so its CI wait changes no label.
+const nightly = LoopName.make("nightly");
+
 const instanceLayer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* Schema.decodeEffect(UsineConfig)({ version: 1, repos: [] });
+    const scheduled = LoopFile.make({
+      ...loop,
+      name: nightly,
+      trigger: ScheduleTrigger.make({
+        on: "schedule",
+        if: Source.make("true"),
+        cron: yield* Schema.decodeEffect(Cron)("0 3 * * *"),
+        tz: yield* Schema.decodeEffect(TimeZone)("UTC"),
+      }),
+      labels: Option.none(),
+      ci: Option.some(CiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600 })),
+    });
     return fixedInstanceLayer(
       LoadedInstance.make({
         config,
@@ -61,7 +77,7 @@ const instanceLayer = Layer.unwrap(
           }),
         ],
         invalidAgents: [],
-        loops: [loop],
+        loops: [loop, scheduled],
         quarantinedLoops: [],
         warnings: [],
       }),
@@ -118,6 +134,18 @@ it.effect("reads the change from the current Loop and writes it on the Item", ()
     );
   }).pipe(provide(writes));
 });
+
+it.effect("returns no label change for green CI of a configured Loop without labels.on_green", () =>
+  Effect.gen(function* () {
+    const labels = yield* LoopLabelWriter;
+    const scheduled = yield* labels.onGreen(nightly);
+    assert.deepStrictEqual(scheduled, Option.some(LoopGreenLabels.make({})));
+    const undeclared = yield* labels.onGreen(loop.name);
+    assert.deepStrictEqual(undeclared, Option.some(LoopGreenLabels.make({})));
+    const removed = yield* labels.onGreen(LoopName.make("removed"));
+    assert.isTrue(Option.isNone(removed));
+  }).pipe(provide([])),
+);
 
 it.effect("fails with GitHub's reason when GitHub refuses the change", () =>
   Effect.gen(function* () {

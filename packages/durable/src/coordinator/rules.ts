@@ -10,7 +10,6 @@ import {
   ProviderCapacityFailure,
   QuestionFailure,
 } from "@usine/core/attempt/failure";
-import { handsOffCi } from "@usine/core/ci";
 import { markedOutcome } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Match, Option, Schema } from "effect";
@@ -363,15 +362,14 @@ export const ruleFor = (event: CoordinatorEvent, context: AttemptContext): Decis
   });
 
 /**
- * Whether a model may answer `event`: only a report without a reserved marker, an outcome marker,
- * or a CI handoff. Every other event takes its rule, so typed facts win, a handoff or an outcome
- * reaches the engine unchanged, and an interrupted child that left no report can't complete.
+ * Whether a model may answer `event`: only a report without a reserved marker or an outcome
+ * marker. Every other event takes its rule, so typed facts win, an outcome reaches the engine
+ * unchanged, and an interrupted child that left no report can't complete.
  */
 export const modelEligible = (event: CoordinatorEvent): boolean =>
   event._tag === "ChildReported" &&
   Option.isNone(event.reserved) &&
-  Option.isNone(markedOutcome(event.report)) &&
-  !handsOffCi(event.report);
+  Option.isNone(markedOutcome(event.report));
 
 const reportText = (event: ChildReported): string =>
   event.report.trim() === "" ? BLANK_REPORT_MESSAGE : event.report;
@@ -434,7 +432,7 @@ const resolve = (
 };
 
 /**
- * Checks `decision` against `context.event`. A reserved marker, a CI handoff, and the other typed
+ * Checks `decision` against `context.event`. A reserved marker, an outcome marker, and the other typed
  * facts keep their rule over any decision, a rule-only tag about a child takes the event's rule, and a replacement
  * past the child-session budget becomes `Failed`.
  */
@@ -459,7 +457,6 @@ export const clampRejection = (
     return Option.some("A report with a reserved marker takes its rule");
   if (Option.isSome(markedOutcome(event.report)))
     return Option.some("A report with an outcome marker takes its rule");
-  if (handsOffCi(event.report)) return Option.some("A report with a CI handoff takes its rule");
   if (decision._tag === "RetryChild" && !hasReplacementSlot(event.child, context))
     return Option.some(
       `Child ${event.child} can't be replaced: the Attempt has used its ${context.maxChildren}-child budget`,

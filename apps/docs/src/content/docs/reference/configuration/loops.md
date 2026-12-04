@@ -21,8 +21,8 @@ The names below identify fields in the text editor. The form provides controls f
 | `max_cycles` | integer ≥ 1 | `3` | Runs this loop can open on one item between operator resets. |
 | `permissions` | `write` or `read` | `write` | Repository content access of each attempt's GitHub token. |
 | `priority` | integer or integer CEL expression | `0` | Queue priority, with higher values first. |
-| `labels` | label changes | omitted | Labels that usine changes on the item when an attempt starts, when it ends with a question or a blocker, and for the run's named outcome. Not allowed on schedule loops. |
-| `ci` | CI policy | omitted | Required checks and fix loop after an agent pushes. |
+| `labels` | label changes | omitted | Labels that usine changes on the item when an attempt starts, when it ends with a question or a blocker, when CI passes, and for the run's named outcome. Not allowed on schedule loops. |
+| `ci` | CI policy | omitted | Required checks and fix loop after an agent pushes. An issue or pull request loop with `ci` must declare `labels.on_green`. |
 
 For example, choose the issue stream, agent `developer`, approval `required`, label `ready-for-agent`, and this condition:
 
@@ -120,6 +120,7 @@ labels:
 | `on_start` | label change | omitted | Applied when an attempt of the run starts, before the agent runs. |
 | `on_question` | label change | omitted | Applied when an attempt ends with a question, from `[usine:question]` or from the decision model. |
 | `on_blocked` | label change | omitted | Applied when an attempt ends with a blocker, from `[usine:blocked]` or from the decision model. |
+| `on_green` | label change with `pull_request` | required with `ci`, otherwise not allowed | Applied when CI on the pushed head passes. See [Labels when CI passes](#labels-when-ci-passes). |
 | `outcomes` | named outcomes | omitted | The run's successful ends. The agent picks one, and usine applies its label change when the run succeeds. See [Outcomes](#outcomes). |
 
 Each label change has `add` and `remove`, two lists of label names that default to `[]`. usine adds the labels, then removes the others. A label can't be in both lists of one change, and labels that differ only in letter case are rejected. Adding a label that the item has and removing one that it doesn't have change nothing, so a retry or a later attempt of the run applies the change again safely.
@@ -130,9 +131,33 @@ usine applies `on_question` and `on_blocked` when the attempt ends with its ques
 
 usine reads the changes from the loop's current definition when it applies them, and writes them with the GitHub App's token. The run page shows them apart from the agent's own label changes. usine logs each applied, refused, and skipped change with the run, attempt, loop, and labels.
 
-When a loop declares `labels`, usine adds a sentence to the task, before any outcome list and CI handoff instructions, that tells the agent that usine moves the item's labels and not to add or remove labels. The task that usine records for a CI fix excludes the sentence, and the fix's task gets the sentence of its own loop.
+When a loop declares `labels`, usine adds a sentence to the task, before any outcome list and CI instructions, that tells the agent that usine moves the item's labels and not to add or remove labels. The task that usine records for a CI fix excludes the sentence, and the fix's task gets the sentence of its own loop.
 
 A schedule loop can't set `labels` because its runs have no item to label; the loop fails to load with a schema error at `labels`. A label that `usine.yaml` doesn't declare under `labels` still loads, but usine logs `Loop label change uses a label that isn't declared`, and the loop's page in **Configuration > Loops** shows a warning under **Label changes**.
+
+### Labels when CI passes
+
+`labels.on_green` declares the labels that usine changes when CI on the head that an attempt pushed passes. `add` and `remove` change the item that started the run. The same pair under `pull_request` changes the pull request whose CI passed. An issue loop that ends with a pull request clears the issue's progress label and moves the pull request to review:
+
+```yaml
+ci:
+  fix_loop: widgets/act-on-findings
+  timeout_seconds: 1800
+labels:
+  on_start:
+    remove: [ready-for-agent]
+    add: [agent-in-progress]
+  on_green:
+    remove: [agent-in-progress]
+    pull_request:
+      add: [ready-for-review]
+```
+
+Every list defaults to `[]`, so `on_green: {}` says that the loop changes no label when CI passes. A loop with a `ci` policy must declare `on_green`, and a loop without one can't; the loop fails to load with a schema error at `labels.on_green`. For a pull request loop, the item that started the run is the pull request, so `pull_request` is rejected with a schema error at `labels.on_green.pull_request`. A schedule loop can't set `labels`, and its CI wait changes no label.
+
+usine reads `on_green` from the loop's current definition when the attempt ends and records the changes, with the item and pull request numbers, on the CI wait. When CI passes, usine applies the recorded changes, so a later edit of the loop doesn't change a wait that already started. A CI fix inherits the recorded changes of the run it fixes, and its own wait applies them before those of the fix loop's `on_green`. usine applies a change that repeats an earlier one only once.
+
+If the run's loop isn't configured anymore when the attempt ends, the wait records only the inherited changes. When CI on its head passes, usine applies them, and the run fails in **Needs attention** with **Labels not applied**, a `MissingLabelsFailure` whose message names the loop whose `on_green` changes are missing, so that you apply them and mark the failure resolved. The agent did nothing wrong, so statistics don't count the run or its attempt as failed. A CI fix of such a wait carries the missing loop along, and green CI on the fix asks for that loop's labels too. A wait on a pull request that was merged passes as usual.
 
 ### Outcomes
 
@@ -163,17 +188,39 @@ When an attempt of a loop with outcomes would succeed:
 
 - If its report names a declared outcome, usine applies the outcome's label change, records the outcome on the attempt, and the run succeeds. The run page shows the outcome of each attempt.
 - If its report has no outcome marker, or names an outcome that the loop doesn't declare, the attempt and run fail with an `AgentFailure` in **Needs attention**. The message names the loop's outcomes. usine applies no label and picks no default. The attempt keeps the report, which the run page shows under **Final report**.
-- A loop with exactly one outcome needs no marker: every successful attempt ends with that outcome, and usine adds no outcome list to the task.
+- A loop with exactly one outcome and no `ci` policy needs no marker: every successful attempt ends with that outcome, and usine adds no outcome list to the task.
 
 If GitHub refuses the outcome's label change, the attempt and run also fail with an `AgentFailure` in **Needs attention** that names the change. If you cancel the run while usine writes the change, usine reverts it.
 
 The **Needs attention** entry of a run that failed without an outcome that usine could apply lists the loop's outcomes. Pick one to apply its label change, record it on the attempt, resolve the failure, and close the run as succeeded. The operator API does the same with `POST /api/runs/{runId}/pick-outcome`. usine reads each outcome's label change from the loop's current definition when it applies it, and logs each decision: an applied outcome, a missing marker, an undeclared name, and an outcome that the operator picked.
 
-A loop with a `ci` policy can't declare outcomes; the loop fails to load with a schema error at `labels.outcomes`. A schedule loop can't set `labels` at all.
+#### Outcomes on a loop with a CI policy
+
+On a pull request loop with a `ci` policy, CI decides how a run ends, and an outcome applies only when the attempt pushed no new head. When an attempt of such a loop would succeed, usine compares the head of the pull request that it harvested from the checkout with the head in the trigger's payload, `item.headRefOid`:
+
+- A different head: the run waits for CI on it, and `on_green` applies when CI passes. usine ignores an outcome marker and logs `Ignored the report's outcome marker: the Attempt pushed a new head, so CI decides the Run`.
+- The same head: no CI wait starts, and `on_green` doesn't apply. The report must start with the marker of a declared outcome, even for a loop with one outcome, and usine applies that outcome's label change. Without one, the attempt and run fail with an `AgentFailure` in **Needs attention** whose message says that the attempt pushed no commit. If the loop declares outcomes, you can pick one there.
+
+For such a loop, usine adds the outcome list to the task even for one outcome. The list tells the agent that the outcome applies only when it pushes no commit. An issue loop has no starting head, so CI decides each of its runs: an issue loop with a `ci` policy can't declare `outcomes`, and fails to load with a schema error at `labels.outcomes`. usine ignores an outcome marker in its report and logs `Ignored the report's outcome marker: no pull request started the Run, so CI decides the Run`.
+
+For example, a fix loop whose agent finds nothing to fix ends with `[usine:outcome nothing-to-fix]` instead of sending the pull request back to review with an unchanged head:
+
+```yaml
+ci:
+  fix_loop: widgets/act-on-findings
+  timeout_seconds: 1800
+labels:
+  on_green:
+    add: [ready-for-review]
+  outcomes:
+    nothing-to-fix:
+      when: You found nothing to fix and pushed no commit.
+      add: [ready-for-review]
+```
 
 #### Retired outcome labels
 
-Earlier versions required a verdict label with `outcome_labels`. `labels.outcomes` replaces it, with no compatibility period. A loop file or stored loop that sets `outcome_labels` to a non-empty list fails validation with a message that names `labels.outcomes`. Earlier versions exported and stored `outcome_labels: []` for every loop without outcome labels: usine ignores an empty list in a loop file and logs a warning, and removes it from a stored loop when it opens the configuration, in a revision with the message `Removed empty outcome_labels, which usine ignores`. When usine opens a stored configuration that has such a loop, it quarantines that loop, runs the others, and logs `Quarantined a stored loop that declares outcome_labels; rewrite it with labels.outcomes`. **Configuration > History** still shows the stored value. Rewrite the loop with `labels.outcomes` to run it again.
+Earlier versions required a verdict label with `outcome_labels`. `labels.outcomes` replaces it, with no compatibility period. A loop file or stored loop that sets `outcome_labels` to a non-empty list fails validation with a message that names `labels.outcomes`. Earlier versions exported and stored `outcome_labels: []` for every loop without outcome labels: usine ignores an empty list in a loop file and logs a warning, and removes it from a stored loop when it opens the configuration, in a revision with the message `Removed empty outcome_labels, which usine ignores`. When usine opens a stored configuration that has such a loop, it quarantines that loop, runs the others, and logs `Quarantined a stored loop that the current rules reject; rewrite it as the message says`. **Configuration > History** still shows the stored value. Rewrite the loop with `labels.outcomes` to run it again.
 
 ## Priority
 
@@ -201,33 +248,19 @@ Each child receives the rendered task and the agent's persona. Fixed instruction
 | --- | --- | --- | --- |
 | `fix_loop` | qualified loop identity | required | Active pull request loop that selects this repository and handles failed checks or merge conflicts that prevent checks from starting. |
 | `timeout_seconds` | integer, 1–86400 | required | Maximum CI wait after the agent session ends. |
-| `on_green` | list of label changes | omitted | Labels that usine changes when CI passes, whether or not the agent ended with a CI handoff. `[]` means the loop changes no labels. |
 
-For example, use fix loop `widgets/act-on-findings` and timeout `1800`. The fix loop and timeout are saved with the event, so later configuration edits do not remove them from an existing run. [Connect review and fix loops](/guides/review-fix-loops/) describes the agent handoff and completion labels.
+For example, use fix loop `widgets/act-on-findings` and timeout `1800`. The fix loop and timeout are saved with the event, so later configuration edits do not remove them from an existing run. [Connect review and fix loops](/guides/review-fix-loops/) describes a fix loop.
 
-### Completion labels
+usine adds instructions to the end of the task that tell the agent to push its commits to the pull request's branch before it ends, and not to wait for CI. The agent ends with an ordinary report. The task that usine records excludes the instructions.
 
-Each `on_green` entry names an item and the labels to add or remove on it:
+When an attempt of a loop with a `ci` policy succeeds, usine reads the pull request and the pushed head from the checkout: the open pull request from the run's repository whose branch on origin is at the checkout's HEAD. The run waits for CI on that head, with the loop's fix loop and timeout and the label changes of `labels.on_green`. If usine can't find such a pull request, the attempt fails with a message that says why, for example `no open pull request has branch usine/fix as its head`. A failed `git` or GitHub read is an `InfraFailure`, which usine retries; the other reasons are an `AgentFailure`.
 
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `item` | integer CEL expression | required | Number of the issue or pull request to change. |
-| `add` | list of label names | `[]` | Labels to add. |
-| `remove` | list of label names | `[]` | Labels to remove after the additions. |
+### Retired CI handoff and CI labels
 
-The `item` expression reads the trigger's `item` and `repo` variables and `pullRequest.number`, the pull request whose CI passed. For example, an issue loop that ends with a pull request moves the pull request to review and clears the issue's progress label:
+Earlier versions asked the agent to end with a CI handoff, a marker and a JSON object that named the pull request, the head, and the labels to apply, and read the labels to apply from an `on_green` list in the `ci` settings. Both were removed with no compatibility period:
 
-```yaml
-ci:
-  fix_loop: widgets/act-on-findings
-  timeout_seconds: 1800
-  on_green:
-    - item: pullRequest.number
-      add: [ready-for-review]
-    - item: item.number
-      remove: [agent-in-progress]
-```
+- A report that still ends with the handoff is ordinary text. usine doesn't apply the labels that it names, and the wait uses the harvested head.
+- A loop file with `on_green` in its `ci` settings fails validation with a message that names `labels.on_green`.
+- When usine opens a stored configuration with a loop that sets `on_green` in its `ci` settings, or an issue or pull request loop with a `ci` policy and no `labels.on_green`, it quarantines that loop, runs the others, and logs `Quarantined a stored loop that the current rules reject; rewrite it as the message says`. Rewrite the loop with `labels.on_green` to run it again.
+- A run that an earlier version left waiting for CI keeps its recorded label changes. Earlier versions added the loop's `ci.on_green` changes only when CI passed, so when CI on its head passes, usine applies the recorded changes, and the run fails in **Needs attention** with **Labels not applied**, whose message asks you to apply the loop's labels. A CI fix of such a run inherits its recorded changes and that they lack the loop's, so green CI on the fix asks for them too.
 
-usine checks each expression when you save the loop. It evaluates them when CI passes, against the event's saved `item` payload, using the loop's current `on_green`. If the agent's CI handoff also has `on_green` changes, usine applies the handoff's changes first and then the loop's, and applies a change that repeats an earlier one only once. A CI fix inherits both. If an expression fails when CI passes, usine applies no labels and the run appears in **Needs attention**. If an expression fails when a fix run starts, usine logs a warning and the fix inherits only the handoff's changes. When `on_green` lists labels, the CI handoff instructions that usine adds to the task tell the agent that the handoff's `on_green` can be empty.
-
-When CI passes on an open pull request, neither the handoff nor the loop names a label change, and the loop doesn't set `on_green`, the attempt and run fail with `AgentFailure` in **Needs attention**. The message names the pull request, which has no completion labels, so no loop picks it up. Apply the labels by hand, then mark the failure resolved. For later runs, declare the labels in `on_green`, or set `on_green: []` if the loop changes no labels when CI passes. With `on_green: []`, the run succeeds and usine applies only the handoff's label changes, if any.

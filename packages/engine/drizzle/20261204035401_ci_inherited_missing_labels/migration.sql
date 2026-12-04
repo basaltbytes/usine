@@ -1,0 +1,1 @@
+ALTER TABLE `usine_trigger_events` ADD `ci_inherited_missing_labels_json` text;

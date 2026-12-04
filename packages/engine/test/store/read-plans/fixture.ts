@@ -49,6 +49,7 @@ export const seedReadFixture = Effect.fn("ReadPlans.seedFixture")(function* (pad
         fixLoop: lifecycleSubmission.loop,
         timeoutSeconds: 1800,
         onGreen: [],
+        loopLabels: "recorded",
       }),
     }),
   );

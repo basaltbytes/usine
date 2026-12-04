@@ -12,6 +12,7 @@ import {
   ConfigurationFailureView,
   FailedAttemptView,
   LocalWorkerAccess,
+  MissingLabelsFailureView,
   QuestionFailureView,
   RunView,
   SucceededAttemptView,
@@ -125,6 +126,17 @@ describe("contextual run actions", () => {
       _tag: "Resolve",
       attemptId,
       question: true,
+    });
+  });
+
+  it("leads with Mark resolved when CI passed without the loop's labels", () => {
+    const view = failed(
+      MissingLabelsFailureView.make({ message: "Apply loop start-dev's labels by hand." }),
+    );
+    assert.deepStrictEqual(labels(view), {
+      primary: "Mark resolved",
+      secondary: "Edit and retry",
+      more: ["Retry"],
     });
   });
 

@@ -17,6 +17,7 @@ import {
   type StopSuppression,
   type FinishDecision,
   type AttemptResult,
+  type CiGreenLabels,
 } from "../engine/lifecycle.ts";
 import { RunSnapshot } from "../run-reader/model.ts";
 import { StepExecution } from "../step-executor.ts";
@@ -308,19 +309,18 @@ export const attemptOperations = Effect.gen(function* () {
     attempt: Attempt,
     result: AttemptResult,
     suppression: StopSuppression,
+    greenLabels: CiGreenLabels,
   ) {
     yield* Effect.annotateCurrentSpan({ runId: attempt.runId, attemptId: attempt.id });
     return yield* inTransaction((tx) =>
       Effect.gen(function* () {
         const current = yield* tx.snapshot(attempt.runId);
-        const [route] = yield* tx.eventRouteByRun(attempt.runId);
-        if (route === undefined) return yield* Effect.die("A run has no recorded event");
         const decision = decideFinishAttempt(
           current,
           attempt.id,
           result,
           current.ciPolicy,
-          route.ciOnGreen,
+          greenLabels,
         );
         yield* applyFinish(tx, attempt.runId, decision);
         const stop = operatorStop(decision, result);

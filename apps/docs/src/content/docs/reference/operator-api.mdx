@@ -73,7 +73,7 @@ Usage and statistics responses list pools in catalog order, each with its `pool`
 
 To find why an attempt failed, read the brief, take the attempt's `id` from `run.attempts`, and read `GET /api/runs/:runId/transcript?attempt=<id>`: the first page starts at the attempt's last entries.
 
-A `ConfigurationFailure` outcome has the `agent`, `harness`, and `model` of an agent whose harness doesn't offer its model or reasoning effort, with the harness's `message`. The run detail's `agentDefinitionChanged` is true when the loaded definition of the run's agent differs from the run's. `POST /api/runs/:runId/retry-with-current-agent` takes no body and retries a failed run with its effective task and that loaded definition; an agent that the instance doesn't load returns `404` with `RosterAgentNotFoundError`.
+A `ConfigurationFailure` outcome has the `agent`, `harness`, and `model` of an agent whose harness doesn't offer its model or reasoning effort, with the harness's `message`. A `MissingLabelsFailure` outcome has the `message` of green CI on a wait that lacked a loop's `labels.on_green` changes, which names the loop and the pull request. The run detail's `agentDefinitionChanged` is true when the loaded definition of the run's agent differs from the run's. `POST /api/runs/:runId/retry-with-current-agent` takes no body and retries a failed run with its effective task and that loaded definition; an agent that the instance doesn't load returns `404` with `RosterAgentNotFoundError`.
 
 ## Pull request changes
 
