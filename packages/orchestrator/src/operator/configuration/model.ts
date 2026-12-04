@@ -4,6 +4,7 @@ import {
   ConfigurationRevisionNumber,
   type ConfigurationRevision,
 } from "@usine/config/configuration";
+import { ConfigFileError } from "@usine/config/file";
 import { OperatorActor } from "@usine/core/operator";
 import { type Brand, Option, Schema } from "effect";
 import { ConfigurationSaveId } from "../../current-instance/steps.ts";
@@ -73,6 +74,11 @@ export class ConfigurationEntityView extends Schema.Class<
   text: Schema.String,
   /** The stored configuration revision used for this read. */
   number: ConfigurationRevisionNumber,
+  /**
+   * The validation failure that quarantines a stored loop, which opens no runs until a write
+   * replaces it. Absent for an entity that loads.
+   */
+  quarantine: Schema.optionalKey(ConfigFileError),
 }) {}
 
 export class ConfigurationRevisionSummary extends Schema.Class<

@@ -384,7 +384,7 @@ Needs attention includes `UnresponsiveWorkerNeed` after three consecutive unansw
 
 ## Configuration revisions API
 
-`ConfigurationEditor` reads revision history and saves entity changes through `CurrentInstance.commit`. The runtime checks restart requirements and worker preflight before committing, then applies the accepted snapshot before the request returns. A refused API write saves no revision. The actor comes from the stored configuration's `operator` value.
+`ConfigurationEditor` reads revision history and saves entity changes through `CurrentInstance.commit`. The runtime checks restart requirements and worker preflight before committing, then applies the accepted snapshot before the request returns. A refused API write saves no revision. The actor comes from the stored configuration's `operator` value. A quarantined stored loop is an entity: `entity` returns its stored text with the failure that quarantines it in `quarantine`, and a write replaces it as a change of that loop.
 
 | Method | Path | Result |
 | --- | --- | --- |
