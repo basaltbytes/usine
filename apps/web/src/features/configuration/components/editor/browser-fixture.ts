@@ -170,6 +170,12 @@ export const configurationEditorResponses = async (
     const url = new URL(request.url());
     const parts = url.pathname.split("/");
     const last = decodeURIComponent(parts.at(-1) ?? "");
+    // Loop checks and previews are dry runs, not writes. `loopEditorResponses` answers them, and a
+    // late one from the previous test can arrive before that test's routes are registered again.
+    if (url.pathname.startsWith("/api/configuration/loops/")) {
+      await route.fallback();
+      return;
+    }
     if (request.method() !== "GET") {
       writes.push({ method: request.method(), url: url.pathname, payload: request.postDataJSON() });
       const refusal = rejections[writes.length - 1];
