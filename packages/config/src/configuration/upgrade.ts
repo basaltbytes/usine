@@ -206,8 +206,8 @@ const decodeLabelName = Schema.decodeUnknownOption(GitHubLabelName);
 
 /** Returns every string in `value`, in its lists and objects too, in lower case. */
 const strings = (value: Schema.Json | undefined): ReadonlyArray<string> => {
-  if (typeof value === "string") return [value.toLowerCase()];
-  if (Array.isArray(value)) return value.flatMap(strings);
+  if (Schema.is(Schema.String)(value)) return [value.toLowerCase()];
+  if (Schema.is(Schema.Array(Schema.Json))(value)) return value.flatMap(strings);
   return Option.match(jsonObject(value), {
     onNone: () => [],
     onSome: (fields) => Object.values(fields).flatMap(strings),
