@@ -37,9 +37,9 @@ const onInstance = [PermissionGrant.make({ permission: "admin", scope: InstanceS
 
 it.effect("reads a project's label change with read on the project", () =>
   Effect.gen(function* () {
-    const change = label("web/ready", null, { name: "ready" });
-    expect(yield* reads(change, inWeb)).toBe(true);
-    expect(yield* reads(label("api/ready", null, { name: "ready" }), inWeb)).toBe(false);
+    const own = yield* reads(label("web/ready", null, { name: "ready" }), inWeb);
+    const other = yield* reads(label("api/ready", null, { name: "ready" }), inWeb);
+    expect({ own, other }).toEqual({ own: true, other: false });
   }),
 );
 
@@ -51,8 +51,9 @@ it.effect("reads an instance label of an earlier version only on the instance", 
       label("web/old", { name: "web/old" }, null),
       label("ready", { name: "ready" }, null),
     ]) {
-      expect(yield* reads(change, inWeb)).toBe(false);
-      expect(yield* reads(change, onInstance)).toBe(true);
+      const reader = yield* reads(change, inWeb);
+      const admin = yield* reads(change, onInstance);
+      expect({ reader, admin }).toEqual({ reader: false, admin: true });
     }
   }),
 );
