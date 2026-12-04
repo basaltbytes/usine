@@ -21,7 +21,6 @@ import { DateTime, Effect, FileSystem, Layer, Option, Ref, Schedule, TxRef } fro
 import { layer, localSqliteLayer } from "../src/database/local-sqlite.ts";
 import type { RunEngine } from "../src/engine/engine.ts";
 import { Submission } from "../src/engine/submission.ts";
-import { CompletionCheck } from "../src/completion-check.ts";
 import { StepExecutor, type WorkerLease } from "../src/step-executor.ts";
 import { RunStore } from "../src/store/store.ts";
 import { savedSettings, TriggerCondition, TriggerRecheck } from "../src/trigger-condition.ts";
@@ -53,20 +52,18 @@ export const stillMatches = (submission: Submission) =>
 
 /**
  * Returns the local engine over a scripted `StepExecutor`. Queued Events still match unless the
- * test provides a `TriggerCondition`, and completions aren't verified unless it provides a
- * `CompletionCheck`.
+ * test provides a `TriggerCondition`, and Loops declare no label changes or outcomes unless it
+ * provides a `LoopLabelWriter`.
  */
 export const engineLayer = (
   directory: InstanceDirectory,
   executor: Layer.Layer<StepExecutor>,
   condition: Layer.Layer<TriggerCondition> = conditionLayer(stillMatches),
-  check: Layer.Layer<CompletionCheck> = CompletionCheck.unverified,
   labels: Layer.Layer<LoopLabelWriter> = LoopLabelWriter.none,
 ) =>
   layer(directory).pipe(
     Layer.provide(executor),
     Layer.provide(condition),
-    Layer.provide(check),
     Layer.provide(labels),
     Layer.provide(undeclaredPools),
   );

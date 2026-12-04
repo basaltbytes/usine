@@ -41,7 +41,7 @@ export const eventRouteSelection = {
   ciInstructions: triggerEvents.ciInstructions,
   ciFailureHead: triggerEvents.ciFailureHead,
   ciOnGreen: triggerEvents.ciOnGreenJson,
-  outcomeLabels: triggerEvents.outcomeLabelsJson,
+  outcomeInstructions: triggerEvents.outcomeInstructions,
   cycleLimit: triggerEvents.cycleLimit,
   cycleGeneration: triggerEvents.cycleGeneration,
   repository: triggerEvents.repository,
@@ -62,7 +62,7 @@ const loopSettingColumns = Effect.fnUntraced(function* (submission: Submission) 
     permissions: submission.permissions,
     ciPolicyJson,
     ciInstructions: Option.getOrNull(submission.ciInstructions),
-    outcomeLabelsJson: [...submission.outcomeLabels],
+    outcomeInstructions: Option.getOrNull(submission.outcomeInstructions),
     cycleLimit: Option.getOrNull(submission.cycleLimit),
     agentJson: yield* encodeAgent(submission.agent),
   };

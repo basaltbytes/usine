@@ -1,8 +1,6 @@
-import { completionCheckLayer } from "./completion-check.ts";
 import { loopLabelWriterLayer } from "./loop-labels.ts";
 import { GitHubFiles } from "@usine/github/files";
 import type { StepOutputStore } from "@usine/engine/step-outputs";
-import type { CompletionCheck } from "@usine/engine/completion-check";
 import type { LoopLabelWriter } from "@usine/engine/loop-labels";
 import type { TriggerCondition } from "@usine/engine/trigger-condition";
 import { GitHubChecks } from "@usine/github/checks";
@@ -79,14 +77,12 @@ export const operatorObservationLayer = (
 
 /**
  * Provides the engine's reads and writes of GitHub Items: the trigger recheck of queued Events,
- * the outcome label verification of successful Attempts, and the label changes that Loops
- * declare. Requires `CurrentInstance`.
+ * and the label changes and outcomes that Loops declare. Requires `CurrentInstance`.
  */
 export const engineItemChecksLayer = <E, R>(
   github: Layer.Layer<GitHubApp | GitHubItemHistory | GitHubItemWriter | GitHubPolling, E, R>,
-): Layer.Layer<CompletionCheck | LoopLabelWriter | TriggerCondition, E, CurrentInstance | R> =>
+): Layer.Layer<LoopLabelWriter | TriggerCondition, E, CurrentInstance | R> =>
   Layer.mergeAll(
-    completionCheckLayer,
     loopLabelWriterLayer,
     triggerConditionLayer.pipe(Layer.provide(MarcbachmannCelLayer)),
   ).pipe(Layer.provide(github));

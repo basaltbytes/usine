@@ -201,7 +201,7 @@ describe("repeated final messages", () => {
   it("shows a rejected final report once, in the failed outcome beside the failure", () => {
     const summary = "Review published on PR #320.";
     const failure = AgentFailureView.make({
-      message: "The run added no outcome label; expected one of: review-passed.",
+      message: "The final report has no outcome marker, so usine applied no outcome.",
     });
     const events = [
       said(3, "Reviewing the pull request."),

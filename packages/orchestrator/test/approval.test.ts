@@ -1,6 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { ManagedRepo } from "@usine/config/factory";
@@ -138,7 +137,6 @@ for (const scenario of [
         Layer.provide(catalogPools),
         Layer.provide(executor),
         Layer.provide(alwaysHoldsLayer),
-        Layer.provide(CompletionCheck.unverified),
         Layer.provide(LoopLabelWriter.none),
       );
       const runId = yield* Effect.gen(function* () {

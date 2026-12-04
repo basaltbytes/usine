@@ -123,12 +123,11 @@ The UI refuses a revision that requires a restart or fails preflight. CLI comman
 
 ## Stored configuration
 
-When usine opens the configuration store, it rewrites stored values that earlier versions accepted and the current rules reject or ignore. It records the changes as one configuration revision without an actor:
+When usine opens the configuration store, it removes `coordinator`, `parent_model`, and `parent_effort` from the settings and from each agent, because earlier versions stored them and usine ignores them. It records the change as one configuration revision without an actor, with the message `Removed coordinator, parent_model, and parent_effort, which usine ignores`, and logs `Removed stored keys that usine ignores` for each entity.
 
-- It removes `coordinator`, `parent_model`, and `parent_effort` from the settings and from each agent. The revision message is `Removed coordinator, parent_model, and parent_effort, which usine ignores`, and usine logs `Removed stored keys that usine ignores` for each entity.
-- It removes the outcome labels that the loop rules reject. See [Loops](/reference/configuration/loops/).
+A stored loop that still declares outcome labels, which `labels.outcomes` replaces, is quarantined: usine runs the other loops and shows the stored value in **Configuration > History**. Rewrite the loop to run it again. See [Retired outcome labels](/reference/configuration/loops/#retired-outcome-labels).
 
-If the configuration is still invalid after these changes, usine keeps the stored values and logs `Kept stored values; the upgraded configuration is invalid` with the problems. Reverting a revision reads the values of earlier revisions without these keys.
+If the configuration is still invalid after the change, usine keeps the stored values and logs `Kept stored values; the upgraded configuration is invalid` with the problems. Reverting a revision reads the values of earlier revisions without these keys.
 
 ## Exit status
 

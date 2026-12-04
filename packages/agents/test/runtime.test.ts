@@ -159,6 +159,24 @@ it("recognizes [usine:blocked] after narration and preserves the report details"
   assert.match(bare.value.message, /without details/u);
 });
 
+it("lets a question or blocker on a later line take precedence over an outcome marker", () => {
+  for (const [marker, tag] of [
+    ["[usine:question]", "AgentQuestionError"],
+    ["[usine:blocked]", "AgentBlockedError"],
+  ] as const) {
+    const report = reportedOutcome(
+      Option.none(),
+      `[usine:outcome passed]\nPosted the review.\n${marker} Which base branch?`,
+    );
+    assert(Option.isSome(report));
+    assert.strictEqual(report.value._tag, tag);
+  }
+  reportedOutcome(Option.none(), "[usine:outcome passed]\nPosted the review.").pipe(
+    Option.isNone,
+    assert,
+  );
+});
+
 it("does not treat ordinary narration or an embedded harness failure as a reserved report", () => {
   for (const answer of [
     "Finished.",

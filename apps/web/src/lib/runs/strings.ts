@@ -173,6 +173,7 @@ export const runActionProgress = {
   cancel: "Canceling…",
   resolveFailure: "Marking resolved…",
   applyCiLabels: "Applying CI labels…",
+  pickOutcome: "Applying the outcome…",
 } as const satisfies Record<RunActionRequest["action"], string>;
 
 /**
@@ -256,3 +257,7 @@ export const missingMemoryProcessesLine = (count: number): string =>
 export const memoryProcessesLabel = "Killed processes (kernel task names)";
 
 export const finalReportLabel = "Final report";
+
+export const outcomeLabel = "Outcome:";
+
+export const outcomePickedLabel = "Outcome picked by the operator:";

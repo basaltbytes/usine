@@ -1,7 +1,7 @@
 import { AttemptId } from "@usine/core/attempt";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import { ItemNumber } from "@usine/core/item";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, OutcomeName } from "@usine/core/loop";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -40,6 +40,9 @@ export const repositoryItemParams = {
   item: itemNumber,
 };
 export const attemptPayload = Schema.Struct({ attemptId: AttemptId });
+
+/** The failed Attempt whose Run closes with the operator's pick, and the picked Loop outcome. */
+export const outcomePickPayload = Schema.Struct({ attemptId: AttemptId, outcome: OutcomeName });
 export const projectItemMovePayload = Schema.Struct({
   repository: RepositoryName,
   toLane: BoardLaneId,
@@ -143,6 +146,7 @@ const writeInputs: WriteInputDecoders = {
   cancel: runId,
   resolveFailure: runIdWith(attemptPayload),
   applyCiLabels: runIdWith(attemptPayload),
+  pickOutcome: runIdWith(outcomePickPayload),
   editAndRetry: runIdWith(EditAndRetry),
   retryWithCurrentAgent: runId,
   runAgain: runIdWith(EditAndRetry),

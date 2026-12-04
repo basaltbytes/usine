@@ -32,21 +32,6 @@ export class UndeclaredTriggerLabelWarning extends Schema.TaggedClass<
 }) {}
 
 /**
- * A loop's outcome label absent from the instance's declared labels; this warning does not block
- * loading. An agent can't apply a label that the repository doesn't have, so the loop's runs fail
- * their completion check.
- */
-export class UndeclaredOutcomeLabelWarning extends Schema.TaggedClass<
-  UndeclaredOutcomeLabelWarning,
-  Brand.Brand<"@usine/config/instance/diagnostics/UndeclaredOutcomeLabelWarning">
->("@usine/config/UndeclaredOutcomeLabelWarning")("UndeclaredOutcomeLabelWarning", {
-  /** The loop that requires the label. */
-  loop: LoopFile.fields.name,
-  /** The outcome label absent from the instance declarations. */
-  label: GitHubLabelName,
-}) {}
-
-/**
  * A label that a loop's `labels` adds or removes and the instance doesn't declare; this warning
  * doesn't block loading. GitHub refuses to add a label that the repository doesn't have, so the
  * change fails.
@@ -65,7 +50,6 @@ export class UndeclaredLabelChangeWarning extends Schema.TaggedClass<
 export const ConfigWarning = Schema.Union([
   UndeclaredLaneLabelWarning,
   UndeclaredTriggerLabelWarning,
-  UndeclaredOutcomeLabelWarning,
   UndeclaredLabelChangeWarning,
 ]);
 
@@ -87,8 +71,6 @@ export const logConfigWarnings = Effect.fn("Config.logWarnings")(function* (
           }),
         UndeclaredTriggerLabelWarning: ({ loop, label }) =>
           Effect.logWarning("Loop trigger references an undeclared GitHub label", { loop, label }),
-        UndeclaredOutcomeLabelWarning: ({ loop, label }) =>
-          Effect.logWarning("Loop outcome label is not a declared GitHub label", { loop, label }),
         UndeclaredLabelChangeWarning: ({ loop, label }) =>
           Effect.logWarning("Loop label change uses a label that isn't declared", { loop, label }),
       }),

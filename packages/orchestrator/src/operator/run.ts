@@ -7,7 +7,7 @@ import { TokenCount } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, AttemptTask, ProviderRetry } from "@usine/core/attempt";
 import { OperatorAction, SessionTarget } from "@usine/core/attempt/channel";
 import { ItemKey } from "@usine/core/item";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, OutcomeName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
@@ -179,6 +179,12 @@ export class RunView extends Schema.Class<
     Schema.withDecodingDefaultKey(Effect.succeed(false)),
     Schema.withConstructorDefault(Effect.succeed(false)),
   ),
+  /**
+   * The Loop's outcomes that the operator can pick to close the run as succeeded, when its latest
+   * unresolved failure is a successful report without an outcome that usine could apply. Absent
+   * for other runs, so Run lists stay small.
+   */
+  pickableOutcomes: OutcomeName.pipe(Schema.NonEmptyArray, Schema.optionalKey),
   /** Whether the run is still open and can be canceled. */
   canCancel: Schema.Boolean,
   /**

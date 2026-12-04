@@ -8,7 +8,7 @@ import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { ItemNumber } from "@usine/core/item";
 import { GitHubLabelName } from "@usine/core/label";
-import { LoopLabelChange, LoopName } from "@usine/core/loop";
+import { LoopLabelChange, LoopName, LoopOutcome } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
@@ -29,7 +29,17 @@ const loop = LoopFile.make({
   trigger: IssueTrigger.make({ on: "issue", if: Source.make("true") }),
   selector: Option.none(),
   approval: "none",
-  labels: Option.some(LoopLabels.make({ onStart: Option.some(start) })),
+  labels: Option.some(
+    LoopLabels.make({
+      onStart: Option.some(start),
+      outcomes: Option.some({
+        passed: LoopOutcome.make({
+          when: "The review has no blocking finding.",
+          add: [GitHubLabelName.make("ready-to-merge")],
+        }),
+      }),
+    }),
+  ),
   step: StepName.make("run"),
   agent: AgentName.make("developer"),
   body: PromptTemplate.make("Implement the issue."),
@@ -94,6 +104,13 @@ it.effect("reads the change from the current Loop and writes it on the Item", ()
     assert.isTrue(Option.isNone(undeclared));
     const removed = yield* labels.declared(LoopName.make("removed"), "start");
     assert.isTrue(Option.isNone(removed));
+    const outcomes = yield* labels.outcomes(loop.name);
+    assert.deepStrictEqual(
+      Option.map(outcomes, (declared) => Object.keys(declared)),
+      Option.some(["passed"]),
+    );
+    const removedOutcomes = yield* labels.outcomes(LoopName.make("removed"));
+    assert.isTrue(Option.isNone(removedOutcomes));
     yield* labels.apply(repository, ItemNumber.make(7), start);
     assert.deepStrictEqual(
       writes.map(({ add, remove }) => ({ add, remove })),

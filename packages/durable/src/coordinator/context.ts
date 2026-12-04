@@ -137,7 +137,7 @@ const fitted = Effect.fn("AttemptContext.fit")(function* (context: AttemptContex
 
 /**
  * Returns what a handler knows about `event`, read from the journal alone: the event whole, the
- * first 4,000 characters of the rendered task, the outcome labels and CI policy, each delegation
+ * first 4,000 characters of the rendered task, the CI policy, each delegation
  * with the latest two reports up to 4,000 characters and earlier ones as one line, and the last
  * 2,000 characters of the latest child's output. Shortens the task, output, and reports so the
  * encoded context stays within `CONTEXT_CHARACTERS` unless the event alone is longer.
@@ -161,7 +161,6 @@ export const buildAttemptContext = Effect.fn("AttemptContext.build")(function* (
       repository: spec.repository,
       agent: spec.agent.name,
       task: spec.task.slice(0, TASK_CHARACTERS),
-      outcomeLabels: spec.outcomeLabels,
       requiresCi: spec.requiresCi,
       delegations,
       output: output.slice(-OUTPUT_CHARACTERS),

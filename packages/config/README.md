@@ -28,7 +28,7 @@ labels:
   - name: ready-for-review
 ```
 
-An undeclared label in a lane source, a trigger's `label` or `without` list, a trigger expression string literal, a loop's `outcome_labels`, or a loop's `labels` adds a non-blocking entry to `LoadedInstance.warnings`. Prompt prose isn't checked. A schedule loop with `outcome_labels` or `labels` fails schema validation.
+An undeclared label in a lane source, a trigger's `label` or `without` list, a trigger expression string literal, or a loop's `labels`, including its outcomes, adds a non-blocking entry to `LoadedInstance.warnings`. Prompt prose isn't checked. A schedule loop with `labels` fails schema validation.
 
 An issue or pull request trigger (`IssueTrigger`, `PullRequestTrigger`) can set `label`, one name or a list of which the item needs one, and `without`, a list of which it needs none. Its `if` is optional when `label` is set; `triggerCondition` returns it as an `Option`. `triggerLabels` returns both lists, and `triggerLabelMatch` compares an item's label names with them, ignoring case, and says whether the item matched or which list rejected it. A schedule trigger with either list, a label in both lists, and a trigger with neither `label` nor `if` fail schema validation.
 
@@ -64,9 +64,9 @@ Set `approval` to a boolean CEL condition to gate App-set labels and accept huma
 error requires approval and logs a warning;
 see the [expressions reference](https://docs.usine.dev/reference/configuration/expressions/#label-actors).
 
-Loops can set `labels` with the label changes that usine applies to the run's item: `on_start`, `on_question`, and `on_blocked`, each a `LoopLabelChange` (`@usine/core/loop`) with `add` and `remove` lists that default to empty. `LoopFile.labels` holds the decoded `LoopLabels`, `None` when the key is absent; import and export use snake_case keys. A change that adds and removes the same label, ignoring case, fails schema validation at its `remove` list. `labelChangeAt(labels, moment)` returns the change for a `LoopLabelMoment`, and `declaredLabelNames(labels)` every changed label once. See [Loops](https://docs.usine.dev/reference/configuration/loops/#label-changes).
+Loops can set `labels` with the label changes that usine applies to the run's item: `on_start`, `on_question`, and `on_blocked`, each a `LoopLabelChange` (`@usine/core/loop`) with `add` and `remove` lists that default to empty, and `outcomes`, the run's named successful ends (`LoopOutcomes`), each with a required `when` and its own `add` and `remove`. `LoopFile.labels` holds the decoded `LoopLabels`, `None` when the key is absent; import and export use snake_case keys. A change that adds and removes the same label, ignoring case, fails schema validation at its `remove` list. An outcome that adds and removes the same label fails at its `remove` list, a loop with `ci` and `outcomes` fails at `labels.outcomes`, and an empty `outcomes` map fails. `labelChangeAt(labels, moment)` returns the change for a `LoopStageMoment`, and `declaredLabelNames(labels)` every changed label once, outcomes included. See [Loops](https://docs.usine.dev/reference/configuration/loops/#label-changes).
 
-Loops can set `outcome_labels: [review-passed, agent-review-findings]` to require a verdict on the current item before an agent completion succeeds. The default empty list disables this check. Matching ignores label name case. See [Write review and fix loops](https://docs.usine.dev/guides/review-fix-loops/).
+A loop that still sets `outcome_labels` to a non-empty list, as authored or as stored, fails validation with `RETIRED_OUTCOME_LABELS_MESSAGE` (`@usine/config/parser`), which names `labels.outcomes`. The SQLite configuration store quarantines such a stored loop when it reads the configuration, so the other loops load. Parsing drops an empty `outcome_labels`, which earlier versions exported for every loop, with a warning, and the store removes an empty stored `outcomeLabels` in one recorded revision when it opens.
 
 ## Settings and workers
 

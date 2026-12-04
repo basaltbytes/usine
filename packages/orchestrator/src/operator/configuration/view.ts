@@ -4,7 +4,13 @@ import { AgentPersona, AgentName } from "@usine/core/agent";
 import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { GatewaySlot } from "@usine/core/agent/provider";
 import { CycleLimit } from "@usine/core/cycle-budget";
-import { LoopLabelChange, LoopName, LoopPermissions, OutcomeLabels } from "@usine/core/loop";
+import {
+  LoopLabelChange,
+  LoopName,
+  LoopOutcome,
+  LoopPermissions,
+  OutcomeName,
+} from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
@@ -51,6 +57,18 @@ export class LoopSelectorView extends Schema.Class<
 }) {}
 
 /** The label changes that usine applies to a run's item for its loop; null where none is declared. */
+/** One named outcome of a Loop and the labels that usine changes when a run ends with it. */
+export class LoopOutcomeView extends Schema.Class<
+  LoopOutcomeView,
+  Brand.Brand<"@usine/orchestrator/operator/configuration/view/LoopOutcomeView">
+>("@usine/orchestrator/LoopOutcomeView")({
+  name: OutcomeName,
+  /** The prose that tells the agent when its work ends with this outcome. */
+  when: LoopOutcome.fields.when,
+  add: Schema.Array(GitHubLabelName),
+  remove: Schema.Array(GitHubLabelName),
+}) {}
+
 export class LoopLabelsView extends Schema.Class<
   LoopLabelsView,
   Brand.Brand<"@usine/orchestrator/operator/configuration/view/LoopLabelsView">
@@ -61,6 +79,8 @@ export class LoopLabelsView extends Schema.Class<
   onQuestion: Schema.NullOr(LoopLabelChange),
   /** Applied when an attempt ends with a blocker. */
   onBlocked: Schema.NullOr(LoopLabelChange),
+  /** The run's named outcomes in declaration order; empty when the loop declares none. */
+  outcomes: Schema.Array(LoopOutcomeView),
 }) {}
 
 /** A parsed Loop file with its runtime pause state. */
@@ -106,10 +126,6 @@ export class LoopFileView extends Schema.Class<
   paused: Schema.Boolean,
   /** Labels the trigger compares against that `usine.yaml` doesn't declare in `labels`. */
   undeclaredLabels: Schema.Array(GitHubLabelName),
-  /** Labels that prove a completed run; empty when the agent's completion is enough. */
-  outcomeLabels: OutcomeLabels,
-  /** Outcome labels that `usine.yaml` doesn't declare in `labels`. */
-  undeclaredOutcomeLabels: Schema.Array(GitHubLabelName),
   /** The label changes that usine applies to the run's item, or null when the agent changes them. */
   labels: Schema.NullOr(LoopLabelsView),
   /** Labels that the loop's `labels` changes and `usine.yaml` doesn't declare in `labels`. */

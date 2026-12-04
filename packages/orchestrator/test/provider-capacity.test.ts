@@ -29,7 +29,6 @@ import { RunEngine, RetryRequest, Submission } from "@usine/engine/engine";
 import { layer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { savedSettings, TriggerCondition, TriggerRecheck } from "@usine/engine/trigger-condition";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import { DateTime, Effect, FileSystem, Layer, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { declaredWorkers, runView } from "../src/operator/projection.ts";
@@ -212,7 +211,6 @@ it.effect.each(["success", "restart", "cancel", "repeated", "ordinary"] as const
         Layer.provide(catalogPools),
         Layer.provide(executor),
         Layer.provide(condition),
-        Layer.provide(CompletionCheck.unverified),
         Layer.provide(LoopLabelWriter.none),
       );
       const first = yield* Effect.scoped(

@@ -26,7 +26,6 @@ import { layer } from "../src/database/local-sqlite.ts";
 import { transcriptCodecLayer } from "../src/database/transcript-codec.ts";
 import { RunEngine, Submission } from "../src/engine/engine.ts";
 import { CiFixRun, RunReader, WorkerAttempts } from "../src/run-reader/run-reader.ts";
-import { CompletionCheck } from "../src/completion-check.ts";
 import { StepExecutor } from "../src/step-executor.ts";
 import { savedSettings, TriggerCondition, TriggerRecheck } from "../src/trigger-condition.ts";
 import {
@@ -96,7 +95,6 @@ describe("Run evidence reader", () => {
               Effect.succeed(TriggerRecheck.Matches({ settings: savedSettings(submission) })),
           }),
         ),
-        Layer.provide(CompletionCheck.unverified),
         Layer.provide(LoopLabelWriter.none),
       );
       yield* Effect.gen(function* () {

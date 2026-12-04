@@ -43,7 +43,6 @@ import {
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { RunReader } from "@usine/engine/run-reader";
 import { StepExecutor } from "@usine/engine/step-executor";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import type { TriggerCondition } from "@usine/engine/trigger-condition";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
@@ -233,7 +232,6 @@ const runtimeLayer = (
     Layer.provide(catalogPools),
     Layer.provide(executor),
     Layer.provide(condition),
-    Layer.provide(CompletionCheck.unverified),
     Layer.provide(LoopLabelWriter.none),
   );
   const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
@@ -1346,6 +1344,7 @@ describe("PollingTriggers", () => {
         awaitingCi: Effect.succeed([]),
         settleCi: () => Effect.void,
         resolveFailure: () => Effect.void,
+        pickOutcome: () => Effect.void,
         intervene: () => Effect.void,
         approve: () => Effect.die("unused"),
         cancel: () => Effect.die("unused"),
@@ -1490,6 +1489,7 @@ describe("PollingTriggers", () => {
         awaitingCi: Effect.succeed([]),
         settleCi: () => Effect.void,
         resolveFailure: () => Effect.void,
+        pickOutcome: () => Effect.void,
         intervene: () => Effect.void,
         approve: () => Effect.die("unused"),
         cancel: () => Effect.die("unused"),
@@ -1617,6 +1617,7 @@ describe("PollingTriggers", () => {
         awaitingCi: Effect.succeed([]),
         settleCi: () => Effect.void,
         resolveFailure: () => Effect.void,
+        pickOutcome: () => Effect.void,
         intervene: () => Effect.void,
         approve: () => Effect.die("unused"),
         cancel: () => Effect.die("unused"),

@@ -7,7 +7,6 @@ import {
   type RecoveredLeftovers,
   SalvageRef,
 } from "@usine/core/attempt/salvage";
-import { GitHubLabelName } from "@usine/core/label";
 import { LoopName } from "@usine/core/loop";
 import { WorkerName } from "@usine/core/worker";
 import { CheckoutRequest, Executor } from "../../src/executor.ts";
@@ -182,12 +181,10 @@ describe("exe.dev preparation", () => {
       const executor = yield* Executor;
       yield* executor.preflight(WORKER, [TEST_AGENT.brain], 1);
       // The sweep failure doesn't block prepare, and the path outside the Worker root isn't touched.
-      const outcomeLabels = [GitHubLabelName.make("ready-to-merge")];
       const prepared = yield* executor.prepare(
         CheckoutRequest.make({
           ...request,
           requiresCi: true,
-          outcomeLabels,
           maxBackgroundWaitMinutes: Option.some(9),
           allowUsageCredits: true,
         }),
@@ -196,7 +193,6 @@ describe("exe.dev preparation", () => {
       assert.deepStrictEqual(prepared.workspace.spec.payload, request.payload);
       assert.deepStrictEqual(prepared.workspace.spec.agent, request.agent);
       assert.isTrue(prepared.workspace.spec.requiresCi);
-      assert.deepStrictEqual(prepared.workspace.spec.outcomeLabels, outcomeLabels);
       assert.deepStrictEqual(prepared.workspace.spec.maxBackgroundWaitMinutes, Option.some(9));
       assert.isTrue(prepared.workspace.spec.allowUsageCredits);
       const commandLine = ssh.state.commands.map(({ args }) => args.join(" ")).join("\n");

@@ -7,7 +7,7 @@ Connect a review loop and a fix loop using GitHub labels, and let usine wait for
 
 ## Prerequisites
 
-Instance admin access, a project, `reviewer` and `developer` agents, repository CI, and declared labels `ready-for-review`, `agent-review-findings`, and `review-passed`. The App needs **Actions: read-only** for failed job logs and for workflow runs on private repositories. usine doesn't rerun workflows, so the App doesn't need **Actions: read and write**. **Commit statuses: read-only** is optional; without it, usine tells CI that ran only in part from red CI by the check runs alone.
+Instance admin access, a project, `reviewer` and `developer` agents, repository CI, and declared labels `ready-for-review`, `agent-review-findings`, and `ready-to-merge`. The App needs **Actions: read-only** for failed job logs and for workflow runs on private repositories. usine doesn't rerun workflows, so the App doesn't need **Actions: read and write**. **Commit statuses: read-only** is optional; without it, usine tells CI that ran only in part from red CI by the check runs alone.
 
 ## Procedure
 
@@ -18,14 +18,26 @@ Instance admin access, a project, `reviewer` and `developer` agents, repository 
    item.labels.nodes.exists(label, label.name == "ready-for-review")
    ```
 
-2. In the review task, require the agent to fetch and verify `{{ item.headRefOid }}`, review that commit, and check the live head again before posting. Require a `COMMENT` review and these outcomes:
+2. In the review task, require the agent to fetch and verify `{{ item.headRefOid }}`, review that commit, and check the live head again before posting, with a `COMMENT` review. Declare the review's outcomes in the loop's `labels`, so that usine moves the labels and the agent picks the outcome:
 
-   | Result | Add | Remove |
-   | --- | --- | --- |
-   | Findings | `agent-review-findings` | `review-passed`, `ready-for-review` |
-   | Clean review | `review-passed` | `agent-review-findings`, `ready-for-review` |
+   ```yaml
+   labels:
+     on_start:
+       remove: [ready-for-review]
+     outcomes:
+       passed:
+         when: You posted the review and it has no blocking finding.
+         add: [ready-to-merge]
+         remove: [agent-review-findings]
+       findings:
+         when: You posted a review with at least one blocking finding.
+         add: [agent-review-findings]
+       head-moved:
+         when: The pull request's head moved past the commit you were asked to review.
+         add: [ready-for-review]
+   ```
 
-   Require the agent to remove both verdict labels before it adds the one for its result. GitHub records no event when a label is added to a pull request that already has it, so a verdict left from an earlier review would fail the outcome label check.
+   usine adds one line per outcome to the task, with its marker and `when` text. The agent starts its final report with the marker, such as `[usine:outcome findings]`, and usine applies that outcome's labels when the run succeeds. A report without a declared outcome fails the run in **Needs attention**, where you pick the outcome by hand. See [Outcomes](/reference/configuration/loops/#outcomes).
 
    The App identity is shared, so an agent review does not provide an independent GitHub approval. Require the reviewer to report merge conflicts as findings and leave resolution to a writer.
 
@@ -40,7 +52,7 @@ Instance admin access, a project, `reviewer` and `developer` agents, repository 
      on_green:
        - item: pullRequest.number
          add: [ready-for-review]
-         remove: [agent-review-findings, review-passed]
+         remove: [agent-review-findings, ready-to-merge]
    ```
 
    Require the fix agent to end after pushing with the following handoff, substituting the actual pull request and full pushed SHA. It must leave completion labels for usine. When the loop declares them, the handoff's `on_green` can stay empty:
@@ -52,21 +64,7 @@ Instance admin access, a project, `reviewer` and `developer` agents, repository 
 
 6. Save and resume both loops. Add `ready-for-review` to a test pull request with passing checks.
 
-Set the review loop's `outcome_labels` in its text editor to its two verdict labels:
-
-```yaml
-outcome_labels: [review-passed, agent-review-findings]
-```
-
-Replace `review-passed` with `ready-to-merge` if that is your loop's success label. usine verifies that the review attempt added one of the configured labels to the pull request. The label counts even after the fix loop removes `agent-review-findings` to start its run; a verdict label left from an earlier review, or added between two attempts of the run, doesn't count. If the attempt added neither label, the attempt and run fail in **Needs attention** with a missing-outcome diagnostic. A success message alone cannot satisfy this requirement. Existing loops use an empty list until you configure their verdict labels.
-
-If your review task restores `ready-for-review` and stops without a verdict when the head changes during the review, list the trigger label too. Otherwise that run fails in **Needs attention**, even though the next review picks up the new head:
-
-```yaml
-outcome_labels: [review-passed, agent-review-findings, ready-for-review]
-```
-
-Leave the fix loop's `outcome_labels` empty. Its `on_green` adds `ready-for-review` after CI passes, but usine checks outcome labels when the agent ends, before the CI wait starts.
+The fix loop can't declare outcomes, because its run ends after CI. Its `on_green` adds `ready-for-review` after CI passes.
 
 ## Check the result
 
@@ -107,7 +105,7 @@ The fix keeps its prompt, failure diagnostics, and completion actions across res
 
 - The approval requirement. Setting `approval: required` before the reset makes the fix wait for approval.
 - The agent and its models.
-- Permissions and outcome labels.
+- Permissions and label changes.
 - The CI policy, which also sets the generated CI handoff instructions at the end of the task.
 - `max_cycles`.
 

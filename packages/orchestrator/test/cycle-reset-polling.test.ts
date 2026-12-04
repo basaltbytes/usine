@@ -1,6 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { Harness } from "@usine/core/agent/brain";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import { jsonKey } from "@usine/core/json-key";
 import { idleCiMonitor } from "./support/ci.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
@@ -627,7 +626,6 @@ it.live(
         Layer.provide(catalogPools),
         Layer.provide(executor),
         Layer.provide(alwaysHoldsLayer),
-        Layer.provide(CompletionCheck.unverified),
         Layer.provide(LoopLabelWriter.none),
       );
       const dependencies = Layer.mergeAll(

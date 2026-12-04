@@ -13,6 +13,8 @@ import {
   missingMemoryProcessesLine,
   outOfMemoryLine,
   finalReportLabel,
+  outcomeLabel,
+  outcomePickedLabel,
 } from "~/lib/runs/strings";
 import type { AttemptEnd } from "~/lib/runs/transcript/document/model";
 import { useHarnessLabel } from "~/lib/configuration/capabilities";
@@ -88,13 +90,31 @@ const FinalReport = ({ text }: FinalReportProps) => {
   );
 };
 
+type OutcomeLineProps = {
+  readonly outcome: Option.Option<string>;
+  /** Whether the operator picked the outcome after the Attempt failed. */
+  readonly picked: boolean;
+};
+
+const OutcomeLine = ({ outcome, picked }: OutcomeLineProps) =>
+  Option.match(outcome, {
+    onNone: () => null,
+    onSome: (name) => (
+      <p className="text-sm">
+        {picked ? outcomePickedLabel : outcomeLabel}{" "}
+        <code className="font-mono text-xs">{name}</code>
+      </p>
+    ),
+  });
+
 type EndProps = { readonly end: AttemptEnd };
 
 const End = ({ end }: EndProps) =>
   Match.valueTags(end, {
-    Failed: ({ failure, report, salvage }) => (
+    Failed: ({ failure, report, outcome, salvage }) => (
       <div className="space-y-2">
         <FailureNote failure={failure} />
+        <OutcomeLine outcome={outcome} picked />
         {Option.match(report, {
           onNone: () => null,
           onSome: (text) => <FinalReport text={text} />,
@@ -102,12 +122,13 @@ const End = ({ end }: EndProps) =>
         <SalvageLine salvage={salvage} />
       </div>
     ),
-    Succeeded: ({ message }) => (
+    Succeeded: ({ message, outcome }) => (
       <div className="space-y-1">
         <p className="flex items-center gap-2 text-sm font-medium">
           <StateMark state="Succeeded" />
           Succeeded
         </p>
+        <OutcomeLine outcome={outcome} picked={false} />
         {Option.match(message, {
           onNone: () => null,
           onSome: (text) => <Markdown className="text-md wrap-anywhere">{text}</Markdown>,

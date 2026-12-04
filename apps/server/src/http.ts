@@ -90,6 +90,8 @@ const operatorFailure = (error: OperatorError) => {
           return "This failure is no longer the current one. Refresh the run, then mark it resolved.";
         if (error.operation === "applyCiLabels")
           return "This failure is no longer the current CI failure. Refresh the run before you apply the CI labels.";
+        if (error.operation === "pickOutcome")
+          return "This failure no longer offers that outcome. Refresh the run before you pick an outcome.";
         if (error.operation === "runAgain")
           return `Run ${error.runId} is ${error.state.toLowerCase()}. Only a succeeded or canceled run can run again.`;
         return `Cannot ${error.operation} run ${error.runId} while it is ${error.state.toLowerCase()}.`;
@@ -104,6 +106,7 @@ const operatorFailure = (error: OperatorError) => {
         return `${error.running} ${error.running === 1 ? "attempt is" : "attempts are"} still running on worker "${error.worker}". Discard its leftovers after they end.`;
       case "CiNotPassedError":
       case "CiLabelExpressionError":
+      case "OutcomeLabelsRefusedError":
       case "WorkerPreflightRejectedError":
       case "BackendUnavailableError":
       case "RunRetryBlockedError":
@@ -529,6 +532,11 @@ const handlers = HttpApiBuilder.group(
         fromOperator((operator) => operator.applyCiLabels(params.runId, payload.attemptId)).pipe(
           acknowledge,
         ),
+      )
+      .handle("pickOutcome", ({ params, payload }) =>
+        fromOperator((operator) =>
+          operator.pickOutcome(params.runId, payload.attemptId, payload.outcome),
+        ).pipe(acknowledge),
       )
       .handle("retry", ({ params }) =>
         fromOperator((operator) => operator.retry(params.runId)).pipe(acknowledge),

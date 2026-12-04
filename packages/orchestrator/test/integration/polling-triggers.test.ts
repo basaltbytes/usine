@@ -1,6 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import { webRequest } from "../../../../tooling/test/http.mts";
 import { idleCiMonitor } from "../support/ci.ts";
 import { NodeCrypto, NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node";
@@ -140,7 +139,6 @@ const runtimeLayer = (directory: InstanceDirectory, app: GitHubApp["Service"]) =
     Layer.provide(catalogPools),
     Layer.provide(executor),
     Layer.provide(alwaysHoldsLayer),
-    Layer.provide(CompletionCheck.unverified),
     Layer.provide(LoopLabelWriter.none),
   );
   const polling = GitHubPolling.layer.pipe(

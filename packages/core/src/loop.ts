@@ -1,4 +1,4 @@
-import { type Brand, Effect, Schema } from "effect";
+import { type Brand, Effect, Option, Schema } from "effect";
 import { GitHubLabelName, uniqueLabelNames } from "./label.ts";
 
 /** The Loop's identity; a Loop under a new name is a new Loop. */
@@ -22,18 +22,18 @@ export const LOOP_PERMISSIONS = ["write", "read"] as const;
 export const LoopPermissions = Schema.Literals(LOOP_PERMISSIONS);
 export type LoopPermissions = typeof LoopPermissions.Type;
 
-/** Labels that can prove a loop completed its task; any one label satisfies the requirement. */
-export const OutcomeLabels = Schema.Array(GitHubLabelName).check(Schema.isUnique());
-export type OutcomeLabels = typeof OutcomeLabels.Type;
-
 /**
  * The moments when usine applies a loop's declared label changes to the run's item: when an
- * attempt starts, and when an attempt ends with a question or a blocker.
+ * attempt starts, when an attempt ends with a question or a blocker, and when a run ends with one
+ * of the loop's named outcomes.
  */
-export const LOOP_LABEL_MOMENTS = ["start", "question", "blocked"] as const;
+export const LOOP_LABEL_MOMENTS = ["start", "question", "blocked", "outcome"] as const;
 /** A moment when usine applies a loop's declared label change. */
 export const LoopLabelMoment = Schema.Literals(LOOP_LABEL_MOMENTS);
 export type LoopLabelMoment = typeof LoopLabelMoment.Type;
+
+/** A moment whose label change a loop declares once: an attempt's start, question, or blocker. */
+export type LoopStageMoment = Exclude<LoopLabelMoment, "outcome">;
 
 const ChangedLabels = Schema.Array(GitHubLabelName).pipe(
   Schema.check(uniqueLabelNames((label) => label)),
@@ -53,3 +53,72 @@ export class LoopLabelChange extends Schema.Class<
   add: ChangedLabels,
   remove: ChangedLabels,
 }) {}
+
+/** A loop outcome's name: kebab-case, unique in its loop, such as `passed` or `head-moved`. */
+export const OutcomeName = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u, {
+    message: "Expected a kebab-case outcome name, such as passed or head-moved",
+  }),
+).pipe(Schema.brand("OutcomeName"));
+export type OutcomeName = typeof OutcomeName.Type;
+
+const isOutcomeName = Schema.is(OutcomeName);
+
+/**
+ * One successful end of a loop's runs: when the agent picks it, and the labels that usine then
+ * changes on the run's item. Both lists default to empty, so an outcome can change no label.
+ */
+export class LoopOutcome extends Schema.Class<
+  LoopOutcome,
+  Brand.Brand<"@usine/core/loop/LoopOutcome">
+>("LoopOutcome")({
+  /** The prose that tells the agent when its work ends with this outcome. */
+  when: Schema.String.check(
+    Schema.isPattern(/\S/u, { message: "Expected a non-blank description of the outcome" }),
+  ),
+  add: ChangedLabels,
+  remove: ChangedLabels,
+}) {}
+
+/**
+ * A loop's named outcomes by name, in declaration order. Each key is an `OutcomeName`; a key
+ * that isn't one fails decoding with its path instead of being dropped.
+ */
+export const LoopOutcomes = Schema.Record(Schema.String, LoopOutcome).check(
+  Schema.makeFilter((outcomes) => {
+    const invalid = Object.keys(outcomes).find((name) => !isOutcomeName(name));
+    return (
+      invalid === undefined || {
+        path: [invalid],
+        issue: "Expected a kebab-case outcome name, such as passed or head-moved",
+      }
+    );
+  }),
+);
+export type LoopOutcomes = typeof LoopOutcomes.Type;
+
+/** Returns the names of `outcomes`, in declaration order. */
+export const outcomeNames = (outcomes: LoopOutcomes): ReadonlyArray<OutcomeName> =>
+  Object.keys(outcomes).map((name) => OutcomeName.make(name));
+
+/** The prefix of the reserved marker that names the outcome a final report ends with. */
+export const OUTCOME_MARKER_PREFIX = "[usine:outcome";
+
+/** Returns the marker that starts a final report with the outcome `name`. */
+export const outcomeMarker = (name: OutcomeName): string => `${OUTCOME_MARKER_PREFIX} ${name}]`;
+
+const markedOutcomeHeader = /^\[usine:outcome(?:[ \t]+([^\]\r\n]*))?\]/u;
+
+/**
+ * Returns the trimmed name inside the outcome marker that starts `report`, ignoring leading
+ * whitespace, or `None` when the report doesn't start with one. The name can be empty or one that
+ * the loop doesn't declare; `[usine:outcome]` returns an empty name.
+ */
+export const markedOutcome = (report: string): Option.Option<string> => {
+  const header = markedOutcomeHeader.exec(report.trimStart());
+  return header === null ? Option.none() : Option.some((header[1] ?? "").trim());
+};
+
+/** Returns the label change of `outcome`. */
+export const outcomeLabelChange = (outcome: LoopOutcome): LoopLabelChange =>
+  LoopLabelChange.make({ add: outcome.add, remove: outcome.remove });

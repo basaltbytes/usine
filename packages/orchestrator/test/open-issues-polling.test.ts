@@ -1,7 +1,6 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { catalog } from "@usine/agents/harness";
 import { idleCiMonitor } from "./support/ci.ts";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
@@ -135,7 +134,6 @@ const processLayer = (directory: InstanceDirectory, github: GitHubPolling["Servi
       Layer.provide(catalogPools),
       Layer.provide(gatedExecutor),
       Layer.provide(alwaysHoldsLayer),
-      Layer.provide(CompletionCheck.unverified),
       Layer.provide(LoopLabelWriter.none),
     ),
     MarcbachmannCelLayer,

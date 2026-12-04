@@ -63,7 +63,7 @@ import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import { BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
 import { CycleBudgets, CycleBudgetResetRejectedError } from "@usine/engine/cycle-budget";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, type OutcomeName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { ApprovalSource } from "@usine/core/run/approval";
 import type { WorkerName } from "@usine/core/worker";
@@ -614,6 +614,19 @@ const makeOperator = Effect.gen(function* () {
     yield* ci.applyLabelsAfterGreen(instance, runId, attemptId, actor);
   });
 
+  const pickOutcome = Effect.fn("Operator.pickOutcome")(function* (
+    runId: RunId,
+    attemptId: AttemptId,
+    outcome: OutcomeName,
+  ) {
+    const instance = yield* instances.get;
+    yield* authorize(instance, "pickOutcome", runId);
+    yield* Effect.annotateCurrentSpan({ runId, attemptId, outcome });
+    const actor = yield* requestActor(instance.config.operator);
+    yield* runs.pickOutcome(runId, attemptId, outcome, actor);
+    yield* Effect.logInfo("Operator picked the Run's outcome", { runId, attemptId, outcome });
+  });
+
   const retry = Effect.fn("Operator.retry")(function* (runId: RunId) {
     const instance = yield* instances.get;
     yield* authorize(instance, "retry", runId);
@@ -701,7 +714,6 @@ const makeOperator = Effect.gen(function* () {
         cycleLimit: cycleLimitOf(loop),
         permissions: loop.permissions,
         ciPolicy: loopCiPolicy(loop),
-        outcomeLabels: loop.outcomeLabels,
         context: AttemptContext.make({ task: edit.task, agent }),
         requestedBy: yield* requestActor(instance.config.operator),
       }),
@@ -947,6 +959,7 @@ const makeOperator = Effect.gen(function* () {
     retry,
     resolveFailure,
     applyCiLabels,
+    pickOutcome,
     editAndRetry,
     retryWithCurrentAgent,
     runAgain,
@@ -1022,6 +1035,14 @@ const makeSetupOperator = (errorTag: string) =>
       retry: refuse("retry", run),
       resolveFailure: refuse("resolveFailure", attempt),
       applyCiLabels: refuse("applyCiLabels", attempt),
+      pickOutcome: refuse(
+        "pickOutcome",
+        (runId: RunId, attemptId: AttemptId, outcome: OutcomeName) => ({
+          runId,
+          attemptId,
+          outcome,
+        }),
+      ),
       editAndRetry: refuse("editAndRetry", edited),
       retryWithCurrentAgent: refuse("retryWithCurrentAgent", run),
       runAgain: refuse("runAgain", edited),
@@ -1091,6 +1112,18 @@ export class Operator extends Context.Service<
     readonly applyCiLabels: (
       runId: RunId,
       attemptId: AttemptId,
+    ) => Effect.Effect<void, OperatorError>;
+    /**
+     * Closes the failed Run whose displayed Attempt reported success without an outcome that
+     * usine could apply, with the operator's pick of the Loop's outcomes: applies the outcome's
+     * label changes, records it, and resolves the failure. Fails with
+     * `RunOperationRejectedError` when the failure or the Loop's outcomes changed, and with
+     * `OutcomeLabelsRefusedError` when GitHub refuses the labels.
+     */
+    readonly pickOutcome: (
+      runId: RunId,
+      attemptId: AttemptId,
+      outcome: OutcomeName,
     ) => Effect.Effect<void, OperatorError>;
     /**
      * Resolves a supervisor turn's call of a write operation without running it: its target in
@@ -1323,6 +1356,7 @@ export {
   CycleBudgetResetView,
   RunFailureNeed,
   LabelChangeFailureView,
+  OutcomePickView,
   PollFailureNeed,
   PreflightFindingNeed,
   BoardProjectionNeed,
@@ -1345,6 +1379,7 @@ export {
   LoopSelectorView,
   LoopFileView,
   LoopLabelsView,
+  LoopOutcomeView,
   QuarantinedLoopView,
   AgentFileView,
   InvalidAgentView,

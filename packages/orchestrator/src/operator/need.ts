@@ -5,7 +5,7 @@ import { BillingPool } from "@usine/core/agent/pool";
 import { PoolLogin } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, CapacityGroup } from "@usine/core/attempt";
 import { GitHubLabelName } from "@usine/core/label";
-import { LoopLabelMoment, LoopName } from "@usine/core/loop";
+import { LoopLabelMoment, LoopName, OutcomeName } from "@usine/core/loop";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
 import { EventId } from "@usine/core/event";
 import { RepositoryName } from "@usine/core/repository";
@@ -56,6 +56,17 @@ export class LabelChangeFailureView extends Schema.Class<
   message: Schema.NonEmptyString,
 }) {}
 
+/** The failed Attempt whose outcome the operator can pick, and the outcomes to pick from. */
+export class OutcomePickView extends Schema.Class<
+  OutcomePickView,
+  Brand.Brand<"@usine/orchestrator/operator/need/OutcomePickView">
+>("@usine/orchestrator/OutcomePickView")({
+  /** The failed Attempt whose report the picked outcome closes the Run with. */
+  attemptId: AttemptId,
+  /** The Loop's outcomes, in declaration order. */
+  outcomes: Schema.NonEmptyArray(OutcomeName),
+}) {}
+
 /**
  * A failed Run that needs an operator decision. After a `QuestionFailure` or `BlockedFailure`, the
  * Item's next state opens no Run of the Loop (ADR 0017).
@@ -89,6 +100,12 @@ export class RunFailureNeed extends Schema.TaggedClass<
    * question or blocker. Absent when every change applied.
    */
   labelChangeFailure: Schema.optionalKey(LabelChangeFailureView),
+  /**
+   * The failed Attempt that reported success without an outcome that usine could apply, and the
+   * Loop's outcomes that the operator can pick to close the Run as succeeded. Absent for other
+   * failures.
+   */
+  outcomePick: Schema.optionalKey(OutcomePickView),
 }) {}
 
 /** A repository poll failure that needs operator attention. */

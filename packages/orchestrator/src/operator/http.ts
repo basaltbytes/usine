@@ -12,6 +12,7 @@ import {
 export { ChangeNotice, ChangeTarget } from "./changes.ts";
 import {
   attemptPayload,
+  outcomePickPayload,
   cycleBudgetResetPayload,
   entityParams,
   revisionParams,
@@ -201,6 +202,7 @@ const errorStatuses = {
   FileChangesNotFoundError: 404,
   PullRequestFilesChangedError: 409,
   RunOperationRejectedError: 409,
+  OutcomeLabelsRefusedError: 502,
   CiNotPassedError: 409,
   CiLabelExpressionError: 422,
   RunRetryBlockedError: 409,
@@ -939,6 +941,16 @@ export const OperatorApi = operatorApi.add(
         .annotate(
           OpenApi.Description,
           "For a run whose CI wait ended because CI on its head didn't finish, checks that CI on the same head has passed with every workflow run concluded, applies the wait's completion labels, and resolves the supplied failed attempt.",
+        ),
+      HttpApiEndpoint.post("pickOutcome", "/api/runs/:runId/pick-outcome", {
+        params: runParams,
+        payload: outcomePickPayload,
+        success: acknowledged,
+      })
+        .annotate(OpenApi.Summary, "Pick a run's outcome")
+        .annotate(
+          OpenApi.Description,
+          "For a run whose supplied failed attempt reported success without an outcome that usine could apply, applies the label changes of the picked loop outcome, records the outcome, resolves the failure, and closes the run as succeeded.",
         ),
       HttpApiEndpoint.post("retry", "/api/runs/:runId/retry", {
         params: runParams,

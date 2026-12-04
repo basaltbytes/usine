@@ -4,7 +4,7 @@ import type { Worker as ConfigWorker } from "@usine/config/factory";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { AttemptFailure } from "@usine/core/attempt/failure";
 import { AttemptOutcome } from "@usine/core/attempt/outcome";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, type OutcomeName } from "@usine/core/loop";
 import * as RunState from "@usine/core/run/state";
 import { type CredentialHolderOf, SshDestination, type WorkerName } from "@usine/core/worker";
 import {
@@ -77,12 +77,17 @@ export const failureView = (failure: AttemptFailure): FailureView =>
       ChildSessionBudgetFailureView.make({ attemptedChildren, maxChildren }),
   });
 
-const attemptOutcomeView = (outcome: AttemptOutcome, report: string | null) =>
+const attemptOutcomeView = (
+  outcome: AttemptOutcome,
+  report: string | null,
+  loopOutcome: OutcomeName | null,
+) =>
   Match.valueTags(outcome, {
-    Succeeded: () => SucceededAttemptView.make(),
+    Succeeded: () => SucceededAttemptView.make({ outcome: loopOutcome }),
     AwaitingCi: () => AwaitingCiAttemptView.make(),
     HandedOff: () => HandedOffAttemptView.make(),
-    Failed: ({ failure }) => FailedAttemptView.make({ failure: failureView(failure), report }),
+    Failed: ({ failure }) =>
+      FailedAttemptView.make({ failure: failureView(failure), report, outcome: loopOutcome }),
     Canceled: () => CanceledAttemptView.make(),
   });
 
@@ -135,11 +140,15 @@ export const declaredWorkers = (workers: ReadonlyArray<ConfigWorker>): DeclaredW
   holderOf: credentialHolderOf(workers),
 });
 
-/** Returns the operator's view of `attempt`, with `report`, the final report it kept, if any. */
+/**
+ * Returns the operator's view of `attempt`, with `report`, the final report it kept, if any, and
+ * `outcome`, the Loop outcome applied for that report, if any.
+ */
 const attemptSummaryView = (
   attempt: RunSummary["attempts"][number] | RunSnapshot["attempts"][number],
   workers: WorkerAccesses,
   report: string | null = null,
+  outcome: OutcomeName | null = null,
 ): AttemptSummaryView =>
   AttemptSummaryView.make({
     id: attempt.id,
@@ -152,7 +161,7 @@ const attemptSummaryView = (
     startedAt: DateTime.formatIso(attempt.startedAt),
     outcome: Option.match(attempt.outcome, {
       onNone: () => null,
-      onSome: (outcome) => attemptOutcomeView(outcome, report),
+      onSome: (ended) => attemptOutcomeView(ended, report, outcome),
     }),
     endedAt: Option.match(attempt.endedAt, { onNone: () => null, onSome: DateTime.formatIso }),
     salvage: Option.getOrNull(attempt.salvage),
@@ -295,13 +304,13 @@ export const runSummaryView = (
   waits: ReadonlyMap<RunId, MachineQuotaWait> = new Map(),
   { upgrade, capacity }: EngineWaits = noEngineWaits,
 ): RunSummaryView => {
-  const actions = RunState.operatorActions(snapshot.run.state);
+  const { canPickOutcome, ...actions } = RunState.operatorActions(snapshot.run.state);
   const providerRetry = providerRetryOf(snapshot, capacity, workers.holderOf);
   const unresolved = !Option.contains(
     snapshot.resolvedFailureAttemptId,
     snapshot.attempts.at(-1)?.id,
   );
-  return RunSummaryView.make({
+  const fields = {
     id: snapshot.run.id,
     itemKey: snapshot.itemKey,
     loop: snapshot.run.loop,
@@ -337,7 +346,14 @@ export const runSummaryView = (
     canRetry: actions.canRetry || Option.isSome(providerRetry),
     canResolveFailure: actions.canResolveFailure && unresolved,
     canApplyCiLabels: actions.canApplyCiLabels && unresolved,
-  });
+  };
+  // The key stays absent for other runs, so Run lists stay small.
+  const pickable =
+    canPickOutcome && unresolved && snapshot.run.state._tag === "Failed"
+      ? snapshot.run.state.pickableOutcomes
+      : Option.none();
+  if (Option.isNone(pickable)) return RunSummaryView.make(fields);
+  return RunSummaryView.make({ ...fields, pickableOutcomes: pickable.value });
 };
 
 /** Returns the full run and attempt prompts for a detail read. */
@@ -361,6 +377,7 @@ export const runView = (
           attempt,
           workers.accesses,
           Option.getOrNull(Option.map(attempt.result, ({ message }) => message)),
+          Option.getOrNull(Option.flatMap(attempt.result, ({ outcome }) => outcome)),
         ),
         task: attempt.task,
       }),

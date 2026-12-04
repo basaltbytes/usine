@@ -7,6 +7,7 @@ import { AttemptSalvage } from "@usine/core/attempt/salvage";
 import { AttemptStart } from "@usine/core/attempt/start";
 import { MachineProvider, SshDestination, SshPort, WorkerName } from "@usine/core/worker";
 import { type Brand, Effect, Schema, Struct } from "effect";
+import { OutcomeName } from "@usine/core/loop";
 
 /** A GitHub push refusal with its repository, ref, and token scope in the message. */
 export class GitHubPushFailureView extends Schema.TaggedClass<
@@ -134,7 +135,14 @@ export type FailureView = typeof FailureView.Type;
 export class SucceededAttemptView extends Schema.TaggedClass<
   SucceededAttemptView,
   Brand.Brand<"@usine/orchestrator/operator/attempt/SucceededAttemptView">
->("@usine/orchestrator/SucceededAttemptView")("Succeeded", {}) {}
+>("@usine/orchestrator/SucceededAttemptView")("Succeeded", {
+  /**
+   * The Loop outcome that usine applied for the Attempt's report, from its outcome marker, the
+   * Loop's only outcome, or the operator's pick; null when the Loop declares no outcomes and in
+   * Run lists.
+   */
+  outcome: Schema.NullOr(OutcomeName).pipe(Schema.withConstructorDefault(Effect.succeed(null))),
+}) {}
 
 /** An ended agent session whose pushed head awaits CI. */
 export class AwaitingCiAttemptView extends Schema.TaggedClass<
@@ -151,10 +159,16 @@ export class FailedAttemptView extends Schema.TaggedClass<
   failure: FailureView,
   /**
    * The final report that the failed Attempt kept, or null if it kept none and in Run lists. The
-   * Attempt keeps the report that the completion check rejected, or the report that handed off to
-   * CI before CI failed, timed out, or ended incomplete.
+   * Attempt keeps a successful report without an outcome that usine could apply, or the report
+   * that handed off to CI before CI failed, timed out, or ended incomplete.
    */
   report: Schema.NullOr(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(null))),
+  /**
+   * The Loop outcome that usine applied for the Attempt's report, from its outcome marker, the
+   * Loop's only outcome, or the operator's pick; null when the Loop declares no outcomes and in
+   * Run lists.
+   */
+  outcome: Schema.NullOr(OutcomeName).pipe(Schema.withConstructorDefault(Effect.succeed(null))),
 }) {}
 
 /** An Attempt that ended after cancellation. */

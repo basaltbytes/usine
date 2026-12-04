@@ -1,6 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
@@ -132,6 +131,7 @@ const fakeLayer = (
     awaitingCi: Effect.succeed([]),
     settleCi: () => Effect.void,
     resolveFailure: () => Effect.void,
+    pickOutcome: () => Effect.void,
     intervene: () => Effect.void,
     approve: () => Effect.die("unused"),
     cancel: () => Effect.die("unused"),
@@ -206,7 +206,6 @@ const runtimeLayer = (directory: InstanceDirectory) => {
     Layer.provide(catalogPools),
     Layer.provide(executor),
     Layer.provide(alwaysHoldsLayer),
-    Layer.provide(CompletionCheck.unverified),
     Layer.provide(LoopLabelWriter.none),
   );
   const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));

@@ -1,6 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { idleCiMonitor } from "./support/ci.ts";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { testAppLayer } from "./support/github-app.ts";
 import { configurationLayer } from "./support/configuration.ts";
@@ -218,7 +217,6 @@ describe("Board self-writes", () => {
             Layer.provide(catalogPools),
             Layer.provide(executor),
             Layer.provide(alwaysHoldsLayer),
-            Layer.provide(CompletionCheck.unverified),
             Layer.provide(LoopLabelWriter.none),
           );
           const dependencies = Layer.mergeAll(

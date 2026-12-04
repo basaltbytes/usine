@@ -11,7 +11,7 @@ import {
   QuestionFailure,
 } from "@usine/core/attempt/failure";
 import { handsOffCi } from "@usine/core/ci";
-import { OutcomeLabels } from "@usine/core/loop";
+import { markedOutcome } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Match, Option, Schema } from "effect";
 
@@ -159,8 +159,6 @@ export class AttemptContext extends Schema.Class<
   agent: AgentName,
   /** The start of the rendered task. */
   task: Schema.String,
-  /** The labels the engine verifies on the Item after a success. */
-  outcomeLabels: OutcomeLabels,
   /** Whether the engine verifies the Attempt's pull request against the Loop's CI policy. */
   requiresCi: Schema.Boolean,
   /** The Attempt's delegations in child order, without the report that `event` carries. */
@@ -365,12 +363,15 @@ export const ruleFor = (event: CoordinatorEvent, context: AttemptContext): Decis
   });
 
 /**
- * Whether a model may answer `event`: only a report without a reserved marker or a CI handoff.
- * Every other event takes its rule, so typed facts win, a handoff reaches the engine unchanged, and
- * an interrupted child that left no report can't complete.
+ * Whether a model may answer `event`: only a report without a reserved marker, an outcome marker,
+ * or a CI handoff. Every other event takes its rule, so typed facts win, a handoff or an outcome
+ * reaches the engine unchanged, and an interrupted child that left no report can't complete.
  */
 export const modelEligible = (event: CoordinatorEvent): boolean =>
-  event._tag === "ChildReported" && Option.isNone(event.reserved) && !handsOffCi(event.report);
+  event._tag === "ChildReported" &&
+  Option.isNone(event.reserved) &&
+  Option.isNone(markedOutcome(event.report)) &&
+  !handsOffCi(event.report);
 
 const reportText = (event: ChildReported): string =>
   event.report.trim() === "" ? BLANK_REPORT_MESSAGE : event.report;
@@ -456,6 +457,8 @@ export const clampRejection = (
   if (event._tag !== "ChildReported") return Option.some(`${event._tag} takes its rule`);
   if (Option.isSome(event.reserved))
     return Option.some("A report with a reserved marker takes its rule");
+  if (Option.isSome(markedOutcome(event.report)))
+    return Option.some("A report with an outcome marker takes its rule");
   if (handsOffCi(event.report)) return Option.some("A report with a CI handoff takes its rule");
   if (decision._tag === "RetryChild" && !hasReplacementSlot(event.child, context))
     return Option.some(

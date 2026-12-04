@@ -39,7 +39,6 @@ import type { InstanceDirectory } from "@usine/core/instance";
 import { EnginePersistenceError, type RunEngineError } from "../engine/error.ts";
 import { RunReader } from "../run-reader/run-reader.ts";
 import type { StepExecutor } from "../step-executor.ts";
-import type { CompletionCheck } from "../completion-check.ts";
 import { LoopLabelRecords, type LoopLabelWriter } from "../loop-labels/loop-labels.ts";
 import type { TriggerCondition } from "../trigger-condition.ts";
 import { foreignKeys, migrationNameColumn } from "./dialect.ts";
@@ -186,7 +185,7 @@ export const layer = (
   | StepOutputStore
   | UnconfirmedStops,
   RunEngineError,
-  BillingPools | CompletionCheck | LoopLabelWriter | StepExecutor | TriggerCondition
+  BillingPools | LoopLabelWriter | StepExecutor | TriggerCondition
 > =>
   layerWithDatabase(database).pipe(
     Layer.merge(

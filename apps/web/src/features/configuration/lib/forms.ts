@@ -63,6 +63,7 @@ const encodeLabelsDraft = Schema.encodeSync(
     onStart: Schema.optionalKey(Schema.Json),
     onQuestion: Schema.optionalKey(Schema.Json),
     onBlocked: Schema.optionalKey(Schema.Json),
+    outcomes: Schema.optionalKey(Schema.Json),
   }).pipe(
     Schema.encodeKeys({
       onStart: "on_start",
@@ -90,6 +91,7 @@ export const formText = (key: ConfigurationEntityKey, value: Schema.JsonObject):
     const configured = objectValue(ci);
     const declared = objectValue(labels);
     let frontmatter: Schema.JsonObject = { ...rest, max_cycles: maxCycles ?? 3 };
+    // Earlier versions stored an empty list for every loop. Validation rejects a non-empty one.
     const unset =
       outcomeLabels === undefined || (Array.isArray(outcomeLabels) && outcomeLabels.length === 0);
     if (!unset) frontmatter = { ...frontmatter, outcome_labels: outcomeLabels };

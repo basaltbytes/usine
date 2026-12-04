@@ -3,6 +3,7 @@ import { StepOutput, StepOutputRef } from "./output.ts";
 import { CommitSha } from "../repository.ts";
 import { AttemptId } from "../attempt/id.ts";
 import { UnverifiedHandoff } from "../ci.ts";
+import { OutcomeName } from "../loop.ts";
 
 /** A commit between the workspace base and the final HEAD. */
 export class Commit extends Schema.TaggedClass<
@@ -86,6 +87,13 @@ export class StepResult extends Schema.Class<
   outputs: Schema.Array(StepOutputRef).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
     Schema.withConstructorDefault(Effect.succeed([])),
+  ),
+  /**
+   * The loop outcome that usine applied for this result, from the report's marker, the loop's
+   * only outcome, or the operator's pick. `None` when the loop declares no outcomes.
+   */
+  outcome: Schema.OptionFromOptionalKey(OutcomeName).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
   ),
 }) {}
 

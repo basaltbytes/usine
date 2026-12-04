@@ -77,6 +77,7 @@ const moments = {
   start: "when the attempt started",
   question: "after the agent's question",
   blocked: "after the agent's blocker",
+  outcome: "for the run's outcome",
 } satisfies Record<LoopLabelMoment, string>;
 
 type LoopLabelsLineProps = { readonly change: LoopLabelsChangedView };

@@ -10,7 +10,7 @@ import {
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
-import { LoopName, ApprovalRequirement, LoopPermissions, OutcomeLabels } from "@usine/core/loop";
+import { LoopName, ApprovalRequirement, LoopPermissions } from "@usine/core/loop";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
@@ -66,10 +66,13 @@ export class Submission extends Schema.Class<
     Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
-  /** Required outcome labels captured with the event; empty disables verification. */
-  outcomeLabels: OutcomeLabels.pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed([])),
-    Schema.withConstructorDefault(Effect.succeed([])),
+  /**
+   * The outcome list generated from the Loop's outcomes that ends `task`, before any CI
+   * instructions. `None` when the Loop declares fewer than two outcomes, and for older Events.
+   */
+  outcomeInstructions: Schema.Option(Schema.NonEmptyString).pipe(
+    Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
+    Schema.withConstructorDefault(Effect.succeedNone),
   ),
   /** The repository access of the Run's Attempts, from the Loop at match time. */
   permissions: LoopPermissions.pipe(
@@ -92,7 +95,7 @@ export class Submission extends Schema.Class<
   revision: RepositoryRevision,
   /**
    * The rendered loop task for the run, before any edit-and-retry amendment. It ends with
-   * `ciInstructions` when they are recorded.
+   * `outcomeInstructions` and then `ciInstructions` when they are recorded.
    */
   task: AttemptTask,
   /** The agent definition saved at match time for the run. */

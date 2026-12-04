@@ -1,6 +1,7 @@
-import { canonicalLabelName } from "@usine/core/label";
 import { Option, Schema } from "effect";
-import { REMOVED_KEYS } from "../parser.ts";
+import { InstancePath } from "../file.ts";
+import { QuarantinedLoop } from "../loop.ts";
+import { REMOVED_KEYS, retiredOutcomeLabels, withoutEmptyOutcomeLabels } from "../parser.ts";
 import {
   ConfigurationChange,
   type ConfigurationEntity,
@@ -11,51 +12,36 @@ import {
 export interface StoredUpgrade {
   /** The change from the stored value to the upgraded value. */
   readonly change: ConfigurationChange;
-  /** The outcome labels removed from a loop, or the keys removed from an agent or the settings. */
+  /** The keys removed from an agent, a loop, or the settings. */
   readonly removed: ReadonlyArray<string>;
 }
 
-const StoredLoop = Schema.Struct({
-  trigger: Schema.Struct({ on: Schema.String }),
-  outcomeLabels: Schema.Array(Schema.String),
-});
+/** The stored entities that validation reads and the loops it quarantines instead. */
+export interface RetiredLoops {
+  /** Every entity except the quarantined loops. */
+  readonly kept: ReadonlyArray<ConfigurationEntity>;
+  /** The loops that an earlier version stored with keys that usine no longer reads. */
+  readonly quarantined: ReadonlyArray<QuarantinedLoop>;
+}
 
 /**
- * Returns the upgrades for stored loops that earlier versions accepted and the current rules
- * reject: a schedule loop loses its outcome labels, and an outcome label that repeats an earlier
- * one in a different letter case is removed. Leaves every other entity, and any loop value that
- * doesn't have this shape, to validation.
+ * Separates the stored loops that still declare `outcomeLabels` from the other entities. Validation
+ * rejects such a loop, so the store quarantines it and runs the others until the operator
+ * rewrites it with `labels.outcomes`. The stored value stays in the revision history.
  */
-export const storedLoopUpgrades = (
-  entities: ReadonlyArray<ConfigurationEntity>,
-): ReadonlyArray<StoredUpgrade> =>
-  entities.flatMap(({ key, value }) => {
-    if (key.kind !== "loop") return [];
-    const fields = Schema.decodeUnknownOption(Schema.JsonObject)(value);
-    const loop = Schema.decodeUnknownOption(StoredLoop)(value);
-    if (Option.isNone(fields) || Option.isNone(loop)) return [];
-    const { trigger, outcomeLabels } = loop.value;
-    const seen = new Set<string>();
-    const kept: Array<string> = [];
-    const removed: Array<string> = [];
-    for (const label of outcomeLabels) {
-      const canonical = canonicalLabelName(label);
-      if (trigger.on === "schedule" || seen.has(canonical)) removed.push(label);
-      else kept.push(label);
-      seen.add(canonical);
-    }
-    if (removed.length === 0) return [];
-    return [
-      {
-        change: ConfigurationChange.make({
-          key,
-          before: Option.some(value),
-          after: Option.some({ ...fields.value, outcomeLabels: kept }),
-        }),
-        removed,
-      },
-    ];
-  });
+export const retiredLoops = (entities: ReadonlyArray<ConfigurationEntity>): RetiredLoops => {
+  const kept: Array<ConfigurationEntity> = [];
+  const quarantined: Array<QuarantinedLoop> = [];
+  for (const entity of entities) {
+    const file = InstancePath.make(`loops/${entity.key.identifier}.md`);
+    const retired =
+      entity.key.kind === "loop" ? retiredOutcomeLabels(file, entity.value, false) : Option.none();
+    if (Option.isSome(retired))
+      quarantined.push(QuarantinedLoop.make({ file, error: retired.value }));
+    else kept.push(entity);
+  }
+  return { kept, quarantined };
+};
 
 const jsonObject = Schema.decodeUnknownOption(Schema.JsonObject);
 
@@ -67,8 +53,8 @@ const REMOVED_AGENT_KEYS = ["coordinator", "parentModel", "parentEffort"] as con
 
 /**
  * Returns `value` without the keys that usine ignores, with the keys removed: an
- * agent's `coordinator`, `parentModel`, and `parentEffort`, or `REMOVED_KEYS` in the settings
- * block. Returns `None` if the value has none of them.
+ * agent's `coordinator`, `parentModel`, and `parentEffort`, a loop's empty `outcomeLabels`, or
+ * `REMOVED_KEYS` in the settings block. Returns `None` if the value has none of them.
  */
 const removeKeys = (
   kind: ConfigurationEntityKind,
@@ -85,6 +71,11 @@ const removeKeys = (
       ? Option.none()
       : Option.some({ value: omit(fields.value, removed), removed });
   }
+  if (kind === "loop")
+    return Option.map(withoutEmptyOutcomeLabels(fields.value, false), (upgraded) => ({
+      value: upgraded,
+      removed: ["outcomeLabels"],
+    }));
   if (kind !== "settings") return Option.none();
   const settings = jsonObject(fields.value.settings);
   if (Option.isNone(settings)) return Option.none();
@@ -106,7 +97,8 @@ export const withoutRemovedKeys = (
 
 /**
  * Returns the upgrades for stored agent and settings values that still have the coordinator,
- * parent model, or parent effort keys of earlier versions.
+ * parent model, or parent effort keys of earlier versions, and for stored loops that still have
+ * the empty `outcomeLabels` that earlier versions wrote.
  */
 export const removedKeyUpgrades = (
   entities: ReadonlyArray<ConfigurationEntity>,
@@ -126,3 +118,18 @@ export const removedKeyUpgrades = (
       ],
     }),
   );
+
+/** Returns the message of the revision that records `upgrades`. */
+export const upgradeMessage = (upgrades: ReadonlyArray<StoredUpgrade>): string => {
+  const removed = [
+    ...(upgrades.some(({ change }) => change.key.kind !== "loop")
+      ? ["coordinator", "parent_model", "parent_effort"]
+      : []),
+    ...(upgrades.some(({ change }) => change.key.kind === "loop") ? ["empty outcome_labels"] : []),
+  ];
+  const listed =
+    removed.length <= 2
+      ? removed.join(" and ")
+      : `${removed.slice(0, -1).join(", ")}, and ${removed.at(-1)}`;
+  return `Removed ${listed}, which usine ignores`;
+};

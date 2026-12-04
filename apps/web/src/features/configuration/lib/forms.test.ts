@@ -23,7 +23,7 @@ it.each([
     const exported = formText(key, draft.success);
     expect(exported).toContain("max_cycles: 7");
     expect(exported).toContain("priority:");
-    expect(exported).not.toContain("outcome_labels");
+    expect(exported).not.toContain("outcomes");
     expect(readForm(key, exported)).toEqual(draft);
   },
 );
@@ -39,21 +39,38 @@ it("preserves project repository order and lanes through form/text edits", () =>
   expect(readForm(key, formText(key, draft.success))).toEqual(draft);
 });
 
-it("preserves required outcome labels when editing another field in a PR loop", () => {
+it.each([
+  { outcomeLabels: [], written: undefined },
+  { outcomeLabels: ["review"], written: "outcome_labels:\n  - review" },
+])(
+  "writes the stored outcome labels $outcomeLabels of an earlier version as $written",
+  ({ outcomeLabels, written }) => {
+    const exported = formText(entityKey("loop", "implement"), {
+      name: "implement",
+      trigger: { on: "issue", if: "true" },
+      agent: "developer",
+      outcomeLabels,
+      body: "Implement the issue.",
+    });
+    expect(exported).not.toContain("outcomeLabels");
+    if (written === undefined) expect(exported).not.toContain("outcome_labels");
+    else expect(exported).toContain(written);
+  },
+);
+
+it("preserves named outcomes when editing another field in a PR loop", () => {
   const key = entityKey("loop", "review-pr");
   const draft = readForm(
     key,
-    "---\ntrigger: { on: pr, if: 'true' }\nagent: reviewer\noutcome_labels: [ready-to-merge, agent-review-findings]\n---\nReview the pull request.\n",
+    "---\ntrigger: { on: pr, if: 'true' }\nagent: reviewer\nlabels:\n  outcomes:\n    passed: { when: No blocking finding., add: [ready-to-merge] }\n    findings: { when: A blocking finding., add: [agent-review-findings] }\n---\nReview the pull request.\n",
   );
   expect(Result.isSuccess(draft)).toBe(true);
   if (Result.isFailure(draft)) return;
   const edited = withField(draft.success, "maxCycles", 5);
   const exported = formText(key, edited);
-  expect(exported).toContain("outcome_labels:");
-  const restored = readForm(key, exported);
-  expect(restored).toEqual(Result.succeed(edited));
-  if (Result.isFailure(restored)) return;
-  expect(restored.success.outcomeLabels).toEqual(["ready-to-merge", "agent-review-findings"]);
+  expect(exported).toContain("outcomes:");
+  expect(exported).toContain("findings:");
+  expect(readForm(key, exported)).toEqual(Result.succeed(edited));
 });
 
 it("preserves declared label changes when editing another field in an issue loop", () => {

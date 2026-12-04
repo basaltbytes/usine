@@ -1,6 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
-import { CompletionCheck } from "@usine/engine/completion-check";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
@@ -121,7 +120,6 @@ describe("live exe.dev Worker", () => {
         Layer.provide(catalogPools),
         Layer.provide(MarcbachmannCelLayer),
         Layer.provide(alwaysHoldsLayer),
-        Layer.provide(CompletionCheck.unverified),
         Layer.provide(LoopLabelWriter.none),
         Layer.provide(durableAttemptRuntimeLayer.pipe(Layer.provide(database))),
         Layer.provide(harnessesLive),

@@ -1,6 +1,6 @@
 import type { AttemptId } from "@usine/core/attempt";
 import type { ItemKey, ItemNumber } from "@usine/core/item";
-import type { LoopLabelChange, LoopLabelMoment, LoopName } from "@usine/core/loop";
+import type { LoopLabelChange, LoopName, LoopOutcomes, LoopStageMoment } from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
 import { and, asc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { Context, type DateTime, Effect, Layer, Option, Schema } from "effect";
@@ -11,8 +11,8 @@ import { encodeDateTime } from "../store/codec.ts";
 import { LoopLabelRecord, type LoopLabelWriteError } from "./model.ts";
 
 /**
- * The host's access to the label changes that Loops declare: the change of a Loop's current
- * definition, and the label writes on GitHub.
+ * The host's access to the label changes that Loops declare: the changes and outcomes of a Loop's
+ * current definition, and the label writes on GitHub.
  */
 export class LoopLabelWriter extends Context.Service<
   LoopLabelWriter,
@@ -23,8 +23,13 @@ export class LoopLabelWriter extends Context.Service<
      */
     readonly declared: (
       loop: LoopName,
-      moment: LoopLabelMoment,
+      moment: LoopStageMoment,
     ) => Effect.Effect<Option.Option<LoopLabelChange>>;
+    /**
+     * Returns the outcomes that the current definition of `loop` declares, or `None` when it
+     * declares none or the Loop isn't configured anymore.
+     */
+    readonly outcomes: (loop: LoopName) => Effect.Effect<Option.Option<LoopOutcomes>>;
     /**
      * Adds and then removes the labels of `change` on the issue or pull request `item`. Adding a
      * present label and removing an absent one change nothing. Fails if a request fails, after
@@ -40,6 +45,7 @@ export class LoopLabelWriter extends Context.Service<
   /** Declares no label change, for hosts that don't write to GitHub. */
   static readonly none: Layer.Layer<LoopLabelWriter> = Layer.succeed(LoopLabelWriter)({
     declared: () => Effect.succeedNone,
+    outcomes: () => Effect.succeedNone,
     apply: () => Effect.void,
   });
 }

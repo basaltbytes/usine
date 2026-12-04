@@ -23,7 +23,7 @@ import {
   CycleLimit,
   LoopCycleCount,
 } from "@usine/core/cycle-budget";
-import { LoopName } from "@usine/core/loop";
+import { LoopName, OutcomeName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { CiFixRun } from "@usine/engine/run-reader";
@@ -33,6 +33,7 @@ import {
   AgentFailureView,
   InfraFailureView,
   ApprovalNeed,
+  OutcomePickView,
   RunFailureNeed,
   CycleBudgetNeed,
   UnresponsiveWorkerNeed,
@@ -370,6 +371,36 @@ it("applies the CI labels of a stalled CI wait and shows why CI hasn't passed ye
   expect(await commands.recordedCiLabels()).toEqual([{ attemptId: "attempt-1" }]);
   await held.getByRole("button", { name: /^Actions for/ }).click();
   await expect.element(page.getByRole("menuitem", { name: "Open run" })).toBeVisible();
+});
+
+it("offers the loop's outcomes for a report that named none", async () => {
+  const need = RunFailureNeed.make({
+    id: "run-failure:approval-run:attempt-1",
+    repository,
+    runId,
+    loop,
+    failure: AgentFailureView.make({
+      message: "The final report has no outcome marker, so usine applied no outcome.",
+    }),
+    outcomePick: OutcomePickView.make({
+      attemptId: AttemptId.make("attempt-1"),
+      outcomes: [OutcomeName.make("passed"), OutcomeName.make("findings")],
+    }),
+  });
+  await commands.approvalResponses(
+    overview([need]),
+    overview([need]),
+    detail(running),
+    detail(running),
+  );
+  await queryClient.invalidateQueries({ queryKey: overviewQuery().queryKey });
+  const held = entry("start-dev");
+  await expect.element(held.getByText("Pick the outcome:")).toBeVisible();
+  await expect.element(held.getByRole("button", { name: "passed", exact: true })).toBeVisible();
+  await expect.element(held.getByRole("button", { name: "findings", exact: true })).toBeVisible();
+  await expect
+    .element(held.getByRole("button", { name: "Apply CI labels" }))
+    .not.toBeInTheDocument();
 });
 
 it("offers no CI labels or fix run for a failure that didn't end a stalled CI wait or start a fix run", async () => {
