@@ -9,7 +9,7 @@ Stored configuration is authoritative. Use `usine config export <folder>` to cre
 
 | Path | Type | Default | Description |
 | --- | --- | --- | --- |
-| `usine.yaml` | YAML document | required | Instance settings, registry, projects, workers, labels, and role bindings. |
+| `usine.yaml` | YAML document | required | Instance settings, registry, projects with their lanes and labels, workers, and role bindings. |
 | `projects/<project>/loops/<loop>.md` | Markdown with YAML frontmatter | no loops | One loop in the named project. |
 | `agents/<agent>.md` | Markdown with YAML frontmatter | empty directory | One agent's brain spec and persona. |
 
@@ -80,7 +80,7 @@ webhooks:
   mode: off
 ```
 
-[Settings](/reference/configuration/settings/), [projects and registry](/reference/configuration/projects/), [workers](/reference/configuration/workers/), and [access](/reference/access/) list field types and defaults. Quote label colors. A project references registered repositories, and a repository belongs to at most one project. A project declares its own labels; a top-level `labels` key, which earlier versions read, fails the import with a message that names the project's `labels`.
+[Settings](/reference/configuration/settings/), [projects and registry](/reference/configuration/projects/), [workers](/reference/configuration/workers/), and [access](/reference/access/) list field types and defaults. Quote label colors. A project references registered repositories, and a repository belongs to at most one project. A project declares its own labels. A top-level `labels` key with entries, which earlier versions read, fails the import with a message that names the project's `labels`; an empty list is ignored. A version 1 file can't declare labels: remove the key, import the folder, then declare each label in its project.
 
 ## Loop Markdown
 

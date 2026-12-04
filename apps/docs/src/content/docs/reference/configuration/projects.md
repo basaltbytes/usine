@@ -93,4 +93,20 @@ projects:
         color: "0e8a16"
 ```
 
-Earlier versions declared labels once for the whole instance, under a top-level `labels` key. An import of a file with that key fails with a message that names the project's `labels`. When usine first opens a database that an earlier version wrote, it copies each label into every project whose lanes or loops use it, and a label that no project uses into every project. An instance without projects loses its declarations. The move is one revision in **History**.
+### Upgrade from instance labels
+
+Earlier versions declared labels once for the whole instance, under a top-level `labels` key. An import of a file with entries under that key fails with a message that names the project's `labels`.
+
+When usine first opens a database that an earlier version wrote, it moves the labels in one revision, which **History** shows:
+
+- Each label is copied into every project whose lanes or loops use it. A label that no project uses is copied into every project.
+- A loop that usine quarantines counts as using every label whose name its stored definition contains.
+- A stored version 1 configuration becomes projects in the same revision, one for each repository, and its labels go into those projects.
+- An instance without repositories or projects loses its declarations.
+
+Before you upgrade:
+
+1. Stop the running server. A server of the earlier version can't read the database after any command of the new version opened it.
+2. Back up `.usine/runtime.sqlite`, as in [Back up instance state](/guides/back-up-instance-state/). To go back to the earlier version, restore this copy.
+
+After the move, **Revert** refuses a revision from before it that changed a label.
