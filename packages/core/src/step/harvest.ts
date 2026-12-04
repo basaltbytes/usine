@@ -13,13 +13,10 @@ import { type AttemptWindow, AttemptWindows, windowHolds } from "../attempt/atte
 import type { RunSpec } from "../attempt/channel.ts";
 import {
   BranchNotAtHead,
-  type CiHandoff,
   describeUnverifiedHandoff,
   GitHubReadFailed,
   GitReadFailed,
-  HeadMismatch,
   PullRequestNotFound,
-  PullRequestNotOpen,
   RepositoryMismatch,
   type UnverifiedHandoff,
   VerificationTimedOut,
@@ -343,7 +340,7 @@ const indexedPullRequests = Effect.fn("StepResult.indexedPullRequests")(function
 
 /**
  * Returns the pull requests whose head is the checkout's pushed final commit, from GitHub's
- * index. Harvesting uses it when it has no CI handoff and the Loop doesn't require CI.
+ * index. Harvesting uses it when the Loop doesn't require CI.
  */
 const findPullRequests = Effect.fn("StepResult.findPullRequests")(function* <E>(
   spec: HarvestSpec,
@@ -384,9 +381,6 @@ const gitReadFailed = (error: ReadError) =>
 /** Accepts every failed read or invalid output for a retry. */
 const everyFailure: Predicate.Predicate<unknown> = () => true;
 
-/** Accepts no failure for a retry. */
-const noFailure: Predicate.Predicate<unknown> = () => false;
-
 /**
  * Runs a `gh` read and decodes its output. Retries a failed read or invalid output that
  * `retryable` accepts on the polling reads' schedule and logs each retry. Fails with
@@ -417,15 +411,14 @@ const readGitHub = <A, E extends ReadError, D>(
   );
 
 /**
- * Reads pull request `number`, retrying the failures that `retryable` accepts, then logs its
- * branch's commit on origin against its head on GitHub.
+ * Reads pull request `number`, retrying a failed read, then logs its branch's commit on origin
+ * against its head on GitHub.
  */
 const readPullRequest = <E extends ReadError>(
   spec: HarvestSpec,
   run: HarvestCommand<E>,
   number: ItemNumber,
   refs: ReadonlyMap<string, CommitSha>,
-  retryable: Predicate.Predicate<E | HarvestError>,
 ) =>
   readGitHub(
     spec,
@@ -433,7 +426,7 @@ const readPullRequest = <E extends ReadError>(
     ["api", `repos/${spec.repository}/pulls/${number}`],
     decodePullRequest,
     `pull request #${number}`,
-    retryable,
+    everyFailure,
   ).pipe(
     Effect.tap((pr) =>
       Effect.logInfo("Read the pull request that CI would wait on", {
@@ -446,75 +439,6 @@ const readPullRequest = <E extends ReadError>(
       }),
     ),
   );
-
-/**
- * Reads the handoff's pull request. Retries a failed read while origin has the pull request's
- * `refs/pull/<n>/head`; without that ref, fails with `PullRequestNotFound`.
- */
-const readHandoffPullRequest = <E extends ReadError>(
-  spec: HarvestSpec,
-  run: HarvestCommand<E>,
-  { pullRequest, head }: CiHandoff,
-  refs: ReadonlyMap<string, CommitSha>,
-) => {
-  const onOrigin = refs.has(`refs/pull/${pullRequest}/head`);
-  return readPullRequest(spec, run, pullRequest, refs, onOrigin ? everyFailure : noFailure).pipe(
-    Effect.mapError((error) =>
-      onOrigin
-        ? error
-        : PullRequestNotFound.make({
-            pullRequest: Option.some(pullRequest),
-            branch: Option.none(),
-            head,
-          }),
-    ),
-  );
-};
-
-/**
- * Returns the handoff's pull request if it's open, the checkout's HEAD is the handed-off head,
- * and HEAD is on the pull request's branch on origin, even when GitHub's pull request head lags.
- * Fails with the reason otherwise.
- */
-const verifyHandoff = Effect.fn("StepResult.verifyHandoff")(function* <E extends ReadError>(
-  spec: HarvestSpec,
-  run: HarvestCommand<E>,
-  handoff: CiHandoff,
-) {
-  const { pullRequest } = handoff;
-  yield* Effect.annotateCurrentSpan({
-    attemptId: spec.attemptId,
-    repository: spec.repository,
-    pullRequest,
-  });
-  const { head } = yield* checkoutHead(run).pipe(Effect.mapError(gitReadFailed));
-  if (handoff.head !== head) {
-    return yield* Effect.fail(HeadMismatch.make({ pullRequest, handedOff: handoff.head, head }));
-  }
-  const refs = yield* originRefs(run).pipe(Effect.mapError(gitReadFailed));
-  const pr = yield* readHandoffPullRequest(spec, run, handoff, refs);
-  const lifecycle = lifecycleOf(pr);
-  if (lifecycle !== "open") {
-    return yield* Effect.fail(PullRequestNotOpen.make({ pullRequest, state: lifecycle }));
-  }
-  if (!fromRunRepository(pr)) {
-    return yield* Effect.fail(
-      RepositoryMismatch.make({ pullRequest, headRepository: headRepositoryOf(pr) }),
-    );
-  }
-  const branchHead = branchHeadOn(refs, pr.head.ref);
-  if (!Option.contains(branchHead, head)) {
-    return yield* Effect.fail(
-      BranchNotAtHead.make({
-        pullRequest: Option.some(pullRequest),
-        branch: pr.head.ref,
-        branchHead,
-        head,
-      }),
-    );
-  }
-  return [pullRequestAt(spec, pr.number, pr.url, head)];
-});
 
 /**
  * Runs `read` for each candidate, four at a time, and returns the successes and, with their
@@ -590,10 +514,7 @@ const branchPullRequests = Effect.fn("StepResult.branchPullRequests")(function* 
   const open = [...new Map(succeeded.flat().map((pr) => [pr.number, pr])).values()];
   const [unread] = failed;
   if (open.length === 0) {
-    return yield* Effect.fail(
-      unread?.failure ??
-        PullRequestNotFound.make({ pullRequest: Option.none(), branch: named, head }),
-    );
+    return yield* Effect.fail(unread?.failure ?? PullRequestNotFound.make({ branch: named, head }));
   }
   yield* logUnreadCandidates(spec, failed);
   return open.map(({ number, url }) => pullRequestAt(spec, number, url, head));
@@ -620,7 +541,7 @@ const numberedPullRequests = Effect.fn("StepResult.numberedPullRequests")(functi
     pullRequests: numbers,
   });
   const { succeeded, failed } = yield* readCandidates(numbers, (number) =>
-    readPullRequest(spec, run, number, refs, everyFailure),
+    readPullRequest(spec, run, number, refs),
   );
   const open = succeeded.filter((pr) => lifecycleOf(pr) === "open");
   const own = succeeded.filter((pr) => openFromRunRepository(pr) && pr.head.sha === head);
@@ -639,9 +560,7 @@ const numberedPullRequests = Effect.fn("StepResult.numberedPullRequests")(functi
       }),
     );
   }
-  return yield* Effect.fail(
-    PullRequestNotFound.make({ pullRequest: Option.none(), branch: Option.none(), head }),
-  );
+  return yield* Effect.fail(PullRequestNotFound.make({ branch: Option.none(), head }));
 });
 
 const decodePullRef = Schema.decodeUnknownOption(ItemNumber);
@@ -657,11 +576,7 @@ const verifyDetached = Effect.fn("StepResult.verifyDetached")(function* <E exten
   run: HarvestCommand<E>,
   head: CommitSha,
 ) {
-  const notFound = PullRequestNotFound.make({
-    pullRequest: Option.none(),
-    branch: Option.none(),
-    head,
-  });
+  const notFound = PullRequestNotFound.make({ branch: Option.none(), head });
   if (unchangedDetached(spec, head)) return yield* Effect.fail(notFound);
   const refs = yield* originRefs(run).pipe(Effect.mapError(gitReadFailed));
   const atHead = [...refs].flatMap(([ref, commit]) => (commit === head ? [ref] : []));
@@ -692,9 +607,7 @@ const verifyNamed = Effect.fn("StepResult.verifyNamed")(function* <E extends Rea
   const refs = yield* originRefs(run).pipe(Effect.mapError(gitReadFailed));
   const branchHead = branchHeadOn(refs, branch);
   if (!Option.contains(branchHead, head)) {
-    return yield* Effect.fail(
-      BranchNotAtHead.make({ pullRequest: Option.none(), branch, branchHead, head }),
-    );
+    return yield* Effect.fail(BranchNotAtHead.make({ branch, branchHead, head }));
   }
   return yield* branchPullRequests(spec, run, head, [branch], Option.some(branch));
 });
@@ -758,83 +671,23 @@ const verificationOutcome = Effect.fn("StepResult.verificationOutcome")(function
 });
 
 /**
- * Returns `verified` followed by the other open pull requests from the Run's repository at `head`
- * in GitHub's commit-to-pull-request index. If the index read fails or times out, returns
- * `verified`.
- */
-const withIndexedAtHead = <E extends ReadError>(
-  spec: HarvestSpec,
-  run: HarvestCommand<E>,
-  head: CommitSha,
-  verified: ReadonlyArray<PullRequest>,
-) =>
-  enrichment(
-    spec,
-    "Pull request",
-    indexedPullRequests(spec, run, head),
-    [],
-    "keeping only the CI handoff's pull request",
-  ).pipe(
-    Effect.flatMap((indexed) => {
-      const known = new Set(verified.map(({ number }) => number));
-      const others = indexed.filter(({ number }) => !known.has(number));
-      const left = others.filter((pr) => !openFromRunRepository(pr));
-      return (
-        left.length === 0
-          ? Effect.void
-          : Effect.logInfo(
-              "Left out the indexed pull requests at the handoff's head that aren't open or come from another repository",
-              {
-                attemptId: spec.attemptId,
-                repository: spec.repository,
-                pullRequests: left.map(({ number }) => number),
-              },
-            )
-      ).pipe(
-        Effect.as([
-          ...verified,
-          ...others
-            .filter(openFromRunRepository)
-            .map(({ number, url }) => pullRequestAt(spec, number, url, head)),
-        ]),
-      );
-    }),
-  );
-
-/**
  * Returns the pull requests at the checkout's final commit, or why the one that CI waits on isn't
- * verified. With a CI handoff, verifies the pull request it names and adds the other open pull
- * requests from the Run's repository at its head in GitHub's commit-to-pull-request index. If the
- * Loop requires CI, verifies the pull request of the checkout's branch. Otherwise asks the index,
- * and a failure or timeout leaves no pull request.
+ * verified. If the Loop requires CI, verifies the pull request of the checkout's branch. Otherwise
+ * asks GitHub's commit-to-pull-request index, and a failure or timeout leaves no pull request.
  */
 const harvestPullRequests = Effect.fn("StepResult.harvestPullRequests")(function* <
   E extends ReadError,
->(
-  spec: HarvestSpec,
-  run: HarvestCommand<E>,
-  handoff: Option.Option<CiHandoff>,
-): Effect.fn.Return<PullRequestHarvest> {
+>(spec: HarvestSpec, run: HarvestCommand<E>): Effect.fn.Return<PullRequestHarvest> {
   yield* Effect.annotateCurrentSpan({
     attemptId: spec.attemptId,
     repository: spec.repository,
     item: Option.getOrNull(Option.map(decodePayloadItem(spec.payload), ({ number }) => number)),
   });
-  return yield* Option.match(handoff, {
-    onSome: (request) =>
-      Effect.gen(function* () {
-        const verified = yield* verificationOutcome(spec, verifyHandoff(spec, run, request));
-        if (Result.isFailure(verified)) return verified;
-        const withOthers = yield* withIndexedAtHead(spec, run, request.head, verified.success);
-        return Result.succeed<ReadonlyArray<PullRequest>>(withOthers);
-      }),
-    onNone: () =>
-      spec.requiresCi
-        ? verificationOutcome(spec, verifyBranch(spec, run))
-        : enrichment(spec, "Pull request", findPullRequests(spec, run), []).pipe(
-            Effect.map((pullRequests) => Result.succeed(pullRequests)),
-          ),
-  });
+  return yield* spec.requiresCi
+    ? verificationOutcome(spec, verifyBranch(spec, run))
+    : enrichment(spec, "Pull request", findPullRequests(spec, run), []).pipe(
+        Effect.map((pullRequests) => Result.succeed(pullRequests)),
+      );
 });
 
 /** The login whose comments harvesting keeps, and its source. */
@@ -1162,21 +1015,16 @@ const windowsUnread = (spec: HarvestSpec, outcome: string) => (error: HarvestErr
  * 10-second timeout drops only the GitHub facts. Fails with `HarvestError` if git output is
  * invalid or the windows can't be read.
  *
- * A CI handoff, or a Loop that requires CI, verifies the pull request on origin even when
- * GitHub's pull request head lags; `unverifiedHandoff` says why verification failed.
+ * A Loop that requires CI verifies the pull request on origin even when GitHub's pull request
+ * head lags; `unverifiedHandoff` says why verification failed.
  */
 export const harvestFacts = Effect.fn("StepResult.harvest")(function* <
   E extends { readonly _tag: string; readonly message: string },
   W,
->(
-  spec: HarvestSpec,
-  run: HarvestCommand<E>,
-  windows: AttemptWindowsRead<W>,
-  handoff: Option.Option<CiHandoff>,
-) {
+>(spec: HarvestSpec, run: HarvestCommand<E>, windows: AttemptWindowsRead<W>) {
   yield* Effect.annotateCurrentSpan({ attemptId: spec.attemptId, repository: spec.repository });
   const commits = yield* harvestCommits(spec, run);
-  const pullRequests = yield* harvestPullRequests(spec, run, handoff);
+  const pullRequests = yield* harvestPullRequests(spec, run);
   const comments = yield* harvestComments(spec, run, windows).pipe(
     Effect.tapError(windowsUnread(spec, "the harvest fails")),
   );

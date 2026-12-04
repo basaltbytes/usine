@@ -95,8 +95,8 @@ export class RunSpec extends Schema.Class<
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
   ),
   /**
-   * Whether the Run's Loop has a CI policy. If true, harvesting a success without a CI handoff
-   * verifies the pull request of the checkout's branch on origin. Decodes as `false` for older
+   * Whether the Run's Loop has a CI policy. If true, harvesting a success verifies the pull
+   * request of the checkout's branch on origin. Decodes as `false` for older
    * Attempts.
    */
   requiresCi: Schema.Boolean.pipe(

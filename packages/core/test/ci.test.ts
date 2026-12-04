@@ -1,28 +1,40 @@
-import { jsonKey } from "../src/json-key.ts";
 import { assert, it } from "@effect/vitest";
-import { Option, Result } from "effect";
-import { ciHandoff } from "../src/ci.ts";
+import { Option } from "effect";
+import { CiLabelMutation, greenLabelMutations } from "../src/ci.ts";
+import { ItemNumber } from "../src/item.ts";
+import { GitHubLabelName } from "../src/label.ts";
+import { LoopGreenLabels, LoopLabelChange } from "../src/loop.ts";
 
-const handoff = {
-  pull_request: 815,
-  head: "a".repeat(40),
-  fix_loop: "widgets/fix",
-  timeout_seconds: 3600,
-  on_green: [{ item: 815, add: [], remove: ["agent-in-progress"] }],
-};
-it("decodes a strict CI handoff and preserves ordinary final answers", () => {
-  const parsed = ciHandoff(`[usine:awaiting-ci]\n${jsonKey(handoff)}`);
-  assert(Result.isSuccess(parsed) && Option.isSome(parsed.success));
-  assert.strictEqual(parsed.success.value.fixLoop, "widgets/fix");
-  assert.deepStrictEqual(parsed.success.value.onGreen[0]?.add, []);
-  assert.deepStrictEqual(ciHandoff("Done"), Result.succeed(Option.none()));
-  for (const value of [
-    { ...handoff, extra: true },
-    { ...handoff, head: "bad" },
-    { ...handoff, timeout_seconds: 0 },
-    { ...handoff, on_green: [{ item: 1, add: [], remove: [], extra: true }] },
-  ]) {
-    ciHandoff(`[usine:awaiting-ci]\n${jsonKey(value)}`).pipe(Result.isFailure, assert);
-  }
-  ciHandoff("[usine:awaiting-ci]\ninvalid json").pipe(Result.isFailure, assert);
+const labels = (...names: ReadonlyArray<string>) => names.map((name) => GitHubLabelName.make(name));
+const issue = ItemNumber.make(12);
+const pullRequest = ItemNumber.make(71);
+
+it("returns the item's change, then the pull request's change", () => {
+  const green = LoopGreenLabels.make({
+    remove: labels("agent-in-progress"),
+    pullRequest: Option.some(LoopLabelChange.make({ add: labels("ready-for-review") })),
+  });
+  assert.deepStrictEqual(greenLabelMutations(green, Option.some(issue), pullRequest), [
+    CiLabelMutation.make({ item: issue, add: [], remove: labels("agent-in-progress") }),
+    CiLabelMutation.make({ item: pullRequest, add: labels("ready-for-review"), remove: [] }),
+  ]);
+});
+
+it("leaves out changes without a label and the item's change of a run without an item", () => {
+  const green = LoopGreenLabels.make({
+    add: labels("done"),
+    pullRequest: Option.some(LoopLabelChange.make({})),
+  });
+  assert.deepStrictEqual(greenLabelMutations(green, Option.none(), pullRequest), []);
+  assert.deepStrictEqual(
+    greenLabelMutations(LoopGreenLabels.make({}), Option.some(issue), pullRequest),
+    [],
+  );
+});
+
+it("applies a pull request loop's change once when its item is the pull request", () => {
+  const green = LoopGreenLabels.make({ add: labels("ready-for-review") });
+  assert.deepStrictEqual(greenLabelMutations(green, Option.some(pullRequest), pullRequest), [
+    CiLabelMutation.make({ item: pullRequest, add: labels("ready-for-review"), remove: [] }),
+  ]);
 });

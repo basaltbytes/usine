@@ -110,7 +110,7 @@ export class Failed extends Schema.TaggedClass<Failed, Brand.Brand<"@usine/core/
   "RunState/Failed",
 )("Failed", {
   /**
-   * The handoff of a CI wait that ended because CI on its head didn't finish, so that the operator
+   * The recorded CI wait that ended because CI on its head didn't finish, so that the operator
    * can apply its completion labels after CI on that head passes; `None` for other failures.
    */
   unfinishedCi: Schema.OptionFromOptionalKey(CiHandoff).pipe(
