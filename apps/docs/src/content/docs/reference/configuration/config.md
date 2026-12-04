@@ -125,7 +125,9 @@ The UI refuses a revision that requires a restart or fails preflight. CLI comman
 
 When usine opens the configuration store, it removes `coordinator`, `parent_model`, and `parent_effort` from the settings and from each agent, because earlier versions stored them and usine ignores them. It records the change as one configuration revision without an actor, with the message `Removed coordinator, parent_model, and parent_effort, which usine ignores`, and logs `Removed stored keys that usine ignores` for each entity.
 
-A stored loop that still declares outcome labels, which `labels.outcomes` replaces, is quarantined: usine runs the other loops and shows the stored value in **Configuration > History**. Rewrite the loop to run it again. See [Retired outcome labels](/reference/configuration/loops/#retired-outcome-labels).
+A stored loop that the current rules reject is quarantined: one that still declares outcome labels, which `labels.outcomes` replaces, or one with a retired CI setting. usine runs the other loops. See [Retired outcome labels](/reference/configuration/loops/#retired-outcome-labels) and [Retired CI handoff and CI labels](/reference/configuration/loops/#retired-ci-handoff-and-ci-labels).
+
+A quarantined loop opens no runs until you rewrite it. **Configuration > Loops**, `usine config edit loop`, and `GET /api/configuration/entities/loop/<project>%2F<loop>` show its stored text as a loop file, with the keys that usine rejects. When a field doesn't decode, the text is the stored value as YAML. The API response has the failure in `quarantine`, and the editor shows its message above the text. Saving a text that loads changes the stored loop: the revision records the stored value as the value before the change, and the loop keeps its paused or running state.
 
 If the configuration is still invalid after the change, usine keeps the stored values and logs `Kept stored values; the upgraded configuration is invalid` with the problems. Reverting a revision reads the values of earlier revisions without these keys.
 

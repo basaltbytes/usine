@@ -4,7 +4,7 @@ import { type AgentFile, InvalidAgent } from "./agent.ts";
 import { ConfigFileError, FactoryConfigError, InstancePath } from "./file.ts";
 import { LoadedInstance } from "./instance/instance.ts";
 import { logConfigWarnings } from "./instance/diagnostics.ts";
-import { type LoopFile, QuarantinedLoop } from "./loop.ts";
+import { type LoopFile, type QuarantinedLoop, QuarantinedLoopFile } from "./loop.ts";
 import { loopReferenceFailure, referenceIndex } from "./instance/references.ts";
 import { ConfigParser } from "./parser.ts";
 
@@ -143,7 +143,7 @@ export class InstanceFolder extends Context.Service<
               for (const entry of parsed.loops) {
                 if (Result.isFailure(entry.result)) {
                   quarantinedLoops.push(
-                    QuarantinedLoop.make({ file: entry.file, error: entry.result.failure }),
+                    QuarantinedLoopFile.make({ file: entry.file, error: entry.result.failure }),
                   );
                   continue;
                 }
@@ -154,7 +154,7 @@ export class InstanceFolder extends Context.Service<
                 );
                 if (Option.isSome(referenceFailure)) {
                   quarantinedLoops.push(
-                    QuarantinedLoop.make({ file: entry.file, error: referenceFailure.value }),
+                    QuarantinedLoopFile.make({ file: entry.file, error: referenceFailure.value }),
                   );
                 } else loops.push(entry.result.success);
               }

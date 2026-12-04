@@ -1,6 +1,12 @@
 import { Effect, Option, Schema } from "effect";
 import { ConfigFileError, InstancePath } from "../file.ts";
-import { type ConfigParser, formatAgent, formatLoop, parseLoopDraft } from "../parser.ts";
+import {
+  type ConfigParser,
+  formatAgent,
+  formatLoop,
+  formatStoredLoop,
+  parseLoopDraft,
+} from "../parser.ts";
 import { parseYamlDocument } from "../yaml/document.ts";
 import { writeYaml } from "../yaml/writer.ts";
 import { AgentJson, LoopJson } from "./entities.ts";
@@ -44,6 +50,23 @@ export const formatRevisionEntity = (entity: ConfigurationEntity): Effect.Effect
         entity: entity.key.key,
         problems: problems.map(({ message }) => message),
       }).pipe(Effect.as(writeYaml(entity.value))),
+    ),
+  );
+
+/**
+ * Formats the stored value of a quarantined loop as its loop file, without the rules that
+ * quarantined it. Writes a value whose fields don't decode as YAML of its stored JSON.
+ */
+export const formatQuarantinedLoop = (entity: ConfigurationEntity): Effect.Effect<string> =>
+  formatConfigurationEntity(entity).pipe(
+    Effect.catchTag("ConfigurationInvalid", () =>
+      Option.match(formatStoredLoop(entity.value), {
+        onSome: Effect.succeed,
+        onNone: () =>
+          Effect.logInfo("Quarantined loop no longer decodes; showing its stored JSON", {
+            entity: entity.key.key,
+          }).pipe(Effect.as(writeYaml(entity.value))),
+      }),
     ),
   );
 

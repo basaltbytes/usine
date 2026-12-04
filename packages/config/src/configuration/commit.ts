@@ -8,7 +8,12 @@ import { referenceIndex } from "../instance/references.ts";
 import { LoopFile } from "../loop.ts";
 import { type ConfigParser, formatAgent } from "../parser.ts";
 import { writeYaml } from "../yaml/writer.ts";
-import { AgentJson, configurationDiff, configurationEntities } from "./entities.ts";
+import {
+  AgentJson,
+  configurationDiff,
+  configurationEntities,
+  quarantinedStoredLoops,
+} from "./entities.ts";
 import { withoutRemovedKeys } from "./upgrade.ts";
 import {
   Configuration,
@@ -251,17 +256,25 @@ export const replay = (
   Effect.gen(function* () {
     if (current.number !== expected)
       return yield* StaleRevision.make({ expected, actual: current.number });
-    const before = Option.match(current.instance, {
+    // A quarantined stored loop is part of the current configuration: a change replaces it.
+    const quarantined = Option.match(current.instance, {
       onNone: () => [],
-      onSome: configurationEntities,
+      onSome: quarantinedStoredLoops,
     });
+    const before = [
+      ...Option.match(current.instance, { onNone: () => [], onSome: configurationEntities }),
+      ...quarantined.map(({ entity }) => entity),
+    ];
     const entities = new Map(before.map((entry) => [entry.key.key, entry]));
     const seen = new Set<string>();
     const problems: Array<ConfigFileError> = [];
     for (const change of changes) {
       // Revisions stored by earlier versions can hold keys that usine ignores.
       const stored = (value: Schema.Json) => withoutRemovedKeys(change.key.kind, value);
-      const previous = Option.fromUndefinedOr(entities.get(change.key.key)?.value);
+      const previous = Option.map(
+        Option.fromUndefinedOr(entities.get(change.key.key)?.value),
+        stored,
+      );
       if (seen.has(change.key.key) || !Equal.equals(previous, Option.map(change.before, stored))) {
         problems.push(
           problem(
@@ -303,10 +316,14 @@ export const replay = (
       ordered.splice(position, 0, entity);
     }
     if (Arr.isArrayNonEmpty(problems)) return yield* ConfigurationInvalid.make({ problems });
-    const instance = yield* validateConfiguration(parser, [
+    // The quarantined loops that no change replaces stay quarantined and out of validation.
+    const kept = quarantined.filter(({ entity }) => !seen.has(entity.key.key));
+    for (const { entity } of kept) entities.delete(entity.key.key);
+    const validated = yield* validateConfiguration(parser, [
       ...[...entities.values()].filter(({ key }) => key.kind !== "worker"),
       ...ordered,
     ]);
+    const instance = LoadedInstance.make({ ...validated, quarantinedLoops: kept });
     if (
       Option.isSome(current.instance) &&
       current.instance.value.config.version === 2 &&
@@ -327,7 +344,10 @@ export const replay = (
       revision: ConfigurationRevision.make({
         ...metadata,
         number,
-        changes: configurationDiff(before, canonicalEntities),
+        changes: configurationDiff(before, [
+          ...canonicalEntities,
+          ...kept.map(({ entity }) => entity),
+        ]),
       }),
     };
   });

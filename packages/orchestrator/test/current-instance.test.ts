@@ -8,7 +8,35 @@ import { InstanceDirectory } from "@usine/core/instance";
 import { WorkerName } from "@usine/core/worker";
 import { LoopName } from "@usine/core/loop";
 import { Executor, WorkerCapabilityError, fullPreflight } from "@usine/executor";
-import { ConfigProvider, Effect, FileSystem, Layer, Logger, Path } from "effect";
+import {
+  ConfigurationChange,
+  ConfigurationEntity,
+  ConfigurationEntityId,
+  ConfigurationEntityKey,
+  ConfigurationRevision,
+  ConfigurationRevisionNumber,
+  ConfigurationStore,
+  configurationEntities,
+} from "@usine/config/configuration";
+import { ConfigFileError, InstancePath } from "@usine/config/file";
+import { LoadedInstance } from "@usine/config/instance";
+import { InstanceFolder } from "@usine/config/instance-folder";
+import { QuarantinedStoredLoop } from "@usine/config/loop";
+import { ConfigParser, RETIRED_OUTCOME_LABELS_MESSAGE } from "@usine/config/parser";
+import {
+  ConfigProvider,
+  Context,
+  DateTime,
+  Effect,
+  FileSystem,
+  Layer,
+  Logger,
+  Option,
+  Path,
+  Queue,
+  Schema,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { instanceModelRoute } from "../src/model-route.ts";
 import { fakeMachine } from "../../executor/test/ssh/support.ts";
@@ -261,6 +289,114 @@ describe("CurrentInstance", () => {
     ),
   );
 });
+
+it.live(
+  "keeps a quarantined stored loop through revisions from another connection until one rewrites it",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+        prefix: "usine-replay-",
+      });
+      const root = InstanceDirectory.make(directory);
+      yield* writeInstanceFiles(root, initialFiles);
+      const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+      const loaded = yield* InstanceFolder.use((folder) => folder.load(root)).pipe(
+        Effect.provide(InstanceFolder.layer.pipe(Layer.provide(parser))),
+      );
+      const startDev = configurationEntities(loaded).find(
+        ({ key }) => key.key === "loop:start-dev",
+      );
+      assert(startDev !== undefined);
+      const fields = yield* Schema.decodeUnknownEffect(Schema.JsonObject)(startDev.value);
+      const ghost = ConfigurationEntity.make({
+        key: ConfigurationEntityKey.make({
+          kind: "loop",
+          identifier: ConfigurationEntityId.make("ghost"),
+        }),
+        value: { ...fields, name: "ghost", outcomeLabels: ["review"] },
+      });
+      const initial = LoadedInstance.make({
+        ...loaded,
+        quarantinedLoops: [
+          QuarantinedStoredLoop.make({
+            file: InstancePath.make("loops/ghost.md"),
+            error: ConfigFileError.make({
+              file: InstancePath.make("loops/ghost.md"),
+              stage: "schema",
+              expression: Option.none(),
+              message: RETIRED_OUTCOME_LABELS_MESSAGE,
+              details: [],
+            }),
+            entity: ghost,
+          }),
+        ],
+      });
+      const revisions = yield* Queue.unbounded<ConfigurationRevision>();
+      const unused = () => Effect.die("unused store operation");
+      const time = yield* DateTime.now;
+      const revision = (number: number, change: ConfigurationChange) =>
+        ConfigurationRevision.make({
+          number: ConfigurationRevisionNumber.make(number),
+          actor: Option.none(),
+          time,
+          message: Option.none(),
+          changes: [change],
+        });
+      const services = yield* Layer.build(
+        CurrentInstance.layer(root, initial, ConfigurationRevisionNumber.make(1)).pipe(
+          Layer.provide(
+            Layer.succeed(ConfigurationStore)({
+              read: unused(),
+              list: unused,
+              revision: unused,
+              commit: unused,
+              changes: () => Stream.fromQueue(revisions),
+            }),
+          ),
+          Layer.provide(parser),
+        ),
+      );
+      const instances = Context.get(services, CurrentInstance);
+      const next = (done: (instance: LoadedInstance) => boolean) =>
+        instances.changes.pipe(
+          Stream.filter(done),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+
+      // A revision that changes another loop keeps the quarantine.
+      yield* Queue.offer(
+        revisions,
+        revision(
+          2,
+          ConfigurationChange.make({
+            key: startDev.key,
+            before: Option.some(startDev.value),
+            after: Option.some({ ...fields, body: "Work on issue #{{ item.number }}." }),
+          }),
+        ),
+      );
+      const edited = yield* next(({ loops }) =>
+        loops.some(({ name, body }) => name === "start-dev" && body.startsWith("Work")),
+      );
+      assert.deepStrictEqual(edited.quarantinedLoops, initial.quarantinedLoops);
+
+      // A revision that rewrites the quarantined loop runs it.
+      yield* Queue.offer(
+        revisions,
+        revision(
+          3,
+          ConfigurationChange.make({
+            key: ghost.key,
+            before: Option.some(ghost.value),
+            after: Option.some({ ...fields, name: "ghost" }),
+          }),
+        ),
+      );
+      const rewritten = yield* next(({ loops }) => loops.some(({ name }) => name === "ghost"));
+      assert.deepStrictEqual(rewritten.quarantinedLoops, []);
+    }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
+);
 
 const gatewayWorkers = `version: 1
 repos: [{ name: basaltbytes/usine }]

@@ -1,5 +1,6 @@
 import { type Brand, Effect, FileSystem, Path, Schema } from "effect";
 import type { Page, Route } from "playwright";
+import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture.ts";
 
 class ConfigurationEditorScreenshotError extends Schema.TaggedError<
   ConfigurationEditorScreenshotError,
@@ -259,6 +260,24 @@ export const configurationEditorResponses = async (
       await route.fulfill({
         contentType: "application/json",
         body: JSON.stringify(revision(Number(last))),
+      });
+      return;
+    }
+    if (last === "ghost") {
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          key: { kind: "loop", identifier: "ghost" },
+          value: {},
+          text: quarantinedLoopText,
+          number,
+          quarantine: {
+            _tag: "ConfigFileError",
+            file: "loops/ghost.md",
+            stage: "schema",
+            message: quarantinedLoopMessage,
+          },
+        }),
       });
       return;
     }

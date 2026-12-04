@@ -12,6 +12,7 @@ import { expect, it } from "vitest";
 import { ConfigurationStoreError, ConfigurationRevisionNumber } from "@usine/config/configuration";
 
 import { LoopName } from "@usine/core/loop";
+import { RETIRED_OUTCOME_LABELS_MESSAGE } from "@usine/config/parser";
 import { WorkerName } from "@usine/core/worker";
 
 import { GitHubApp, InvalidGitHubResponseError } from "@usine/github/github-app";
@@ -399,6 +400,125 @@ it("applies API changes to the configuration view and running scheduler, and pau
       expect((yield* request("POST", "/revisions/4/revert", { expected: 4 })).status).toBe(200);
 
       expect((yield* status.slots).map(({ worker }) => worker)).toEqual(["local"]);
+    }).pipe(Effect.scoped),
+  ));
+
+it.each([{ paused: false }, { paused: true }])(
+  "reads a quarantined stored loop and rewrites it as a change that keeps paused: $paused",
+  ({ paused }) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const { request, controls, sql, store } = yield* harness(undefined, undefined, "sqlite");
+        const loop = LoopName.make("acme-project/implement");
+        if (paused) yield* controls.pause(loop);
+        // An earlier version stored the loop with outcome labels, which the store quarantines.
+        const StoredRow = Schema.fromJsonString(
+          Schema.Struct({ key: Schema.Json, value: Schema.JsonObject }),
+        );
+        const [row] = yield* sql<{
+          readonly value: string;
+        }>`SELECT value FROM usine_configuration_entities WHERE key = 'loop:acme-project/implement'`;
+        if (row === undefined) return yield* Effect.die("missing loop:acme-project/implement");
+        const entity = yield* Schema.decodeEffect(StoredRow)(row.value);
+        const stored = { ...entity.value, outcomeLabels: ["review"] };
+        const legacy = yield* Schema.encodeEffect(StoredRow)({ ...entity, value: stored });
+        yield* sql`UPDATE usine_configuration_entities SET value = ${legacy} WHERE key = 'loop:acme-project/implement'`;
+
+        const quarantined = yield* request("GET", "/entities/loop/implement");
+        expect(quarantined).toMatchObject({
+          status: 200,
+          body: {
+            key: { kind: "loop", identifier: "acme-project/implement" },
+            value: stored,
+            number: 1,
+            quarantine: { message: RETIRED_OUTCOME_LABELS_MESSAGE },
+          },
+        });
+        expect(quarantined.body).toHaveProperty(
+          "text",
+          expect.stringContaining("outcome_labels:\n  - review\n"),
+        );
+
+        const rewritten = yield* request("PUT", "/entities/loop/implement", {
+          expected: 1,
+          text: loopText,
+        });
+        expect(rewritten).toMatchObject({ status: 200, body: { number: 2 } });
+        const revision = yield* store.revision(ConfigurationRevisionNumber.make(2));
+        expect(
+          Option.map(revision, ({ changes }) =>
+            changes.map(({ key, before }) => [key.key, before]),
+          ),
+        ).toEqual(Option.some([["loop:acme-project/implement", Option.some(stored)]]));
+        const pausedAfter = yield* controls.isPaused(loop);
+        expect(pausedAfter).toBe(paused);
+
+        const loaded = yield* request("GET", "/entities/loop/implement");
+        expect(loaded).toMatchObject({ status: 200, body: { number: 2, value: entity.value } });
+        expect(loaded.body).not.toHaveProperty("quarantine");
+      }).pipe(Effect.scoped),
+    ),
+);
+
+it("lists a quarantined project loop by its loop name and keeps it until a rewrite", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request, sql } = yield* harness(undefined, undefined, "sqlite");
+      // An earlier version stored the loop with outcome labels, which the store quarantines.
+      yield* sql`UPDATE usine_configuration_entities SET value = json_set(value, '$.value.outcomeLabels', json('["review"]')) WHERE key = 'loop:acme-project/implement'`;
+      const quarantined = {
+        name: "acme-project/implement",
+        file: "projects/acme-project/loops/implement.md",
+        error: { message: RETIRED_OUTCOME_LABELS_MESSAGE },
+      };
+
+      // Another project's loop with the same name is a write that leaves the quarantine.
+      expect(
+        (yield* request("PUT", "/entities/loop/acme-other%2Fimplement", {
+          expected: 1,
+          text: loopText,
+        })).status,
+      ).toBe(200);
+      const view = yield* request("GET", "");
+      expect(view).toMatchObject({ status: 200, body: { quarantinedLoops: [quarantined] } });
+      expect(view.body).toHaveProperty("loops", [
+        expect.objectContaining({ name: "acme-other/implement" }),
+      ]);
+
+      const ambiguous = yield* request("GET", "/entities/loop/implement");
+      expect(ambiguous).toMatchObject({ status: 404 });
+      const entity = yield* request("GET", "/entities/loop/acme-project%2Fimplement");
+      expect(entity).toMatchObject({
+        status: 200,
+        body: {
+          key: { kind: "loop", identifier: "acme-project/implement" },
+          number: 2,
+          quarantine: { message: RETIRED_OUTCOME_LABELS_MESSAGE },
+        },
+      });
+      // The quarantine belongs to its own key only.
+      for (const path of ["/entities/loop/acme-other%2Fimplement", "/entities/settings/instance"]) {
+        const unquarantined = yield* request("GET", path);
+        expect(unquarantined.status).toBe(200);
+        expect(unquarantined.body).not.toHaveProperty("quarantine");
+      }
+
+      expect(
+        (yield* request("PUT", "/entities/loop/acme-project%2Fimplement", {
+          expected: 2,
+          text: loopText,
+        })).status,
+      ).toBe(200);
+      const rewritten = yield* request("GET", "");
+      expect(rewritten).toMatchObject({ status: 200, body: { quarantinedLoops: [] } });
+      expect(rewritten.body).toHaveProperty(
+        "loops",
+        expect.arrayContaining(
+          ["acme-project/implement", "acme-other/implement"].map((name) =>
+            expect.objectContaining({ name }),
+          ),
+        ),
+      );
     }).pipe(Effect.scoped),
   ));
 

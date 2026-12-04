@@ -31,6 +31,7 @@ export {
 
 export {
   formatConfigurationEntity,
+  formatQuarantinedLoop,
   formatRevisionEntity,
   parseConfigurationEntity,
 } from "./format.ts";
