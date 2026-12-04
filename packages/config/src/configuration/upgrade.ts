@@ -1,4 +1,3 @@
-import { jsonKey } from "@usine/core/json-key";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import type { ProjectId } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
@@ -205,6 +204,35 @@ export interface ProjectLabelUpgrade {
 
 const decodeLabelName = Schema.decodeUnknownOption(GitHubLabelName);
 
+/** Returns every string in `value`, in its lists and objects too, in lower case. */
+const strings = (value: Schema.Json | undefined): ReadonlyArray<string> => {
+  if (typeof value === "string") return [value.toLowerCase()];
+  if (Array.isArray(value)) return value.flatMap(strings);
+  return Option.match(jsonObject(value), {
+    onNone: () => [],
+    onSome: (fields) => Object.values(fields).flatMap(strings),
+  });
+};
+
+/**
+ * Returns where the stored value of a quarantined loop can name a label, in lower case: `names`,
+ * the strings of its trigger's `label` and `without` lists, of its `labels`, of the retired
+ * outcome labels, and of its `ci` settings; and `condition`, the text of its trigger's `if`, which
+ * can compare a label with a literal.
+ */
+const quarantinedLabelText = (value: Schema.Json) => {
+  const fields = Option.getOrElse(jsonObject(value), (): Schema.JsonObject => ({}));
+  const trigger = Option.getOrElse(jsonObject(fields.trigger), (): Schema.JsonObject => ({}));
+  return {
+    names: new Set(
+      [trigger.label, trigger.without, fields.labels, fields.outcomeLabels, fields.ci].flatMap(
+        strings,
+      ),
+    ),
+    condition: strings(trigger.if).join("\n"),
+  };
+};
+
 /**
  * Returns the upgrade that moves the instance `labels` of an earlier version into the projects of
  * `instance`, which is the stored configuration validated without them. A label is copied into
@@ -212,10 +240,11 @@ const decodeLabelName = Schema.decodeUnknownOption(GitHubLabelName);
  * and a label that no project uses into every project. A project that already declares the name
  * gets no copy. Without projects, the labels are removed.
  *
- * Validation doesn't read the loops in `quarantined`, so a label counts as used by a quarantined
- * loop when the loop's stored value contains its name anywhere, in any case: by the loop's
- * project, or by every project for a loop that names none. That can copy a label that the loop
- * only mentions, and never leaves out one that it uses.
+ * Validation doesn't read the loops in `quarantined`. A label that validated lanes or loops use
+ * is also copied into the project of a quarantined loop that names it in its trigger's `label` or
+ * `without` list, its label changes, or its `ci` settings, or whose condition contains it; a loop
+ * that names no project counts for every project. A quarantined loop never narrows a label that
+ * nothing validated uses, which goes into every project.
  *
  * Two copies never get the same identifier, because a project identifier has no `/`: the copy of
  * `x` into `alpha` is `alpha/x`, and the copy of a label named `alpha/x` is `<project>/alpha/x`.
@@ -239,16 +268,20 @@ export const projectLabelUpgrade = (
         : loopProject(config, warning.loop);
     if (Option.isSome(project)) use(warning.label, project.value.id);
   }
+  const validated = new Set(users.keys());
+  // A quarantined loop adds its project only to a label that validated lanes or loops use: a
+  // label that they don't use goes into every project anyway.
   for (const loop of quarantined) {
-    const text = jsonKey(loop.value).toLowerCase();
+    const { names, condition } = quarantinedLabelText(loop.value);
     const projects = Option.match(loopProject(config, loop.key.identifier), {
       onNone: () => config.projects,
       onSome: (project) => [project],
     });
-    for (const { key } of labels)
-      // The stored value is JSON, so the name is compared as JSON writes it.
-      if (text.includes(jsonKey(key.identifier).slice(1, -1).toLowerCase()))
+    for (const { key } of labels) {
+      const name = canonicalLabelName(key.identifier);
+      if (validated.has(name) && (names.has(name) || condition.includes(name)))
         for (const { id } of projects) use(key.identifier, id);
+    }
   }
   const copies: Array<ConfigurationChange> = [];
   const moved: Array<ProjectLabelUpgrade["moved"][number]> = [];

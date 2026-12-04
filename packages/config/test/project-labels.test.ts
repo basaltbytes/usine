@@ -31,7 +31,7 @@ import {
 import { InstancePath } from "../src/file.ts";
 import { LoadedInstance } from "../src/instance/instance.ts";
 import { ConfigParser, makeConfigParser } from "../src/parser.ts";
-import { labelsForRepository } from "../src/project/operations.ts";
+import { labelsForRepository, migrateProjects } from "../src/project/operations.ts";
 
 const parser = makeConfigParser(makeExpressionEngine());
 const parserLayer = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
@@ -595,11 +595,15 @@ for (const names of [
     }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
   );
 
-it.live("copies a label that a quarantined loop uses into that loop's project", () =>
+it.live("adds the project of a quarantined loop to a used label, and narrows no unused one", () =>
   Effect.gen(function* () {
     const stored = yield* instance({ alpha: "[]", beta: "[]" });
-    // Alpha's loop triggers on `bug`. `shipped` is in no lane or valid loop.
-    const { open, keys, sql } = yield* earlierStore(stored, [{ name: "bug" }, { name: "Shipped" }]);
+    // Alpha's loop triggers on `bug`. No lane or valid loop uses the other labels, and the stored
+    // JSON of every loop has the keys and values `issue`, `ci`, `on`, and `run`.
+    const { open, keys, sql } = yield* earlierStore(
+      stored,
+      ["bug", "Shipped", "issue", "ci", "on", "run", "Triage", "x"].map((name) => ({ name })),
+    );
     // An earlier version stored beta's loop with outcome labels, so the store quarantines it,
     // and validation doesn't read the labels that it uses.
     const rows = yield* sql<{
@@ -622,7 +626,18 @@ it.live("copies a label that a quarantined loop uses into that loop's project", 
 
     const store = yield* open;
     const moved = yield* keys;
-    expect([...moved].sort()).toEqual(["label:alpha/bug", "label:beta/Shipped", "label:beta/bug"]);
+    // `bug` is also in beta, whose quarantined loop compares a label with it. A label that no
+    // validated lane or loop uses is in every project, whatever the quarantined loop holds.
+    expect([...moved].sort()).toEqual(
+      [
+        "label:alpha/bug",
+        "label:beta/bug",
+        ...["Shipped", "issue", "ci", "on", "run", "Triage", "x"].flatMap((name) => [
+          `label:alpha/${name}`,
+          `label:beta/${name}`,
+        ]),
+      ].sort(),
+    );
     const current = yield* store.read;
     assert(Option.isSome(current.instance));
     expect(current.instance.value.quarantinedLoops).toHaveLength(1);
@@ -655,7 +670,7 @@ const versionOne = (selector: string) =>
     });
   });
 
-it.live("moves the labels of a version 1 store into the projects of its repositories", () =>
+it.live("moves the labels of a version 1 store in the commit that converts it to projects", () =>
   Effect.gen(function* () {
     const stored = yield* versionOne("{ repos: [acme/two] }");
     const { open, keys } = yield* earlierStore(stored, [
@@ -664,14 +679,33 @@ it.live("moves the labels of a version 1 store into the projects of its reposito
       { name: "wontfix" },
     ]);
     const store = yield* open;
-    const upgrade = yield* store.revision(ConfigurationRevisionNumber.make(3));
-    assert(Option.isSome(upgrade));
-    expect(upgrade.value.actor).toEqual(Option.none());
-    expect(upgrade.value.message).toEqual(
+    // The store opens with the labels in place and out of the snapshot, and writes nothing.
+    const opened = yield* store.read;
+    expect(opened.number).toBe(2);
+    assert(Option.isSome(opened.instance));
+    expect(opened.instance.value.config.version).toBe(1);
+    const kept = yield* keys;
+    expect(kept).toEqual(["label:ready", "label:bug", "label:wontfix"]);
+
+    // The server converts the repositories to projects in one commit, which moves the labels.
+    const migrated = yield* Effect.fromResult(migrateProjects(opened.instance.value));
+    const revision = yield* store.commit({
+      expected: opened.number,
+      changes: configurationDiff(
+        configurationEntities(opened.instance.value),
+        configurationEntities(migrated),
+      ),
+      actor: metadata.actor,
+      message: Option.some("Migrated repositories and loops to projects"),
+    });
+    expect(revision.message).toEqual(
       Option.some(
         "Migrated repositories and loops to projects. Moved each declared label into the projects that use it, or into every project when none does",
       ),
     );
+    expect(
+      revision.changes.some(({ key, after }) => key.key === "label:ready" && Option.isNone(after)),
+    ).toBe(true);
     // The lanes of acme/one use `ready`, the loop on acme/two uses `bug`, and nothing uses
     // `wontfix`.
     const moved = yield* keys;
@@ -686,13 +720,18 @@ it.live("moves the labels of a version 1 store into the projects of its reposito
     assert(Option.isSome(current.instance));
     const { config, loops, warnings } = current.instance.value;
     expect(config.version).toBe(2);
-    expect(config.projects.map(({ id }) => id)).toEqual(["acme-one", "acme-two"]);
+    expect(
+      config.projects.map(({ id, labels }) => [id, labels.map(({ name }) => name).sort()]),
+    ).toEqual([
+      ["acme-one", ["ready", "wontfix"]],
+      ["acme-two", ["bug", "wontfix"]],
+    ]);
     expect(loops.map(({ name }) => name)).toEqual(["acme-two/fix"]);
     expect(warnings).toEqual([]);
     const history = yield* store.list(Option.none());
     let replayed = Configuration.empty;
-    for (const revision of history)
-      replayed = (yield* replay(parser, replayed, replayed.number, revision.changes, revision))
+    for (const entry of history)
+      replayed = (yield* replay(parser, replayed, replayed.number, entry.changes, entry))
         .configuration;
     expect(replayed.number).toBe(3);
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
@@ -700,9 +739,10 @@ it.live("moves the labels of a version 1 store into the projects of its reposito
 
 it.live("keeps the labels and says why when the store can't move them", () =>
   Effect.gen(function* () {
-    // The loop's selector matches no repository, so its repositories can't become projects.
-    const stored = yield* versionOne("{ repos: [acme/one], tags: [docs] }");
-    const { open, keys } = yield* earlierStore(stored, [{ name: "ready" }]);
+    const stored = yield* instance({ alpha: "[]", beta: "[]" });
+    const { open, keys, sql } = yield* earlierStore(stored, [{ name: "ready" }]);
+    // The stored loop names an agent that the configuration doesn't have.
+    yield* sql`UPDATE usine_configuration_entities SET value = replace(value, '"agent":"developer"', '"agent":"ghost"') WHERE key = 'loop:alpha/fix'`;
     const store = yield* open;
     const left = yield* keys;
     expect(left).toEqual(["label:ready"]);
@@ -713,6 +753,7 @@ it.live("keeps the labels and says why when the store can't move them", () =>
     assert(Schema.is(ConfigurationInvalid)(failure.cause));
     expect(failure.cause.problems.map(({ file, message }) => ({ file, message }))).toEqual([
       { file: "label:ready", message: UNMOVED_LABEL_MESSAGE },
+      { file: expect.stringContaining("alpha"), message: expect.stringContaining("ghost") },
     ]);
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );

@@ -776,6 +776,20 @@ it.live(
         database
           .prepare("INSERT INTO usine_loop_runtime (loop_name, paused) VALUES ('implement', 1)")
           .run();
+        // An earlier version stored labels for the whole instance, under their names.
+        for (const [position, label] of [
+          { name: "ready", color: "0e8a16" },
+          { name: "wontfix" },
+        ].entries())
+          database
+            .prepare(
+              "INSERT INTO usine_configuration_entities (key, position, value) VALUES (?, ?, ?)",
+            )
+            .run(
+              `label:${label.name}`,
+              1000 + position,
+              jsonKey({ key: { kind: "label", identifier: label.name }, value: label }),
+            );
         const exported = join(directory, "exported");
         const result = run(directory, ["export", exported]);
         expect(result.status, result.stderr).toBe(0);
@@ -784,7 +798,21 @@ it.live(
           .prepare("SELECT value FROM usine_configuration_revisions ORDER BY number")
           .all();
         expect(revisions).toHaveLength(2);
-        expect(revisions[1]?.value).toContain("Migrated repositories and loops to projects");
+        expect(revisions[1]?.value).toContain(
+          "Migrated repositories and loops to projects. Moved each declared label into the projects that use it",
+        );
+        expect(
+          database
+            .prepare("SELECT key FROM usine_configuration_entities WHERE key LIKE 'label:%'")
+            .all()
+            .map(({ key }) => key)
+            .sort(),
+        ).toEqual([
+          "label:acme-one/ready",
+          "label:acme-one/wontfix",
+          "label:acme-two/ready",
+          "label:acme-two/wontfix",
+        ]);
         const awaited7 = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
           fileSystem.readFileString(join(exported, "usine.yaml")),
         );
@@ -793,6 +821,8 @@ it.live(
         expect(config.projects).toHaveLength(migration.repositories.length);
         for (const project of config.projects) {
           expect(project.lanes[0]?.name).toBe("Ready");
+          // The conversion moves the labels into the projects, in the same revision.
+          expect(project.labels.map(({ name }) => name)).toEqual(["ready", "wontfix"]);
           expect(
             database
               .prepare("SELECT paused FROM usine_loop_runtime WHERE loop_name = ?")

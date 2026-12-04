@@ -5,9 +5,8 @@ import { Array as Arr, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { LoadedInstance } from "../../instance/instance.ts";
 import { ConfigParser } from "../../parser.ts";
 import { ConfigFileError, InstancePath } from "../../file.ts";
-import { migrateProjects } from "../../project/operations.ts";
-import { commit, configurationWarnings, validateConfiguration } from "../commit.ts";
-import { configurationDiff, configurationEntities } from "../entities.ts";
+import { commit, validateConfiguration } from "../commit.ts";
+import { configurationEntities, quarantinedStoredLoops } from "../entities.ts";
 import {
   mergedChanges,
   projectLabelMessage,
@@ -124,27 +123,16 @@ export const sqliteConfigurationLayer = Layer.effect(
       // configuration without them, and then with their copies in the projects.
       const moved = yield* Effect.gen(function* () {
         const stored = yield* validateConfiguration(parser, withoutLabels);
-        if (instanceLabels.length === 0)
-          return { changes: [], labels: Option.none<ProjectLabelUpgrade>(), projects: false };
-        // A version 1 configuration has no project yet. Its labels go into the projects that
-        // its repositories become, in the same revision.
-        const projects = stored.config.version === 1 && stored.config.repos.length > 0;
-        const migrated = projects ? yield* Effect.fromResult(migrateProjects(stored)) : stored;
-        const instance = projects
-          ? LoadedInstance.make({
-              ...migrated,
-              warnings: yield* configurationWarnings(parser, migrated.config, migrated.loops),
-            })
-          : stored;
+        // A version 1 configuration has no project yet: its labels stay until the commit that
+        // converts its repositories to projects, which moves them.
+        if (instanceLabels.length === 0 || stored.config.version === 1)
+          return { changes: [], labels: Option.none<ProjectLabelUpgrade>() };
         const labels = projectLabelUpgrade(
           instanceLabels,
-          instance,
+          stored,
           retired.quarantined.map(({ entity }) => entity),
         );
-        const changes = [
-          ...configurationDiff(configurationEntities(stored), configurationEntities(instance)),
-          ...labels.changes,
-        ];
+        const { changes } = labels;
         const after = new Map(
           [...configurationEntities(stored), ...instanceLabels].map((entity) => [
             entity.key.key,
@@ -156,7 +144,7 @@ export const sqliteConfigurationLayer = Layer.effect(
             after.set(key.key, ConfigurationEntity.make({ key, value: value.value }));
           else after.delete(key.key);
         yield* validateConfiguration(parser, [...after.values()]);
-        return { changes, labels: Option.some(labels), projects };
+        return { changes, labels: Option.some(labels) };
       }).pipe(
         Effect.asSome,
         Effect.catchTag("ConfigurationInvalid", ({ problems }) =>
@@ -176,6 +164,7 @@ export const sqliteConfigurationLayer = Layer.effect(
         ...upgrades.map(({ change }) => change),
         ...moved.value.changes,
       ]);
+      if (changes.length === 0) return;
       const revision = ConfigurationRevision.make({
         number: ConfigurationRevisionNumber.make(latest.value + 1),
         actor: Option.none(),
@@ -183,7 +172,6 @@ export const sqliteConfigurationLayer = Layer.effect(
         message: Option.some(
           [
             ...(upgrades.length === 0 ? [] : [upgradeMessage(upgrades)]),
-            ...(moved.value.projects ? ["Migrated repositories and loops to projects"] : []),
             ...Option.match(labels, {
               onNone: () => [],
               onSome: (upgrade) => [projectLabelMessage(upgrade)],
@@ -220,10 +208,6 @@ export const sqliteConfigurationLayer = Layer.effect(
           entity: change.key.key,
           removed,
         });
-      if (moved.value.projects)
-        yield* Effect.logInfo("Migrated repositories and loops to projects", {
-          revision: revision.number,
-        });
       for (const { label, projects } of Option.match(labels, {
         onNone: () => [],
         onSome: (upgrade) => upgrade.moved,
@@ -253,29 +237,30 @@ export const sqliteConfigurationLayer = Layer.effect(
       if (Option.isNone(latest)) return Configuration.empty;
       const entities = yield* storedEntities;
       const { kept, quarantined } = retiredLoops(entities);
-      const instance = yield* validateConfiguration(parser, kept).pipe(
-        // The upgrade at startup left instance labels in place: say so before the problems.
-        Effect.mapError((invalid) => {
-          const unmoved = kept.filter(({ key, value }) => isInstanceLabel(key, value));
-          return Arr.isArrayNonEmpty(unmoved)
-            ? ConfigurationInvalid.make({
-                problems: [
-                  ...Arr.map(unmoved, ({ key }) =>
-                    ConfigFileError.make({
-                      file: InstancePath.make(key.key),
-                      stage: "schema",
-                      expression: Option.none(),
-                      message: UNMOVED_LABEL_MESSAGE,
-                    }),
-                  ),
-                  ...invalid.problems.filter(
-                    ({ file }) => !unmoved.some(({ key }) => key.key === file),
-                  ),
-                ],
-              })
-            : invalid;
+      const unmoved = kept.filter(({ key, value }) => isInstanceLabel(key, value));
+      const unmovedProblems = unmoved.map(({ key }) =>
+        ConfigFileError.make({
+          file: InstancePath.make(key.key),
+          stage: "schema",
+          expression: Option.none(),
+          message: UNMOVED_LABEL_MESSAGE,
         }),
       );
+      const instance = yield* validateConfiguration(
+        parser,
+        kept.filter(({ key, value }) => !isInstanceLabel(key, value)),
+      ).pipe(
+        // The upgrade at startup left instance labels in place: say so before the problems.
+        Effect.mapError((invalid) =>
+          Arr.isArrayNonEmpty(unmovedProblems)
+            ? ConfigurationInvalid.make({ problems: [...unmovedProblems, ...invalid.problems] })
+            : invalid,
+        ),
+      );
+      // A version 1 configuration keeps its instance labels, out of the snapshot, until the
+      // commit that converts its repositories to projects.
+      if (Arr.isArrayNonEmpty(unmovedProblems) && instance.config.version !== 1)
+        return yield* ConfigurationInvalid.make({ problems: unmovedProblems });
       for (const { file, error } of quarantined)
         yield* Effect.logWarning(
           "Quarantined a stored loop that the current rules reject; rewrite it as the message says",
@@ -290,6 +275,62 @@ export const sqliteConfigurationLayer = Layer.effect(
           }),
         ),
       });
+    });
+
+    /**
+     * Returns `committed` with the move of the instance labels that the store kept for a version
+     * 1 configuration, when the commit gave it projects: the labels go into the projects in the
+     * same revision.
+     */
+    const withInstanceLabels = Effect.fnUntraced(function* (
+      committed: Effect.Success<ReturnType<typeof commit>>,
+    ) {
+      const { instance } = committed.configuration;
+      if (Option.isNone(instance) || instance.value.config.version === 1) return committed;
+      const stored = yield* storedEntities;
+      const instanceLabels = stored.filter(({ key, value }) => isInstanceLabel(key, value));
+      if (instanceLabels.length === 0) return committed;
+      const quarantined = quarantinedStoredLoops(instance.value);
+      const labels = projectLabelUpgrade(
+        instanceLabels,
+        instance.value,
+        quarantined.map(({ entity }) => entity),
+      );
+      const moved = yield* validateConfiguration(parser, [
+        ...configurationEntities(instance.value),
+        ...labels.changes.flatMap(({ key, after }) =>
+          Option.match(after, {
+            onNone: () => [],
+            onSome: (value) => [ConfigurationEntity.make({ key, value })],
+          }),
+        ),
+      ]);
+      for (const { label, projects } of labels.moved)
+        yield* Effect.logInfo("Moved a declared label into projects", {
+          revision: committed.revision.number,
+          label,
+          projects,
+        });
+      for (const label of labels.dropped)
+        yield* Effect.logWarning(
+          "Removed a declared label: a label belongs to a project, and this instance has none",
+          { revision: committed.revision.number, label },
+        );
+      return {
+        configuration: Configuration.make({
+          number: committed.configuration.number,
+          instance: Option.some(
+            LoadedInstance.make({ ...moved, quarantinedLoops: instance.value.quarantinedLoops }),
+          ),
+        }),
+        revision: ConfigurationRevision.make({
+          ...committed.revision,
+          message: Option.some(
+            [...Option.toArray(committed.revision.message), projectLabelMessage(labels)].join(". "),
+          ),
+          changes: mergedChanges([...committed.revision.changes, ...labels.changes]),
+        }),
+      };
     });
 
     return ConfigurationStore.of({
@@ -325,11 +366,14 @@ export const sqliteConfigurationLayer = Layer.effect(
               Effect.mapError(failure("read configuration for commit")),
             );
 
-            const result = yield* commit(parser, current, request.expected, request.changes, {
+            const committed = yield* commit(parser, current, request.expected, request.changes, {
               actor: request.actor,
               message: request.message,
               time: yield* DateTime.now,
             });
+            const result = yield* withInstanceLabels(committed).pipe(
+              Effect.mapError(failure("move stored labels in commit")),
+            );
             const value = yield* Schema.encodeEffect(RevisionJson)(result.revision).pipe(
               Effect.mapError(failure("encode revision")),
             );

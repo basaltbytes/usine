@@ -100,8 +100,8 @@ Earlier versions declared labels once for the whole instance, under a top-level 
 When usine first opens a database that an earlier version wrote, it moves the labels in one revision, which **History** shows:
 
 - Each label is copied into every project whose lanes or loops use it. A label that no project uses is copied into every project.
-- A loop that usine quarantines counts as using every label whose name its stored definition contains.
-- A stored version 1 configuration becomes projects in the same revision, one for each repository, and its labels go into those projects.
+- A label that lanes or loops use is also copied into the project of a quarantined loop that names it.
+- A stored version 1 configuration keeps its labels until the server converts its repositories to projects at startup. The labels go into those projects in that revision.
 - An instance without repositories or projects loses its declarations.
 
 Before you upgrade:
