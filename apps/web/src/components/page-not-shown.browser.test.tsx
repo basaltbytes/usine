@@ -395,7 +395,7 @@ it("shows Page not shown at a hidden URL and the page once the setting changes",
       .element(page.getByText("usine config edit settings instance", { exact: true }))
       .toBeVisible();
     expect(router.state.location.pathname).toBe("/configuration/settings");
-    expect(page.getByRole("link", { name: "Access", exact: true }).elements()).toHaveLength(0);
+    expect(page.getByRole("link", { name: "Settings", exact: true }).elements()).toHaveLength(0);
     expect(page.getByRole("link", { name: "Tokens" }).elements()).toHaveLength(0);
 
     server.webPages = "all";
@@ -410,7 +410,9 @@ it("shows Page not shown at a hidden URL and the page once the setting changes",
     );
     await expect.element(page.getByText("settings.web_pages", { exact: true })).toBeVisible();
     await expect.element(page.getByRole("link", { name: "Tokens" })).toBeVisible();
-    await expect.element(page.getByRole("link", { name: "Access", exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Settings", exact: true }).first())
+      .toBeVisible();
     expect(page.getByText("Page not shown", { exact: true }).elements()).toHaveLength(0);
     expect(router.state.location.pathname).toBe("/configuration/settings");
   } finally {

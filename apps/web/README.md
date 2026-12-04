@@ -70,11 +70,11 @@ While `GET /api/conversations/status` returns `ready`, the header has the inbox 
 
 **Overview** and **Conversations** are the first rows, followed by two groups.
 
-**Projects** has one row per project, by display name. Hover over a project with several repositories to see the repository count. The project in the address, and the only project when there is just one, lists six pages under it: **Board**, **Tasks**, **Loops**, **Access**, **History**, and **Settings**. Other projects show no pages under them; selecting one opens its board. Instance admins get **New project**, a plus button on the group label, which opens the project creation form at `/projects/new`.
+**Projects** has one row per project, by display name. Hover over a project with several repositories to see the repository count. The project in the address, and the only project when there is just one, lists four pages under it: **Board**, **Tasks**, **Loops**, and **Settings**. **Settings** has three tabs above the page, **General**, **Access**, and **History** (`SettingsTabs` in `components/configuration/navigation.tsx`), and its row is highlighted on each of them. Other projects show no pages under them; selecting one opens its board. Instance admins get **New project**, a plus button on the group label, which opens the project creation form at `/projects/new`.
 
-**Instance** replaces the former **Configuration** group and has **Agents**, **Workers**, **Members**, **Access**, **History**, and **Settings**. The session menu in the footer has **Tokens** and **Sign out**.
+**Instance** replaces the former **Configuration** group and has **Agents**, **Workers**, **Members**, and **Settings**, with the same three tabs. The session menu in the footer has **Tokens** and **Sign out**.
 
-Members who aren't instance admins get **Loops**, **Access**, and **Settings** under a project and **Access** under **Instance**; **History** and the other **Instance** pages are for instance admins. The open page's row is highlighted.
+Members who aren't instance admins get **Loops** and **Settings** under a project, without the **History** tab, and **Settings** under **Instance** with only the **Access** tab; the other **Instance** pages are for instance admins. The open page's row is highlighted.
 
 ## Board
 
@@ -244,7 +244,7 @@ The stored configuration is in full-panel pages, grouped by scope. A project has
 - **Repository**: its lanes in board order with each label as GitHub has it, the labels usine creates there, and the loops that select it.
 - **Settings**: `settings`, `operator`, the webhooks mode, and `tracing`, with what each value does. The webhook section shows the last self-write or webhook hint received since startup. Deliveries mode checks summaries every 10 seconds; polling runs independently of hint activity.
 
-A project's **Access** page, at `/projects/<project>/access`, lists the project's role bindings, for instance admins only, and its standing grants. A binding opens at `/projects/<project>/access/<binding>`. **Instance > Access**, at `/configuration/access`, lists the role bindings whose scope is the instance, which grant the admin role, and **Allowed calls**, the calls that supervisor turns ran. A standing grant always has a project, so grants appear only on project **Access** pages.
+A project's **Access** page, at `/projects/<project>/access`, lists the project's role bindings, for instance admins only, and its standing grants. A binding opens at `/projects/<project>/access/<binding>`. **Instance > Settings > Access**, at `/configuration/access`, lists the role bindings whose scope is the instance, which grant the admin role, and **Allowed calls**, the calls that supervisor turns ran. A standing grant always has a project, so grants appear only on project **Access** pages.
 
 A project's **Settings** page, at `/projects/<project>/settings`, opens as a form for a member who can maintain the project: the name, the repositories, and the lanes, filled with the stored values. **Save** and **Discard changes** are disabled until a field changes. Below the form, the page lists the project's repositories with their tags, lanes, labels, and loops. A member who can't maintain the project reads the name and ID, the repositories, and the lanes instead. A repository opens at `/projects/<project>/settings/repositories/<owner>/<name>`.
 
@@ -360,7 +360,7 @@ React, TypeScript, TanStack Query, TanStack Router, Tailwind CSS, shadcn compone
 
 ## Role bindings
 
-A project's **Access** page and **Instance > Access** create and edit named bindings through a form. A binding created on a project's **Access** page starts with that project as its scope, and **Instance > Access** lists the bindings whose scope is the instance. Select a member by GitHub login and choose instance scope for admin access, or a configured project for viewer, operator, or maintainer access. Changing scope updates the available roles. **Edit as text** switches to the export format for the same draft.
+A project's **Access** page and **Instance > Settings > Access** create and edit named bindings through a form. A binding created on a project's **Access** page starts with that project as its scope, and **Instance > Settings > Access** lists the bindings whose scope is the instance. Select a member by GitHub login and choose instance scope for admin access, or a configured project for viewer, operator, or maintainer access. Changing scope updates the available roles. **Edit as text** switches to the export format for the same draft.
 
 **Members** links each binding to its editor and offers **Add binding** with that member preselected. Imported bindings for unenrolled members show **Member not enrolled** and preserve the stored identity until a member is selected. Saving and deleting bindings uses configuration revisions with the acting member recorded in history.
 
@@ -421,7 +421,7 @@ A run waiting after a provider capacity refusal shows the provider's message, th
 
 **New project** in the sidebar creates a project, and the form on the project's **Settings** page changes it. A project has a slug ID, a display name, ordered repositories, and shared lanes. Repository choices exclude repositories assigned to another project. Lane label choices come from the selected repositories. Project forms support **Edit as text**. Repository forms edit registry names and tags.
 
-Configuration entity headings include edit controls and a compact link to **Instance > History**, filtered by entity. The link shows the latest change's actor and relative time when available. History accepts paired `kind` and `identifier` search parameters, including names of deleted entities. **All entities** clears the filter. Diffs, older revisions, and confirmed reverts appear on History. Project maintainers can revert revisions that affect only the selected project or loop; instance admins can revert revisions across entities. **Cmd+Enter** or **Ctrl+Enter** submits the active editor form. Forms stop at 768px, and controls use larger targets and 16px input text on phones and touch devices.
+Configuration entity headings include edit controls and a compact link to **Instance > Settings > History**, filtered by entity. The link shows the latest change's actor and relative time when available. History accepts paired `kind` and `identifier` search parameters, including names of deleted entities. **All entities** clears the filter. Diffs, older revisions, and confirmed reverts appear on History. Project maintainers can revert revisions that affect only the selected project or loop; instance admins can revert revisions across entities. **Cmd+Enter** or **Ctrl+Enter** submits the active editor form. Forms stop at 768px, and controls use larger targets and 16px input text on phones and touch devices.
 
 A project board combines tasks from all project repositories. Cards show a repository mark and name when the project has several repositories; moves change labels in the card's repository. The task list has a repository filter, and the task page's repository control opens that filtered list. Old `/projects/<owner>/<name>/...` URLs redirect to the repository's project, preserving the repository on task links.
 

@@ -38,6 +38,7 @@ export const navigationCopy = {
   access: "Access",
   history: "History",
   settings: "Settings",
+  general: "General",
   agents: "Agents",
   workers: "Workers",
   labels: "Labels",

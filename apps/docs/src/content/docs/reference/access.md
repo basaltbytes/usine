@@ -3,7 +3,7 @@ title: Access
 description: Member roles, role bindings, sessions, device tokens, and local access.
 ---
 
-Members sign in with GitHub. Role bindings determine project access and instance administration. Manage enrollment under **Instance > Members**. Manage grants under **Access**: a project's **Access** page for the project's roles, and **Instance > Access** for the admin role.
+Members sign in with GitHub. Role bindings determine project access and instance administration. Manage enrollment under **Instance > Members**. Manage grants under **Access**: a project's **Access** page for the project's roles, and **Instance > Settings > Access** for the admin role.
 
 ## Role binding
 

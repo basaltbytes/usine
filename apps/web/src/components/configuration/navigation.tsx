@@ -28,8 +28,9 @@ import { projectId, projectName } from "~/lib/overview";
 import { membersLabel } from "~/lib/strings";
 
 /**
- * The pages of one project after Board and Tasks. `open` is who gets the row: every member, or
- * only an instance admin.
+ * The pages of one project after Board and Tasks. `open` is who gets the page: every member, or
+ * only an instance admin. A page with a `tab` is a tab of the project's Settings, which has one
+ * row in the sidebar.
  */
 export const PROJECT_PAGES = [
   {
@@ -37,28 +38,35 @@ export const PROJECT_PAGES = [
     label: navigationCopy.loops,
     icon: ArrowsClockwiseIcon,
     open: "members",
-  },
-  {
-    to: "/projects/$project/access",
-    label: navigationCopy.access,
-    icon: ShieldCheckIcon,
-    open: "members",
-  },
-  {
-    to: "/projects/$project/history",
-    label: navigationCopy.history,
-    icon: ClockCounterClockwiseIcon,
-    open: "admins",
+    tab: null,
   },
   {
     to: "/projects/$project/settings",
     label: navigationCopy.settings,
     icon: GearSixIcon,
     open: "members",
+    tab: navigationCopy.general,
+  },
+  {
+    to: "/projects/$project/access",
+    label: navigationCopy.access,
+    icon: ShieldCheckIcon,
+    open: "members",
+    tab: navigationCopy.access,
+  },
+  {
+    to: "/projects/$project/history",
+    label: navigationCopy.history,
+    icon: ClockCounterClockwiseIcon,
+    open: "admins",
+    tab: navigationCopy.history,
   },
 ] as const;
 
-/** The pages of the whole instance. A page with `menu: false` has no row in the sidebar. */
+/**
+ * The pages of the whole instance. A page with `menu: false` has no row in the sidebar, and a page
+ * with a `tab` is a tab of the instance's Settings, which has one row.
+ */
 const INSTANCE_PAGES = [
   {
     to: "/configuration/agents",
@@ -66,6 +74,7 @@ const INSTANCE_PAGES = [
     icon: RobotIcon,
     open: "admins",
     menu: true,
+    tab: null,
   },
   {
     to: "/configuration/workers",
@@ -73,14 +82,24 @@ const INSTANCE_PAGES = [
     icon: HardDrivesIcon,
     open: "admins",
     menu: true,
+    tab: null,
   },
-  { to: "/members", label: membersLabel, icon: UsersIcon, open: "admins", menu: true },
+  { to: "/members", label: membersLabel, icon: UsersIcon, open: "admins", menu: true, tab: null },
+  {
+    to: "/configuration/settings",
+    label: navigationCopy.settings,
+    icon: GearSixIcon,
+    open: "admins",
+    menu: true,
+    tab: navigationCopy.general,
+  },
   {
     to: "/configuration/access",
     label: navigationCopy.access,
     icon: ShieldCheckIcon,
     open: "members",
     menu: true,
+    tab: navigationCopy.access,
   },
   {
     to: "/configuration/history",
@@ -88,13 +107,7 @@ const INSTANCE_PAGES = [
     icon: ClockCounterClockwiseIcon,
     open: "admins",
     menu: true,
-  },
-  {
-    to: "/configuration/settings",
-    label: navigationCopy.settings,
-    icon: GearSixIcon,
-    open: "admins",
-    menu: true,
+    tab: navigationCopy.history,
   },
   {
     to: "/configuration/labels",
@@ -102,6 +115,7 @@ const INSTANCE_PAGES = [
     icon: TagIcon,
     open: "admins",
     menu: false,
+    tab: null,
   },
 ] as const;
 
@@ -116,24 +130,87 @@ export const useInstancePages = () => {
   );
 };
 
-/** The rows of the Instance group. The open page's row is active. */
+/**
+ * The rows of the Instance group. The open page's row is active. Settings is one row for its tabs:
+ * it opens the first tab that the member gets and is active on each of them.
+ */
 export const InstanceMenu = () => {
   const pages = useInstancePages();
   const matchRoute = useMatchRoute();
+  const tabs = pages.filter(({ tab }) => tab !== null);
+  const first = tabs[0];
   return (
     <SidebarMenu>
-      {pages.map(({ to, label, icon: Glyph }) => (
-        <SidebarMenuItem key={to}>
+      {pages
+        .filter(({ tab }) => tab === null)
+        .map(({ to, label, icon: Glyph }) => (
+          <SidebarMenuItem key={to}>
+            <SidebarMenuButton
+              isActive={matchRoute({ to, fuzzy: true }) !== false}
+              render={<Link to={to} />}
+            >
+              <Glyph aria-hidden="true" />
+              <span>{label}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        ))}
+      {first !== undefined && (
+        <SidebarMenuItem>
           <SidebarMenuButton
-            isActive={matchRoute({ to, fuzzy: true }) !== false}
-            render={<Link to={to} />}
+            isActive={tabs.some(({ to }) => matchRoute({ to, fuzzy: true }) !== false)}
+            render={<Link to={first.to} />}
           >
-            <Glyph aria-hidden="true" />
-            <span>{label}</span>
+            <GearSixIcon aria-hidden="true" />
+            <span>{navigationCopy.settings}</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
-      ))}
+      )}
     </SidebarMenu>
+  );
+};
+
+const tabClass =
+  "relative flex h-10 items-center text-sm text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset aria-[current=page]:text-foreground aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-0 aria-[current=page]:after:bottom-0 aria-[current=page]:after:h-0.5 aria-[current=page]:after:bg-foreground";
+
+/**
+ * The tabs of a project's or the instance's Settings, above the page: General, Access, and
+ * History, for the ones that the member gets. Renders nothing on other pages.
+ */
+export const SettingsTabs = () => {
+  const admin = useCan("admin");
+  const matchRoute = useMatchRoute();
+  const { project } = useParams({ strict: false });
+  const instancePages = useInstancePages().filter(({ tab }) => tab !== null);
+  const projectPages = PROJECT_PAGES.filter(
+    ({ tab, open }) => tab !== null && (admin || open === "members"),
+  );
+  const on = (to: (typeof PROJECT_PAGES | typeof INSTANCE_PAGES)[number]["to"]) =>
+    matchRoute({ to, fuzzy: true }) !== false;
+  const inProject = project !== undefined && projectPages.some(({ to }) => on(to));
+  if (!inProject && !instancePages.some(({ to }) => on(to))) return null;
+  return (
+    <nav
+      aria-label={navigationCopy.settings}
+      className="flex shrink-0 gap-5 border-b border-border px-4 md:px-5"
+    >
+      {inProject
+        ? projectPages.map(({ to, tab }) => (
+            <Link
+              key={to}
+              to={to}
+              params={{ project }}
+              aria-current={on(to) ? "page" : undefined}
+              className={tabClass}
+            >
+              {tab}
+            </Link>
+          ))
+        : instancePages.map(({ to, tab }) => (
+            <Link key={to} to={to} aria-current={on(to) ? "page" : undefined} className={tabClass}>
+              {tab}
+            </Link>
+          ))}
+    </nav>
   );
 };
 

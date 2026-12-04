@@ -82,7 +82,7 @@ describe("AppSidebar", () => {
     assert.include(text, "Sign out");
   });
 
-  it("lists the six pages of the only project", () => {
+  it("lists Board, Tasks, Loops, and Settings for the only project", () => {
     const { hrefs } = links("all");
     assert.deepStrictEqual(
       hrefs.filter((href) => href.startsWith("/projects/basaltbytes-usine")),
@@ -92,25 +92,17 @@ describe("AppSidebar", () => {
         "/projects/basaltbytes-usine",
         "/projects/basaltbytes-usine/tasks",
         "/projects/basaltbytes-usine/loops",
-        "/projects/basaltbytes-usine/access",
-        "/projects/basaltbytes-usine/history",
+        // One Settings row for the General, Access, and History tabs.
         "/projects/basaltbytes-usine/settings",
       ],
     );
   });
 
-  it("lists the six Instance pages under Instance", () => {
+  it("lists Agents, Workers, Members, and Settings under Instance", () => {
     const { hrefs, text } = links("all");
     assert.deepStrictEqual(
       hrefs.filter((href) => href.startsWith("/configuration") || href === "/members"),
-      [
-        "/configuration/agents",
-        "/configuration/workers",
-        "/members",
-        "/configuration/access",
-        "/configuration/history",
-        "/configuration/settings",
-      ],
+      ["/configuration/agents", "/configuration/workers", "/members", "/configuration/settings"],
     );
     assert.include(text, "Instance");
     assert.notInclude(text, "Configuration");

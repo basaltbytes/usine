@@ -1,6 +1,7 @@
 import { SessionMenu } from "~/components/session-menu";
 import {
   ChatsCircleIcon,
+  GearSixIcon,
   KanbanIcon,
   ListChecksIcon,
   PlusIcon,
@@ -113,6 +114,7 @@ export const AppSidebar = ({
   const projectPages = PROJECT_PAGES.filter(
     ({ open }) => configuration && (admin || open === "members"),
   );
+  const settingsTabs = projectPages.filter(({ tab }) => tab !== null);
   return (
     <Sidebar variant="inset">
       <SidebarHeader spacing="roomy">
@@ -230,19 +232,41 @@ export const AppSidebar = ({
                             <span>Tasks</span>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
-                        {projectPages.map(({ to, label, icon: Glyph }) => (
-                          <SidebarMenuSubItem key={to}>
+                        {projectPages
+                          .filter(({ tab }) => tab === null)
+                          .map(({ to, label, icon: Glyph }) => (
+                            <SidebarMenuSubItem key={to}>
+                              <SidebarMenuSubButton
+                                indent="icon"
+                                isActive={current && matchRoute({ to, fuzzy: true }) !== false}
+                                className="translate-x-0"
+                                render={<Link to={to} params={params} />}
+                              >
+                                <Glyph aria-hidden="true" />
+                                <span>{label}</span>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          ))}
+                        {/* Settings is one row for its tabs: it opens the first one that the
+                          member gets and is active on each of them. */}
+                        {settingsTabs[0] !== undefined && (
+                          <SidebarMenuSubItem>
                             <SidebarMenuSubButton
                               indent="icon"
-                              isActive={current && matchRoute({ to, fuzzy: true }) !== false}
+                              isActive={
+                                current &&
+                                settingsTabs.some(
+                                  ({ to }) => matchRoute({ to, fuzzy: true }) !== false,
+                                )
+                              }
                               className="translate-x-0"
-                              render={<Link to={to} params={params} />}
+                              render={<Link to={settingsTabs[0].to} params={params} />}
                             >
-                              <Glyph aria-hidden="true" />
-                              <span>{label}</span>
+                              <GearSixIcon aria-hidden="true" />
+                              <span>{navigationCopy.settings}</span>
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
-                        ))}
+                        )}
                       </SidebarMenuSub>
                     )}
                   </SidebarMenuItem>

@@ -62,7 +62,11 @@ import {
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "~/components/ui/sidebar";
-import { InstanceCrumbs, ProjectPageCrumbs } from "~/components/configuration/navigation";
+import {
+  InstanceCrumbs,
+  ProjectPageCrumbs,
+  SettingsTabs,
+} from "~/components/configuration/navigation";
 import { navigationCopy } from "~/lib/configuration/strings";
 import { NotificationTray } from "~/components/needs-you/notification-tray";
 import { PageNotShown } from "~/components/page-not-shown";
@@ -394,6 +398,7 @@ const Shell = () => {
                 active={run === undefined && (conversation === undefined || inboxPage)}
               >
                 <RefreshProvider>
+                  {!hidden && <SettingsTabs />}
                   {hidden ? <PageNotShown view={view} /> : <Outlet />}
                 </RefreshProvider>
               </PageCommandsScope>
