@@ -5,6 +5,7 @@ import { parseYamlDocument } from "../yaml/document.ts";
 import { writeYaml } from "../yaml/writer.ts";
 import { AgentJson, LoopJson } from "./entities.ts";
 import { ConfigurationEntity, ConfigurationEntityKey, ConfigurationInvalid } from "./model.ts";
+import { withoutRemovedKeys } from "./upgrade.ts";
 
 /**
  * Formats `entity` as Markdown for an agent or loop, or YAML for other kinds. Invalid agent or
@@ -17,11 +18,11 @@ export const formatConfigurationEntity = (
     entity.key.kind === "agent"
       ? Schema.decodeEffect(AgentJson)(entity.value).pipe(Effect.map(formatAgent))
       : entity.key.kind === "loop"
-        ? // A loop that an earlier version stored with a retired key, such as outcome labels,
-          // fails so that its revision shows the stored value.
-          Schema.decodeEffect(LoopJson)(entity.value, { onExcessProperty: "error" }).pipe(
-            Effect.map(formatLoop),
-          )
+        ? // Earlier versions stored an empty `outcomeLabels` in every loop, which usine ignores. A
+          // loop with a non-empty list fails so that its revision shows the stored value.
+          Schema.decodeEffect(LoopJson)(withoutRemovedKeys("loop", entity.value), {
+            onExcessProperty: "error",
+          }).pipe(Effect.map(formatLoop))
         : Effect.succeed(writeYaml(entity.value));
   return source.pipe(
     Effect.mapError((error) =>

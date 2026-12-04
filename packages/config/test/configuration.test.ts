@@ -1117,6 +1117,11 @@ it.effect("shows a stored loop with outcome labels as its stored JSON in History
     const currentShown = yield* formatRevisionEntity(current);
     const currentFormatted = yield* formatConfigurationEntity(current);
     expect(currentShown).toBe(currentFormatted);
+
+    const earlier = ConfigurationEntity.make({ key, value: { ...fields, outcomeLabels: [] } });
+    const earlierShown = yield* formatRevisionEntity(earlier);
+    expect(earlierShown).toBe(currentFormatted);
+    expect(earlierShown).not.toContain("outcome_labels");
   }),
 );
 
