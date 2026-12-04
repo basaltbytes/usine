@@ -68,7 +68,10 @@ beforeEach(() => {
     ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" }),
   );
 });
-afterEach(() => {
+afterEach(async () => {
+  // A refetch that a save started is still running when a test ends: clearing the client then
+  // rejects it with a CancelledError that nothing handles.
+  await expect.poll(() => client.isFetching() + client.isMutating()).toBe(0);
   flushSync(() => root.unmount());
   client.clear();
   host.remove();
