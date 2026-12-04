@@ -657,10 +657,11 @@ it("uses supported harnesses, accepts a custom model, and previews the edited Ma
     expect(option.element().querySelector("[data-slot=brand-mark] svg")).not.toBeNull();
   }
   await page.getByRole("option", { name: "Claude Code", exact: true }).click();
+  // Reads the field again each time: the element from before the click can be replaced.
   await expect
-    .poll(() => harness.querySelector("[data-slot=select-value]")?.textContent)
+    .poll(() => harnessField.element().querySelector("[data-slot=select-value]")?.textContent)
     .toBe("Claude Code");
-  expect(harness.querySelector("[data-slot=brand-mark]")).not.toBeNull();
+  expect(harnessField.element().querySelector("[data-slot=brand-mark]")).not.toBeNull();
   await page.getByRole("combobox", { name: "Effort", exact: true }).selectOptions("high");
   await page.getByRole("combobox", { name: "Model", exact: true }).fill("new-provider-model");
   await page
