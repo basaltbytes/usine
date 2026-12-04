@@ -37,6 +37,7 @@ import {
   storedEntities,
   resolveConfigurationEntityKey,
   qualifyLoopValue,
+  projectHistory,
   type ConfigurationInvalid,
   type ConfigurationRevision,
   type ConfigurationRevisionNumber,
@@ -132,8 +133,8 @@ export class ConfigurationEditor extends Context.Service<
       input: LoopPreviewRequest,
     ) => Effect.Effect<LoopPreview, ConfigurationEditorError>;
     /**
-     * Lists revisions newest first using the entity filters, exclusive `before` cursor, and page
-     * limit in `query`.
+     * Lists revisions newest first using the project and entity filters, exclusive `before` cursor,
+     * and page limit in `query`. Lists only the revisions whose every change the caller can read.
      */
     readonly list: (
       query: ConfigurationRevisionQuery,
@@ -312,17 +313,28 @@ export class ConfigurationEditor extends Context.Service<
               Effect.catchTag("AccessDenied", () => Effect.succeed(false)),
             ),
           );
+          const ofProject =
+            query.project === undefined
+              ? undefined
+              : new Map(
+                  projectHistory(history, query.project).map(({ number, changes }) => [
+                    number,
+                    changes,
+                  ]),
+                );
           const filtered = allowed
-            .filter(
-              ({ number, changes }) =>
-                (query.before === undefined || number < query.before) &&
-                ((query.kind === undefined && query.identifier === undefined) ||
-                  changes.some(
+            .filter((revision) => {
+              if (query.before !== undefined && revision.number >= query.before) return false;
+              const changes =
+                ofProject === undefined ? revision.changes : (ofProject.get(revision.number) ?? []);
+              return query.kind === undefined && query.identifier === undefined
+                ? ofProject === undefined || changes.length > 0
+                : changes.some(
                     ({ key }) =>
                       (query.kind === undefined || key.kind === query.kind) &&
                       (identifier === undefined || key.identifier === identifier),
-                  )),
-            )
+                  );
+            })
             .sort((a, b) => b.number - a.number);
           const page = filtered.slice(0, query.limit);
           return ConfigurationRevisionPage.make({

@@ -158,7 +158,7 @@ const samples: Samples = {
       },
       stated: {
         refusal:
-          "Role bindings are member access, which a supervisor turn can't request. A member changes them in Configuration > Role bindings.",
+          "Role bindings are member access, which a supervisor turn can't request. A member changes them in a project's Settings > Access, or in Instance > Settings > Access for the admin role.",
       },
       call: Option.none(),
       elsewhere: [],
@@ -184,7 +184,7 @@ const samples: Samples = {
       raw: { params: { number: "1" }, body: { expected: 1 } },
       stated: {
         refusal:
-          "A revert can change any configuration entity, role bindings included, which a supervisor turn can't request. A member reverts a revision in Configuration > History.",
+          "A revert can change any configuration entity, role bindings included, which a supervisor turn can't request. A member reverts a revision in Settings > History, of a project or of the instance.",
       },
       call: Option.none(),
       elsewhere: [],

@@ -163,6 +163,83 @@ const revisionNumbers = Schema.Struct({
   nextBefore: Schema.NullOr(Schema.Int),
 });
 
+it("lists the revisions that changed a project, in pages", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request } = yield* harness(undefined, undefined, "sqlite");
+      const binding = {
+        name: "project-reader",
+        member: 42,
+        role: "viewer",
+        scope: { _tag: "Project", project: "acme-project" },
+      };
+      const writes: ReadonlyArray<readonly [string, string, Schema.JsonObject]> = [
+        ["PUT", "/entities/label/ready", { value: { name: "ready" } }],
+        ["PUT", "/entities/binding/project-reader", { value: binding }],
+        ["PUT", "/entities/loop/acme-other%2Fimplement", { text: loopText }],
+        ["DELETE", "/entities/binding/project-reader", {}],
+        ["PUT", "/entities/label/ready", { text: "name: ready\ncolor: ff0000\n" }],
+        [
+          "PUT",
+          "/entities/loop/acme-project%2Fimplement",
+          { text: loopText.replace("Implement.", "Implement carefully.") },
+        ],
+        ["PUT", "/entities/repository/acme%2Fother", { text: "name: acme/other\ntags: [docs]\n" }],
+        [
+          "PUT",
+          "/entities/repository/acme%2Fproject",
+          { text: "name: acme/project\ntags: [web]\n" },
+        ],
+      ];
+      for (const [index, [method, path, body]] of writes.entries())
+        expect(yield* request(method, path, { ...body, expected: index + 1 })).toMatchObject({
+          status: 200,
+          body: { number: index + 2 },
+        });
+      const page = (path: string) =>
+        request("GET", path).pipe(
+          Effect.flatMap(({ body }) => Schema.decodeUnknownEffect(revisionNumbers)(body)),
+          Effect.map(({ revisions, nextBefore }) => ({
+            numbers: revisions.map(({ number }) => number),
+            nextBefore,
+          })),
+        );
+      expect(yield* page("/revisions?project=acme-project")).toEqual({
+        numbers: [9, 7, 5, 3, 1],
+        nextBefore: null,
+      });
+      expect(yield* page("/revisions?project=acme-project&limit=2")).toEqual({
+        numbers: [9, 7],
+        nextBefore: 7,
+      });
+      expect(yield* page("/revisions?project=acme-project&limit=2&before=7")).toEqual({
+        numbers: [5, 3],
+        nextBefore: 3,
+      });
+      expect(yield* page("/revisions?project=acme-project&limit=2&before=3")).toEqual({
+        numbers: [1],
+        nextBefore: null,
+      });
+      expect(yield* page("/revisions?project=acme-other")).toEqual({
+        numbers: [8, 4, 1],
+        nextBefore: null,
+      });
+      expect(yield* page("/revisions?project=acme-project&kind=binding")).toEqual({
+        numbers: [5, 3],
+        nextBefore: null,
+      });
+      // The first revision changed this repository, as a repository of the other project.
+      expect(
+        yield* page("/revisions?project=acme-project&kind=repository&identifier=acme%2Fother"),
+      ).toEqual({ numbers: [], nextBefore: null });
+      expect(yield* page("/revisions?project=acme-missing")).toEqual({
+        numbers: [],
+        nextBefore: null,
+      });
+      expect((yield* request("GET", "/revisions?project=Not_A_Slug")).status).toBe(400);
+    }).pipe(Effect.scoped),
+  ));
+
 it("ends a page of revisions before 20 KB of JSON and continues it with nextBefore", () =>
   Effect.runPromise(
     Effect.gen(function* () {

@@ -1,0 +1,85 @@
+import { ProjectScope } from "@usine/core/access";
+import type { ProjectId } from "@usine/core/project";
+import { Option, Schema } from "effect";
+import {
+  type ConfigurationChange,
+  type ConfigurationEntityKey,
+  ConfigurationRevision,
+} from "./model.ts";
+
+const ProjectValue = Schema.Struct({ repositories: Schema.Array(Schema.String) });
+const ProjectBindingValue = Schema.Struct({ scope: ProjectScope });
+
+// GitHub compares repository names without case.
+const canonical = (repository: string) => repository.toLowerCase();
+
+const repositoriesOf = (value: Option.Option<Schema.Json>): ReadonlyArray<string> =>
+  Option.match(Option.flatMap(value, Schema.decodeUnknownOption(ProjectValue)), {
+    onNone: () => [],
+    onSome: ({ repositories }) => repositories.map(canonical),
+  });
+
+const bindsProject = (value: Option.Option<Schema.Json>, project: ProjectId) =>
+  Option.match(Option.flatMap(value, Schema.decodeUnknownOption(ProjectBindingValue)), {
+    onNone: () => false,
+    onSome: ({ scope }) => scope.project === project,
+  });
+
+type Change = Pick<ConfigurationChange, "key" | "before" | "after">;
+
+const isProject = ({ kind, identifier }: ConfigurationEntityKey, project: string) =>
+  kind === "project" && identifier === project;
+
+const ownChange = (changes: ReadonlyArray<Change>, project: ProjectId) =>
+  changes.find(({ key }) => isProject(key, project));
+
+/**
+ * Returns the changes in `changes`, the changes of one revision, that are to the project
+ * `project`: the project itself, a loop named `<project>/<loop>`, a role binding whose scope is the
+ * project before or after the change, and a repository of the project. The project's repositories
+ * are `repositories` and the ones in its own value before or after the change in `changes`.
+ */
+export const projectChanges = <C extends Change>(
+  changes: ReadonlyArray<C>,
+  project: ProjectId,
+  repositories: Iterable<string>,
+): ReadonlyArray<C> => {
+  const own = ownChange(changes, project);
+  const members = new Set([
+    ...Array.from(repositories, canonical),
+    ...(own === undefined ? [] : [...repositoriesOf(own.before), ...repositoriesOf(own.after)]),
+  ]);
+  return changes.filter(({ key, before, after }) => {
+    switch (key.kind) {
+      case "project":
+        return isProject(key, project);
+      case "loop":
+        return key.identifier.startsWith(`${project}/`);
+      case "binding":
+        return bindsProject(before, project) || bindsProject(after, project);
+      case "repository":
+        return members.has(canonical(key.identifier));
+      default:
+        return false;
+    }
+  });
+};
+
+/**
+ * Returns the revisions of `history` that changed the project `project`, each with only its
+ * changes to the project, as `projectChanges` selects them. A repository is the project's in the
+ * revisions where the project has it, before or after the revision. `history` is every revision in
+ * ascending number order.
+ */
+export const projectHistory = (
+  history: ReadonlyArray<ConfigurationRevision>,
+  project: ProjectId,
+): ReadonlyArray<ConfigurationRevision> => {
+  let repositories: ReadonlyArray<string> = [];
+  return history.flatMap((revision) => {
+    const changes = projectChanges(revision.changes, project, repositories);
+    const own = ownChange(revision.changes, project);
+    if (own !== undefined) repositories = repositoriesOf(own.after);
+    return changes.length === 0 ? [] : [ConfigurationRevision.make({ ...revision, changes })];
+  });
+};
