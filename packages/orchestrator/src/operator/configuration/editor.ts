@@ -5,7 +5,7 @@ import {
   permits,
   requirePermission,
 } from "@usine/core/access";
-import { entityPermission, loopScope } from "../access.ts";
+import { changePermission, entityPermission, loopScope } from "../access.ts";
 import {
   type CallRefusedError,
   type CallTargetNotFoundError,
@@ -201,7 +201,7 @@ export class ConfigurationEditor extends Context.Service<
           return yield* ConfigurationNotFound.make({
             message: `Configuration revision ${number} was not found.`,
           });
-        for (const { key } of found.value.changes) yield* entityPermission(key, "read");
+        for (const change of found.value.changes) yield* changePermission(change, "read");
         return found.value;
       });
       const snapshotFor = (expected: ConfigurationRevisionNumber) =>
@@ -310,7 +310,7 @@ export class ConfigurationEditor extends Context.Service<
             yield* Effect.annotateCurrentSpan({ project: query.project });
           const history = yield* store.list(Option.none());
           const allowed = yield* Effect.filter(history, (revision) =>
-            Effect.forEach(revision.changes, ({ key }) => entityPermission(key, "read")).pipe(
+            Effect.forEach(revision.changes, (change) => changePermission(change, "read")).pipe(
               Effect.as(true),
               Effect.catchTag("AccessDenied", () => Effect.succeed(false)),
             ),

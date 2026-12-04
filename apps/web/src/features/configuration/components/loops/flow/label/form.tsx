@@ -68,32 +68,24 @@ export const LabelForm = ({ label, editor, close, className }: LabelFormProps) =
   useEffect(() => {
     if (!("ontouchstart" in window)) nameRef.current?.focus({ preventScroll: true });
   }, []);
-  const { declares } = editor;
   const declared = from !== null && editor.declared.some((other) => sameLabel(other.name, from));
   const declaring = label !== null && !declared;
   const problems = {
-    name: declares
-      ? nameProblem(
-          // A lane can name a label that isn't in the row: one that nothing declares or uses.
-          [...row.map((other) => other.name), ...laneLabels(editor.lanes)],
-          from,
-          name,
-        )
-      : null,
-    color: declares && color !== null && colorProblem(color) ? copy.problems.color : null,
-    description: declares && descriptionProblem(description) ? copy.problems.description : null,
+    name: nameProblem(
+      // A lane can name a label that isn't in the row: one that nothing declares or uses.
+      [...row.map((other) => other.name), ...laneLabels(editor.lanes)],
+      from,
+      name,
+    ),
+    color: color !== null && colorProblem(color) ? copy.problems.color : null,
+    description: descriptionProblem(description) ? copy.problems.description : null,
   };
   const invalid = Object.values(problems).some((problem) => problem !== null);
-  const fields: LabelFields =
-    !declares && label !== null
-      ? { name: label.name, color: label.color, description: label.description }
-      : {
-          name: GitHubLabelName.make(
-            problems.name === null ? name.trim() : (from ?? copy.defaultName),
-          ),
-          color: color !== null && colorProblem(color) ? (label?.color ?? null) : color,
-          description: description.trim() === "" ? null : description.trim(),
-        };
+  const fields: LabelFields = {
+    name: GitHubLabelName.make(problems.name === null ? name.trim() : (from ?? copy.defaultName)),
+    color: color !== null && colorProblem(color) ? (label?.color ?? null) : color,
+    description: description.trim() === "" ? null : description.trim(),
+  };
   const renamed = from === null ? editor.lanes : renameLaneLabel(editor.lanes, from, fields.name);
   const placed = withLaneLabel(renamed, fields.name, lane.trim() === "" ? null : lane.trim());
   const usage = label === null ? null : labelUsage(label.name, editor.loops);
@@ -152,12 +144,7 @@ export const LabelForm = ({ label, editor, close, className }: LabelFormProps) =
         submit();
       }}
     >
-      {(declaring || !declares) && (
-        <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {declaring && <p>{copy.undeclared}</p>}
-          {!declares && <p>{copy.adminOnly}</p>}
-        </div>
-      )}
+      {declaring && <p className="text-xs text-muted-foreground">{copy.undeclared}</p>}
       <Field
         label={copy.name}
         problem={tried && problems.name !== null ? copy.problems[problems.name] : null}
@@ -168,7 +155,6 @@ export const LabelForm = ({ label, editor, close, className }: LabelFormProps) =
             ref={nameRef}
             id={id}
             value={name}
-            disabled={!declares}
             spellCheck={false}
             autoComplete="off"
             data-1p-ignore
@@ -179,18 +165,12 @@ export const LabelForm = ({ label, editor, close, className }: LabelFormProps) =
           />
         )}
       </Field>
-      <ColorField
-        value={color}
-        onChange={setColor}
-        problem={tried ? problems.color : null}
-        disabled={!declares}
-      />
+      <ColorField value={color} onChange={setColor} problem={tried ? problems.color : null} />
       <Field label={copy.description} problem={tried ? problems.description : null}>
         {({ id, describedBy }) => (
           <Input
             id={id}
             value={description}
-            disabled={!declares}
             autoComplete="off"
             aria-invalid={tried && problems.description !== null}
             aria-describedby={describedBy}
@@ -230,12 +210,12 @@ export const LabelForm = ({ label, editor, close, className }: LabelFormProps) =
       </Field>
       <div className="flex items-center gap-2">
         <Button type="submit" size="sm">
-          {label === null ? copy.add : declaring && declares ? copy.declare : copy.done}
+          {label === null ? copy.add : declaring ? copy.declare : copy.done}
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={close}>
           {copy.cancel}
         </Button>
-        {label !== null && declared && declares && (
+        {label !== null && declared && (
           <Button
             type="button"
             variant="destructive-link"

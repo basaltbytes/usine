@@ -131,6 +131,25 @@ const samples: Samples = {
     },
     {
       raw: {
+        params: { kind: "label", identifier: "acme-project/ready" },
+        body: { expected: 1, value: { name: "ready" } },
+      },
+      stated: {
+        target: "label acme-project/ready",
+        scope: project,
+        permission: "maintain",
+        parameters: { identifier: "acme-project/ready" },
+      },
+      call: Option.some((editor, expected) =>
+        editor.replace(entity("label", "acme-project/ready"), {
+          expected,
+          value: { name: "ready", color: "A2EEEF" },
+        }),
+      ),
+      elsewhere: maintainerOf(other),
+    },
+    {
+      raw: {
         params: { kind: "agent", identifier: "developer" },
         body: { expected: 1, text: agentText },
       },
@@ -267,12 +286,13 @@ const verify = (operation: ConfigurationOperation, sample: Sample) =>
   }).pipe(Effect.scoped);
 
 describe("configuration write access", () => {
+  // One test for each sample: each builds its own configuration API.
   for (const operation of Object.keys(samples).filter(isConfigurationOperation))
-    it.effect(`states the target of ${operation}, and allows it with that access only`, () =>
-      Effect.forEach(samples[operation], (sample) => verify(operation, sample), {
-        discard: true,
-      }),
-    );
+    for (const [index, sample] of samples[operation].entries())
+      it.effect(
+        `states the target of ${operation}, and allows it with that access only (sample ${index + 1})`,
+        () => verify(operation, sample),
+      );
 
   it.effect("allows a revert of a loop change only for a maintainer of its project", () =>
     Effect.gen(function* () {

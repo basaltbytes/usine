@@ -96,11 +96,17 @@ export const dogfoodProjectJson = {
   lanes: lanes.map(([name, label]) => ({ name, sources: [{ label }] })),
 };
 
-/** The declared labels: one per lane, and `needs-design`, which is in no lane and no loop. */
+/**
+ * The labels that project `usine` declares: one per lane, and `needs-design`, which is in no lane
+ * and no loop.
+ */
 export const dogfoodLabelsJson = [
   ...lanes.map(([, name, color]) => (color === null ? { name } : { name, color })),
   { name: "needs-design", color: "c5def5", description: "Waits for a design decision" },
 ];
+
+/** Project `usine` as the configuration view shows it: with its declared labels. */
+export const dogfoodProjectViewJson = { ...dogfoodProjectJson, labels: dogfoodLabelsJson };
 
 export const dogfoodProject = () => Schema.decodeUnknownSync(Project)(dogfoodProjectJson);
 

@@ -36274,7 +36274,7 @@
             }
           }
         },
-        "description": "Returns a page of revisions, newest first. Pass nextBefore as before for the next page; the default limit is 50. A page ends before 20 KB of JSON, so it can have fewer revisions than the limit. kind and identifier list the revisions that changed that entity. project lists the revisions that changed the project, one of its loops, a role binding scoped to it before or after the change, or a repository that it had at that revision; with kind or identifier, the entity is one of those.",
+        "description": "Returns a page of revisions, newest first. Pass nextBefore as before for the next page; the default limit is 50. A page ends before 20 KB of JSON, so it can have fewer revisions than the limit. kind and identifier list the revisions that changed that entity. project lists the revisions that changed the project, one of its loops or labels, a role binding scoped to it before or after the change, or a repository that it had at that revision; with kind or identifier, the entity is one of those.",
         "summary": "List configuration revisions",
         "x-usine-permission": "read"
       }
@@ -38509,7 +38509,7 @@
             }
           }
         },
-        "description": "Creates or replaces an entity from value or text. The expected revision rejects stale writes.",
+        "description": "Creates or replaces an entity from value or text. The expected revision rejects stale writes. A loop is named project/loop and a label project/label; encode slashes in the path segment.",
         "summary": "Replace a configuration entity",
         "requestBody": {
           "content": {
@@ -68216,6 +68216,31 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "labels": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "pattern": "^\\S(?:.*\\S)?$",
+                        "maxLength": 50
+                      },
+                      "color": {
+                        "type": "string",
+                        "pattern": "^[0-9a-fA-F]{6}$"
+                      },
+                      "description": {
+                        "type": "string",
+                        "maxLength": 100
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
@@ -68298,12 +68323,6 @@
               "additionalProperties": false
             }
           },
-          "labels": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/_usine_config_DeclaredLabelEncoded"
-            }
-          },
           "loops": {
             "type": "array",
             "items": {
@@ -68351,7 +68370,6 @@
           }
         },
         "required": [
-          "labels",
           "loops",
           "quarantinedLoops",
           "agents",
@@ -69889,28 +69907,6 @@
         ],
         "additionalProperties": false
       },
-      "_usine_config_DeclaredLabelEncoded": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^\\S(?:.*\\S)?$",
-            "maxLength": 50
-          },
-          "color": {
-            "type": "string",
-            "pattern": "^[0-9a-fA-F]{6}$"
-          },
-          "description": {
-            "type": "string",
-            "maxLength": 100
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "additionalProperties": false
-      },
       "_usine_orchestrator_ConfigurationSummaryViewEncoded": {
         "type": "object",
         "properties": {
@@ -70012,8 +70008,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "pattern": "^\\S(?:.*\\S)?$",
-              "maxLength": 50
+              "minLength": 1
             }
           },
           "bindings": {

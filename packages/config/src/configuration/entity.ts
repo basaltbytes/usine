@@ -1,4 +1,4 @@
-import { type Brand, Schema } from "effect";
+import { type Brand, Option, Schema } from "effect";
 
 /** The configuration entity categories that can change in a revision. */
 export const ConfigurationEntityKind = Schema.Literals([
@@ -14,8 +14,8 @@ export const ConfigurationEntityKind = Schema.Literals([
 export type ConfigurationEntityKind = typeof ConfigurationEntityKind.Type;
 
 /**
- * An entity identifier within its kind; settings use `instance` and version 2 loops use
- * `project/loop`.
+ * An entity identifier within its kind; settings use `instance`, version 2 loops use
+ * `project/loop`, and labels use `project/label`.
  */
 export const ConfigurationEntityId = Schema.NonEmptyString.pipe(
   Schema.brand("ConfigurationEntityId"),
@@ -51,3 +51,35 @@ export class ConfigurationEntity extends Schema.Class<
   /** The entity's encoded JSON value, including parser defaults. */
   value: Schema.Json,
 }) {}
+
+const LabelValue = Schema.Struct({ name: Schema.String });
+
+/**
+ * Returns whether `value` under `key` is a label that an earlier version stored for the whole
+ * instance: a `label` entity whose identifier is its label name, such as `ready` or `area/ui`. The
+ * identifier of a project's label is longer than its name by the project.
+ */
+export const isInstanceLabel = (key: ConfigurationEntityKey, value: Schema.Json): boolean =>
+  key.kind === "label" &&
+  Option.exists(
+    Schema.decodeUnknownOption(LabelValue)(value),
+    ({ name }) => name === key.identifier,
+  );
+
+/**
+ * Returns whether a change of `key` from `before` to `after` adds, edits, or removes an instance
+ * label of an earlier version, and not a project's label with the same identifier.
+ */
+export const isInstanceLabelChange = ({
+  key,
+  before,
+  after,
+}: {
+  readonly key: ConfigurationEntityKey;
+  readonly before: Option.Option<Schema.Json>;
+  readonly after: Option.Option<Schema.Json>;
+}): boolean =>
+  Option.exists(
+    Option.orElse(after, () => before),
+    (value) => isInstanceLabel(key, value),
+  );

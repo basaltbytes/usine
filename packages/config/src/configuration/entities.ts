@@ -1,3 +1,5 @@
+import { GitHubLabelName } from "@usine/core/label";
+import { ProjectId } from "@usine/core/project";
 import { Equal, Option, Schema } from "effect";
 import { AgentFile } from "../agent.ts";
 import { UsineConfig } from "../factory.ts";
@@ -20,18 +22,23 @@ const entity = (kind: ConfigurationEntityKind, identifier: string, value: Schema
     value,
   });
 
+/** Returns the identifier of the `label` entity of the label `name` that `project` declares. */
+export const labelIdentifier = (project: ProjectId, name: GitHubLabelName): ConfigurationEntityId =>
+  ConfigurationEntityId.make(`${project}/${name}`);
+
 /**
  * Encodes `instance` as configuration entities with defaults applied. Worker order preserves
- * scheduling preference; settings use the singleton identifier `instance`.
+ * scheduling preference; settings use the singleton identifier `instance`. A project's labels are
+ * `label` entities named `project/label`, and its `project` entity has no `labels`.
  */
 export const configurationEntities = (
   instance: LoadedInstance,
 ): ReadonlyArray<ConfigurationEntity> => {
   // The value is already validated.
   // @effect-diagnostics-next-line schemaSync:off
-  const { workers, repos, labels, projects, bindings, ...settings } = Schema.encodeSync(
-    UsineConfig,
-  )(instance.config);
+  const { workers, repos, projects, bindings, ...settings } = Schema.encodeSync(UsineConfig)(
+    instance.config,
+  );
   return [
     entity("settings", "instance", settings),
     ...(bindings ?? []).map((value) => entity("binding", value.name, value)),
@@ -43,8 +50,17 @@ export const configurationEntities = (
         instance.config.version === 1 ? { ...value, lanes: lanes ?? [] } : value,
       ),
     ),
-    ...(projects ?? []).map((value) => entity("project", value.id, value)),
-    ...(labels ?? []).map((value) => entity("label", value.name, value)),
+    ...(projects ?? []).map(({ labels: _labels, ...value }) => entity("project", value.id, value)),
+    ...(projects ?? []).flatMap(({ id, labels }) =>
+      (labels ?? []).map((value) =>
+        // The value is already validated.
+        entity(
+          "label",
+          labelIdentifier(ProjectId.make(id), GitHubLabelName.make(value.name)),
+          value,
+        ),
+      ),
+    ),
     ...instance.agents.map((value) =>
       // The value is already validated.
       // @effect-diagnostics-next-line schemaSync:off

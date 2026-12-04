@@ -1,4 +1,4 @@
-import { ProjectId } from "@usine/core/project";
+import { ProjectId, qualifyingProject } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import { Array as Arr, Option, Result, Schema } from "effect";
@@ -122,16 +122,31 @@ export const migrateProjects = (
   );
 };
 
+/** Returns the project in `config` whose identifier qualifies the loop or label name `name`. */
+export const loopProject = (config: UsineConfig, name: string): Option.Option<Project> =>
+  Option.flatMap(qualifyingProject(name), (project) =>
+    Option.fromUndefinedOr(config.projects.find(({ id }) => id === project)),
+  );
+
+/** Returns the project in `config` that `repository` belongs to; a repository has at most one. */
+export const repositoryProject = (
+  config: UsineConfig,
+  repository: RepositoryName,
+): Option.Option<Project> =>
+  Option.fromUndefinedOr(config.projects.find((project) => project.includes(repository)));
+
 /**
- * Returns instance declarations plus undeclared lane labels for projects containing `repository`.
+ * Returns the labels that usine creates in `repository`: the declared labels of its project, then
+ * the project's lane labels that aren't declared. Returns none for a repository in no project.
  * Compares names case-insensitively and preserves explicit color and description settings.
  */
 export const labelsForRepository = (
   config: UsineConfig,
   repository: RepositoryName,
 ): ReadonlyArray<DeclaredLabel> => {
-  const labels = new Map(config.labels.map((label) => [canonicalLabelName(label.name), label]));
-  for (const project of config.projects.filter((project) => project.includes(repository))) {
+  const labels = new Map<string, DeclaredLabel>();
+  for (const project of Option.toArray(repositoryProject(config, repository))) {
+    for (const label of project.labels) labels.set(canonicalLabelName(label.name), label);
     for (const source of project.lanes.flatMap(({ sources }) => sources)) {
       if ("label" in source && !labels.has(canonicalLabelName(source.label)))
         labels.set(

@@ -24,8 +24,6 @@ import { Route as ConfigurationAccessIndexRouteImport } from './routes/configura
 import { Route as ConfigurationAccessBindingRouteImport } from './routes/configuration/access/$binding'
 import { Route as ConfigurationAgentsIndexRouteImport } from './routes/configuration/agents/index'
 import { Route as ConfigurationAgentsAgentRouteImport } from './routes/configuration/agents/$agent'
-import { Route as ConfigurationLabelsIndexRouteImport } from './routes/configuration/labels/index'
-import { Route as ConfigurationLabelsLabelRouteImport } from './routes/configuration/labels/$label'
 import { Route as ConfigurationSettingsIndexRouteImport } from './routes/configuration/settings/index'
 import { Route as ConfigurationWorkersIndexRouteImport } from './routes/configuration/workers/index'
 import { Route as ConfigurationWorkersWorkerRouteImport } from './routes/configuration/workers/$worker'
@@ -124,18 +122,6 @@ const ConfigurationAgentsAgentRoute =
   ConfigurationAgentsAgentRouteImport.update({
     id: '/agents/$agent',
     path: '/agents/$agent',
-    getParentRoute: () => ConfigurationRouteRoute,
-  } as any)
-const ConfigurationLabelsIndexRoute =
-  ConfigurationLabelsIndexRouteImport.update({
-    id: '/labels/',
-    path: '/labels/',
-    getParentRoute: () => ConfigurationRouteRoute,
-  } as any)
-const ConfigurationLabelsLabelRoute =
-  ConfigurationLabelsLabelRouteImport.update({
-    id: '/labels/$label',
-    path: '/labels/$label',
     getParentRoute: () => ConfigurationRouteRoute,
   } as any)
 const ConfigurationSettingsIndexRoute =
@@ -269,13 +255,11 @@ export interface FileRoutesByFullPath {
   '/configuration/': typeof ConfigurationIndexRoute
   '/configuration/access/$binding': typeof ConfigurationAccessBindingRoute
   '/configuration/agents/$agent': typeof ConfigurationAgentsAgentRoute
-  '/configuration/labels/$label': typeof ConfigurationLabelsLabelRoute
   '/configuration/workers/$worker': typeof ConfigurationWorkersWorkerRoute
   '/projects/$project/$name': typeof ProjectsProjectNameRouteWithChildren
   '/projects/$project/history': typeof ProjectsProjectHistoryRoute
   '/configuration/access/': typeof ConfigurationAccessIndexRoute
   '/configuration/agents/': typeof ConfigurationAgentsIndexRoute
-  '/configuration/labels/': typeof ConfigurationLabelsIndexRoute
   '/configuration/settings/': typeof ConfigurationSettingsIndexRoute
   '/configuration/workers/': typeof ConfigurationWorkersIndexRoute
   '/projects/$project/': typeof ProjectsProjectIndexRoute
@@ -306,12 +290,10 @@ export interface FileRoutesByTo {
   '/configuration': typeof ConfigurationIndexRoute
   '/configuration/access/$binding': typeof ConfigurationAccessBindingRoute
   '/configuration/agents/$agent': typeof ConfigurationAgentsAgentRoute
-  '/configuration/labels/$label': typeof ConfigurationLabelsLabelRoute
   '/configuration/workers/$worker': typeof ConfigurationWorkersWorkerRoute
   '/projects/$project/history': typeof ProjectsProjectHistoryRoute
   '/configuration/access': typeof ConfigurationAccessIndexRoute
   '/configuration/agents': typeof ConfigurationAgentsIndexRoute
-  '/configuration/labels': typeof ConfigurationLabelsIndexRoute
   '/configuration/settings': typeof ConfigurationSettingsIndexRoute
   '/configuration/workers': typeof ConfigurationWorkersIndexRoute
   '/projects/$project': typeof ProjectsProjectIndexRoute
@@ -345,13 +327,11 @@ export interface FileRoutesById {
   '/configuration/': typeof ConfigurationIndexRoute
   '/configuration/access/$binding': typeof ConfigurationAccessBindingRoute
   '/configuration/agents/$agent': typeof ConfigurationAgentsAgentRoute
-  '/configuration/labels/$label': typeof ConfigurationLabelsLabelRoute
   '/configuration/workers/$worker': typeof ConfigurationWorkersWorkerRoute
   '/projects/$project/$name': typeof ProjectsProjectNameRouteWithChildren
   '/projects/$project/history': typeof ProjectsProjectHistoryRoute
   '/configuration/access/': typeof ConfigurationAccessIndexRoute
   '/configuration/agents/': typeof ConfigurationAgentsIndexRoute
-  '/configuration/labels/': typeof ConfigurationLabelsIndexRoute
   '/configuration/settings/': typeof ConfigurationSettingsIndexRoute
   '/configuration/workers/': typeof ConfigurationWorkersIndexRoute
   '/projects/$project/': typeof ProjectsProjectIndexRoute
@@ -386,13 +366,11 @@ export interface FileRouteTypes {
     | '/configuration/'
     | '/configuration/access/$binding'
     | '/configuration/agents/$agent'
-    | '/configuration/labels/$label'
     | '/configuration/workers/$worker'
     | '/projects/$project/$name'
     | '/projects/$project/history'
     | '/configuration/access/'
     | '/configuration/agents/'
-    | '/configuration/labels/'
     | '/configuration/settings/'
     | '/configuration/workers/'
     | '/projects/$project/'
@@ -423,12 +401,10 @@ export interface FileRouteTypes {
     | '/configuration'
     | '/configuration/access/$binding'
     | '/configuration/agents/$agent'
-    | '/configuration/labels/$label'
     | '/configuration/workers/$worker'
     | '/projects/$project/history'
     | '/configuration/access'
     | '/configuration/agents'
-    | '/configuration/labels'
     | '/configuration/settings'
     | '/configuration/workers'
     | '/projects/$project'
@@ -461,13 +437,11 @@ export interface FileRouteTypes {
     | '/configuration/'
     | '/configuration/access/$binding'
     | '/configuration/agents/$agent'
-    | '/configuration/labels/$label'
     | '/configuration/workers/$worker'
     | '/projects/$project/$name'
     | '/projects/$project/history'
     | '/configuration/access/'
     | '/configuration/agents/'
-    | '/configuration/labels/'
     | '/configuration/settings/'
     | '/configuration/workers/'
     | '/projects/$project/'
@@ -604,20 +578,6 @@ declare module '@tanstack/react-router' {
       path: '/agents/$agent'
       fullPath: '/configuration/agents/$agent'
       preLoaderRoute: typeof ConfigurationAgentsAgentRouteImport
-      parentRoute: typeof ConfigurationRouteRoute
-    }
-    '/configuration/labels/': {
-      id: '/configuration/labels/'
-      path: '/labels'
-      fullPath: '/configuration/labels/'
-      preLoaderRoute: typeof ConfigurationLabelsIndexRouteImport
-      parentRoute: typeof ConfigurationRouteRoute
-    }
-    '/configuration/labels/$label': {
-      id: '/configuration/labels/$label'
-      path: '/labels/$label'
-      fullPath: '/configuration/labels/$label'
-      preLoaderRoute: typeof ConfigurationLabelsLabelRouteImport
       parentRoute: typeof ConfigurationRouteRoute
     }
     '/configuration/settings/': {
@@ -768,11 +728,9 @@ interface ConfigurationRouteRouteChildren {
   ConfigurationIndexRoute: typeof ConfigurationIndexRoute
   ConfigurationAccessBindingRoute: typeof ConfigurationAccessBindingRoute
   ConfigurationAgentsAgentRoute: typeof ConfigurationAgentsAgentRoute
-  ConfigurationLabelsLabelRoute: typeof ConfigurationLabelsLabelRoute
   ConfigurationWorkersWorkerRoute: typeof ConfigurationWorkersWorkerRoute
   ConfigurationAccessIndexRoute: typeof ConfigurationAccessIndexRoute
   ConfigurationAgentsIndexRoute: typeof ConfigurationAgentsIndexRoute
-  ConfigurationLabelsIndexRoute: typeof ConfigurationLabelsIndexRoute
   ConfigurationSettingsIndexRoute: typeof ConfigurationSettingsIndexRoute
   ConfigurationWorkersIndexRoute: typeof ConfigurationWorkersIndexRoute
   ConfigurationSettingsRepositoriesOwnerRepoRoute: typeof ConfigurationSettingsRepositoriesOwnerRepoRoute
@@ -783,11 +741,9 @@ const ConfigurationRouteRouteChildren: ConfigurationRouteRouteChildren = {
   ConfigurationIndexRoute: ConfigurationIndexRoute,
   ConfigurationAccessBindingRoute: ConfigurationAccessBindingRoute,
   ConfigurationAgentsAgentRoute: ConfigurationAgentsAgentRoute,
-  ConfigurationLabelsLabelRoute: ConfigurationLabelsLabelRoute,
   ConfigurationWorkersWorkerRoute: ConfigurationWorkersWorkerRoute,
   ConfigurationAccessIndexRoute: ConfigurationAccessIndexRoute,
   ConfigurationAgentsIndexRoute: ConfigurationAgentsIndexRoute,
-  ConfigurationLabelsIndexRoute: ConfigurationLabelsIndexRoute,
   ConfigurationSettingsIndexRoute: ConfigurationSettingsIndexRoute,
   ConfigurationWorkersIndexRoute: ConfigurationWorkersIndexRoute,
   ConfigurationSettingsRepositoriesOwnerRepoRoute:

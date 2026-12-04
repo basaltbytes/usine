@@ -14,6 +14,7 @@ import {
   dogfoodLoopNames,
   dogfoodLoopValue,
   dogfoodProjectJson,
+  dogfoodProjectViewJson,
 } from "~/features/configuration/lib/flow/fixture";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
@@ -68,8 +69,7 @@ const loopView = (name: string, stream: "issue" | "pr" | "schedule", agent: stri
 
 const configuration = {
   ...configurationJson,
-  projects: [dogfoodProjectJson],
-  labels: dogfoodLabelsJson,
+  projects: [dogfoodProjectViewJson],
   loops: [
     ...dogfoodLoopNames.map((name) =>
       loopView(name, name === "usine/start-dev" ? "issue" : "pr", agents[name]),
@@ -101,9 +101,13 @@ const configuration = {
   ],
 };
 
-/** The configuration that the page reads, with any declared labels. */
-type ShownConfiguration = Omit<typeof configuration, "labels"> & {
-  readonly labels: ReadonlyArray<{ readonly name: string; readonly color?: string }>;
+/** The configuration that the page reads, with any labels that its project declares. */
+type ShownConfiguration = Omit<typeof configuration, "projects"> & {
+  readonly projects: ReadonlyArray<
+    typeof dogfoodProjectJson & {
+      readonly labels: ReadonlyArray<{ readonly name: string; readonly color?: string }>;
+    }
+  >;
 };
 
 const store = (
@@ -593,7 +597,7 @@ it("draws a connector from each label a loop starts on into the loop", async () 
 it("gives the lines of two labels without a declared color different colors", async () => {
   const uncolored = {
     ...configuration,
-    labels: dogfoodLabelsJson.map(({ name }) => ({ name })),
+    projects: [{ ...dogfoodProjectJson, labels: dogfoodLabelsJson.map(({ name }) => ({ name })) }],
   };
   await mount(store({}, uncolored));
   const color = (id: string) =>
@@ -1095,7 +1099,7 @@ it("edits a label on its node, and Save writes it with the loops' revision check
   expect(await commands.flowEntityWrites()).toEqual([
     {
       kind: "label",
-      identifier: "needs-design",
+      identifier: "usine/needs-design",
       value: { name: "needs-design", color: "0e8a16", description: "Waits for a designer" },
       expected: 7,
     },
@@ -1124,16 +1128,16 @@ it("renames a label in its lane and in every loop of the project that uses it", 
     .toBeVisible();
   // The new label first, then the lanes and the loops that reference it, then the old label.
   expect(await writtenEntities()).toEqual([
-    "label:review-me",
+    "label:usine/review-me",
     "project:usine",
     "loop:usine/review-pr",
     "loop:usine/rebase-pr",
     "loop:usine/start-dev",
     "loop:usine/act-on-findings",
-    "-label:ready-for-review",
+    "-label:usine/ready-for-review",
   ]);
-  expect(await stored("label", "ready-for-review")).toBeNull();
-  expect(await stored("label", "review-me")).toEqual({ name: "review-me", color: "0e8a16" });
+  expect(await stored("label", "usine/ready-for-review")).toBeNull();
+  expect(await stored("label", "usine/review-me")).toEqual({ name: "review-me", color: "0e8a16" });
   expect(await stored("project", "usine")).toMatchObject({
     lanes: expect.arrayContaining([{ name: "Review", sources: [{ label: "review-me" }] }]),
   });
@@ -1162,8 +1166,11 @@ it("adds a label from the slot after the last label, in a new lane", async () =>
   await expect
     .element(page.getByRole("status").filter({ hasText: "Saved 1 label and the lanes." }))
     .toBeVisible();
-  expect(await writtenEntities()).toEqual(["label:needs-triage", "project:usine"]);
-  expect(await stored("label", "needs-triage")).toEqual({ name: "needs-triage", color: "1d76db" });
+  expect(await writtenEntities()).toEqual(["label:usine/needs-triage", "project:usine"]);
+  expect(await stored("label", "usine/needs-triage")).toEqual({
+    name: "needs-triage",
+    color: "1d76db",
+  });
   const project = await stored("project", "usine");
   expect(project).toMatchObject({
     lanes: expect.arrayContaining([{ name: "Triage", sources: [{ label: "needs-triage" }] }]),
@@ -1191,38 +1198,39 @@ it("deletes a label's declaration once the member confirms", async () => {
     .element(page.getByRole("status").filter({ hasText: "Saved 1 label." }))
     .toBeVisible();
   expect(await commands.flowEntityWrites()).toEqual([
-    { kind: "label", identifier: "needs-design", value: null, expected: 7 },
+    { kind: "label", identifier: "usine/needs-design", value: null, expected: 7 },
   ]);
 });
 
-it("lets a maintainer move a label to another lane, but not rename, add, or delete one", async () => {
+it("lets a maintainer of the project add, rename, and delete its labels", async () => {
   await mount(store(), maintainer);
-  expect(page.getByRole("button", { name: "New label", exact: true }).elements()).toEqual([]);
-  const form = await openLabel("review-passed");
-  await expect
-    .element(form.getByText("Only an admin can change its name, color, and description."))
-    .toBeVisible();
-  await expect.element(form.getByRole("textbox", { name: "Name" })).toBeDisabled();
-  await expect.element(form.getByRole("textbox", { name: "Description" })).toBeDisabled();
-  expect(form.getByRole("button", { name: "Delete label" }).elements()).toEqual([]);
+  await page.getByRole("button", { name: "Fit the flow in view" }).click();
+  await expect.element(page.getByRole("button", { name: "New label", exact: true })).toBeVisible();
+  const form = await openLabel("needs-design");
+  await expect.element(form.getByRole("button", { name: "Delete label" })).toBeVisible();
+  await form.getByRole("textbox", { name: "Name" }).fill("needs-a-design");
   await form.getByRole("combobox", { name: "Lane" }).fill("Review");
   await page.getByRole("option", { name: "Review", exact: true }).click();
   await form.getByRole("button", { name: "Done" }).click();
   await expect.element(page.getByText("Unsaved changes")).toBeVisible();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect
-    .element(page.getByRole("status").filter({ hasText: "Saved the lanes." }))
+    .element(page.getByRole("status").filter({ hasText: "Saved 1 label and the lanes." }))
     .toBeVisible();
-  expect(await writtenEntities()).toEqual(["project:usine"]);
+  expect(await writtenEntities()).toEqual([
+    "label:usine/needs-a-design",
+    "project:usine",
+    "-label:usine/needs-design",
+  ]);
   expect(await stored("project", "usine")).toMatchObject({
     lanes: expect.arrayContaining([
-      { name: "Review", sources: [{ label: "ready-for-review" }, { label: "review-passed" }] },
+      { name: "Review", sources: [{ label: "ready-for-review" }, { label: "needs-a-design" }] },
     ]),
   });
 });
 
 it("keeps a label that another member changed with the conflict, until Reload label", async () => {
-  await mount(store({ labelsChangedElsewhere: ["needs-design"] }));
+  await mount(store({ labelsChangedElsewhere: ["usine/needs-design"] }));
   const form = await openLabel("needs-design");
   await form.getByRole("textbox", { name: "Description" }).fill("Waits for a designer");
   await form.getByRole("button", { name: "Done" }).click();

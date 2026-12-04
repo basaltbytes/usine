@@ -1,5 +1,6 @@
 import { catalog } from "@usine/agents/harness";
-import { boardRepositories } from "./project/operations.ts";
+import { boardRepositories, loopProject, repositoryProject } from "./project/operations.ts";
+import type { Project } from "./project/project.ts";
 import { StepName } from "@usine/core/step";
 import { CiPolicy } from "@usine/core/ci";
 import { ApprovalRequirement, LoopGreenLabels, LoopName } from "@usine/core/loop";
@@ -598,16 +599,42 @@ const render = (
   });
 };
 
+/** The validation message of a `usine.yaml` that still declares labels for the whole instance. */
+export const INSTANCE_LABELS_MESSAGE =
+  "The top-level labels key was removed. Declare each label in a project, under labels next to its lanes; usine creates it in that project's repositories";
+
+/** The validation message of a version 1 `usine.yaml` that declares labels. */
+export const VERSION_1_LABELS_MESSAGE =
+  "A version 1 file has no projects, and a label belongs to a project. Remove the top-level labels key, import the folder, which converts each repository to a project, then declare each label in its project";
+
 const parseUsineYaml = Effect.fn("ConfigParser.parseUsineYaml")(
   (file: InstancePath, source: string): Effect.Effect<UsineConfig, ConfigFileError> =>
     Effect.gen(function* () {
       const yaml = yield* parseYaml(file, source);
       const fields = jsonObject(yaml);
-      const settings = Option.flatMap(fields, (value) => Option.fromUndefinedOr(value.settings));
-      const config =
-        Option.isSome(fields) && Option.isSome(settings)
-          ? { ...fields.value, settings: yield* dropRemovedKeys(file, settings.value) }
-          : yaml;
+      // An empty list, which earlier versions exported, declares nothing and is dropped.
+      const declared = Option.flatMap(fields, ({ labels }) => Option.fromUndefinedOr(labels));
+      if (Option.exists(declared, (labels) => !Array.isArray(labels) || labels.length > 0)) {
+        const message = Option.exists(fields, ({ version }) => version === 1)
+          ? VERSION_1_LABELS_MESSAGE
+          : INSTANCE_LABELS_MESSAGE;
+        return yield* ConfigFileError.make({
+          file,
+          stage: "schema",
+          expression: Option.none(),
+          message,
+          details: [{ path: ["labels"], message }],
+        });
+      }
+      const withoutLabels = Option.map(fields, ({ labels: _labels, ...rest }) => rest);
+      const settings = Option.flatMap(withoutLabels, (value) =>
+        Option.fromUndefinedOr(value.settings),
+      );
+      const config = Option.isNone(withoutLabels)
+        ? yaml
+        : Option.isSome(settings)
+          ? { ...withoutLabels.value, settings: yield* dropRemovedKeys(file, settings.value) }
+          : withoutLabels.value;
       return yield* Schema.decodeUnknownEffect(UsineConfig)(config, {
         onExcessProperty: "error",
         errors: "all",
@@ -862,9 +889,16 @@ const makeConfigWarnings = (engine: ExpressionEngine["Service"]) =>
     config: UsineConfig,
     loops: ReadonlyArray<LoopFile>,
   ) {
-    const declared = new Set(config.labels.map(({ name }) => canonicalLabelName(name)));
     const warnings: Array<ConfigWarning> = [];
+    const declaredBy = (project: Option.Option<Project>): ReadonlySet<string> =>
+      new Set(
+        Option.match(project, {
+          onNone: () => [],
+          onSome: ({ labels }) => labels.map(({ name }) => canonicalLabelName(name)),
+        }),
+      );
     for (const repository of boardRepositories(config)) {
+      const declared = declaredBy(repositoryProject(config, repository.name));
       for (const lane of repository.lanes) {
         for (const source of lane.sources) {
           if ("label" in source && !declared.has(canonicalLabelName(source.label))) {
@@ -880,6 +914,7 @@ const makeConfigWarnings = (engine: ExpressionEngine["Service"]) =>
       }
     }
     for (const loop of loops) {
+      const declared = declaredBy(loopProject(config, loop.name));
       const condition = triggerCondition(loop.trigger);
       const literals = Option.isSome(condition)
         ? yield* engine.relatedStringLiterals(condition.value, ["item", "labels"])
@@ -944,8 +979,9 @@ export class ConfigParser extends Context.Service<
       ConfigFileError
     >;
     /**
-     * Returns warnings for undeclared labels used by board lanes, loop triggers, outcome labels, or
-     * loop label changes.
+     * Returns warnings for labels that board lanes, loop triggers, or loop label changes use and
+     * the project of the lane or loop doesn't declare. A loop or repository in no project has no
+     * declared labels.
      */
     readonly configWarnings: (
       config: UsineConfig,

@@ -68,23 +68,70 @@ for (const role of ["operator", "maintainer"] as const)
             text: loopText.replace("Implement.", "Implement carefully."),
           })).status,
         ).toBe(role === "maintainer" ? 200 : 403);
+        // A maintainer changes the labels of the project, as its loops, and no other project's.
+        const labelStatus = (method: string, project: string, expected: number) =>
+          Effect.map(
+            request(
+              method,
+              `/entities/label/${project}%2Fready`,
+              method === "PUT" ? { expected, value: { name: "ready" } } : { expected },
+            ),
+            ({ status }) => status,
+          );
+        const head = role === "maintainer" ? 2 : 1;
+        const created = yield* labelStatus("PUT", "acme-project", head);
+        expect(created).toBe(role === "maintainer" ? 200 : 403);
+        const elsewhere = yield* labelStatus(
+          "PUT",
+          "acme-other",
+          created === 200 ? head + 1 : head,
+        );
+        expect(elsewhere).toBe(403);
+        if (role === "maintainer") {
+          const read = yield* request("GET", "/entities/label/acme-project%2Fready");
+          expect(read).toMatchObject({ status: 200, body: { value: { name: "ready" } } });
+          const renamed = yield* request("PUT", "/entities/label/acme-project%2Fgo", {
+            expected: 3,
+            value: { name: "go" },
+          });
+          expect(renamed.status).toBe(200);
+          const deleted = yield* labelStatus("DELETE", "acme-project", 4);
+          expect(deleted).toBe(200);
+        }
         if (role === "maintainer") {
           expect(
             (yield* request("PUT", "/entities/project/acme-project", {
-              expected: 2,
+              expected: 5,
               value: { ...value, lanes: [{ name: "Ready", sources: [{ label: "ready" }] }] },
             })).status,
           ).toBe(200);
           const nextResponse = yield* request("GET", "/revisions");
           expect(nextResponse).toMatchObject({
             status: 200,
-            body: { revisions: [{ number: 3 }, { number: 2 }] },
+            body: {
+              revisions: [
+                { number: 6 },
+                { number: 5 },
+                { number: 4 },
+                { number: 3 },
+                { number: 2 },
+              ],
+            },
           });
           // A project filter lists no revision that the unfiltered log doesn't list.
           const own = yield* request("GET", "/revisions?project=acme-project");
           expect(own).toMatchObject({
             status: 200,
-            body: { revisions: [{ number: 3 }, { number: 2 }], nextBefore: null },
+            body: {
+              revisions: [
+                { number: 6 },
+                { number: 5 },
+                { number: 4 },
+                { number: 3 },
+                { number: 2 },
+              ],
+              nextBefore: null,
+            },
           });
           const other = yield* request("GET", "/revisions?project=acme-other");
           expect(other).toEqual({ status: 200, body: { revisions: [], nextBefore: null } });

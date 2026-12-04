@@ -9,7 +9,7 @@ Stored configuration is authoritative. Use `usine config export <folder>` to cre
 
 | Path | Type | Default | Description |
 | --- | --- | --- | --- |
-| `usine.yaml` | YAML document | required | Instance settings, registry, projects, workers, labels, and role bindings. |
+| `usine.yaml` | YAML document | required | Instance settings, registry, projects with their lanes and labels, workers, and role bindings. |
 | `projects/<project>/loops/<loop>.md` | Markdown with YAML frontmatter | no loops | One loop in the named project. |
 | `agents/<agent>.md` | Markdown with YAML frontmatter | empty directory | One agent's brain spec and persona. |
 
@@ -45,9 +45,8 @@ The top-level YAML document uses snake_case keys. Each collection entry has the 
 | `auth` | browser origin and proxy settings | `{ origins: [], trusted_proxies: [] }` | Extra trusted browser origins and reverse proxies. |
 | `tracing` | tracing settings | omitted | OTLP span export destination. |
 | `repos` | list of registry entries | required | Managed repositories and selector tags. |
-| `projects` | list of projects | `[]` | Project membership and lanes. |
+| `projects` | list of projects | `[]` | Project membership, lanes, and declared labels. |
 | `workers` | non-empty list of workers | one local worker | Ordered worker records used for scheduling. |
-| `labels` | list of label declarations | `[]` | Labels created in managed repositories. |
 | `bindings` | list of role bindings | `[]` | Member roles on the instance or a project. |
 
 The smallest document is `version: 2` with `repos: []`. A complete example with one development loop uses:
@@ -69,19 +68,19 @@ projects:
         sources: [{ label: ready-for-agent }]
       - name: Review
         sources: [{ label: ready-for-review }]
+    labels:
+      - name: ready-for-agent
+        color: "0e8a16"
+      - name: ready-for-review
 workers:
   - name: local
     kind: local
     max_concurrent_attempts: 1
-labels:
-  - name: ready-for-agent
-    color: "0e8a16"
-  - name: ready-for-review
 webhooks:
   mode: off
 ```
 
-[Settings](/reference/configuration/settings/), [projects and registry](/reference/configuration/projects/), [workers](/reference/configuration/workers/), and [access](/reference/access/) list field types and defaults. Quote label colors. A project references registered repositories, and a repository belongs to at most one project.
+[Settings](/reference/configuration/settings/), [projects and registry](/reference/configuration/projects/), [workers](/reference/configuration/workers/), and [access](/reference/access/) list field types and defaults. Quote label colors. A project references registered repositories, and a repository belongs to at most one project. A project declares its own labels. A top-level `labels` key with entries, which earlier versions read, fails the import with a message that names the project's `labels`; an empty list is ignored. A version 1 file can't declare labels: remove the key, import the folder, then declare each label in its project.
 
 ## Loop Markdown
 

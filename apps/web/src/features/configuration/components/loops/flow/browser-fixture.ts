@@ -14,7 +14,10 @@ export type LoopFlowStore = {
    * cycle limit, a new outcome `approved-elsewhere`, and a blocked change that adds `needs-design`.
    */
   readonly changedElsewhere?: ReadonlyArray<string>;
-  /** Labels that another member recolors after the page read them, just before the page saves. */
+  /**
+   * Labels, as `project/label`, that another member recolors after the page read them, just
+   * before the page saves.
+   */
   readonly labelsChangedElsewhere?: ReadonlyArray<string>;
   /**
    * Validation problems that the store returns for a save of a loop, by loop name. A problem names
@@ -53,8 +56,11 @@ const Replacement = Schema.Struct({ value: Schema.Unknown, expected: Schema.Fini
 const Deletion = Schema.Struct({ expected: Schema.Finite });
 const JsonRecord = Schema.Record(Schema.String, Schema.Unknown);
 const ShownConfiguration = Schema.Struct({
-  labels: Schema.Array(JsonRecord),
-  projects: Schema.Array(JsonRecord),
+  projects: Schema.Array(
+    Schema.StructWithRest(Schema.Struct({ id: Schema.String, labels: Schema.Array(JsonRecord) }), [
+      JsonRecord,
+    ]),
+  ),
 });
 const DeclaredLabels = Schema.Struct({ value: JsonRecord });
 
@@ -93,16 +99,23 @@ export const loopFlowResponses = async (
   writes.set(page, log);
   let head = 7;
   const shown = Schema.decodeUnknownSync(ShownConfiguration)(JSON.parse(store.configuration));
-  const labels = new Map<string, unknown>(shown.labels.map((label) => [String(label.name), label]));
-  const projects = new Map<string, unknown>(
-    shown.projects.map((project) => [String(project.id), project]),
+  // A label is an entity named `project/label`, and the project entity has no labels.
+  const labels = new Map<string, unknown>(
+    shown.projects.flatMap(({ id, labels }) =>
+      labels.map((label) => [`${id}/${String(label.name)}`, label] as const),
+    ),
   );
-  /** The configuration view, with the labels and projects that the store has now. */
+  const projects = new Map<string, unknown>(
+    shown.projects.map(({ labels: _labels, ...project }) => [project.id, project]),
+  );
+  /** The configuration view, with the projects that the store has now, each with its labels. */
   const configuration = () =>
     JSON.stringify({
       ...Schema.decodeUnknownSync(JsonRecord)(JSON.parse(store.configuration)),
-      labels: [...labels.values()],
-      projects: [...projects.values()],
+      projects: [...projects].map(([id, project]) => ({
+        ...Schema.decodeUnknownSync(JsonRecord)(project),
+        labels: [...labels].flatMap(([key, label]) => (key.startsWith(`${id}/`) ? [label] : [])),
+      })),
     });
   const revision = (kind: string, identifier: string) => ({
     number: head,

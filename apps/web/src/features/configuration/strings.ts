@@ -248,7 +248,7 @@ export const emptyListCopy = {
   },
   label: {
     title: "No labels",
-    description: "usine creates each declared label in every managed repository.",
+    description: "usine creates each declared label in the repositories of its project.",
   },
   binding: {
     title: "No role bindings",
@@ -733,12 +733,6 @@ export const historyCopy = {
   },
 };
 
-export const labelDetailCopy = {
-  label: "Label",
-  description: "Description",
-  noDescription: "No description",
-};
-
 /** How many loops, labels, and lane maps of the Flow view one sentence counts. */
 export type FlowCounts = {
   readonly loops: number;
@@ -831,7 +825,6 @@ export const flowCopy = {
     defaultName: "new-label",
     undeclared:
       "Loops use this label, but it isn't declared, so usine doesn't create it in the project's repositories.",
-    adminOnly: "Only an admin can change its name, color, and description.",
     name: "Name",
     renames: "Loops that use this label are updated with the new name.",
     customColor: "Custom color",

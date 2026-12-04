@@ -36,9 +36,13 @@ import {
   supervisorHarnesses,
 } from "../src/instance/admission.ts";
 import { LoadedInstance } from "../src/instance/instance.ts";
+import { GitHubLabelName } from "@usine/core/label";
+import { DeclaredLabel, GitHubLabelColor } from "../src/label.ts";
+import { Project } from "../src/project/project.ts";
 import { Settings, UsineConfig } from "../src/factory.ts";
 import {
   ConfigParser,
+  INSTANCE_LABELS_MESSAGE,
   makeConfigParser,
   RETIRED_CI_ON_GREEN_MESSAGE,
   RETIRED_OUTCOME_LABELS_MESSAGE,
@@ -94,9 +98,6 @@ repos:
     lanes:
       - name: Ready
         sources: [{label: ready}]
-labels:
-  - name: ready
-  - name: review
 workers:
   - name: local
     kind: local
@@ -135,6 +136,34 @@ Implement #{{ item.number }}.
     quarantinedLoops: [],
   });
 });
+
+/** Returns the fixture as projects, each declaring the label of its lane and one more. */
+const migratedFixture = (instance: LoadedInstance) =>
+  Effect.map(Effect.fromResult(migrateProjects(instance)), (migrated) =>
+    LoadedInstance.make({
+      ...migrated,
+      config: UsineConfig.make({
+        ...migrated.config,
+        projects: migrated.config.projects.map((project) =>
+          Project.make({
+            ...project,
+            labels: [
+              DeclaredLabel.make({
+                name: GitHubLabelName.make("ready"),
+                color: Option.none(),
+                description: Option.none(),
+              }),
+              DeclaredLabel.make({
+                name: GitHubLabelName.make("needs/review"),
+                color: Option.some(GitHubLabelColor.make("A2EEEF")),
+                description: Option.some("Waits for a review"),
+              }),
+            ],
+          }),
+        ),
+      }),
+    }),
+  );
 
 const initialChanges = fixture.pipe(
   Effect.map(configurationEntities),
@@ -463,14 +492,17 @@ for (const [name, layer] of adapters)
         expect(revision.changes).toEqual(configurationDiff([], canonical));
         const { instance } = yield* store.read;
         if (Option.isNone(instance)) return yield* Effect.die("configuration is uninitialized");
-        const exportedInstance = yield* Effect.fromResult(migrateProjects(instance.value));
+        const exportedInstance = yield* migratedFixture(instance.value);
         yield* folder.export(root, exportedInstance);
         const reloadedInstance = yield* folder.load(root);
         const imported = configurationEntities(reloadedInstance);
         expect(new Set(imported.map(({ key }) => key.kind))).toEqual(
           new Set(["settings", "worker", "repository", "project", "label", "loop", "agent"]),
         );
-        const migratedInstance = yield* Effect.fromResult(migrateProjects(instance.value));
+        expect(
+          imported.filter(({ key }) => key.kind === "label").map(({ key }) => key.identifier),
+        ).toEqual(["acme-project/ready", "acme-project/needs/review"]);
+        const migratedInstance = yield* migratedFixture(instance.value);
         const valueDecoded1 = configurationEntities(migratedInstance);
         expect(configurationDiff(valueDecoded1, imported)).toEqual([]);
         for (const entity of imported) {
@@ -845,10 +877,20 @@ it.effect(
       const directory = yield* fs.makeTempDirectoryScoped();
       const root = InstanceDirectory.make(directory);
 
-      const original = yield* Effect.fromResult(migrateProjects(fixtureInstance));
+      const original = yield* migratedFixture(fixtureInstance);
       yield* folder.export(root, original);
       const imported = yield* folder.load(root);
       expect(Equal.equals(imported, original)).toBe(true);
+      // A project's labels are in usine.yaml, in the project, next to its lanes.
+      const exported = yield* fs.readFileString(`${root}/usine.yaml`);
+      expect(exported).toContain(
+        "    labels:\n      - name: ready\n      - name: needs/review\n        color: A2EEEF\n        description: Waits for a review\n",
+      );
+      yield* fs.writeFileString(`${root}/usine.yaml`, `${exported}labels:\n  - name: ready\n`);
+      const instanceLabels = yield* folder.load(root).pipe(Effect.flip);
+      expect(instanceLabels.problems.map(({ file, message }) => ({ file, message }))).toEqual([
+        { file: "usine.yaml", message: INSTANCE_LABELS_MESSAGE },
+      ]);
       const withoutLoops = LoadedInstance.make({ ...original, loops: [] });
       yield* folder.export(root, withoutLoops);
       yield* fs.remove(`${root}/projects`, { recursive: true });
@@ -1451,13 +1493,13 @@ it.live("loads stored agents and settings that keep the removed coordinator and 
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );
 
-const extraLabel = ConfigurationChange.make({
+const extraRepository = ConfigurationChange.make({
   key: ConfigurationEntityKey.make({
-    kind: "label",
-    identifier: ConfigurationEntityId.make("extra"),
+    kind: "repository",
+    identifier: ConfigurationEntityId.make("acme/extra"),
   }),
   before: Option.none(),
-  after: Option.some({ name: "extra" }),
+  after: Option.some({ name: "acme/extra" }),
 });
 /**
  * Changes worker `fallback` in `configuration` from its stored value to kind `kind`, or removes it
@@ -1538,7 +1580,11 @@ it.live("reads a stored exe.dev worker and refuses other saves until it is remov
     );
 
     const refused = yield* store
-      .commit({ expected: stored.number, changes: [extraLabel], ...metadata })
+      .commit({
+        expected: stored.number,
+        changes: [extraRepository],
+        ...metadata,
+      })
       .pipe(Effect.flip);
     assert(refused._tag === "ConfigurationInvalid", refused._tag);
     expect(refused.problems.map(({ file, message }) => ({ file, message }))).toEqual([
@@ -1582,7 +1628,7 @@ it.live("reverts a revision over a history that holds an exe.dev worker", () =>
     yield* store.commit({ expected: seeded.number, changes: [toLocal], ...metadata });
     yield* store.commit({
       expected: ConfigurationRevisionNumber.make(3),
-      changes: [extraLabel],
+      changes: [extraRepository],
       ...metadata,
     });
 
@@ -1591,7 +1637,7 @@ it.live("reverts a revision over a history that holds an exe.dev worker", () =>
     expect(reverted.number).toBe(5);
     const current = yield* store.read;
     assert(Option.isSome(current.instance));
-    expect(current.instance.value.config.labels.map(({ name }) => name)).not.toContain("extra");
+    expect(current.instance.value.config.repos.map(({ name }) => name)).not.toContain("acme/extra");
 
     // Reverting revision 3 would bring the exe.dev worker back.
     const refused = yield* revertOf(3).pipe(Effect.flip);

@@ -33,11 +33,6 @@ export type ShownLoop = {
 
 /** The label editing of the Flow view, for a member who can maintain the project. */
 export type LabelEditor = {
-  /**
-   * Whether the member can add, rename, recolor, describe, declare, and delete labels, which only
-   * an admin can; a maintainer changes a label's lane.
-   */
-  readonly declares: boolean;
   /** The declared labels as the page read them. */
   readonly stored: ReadonlyArray<LabelFields>;
   /** The declared labels, as edited. */

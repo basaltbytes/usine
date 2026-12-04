@@ -55,8 +55,8 @@ export type LabelFields = {
   readonly description: string | null;
 };
 
-/** Returns the fields of a label that the configuration view declares. */
-export const labelFields = (label: ConfigurationView["labels"][number]): LabelFields => ({
+/** Returns the fields of a label that a project of the configuration view declares. */
+export const labelFields = (label: Project["labels"][number]): LabelFields => ({
   name: label.name,
   color: Option.getOrNull(label.color),
   description: Option.getOrNull(label.description),

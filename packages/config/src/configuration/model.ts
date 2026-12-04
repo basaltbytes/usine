@@ -9,6 +9,8 @@ export {
   ConfigurationEntityId,
   ConfigurationEntityKey,
   ConfigurationEntityKind,
+  isInstanceLabel,
+  isInstanceLabelChange,
 } from "./entity.ts";
 
 /** A nonnegative revision number; zero identifies an uninitialized configuration. */

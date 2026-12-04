@@ -7,7 +7,7 @@ Connect a review loop and a fix loop using GitHub labels, and let usine wait for
 
 ## Prerequisites
 
-Instance admin access, a project, `reviewer` and `developer` agents, repository CI, and declared labels `ready-for-review`, `agent-review-findings`, and `ready-to-merge`. The App needs **Actions: read-only** for failed job logs and for workflow runs on private repositories. usine doesn't rerun workflows, so the App doesn't need **Actions: read and write**. **Commit statuses: read-only** is optional; without it, usine tells CI that ran only in part from red CI by the check runs alone.
+Instance admin access, a project, `reviewer` and `developer` agents, repository CI, and the project's declared labels `ready-for-review`, `agent-review-findings`, and `ready-to-merge`. The App needs **Actions: read-only** for failed job logs and for workflow runs on private repositories. usine doesn't rerun workflows, so the App doesn't need **Actions: read and write**. **Commit statuses: read-only** is optional; without it, usine tells CI that ran only in part from red CI by the check runs alone.
 
 ## Procedure
 

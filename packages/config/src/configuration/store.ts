@@ -71,6 +71,7 @@ export {
   ConfigurationEntityId,
   ConfigurationEntityKey,
   ConfigurationEntityKind,
+  isInstanceLabelChange,
   ConfigurationInvalid,
   ConfigurationRevision,
   ConfigurationRevisionNumber,
@@ -82,6 +83,7 @@ export { commit, replay, validateConfiguration } from "./commit.ts";
 export {
   configurationDiff,
   configurationEntities,
+  labelIdentifier,
   loopKeyCandidates,
   quarantinedStoredLoops,
   storedEntities,

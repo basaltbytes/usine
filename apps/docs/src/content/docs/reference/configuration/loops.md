@@ -133,7 +133,7 @@ usine reads the changes from the loop's current definition when it applies them,
 
 When a loop declares `labels`, usine adds a sentence to the task, before any outcome list and CI instructions, that tells the agent that usine moves the item's labels and not to add or remove labels. The task that usine records for a CI fix excludes the sentence, and the fix's task gets the sentence of its own loop.
 
-A schedule loop can't set `labels` because its runs have no item to label; the loop fails to load with a schema error at `labels`. A label that `usine.yaml` doesn't declare under `labels` still loads, but usine logs `Loop label change uses a label that isn't declared`, and the loop's page, under the project's **Loops**, shows a warning under **Label changes**.
+A schedule loop can't set `labels` because its runs have no item to label; the loop fails to load with a schema error at `labels`. A label that the loop's project doesn't declare still loads, but usine logs `Loop label change uses a label that isn't declared`, and the loop's page, under the project's **Loops**, shows a warning under **Label changes**.
 
 ### Labels when CI passes
 

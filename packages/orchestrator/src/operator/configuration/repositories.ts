@@ -51,7 +51,8 @@ export const repositoryEditorChanges = (snapshot: Configuration, entity: Configu
       project.includes(repository.name),
     );
     if (project === undefined || project.repositories.length !== 1) return { entity, changes: [] };
-    const before = yield* Schema.encodeEffect(Project)(project);
+    // A project's labels are entities of their own, which the `project` entity leaves out.
+    const { labels: _labels, ...before } = yield* Schema.encodeEffect(Project)(project);
     const key = ConfigurationEntityKey.make({
       kind: "project",
       identifier: ConfigurationEntityId.make(project.id),

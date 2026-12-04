@@ -19,7 +19,7 @@ import {
   usageLoops,
 } from "~/features/configuration/lib/flow/graph";
 import { declaredAfter } from "~/features/configuration/lib/flow/label/drafts";
-import { declarationAccess, readDeclarations } from "~/features/configuration/lib/flow/label/store";
+import { readDeclarations } from "~/features/configuration/lib/flow/label/store";
 import {
   readLanes,
   withoutLaneLabel,
@@ -56,12 +56,7 @@ type LoopsFlowProps = {
  */
 export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => {
   const canEdit = useCan("maintain", project.id);
-  // Who can change a label's name, color, and description; a maintainer changes its lane.
-  const declares = useCan(
-    declarationAccess.permission,
-    declarationAccess.projectScoped ? project.id : undefined,
-  );
-  const drafts = useLoopDrafts();
+  const drafts = useLoopDrafts(project.id);
   const inProject = projectLoops(configuration, project);
   const items = inProject.filter(({ stream }) => stream !== "schedule");
   const reads = useQueries({
@@ -116,7 +111,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
       changed: draft !== undefined,
     };
   });
-  const storedLabels = readDeclarations(configuration);
+  const storedLabels = readDeclarations(project);
   const declared = declaredAfter(storedLabels, drafts.labels);
   const lanes: ReadonlyArray<FlowLane> =
     drafts.lanes?.lanes ??
@@ -138,13 +133,12 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
     !editable || read === undefined
       ? null
       : {
-          declares,
           stored: storedLabels,
           declared,
           lanes,
           loops: flowLoops,
           apply: (from, fields, next) => {
-            if (declares) drafts.editLabel(storedLabels, from, fields);
+            drafts.editLabel(storedLabels, from, fields);
             // A new name changes every loop of the project that uses the label, as drafts.
             if (from !== null && from !== fields.name)
               for (const name of usageLoops(labelUsage(from, flowLoops))) {

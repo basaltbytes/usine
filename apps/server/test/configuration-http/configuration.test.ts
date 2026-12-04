@@ -79,7 +79,23 @@ it("creates, reads, replaces and deletes entities with paginated and filtered re
           text: agentText,
         },
       });
-      const currentResponse = yield* request("PUT", "/entities/label/ready", {
+      // A label belongs to a project: its identifier is project/label.
+      const withoutProject = yield* request("PUT", "/entities/label/ready", {
+        expected: 1,
+        value: { name: "ready" },
+      });
+      expect(withoutProject).toMatchObject({
+        status: 422,
+        body: {
+          problems: [
+            {
+              entity: { kind: "label", identifier: "ready" },
+              message: "Expected a label identifier in an existing project: project/label",
+            },
+          ],
+        },
+      });
+      const currentResponse = yield* request("PUT", "/entities/label/acme-project%2Fready", {
         expected: 1,
         message: "Add ready",
         value: { name: "ready" },
@@ -88,18 +104,34 @@ it("creates, reads, replaces and deletes entities with paginated and filtered re
         status: 200,
         body: { number: 2, actor: "operator", message: "Add ready" },
       });
-      const nextResponse = yield* request("PUT", "/entities/label/ready", {
+      const nextResponse = yield* request("PUT", "/entities/label/acme-project%2Fready", {
         expected: 2,
         text: "name: ready\ncolor: ff0000\n",
       });
       expect(nextResponse).toMatchObject({ status: 200, body: { number: 3 } });
-      const updatedResponse = yield* request("GET", "/entities/label/ready");
+      const updatedResponse = yield* request("GET", "/entities/label/acme-project%2Fready");
       expect(updatedResponse).toMatchObject({
         status: 200,
         body: {
           number: 3,
           value: { name: "ready", color: "ff0000" },
           text: "name: ready\ncolor: ff0000\n",
+        },
+      });
+      // Another project declares the same name with its own color.
+      const otherProject = yield* request("PUT", "/entities/label/acme-other%2Fready", {
+        expected: 3,
+        value: { name: "ready", color: "00ff00" },
+      });
+      expect(otherProject).toMatchObject({ status: 200, body: { number: 4 } });
+      const view = yield* request("GET", "");
+      expect(view).toMatchObject({
+        status: 200,
+        body: {
+          projects: [
+            { id: "acme-project", labels: [{ name: "ready", color: "ff0000" }] },
+            { id: "acme-other", labels: [{ name: "ready", color: "00ff00" }] },
+          ],
         },
       });
       const latestResponse = yield* request("GET", "/revisions/3");
@@ -109,7 +141,7 @@ it("creates, reads, replaces and deletes entities with paginated and filtered re
           number: 3,
           changes: [
             {
-              key: { kind: "label", identifier: "ready" },
+              key: { kind: "label", identifier: "acme-project/ready" },
               before: { name: "ready" },
               after: { name: "ready", color: "ff0000" },
             },
@@ -119,19 +151,22 @@ it("creates, reads, replaces and deletes entities with paginated and filtered re
       const secondResponse = yield* request("GET", "/revisions?limit=2");
       expect(secondResponse).toMatchObject({
         status: 200,
-        body: { revisions: [{ number: 3 }, { number: 2 }], nextBefore: 2 },
+        body: { revisions: [{ number: 4 }, { number: 3 }], nextBefore: 3 },
       });
-      const thirdResponse = yield* request("GET", "/revisions?before=2&limit=2");
+      const thirdResponse = yield* request("GET", "/revisions?before=3&limit=2");
       expect(thirdResponse).toMatchObject({
         status: 200,
-        body: { revisions: [{ number: 1 }], nextBefore: null },
+        body: { revisions: [{ number: 2 }, { number: 1 }], nextBefore: null },
       });
       const fourthResponse = yield* request("GET", "/revisions?kind=agent");
       expect(fourthResponse).toMatchObject({
         status: 200,
         body: { revisions: [{ number: 1 }] },
       });
-      const fifthResponse = yield* request("GET", "/revisions?identifier=ready");
+      const fifthResponse = yield* request(
+        "GET",
+        "/revisions?kind=label&identifier=acme-project%2Fready",
+      );
       expect(fifthResponse).toMatchObject({
         status: 200,
         body: { revisions: [{ number: 3 }, { number: 2 }] },
@@ -141,13 +176,15 @@ it("creates, reads, replaces and deletes entities with paginated and filtered re
         status: 200,
         body: { revisions: [] },
       });
-      const seventhResponse = yield* request("DELETE", "/entities/label/ready", { expected: 3 });
+      const seventhResponse = yield* request("DELETE", "/entities/label/acme-project%2Fready", {
+        expected: 4,
+      });
       expect(seventhResponse).toMatchObject({
         status: 200,
-        body: { number: 4 },
+        body: { number: 5 },
       });
       for (const path of [
-        "/entities/label/ready",
+        "/entities/label/acme-project%2Fready",
         "/entities/nonsense/name",
         "/revisions/999",
         "/revisions?kind=nonsense",
@@ -174,11 +211,12 @@ it("lists the revisions that changed a project, in pages", () =>
         scope: { _tag: "Project", project: "acme-project" },
       };
       const writes: ReadonlyArray<readonly [string, string, Schema.JsonObject]> = [
-        ["PUT", "/entities/label/ready", { value: { name: "ready" } }],
+        // A label of the other project is a change to that project only.
+        ["PUT", "/entities/label/acme-other%2Fready", { value: { name: "ready" } }],
         ["PUT", "/entities/binding/project-reader", { value: binding }],
         ["PUT", "/entities/loop/acme-other%2Fimplement", { text: loopText }],
         ["DELETE", "/entities/binding/project-reader", {}],
-        ["PUT", "/entities/label/ready", { text: "name: ready\ncolor: ff0000\n" }],
+        ["PUT", "/entities/label/acme-other%2Fready", { text: "name: ready\ncolor: ff0000\n" }],
         [
           "PUT",
           "/entities/loop/acme-project%2Fimplement",
@@ -200,7 +238,9 @@ it("lists the revisions that changed a project, in pages", () =>
         ["project=acme-project&limit=2", [9, 7], 7],
         ["project=acme-project&limit=2&before=7", [5, 3], 3],
         ["project=acme-project&limit=2&before=3", [1], null],
-        ["project=acme-other", [8, 4, 1], null],
+        ["project=acme-other", [8, 6, 4, 2, 1], null],
+        ["project=acme-other&kind=label", [6, 2], null],
+        ["project=acme-project&kind=label", [], null],
         ["project=acme-project&kind=binding", [5, 3], null],
         // The first revision changed this repository, as a repository of the other project.
         ["project=acme-project&kind=repository&identifier=acme%2Fother", [], null],
@@ -225,7 +265,7 @@ it("ends a page of revisions before 20 KB of JSON and continues it with nextBefo
       const { request } = yield* harness();
       const message = "Rename the ready label for the review loop. ".repeat(25);
       for (let expected = 1; expected <= 30; expected += 1) {
-        const saved = yield* request("PUT", "/entities/label/ready", {
+        const saved = yield* request("PUT", "/entities/label/acme-project%2Fready", {
           expected,
           message,
           value: { name: "ready", color: expected.toString(16).padStart(6, "0") },
@@ -256,7 +296,7 @@ it("refuses stale, invalid and incompatible writes without storing a revision", 
   Effect.runPromise(
     Effect.gen(function* () {
       const { request, store } = yield* harness();
-      const response = yield* request("PUT", "/entities/label/ready", {
+      const response = yield* request("PUT", "/entities/label/acme-project%2Fready", {
         expected: 0,
         value: { name: "ready" },
       });
@@ -264,7 +304,7 @@ it("refuses stale, invalid and incompatible writes without storing a revision", 
         status: 409,
         body: { error: "StaleRevision", expected: 0, current: 1 },
       });
-      const currentResponse = yield* request("PUT", "/entities/label/ready", {
+      const currentResponse = yield* request("PUT", "/entities/label/acme-project%2Fready", {
         expected: 1,
         value: { name: "ready", color: "wrong", description: 42 },
       });
@@ -272,8 +312,8 @@ it("refuses stale, invalid and incompatible writes without storing a revision", 
         status: 422,
         body: {
           problems: [
-            { entity: { kind: "label", identifier: "ready" }, path: ["color"] },
-            { entity: { kind: "label", identifier: "ready" }, path: ["description"] },
+            { entity: { kind: "label", identifier: "acme-project/ready" }, path: ["color"] },
+            { entity: { kind: "label", identifier: "acme-project/ready" }, path: ["description"] },
           ],
         },
       });
@@ -304,7 +344,7 @@ it("refuses stale, invalid and incompatible writes without storing a revision", 
       expect(json2).not.toContain("sk-literal-secret");
 
       expect(
-        (yield* request("PUT", "/entities/label/ready", {
+        (yield* request("PUT", "/entities/label/acme-project%2Fready", {
           expected: 1,
           value: { name: "ready" },
           text: "name: ready",
@@ -344,14 +384,14 @@ it("reverts changes as a new revision and identifies entities changed by later r
       const { request } = yield* harness();
 
       expect(
-        (yield* request("PUT", "/entities/label/ready", {
+        (yield* request("PUT", "/entities/label/acme-project%2Fready", {
           expected: 1,
           value: { name: "ready" },
         })).status,
       ).toBe(200);
 
       expect(
-        (yield* request("PUT", "/entities/label/ready", {
+        (yield* request("PUT", "/entities/label/acme-project%2Fready", {
           expected: 2,
           value: { name: "ready", color: "ff0000" },
         })).status,
@@ -361,7 +401,7 @@ it("reverts changes as a new revision and identifies entities changed by later r
         status: 409,
         body: {
           error: "ConfigurationRevertBlocked",
-          entities: [{ kind: "label", identifier: "ready" }],
+          entities: [{ kind: "label", identifier: "acme-project/ready" }],
         },
       });
       const currentResponse = yield* request("POST", "/revisions/3/revert", {
@@ -372,18 +412,20 @@ it("reverts changes as a new revision and identifies entities changed by later r
         status: 200,
         body: { number: 4, message: "Restore ready" },
       });
-      const nextResponse = yield* request("GET", "/entities/label/ready");
+      const nextResponse = yield* request("GET", "/entities/label/acme-project%2Fready");
       expect(nextResponse).toMatchObject({
         status: 200,
         body: { number: 4, value: { name: "ready" } },
       });
 
-      expect((yield* request("DELETE", "/entities/label/ready", { expected: 4 })).status).toBe(200);
+      expect(
+        (yield* request("DELETE", "/entities/label/acme-project%2Fready", { expected: 4 })).status,
+      ).toBe(200);
 
       expect((yield* request("POST", "/revisions/5/revert", { expected: 5 })).status).toBe(200);
 
-      expect((yield* request("GET", "/entities/label/ready")).status).toBe(200);
-      const decodedValue11 = yield* request("PUT", "/entities/label/extra", {
+      expect((yield* request("GET", "/entities/label/acme-project%2Fready")).status).toBe(200);
+      const decodedValue11 = yield* request("PUT", "/entities/label/acme-project%2Fextra", {
         expected: 6,
         value: { name: "extra" },
       });
@@ -391,7 +433,7 @@ it("reverts changes as a new revision and identifies entities changed by later r
 
       expect((yield* request("POST", "/revisions/7/revert", { expected: 7 })).status).toBe(200);
 
-      expect((yield* request("GET", "/entities/label/extra")).status).toBe(404);
+      expect((yield* request("GET", "/entities/label/acme-project%2Fextra")).status).toBe(404);
     }).pipe(Effect.scoped),
   ));
 
@@ -610,7 +652,10 @@ it("preserves encoded identifiers, accepts only one of two writes to the same re
             expected: 1,
             value: { name: "owner/repo" },
           }),
-          request("PUT", "/entities/label/ready", { expected: 1, value: { name: "ready" } }),
+          request("PUT", "/entities/label/acme-project%2Fready", {
+            expected: 1,
+            value: { name: "ready" },
+          }),
         ],
         { concurrency: "unbounded" },
       );

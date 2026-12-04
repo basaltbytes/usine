@@ -1,5 +1,5 @@
 import { canonicalLabelName } from "@usine/core/label";
-import type { ConfigurationView } from "@usine/orchestrator/operator";
+import type { DeclaredLabel } from "@usine/config/label";
 import { Option } from "effect";
 import { LabelBadge } from "~/components/label-badge";
 import { Checkbox } from "~/components/ui/checkbox";
@@ -17,7 +17,8 @@ const sameLabel = (left: string, right: string) =>
   canonicalLabelName(left) === canonicalLabelName(right);
 
 type TriggerLabelFieldsProps = FormFieldsProps & {
-  readonly labels: ConfigurationView["labels"];
+  /** The labels that the loop's project declares. */
+  readonly labels: ReadonlyArray<DeclaredLabel>;
 };
 
 /** Edits an issue or pull request trigger's `label` and `without` lists from the declared labels. */

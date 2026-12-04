@@ -1,4 +1,4 @@
-import { GitHubLabelName } from "@usine/core/label";
+import { GitHubLabelName, uniqueLabelNames } from "@usine/core/label";
 import { type Brand, Schema } from "effect";
 
 /** A label color as six hex digits without a leading `#`, as GitHub stores it. */
@@ -16,7 +16,7 @@ const GitHubLabelDescription = Schema.String.check(
   }),
 );
 
-/** A label created in every managed repository. */
+/** A label that usine creates in each repository of the project that declares it. */
 export class DeclaredLabel extends Schema.Class<
   DeclaredLabel,
   Brand.Brand<"@usine/config/label/DeclaredLabel">
@@ -28,3 +28,8 @@ export class DeclaredLabel extends Schema.Class<
   /** The label description, at most 100 characters, or `None` to omit it on creation. */
   description: Schema.OptionFromOptionalKey(GitHubLabelDescription),
 }) {}
+
+/** The labels of one project, with names that differ in more than case. */
+export const DeclaredLabels = Schema.Array(DeclaredLabel).check(
+  uniqueLabelNames<DeclaredLabel>(({ name }) => name),
+);

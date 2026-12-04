@@ -58,15 +58,20 @@ const startedAt = DateTime.makeUnsafe("2026-10-20T08:00:00.000Z");
 const files = [
   [
     "usine.yaml",
-    `version: 1
+    `version: 2
 operator: PhilDL
-labels:
-  - name: ready
-    color: 0e8a16
-  - name: ready-for-review
 repos:
   - name: basaltbytes/usine
     tags: [engine]
+  - name: basaltbytes/site
+projects:
+  - id: factory
+    name: Factory
+    repositories: [basaltbytes/usine]
+    labels:
+      - name: ready
+        color: 0e8a16
+      - name: ready-for-review
     lanes:
       - name: Ready
         sources: [{ label: ready }]
@@ -74,7 +79,12 @@ repos:
         sources: [{ label: ready-for-review }, { state: pr-open }]
       - name: Findings
         sources: [{ label: review-findings }]
-  - name: basaltbytes/site
+  - id: website
+    name: Website
+    repositories: [basaltbytes/site]
+    labels:
+      - name: ready
+        color: d73a4a
 settings:
   poll_interval: 30
 webhooks:
@@ -131,7 +141,7 @@ Label the issue.
   ],
   ["agents/broken.md", "---\nharness: [\n---\nNo brain.\n"],
   [
-    "loops/start-dev.md",
+    "projects/factory/loops/start-dev.md",
     `---
 trigger:
   on: issue
@@ -145,7 +155,7 @@ Implement issue #{{ item.number }} in {{ repo.name }}.
 `,
   ],
   [
-    "loops/review.md",
+    "projects/factory/loops/review.md",
     `---
 trigger:
   on: pr
@@ -172,7 +182,7 @@ Review the pull request.
 `,
   ],
   [
-    "loops/nightly.md",
+    "projects/website/loops/nightly.md",
     `---
 trigger:
   on: schedule
@@ -188,7 +198,7 @@ Sweep the repository.
 `,
   ],
   [
-    "loops/ghost.md",
+    "projects/factory/loops/ghost.md",
     `---
 trigger:
   on: issue
@@ -252,8 +262,8 @@ const controls = Layer.succeed(LoopControl)({
   pause: () => Effect.die("unused"),
   unpause: () => Effect.die("unused"),
   states: Effect.succeed([
-    LoopRuntimeState.make({ loop: LoopName.make("start-dev"), paused: true }),
-    LoopRuntimeState.make({ loop: LoopName.make("review"), paused: false }),
+    LoopRuntimeState.make({ loop: LoopName.make("factory/start-dev"), paused: true }),
+    LoopRuntimeState.make({ loop: LoopName.make("factory/review"), paused: false }),
   ]),
 });
 
@@ -406,16 +416,16 @@ describe("Configuration view", () => {
     Effect.gen(function* () {
       const view = yield* readConfiguration;
       const byName = new Map(view.loops.map((loop) => [loop.name, loop]));
-      const startDev = byName.get(LoopName.make("start-dev"));
+      const startDev = byName.get(LoopName.make("factory/start-dev"));
       assert(startDev !== undefined, "start-dev is loaded");
-      assert.strictEqual(startDev.file, "loops/start-dev.md");
+      assert.strictEqual(startDev.file, "projects/factory/loops/start-dev.md");
       assert.strictEqual(startDev.stream, "issue");
       assert.strictEqual(
         startDev.condition,
         'item.labels.nodes.exists(label, label.name == "ready" || label.name == "urgent")',
       );
       assert.isNull(startDev.selector);
-      assert.deepStrictEqual(startDev.repositories, [usine, site]);
+      assert.deepStrictEqual(startDev.repositories, [usine]);
       assert.strictEqual(startDev.approval, "required");
       assert.strictEqual(startDev.maxCycles, 5);
       assert.strictEqual(startDev.permissions, "write");
@@ -433,7 +443,7 @@ describe("Configuration view", () => {
       assert.isNull(startDev.labels);
       assert.deepStrictEqual(startDev.undeclaredLabelChanges, []);
 
-      const review = byName.get(LoopName.make("review"));
+      const review = byName.get(LoopName.make("factory/review"));
       assert(review !== undefined, "review is loaded");
       assert.isNull(review.condition);
       assert.deepStrictEqual(review.label, ["ready"]);
@@ -458,7 +468,7 @@ describe("Configuration view", () => {
       assert.deepStrictEqual(review.undeclaredLabelChanges, ["reviewing", "review-pased"]);
       assert.isFalse(review.paused);
 
-      const nightly = byName.get(LoopName.make("nightly"));
+      const nightly = byName.get(LoopName.make("website/nightly"));
       assert(nightly !== undefined, "nightly is loaded");
       assert.strictEqual(nightly.stream, "schedule");
       assert.strictEqual(nightly.cron, "0 3 * * *");
@@ -467,7 +477,7 @@ describe("Configuration view", () => {
 
       assert.deepStrictEqual(
         view.quarantinedLoops.map(({ name, file, error }) => [name, file, error.stage]),
-        [["ghost", "loops/ghost.md", "reference"]],
+        [["ghost", "projects/factory/loops/ghost.md", "reference"]],
       );
     }),
   );
@@ -484,9 +494,9 @@ describe("Configuration view", () => {
         ["codex", "gpt-5.6-sol", "high"],
       );
       assert.strictEqual(developer.persona, "Implement the issue, then open a pull request.\n");
-      assert.deepStrictEqual([...developer.loops].sort(), ["nightly", "start-dev"]);
+      assert.deepStrictEqual([...developer.loops].sort(), ["factory/start-dev", "website/nightly"]);
 
-      assert.deepStrictEqual(reviewer.loops, ["review"]);
+      assert.deepStrictEqual(reviewer.loops, ["factory/review"]);
 
       assert.deepStrictEqual(
         view.invalidAgents.map(({ name, file }) => [name, file]),
@@ -591,17 +601,15 @@ describe("Configuration view", () => {
           ["ready-for-review", false],
         ],
       );
-      assert.deepStrictEqual([...engine.loops].sort(), ["review", "start-dev"]);
+      assert.deepStrictEqual([...engine.loops].sort(), ["factory/review", "factory/start-dev"]);
 
       assert.deepStrictEqual(website.lanes, []);
       assert.deepStrictEqual(
         website.declaredLabels.map(({ name, onGitHub, color }) => [name, onGitHub, color]),
-        [
-          ["ready", null, "0e8a16"],
-          ["ready-for-review", null, null],
-        ],
+        // The website project declares its own `ready`, in another color.
+        [["ready", null, "d73a4a"]],
       );
-      assert.deepStrictEqual([...website.loops].sort(), ["nightly", "start-dev"]);
+      assert.deepStrictEqual(website.loops, ["website/nightly"]);
     }),
   );
 

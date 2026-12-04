@@ -4,12 +4,7 @@ import { ConfigurationView } from "@usine/orchestrator/operator";
 import { Option, Schema } from "effect";
 import { expect, it } from "vitest";
 import { configurationJson } from "~/lib/configuration/fixture";
-import {
-  dogfoodFlowLoop,
-  dogfoodLabelsJson,
-  dogfoodLoopNames,
-  dogfoodProjectJson,
-} from "./fixture";
+import { dogfoodFlowLoop, dogfoodLoopNames, dogfoodProjectViewJson } from "./fixture";
 import {
   accentPalette,
   labelFields,
@@ -32,8 +27,7 @@ const quarantined = (file: string) => ({
 
 const configuration = Schema.decodeUnknownSync(ConfigurationView)({
   ...configurationJson,
-  projects: [dogfoodProjectJson],
-  labels: dogfoodLabelsJson,
+  projects: [dogfoodProjectViewJson],
   loops: [],
   quarantinedLoops: [
     quarantined("projects/usine/loops/triage.md"),
@@ -58,7 +52,7 @@ it("finds a project's quarantined loops in its folder and in the store's loops f
 
 it("puts a loop under the first label of the row that it starts on, and lists its others", () => {
   const loops = dogfoodLoopNames.map(dogfoodFlowLoop);
-  const row = labelRow(project(), configuration.labels.map(labelFields), loops);
+  const row = labelRow(project(), project().labels.map(labelFields), loops);
   const rebase = dogfoodFlowLoop("usine/rebase-pr");
   // rebase-pr declares ready-to-merge first; ready-for-review comes first in the row.
   expect(rebase.label).toEqual(["ready-to-merge", "ready-for-review"]);
@@ -110,14 +104,14 @@ it("derives the kinds of item that carry a label from the loops", () => {
 
 it("gives labels without a declared color different accents from their neighbours", () => {
   const loops = dogfoodLoopNames.map(dogfoodFlowLoop);
-  const uncolored = configuration.labels.map((label) => ({ ...label, color: Option.none() }));
+  const uncolored = project().labels.map((label) => ({ ...label, color: Option.none() }));
   const row = labelRow(project(), uncolored.map(labelFields), loops);
   row.slice(1).forEach((label, index) => {
     expect(label.accent).not.toBe(row[index]?.accent);
   });
   expect(row.every(({ accent }) => accentPalette.some((color) => color === accent))).toBe(true);
   // A declared color still wins.
-  const declared = labelRow(project(), configuration.labels.map(labelFields), loops);
+  const declared = labelRow(project(), project().labels.map(labelFields), loops);
   expect(declared.find(({ name }) => name === "ready-for-agent")?.accent).toBe("1f883d");
 });
 

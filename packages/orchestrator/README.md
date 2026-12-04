@@ -406,7 +406,7 @@ Revision lists default to 50 entries and accept limits from 1 to 100. Pass a res
 
 Stale writes return 409 with `expected` and `current`. Invalid configuration returns 422 with a `problems` array containing the entity key, field path when available, and message. Unknown entities, kinds, and revision numbers return 404. A revert returns 409 with the conflicting entity keys if a later revision changed them. Restart and preflight refusals use the reload endpoint's error responses.
 
-The configuration view includes all declared labels, including declarations with no managed repository. The web UI uses the revision and entity endpoints for editing and history. The obsolete `POST /api/instance/reload` endpoint is removed; committed revisions apply live.
+The configuration view has each project with its declared labels, and each repository with the declared labels of its project as polling last read them. The web UI uses the revision and entity endpoints for editing and history. The obsolete `POST /api/instance/reload` endpoint is removed; committed revisions apply live.
 
 `check` accepts `{ name, value }` or `{ name, text }`, where `value` uses the loop entity's JSON representation and `text` uses its export format. It returns `{ problems }`; each problem has a field `path` and `message`. CEL problems also include `expression` and, when available, its zero-based `position`.
 

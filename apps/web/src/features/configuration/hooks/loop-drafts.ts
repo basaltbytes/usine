@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { LoopName } from "@usine/core/loop";
+import type { ProjectId } from "@usine/core/project";
 import type { ConfigurationEntityView } from "@usine/orchestrator/operator/http";
 import { useState } from "react";
 import { entityKey } from "~/features/configuration/lib/entities";
@@ -80,7 +81,7 @@ const countsOf = (
  * whole form per changed loop, one per changed label, and the project's lanes. An entity whose
  * save failed keeps its draft with the reason.
  */
-export const useLoopDrafts = () => {
+export const useLoopDrafts = (project: ProjectId) => {
   const client = useQueryClient();
   const write = useSaveEntities();
   const [drafts, setDrafts] = useState<ReadonlyMap<LoopName, LoopDraft>>(new Map());
@@ -114,7 +115,7 @@ export const useLoopDrafts = () => {
   };
   const save = () => {
     const before = countsOf(drafts, labels, lanes);
-    write.mutate(flowSaves(labels, lanes, [...drafts.values()]), {
+    write.mutate(flowSaves(project, labels, lanes, [...drafts.values()]), {
       onSuccess: (results) => {
         const loops = loopsAfterSave(drafts, results);
         const nextLabels = labelsAfterSave(labels, results);

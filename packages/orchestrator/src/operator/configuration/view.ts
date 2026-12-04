@@ -34,7 +34,6 @@ import { LaneItemState, LaneName } from "@usine/config/board";
 import { RegistryTag, WebPages } from "@usine/config/factory";
 import { ConfigFileError, InstancePath } from "@usine/config/file";
 import { GitHubLabelName } from "@usine/core/label";
-import { DeclaredLabel } from "@usine/config/label";
 import { LoopApproval, LoopPriority, PromptTemplate } from "@usine/config/loop";
 import { Project } from "@usine/config/project";
 import { Cron, TimeZone, Stream } from "@usine/config/trigger";
@@ -124,11 +123,11 @@ export class LoopFileView extends Schema.Class<
   prompt: PromptTemplate,
   /** Whether runtime loop control prevents new trigger submissions. */
   paused: Schema.Boolean,
-  /** Labels the trigger compares against that `usine.yaml` doesn't declare in `labels`. */
+  /** Labels the trigger compares against that the loop's project doesn't declare. */
   undeclaredLabels: Schema.Array(GitHubLabelName),
   /** The label changes that usine applies to the run's item, or null when the agent changes them. */
   labels: Schema.NullOr(LoopLabelsView),
-  /** Labels that the loop's `labels` changes and `usine.yaml` doesn't declare in `labels`. */
+  /** Labels that the loop's `labels` changes and the loop's project doesn't declare. */
   undeclaredLabelChanges: Schema.Array(GitHubLabelName),
 }) {}
 
@@ -393,11 +392,11 @@ export class LabelStateView extends Schema.Class<
   name: GitHubLabelName,
   /** Null until polling has read the repository's labels. */
   onGitHub: Schema.NullOr(Schema.Boolean),
-  /** The repository's label color, else the color declared in `labels`, as six hex digits. */
+  /** The repository's label color, else the color that its project declares, as six hex digits. */
   color: Schema.NullOr(Schema.String),
   /** The GitHub or declared label description, or null without one. */
   description: Schema.NullOr(Schema.String),
-  /** Whether `labels` in `usine.yaml` declares the label, so usine creates it if missing. */
+  /** Whether the repository's project declares the label, so usine creates it if missing. */
   declared: Schema.Boolean,
   /** The reason usine couldn't create or confirm the label at the last poll. */
   failure: Schema.NullOr(LabelPreflightFinding),
@@ -448,7 +447,7 @@ export class RepositoryConfigurationView extends Schema.Class<
   tags: Schema.Array(RegistryTag),
   /** Empty if `usine.yaml` declares no lanes, so the Board proposes lanes from the labels. */
   lanes: Schema.Array(LaneConfigurationView),
-  /** The labels declared in `usine.yaml`, as this repository has them. */
+  /** The labels that the repository's project declares, as this repository has them. */
   declaredLabels: Schema.Array(LabelStateView),
   /** The project loops whose selectors select this repository. */
   loops: Schema.Array(LoopName),
@@ -529,8 +528,6 @@ export class ConfigurationView extends Schema.Class<
     Schema.withDecodingDefaultKey(Effect.succeed([])),
     Schema.withConstructorDefault(Effect.succeed([])),
   ),
-  /** The labels declared for creation in managed repositories. */
-  labels: Schema.Array(DeclaredLabel),
   /** The valid loaded loops with runtime pause state. */
   loops: Schema.Array(LoopFileView),
   /** The loop files excluded because loading failed. */

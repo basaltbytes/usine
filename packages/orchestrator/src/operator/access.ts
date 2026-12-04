@@ -8,26 +8,26 @@ import {
   requirePermission,
   type PermissionGrant,
 } from "@usine/core/access";
-import { ProjectId } from "@usine/core/project";
+import { ProjectId, qualifyingProject } from "@usine/core/project";
 import type { LoopName } from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
 import { LoadedInstance } from "@usine/config/instance";
 import { UsineConfig } from "@usine/config/factory";
 import { Effect, Option, Schema } from "effect";
-import type { ConfigurationEntityKey } from "@usine/config/configuration";
+import {
+  type ConfigurationChange,
+  type ConfigurationEntityKey,
+  isInstanceLabelChange,
+} from "@usine/config/configuration";
 import { needRepositories } from "./attention.ts";
 import { ReadyOverview } from "./overview/view.ts";
 import type { NeedView } from "./need.ts";
 
-export const loopScope = (loop: string) => {
-  const project = loop.includes("/")
-    ? Schema.decodeUnknownOption(ProjectId)(loop.split("/")[0])
-    : Option.none();
-  return Option.match(project, {
+export const loopScope = (loop: string) =>
+  Option.match(qualifyingProject(loop), {
     onNone: () => InstanceScope.make(),
     onSome: (project) => ProjectScope.make({ project }),
   });
-};
 export const repositoryScope = (instance: LoadedInstance, repository: RepositoryName) => {
   const project = instance.config.projects.find((project) => project.includes(repository));
   return project === undefined ? InstanceScope.make() : ProjectScope.make({ project: project.id });
@@ -87,14 +87,16 @@ export const visibleInstance = (instance: LoadedInstance) =>
 
 /**
  * Returns the permission and scope that reading or changing the entity `key` needs: `permission`
- * on the loop's or project's scope, and instance admin for every other kind. `None` for a project
- * identifier that isn't a project ID, which no permission allows.
+ * on the project's scope for a project, a loop, or a label, and instance admin for every other
+ * kind. A loop or label whose identifier names no project needs `permission` on the instance.
+ * `None` for a project identifier that isn't a project ID, which no permission allows.
  */
 export const entityRequirement = <P extends "read" | "maintain">(
   key: ConfigurationEntityKey,
   permission: P,
 ): Option.Option<{ readonly permission: P | "admin"; readonly scope: AccessScope }> => {
-  if (key.kind === "loop") return Option.some({ permission, scope: loopScope(key.identifier) });
+  if (key.kind === "loop" || key.kind === "label")
+    return Option.some({ permission, scope: loopScope(key.identifier) });
   if (key.kind === "project")
     return Option.map(Schema.decodeOption(ProjectId)(key.identifier), (project) => ({
       permission,
@@ -108,3 +110,16 @@ export const entityPermission = (key: ConfigurationEntityKey, permission: "read"
     onNone: () => Effect.fail(AccessDenied.make({ permission })),
     onSome: (requirement) => requirePermission(requirement.permission, requirement.scope),
   });
+
+/**
+ * Checks `permission` for a stored change of an entity. A change of an instance label of an
+ * earlier version needs it on the instance, even when the label's name starts with a project
+ * identifier; every other change needs what `entityPermission` needs for its entity.
+ */
+export const changePermission = (
+  change: Pick<ConfigurationChange, "key" | "before" | "after">,
+  permission: "read" | "maintain",
+) =>
+  isInstanceLabelChange(change)
+    ? requirePermission(permission, InstanceScope.make())
+    : entityPermission(change.key, permission);

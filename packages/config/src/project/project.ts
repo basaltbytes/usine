@@ -4,6 +4,7 @@ import { type Brand, Effect, Schema } from "effect";
 import { LaneSource, Lane } from "../board.ts";
 import { canonicalLabelName } from "@usine/core/label";
 import { nonBlankString, uniqueRepositoryNames } from "../checks.ts";
+import { DeclaredLabels } from "../label.ts";
 
 const laneSourceKey = (source: LaneSource): string =>
   "label" in source ? `label:${canonicalLabelName(source.label)}` : `state:${source.state}`;
@@ -24,7 +25,8 @@ export const Lanes = Schema.Array(Lane).check(
 );
 
 /**
- * A named group of registered repositories with shared lanes and project-scoped loops (ADR 0031).
+ * A named group of registered repositories with shared lanes, declared labels, and project-scoped
+ * loops (ADR 0031).
  */
 export class Project extends Schema.Class<
   Project,
@@ -40,6 +42,15 @@ export class Project extends Schema.Class<
   ),
   /** The ordered lane map with unique names and sources; an empty map allows proposed lanes. */
   lanes: Lanes.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
+  /**
+   * The labels that usine creates in each repository of the project, unique by case-insensitive
+   * name; decoding defaults to none. The configuration store keeps each one as a `label` entity
+   * named `project/label`.
+   */
+  labels: DeclaredLabels.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
     Schema.withConstructorDefault(Effect.succeed([])),
   ),
