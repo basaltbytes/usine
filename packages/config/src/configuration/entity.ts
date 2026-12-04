@@ -14,8 +14,8 @@ export const ConfigurationEntityKind = Schema.Literals([
 export type ConfigurationEntityKind = typeof ConfigurationEntityKind.Type;
 
 /**
- * An entity identifier within its kind; settings use `instance` and version 2 loops use
- * `project/loop`.
+ * An entity identifier within its kind; settings use `instance`, version 2 loops use
+ * `project/loop`, and labels use `project/label`.
  */
 export const ConfigurationEntityId = Schema.NonEmptyString.pipe(
   Schema.brand("ConfigurationEntityId"),

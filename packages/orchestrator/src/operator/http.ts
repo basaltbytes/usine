@@ -1233,7 +1233,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Replace a configuration entity")
         .annotate(
           OpenApi.Description,
-          "Creates or replaces an entity from value or text. The expected revision rejects stale writes.",
+          "Creates or replaces an entity from value or text. The expected revision rejects stale writes. A loop is named project/loop and a label project/label; encode slashes in the path segment.",
         ),
       HttpApiEndpoint.delete(
         "deleteConfigurationEntity",

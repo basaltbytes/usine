@@ -38509,7 +38509,7 @@
             }
           }
         },
-        "description": "Creates or replaces an entity from value or text. The expected revision rejects stale writes.",
+        "description": "Creates or replaces an entity from value or text. The expected revision rejects stale writes. A loop is named project/loop and a label project/label; encode slashes in the path segment.",
         "summary": "Replace a configuration entity",
         "requestBody": {
           "content": {
