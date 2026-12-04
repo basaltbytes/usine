@@ -1,7 +1,7 @@
 import { Option, Schema } from "effect";
-import { InstancePath } from "../file.ts";
+import { ConfigFileError, InstancePath } from "../file.ts";
 import { QuarantinedLoop } from "../loop.ts";
-import { REMOVED_KEYS, retiredOutcomeLabels, withoutEmptyOutcomeLabels } from "../parser.ts";
+import { REMOVED_KEYS, retiredLoopKeys, withoutEmptyOutcomeLabels } from "../parser.ts";
 import {
   ConfigurationChange,
   type ConfigurationEntity,
@@ -20,14 +20,59 @@ export interface StoredUpgrade {
 export interface RetiredLoops {
   /** Every entity except the quarantined loops. */
   readonly kept: ReadonlyArray<ConfigurationEntity>;
-  /** The loops that an earlier version stored with keys that usine no longer reads. */
+  /**
+   * The loops that an earlier version stored with keys that usine no longer reads, or with a CI
+   * policy and no `labels.on_green`.
+   */
   readonly quarantined: ReadonlyArray<QuarantinedLoop>;
 }
 
+/** The validation message of a stored item loop with a CI policy and no `labels.on_green`. */
+export const CI_WITHOUT_GREEN_LABELS_MESSAGE =
+  "A loop with a CI policy must declare labels.on_green, the labels to change when CI passes. Add on_green: {} to change none";
+
+const jsonObject = Schema.decodeUnknownOption(Schema.JsonObject);
+
+/** Returns the value of the stored `Option` field `key` of `fields`, or `None`. */
+const storedOption = (fields: Schema.JsonObject, key: string) =>
+  Option.flatMap(jsonObject(fields[key]), (option) =>
+    option._tag === "Some" ? Option.some(option.value ?? null) : Option.none(),
+  );
+
 /**
- * Separates the stored loops that still declare `outcomeLabels` from the other entities. Validation
- * rejects such a loop, so the store quarantines it and runs the others until the operator
- * rewrites it with `labels.outcomes`. The stored value stays in the revision history.
+ * Returns the problem of a stored item loop with a CI policy and no `labels.on_green`, which
+ * earlier versions didn't require, or `None`.
+ */
+const ciWithoutGreenLabels = (
+  file: InstancePath,
+  value: Schema.Json,
+): Option.Option<ConfigFileError> => {
+  const fields = jsonObject(value);
+  if (Option.isNone(fields)) return Option.none();
+  const trigger = jsonObject(fields.value.trigger);
+  const schedule = Option.exists(trigger, ({ on }) => on === "schedule");
+  const declared = Option.exists(
+    Option.flatMap(storedOption(fields.value, "labels"), jsonObject),
+    (labels) => Object.hasOwn(labels, "onGreen"),
+  );
+  return schedule || declared || Option.isNone(storedOption(fields.value, "ci"))
+    ? Option.none()
+    : Option.some(
+        ConfigFileError.make({
+          file,
+          stage: "schema",
+          expression: Option.none(),
+          message: CI_WITHOUT_GREEN_LABELS_MESSAGE,
+          details: [{ path: ["labels", "onGreen"], message: CI_WITHOUT_GREEN_LABELS_MESSAGE }],
+        }),
+      );
+};
+
+/**
+ * Separates the stored loops that validation rejects since an upgrade from the other entities: a
+ * loop that still declares `outcomeLabels` or `onGreen` in its `ci` settings, or an item loop with
+ * a CI policy and no `labels.onGreen`. The store quarantines such a loop and runs the others until
+ * the operator rewrites it. The stored value stays in the revision history.
  */
 export const retiredLoops = (entities: ReadonlyArray<ConfigurationEntity>): RetiredLoops => {
   const kept: Array<ConfigurationEntity> = [];
@@ -35,15 +80,17 @@ export const retiredLoops = (entities: ReadonlyArray<ConfigurationEntity>): Reti
   for (const entity of entities) {
     const file = InstancePath.make(`loops/${entity.key.identifier}.md`);
     const retired =
-      entity.key.kind === "loop" ? retiredOutcomeLabels(file, entity.value, false) : Option.none();
+      entity.key.kind === "loop"
+        ? Option.orElse(retiredLoopKeys(file, entity.value, false), () =>
+            ciWithoutGreenLabels(file, entity.value),
+          )
+        : Option.none();
     if (Option.isSome(retired))
       quarantined.push(QuarantinedLoop.make({ file, error: retired.value }));
     else kept.push(entity);
   }
   return { kept, quarantined };
 };
-
-const jsonObject = Schema.decodeUnknownOption(Schema.JsonObject);
 
 const omit = (fields: Schema.JsonObject, keys: ReadonlyArray<string>): Schema.JsonObject =>
   Object.fromEntries(Object.entries(fields).filter(([field]) => !keys.includes(field)));

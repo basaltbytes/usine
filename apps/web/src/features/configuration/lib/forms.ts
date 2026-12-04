@@ -48,14 +48,20 @@ const encodeCiDraft = Schema.encodeSync(
   Schema.Struct({
     fixLoop: Schema.optionalKey(Schema.Json),
     timeoutSeconds: Schema.optionalKey(Schema.Json),
-    onGreen: Schema.optionalKey(Schema.Json),
   }).pipe(
     Schema.encodeKeys({
       fixLoop: "fix_loop",
       timeoutSeconds: "timeout_seconds",
-      onGreen: "on_green",
     }),
   ),
+);
+
+const encodeGreenDraft = Schema.encodeSync(
+  Schema.Struct({
+    add: Schema.optionalKey(Schema.Json),
+    remove: Schema.optionalKey(Schema.Json),
+    pullRequest: Schema.optionalKey(Schema.Json),
+  }).pipe(Schema.encodeKeys({ pullRequest: "pull_request" })),
 );
 
 const encodeLabelsDraft = Schema.encodeSync(
@@ -63,15 +69,25 @@ const encodeLabelsDraft = Schema.encodeSync(
     onStart: Schema.optionalKey(Schema.Json),
     onQuestion: Schema.optionalKey(Schema.Json),
     onBlocked: Schema.optionalKey(Schema.Json),
+    onGreen: Schema.optionalKey(Schema.Json),
     outcomes: Schema.optionalKey(Schema.Json),
   }).pipe(
     Schema.encodeKeys({
       onStart: "on_start",
       onQuestion: "on_question",
       onBlocked: "on_blocked",
+      onGreen: "on_green",
     }),
   ),
 );
+
+/** Returns the stored `labels` of a loop with snake_case keys, `on_green.pull_request` included. */
+const labelsDraft = (labels: Schema.JsonObject): Schema.JsonObject => {
+  const encoded = encodeLabelsDraft(labels);
+  return labels.onGreen === undefined
+    ? encoded
+    : { ...encoded, on_green: encodeGreenDraft(objectValue(labels.onGreen)) };
+};
 
 export const formText = (key: ConfigurationEntityKey, value: Schema.JsonObject): string => {
   if (key.kind === "loop") {
@@ -101,7 +117,7 @@ export const formText = (key: ConfigurationEntityKey, value: Schema.JsonObject):
     if (configured._tag === "Some")
       frontmatter = { ...frontmatter, ci: encodeCiDraft(objectValue(configured.value)) };
     if (declared._tag === "Some")
-      frontmatter = { ...frontmatter, labels: encodeLabelsDraft(objectValue(declared.value)) };
+      frontmatter = { ...frontmatter, labels: labelsDraft(objectValue(declared.value)) };
     return `---\n${writeYaml(frontmatter)}---\n${stringValue(body)}`;
   }
   if (key.kind !== "agent") return writeYaml(value);

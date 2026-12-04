@@ -11,7 +11,7 @@ import { LoadedInstance } from "../src/instance/instance.ts";
 import { loopReferenceFailure, referenceIndex } from "../src/instance/references.ts";
 import { ManagedRepo, UsineConfig } from "../src/factory.ts";
 import { declaredLabelNames, labelChangeAt, LoopFile } from "../src/loop.ts";
-import { LoopLabelChange, LoopOutcome } from "@usine/core/loop";
+import { LoopGreenLabels, LoopLabelChange, LoopOutcome } from "@usine/core/loop";
 import { ConfigFileError, InstancePath } from "../src/file.ts";
 import {
   Cron,
@@ -22,7 +22,12 @@ import {
   triggerLabelMatch,
 } from "../src/trigger.ts";
 import { GitHubLabelName } from "@usine/core/label";
-import { formatLoop, ConfigParser, RETIRED_OUTCOME_LABELS_MESSAGE } from "../src/parser.ts";
+import {
+  formatLoop,
+  ConfigParser,
+  RETIRED_CI_ON_GREEN_MESSAGE,
+  RETIRED_OUTCOME_LABELS_MESSAGE,
+} from "../src/parser.ts";
 import { issueEnvironment, pullRequestEnvironment } from "../src/payload-slices.ts";
 import { matchesSelector } from "../src/selector.ts";
 import { updateFrontmatter, updateYaml, YamlEdit } from "../src/yaml/writer.ts";
@@ -1274,11 +1279,6 @@ workers:
           ["labels", "outcomes", "passed", "remove"],
         ],
         ["labels:\n  outcomes: {}\n", "at least one outcome", ["labels", "outcomes"]],
-        [
-          "ci:\n  fix_loop: fix\n  timeout_seconds: 60\nlabels:\n  outcomes:\n    passed:\n      when: Passed.\n",
-          "no outcomes on a loop with a CI policy",
-          ["labels", "outcomes"],
-        ],
       ] as const) {
         const failure = yield* parse(field).pipe(Effect.flip);
         expect(failure.stage).toBe("schema");
@@ -1659,36 +1659,134 @@ workers:
     }).pipe(Effect.provide(parserLayer)),
   );
 
-  it.effect("checks ci.on_green item expressions and tells an omitted on_green from []", () =>
+  it.effect("round-trips labels.on_green and lets a loop with a CI policy declare outcomes", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const loop = (stream: "issue" | "pr", fields: string) =>
+        `---\ntrigger: { on: ${stream}, if: 'true' }\nagent: developer\nci:\n  fix_loop: fix\n  timeout_seconds: 60\n${fields}---\nDevelop.`;
+      const file = InstancePath.make("loops/develop.md");
+      const develop = yield* parser.parseLoopFile(
+        file,
+        loop(
+          "issue",
+          "labels:\n  on_green:\n    remove: [agent-in-progress]\n    pull_request:\n      add: [ready-for-review]\n",
+        ),
+      );
+      const green = Option.flatMap(develop.labels, ({ onGreen }) => onGreen);
+      expect(green).toStrictEqual(
+        Option.some(
+          LoopGreenLabels.make({
+            remove: [GitHubLabelName.make("agent-in-progress")],
+            pullRequest: Option.some(
+              LoopLabelChange.make({ add: [GitHubLabelName.make("ready-for-review")] }),
+            ),
+          }),
+        ),
+      );
+      expect(declaredLabelNames(develop.labels)).toEqual(["agent-in-progress", "ready-for-review"]);
+      const formatted = formatLoop(develop);
+      expect(formatted).toContain("pull_request:");
+      expect((yield* parser.parseLoopFile(file, formatted)).labels).toStrictEqual(develop.labels);
+
+      const quiet = yield* parser.parseLoopFile(file, loop("issue", "labels:\n  on_green: {}\n"));
+      expect(Option.flatMap(quiet.labels, ({ onGreen }) => onGreen)).toStrictEqual(
+        Option.some(LoopGreenLabels.make({})),
+      );
+
+      const fix = yield* parser.parseLoopFile(
+        InstancePath.make("loops/fix.md"),
+        loop(
+          "pr",
+          "labels:\n  on_green:\n    add: [ready-for-review]\n  outcomes:\n    nothing-to-fix:\n      when: CI has nothing to fix.\n      add: [ready-for-review]\n",
+        ),
+      );
+      expect(
+        Option.flatMap(fix.labels, ({ outcomes }) => outcomes).pipe(Option.map(Object.keys)),
+      ).toStrictEqual(Option.some(["nothing-to-fix"]));
+    }).pipe(Effect.provide(parserLayer)),
+  );
+
+  it.effect("rejects a CI policy without labels.on_green and on_green without one", () =>
     Effect.gen(function* () {
       const parser = yield* ConfigParser;
       const file = InstancePath.make("loops/develop.md");
-      const policy = (onGreen: string) =>
-        `---\ntrigger: { on: issue, if: 'true' }\nagent: developer\nci:\n  fix_loop: fix\n  timeout_seconds: 60\n${onGreen}---\nDevelop.`;
-      const source = (item: string) =>
-        policy(
-          `  on_green:\n    - { item: pullRequest.number, add: [ready-for-review] }\n    - { item: '${item}', remove: [agent-in-progress] }\n`,
-        );
-      const onGreen = (loop: LoopFile) => Option.flatMap(loop.ci, ({ onGreen }) => onGreen);
+      const ci = "ci:\n  fix_loop: fix\n  timeout_seconds: 60\n";
+      const source = (stream: "issue" | "pr", fields: string) =>
+        `---\ntrigger: { on: ${stream}, if: 'true' }\nagent: developer\n${fields}---\nDevelop.`;
+      for (const [stream, fields, message, path] of [
+        ["issue", ci, "Expected on_green on a loop with a CI policy", ["labels", "on_green"]],
+        [
+          "issue",
+          `${ci}labels:\n  on_start:\n    add: [agent-in-progress]\n`,
+          "Expected on_green on a loop with a CI policy",
+          ["labels", "on_green"],
+        ],
+        [
+          "issue",
+          "labels:\n  on_green: {}\n",
+          "Expected no on_green on a loop without a CI policy",
+          ["labels", "on_green"],
+        ],
+        [
+          "pr",
+          `${ci}labels:\n  on_green:\n    pull_request:\n      add: [ready-for-review]\n`,
+          "Expected no pull_request change on a pull request loop",
+          ["labels", "on_green", "pull_request"],
+        ],
+        [
+          "issue",
+          `${ci}labels:\n  on_green:\n    pull_request:\n      add: [done]\n      remove: [Done]\n`,
+          'not both; "Done" is in both',
+          ["labels", "on_green", "pull_request", "remove"],
+        ],
+        [
+          "issue",
+          `${ci}labels:\n  on_green:\n    add: [done]\n    remove: [done]\n`,
+          'not both; "done" is in both',
+          ["labels", "on_green", "remove"],
+        ],
+      ] as const) {
+        const failure = yield* parser.parseLoopFile(file, source(stream, fields)).pipe(Effect.flip);
+        expect(failure.stage).toBe("schema");
+        expect(failure.message).toContain(message);
+        expect(failure.details?.map(({ path }) => path)).toContainEqual(path);
+      }
+    }).pipe(Effect.provide(parserLayer)),
+  );
 
-      const loop = yield* parser.parseLoopFile(file, source("item.number"));
-      expect(
-        Option.map(onGreen(loop), (mutations) => mutations.map(({ item }) => item)),
-      ).toStrictEqual(Option.some(["pullRequest.number", "item.number"]));
-      const none = yield* parser.parseLoopFile(file, policy("  on_green: []\n"));
-      expect(onGreen(none)).toStrictEqual(Option.some([]));
+  it.effect("rejects ci.on_green in YAML and JSON with a message that names labels.on_green", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const file = InstancePath.make("loops/develop.md");
+      const source = `---\ntrigger: { on: issue, if: 'true' }\nagent: developer\nci:\n  fix_loop: fix\n  timeout_seconds: 60\n  on_green:\n    - { item: pullRequest.number, add: [ready-for-review] }\nlabels:\n  on_green: {}\n---\nDevelop.`;
+      const authored = yield* parser.parseLoopFile(file, source).pipe(Effect.flip);
+      expect(authored.message).toBe(RETIRED_CI_ON_GREEN_MESSAGE);
+      expect(authored.message).toContain("labels.on_green");
+      expect(authored.details?.map(({ path }) => path)).toEqual([["ci", "on_green"]]);
+      const draft = yield* parser.checkLoopDraft(file, { text: source }, Option.none());
+      expect(draft.problems.map(({ message }) => message)).toEqual([RETIRED_CI_ON_GREEN_MESSAGE]);
 
-      const failure = yield* parser.parseLoopFile(file, source("item.title")).pipe(Effect.flip);
-      expect(failure.stage).toBe("expression");
-      expect(failure.details?.map(({ path }) => path)).toStrictEqual([
-        ["ci", "on_green", 1, "item"],
-      ]);
-
-      const stored = yield* Schema.decodeEffect(Schema.toCodecJson(LoopFile.fields.ci))({
-        _tag: "Some",
-        value: { fixLoop: "fix", timeoutSeconds: 60 },
-      });
-      expect(Option.flatMap(stored, ({ onGreen }) => onGreen)).toStrictEqual(Option.none());
+      const valid = yield* parser.parseLoopFile(
+        file,
+        source.replace(
+          "  on_green:\n    - { item: pullRequest.number, add: [ready-for-review] }\n",
+          "",
+        ),
+      );
+      const json = yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(valid).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
+      );
+      const checked = yield* parser.checkLoopDraft(
+        file,
+        {
+          value: {
+            ...json,
+            ci: { _tag: "Some", value: { fixLoop: "fix", timeoutSeconds: 60, onGreen: [] } },
+          },
+        },
+        Option.none(),
+      );
+      expect(checked.problems.map(({ message }) => message)).toEqual([RETIRED_CI_ON_GREEN_MESSAGE]);
     }).pipe(Effect.provide(parserLayer)),
   );
 

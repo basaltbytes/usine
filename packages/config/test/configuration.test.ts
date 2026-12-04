@@ -37,7 +37,13 @@ import {
 } from "../src/instance/admission.ts";
 import { LoadedInstance } from "../src/instance/instance.ts";
 import { Settings, UsineConfig } from "../src/factory.ts";
-import { ConfigParser, makeConfigParser, RETIRED_OUTCOME_LABELS_MESSAGE } from "../src/parser.ts";
+import {
+  ConfigParser,
+  makeConfigParser,
+  RETIRED_CI_ON_GREEN_MESSAGE,
+  RETIRED_OUTCOME_LABELS_MESSAGE,
+} from "../src/parser.ts";
+import { CI_WITHOUT_GREEN_LABELS_MESSAGE } from "../src/configuration/upgrade.ts";
 import { LoopFile } from "../src/loop.ts";
 import { CycleLimit } from "@usine/core/cycle-budget";
 import { InstancePath } from "../src/file.ts";
@@ -1010,6 +1016,56 @@ it.live("quarantines a stored loop that declares outcome labels and runs the oth
       "nightly",
     ]);
     expect(fixed.instance.value.quarantinedLoops).toEqual([]);
+  }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
+);
+
+it.live.each([
+  {
+    stored: "ci.onGreen",
+    ci: { fixLoop: "nightly", timeoutSeconds: 60, onGreen: [] },
+    message: RETIRED_CI_ON_GREEN_MESSAGE,
+  },
+  {
+    stored: "a CI policy without labels.onGreen",
+    ci: { fixLoop: "nightly", timeoutSeconds: 60 },
+    message: CI_WITHOUT_GREEN_LABELS_MESSAGE,
+  },
+])("quarantines a stored loop with $stored and runs the others", ({ ci, message }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
+    const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
+    const open = Effect.map(
+      Layer.build(sqliteConfigurationLayer.pipe(Layer.provide(parserLayer), Layer.provide(sqlite))),
+      (services) => Context.get(services, ConfigurationStore),
+    );
+    const first = yield* open;
+    const imported = yield* initialChanges;
+    yield* first.commit({ expected: zero, changes: imported, ...metadata });
+
+    // An earlier version stored `implement` with a CI policy in its own format.
+    const sqlServices = yield* Layer.build(sqlite);
+    const sql = Context.get(sqlServices, SqlClient.SqlClient);
+    const StoredRow = Schema.fromJsonString(
+      Schema.Struct({ key: Schema.Json, value: Schema.JsonObject }),
+    );
+    const [row] = yield* sql<{
+      readonly value: string;
+    }>`SELECT value FROM usine_configuration_entities WHERE key = 'loop:implement'`;
+    if (row === undefined) return yield* Effect.die("missing loop:implement");
+    const entity = yield* Schema.decodeEffect(StoredRow)(row.value);
+    const legacy = yield* Schema.encodeEffect(StoredRow)({
+      ...entity,
+      value: { ...entity.value, ci: { _tag: "Some", value: ci } },
+    });
+    yield* sql`UPDATE usine_configuration_entities SET value = ${legacy} WHERE key = 'loop:implement'`;
+
+    const loaded = yield* (yield* open).read;
+    assert(Option.isSome(loaded.instance));
+    expect(loaded.instance.value.loops.map(({ name }) => name)).not.toContain("implement");
+    expect(
+      loaded.instance.value.quarantinedLoops.map(({ file, error }) => [file, error.message]),
+    ).toEqual([["loops/implement.md", message]]);
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );
 
