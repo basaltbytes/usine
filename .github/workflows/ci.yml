@@ -37,7 +37,7 @@ jobs:
   watchdog:
     if: vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 18
     permissions:
       actions: write
     steps:
@@ -47,18 +47,28 @@ jobs:
         run: |
           set -euo pipefail
           queued=0
+          polled=false
+          # Each call has its own time limit so that 24 slow failures and the cancel fit in the job timeout.
           for _ in $(seq 1 24); do
             sleep 15
-            counts=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
-              --jq '[.jobs[] | select(.name == "static" or (.name | startswith("test (")))] | "\(length) \([.[] | select(.status == "queued")] | length)"')
+            if ! counts=$(timeout -k 5 20 gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name == "static" or (.name | startswith("test (")))] | "\(length) \([.[] | select(.status == "queued")] | length)"'); then
+              echo "Could not list the run's jobs; polling again."
+              continue
+            fi
             read -r total queued <<<"$counts"
+            polled=true
             if [ "$total" -gt 0 ] && [ "$queued" -eq 0 ]; then
               echo "All jobs have started."
               exit 0
             fi
           done
+          if [ "$polled" = false ]; then
+            echo "::warning::Every poll of the run's jobs failed for 6 minutes; the watchdog can't tell whether a job is stuck."
+            exit 0
+          fi
           echo "::error::${queued} job(s) remained queued after 6 minutes; cancelling run. Re-run the workflow to fall back to ubuntu-latest."
-          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
+          timeout -k 5 20 gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
 
   static:
     runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-static', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
