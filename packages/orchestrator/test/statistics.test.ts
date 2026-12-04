@@ -17,7 +17,7 @@ import {
   FailureResolution,
   OutOfMemoryKills,
 } from "@usine/core/attempt";
-import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
+import { AgentFailure, InfraFailure, MissingLabelsFailure } from "@usine/core/attempt/failure";
 import {
   AttemptCanceled,
   AttemptHandedOff,
@@ -754,6 +754,43 @@ describe("Run statistics", () => {
       [{ succeeded: 0, failed: 0, canceled: 0 }],
     );
   });
+  it("leaves green CI without a loop's labels out of the agent's failures, not attention", () => {
+    const unlabeled = summary({
+      id: "unlabeled",
+      item: 829,
+      loop: startDev,
+      agent: developer,
+      state: RunState.Failed.make(),
+      openedAt: "25T08:00",
+      closedAt: "25T09:00",
+      attempts: [
+        {
+          worker: "w1",
+          startedAt: "25T08:01",
+          endedAt: "25T09:00",
+          outcome: AttemptFailed.make({
+            failure: MissingLabelsFailure.make({ message: "Apply loop start-dev's labels." }),
+          }),
+        },
+      ],
+    });
+    const view = runStatisticsView({
+      window: "7d",
+      now,
+      runs: [unlabeled],
+      usage: new Map(),
+      workers,
+      pools: catalog.pools,
+    });
+    const counts = ({ outcomes }: { readonly outcomes: typeof view.runs }) => ({ ...outcomes });
+    const none = { succeeded: 0, failed: 0, canceled: 0 };
+    assert.deepStrictEqual({ ...view.runs }, none);
+    assert.deepStrictEqual(view.agents.map(counts), [none]);
+    assert.deepStrictEqual(view.loops.map(counts), [none]);
+    assert.deepStrictEqual(view.brains.map(counts), [none]);
+    assert.strictEqual(view.needsAttention.failures, 1);
+  });
+
   it("counts the closed Runs of the window by outcome and day, leaving out superseded Runs", () => {
     assert.strictEqual(week.from, "2026-10-19T00:00:00.000Z");
     assert.strictEqual(week.bucket, "day");

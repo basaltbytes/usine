@@ -85,6 +85,19 @@ export class ConfigurationFailure extends Schema.TaggedError<
 }) {}
 
 /**
+ * CI passed, but the CI wait lacked the label changes of a Loop, because the operator changed the
+ * Loop's configuration or upgraded usine while the wait was open. The Agent did nothing wrong; the
+ * operator applies the labels.
+ */
+export class MissingLabelsFailure extends Schema.TaggedError<
+  MissingLabelsFailure,
+  Brand.Brand<"@usine/core/attempt/failure/MissingLabelsFailure">
+>("AttemptFailure/MissingLabelsFailure")("MissingLabelsFailure", {
+  /** An operator-facing explanation of which label changes usine didn't apply, and where. */
+  message: Schema.NonEmptyString,
+}) {}
+
+/**
  * A blocker the agent can't resolve, described in `message` with the remaining work. The Loop
  * opens no new Run for the Item until the operator retries or resolves the Run, or the Item
  * changes (ADR 0017).
@@ -141,6 +154,7 @@ export const AttemptFailure = Schema.Union([
   DefectFailure,
   AgentFailure,
   ConfigurationFailure,
+  MissingLabelsFailure,
   BlockedFailure,
   QuestionFailure,
   RunawayFailure,

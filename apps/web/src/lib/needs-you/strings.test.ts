@@ -16,6 +16,7 @@ import { AgentName } from "@usine/core/agent";
 import {
   ConfigurationFailureView,
   LabelChangeFailureView,
+  MissingLabelsFailureView,
   PoolLimitNeed,
   ProviderCapacityNeed,
   QuestionFailureView,
@@ -52,6 +53,24 @@ describe("operator question copy in Needs attention", () => {
     assert.strictEqual(copy.title, "Question from act-on-findings");
     assert.strictEqual(copy.detail, "HTTP CONNECT or SOCKS for egress?");
     assert.strictEqual(copy.runId, "asked");
+  });
+});
+
+describe("missing CI labels copy in Needs attention", () => {
+  it("names the loop and shows which labels to apply by hand", () => {
+    const message = "CI passed on head abc, but loop start-dev wasn't configured.";
+    const copy = needCopy(
+      RunFailureNeed.make({
+        id: "run-failure:unlabeled",
+        repository: RepositoryName.make("basaltbytes/usine"),
+        runId: RunId.make("unlabeled"),
+        loop: LoopName.make("start-dev"),
+        failure: MissingLabelsFailureView.make({ message }),
+      }),
+      harnessLabel,
+    );
+    assert.strictEqual(copy.title, "start-dev: labels not applied");
+    assert.strictEqual(copy.detail, message);
   });
 });
 

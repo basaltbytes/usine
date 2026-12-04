@@ -1,6 +1,6 @@
 import type { TranscriptCodec } from "./transcript/codec.ts";
 import type { ChangeBus } from "@usine/core/changes";
-import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
+import { AgentFailure, InfraFailure, MissingLabelsFailure } from "@usine/core/attempt/failure";
 import {
   AttemptCanceled,
   AttemptFailed,
@@ -82,7 +82,7 @@ export const ciQueries = (
             CiPassed: () => AttemptSucceeded.make(),
             CiHandedOff: () => AttemptHandedOff.make(),
             CiPassedWithoutLabels: ({ message }) =>
-              AttemptFailed.make({ failure: AgentFailure.make({ message }) }),
+              AttemptFailed.make({ failure: MissingLabelsFailure.make({ message }) }),
             CiFailed: ({ message }) =>
               AttemptFailed.make({ failure: AgentFailure.make({ message }) }),
             CiTimedOut: ({ _tag, message }) =>

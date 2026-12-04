@@ -20,6 +20,7 @@ import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { declaredWorkers, runSummaryView, runView } from "../src/operator/projection.ts";
+import { MissingLabelsFailureView } from "../src/operator/attempt.ts";
 import { runNeedsAttention } from "../src/board/items.ts";
 import { CiPolicy } from "@usine/core/ci";
 import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
@@ -77,6 +78,7 @@ import {
   FileSystem,
   Fiber,
   Layer,
+  Logger,
   Option,
   Ref,
   Schedule,
@@ -648,15 +650,19 @@ it.live.each([
           yield* (yield* CiMonitor).reconcile(fixtureInstance, Option.none());
           const settled = yield* engine.inspect(runId);
           assert.strictEqual(settled.run.state._tag, state);
-          assert.strictEqual(
-            runNeedsAttention(runView(settled, new Set(), declaredWorkers([])), false),
-            attention,
-          );
+          const view = runView(settled, new Set(), declaredWorkers([]));
+          assert.strictEqual(runNeedsAttention(view, false), attention);
           if (attention) {
             const outcome = Option.getOrNull(settled.attempts.at(-1)?.outcome ?? Option.none());
-            assert(outcome?._tag === "Failed" && outcome.failure._tag === "AgentFailure");
+            assert(outcome?._tag === "Failed" && outcome.failure._tag === "MissingLabelsFailure");
             assert.include(outcome.failure.message, "loop development wasn't configured");
             assert.include(outcome.failure.message, "pull request #815");
+            const shown = view.attempts.at(-1)?.outcome;
+            assert(shown?._tag === "Failed");
+            assert.deepStrictEqual(
+              shown.failure,
+              MissingLabelsFailureView.make({ message: outcome.failure.message }),
+            );
           }
         }).pipe(Effect.provide(setup.runtime));
       }),
@@ -1931,6 +1937,55 @@ it.live("a later green run on the same head applies the recorded labels and reso
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
+// The development loop isn't configured when its Attempt ends, so the wait lacks its labels and
+// Apply CI labels can't apply them either.
+it.live("Apply CI labels on a wait without the loop's labels resolves it with a warning", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const setup = yield* scenario(1, undefined, undefined, "prose", {});
+      const warnings: Array<string> = [];
+      const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+        if (logLevel === "Warn") warnings.push(jsonKey(message));
+      });
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const monitor = yield* CiMonitor;
+        const runId = yield* openWait(setup.timeoutSeconds);
+        yield* Ref.set(
+          setup.workflowRuns,
+          Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [queuedRun] })),
+        );
+        yield* Effect.sleep("1100 millis");
+        yield* monitor.reconcile(fixtureInstance, Option.none());
+        const failed = yield* engine.inspect(runId);
+        assert(failed.run.state._tag === "Failed");
+        assert(Option.isSome(failed.run.state.unfinishedCi));
+        assert.strictEqual(failed.run.state.unfinishedCi.value.loopLabels, "unconfigured");
+        const { attemptId } = failedAttempt(failed);
+        yield* Ref.set(
+          setup.observed,
+          CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
+        );
+        yield* Ref.set(
+          setup.workflowRuns,
+          Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [] })),
+        );
+        warnings.length = 0;
+
+        yield* monitor.applyLabelsAfterGreen(runId, attemptId, Option.none());
+
+        const resolved = yield* engine.inspect(runId);
+        assert.isTrue(Option.contains(resolved.resolvedFailureAttemptId, attemptId));
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+        const warning = warnings.find((line) => line.includes("lack those of the Run's Loop"));
+        assert.isDefined(warning);
+        assert.include(warning, "loop development wasn't configured");
+      }).pipe(Effect.provide(Layer.merge(setup.runtime, Logger.layer([logger]))));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.live("unreadable workflow runs leave Apply CI labels to the check rollup", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -2379,6 +2434,99 @@ it.live(
         }).pipe(Effect.provide(setup.runtime));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+// The development loop isn't configured when its Attempt ends. The fix inherits that its wait lacks
+// the development loop's labels, so green CI on the fix asks for them.
+it.live("a CI fix of a wait without the loop's labels keeps them missing at green CI", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const fixturePayload = yield* payload;
+      const fixedHead = CommitSha.make("b".repeat(40));
+      const fixGreen = LoopGreenLabels.make({ add: [GitHubLabelName.make("ready-for-review")] });
+      const configured = LoadedInstance.make({
+        ...fixtureInstance,
+        loops: [
+          LoopFile.make({
+            ...loop,
+            ci: Option.some(CiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600 })),
+            labels: greenLabels(fixGreen),
+          }),
+        ],
+      });
+      const setup = yield* scenario(
+        3600,
+        configured,
+        Effect.succeed(
+          StepResult.make({
+            message: "Pushed a fix.",
+            facts: [
+              PullRequest.make({
+                number: 815,
+                url: new URL(fixturePayload.url),
+                head: Option.some(fixedHead),
+              }),
+            ],
+          }),
+        ),
+        "handoff",
+        { [loop.name]: fixGreen },
+      );
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const monitor = yield* CiMonitor;
+        const sourceId = yield* openWait(setup.timeoutSeconds);
+        yield* Ref.set(
+          setup.observed,
+          CheckSnapshot.make({ pullRequestState: "open", head, state: "failure" }),
+        );
+
+        yield* monitor.reconcile(configured, Option.none());
+
+        const source = yield* engine.inspect(sourceId);
+        assert(source.run.state._tag === "HandedOff");
+        const fixId = source.run.state.fixRunId;
+        const waiting = yield* engine.inspect(fixId).pipe(
+          Effect.repeat({
+            until: ({ run }) => run.state._tag === "AwaitingCi",
+            schedule: Schedule.spaced("10 millis"),
+          }),
+          Effect.timeout("5 seconds"),
+        );
+        assert(waiting.run.state._tag === "AwaitingCi");
+        assert.strictEqual(waiting.run.state.handoff.loopLabels, "unconfigured");
+        assert.deepStrictEqual(
+          waiting.run.state.handoff.missingLabelsOf,
+          Option.some(LoopName.make("development")),
+        );
+        yield* Ref.set(
+          setup.observed,
+          CheckSnapshot.make({ pullRequestState: "open", head: fixedHead, state: "success" }),
+        );
+
+        yield* monitor.reconcile(configured, Option.none());
+
+        const settled = yield* engine.inspect(fixId);
+        assert.strictEqual(settled.run.state._tag, "Failed");
+        assert.isTrue(runNeedsAttention(runView(settled, new Set(), declaredWorkers([])), false));
+        const outcome = Option.getOrNull(settled.attempts.at(-1)?.outcome ?? Option.none());
+        assert(outcome?._tag === "Failed" && outcome.failure._tag === "MissingLabelsFailure");
+        assert.include(
+          outcome.failure.message,
+          "loop development, whose run this run's CI fix continues, wasn't configured",
+        );
+        assert.deepStrictEqual(
+          (yield* Ref.get(setup.mutations)).map(({ item, mutation }) => ({
+            item,
+            add: mutation.add,
+            remove: mutation.remove,
+          })),
+          [{ item: 815, add: ["ready-for-review"], remove: [] }],
+        );
+      }).pipe(Effect.provide(setup.runtime));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.live("a pending check timeout records infrastructure failure with job diagnostics", () =>

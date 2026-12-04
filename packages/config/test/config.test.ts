@@ -1704,6 +1704,25 @@ workers:
         Option.flatMap(fix.labels, ({ outcomes }) => outcomes).pipe(Option.map(Object.keys)),
       ).toStrictEqual(Option.some(["nothing-to-fix"]));
 
+      // Without a CI policy, an issue loop's report picks the outcome, so it can declare them.
+      const triage = yield* parser.parseLoopFile(
+        InstancePath.make("loops/triage.md"),
+        `---
+trigger: { on: issue, if: 'true' }
+agent: developer
+labels:
+  outcomes:
+    accepted:
+      when: The issue is ready for an agent.
+      add: [ready-for-agent]
+---
+Triage.`,
+      );
+      expect(Option.isNone(triage.ci)).toBe(true);
+      expect(
+        Option.flatMap(triage.labels, ({ outcomes }) => outcomes).pipe(Option.map(Object.keys)),
+      ).toStrictEqual(Option.some(["accepted"]));
+
       const scheduled = yield* parser.parseLoopFile(
         InstancePath.make("loops/nightly.md"),
         `---\ntrigger: { on: schedule, cron: "0 9 * * *", tz: UTC, if: 'true' }\nagent: developer\nci:\n  fix_loop: fix\n  timeout_seconds: 60\n---\nDevelop.`,

@@ -1,5 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { CiLabelMutation, CiPolicy, PullRequestNotFound } from "@usine/core/ci";
+import {
+  CiLabelMutation,
+  CiMissingLoopLabels,
+  CiPolicy,
+  PullRequestNotFound,
+} from "@usine/core/ci";
 import { Event } from "@usine/core/event";
 import { ItemNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
@@ -211,6 +216,36 @@ describe("CI on the head that an Attempt pushed", () => {
         }),
       "unconfigured",
     ),
+  );
+
+  it.live.each([{ reason: "unconfigured" as const }, { reason: "unrecorded" as const }])(
+    "keeps a fix's inherited labels missing when its source wait lacked them ($reason)",
+    ({ reason }) =>
+      run(atHead("Pushed a fix.", PUSHED), Option.none(), () =>
+        Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const development = LoopName.make("development");
+          const claimed = yield* engine.submit(
+            Submission.make({
+              ...ciSubmission(815, Option.some(START)),
+              ciInheritedMissingLabels: Option.some(
+                CiMissingLoopLabels.make({ loop: development, reason }),
+              ),
+            }),
+          );
+          assert(claimed._tag === "Claimed");
+          const waiting = yield* waitFor(
+            engine,
+            claimed.runId,
+            ({ run }) => run.state._tag === "AwaitingCi",
+          );
+          assert(waiting.run.state._tag === "AwaitingCi");
+          const { handoff } = waiting.run.state;
+          assert.strictEqual(handoff.loopLabels, reason);
+          assert.deepStrictEqual(handoff.missingLabelsOf, Option.some(development));
+          assert.strictEqual(handoff.onGreen.length, 2);
+        }),
+      ),
   );
 
   it.live(

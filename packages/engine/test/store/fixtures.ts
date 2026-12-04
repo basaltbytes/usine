@@ -41,6 +41,7 @@ export const lifecycleSubmission = Submission.make({
 /** The label changes of a Run whose Loop changes no label when CI passes and inherited none. */
 export const noGreenLabels: CiGreenLabels = {
   inherited: [],
+  inheritedMissing: Option.none(),
   loop: Option.some(LoopGreenLabels.make({})),
   item: Option.none(),
 };

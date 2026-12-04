@@ -14,6 +14,7 @@ import {
 import {
   CiHandoff,
   type CiLabelMutation,
+  type CiMissingLoopLabels,
   type CiPolicy,
   distinctLabelMutations,
   greenLabelMutations,
@@ -174,14 +175,31 @@ const failRunningAttempt = (
 /**
  * The label changes that a CI wait started by an Attempt applies when CI passes: `inherited`, which
  * a CI fix took over from its source wait, then the Loop's `labels.on_green` for `item`, the Item
- * that started the Run, and the waited pull request. `loop` is `None` when the Loop isn't
- * configured anymore, and for a Run without a CI policy, which starts no wait.
+ * that started the Run, and the waited pull request. `inheritedMissing` names the Loop whose
+ * changes the source wait lacked. `loop` is `None` when the Loop isn't configured anymore, and for
+ * a Run without a CI policy, which starts no wait.
  */
 export interface CiGreenLabels {
   readonly inherited: ReadonlyArray<CiLabelMutation>;
+  readonly inheritedMissing: Option.Option<CiMissingLoopLabels>;
   readonly loop: Option.Option<LoopGreenLabels>;
   readonly item: Option.Option<ItemNumber>;
 }
+
+/**
+ * Returns whether the wait's label changes include those of every Loop they carry, and which Loop
+ * they lack otherwise: the Run's Loop when it isn't configured, else the Loop that the source wait
+ * of a CI fix lacked.
+ */
+const ciWaitLoopLabels = (
+  labels: CiGreenLabels,
+): Pick<CiHandoff, "loopLabels" | "missingLabelsOf"> =>
+  Option.isNone(labels.loop)
+    ? { loopLabels: "unconfigured", missingLabelsOf: Option.none() }
+    : Option.match(labels.inheritedMissing, {
+        onNone: () => ({ loopLabels: "recorded", missingLabelsOf: Option.none() }),
+        onSome: ({ loop, reason }) => ({ loopLabels: reason, missingLabelsOf: Option.some(loop) }),
+      });
 
 /** Returns the label changes of `labels` for a CI wait on `pullRequest`, without repeats. */
 const ciWaitLabels = (labels: CiGreenLabels, pullRequest: ItemNumber) =>
@@ -268,7 +286,7 @@ export const finishAttempt = (
         pullRequest,
         head: pushed.head.value,
         onGreen: ciWaitLabels(greenLabels, pullRequest),
-        loopLabels: Option.isSome(greenLabels.loop) ? "recorded" : "unconfigured",
+        ...ciWaitLoopLabels(greenLabels),
       }),
     }),
     result: completed.success,

@@ -66149,6 +66149,10 @@
                       "unconfigured",
                       "unrecorded"
                     ]
+                  },
+                  "missingLabelsOf": {
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
@@ -66958,6 +66962,9 @@
                 "$ref": "#/components/schemas/_usine_orchestrator_ConfigurationFailureViewEncoded"
               },
               {
+                "$ref": "#/components/schemas/_usine_orchestrator_MissingLabelsFailureViewEncoded"
+              },
+              {
                 "$ref": "#/components/schemas/_usine_orchestrator_BlockedFailureViewEncoded"
               },
               {
@@ -67077,6 +67084,25 @@
             "type": "string",
             "enum": [
               "BlockedFailure"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "_tag",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_orchestrator_MissingLabelsFailureViewEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "MissingLabelsFailure"
             ]
           },
           "message": {
@@ -74150,6 +74176,9 @@
                 "$ref": "#/components/schemas/_usine_orchestrator_ConfigurationFailureViewEncoded"
               },
               {
+                "$ref": "#/components/schemas/_usine_orchestrator_MissingLabelsFailureViewEncoded"
+              },
+              {
                 "$ref": "#/components/schemas/_usine_orchestrator_BlockedFailureViewEncoded"
               },
               {
@@ -74805,6 +74834,10 @@
                       "unconfigured",
                       "unrecorded"
                     ]
+                  },
+                  "missingLabelsOf": {
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
@@ -76493,6 +76526,9 @@
               },
               {
                 "$ref": "#/components/schemas/_usine_orchestrator_ConfigurationFailureViewEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_orchestrator_MissingLabelsFailureViewEncoded"
               },
               {
                 "$ref": "#/components/schemas/_usine_orchestrator_BlockedFailureViewEncoded"

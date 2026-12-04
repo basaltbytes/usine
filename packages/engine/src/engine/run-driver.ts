@@ -483,6 +483,7 @@ export class RunDriver extends Context.Service<
         const { result, picked } = yield* outcomeResult(attempt, completion, submission);
         const greenLabels: CiGreenLabels = {
           inherited: submission.ciOnGreen,
+          inheritedMissing: submission.ciInheritedMissingLabels,
           loop: Option.isSome(submission.ciPolicy)
             ? yield* labelWriter.onGreen(submission.loop)
             : Option.none(),

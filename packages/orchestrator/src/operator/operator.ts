@@ -1279,6 +1279,7 @@ export {
   DefectFailureView,
   AgentFailureView,
   ConfigurationFailureView,
+  MissingLabelsFailureView,
   BlockedFailureView,
   QuestionFailureView,
   RunawayFailureView,

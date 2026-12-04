@@ -1,4 +1,4 @@
-import { CiPolicy } from "@usine/core/ci";
+import { CiMissingLoopLabels, CiPolicy } from "@usine/core/ci";
 import { EventId, type DedupKey } from "@usine/core/event";
 import type { RunAgain } from "@usine/core/run/again";
 import type { RunId } from "@usine/core/run";
@@ -41,6 +41,7 @@ export const eventRouteSelection = {
   ciInstructions: triggerEvents.ciInstructions,
   ciFailureHead: triggerEvents.ciFailureHead,
   ciOnGreen: triggerEvents.ciOnGreenJson,
+  ciInheritedMissingLabels: triggerEvents.ciInheritedMissingLabelsJson,
   outcomeInstructions: triggerEvents.outcomeInstructions,
   cycleLimit: triggerEvents.cycleLimit,
   cycleGeneration: triggerEvents.cycleGeneration,
@@ -186,6 +187,10 @@ export const eventQueries = (database: RunDatabaseClient) => {
       const ciOnGreenJson = yield* Schema.encodeEffect(Submission.fields.ciOnGreen)(
         submission.ciOnGreen,
       ).pipe(Effect.orDie);
+      const ciInheritedMissingLabelsJson = yield* Option.match(
+        submission.ciInheritedMissingLabels,
+        { onNone: () => Effect.succeed(null), onSome: Schema.encodeEffect(CiMissingLoopLabels) },
+      ).pipe(Effect.orDie);
       const settings = yield* loopSettingColumns(submission);
       yield* database
         .insert(triggerEvents)
@@ -197,6 +202,7 @@ export const eventQueries = (database: RunDatabaseClient) => {
           ...settings,
           ciFailureHead: Option.getOrNull(submission.ciFailureHead),
           ciOnGreenJson: ciOnGreenJson,
+          ciInheritedMissingLabelsJson,
           cycleGeneration: submission.cycleGeneration,
           repository: submission.repository,
           revision: submission.revision,

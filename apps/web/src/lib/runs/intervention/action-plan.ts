@@ -82,10 +82,14 @@ export const actionPlan = ({ run, agentDefinitionChanged }: PlannedRun): ActionP
       return { primary, secondary: null, more: pick(["Cancel"]) };
     }
     if (run.state === "Failed") {
-      const answering =
-        run.canResolveFailure && (failure === "QuestionFailure" || failure === "BlockedFailure");
+      // A question, a blocker, or labels to apply by hand ends with the operator, not a retry.
+      const resolving =
+        run.canResolveFailure &&
+        (failure === "QuestionFailure" ||
+          failure === "BlockedFailure" ||
+          failure === "MissingLabelsFailure");
       const [primary = null, secondary = null, ...more] = pick(
-        answering
+        resolving
           ? ["Resolve", "EditRetry", "Retry"]
           : agentDefinitionChanged
             ? ["RetryCurrentAgent", "EditRetry", "Retry", "Resolve"]

@@ -72,6 +72,8 @@ export const triggerEvents = snakeCase.table(
     ciInstructions: text(),
     ciFailureHead: text(),
     ciOnGreenJson: text({ mode: "json" }).$type<Schema.Json>().notNull().default([]),
+    // The Loop whose label changes the source CI wait of a CI fix lacked, and why, or null.
+    ciInheritedMissingLabelsJson: text({ mode: "json" }).$type<Schema.Json>(),
     // The outcome list generated from the Loop's outcomes that ends `task`, before any CI
     // instructions, or null when the Loop declares fewer than two outcomes and no CI policy, and
     // for older Events.

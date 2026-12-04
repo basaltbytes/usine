@@ -248,6 +248,7 @@ const makeRunEngine = Effect.gen(function* () {
             DefectFailure: ({ message }) => message,
             AgentFailure: ({ message }) => message,
             ConfigurationFailure: ({ message }) => message,
+            MissingLabelsFailure: ({ message }) => message,
           }),
         }),
       ),

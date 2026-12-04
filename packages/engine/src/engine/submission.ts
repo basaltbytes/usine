@@ -1,5 +1,5 @@
 import { jsonKey } from "@usine/core/json-key";
-import { CiHandoff, CiPolicy } from "@usine/core/ci";
+import { CiHandoff, CiMissingLoopLabels, CiPolicy } from "@usine/core/ci";
 import { Agent } from "@usine/core/agent";
 import {
   CycleBudgetAsk,
@@ -52,6 +52,14 @@ export class Submission extends Schema.Class<
   ciOnGreen: CiHandoff.fields.onGreen.pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeed([])),
     Schema.withConstructorDefault(Effect.succeed([])),
+  ),
+  /**
+   * The Loop whose label changes the source CI wait of a CI fix lacked, and why, or `None` when
+   * `ciOnGreen` has them all and for an Event that no CI wait routed.
+   */
+  ciInheritedMissingLabels: Schema.Option(CiMissingLoopLabels).pipe(
+    Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
+    Schema.withConstructorDefault(Effect.succeedNone),
   ),
   /** The loop CI policy captured with this event. */
   ciPolicy: Schema.Option(CiPolicy).pipe(

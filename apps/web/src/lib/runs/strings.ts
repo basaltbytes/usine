@@ -152,6 +152,7 @@ export const failureReason = (failure: FailureView): string =>
     DefectFailure: () => "Executor defect",
     AgentFailure: () => "Agent failure",
     ConfigurationFailure: () => "Agent configuration",
+    MissingLabelsFailure: () => "Labels not applied",
     BlockedFailure: () => "Agent blocked",
     QuestionFailure: () => "Question from the agent",
     RunawayFailure: () => "Runaway guard",
@@ -196,6 +197,7 @@ export const failureMessage = (
     AgentFailure: ({ message }) => message,
     ConfigurationFailure: ({ agent, harness, model, message }) =>
       `Agent ${agent} (${harnessLabel(harness)} · ${model}): ${message} ${configurationRemedy(agent, harnessLabel(harness))}`,
+    MissingLabelsFailure: ({ message }) => message,
     BlockedFailure: ({ message }) => message,
     QuestionFailure: ({ question }) => question,
     RunawayFailure: ({ ceiling }) =>

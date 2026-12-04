@@ -14,6 +14,7 @@ import {
   CiPullRequestClosed,
   CiSuperseded,
   CiTimedOut,
+  missingLoopLabels,
 } from "@usine/core/ci";
 import type { AttemptId } from "@usine/core/attempt";
 import type { OperatorActor } from "@usine/core/operator";
@@ -50,7 +51,17 @@ import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
 import { ItemProjectionWriter } from "@usine/engine/item-projection";
 import { ChangedPullRequest, GitHubPolling } from "@usine/github/polling";
 import { type GitHubAppError, isRefusal } from "@usine/github/github-app";
-import { type Brand, Context, DateTime, Effect, Layer, Option, Result, Schema } from "effect";
+import {
+  type Brand,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  Result,
+  Schema,
+} from "effect";
 import { resolveTriggerLoops, triggerSubmission } from "./trigger-submission.ts";
 import {
   RepositoryPollFailure,
@@ -219,18 +230,27 @@ const checksUrl = (repository: RepositoryName, pullRequest: number) =>
 
 /**
  * Returns the operator-facing explanation of why the label changes of the CI wait `handoff` lack
- * those of the Run's Loop, or `None` when they include them.
+ * those of a Loop, or `None` when they include them.
  */
-const missingLoopLabels = (wait: RunSnapshot, handoff: CiHandoff): Option.Option<string> => {
-  const { head, pullRequest, loopLabels } = handoff;
-  if (loopLabels === "recorded") return Option.none();
-  const reason =
-    loopLabels === "unconfigured"
-      ? `loop ${wait.run.loop} wasn't configured when the attempt ended, so the wait has none of its labels.on_green changes`
-      : `an earlier version of usine recorded this CI wait and read loop ${wait.run.loop}'s ci.on_green only when CI passed, and ci.on_green was removed`;
-  return Option.some(
-    `CI passed on head ${head}, and usine applied the ${handoff.onGreen.length} label changes that the CI wait recorded, but ${reason}. Apply the loop's labels to pull request #${pullRequest} or its issue by hand, then mark the failure resolved. Pull request: ${pullRequestUrl(wait.repository, pullRequest)}`,
-  );
+const missingLabelsMessage = (wait: RunSnapshot, handoff: CiHandoff): Option.Option<string> => {
+  const { head, pullRequest } = handoff;
+  return Option.map(missingLoopLabels(handoff, wait.run.loop), ({ loop, reason }) => {
+    const chain = loop === wait.run.loop ? "" : `, whose run this run's CI fix continues,`;
+    const why = Match.value(reason).pipe(
+      Match.when(
+        "unconfigured",
+        () =>
+          `loop ${loop}${chain} wasn't configured when its attempt ended, so the wait has none of its labels.on_green changes`,
+      ),
+      Match.when(
+        "unrecorded",
+        () =>
+          `an earlier version of usine recorded the CI wait of loop ${loop}${chain} and read its ci.on_green only when CI passed, and ci.on_green was removed`,
+      ),
+      Match.exhaustive,
+    );
+    return `CI passed on head ${head}, and usine applied the ${handoff.onGreen.length} label changes that the CI wait recorded, but ${why}. Apply loop ${loop}'s labels to pull request #${pullRequest} or its issue by hand, then mark the failure resolved. Pull request: ${pullRequestUrl(wait.repository, pullRequest)}`;
+  });
 };
 
 const afterGreen = (head: CommitSha) =>
@@ -650,7 +670,7 @@ export class CiMonitor extends Context.Service<
             head,
             applied: handoff.onGreen.length,
           });
-          const missing = missingLoopLabels(wait, handoff);
+          const missing = missingLabelsMessage(wait, handoff);
           // A merged pull request needs no label to move on.
           if (Option.isSome(missing) && observed.pullRequestState !== "merged") {
             yield* Effect.logWarning(
@@ -739,6 +759,7 @@ export class CiMonitor extends Context.Service<
           item: observation.projection.payload,
         });
         const inherited = handoff.onGreen;
+        const inheritedMissing = missingLoopLabels(handoff, wait.run.loop);
         const submission = yield* triggerSubmission(expressions, {
           ...fix,
           repository,
@@ -757,6 +778,7 @@ export class CiMonitor extends Context.Service<
             ...submission,
             ciFailureHead: Option.some(head),
             ciOnGreen: inherited,
+            ciInheritedMissingLabels: inheritedMissing,
           }),
         );
         yield* Effect.logInfo("CI fix routed through the fix loop's cycle budget", {
@@ -765,6 +787,10 @@ export class CiMonitor extends Context.Service<
           fixLoop: fix.loop.name,
           result: result._tag,
           inheritedActions: inherited.length,
+          inheritedLoopLabels: Option.match(inheritedMissing, {
+            onNone: () => "recorded",
+            onSome: ({ loop, reason }) => `${reason} for loop ${loop}`,
+          }),
           reason: failure.reason,
         });
         if (result._tag === "Queued") {
@@ -868,7 +894,7 @@ export class CiMonitor extends Context.Service<
           );
         const mutations = handoff.onGreen;
         yield* applyLabels(failed.repository, mutations);
-        const missing = missingLoopLabels(failed, handoff);
+        const missing = missingLabelsMessage(failed, handoff);
         if (Option.isSome(missing))
           yield* Effect.logWarning(
             "The applied CI labels lack those of the Run's Loop; the operator applies them",

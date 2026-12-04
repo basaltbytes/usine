@@ -42,17 +42,28 @@ export class CiPolicy extends Schema.Class<CiPolicy, Brand.Brand<"@usine/core/ci
 }) {}
 
 /**
- * A CI wait as the run records it: the pull request and pushed head that usine harvested from the
- * checkout, the fix loop and deadline of the loop's CI policy, and the label changes to apply when
- * CI on the head passes.
+ * Why a CI wait lacks the label changes of a Loop: `unconfigured` when the Loop wasn't configured
+ * when the Attempt ended, and `unrecorded` for a wait that an earlier version recorded, which read
+ * the Loop's `ci.on_green` only when CI passed.
  */
+export const CiMissingReason = Schema.Literals(["unconfigured", "unrecorded"]);
+export type CiMissingReason = typeof CiMissingReason.Type;
+
 /**
- * Whether the label changes of a CI wait include those of its Run's Loop: `recorded` when they do,
- * `unconfigured` when the Loop wasn't configured when the Attempt ended, and `unrecorded` for a
- * wait that an earlier version recorded, which read the Loop's `ci.on_green` only when CI passed.
+ * Whether the label changes of a CI wait include those of every Loop whose changes it carries:
+ * `recorded` when they do, or the `CiMissingReason` that they don't.
  */
-export const CiLoopLabels = Schema.Literals(["recorded", "unconfigured", "unrecorded"]);
+export const CiLoopLabels = Schema.Literals(["recorded", ...CiMissingReason.literals]);
 export type CiLoopLabels = typeof CiLoopLabels.Type;
+
+/** The Loop whose `labels.on_green` changes a CI wait lacks, and why. */
+export class CiMissingLoopLabels extends Schema.Class<
+  CiMissingLoopLabels,
+  Brand.Brand<"@usine/core/ci/CiMissingLoopLabels">
+>("CiMissingLoopLabels")({
+  loop: LoopName,
+  reason: CiMissingReason,
+}) {}
 
 /**
  * A CI wait as the run records it: the pull request and pushed head that usine harvested from the
@@ -69,7 +80,31 @@ export class CiHandoff extends Schema.Class<CiHandoff, Brand.Brand<"@usine/core/
   loopLabels: CiLoopLabels.pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeed<CiLoopLabels>("unrecorded")),
   ),
+  /**
+   * The Loop whose label changes the wait lacks when `loopLabels` isn't `recorded`: `None` for the
+   * Run's Loop, or the Loop of an earlier Run in the CI fix chain whose wait already lacked them.
+   */
+  missingLabelsOf: Schema.OptionFromOptionalKey(LoopName).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
 }) {}
+
+/**
+ * Returns the Loop whose label changes the CI wait `handoff` of a Run of `loop` lacks, and why, or
+ * `None` when the wait has them all.
+ */
+export const missingLoopLabels = (
+  handoff: CiHandoff,
+  loop: LoopName,
+): Option.Option<CiMissingLoopLabels> =>
+  handoff.loopLabels === "recorded"
+    ? Option.none()
+    : Option.some(
+        CiMissingLoopLabels.make({
+          loop: Option.getOrElse(handoff.missingLabelsOf, () => loop),
+          reason: handoff.loopLabels,
+        }),
+      );
 
 /**
  * Returns the label changes of `labels` for a CI wait on `pullRequest`: the changes on `item`, the
