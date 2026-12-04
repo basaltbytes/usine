@@ -468,6 +468,7 @@ it("lists a quarantined project loop by its loop name and keeps it until a rewri
       yield* sql`UPDATE usine_configuration_entities SET value = json_set(value, '$.value.outcomeLabels', json('["review"]')) WHERE key = 'loop:acme-project/implement'`;
       const quarantined = {
         name: "acme-project/implement",
+        file: "projects/acme-project/loops/implement.md",
         error: { message: RETIRED_OUTCOME_LABELS_MESSAGE },
       };
 
@@ -495,6 +496,12 @@ it("lists a quarantined project loop by its loop name and keeps it until a rewri
           quarantine: { message: RETIRED_OUTCOME_LABELS_MESSAGE },
         },
       });
+      // The quarantine belongs to its own key only.
+      for (const path of ["/entities/loop/acme-other%2Fimplement", "/entities/settings/instance"]) {
+        const unquarantined = yield* request("GET", path);
+        expect(unquarantined.status).toBe(200);
+        expect(unquarantined.body).not.toHaveProperty("quarantine");
+      }
 
       expect(
         (yield* request("PUT", "/entities/loop/acme-project%2Fimplement", {

@@ -1,6 +1,7 @@
+import { LoopName } from "@usine/core/loop";
 import { Option, Schema } from "effect";
 import { ConfigFileError, InstancePath } from "../file.ts";
-import { QuarantinedStoredLoop } from "../loop.ts";
+import { QuarantinedStoredLoop, loopPath } from "../loop.ts";
 import { REMOVED_KEYS, retiredLoopKeys, withoutEmptyOutcomeLabels } from "../parser.ts";
 import {
   ConfigurationChange,
@@ -79,7 +80,7 @@ export const retiredLoops = (entities: ReadonlyArray<ConfigurationEntity>): Reti
   const kept: Array<ConfigurationEntity> = [];
   const quarantined: Array<QuarantinedStoredLoop> = [];
   for (const entity of entities) {
-    const file = InstancePath.make(`loops/${entity.key.identifier}.md`);
+    const file = loopPath(LoopName.make(entity.key.identifier));
     const retired =
       entity.key.kind === "loop"
         ? Option.orElse(retiredLoopKeys(file, entity.value, "stored"), () =>

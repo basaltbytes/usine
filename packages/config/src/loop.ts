@@ -228,7 +228,7 @@ export class QuarantinedStoredLoop extends Schema.TaggedClass<
   QuarantinedStoredLoop,
   Brand.Brand<"@usine/config/loop/QuarantinedStoredLoop">
 >("QuarantinedLoop/QuarantinedStoredLoop")("QuarantinedStoredLoop", {
-  /** The loop's file path in the export format. */
+  /** The loop's file path in an exported instance folder, as `loopPath` returns it. */
   file: InstancePath,
   /** The validation failure that quarantines the loop. */
   error: ConfigFileError,
