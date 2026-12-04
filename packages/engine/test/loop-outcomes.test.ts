@@ -53,7 +53,7 @@ const githubItem = (number: number) => jsonKey(["github", "basaltbytes/usine", n
 
 describe("decideOutcome", () => {
   it("picks the outcome that the report's marker names", () => {
-    const decision = decideOutcome(outcomes, "[usine:outcome findings]\nTwo findings.");
+    const decision = decideOutcome(outcomes, "[usine:outcome findings]\nTwo findings.", "implied");
     assert(Option.isSome(decision));
     assert.deepStrictEqual(decision.value.outcomes, names);
     assert(Result.isSuccess(decision.value.picked));
@@ -62,7 +62,7 @@ describe("decideOutcome", () => {
   });
 
   it("picks no outcome for a report without a marker and names the loop's outcomes", () => {
-    const decision = decideOutcome(outcomes, "Posted the review.");
+    const decision = decideOutcome(outcomes, "Posted the review.", "implied");
     assert(Option.isSome(decision) && Result.isFailure(decision.value.picked));
     assert.strictEqual(decision.value.picked.failure.reason, "unmarked");
     const { message } = decision.value.picked.failure.failure;
@@ -71,7 +71,7 @@ describe("decideOutcome", () => {
   });
 
   it("picks no outcome for a name that the loop doesn't declare", () => {
-    const decision = decideOutcome(outcomes, "[usine:outcome approved] Looks good.");
+    const decision = decideOutcome(outcomes, "[usine:outcome approved] Looks good.", "implied");
     assert(Option.isSome(decision) && Result.isFailure(decision.value.picked));
     assert.strictEqual(decision.value.picked.failure.reason, "undeclared");
     const { message } = decision.value.picked.failure.failure;
@@ -80,14 +80,28 @@ describe("decideOutcome", () => {
   });
 
   it("picks a loop's only outcome without a marker", () => {
-    const decision = decideOutcome({ done: LoopOutcome.make({ when: "Done." }) }, "Finished.");
+    const decision = decideOutcome(
+      { done: LoopOutcome.make({ when: "Done." }) },
+      "Finished.",
+      "implied",
+    );
     assert(Option.isSome(decision) && Result.isSuccess(decision.value.picked));
     assert.strictEqual(decision.value.picked.success.name, "done");
     assert.strictEqual(decision.value.picked.success.by, "only-outcome");
   });
 
+  it("picks no outcome without a marker when the marker is required, even for one outcome", () => {
+    const decision = decideOutcome(
+      { done: LoopOutcome.make({ when: "Done." }) },
+      "Finished.",
+      "required",
+    );
+    assert(Option.isSome(decision) && Result.isFailure(decision.value.picked));
+    assert.strictEqual(decision.value.picked.failure.reason, "unmarked");
+  });
+
   it("returns None for a loop without outcomes", () => {
-    decideOutcome({}, "[usine:outcome passed]").pipe(Option.isNone, assert);
+    decideOutcome({}, "[usine:outcome passed]", "implied").pipe(Option.isNone, assert);
   });
 });
 

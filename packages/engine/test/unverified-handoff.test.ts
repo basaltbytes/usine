@@ -16,6 +16,7 @@ import type { StepExecution } from "../src/step-executor.ts";
 import { RunStore } from "../src/store/store.ts";
 import { withRunStore } from "./store/support.ts";
 import { submission } from "./support.ts";
+import { noGreenLabels } from "./store/fixtures.ts";
 
 class GhFailed extends Schema.TaggedError<GhFailed, { readonly Brand: unique symbol }>()(
   "GhFailed",
@@ -199,6 +200,7 @@ const finishHarvested = (
         execution.attempt,
         Result.succeed(StepResult.make({ message, ...harvest })),
         "UnlessUnmatched",
+        noGreenLabels,
       );
       const snapshot = yield* store.snapshot(runId);
       const failure = Option.flatMap(snapshot.attempts[0]?.outcome ?? Option.none(), (outcome) =>

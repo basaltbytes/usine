@@ -1,4 +1,4 @@
-import { Array as Arr, type Brand, Match, Option, Order, Schema } from "effect";
+import { Array as Arr, type Brand, Effect, Match, Option, Order, Schema } from "effect";
 import { AgentFailure, InfraFailure } from "./attempt/failure.ts";
 import { ItemNumber } from "./item.ts";
 import { jsonKey } from "./json-key.ts";
@@ -46,6 +46,19 @@ export class CiPolicy extends Schema.Class<CiPolicy, Brand.Brand<"@usine/core/ci
  * checkout, the fix loop and deadline of the loop's CI policy, and the label changes to apply when
  * CI on the head passes.
  */
+/**
+ * Whether the label changes of a CI wait include those of its Run's Loop: `recorded` when they do,
+ * `unconfigured` when the Loop wasn't configured when the Attempt ended, and `unrecorded` for a
+ * wait that an earlier version recorded, which read the Loop's `ci.on_green` only when CI passed.
+ */
+export const CiLoopLabels = Schema.Literals(["recorded", "unconfigured", "unrecorded"]);
+export type CiLoopLabels = typeof CiLoopLabels.Type;
+
+/**
+ * A CI wait as the run records it: the pull request and pushed head that usine harvested from the
+ * checkout, the fix loop and deadline of the loop's CI policy, and the label changes to apply when
+ * CI on the head passes.
+ */
 export class CiHandoff extends Schema.Class<CiHandoff, Brand.Brand<"@usine/core/ci/CiHandoff">>(
   "CiHandoff",
 )({
@@ -53,6 +66,9 @@ export class CiHandoff extends Schema.Class<CiHandoff, Brand.Brand<"@usine/core/
   head: CommitSha,
   ...CiPolicy.fields,
   onGreen: Schema.Array(CiLabelMutation),
+  loopLabels: CiLoopLabels.pipe(
+    Schema.withDecodingDefaultTypeKey(Effect.succeed<CiLoopLabels>("unrecorded")),
+  ),
 }) {}
 
 /**
@@ -83,6 +99,18 @@ export class CiPassed extends Schema.TaggedClass<
   CiPassed,
   Brand.Brand<"@usine/core/ci/CiPassed">
 >()("CiPassed", {}) {}
+
+/**
+ * CI passed for the recorded head, but the wait lacked the label changes of the Run's Loop, so the
+ * pull request may lack the labels that move it on. The operator applies them.
+ */
+export class CiPassedWithoutLabels extends Schema.TaggedClass<
+  CiPassedWithoutLabels,
+  Brand.Brand<"@usine/core/ci/CiPassedWithoutLabels">
+>()("CiPassedWithoutLabels", {
+  /** An operator-facing explanation of which label changes usine didn't apply. */
+  message: Schema.NonEmptyString,
+}) {}
 
 /** CI failed without an admitted fix. */
 export class CiFailed extends Schema.TaggedClass<
@@ -139,6 +167,7 @@ export class CiPullRequestClosed extends Schema.TaggedClass<
 /** A terminal observation of the recorded head's CI. */
 export const CiResolution = Schema.Union([
   CiPassed,
+  CiPassedWithoutLabels,
   CiFailed,
   CiTimedOut,
   CiIncomplete,
@@ -179,6 +208,33 @@ export class BranchNotAtHead extends Schema.TaggedClass<
   head: CommitSha,
 }) {}
 
+/**
+ * The checkout's HEAD wasn't the head that the agent's CI handoff named. Versions with a CI
+ * handoff recorded it; the schema decodes their results.
+ */
+export class HeadMismatch extends Schema.TaggedClass<
+  HeadMismatch,
+  Brand.Brand<"@usine/core/ci/HeadMismatch">
+>()("HeadMismatch", {
+  pullRequest: ItemNumber,
+  /** The head that the handoff named. */
+  handedOff: CommitSha,
+  head: CommitSha,
+}) {}
+
+/**
+ * The pull request that the agent's CI handoff named was closed or merged. Versions with a CI
+ * handoff recorded it; the schema decodes their results.
+ */
+export class PullRequestNotOpen extends Schema.TaggedClass<
+  PullRequestNotOpen,
+  Brand.Brand<"@usine/core/ci/PullRequestNotOpen">
+>()("PullRequestNotOpen", {
+  pullRequest: ItemNumber,
+  /** The pull request's state on GitHub, such as `closed`. */
+  state: Schema.NonEmptyString,
+}) {}
+
 /** A GitHub API read failed after retries or returned invalid output after retries. */
 export class GitHubReadFailed extends Schema.TaggedClass<
   GitHubReadFailed,
@@ -214,6 +270,8 @@ export const UnverifiedHandoff = Schema.Union([
   GitHubReadFailed,
   GitReadFailed,
   VerificationTimedOut,
+  HeadMismatch,
+  PullRequestNotOpen,
 ]);
 export type UnverifiedHandoff = typeof UnverifiedHandoff.Type;
 
@@ -236,6 +294,9 @@ export const describeUnverifiedHandoff = (reason: UnverifiedHandoff): string =>
     GitReadFailed: ({ message }) => `git couldn't read the checkout or origin: ${message}`,
     VerificationTimedOut: ({ seconds }) =>
       `the git and GitHub reads didn't finish within ${seconds} seconds`,
+    HeadMismatch: ({ pullRequest, handedOff, head }) =>
+      `the handoff named head ${handedOff} for pull request #${pullRequest}, but the checkout's HEAD was ${head}`,
+    PullRequestNotOpen: ({ pullRequest, state }) => `pull request #${pullRequest} was ${state}`,
   });
 
 const isReadFailure = Schema.is(

@@ -14,6 +14,7 @@ import { WorkerName } from "@usine/core/worker";
 import { Effect, Option, Result } from "effect";
 import { RunStore } from "../../src/store/store.ts";
 import { lifecycleSubmission, withRunStore } from "./support.ts";
+import { noGreenLabels } from "./fixtures.ts";
 
 const runId = RunId.make("refused-push");
 const failure = GitHubPushFailure.make({
@@ -50,6 +51,7 @@ it.live.each(["completion", "restart", "closed"] as const)(
             attempt,
             Result.fail(AgentFailure.make({ message: "Agent stopped" })),
             "UnlessUnmatched",
+            noGreenLabels,
           );
         yield* store.recordSalvage(attempt.id, retained);
         if (phase === "completion") {
@@ -57,6 +59,7 @@ it.live.each(["completion", "restart", "closed"] as const)(
             attempt,
             Result.fail(AgentFailure.make({ message: "Agent stopped" })),
             "UnlessUnmatched",
+            noGreenLabels,
           );
           assert.strictEqual(decision._tag, "RunFailed");
         } else if (phase === "restart") {
@@ -143,7 +146,7 @@ for (const [stop, phase] of [
         assert(started._tag === "AttemptStarted");
         const attempt = started.execution.attempt;
         if (phase === "before") yield* store.recordSalvage(attempt.id, retained);
-        yield* store.finishAttempt(attempt, Result.fail(stop), "UnlessUnmatched");
+        yield* store.finishAttempt(attempt, Result.fail(stop), "UnlessUnmatched", noGreenLabels);
         if (phase === "after") yield* store.recordSalvage(attempt.id, retained);
         const next = (id: string) =>
           Submission.make({

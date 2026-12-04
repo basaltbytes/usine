@@ -14,7 +14,7 @@ import { TestClock } from "effect/testing";
 import { Submission } from "../../src/engine/submission.ts";
 import { RunReader } from "../../src/run-reader/run-reader.ts";
 import { RunStore } from "../../src/store/store.ts";
-import { lifecycleSubmission } from "../store/fixtures.ts";
+import { lifecycleSubmission, noGreenLabels } from "../store/fixtures.ts";
 import { type PersistenceAdapter, withPersistence } from "./adapter.ts";
 
 export const runReaderContract = (adapter: PersistenceAdapter) => {
@@ -62,6 +62,7 @@ export const runReaderContract = (adapter: PersistenceAdapter) => {
                 attempt,
                 Result.succeed(StepResult.make({ message: "Done", facts: [] })),
                 "UnlessUnmatched",
+                noGreenLabels,
               )
               .pipe(Effect.tap(() => Effect.sleep("5 millis")));
 
@@ -186,6 +187,7 @@ export const runReaderContract = (adapter: PersistenceAdapter) => {
                     StepResult.make({ message: "Done", facts: index === 0 ? [link] : [] }),
                   ),
                   "UnlessUnmatched",
+                  noGreenLabels,
                 );
               yield* TestClock.adjust("1 second");
             }

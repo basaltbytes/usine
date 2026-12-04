@@ -52,6 +52,27 @@ export const ciWithGreenLabels = (path: ReadonlyArray<string>) =>
   });
 
 /**
+ * Rejects outcomes on a loop with a CI policy that a pull request doesn't trigger. Its attempt
+ * pushes a pull request that CI decides, so no outcome would apply. `path` names the field in the
+ * reported path.
+ */
+export const ciOutcomesOnPullRequestLoops = (path: ReadonlyArray<string>) =>
+  Schema.makeFilter<{
+    readonly trigger: { readonly on: string };
+    readonly ci: Option.Option<unknown>;
+    readonly labels: Option.Option<{ readonly outcomes: Option.Option<unknown> }>;
+  }>(
+    ({ trigger, ci, labels }) =>
+      trigger.on === "pr" ||
+      Option.isNone(ci) ||
+      Option.isNone(Option.flatMap(labels, ({ outcomes }) => outcomes)) || {
+        path,
+        issue:
+          "Expected no outcomes on an issue loop with a CI policy: CI decides each run, so no outcome applies. Remove ci or labels.outcomes",
+      },
+  );
+
+/**
  * Rejects a pull request change in `on_green` on a pull request loop, whose item is the pull
  * request. `path` names the field in the reported path.
  */

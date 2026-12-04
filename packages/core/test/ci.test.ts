@@ -1,6 +1,12 @@
 import { assert, it } from "@effect/vitest";
-import { Option } from "effect";
-import { CiLabelMutation, greenLabelMutations } from "../src/ci.ts";
+import { Effect, Option, Schema } from "effect";
+import {
+  CiHandoff,
+  CiLabelMutation,
+  describeUnverifiedHandoff,
+  greenLabelMutations,
+  UnverifiedHandoff,
+} from "../src/ci.ts";
 import { ItemNumber } from "../src/item.ts";
 import { GitHubLabelName } from "../src/label.ts";
 import { LoopGreenLabels, LoopLabelChange } from "../src/loop.ts";
@@ -38,3 +44,40 @@ it("applies a pull request loop's change once when its item is the pull request"
     CiLabelMutation.make({ item: pullRequest, add: labels("ready-for-review"), remove: [] }),
   ]);
 });
+
+it.effect("decodes a CI wait that an earlier version recorded as lacking the loop's labels", () =>
+  Effect.gen(function* () {
+    const head = "a".repeat(40);
+    const stored = { pullRequest: 71, head, fixLoop: "fix", timeoutSeconds: 3600, onGreen: [] };
+    const decode = Schema.decodeUnknownEffect(CiHandoff);
+    assert.strictEqual((yield* decode(stored)).loopLabels, "unrecorded");
+    assert.strictEqual(
+      (yield* decode({ ...stored, loopLabels: "recorded" })).loopLabels,
+      "recorded",
+    );
+  }),
+);
+
+it.effect.each([
+  {
+    stored: {
+      _tag: "HeadMismatch",
+      pullRequest: 71,
+      handedOff: "c".repeat(40),
+      head: "a".repeat(40),
+    },
+    described: `the handoff named head ${"c".repeat(40)} for pull request #71`,
+  },
+  {
+    stored: { _tag: "PullRequestNotOpen", pullRequest: 71, state: "closed" },
+    described: "pull request #71 was closed",
+  },
+])(
+  "decodes and describes $stored._tag, which versions with a CI handoff recorded",
+  ({ stored, described }) =>
+    Effect.gen(function* () {
+      const reason = yield* Schema.decodeUnknownEffect(UnverifiedHandoff)(stored);
+      assert.strictEqual(reason._tag, stored._tag);
+      assert.include(describeUnverifiedHandoff(reason), described);
+    }),
+);

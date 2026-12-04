@@ -1,11 +1,11 @@
 import type { AttemptId } from "@usine/core/attempt";
 import type { ItemKey, ItemNumber } from "@usine/core/item";
-import type {
+import {
   LoopGreenLabels,
-  LoopLabelChange,
-  LoopName,
-  LoopOutcomes,
-  LoopStageMoment,
+  type LoopLabelChange,
+  type LoopName,
+  type LoopOutcomes,
+  type LoopStageMoment,
 } from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
 import { and, asc, eq, gte, inArray, isNotNull } from "drizzle-orm";
@@ -38,7 +38,7 @@ export class LoopLabelWriter extends Context.Service<
     readonly outcomes: (loop: LoopName) => Effect.Effect<Option.Option<LoopOutcomes>>;
     /**
      * Returns the label changes that the current definition of `loop` declares for a passed CI,
-     * or `None` when it declares none or the Loop isn't configured anymore.
+     * with no change when it declares none, or `None` when the Loop isn't configured anymore.
      */
     readonly onGreen: (loop: LoopName) => Effect.Effect<Option.Option<LoopGreenLabels>>;
     /**
@@ -57,7 +57,7 @@ export class LoopLabelWriter extends Context.Service<
   static readonly none: Layer.Layer<LoopLabelWriter> = Layer.succeed(LoopLabelWriter)({
     declared: () => Effect.succeedNone,
     outcomes: () => Effect.succeedNone,
-    onGreen: () => Effect.succeedNone,
+    onGreen: () => Effect.succeedSome(LoopGreenLabels.make({})),
     apply: () => Effect.void,
   });
 }

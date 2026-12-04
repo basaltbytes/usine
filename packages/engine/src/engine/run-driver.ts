@@ -38,7 +38,7 @@ import type {
   RunRetryBlockedError,
   RunStoreError,
 } from "./error.ts";
-import type { FinishDecision } from "./lifecycle.ts";
+import type { CiGreenLabels, FinishDecision } from "./lifecycle.ts";
 import { loopLabelsFor } from "./loop-labels.ts";
 import { outcomeResultFor } from "./outcome.ts";
 import { loopPauseHoldFor } from "./loop-pause.ts";
@@ -462,8 +462,11 @@ export class RunDriver extends Context.Service<
         submission: Submission,
       ) {
         yield* Effect.annotateCurrentSpan({ attemptId: attempt.id, runId: attempt.runId });
+        const item = Option.map(
+          Schema.decodeOption(GitHubItemKey)(submission.itemKey),
+          ([, , number]) => number,
+        );
         if (Result.isSuccess(completion) && completion.success.outputs.length > 0) {
-          const item = Schema.decodeOption(GitHubItemKey)(submission.itemKey);
           yield* outputs
             .write(
               StepOutputContext.make({
@@ -471,18 +474,20 @@ export class RunDriver extends Context.Service<
                 runId: attempt.runId,
                 stepName: attempt.stepName,
                 repository: submission.repository,
-                itemNumber: Option.map(item, (key) => key[2]),
+                itemNumber: item,
               }),
               completion.success.outputs,
             )
             .pipe(retryingStore(attempt.runId, "write the step outputs"));
         }
         const { result, picked } = yield* outcomeResult(attempt, completion, submission);
-        // A success without an outcome on a Loop with a CI policy can start a CI wait.
-        const greenLabels =
-          Result.isSuccess(result) && Option.isSome(submission.ciPolicy) && Option.isNone(picked)
+        const greenLabels: CiGreenLabels = {
+          inherited: submission.ciOnGreen,
+          loop: Option.isSome(submission.ciPolicy)
             ? yield* labelWriter.onGreen(submission.loop)
-            : Option.none();
+            : Option.none(),
+          item,
+        };
         return yield* loopLabels.finish(
           attempt,
           result,

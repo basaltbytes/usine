@@ -3,11 +3,12 @@ import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
-import { LoopName } from "@usine/core/loop";
+import { LoopGreenLabels, LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
-import { DateTime } from "effect";
+import { DateTime, Option } from "effect";
 
+import type { CiGreenLabels } from "../../src/engine/lifecycle.ts";
 import { Submission } from "../../src/engine/submission.ts";
 
 export const testAgent = Agent.make({
@@ -36,3 +37,10 @@ export const lifecycleSubmission = Submission.make({
   task: AttemptTask.make("Exercise the Run lifecycle"),
   agent: testAgent,
 });
+
+/** The label changes of a Run whose Loop changes no label when CI passes and inherited none. */
+export const noGreenLabels: CiGreenLabels = {
+  inherited: [],
+  loop: Option.some(LoopGreenLabels.make({})),
+  item: Option.none(),
+};

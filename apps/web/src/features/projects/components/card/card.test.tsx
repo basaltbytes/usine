@@ -704,6 +704,7 @@ it("links the waiting board run to its pushed pull request checks", () => {
       fixLoop: LoopName.make("fix"),
       timeoutSeconds: 3600,
       onGreen: [],
+      loopLabels: "recorded",
     }),
   });
   const markup = renderToStaticMarkup(<RunLine run={run} />);

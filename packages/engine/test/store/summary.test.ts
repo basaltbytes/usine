@@ -25,6 +25,7 @@ import { RunReader } from "../../src/run-reader/run-reader.ts";
 import { RunStore } from "../../src/store/store.ts";
 import { lifecycleSubmission } from "./support.ts";
 import { undeclaredPools } from "../support.ts";
+import { noGreenLabels } from "./fixtures.ts";
 
 it.live("board stays coherent when completion commits before reading loop history", () =>
   Effect.gen(function* () {
@@ -60,6 +61,7 @@ it.live("board stays coherent when completion commits before reading loop histor
                 StepResult.make({ message: "Completed during summary read", facts: [] }),
               ),
               "UnlessUnmatched",
+              noGreenLabels,
             );
             changed = true;
           }).pipe(Effect.orDie),
@@ -195,6 +197,7 @@ it.effect(
                     }),
                   ),
               "UnlessUnmatched",
+              noGreenLabels,
             );
           if (index === 2)
             yield* store.resolveFailure(runId, started.execution.attempt.id, Option.none());

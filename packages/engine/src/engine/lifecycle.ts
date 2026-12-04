@@ -1,5 +1,5 @@
 import { type Agent, sameAgent } from "@usine/core/agent";
-import type { OutcomeName } from "@usine/core/loop";
+import type { LoopGreenLabels, OutcomeName } from "@usine/core/loop";
 import type { CommitSha } from "@usine/core/repository";
 import { ItemNumber } from "@usine/core/item";
 import type { OperatorActor } from "@usine/core/operator";
@@ -15,6 +15,8 @@ import {
   CiHandoff,
   type CiLabelMutation,
   type CiPolicy,
+  distinctLabelMutations,
+  greenLabelMutations,
   unverifiedHandoffFailure,
 } from "@usine/core/ci";
 import { AttemptFailure, AgentFailure, type InfraFailure } from "@usine/core/attempt/failure";
@@ -170,10 +172,26 @@ const failRunningAttempt = (
 };
 
 /**
- * Returns the label changes that a CI wait on `pullRequest` applies when CI passes: those that a CI
- * fix inherited, then those that the Run's Loop declares.
+ * The label changes that a CI wait started by an Attempt applies when CI passes: `inherited`, which
+ * a CI fix took over from its source wait, then the Loop's `labels.on_green` for `item`, the Item
+ * that started the Run, and the waited pull request. `loop` is `None` when the Loop isn't
+ * configured anymore, and for a Run without a CI policy, which starts no wait.
  */
-export type GreenLabels = (pullRequest: ItemNumber) => ReadonlyArray<CiLabelMutation>;
+export interface CiGreenLabels {
+  readonly inherited: ReadonlyArray<CiLabelMutation>;
+  readonly loop: Option.Option<LoopGreenLabels>;
+  readonly item: Option.Option<ItemNumber>;
+}
+
+/** Returns the label changes of `labels` for a CI wait on `pullRequest`, without repeats. */
+const ciWaitLabels = (labels: CiGreenLabels, pullRequest: ItemNumber) =>
+  distinctLabelMutations([
+    ...labels.inherited,
+    ...Option.match(labels.loop, {
+      onNone: () => [],
+      onSome: (declared) => greenLabelMutations(declared, labels.item, pullRequest),
+    }),
+  ]);
 
 /**
  * Returns the changes for the executor result of `attemptId`. A capacity refusal always retries;
@@ -182,14 +200,15 @@ export type GreenLabels = (pullRequest: ItemNumber) => ReadonlyArray<CiLabelMuta
  * applicable Loop outcome fails with its failure. A success with an outcome, or of a Loop without
  * a CI `policy`, succeeds. Any other success waits for CI on the pull request that harvesting
  * verified at the pushed head, with the label changes of `greenLabels`, or fails with the reason
- * in the result's `unverifiedHandoff`.
+ * in the result's `unverifiedHandoff`. A wait without the Loop's labels records that they're
+ * missing, so that green CI asks the operator for them.
  */
 export const finishAttempt = (
   current: RunProgress,
   attemptId: AttemptId,
   result: AttemptResult,
-  policy: Option.Option<CiPolicy> = Option.none(),
-  greenLabels: GreenLabels = () => [],
+  policy: Option.Option<CiPolicy>,
+  greenLabels: CiGreenLabels,
 ): FinishDecision => {
   const running = runningAttempt(current, attemptId);
   if (Result.isFailure(running)) return running.failure;
@@ -248,7 +267,8 @@ export const finishAttempt = (
         ...policy.value,
         pullRequest,
         head: pushed.head.value,
-        onGreen: greenLabels(pullRequest),
+        onGreen: ciWaitLabels(greenLabels, pullRequest),
+        loopLabels: Option.isSome(greenLabels.loop) ? "recorded" : "unconfigured",
       }),
     }),
     result: completed.success,

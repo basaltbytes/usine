@@ -64,6 +64,7 @@ import {
   withInstance,
   undeclaredPools,
 } from "./support.ts";
+import { noGreenLabels } from "./store/fixtures.ts";
 
 const POSTED_COMMENT = "https://github.com/acme/demo/issues/57#issuecomment-1";
 
@@ -1481,6 +1482,7 @@ describe("engine restart", () => {
                 failing,
                 Result.fail(AgentFailure.make({ message: "needs the operator" })),
                 "UnlessUnmatched",
+                noGreenLabels,
               );
               const canceling = yield* begin(canceled, canceledRunId);
               yield* store.cancel(canceledRunId);
@@ -1783,6 +1785,7 @@ describe("engine restart", () => {
               started.execution.attempt,
               Result.fail(AgentFailure.make({ message: "needs the operator" })),
               "UnlessUnmatched",
+              noGreenLabels,
             );
             yield* store.retry(runId, plainRetry, Option.none());
           }),
@@ -1833,6 +1836,7 @@ describe("engine restart", () => {
                 interrupted.execution.attempt,
                 Result.fail(InfraFailure.make({ message: "worker lost", cause: "test" })),
                 "UnlessUnmatched",
+                noGreenLabels,
               );
               assert.strictEqual(decision._tag, "RetryAttempt");
               // This Run closed with an Event queued behind it, before its continuation ran.
@@ -1850,6 +1854,7 @@ describe("engine restart", () => {
                 started.execution.attempt,
                 Result.succeed(stepResult("closed before the crash")),
                 "UnlessUnmatched",
+                noGreenLabels,
               );
             }),
           );

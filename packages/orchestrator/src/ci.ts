@@ -10,6 +10,7 @@ import {
   CiIncomplete,
   type CiLabelMutation,
   CiPassed,
+  CiPassedWithoutLabels,
   CiPullRequestClosed,
   CiSuperseded,
   CiTimedOut,
@@ -215,6 +216,22 @@ const pullRequestUrl = (repository: RepositoryName, pullRequest: number) =>
 
 const checksUrl = (repository: RepositoryName, pullRequest: number) =>
   `${pullRequestUrl(repository, pullRequest)}/checks`;
+
+/**
+ * Returns the operator-facing explanation of why the label changes of the CI wait `handoff` lack
+ * those of the Run's Loop, or `None` when they include them.
+ */
+const missingLoopLabels = (wait: RunSnapshot, handoff: CiHandoff): Option.Option<string> => {
+  const { head, pullRequest, loopLabels } = handoff;
+  if (loopLabels === "recorded") return Option.none();
+  const reason =
+    loopLabels === "unconfigured"
+      ? `loop ${wait.run.loop} wasn't configured when the attempt ended, so the wait has none of its labels.on_green changes`
+      : `an earlier version of usine recorded this CI wait and read loop ${wait.run.loop}'s ci.on_green only when CI passed, and ci.on_green was removed`;
+  return Option.some(
+    `CI passed on head ${head}, and usine applied the ${handoff.onGreen.length} label changes that the CI wait recorded, but ${reason}. Apply the loop's labels to pull request #${pullRequest} or its issue by hand, then mark the failure resolved. Pull request: ${pullRequestUrl(wait.repository, pullRequest)}`,
+  );
+};
 
 const afterGreen = (head: CommitSha) =>
   `After CI on head ${head} passes, apply the completion labels from Needs attention.`;
@@ -633,6 +650,19 @@ export class CiMonitor extends Context.Service<
             head,
             applied: handoff.onGreen.length,
           });
+          const missing = missingLoopLabels(wait, handoff);
+          // A merged pull request needs no label to move on.
+          if (Option.isSome(missing) && observed.pullRequestState !== "merged") {
+            yield* Effect.logWarning(
+              "CI passed, but the CI wait lacks the label changes of the Run's Loop; the run needs attention",
+              { runId, head, pullRequest, loopLabels: handoff.loopLabels },
+            );
+            return yield* engine.settleCi(
+              runId,
+              head,
+              CiPassedWithoutLabels.make({ message: missing.value }),
+            );
+          }
           return yield* engine.settleCi(runId, head, CiPassed.make());
         }
         const failureReason =
@@ -838,6 +868,12 @@ export class CiMonitor extends Context.Service<
           );
         const mutations = handoff.onGreen;
         yield* applyLabels(failed.repository, mutations);
+        const missing = missingLoopLabels(failed, handoff);
+        if (Option.isSome(missing))
+          yield* Effect.logWarning(
+            "The applied CI labels lack those of the Run's Loop; the operator applies them",
+            { runId, attemptId, head, pullRequest, detail: missing.value },
+          );
         yield* engine.resolveFailure(runId, attemptId, operator);
         yield* Effect.logInfo(
           "CI on the recorded head passed after its wait ended; completion labels applied and the failure resolved",

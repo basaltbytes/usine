@@ -624,6 +624,45 @@ it.live("green CI applies the loop's labels and none from a report's old CI hand
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
+// The development loop isn't configured when its Attempt ends, so the wait lacks its labels.
+it.live.each([
+  { pullRequestState: "open" as const, state: "Failed", attention: true },
+  { pullRequestState: "merged" as const, state: "Succeeded", attention: false },
+])(
+  "green CI on a wait without the loop's labels on a $pullRequestState pull request ends $state",
+  ({ pullRequestState, state, attention }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const setup = yield* scenario(3600, undefined, undefined, "prose", {});
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const runId = yield* openWait(setup.timeoutSeconds);
+          const waiting = yield* engine.inspect(runId);
+          assert(waiting.run.state._tag === "AwaitingCi");
+          assert.strictEqual(waiting.run.state.handoff.loopLabels, "unconfigured");
+          yield* Ref.set(
+            setup.observed,
+            CheckSnapshot.make({ pullRequestState, head, state: "success" }),
+          );
+          const fixtureInstance = yield* instance;
+          yield* (yield* CiMonitor).reconcile(fixtureInstance, Option.none());
+          const settled = yield* engine.inspect(runId);
+          assert.strictEqual(settled.run.state._tag, state);
+          assert.strictEqual(
+            runNeedsAttention(runView(settled, new Set(), declaredWorkers([])), false),
+            attention,
+          );
+          if (attention) {
+            const outcome = Option.getOrNull(settled.attempts.at(-1)?.outcome ?? Option.none());
+            assert(outcome?._tag === "Failed" && outcome.failure._tag === "AgentFailure");
+            assert.include(outcome.failure.message, "loop development wasn't configured");
+            assert.include(outcome.failure.message, "pull request #815");
+          }
+        }).pipe(Effect.provide(setup.runtime));
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.live("reports CI observation failures after a repository is removed from configuration", () =>
   Effect.scoped(
     Effect.gen(function* () {

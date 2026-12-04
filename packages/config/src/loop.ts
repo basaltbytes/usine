@@ -21,6 +21,7 @@ import {
 import { environmentFor } from "./payload-slices.ts";
 import { InstancePath, ConfigFileError } from "./file.ts";
 import {
+  ciOutcomesOnPullRequestLoops,
   ciWithGreenLabels,
   disjointLabelChanges,
   nonBlankString,
@@ -195,6 +196,7 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
     scheduleWithoutLabels("labels"),
     ciWithGreenLabels(["labels", "onGreen"]),
     pullRequestGreenLabels(["labels", "onGreen", "pullRequest"]),
+    ciOutcomesOnPullRequestLoops(["labels", "outcomes"]),
     disjointLabelChanges("labels", {
       onStart: "onStart",
       onQuestion: "onQuestion",

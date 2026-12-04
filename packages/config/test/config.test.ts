@@ -1703,6 +1703,13 @@ workers:
       expect(
         Option.flatMap(fix.labels, ({ outcomes }) => outcomes).pipe(Option.map(Object.keys)),
       ).toStrictEqual(Option.some(["nothing-to-fix"]));
+
+      const scheduled = yield* parser.parseLoopFile(
+        InstancePath.make("loops/nightly.md"),
+        `---\ntrigger: { on: schedule, cron: "0 9 * * *", tz: UTC, if: 'true' }\nagent: developer\nci:\n  fix_loop: fix\n  timeout_seconds: 60\n---\nDevelop.`,
+      );
+      expect(Option.isSome(scheduled.ci)).toBe(true);
+      expect(scheduled.labels).toStrictEqual(Option.none());
     }).pipe(Effect.provide(parserLayer)),
   );
 
@@ -1745,12 +1752,26 @@ workers:
           'not both; "done" is in both',
           ["labels", "on_green", "remove"],
         ],
+        [
+          "issue",
+          `${ci}labels:\n  on_green: {}\n  outcomes:\n    nothing-to-fix:\n      when: CI has nothing to fix.\n`,
+          "Expected no outcomes on an issue loop with a CI policy",
+          ["labels", "outcomes"],
+        ],
       ] as const) {
         const failure = yield* parser.parseLoopFile(file, source(stream, fields)).pipe(Effect.flip);
         expect(failure.stage).toBe("schema");
         expect(failure.message).toContain(message);
         expect(failure.details?.map(({ path }) => path)).toContainEqual(path);
       }
+      const scheduled = yield* parser
+        .parseLoopFile(
+          InstancePath.make("loops/nightly.md"),
+          `---\ntrigger: { on: schedule, cron: "0 9 * * *", tz: UTC, if: 'true' }\nagent: developer\n${ci}labels:\n  on_green: {}\n---\nDevelop.`,
+        )
+        .pipe(Effect.flip);
+      expect(scheduled.message).toContain("Expected no label changes on a schedule loop");
+      expect(scheduled.details?.map(({ path }) => path)).toContainEqual(["labels"]);
     }).pipe(Effect.provide(parserLayer)),
   );
 

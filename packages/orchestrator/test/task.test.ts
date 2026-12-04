@@ -759,6 +759,7 @@ describe("Task view", () => {
               fixLoop: LoopName.make("fix-ci"),
               timeoutSeconds: 1800,
               onGreen: [],
+              loopLabels: "recorded",
             }),
           }),
         }),

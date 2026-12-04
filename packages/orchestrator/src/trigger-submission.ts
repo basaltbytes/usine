@@ -119,17 +119,23 @@ export const LABEL_INSTRUCTIONS =
   "\n\nusine moves the labels of this issue or pull request. Do not add or remove labels.";
 
 /**
- * Returns the list that tells the agent how to end its final report with one of `outcomes`: one
- * line per outcome with its marker and its `when` text on one line. On a loop with a CI policy,
- * the list says that an outcome applies only when the agent pushes no commit. Returns `None` for
- * one outcome of a loop without a CI policy, which needs no marker.
+ * Who ends a run of a loop: `ci` on a loop with a CI policy, where an outcome applies only when
+ * the agent pushes no commit, or the agent's `report` otherwise.
  */
-const outcomeInstructions = (outcomes: LoopOutcomes, ci: boolean): Option.Option<string> => {
+type RunEnding = "ci" | "report";
+
+/**
+ * Returns the list that tells the agent how to end its final report with one of `outcomes`: one
+ * line per outcome with its marker and its `when` text on one line. With `ending` `ci`, the list
+ * says that an outcome applies only when the agent pushes no commit. Returns `None` for one
+ * outcome that the `report` ends a run with, which needs no marker.
+ */
+const outcomeInstructions = (outcomes: LoopOutcomes, ending: RunEnding): Option.Option<string> => {
   const lines = Object.entries(outcomes).map(
     ([name, { when }]) =>
       `- ${outcomeMarker(OutcomeName.make(name))}: ${when.trim().replace(/\s+/gu, " ")}`,
   );
-  if (ci)
+  if (ending === "ci")
     return Option.some(
       Schema.NonEmptyString.make(
         `\n\nIf you push no commit to the pull request, CI doesn't run again, so start your final report with the marker of the outcome that matches how your work ended. usine then applies the outcome's label changes. When you push a commit, CI decides and usine ignores the marker. A question or blocker marker takes precedence.\n${lines.join("\n")}`,
@@ -157,7 +163,7 @@ export const withGeneratedInstructions = (
   const labels = Option.isSome(loop.labels) ? LABEL_INSTRUCTIONS : "";
   const outcomes = Option.flatMap(
     Option.flatMap(loop.labels, (declared) => declared.outcomes),
-    (declared) => outcomeInstructions(declared, Option.isSome(loop.ci)),
+    (declared) => outcomeInstructions(declared, Option.isSome(loop.ci) ? "ci" : "report"),
   );
   const instructions = Option.map(loop.ci, () => CI_INSTRUCTIONS);
   return {

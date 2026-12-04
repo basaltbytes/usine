@@ -114,17 +114,29 @@ const harvest = (
   );
 };
 
-/** Returns GitHub's REST response for an open pull request of `acme/demo` whose head is `sha`. */
+/**
+ * Returns GitHub's REST response for a pull request into `acme/demo`, which has repository ID 1,
+ * whose head is `sha`. It's open and comes from `acme/demo` unless `state`, `mergedAt`, or `repo`
+ * say otherwise.
+ */
 const pullResponse = (
   number: number,
   sha: CommitSha,
-  { state = "open", mergedAt = null }: { state?: string; mergedAt?: string | null } = {},
+  {
+    state = "open",
+    mergedAt = null,
+    repo = { id: 1, full_name: "acme/demo" },
+  }: {
+    state?: string;
+    mergedAt?: string | null;
+    repo?: { readonly id: number; readonly full_name: string };
+  } = {},
 ) => ({
   number,
   html_url: `https://github.com/acme/demo/pull/${number}`,
   state,
   merged_at: mergedAt,
-  head: { sha, ref: "usine/fix", repo: { id: 1, full_name: "acme/demo" } },
+  head: { sha, ref: "usine/fix", repo },
   base: { repo: { id: 1 } },
 });
 
@@ -207,6 +219,52 @@ describe("harvesting an Attempt's facts", () => {
         assert.deepStrictEqual(
           Option.map(unverifiedHandoff, ({ _tag }) => _tag),
           verified.length === 0 ? Option.some("PullRequestNotFound") : Option.none(),
+        );
+      }),
+  );
+
+  it.effect.each([
+    {
+      pullRequest: "from a renamed repository with the Run's repository ID",
+      response: { repo: { id: 1, full_name: "acme/renamed" } },
+      verified: [71],
+      reason: Option.none(),
+    },
+    {
+      pullRequest: "from another repository",
+      response: { repo: { id: 2, full_name: "someone/demo" } },
+      verified: [],
+      reason: Option.some("RepositoryMismatch"),
+    },
+    {
+      pullRequest: "that is closed",
+      response: { state: "closed" },
+      verified: [],
+      reason: Option.some("PullRequestNotFound"),
+    },
+    {
+      pullRequest: "that is merged",
+      response: { state: "closed", mergedAt: "2026-10-19T12:01:00Z" },
+      verified: [],
+      reason: Option.some("PullRequestNotFound"),
+    },
+  ])(
+    "verifies a detached HEAD's pull request ref read by number only if it's open from the Run's repository: $pullRequest",
+    ({ response, verified, reason }) =>
+      Effect.gen(function* () {
+        const { facts, unverifiedHandoff } = yield* harvest(
+          [`${HEAD}\trefs/pull/71/head`],
+          NEVER_ASKED,
+          [[PULL_71, Effect.succeed([jsonKey(pullResponse(71, HEAD, response))])]],
+          { ...spec, requiresCi: true },
+        );
+        assert.deepStrictEqual(
+          facts.flatMap((fact) => (fact._tag === "PullRequest" ? [fact.number] : [])),
+          verified,
+        );
+        assert.deepStrictEqual(
+          Option.map(unverifiedHandoff, ({ _tag }) => _tag),
+          reason,
         );
       }),
   );

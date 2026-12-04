@@ -47,6 +47,7 @@ import {
   withInstance,
   undeclaredPools,
 } from "./support.ts";
+import { noGreenLabels } from "./store/fixtures.ts";
 
 const head = CommitSha.make("a".repeat(40));
 const policy = CiPolicy.make({ fixLoop: LoopName.make("fix"), timeoutSeconds: 3600 });
@@ -454,6 +455,7 @@ it.live(
               started.execution.attempt,
               Result.succeed(stepResult("Completed")),
               "UnlessUnmatched",
+              noGreenLabels,
             );
             const labelEvent = Submission.make({
               ...submission({ number: 2 }),
@@ -543,6 +545,7 @@ it.live("a reset replays a blocked CI fix that was ignored as superseded", () =>
             started.execution.attempt,
             Result.succeed(stepResult("Completed")),
             "UnlessUnmatched",
+            noGreenLabels,
           );
           const exhausted = yield* store.recordAndClaim(labelEvent, RunId.make("exhausted"));
           assert(exhausted.result._tag === "CycleBlocked");
@@ -662,6 +665,7 @@ it.live(
               started.execution.attempt,
               Result.succeed(stepResult("Completed")),
               "UnlessUnmatched",
+              noGreenLabels,
             );
           }),
         );
@@ -713,6 +717,7 @@ it.live("a suppressed CI fix stays queued until the operator resolves the blocke
           started.execution.attempt,
           Result.fail(BlockedFailure.make({ message: "Needs an operator decision" })),
           "UnlessUnmatched",
+          noGreenLabels,
         );
         const queued = Submission.make({
           ...current,
@@ -838,6 +843,7 @@ it.live.each([
               started.execution.attempt,
               Result.succeed(stepResult("first")),
               "UnlessUnmatched",
+              noGreenLabels,
             );
 
             const queues = yield* store.pendingQueues;

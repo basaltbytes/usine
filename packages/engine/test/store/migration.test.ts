@@ -44,6 +44,7 @@ import { RunStore } from "../../src/store/store.ts";
 
 import { testAgent, lifecycleSubmission, withRunStore } from "./support.ts";
 import { undeclaredPools } from "../support.ts";
+import { noGreenLabels } from "./fixtures.ts";
 
 /** Seeds a pending Run in an old schema directly, because the current store writes columns from later migrations. */
 const seedPendingRun = (runId: RunId) =>
@@ -258,15 +259,74 @@ describe("Attempt migrations", () => {
             }),
           ],
         });
-        yield* store.finishAttempt(attempt, Result.succeed(result), "UnlessUnmatched");
+        yield* store.finishAttempt(
+          attempt,
+          Result.succeed(result),
+          "UnlessUnmatched",
+          noGreenLabels,
+        );
         const completed = yield* store.snapshot(runId);
         const expected = Option.some(
           StepResult.make({ ...result, attemptId: Option.some(attempt.id) }),
         );
         assert.deepStrictEqual(completed.attempts[0]?.result, expected);
         assert.deepStrictEqual(completed.step.result, expected);
-        yield* store.finishAttempt(attempt, Result.succeed(previous), "UnlessUnmatched");
+        yield* store.finishAttempt(
+          attempt,
+          Result.succeed(previous),
+          "UnlessUnmatched",
+          noGreenLabels,
+        );
         assert.deepStrictEqual((yield* store.snapshot(runId)).attempts[0]?.result, expected);
+      }),
+    ),
+  );
+});
+
+describe("Run history from earlier versions", () => {
+  const head = "a".repeat(40);
+  it.live.each([
+    { _tag: "HeadMismatch", pullRequest: 815, handedOff: "c".repeat(40), head },
+    { _tag: "PullRequestNotOpen", pullRequest: 815, state: "closed" },
+    { _tag: "PullRequestNotFound", pullRequest: 815, head },
+    { _tag: "BranchNotAtHead", pullRequest: 815, branch: "usine/fix", head },
+  ])("decodes a result whose unverified handoff is $_tag as a CI handoff recorded it", (reason) =>
+    withRunStore(
+      Effect.gen(function* () {
+        const store = yield* RunStore;
+        const sql = yield* SqlClient.SqlClient;
+        const runId = RunId.make(`stored-${reason._tag}`);
+        yield* store.recordAndClaim(lifecycleSubmission, runId);
+        const started = yield* store.beginAttempt(
+          runId,
+          WorkerName.make("local"),
+          "local",
+          Option.none(),
+        );
+        assert(started._tag === "AttemptStarted");
+        const attempt = started.execution.attempt;
+        yield* store.finishAttempt(
+          attempt,
+          Result.succeed(StepResult.make({ message: "Pushed a fix.", facts: [] })),
+          "UnlessUnmatched",
+          noGreenLabels,
+        );
+        const encoded = yield* Schema.encodeEffect(StepResult)(
+          StepResult.make({ message: "Pushed a fix.", facts: [] }),
+        );
+        const stored = jsonKey({ ...encoded, unverifiedHandoff: reason });
+        yield* sql`UPDATE usine_steps SET result = ${stored} WHERE run_id = ${runId}`;
+        yield* sql`UPDATE usine_attempts SET result_json = ${stored} WHERE attempt_id = ${attempt.id}`;
+        const snapshot = yield* store.snapshot(runId);
+        const recorded = Option.flatMap(snapshot.step.result, (result) => result.unverifiedHandoff);
+        assert(Option.isSome(recorded));
+        assert.strictEqual(recorded.value._tag, reason._tag);
+        assert.strictEqual(
+          Option.flatMap(snapshot.attempts[0]?.result ?? Option.none(), (result) =>
+            Option.map(result.unverifiedHandoff, ({ _tag }) => _tag),
+          ).pipe(Option.getOrNull),
+          reason._tag,
+        );
       }),
     ),
   );

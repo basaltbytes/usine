@@ -73,6 +73,7 @@ it.live(
               started.execution.attempt,
               Result.succeed(StepResult.make({ message: "done", facts: [] })),
               "UnlessUnmatched",
+              { inherited: [], loop: Option.none(), item: Option.none() },
             );
           }
         }),

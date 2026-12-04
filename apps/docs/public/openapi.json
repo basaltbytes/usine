@@ -66141,6 +66141,14 @@
                       ],
                       "additionalProperties": false
                     }
+                  },
+                  "loopLabels": {
+                    "type": "string",
+                    "enum": [
+                      "recorded",
+                      "unconfigured",
+                      "unrecorded"
+                    ]
                   }
                 },
                 "required": [
@@ -74227,6 +74235,12 @@
               },
               {
                 "$ref": "#/components/schemas/VerificationTimedOutEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/HeadMismatchEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/PullRequestNotOpenEncoded"
               }
             ]
           },
@@ -74275,6 +74289,63 @@
         "required": [
           "message",
           "facts"
+        ],
+        "additionalProperties": false
+      },
+      "PullRequestNotOpenEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "PullRequestNotOpen"
+            ]
+          },
+          "pullRequest": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "state": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "_tag",
+          "pullRequest",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "HeadMismatchEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "HeadMismatch"
+            ]
+          },
+          "pullRequest": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "handedOff": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$"
+          },
+          "head": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$"
+          }
+        },
+        "required": [
+          "_tag",
+          "pullRequest",
+          "handedOff",
+          "head"
         ],
         "additionalProperties": false
       },
@@ -74726,6 +74797,14 @@
                       ],
                       "additionalProperties": false
                     }
+                  },
+                  "loopLabels": {
+                    "type": "string",
+                    "enum": [
+                      "recorded",
+                      "unconfigured",
+                      "unrecorded"
+                    ]
                   }
                 },
                 "required": [

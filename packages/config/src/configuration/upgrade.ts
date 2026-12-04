@@ -81,7 +81,7 @@ export const retiredLoops = (entities: ReadonlyArray<ConfigurationEntity>): Reti
     const file = InstancePath.make(`loops/${entity.key.identifier}.md`);
     const retired =
       entity.key.kind === "loop"
-        ? Option.orElse(retiredLoopKeys(file, entity.value, false), () =>
+        ? Option.orElse(retiredLoopKeys(file, entity.value, "stored"), () =>
             ciWithoutGreenLabels(file, entity.value),
           )
         : Option.none();
@@ -119,7 +119,7 @@ const removeKeys = (
       : Option.some({ value: omit(fields.value, removed), removed });
   }
   if (kind === "loop")
-    return Option.map(withoutEmptyOutcomeLabels(fields.value, false), (upgraded) => ({
+    return Option.map(withoutEmptyOutcomeLabels(fields.value, "stored"), (upgraded) => ({
       value: upgraded,
       removed: ["outcomeLabels"],
     }));

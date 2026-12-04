@@ -77,12 +77,14 @@ const ciSubmission = (number: number, head: Option.Option<CommitSha>) => {
 
 /**
  * Runs `test` on an engine whose one Attempt ends with `result` and whose Loop declares `green`
- * and `outcomes`. Each label change that usine applies is appended to the log.
+ * and `outcomes`, or isn't configured when `configured` is `unconfigured`. Each label change that
+ * usine applies is appended to the log.
  */
 const run = <A, E>(
   result: StepResult,
   outcomes: Option.Option<Record<string, LoopOutcome>>,
   test: (log: Ref.Ref<ReadonlyArray<LoopLabelChange>>) => Effect.Effect<A, E, RunEngine>,
+  configured: "configured" | "unconfigured" = "configured",
 ) =>
   withInstance((directory) =>
     Effect.gen(function* () {
@@ -91,7 +93,8 @@ const run = <A, E>(
       const writer = Layer.succeed(LoopLabelWriter)({
         declared: () => Effect.succeedNone,
         outcomes: () => Effect.succeed(outcomes),
-        onGreen: () => Effect.succeedSome(green),
+        onGreen: () =>
+          configured === "configured" ? Effect.succeedSome(green) : Effect.succeedNone,
         apply: (_repository, _item, change) => Ref.update(log, (changes) => [...changes, change]),
       });
       return yield* test(log).pipe(
@@ -129,6 +132,7 @@ describe("CI on the head that an Attempt pushed", () => {
             assert(waiting.run.state._tag === "AwaitingCi");
             const { handoff } = waiting.run.state;
             assert.strictEqual(handoff.head, PUSHED);
+            assert.strictEqual(handoff.loopLabels, "recorded");
             assert.deepStrictEqual(handoff.onGreen, [
               inherited,
               CiLabelMutation.make({
@@ -178,6 +182,69 @@ describe("CI on the head that an Attempt pushed", () => {
         ]);
       }),
     ),
+  );
+
+  it.live("records that the Loop's labels are missing when the Loop isn't configured", () =>
+    run(
+      atHead("Pushed a fix.", PUSHED),
+      Option.none(),
+      () =>
+        Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const inherited = CiLabelMutation.make({
+            item: ItemNumber.make(3),
+            add: [label("tested")],
+            remove: [],
+          });
+          const claimed = yield* engine.submit(
+            Submission.make({ ...ciSubmission(815, Option.some(START)), ciOnGreen: [inherited] }),
+          );
+          assert(claimed._tag === "Claimed");
+          const waiting = yield* waitFor(
+            engine,
+            claimed.runId,
+            ({ run }) => run.state._tag === "AwaitingCi",
+          );
+          assert(waiting.run.state._tag === "AwaitingCi");
+          assert.strictEqual(waiting.run.state.handoff.loopLabels, "unconfigured");
+          assert.deepStrictEqual(waiting.run.state.handoff.onGreen, [inherited]);
+        }),
+      "unconfigured",
+    ),
+  );
+
+  it.live(
+    "picks the only outcome of a Loop without a CI policy from an unmarked report at the same head",
+    () =>
+      run(
+        atHead("Reviewed the pull request.", START),
+        Option.some({ "nothing-to-fix": nothingToFix }),
+        (log) =>
+          Effect.gen(function* () {
+            const engine = yield* RunEngine;
+            const claimed = yield* engine.submit(
+              Submission.make({
+                ...ciSubmission(815, Option.some(START)),
+                ciPolicy: Option.none(),
+              }),
+            );
+            assert(claimed._tag === "Claimed");
+            const finished = yield* waitFor(
+              engine,
+              claimed.runId,
+              ({ run }) => run.state._tag === "Succeeded" || run.state._tag === "Failed",
+            );
+            assert.strictEqual(finished.run.state._tag, "Succeeded");
+            assert.deepStrictEqual(
+              Option.flatMap(finished.step.result, ({ outcome }) => outcome),
+              Option.some(OutcomeName.make("nothing-to-fix")),
+            );
+            assert.deepStrictEqual(
+              (yield* Ref.get(log)).map(({ add, remove }) => ({ add, remove })),
+              [{ add: nothingToFix.add, remove: [] }],
+            );
+          }),
+      ),
   );
 
   it.live.each([

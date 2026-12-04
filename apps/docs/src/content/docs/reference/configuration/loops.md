@@ -157,6 +157,8 @@ Every list defaults to `[]`, so `on_green: {}` says that the loop changes no lab
 
 usine reads `on_green` from the loop's current definition when the attempt ends and records the changes, with the item and pull request numbers, on the CI wait. When CI passes, usine applies the recorded changes, so a later edit of the loop doesn't change a wait that already started. A CI fix inherits the recorded changes of the run it fixes, and its own wait applies them before those of the fix loop's `on_green`. usine applies a change that repeats an earlier one only once.
 
+If the run's loop isn't configured anymore when the attempt ends, the wait records only the inherited changes. When CI on its head passes, usine applies them, and the run fails with an `AgentFailure` in **Needs attention** whose message says that the loop's `on_green` changes are missing, so that you apply them. A wait on a pull request that was merged passes as usual.
+
 ### Outcomes
 
 `labels.outcomes` names the ways a run can succeed. The agent picks one, and usine applies its label change to the issue or pull request that started the run. A review loop declares its verdicts:
@@ -194,12 +196,12 @@ The **Needs attention** entry of a run that failed without an outcome that usine
 
 #### Outcomes on a loop with a CI policy
 
-On a loop with a `ci` policy, CI decides how a run ends, and an outcome applies only when the attempt pushed no new head. When an attempt of a pull request loop would succeed, usine compares the head of the pull request that it harvested from the checkout with the head in the trigger's payload, `item.headRefOid`:
+On a pull request loop with a `ci` policy, CI decides how a run ends, and an outcome applies only when the attempt pushed no new head. When an attempt of such a loop would succeed, usine compares the head of the pull request that it harvested from the checkout with the head in the trigger's payload, `item.headRefOid`:
 
 - A different head: the run waits for CI on it, and `on_green` applies when CI passes. usine ignores an outcome marker and logs `Ignored the report's outcome marker: the Attempt pushed a new head, so CI decides the Run`.
 - The same head: no CI wait starts, and `on_green` doesn't apply. The report must start with the marker of a declared outcome, even for a loop with one outcome, and usine applies that outcome's label change. Without one, the attempt and run fail with an `AgentFailure` in **Needs attention** whose message says that the attempt pushed no commit. If the loop declares outcomes, you can pick one there.
 
-For such a loop, usine adds the outcome list to the task even for one outcome. The list tells the agent that the outcome applies only when it pushes no commit. An issue loop has no starting head, so its outcomes never apply: an attempt that ends without a pushed pull request fails as described in [CI policy](#ci-policy).
+For such a loop, usine adds the outcome list to the task even for one outcome. The list tells the agent that the outcome applies only when it pushes no commit. An issue loop has no starting head, so CI decides each of its runs: an issue loop with a `ci` policy can't declare `outcomes`, and fails to load with a schema error at `labels.outcomes`. usine ignores an outcome marker in its report and logs `Ignored the report's outcome marker: no pull request started the Run, so CI decides the Run`.
 
 For example, a fix loop whose agent finds nothing to fix ends with `[usine:outcome nothing-to-fix]` instead of sending the pull request back to review with an unchanged head:
 
@@ -260,5 +262,5 @@ Earlier versions asked the agent to end with a CI handoff, a marker and a JSON o
 - A report that still ends with the handoff is ordinary text. usine doesn't apply the labels that it names, and the wait uses the harvested head.
 - A loop file with `on_green` in its `ci` settings fails validation with a message that names `labels.on_green`.
 - When usine opens a stored configuration with a loop that sets `on_green` in its `ci` settings, or an issue or pull request loop with a `ci` policy and no `labels.on_green`, it quarantines that loop, runs the others, and logs `Quarantined a stored loop that the current rules reject; rewrite it as the message says`. Rewrite the loop with `labels.on_green` to run it again.
-- A run that an earlier version left waiting for CI keeps its recorded label changes until its wait ends.
+- A run that an earlier version left waiting for CI keeps its recorded label changes. Earlier versions added the loop's `ci.on_green` changes only when CI passed, so when CI on its head passes, usine applies the recorded changes, and the run fails with an `AgentFailure` in **Needs attention** whose message asks you to apply the loop's labels. A CI fix of such a run inherits only its recorded changes.
 

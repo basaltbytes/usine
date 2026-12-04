@@ -48,6 +48,7 @@ import { changeTransaction } from "../../src/store/changes.ts";
 import { RunStore } from "../../src/store/store.ts";
 import { lifecycleSubmission } from "./support.ts";
 import { undeclaredPools } from "../support.ts";
+import { noGreenLabels } from "./fixtures.ts";
 
 /** A pool that only test code declares, reported one window at a time like the Claude plan. */
 const separatePlan = PoolDescriptor.make({
@@ -208,6 +209,7 @@ it.effect(
             attempt,
             Result.succeed(StepResult.make({ message: "done", facts: [] })),
             "UnlessUnmatched",
+            noGreenLabels,
           ),
           [
             { kind: "attempt", id: attempt.id },

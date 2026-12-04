@@ -11,7 +11,7 @@ import {
 } from "@usine/core/loop";
 import { CommitSha } from "@usine/core/repository";
 import { type StepCompletion, StepResult } from "@usine/core/step/result";
-import { Array as Arr, Effect, Option, Result, Schema } from "effect";
+import { Array as Arr, Data, Effect, Option, Result, Schema } from "effect";
 import type { LoopLabelWriter } from "../loop-labels/loop-labels.ts";
 import { type AttemptResult, RejectedCompletion } from "./lifecycle.ts";
 import type { PickedOutcome } from "./loop-labels.ts";
@@ -42,22 +42,28 @@ const listed = (names: ReadonlyArray<string>): string =>
   names.length <= 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
 
 /**
+ * Whether a report must name its outcome with a marker: `required`, or `implied` when a Loop with
+ * one outcome lets an unmarked report pick it.
+ */
+export type OutcomeMarker = "required" | "implied";
+
+/**
  * Returns the outcome that `report` ends a run of a Loop with `outcomes` with, or `None` when the
- * Loop declares none. The report's outcome marker picks it; a Loop with one outcome needs no
- * marker unless `markerRequired`. Without a marker, or with a name the Loop doesn't declare, no
- * outcome is picked: usine applies no default and doesn't guess.
+ * Loop declares none. The report's outcome marker picks it; with `marker` `implied`, a Loop with
+ * one outcome needs none. Without a marker, or with a name the Loop doesn't declare, no outcome is
+ * picked: usine applies no default and doesn't guess.
  */
 export const decideOutcome = (
   outcomes: LoopOutcomes,
   report: string,
-  markerRequired = false,
+  marker: OutcomeMarker,
 ): Option.Option<OutcomeDecision> => {
   const names = outcomeNames(outcomes);
   if (!Arr.isReadonlyArrayNonEmpty(names)) return Option.none();
   const outcomeOf = (name: OutcomeName) => outcomes[name];
   const [first] = names;
   const only = outcomeOf(first);
-  if (names.length === 1 && only !== undefined && !markerRequired)
+  if (names.length === 1 && only !== undefined && marker === "implied")
     return Option.some({
       outcomes: names,
       picked: Result.succeed({ name: first, outcome: only, by: "only-outcome" }),
@@ -105,10 +111,38 @@ const endingHead = (result: StepResult): Option.Option<CommitSha> => {
   );
   if (verified?._tag === "PullRequest") return verified.head;
   return Option.flatMap(result.unverifiedHandoff, (reason) =>
-    reason._tag === "PullRequestNotFound" || reason._tag === "BranchNotAtHead"
+    reason._tag === "PullRequestNotFound" ||
+    reason._tag === "BranchNotAtHead" ||
+    reason._tag === "HeadMismatch"
       ? Option.some(reason.head)
       : Option.none(),
   );
+};
+
+/**
+ * How a successful Attempt ended with respect to CI: `NotRequired` on a Loop without a CI policy;
+ * `Unmoved` when the head of the pull request that started the Run is still `head`; `Moved` when
+ * the Attempt pushed another head to that pull request, or harvesting found none; and
+ * `NoStartingHead` for a Run that no pull request started, whose CI waits on the pull request
+ * that the Attempt pushes.
+ */
+type CiEnd = Data.TaggedEnum<{
+  NotRequired: {};
+  Unmoved: { readonly head: CommitSha };
+  Moved: { readonly head: Option.Option<CommitSha> };
+  NoStartingHead: {};
+}>;
+const CiEnd = Data.taggedEnum<CiEnd>();
+
+/** Returns how the Attempt of `submission` that reported `report` ended with respect to CI. */
+const ciEnd = (submission: Submission, report: StepResult): CiEnd => {
+  if (Option.isNone(submission.ciPolicy)) return CiEnd.NotRequired();
+  const start = startingHead(submission.event.payload);
+  if (Option.isNone(start)) return CiEnd.NoStartingHead();
+  const end = endingHead(report);
+  return Option.contains(end, start.value)
+    ? CiEnd.Unmoved({ head: start.value })
+    : CiEnd.Moved({ head: end });
 };
 
 /**
@@ -118,9 +152,9 @@ const endingHead = (result: StepResult): Option.Option<CommitSha> => {
  * and offers the outcomes to the operator.
  *
  * On a Loop with a CI policy, CI decides the Run unless the Attempt left the head of the pull
- * request that started the Run unmoved: then the report must name a declared outcome, even for a
- * Loop with one outcome, and the result fails without one. An outcome marker on a report that
- * pushed a new head, or that a pull request didn't start, is ignored.
+ * request that started the Run unmoved (see `ciEnd`): then the report must name a declared
+ * outcome, even for a Loop with one outcome, and the result fails without one. Otherwise an
+ * outcome marker is ignored.
  */
 export const outcomeResultFor = (labelWriter: LoopLabelWriter["Service"]) =>
   Effect.fn("RunDriver.outcomeResult")(function* (
@@ -133,19 +167,26 @@ export const outcomeResultFor = (labelWriter: LoopLabelWriter["Service"]) =>
     if (Result.isFailure(completion)) return unpicked;
     const report = completion.success.result;
     const run = { runId: attempt.runId, attemptId: attempt.id, loop: submission.loop };
-    const unmoved = Option.filter(
-      startingHead(submission.event.payload),
-      (start) => Option.isSome(submission.ciPolicy) && Option.contains(endingHead(report), start),
-    );
-    if (Option.isSome(submission.ciPolicy) && Option.isNone(unmoved)) {
+    const end = ciEnd(submission, report);
+    const ignoredMarker = (reason: string, head: Option.Option<CommitSha>) => {
       const marked = markedOutcome(report.message);
-      if (Option.isSome(marked))
-        yield* Effect.logInfo(
-          "Ignored the report's outcome marker: the Attempt pushed a new head, so CI decides the Run",
-          { ...run, outcome: marked.value, head: Option.getOrNull(endingHead(report)) },
-        );
+      return Option.isSome(marked)
+        ? Effect.logInfo(`Ignored the report's outcome marker: ${reason}, so CI decides the Run`, {
+            ...run,
+            outcome: marked.value,
+            head: Option.getOrNull(head),
+          })
+        : Effect.void;
+    };
+    if (end._tag === "Moved") {
+      yield* ignoredMarker("the Attempt pushed a new head", end.head);
       return unpicked;
     }
+    if (end._tag === "NoStartingHead") {
+      yield* ignoredMarker("no pull request started the Run", endingHead(report));
+      return unpicked;
+    }
+    const unmoved = end._tag === "Unmoved" ? Option.some(end.head) : Option.none<CommitSha>();
     // The prefix of the failure of an Attempt that left the head unmoved without an outcome.
     const noCommit = Option.map(
       unmoved,
@@ -173,7 +214,11 @@ export const outcomeResultFor = (labelWriter: LoopLabelWriter["Service"]) =>
         picked: Option.none<PickedOutcome>(),
       };
     }
-    const decision = decideOutcome(declared.value, report.message, Option.isSome(noCommit));
+    const decision = decideOutcome(
+      declared.value,
+      report.message,
+      Option.isSome(noCommit) ? "required" : "implied",
+    );
     if (Option.isNone(decision)) return unpicked;
     const decided = decision.value;
     const fields = { ...run, outcomes: decided.outcomes };
