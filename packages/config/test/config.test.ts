@@ -1327,6 +1327,34 @@ workers:
       }).pipe(Effect.provide(parserLayer)),
   );
 
+  it.effect("accepts the empty outcome_labels that earlier versions exported and stored", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const file = InstancePath.make("loops/review.md");
+      const source = (field: string) =>
+        `---\ntrigger:\n  on: pr\n  if: 'true'\nagent: developer\n${field}---\nReview it.`;
+      const valid = yield* parser.parseLoopFile(file, source(""));
+      const exported = yield* parser.parseLoopFile(file, source("outcome_labels: []\n"));
+      expect(exported).toEqual(valid);
+      const draft = yield* parser.checkLoopDraft(
+        file,
+        { text: source("outcome_labels: []\n") },
+        Option.none(),
+      );
+      expect(draft.problems).toEqual([]);
+
+      const json = yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(valid).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
+      );
+      const checked = yield* parser.checkLoopDraft(
+        file,
+        { value: { ...json, outcomeLabels: [] } },
+        Option.none(),
+      );
+      expect(checked.problems).toEqual([]);
+    }).pipe(Effect.provide(parserLayer)),
+  );
+
   it.effect("rejects named outcomes on a schedule loop", () =>
     Effect.gen(function* () {
       const parser = yield* ConfigParser;

@@ -173,7 +173,7 @@ A loop with a `ci` policy can't declare outcomes; the loop fails to load with a 
 
 #### Retired outcome labels
 
-Earlier versions required a verdict label with `outcome_labels`. `labels.outcomes` replaces it, with no compatibility period. A loop file or stored loop that sets `outcome_labels` fails validation with a message that names `labels.outcomes`. When usine opens a stored configuration that has such a loop, it quarantines that loop, runs the others, and logs `Quarantined a stored loop that declares outcome_labels; rewrite it with labels.outcomes`. **Configuration > History** still shows the stored value. Rewrite the loop with `labels.outcomes` to run it again.
+Earlier versions required a verdict label with `outcome_labels`. `labels.outcomes` replaces it, with no compatibility period. A loop file or stored loop that sets `outcome_labels` to a non-empty list fails validation with a message that names `labels.outcomes`. Earlier versions exported and stored `outcome_labels: []` for every loop without outcome labels: usine ignores an empty list in a loop file and logs a warning, and removes it from a stored loop when it opens the configuration, in a revision with the message `Removed empty outcome_labels, which usine ignores`. When usine opens a stored configuration that has such a loop, it quarantines that loop, runs the others, and logs `Quarantined a stored loop that declares outcome_labels; rewrite it with labels.outcomes`. **Configuration > History** still shows the stored value. Rewrite the loop with `labels.outcomes` to run it again.
 
 ## Priority
 

@@ -1013,6 +1013,83 @@ it.live("quarantines a stored loop that declares outcome labels and runs the oth
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );
 
+it.live("runs every stored loop that an earlier version wrote with empty outcome labels", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
+    const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
+    const open = Effect.map(
+      Layer.build(sqliteConfigurationLayer.pipe(Layer.provide(parserLayer), Layer.provide(sqlite))),
+      (services) => Context.get(services, ConfigurationStore),
+    );
+    const first = yield* open;
+    const nightly = yield* parser.parseLoopFile(
+      InstancePath.make("loops/nightly.md"),
+      "---\ntrigger: { on: schedule, cron: '0 3 * * *', if: 'true' }\nagent: developer\n---\nCheck the build.\n",
+    );
+    const imported = yield* initialChanges;
+    const nightlyValue = yield* Schema.encodeEffect(LoopJson)(nightly);
+    yield* first.commit({
+      expected: zero,
+      changes: [
+        ...imported,
+        ConfigurationChange.make({
+          key: ConfigurationEntityKey.make({
+            kind: "loop",
+            identifier: ConfigurationEntityId.make("nightly"),
+          }),
+          before: Option.none(),
+          after: Option.some(nightlyValue),
+        }),
+      ],
+      ...metadata,
+    });
+
+    // The earlier encoder wrote `outcomeLabels: []` for every loop without outcome labels.
+    const sqlServices = yield* Layer.build(sqlite);
+    const sql = Context.get(sqlServices, SqlClient.SqlClient);
+    const StoredRow = Schema.fromJsonString(
+      Schema.Struct({ key: Schema.Json, value: Schema.JsonObject }),
+    );
+    const rows = yield* sql<{
+      readonly key: string;
+      readonly value: string;
+    }>`SELECT key, value FROM usine_configuration_entities WHERE key LIKE 'loop:%'`;
+    expect(rows.map(({ key }) => key).sort()).toEqual(["loop:implement", "loop:nightly"]);
+    for (const row of rows) {
+      const entity = yield* Schema.decodeEffect(StoredRow)(row.value);
+      const legacy = yield* Schema.encodeEffect(StoredRow)({
+        ...entity,
+        value: { ...entity.value, outcomeLabels: [] },
+      });
+      yield* sql`UPDATE usine_configuration_entities SET value = ${legacy} WHERE key = ${row.key}`;
+    }
+
+    const reopened = yield* open;
+    const loaded = yield* reopened.read;
+    expect(loaded.number).toBe(2);
+    assert(Option.isSome(loaded.instance));
+    expect(loaded.instance.value.loops.map(({ name }) => name).sort()).toEqual([
+      "implement",
+      "nightly",
+    ]);
+    expect(loaded.instance.value.quarantinedLoops).toEqual([]);
+    const upgrade = yield* reopened.revision(ConfigurationRevisionNumber.make(2));
+    assert(Option.isSome(upgrade));
+    expect(upgrade.value.message).toEqual(
+      Option.some("Removed empty outcome_labels, which usine ignores"),
+    );
+    expect(upgrade.value.changes.map(({ key }) => key.key).sort()).toEqual([
+      "loop:implement",
+      "loop:nightly",
+    ]);
+    const stored = yield* sql<{
+      readonly value: string;
+    }>`SELECT value FROM usine_configuration_entities`;
+    expect(stored.filter(({ value }) => value.includes("outcomeLabels"))).toEqual([]);
+  }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
+);
+
 it.effect("shows a stored loop with outcome labels as its stored JSON in History", () =>
   Effect.gen(function* () {
     const nightly = yield* parser.parseLoopFile(

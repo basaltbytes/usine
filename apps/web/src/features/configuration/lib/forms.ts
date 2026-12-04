@@ -75,12 +75,26 @@ const encodeLabelsDraft = Schema.encodeSync(
 
 export const formText = (key: ConfigurationEntityKey, value: Schema.JsonObject): string => {
   if (key.kind === "loop") {
-    const { name: _name, body, maxCycles, selector, priority, ci, labels, ...rest } = value;
+    const {
+      name: _name,
+      body,
+      maxCycles,
+      outcomeLabels,
+      selector,
+      priority,
+      ci,
+      labels,
+      ...rest
+    } = value;
     const selected = objectValue(selector);
     const ranked = objectValue(priority);
     const configured = objectValue(ci);
     const declared = objectValue(labels);
     let frontmatter: Schema.JsonObject = { ...rest, max_cycles: maxCycles ?? 3 };
+    // Earlier versions stored an empty list for every loop. Validation rejects a non-empty one.
+    const unset =
+      outcomeLabels === undefined || (Array.isArray(outcomeLabels) && outcomeLabels.length === 0);
+    if (!unset) frontmatter = { ...frontmatter, outcome_labels: outcomeLabels };
     if (selected._tag === "Some")
       frontmatter = { ...frontmatter, selector: objectValue(selected.value) };
     if (ranked._tag === "Some") frontmatter = { ...frontmatter, priority: ranked.value ?? 1 };

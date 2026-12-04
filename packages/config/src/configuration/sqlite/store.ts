@@ -6,7 +6,7 @@ import { LoadedInstance } from "../../instance/instance.ts";
 import { ConfigParser } from "../../parser.ts";
 import { commit, validateConfiguration } from "../commit.ts";
 import { configurationEntities } from "../entities.ts";
-import { removedKeyUpgrades, retiredLoops } from "../upgrade.ts";
+import { removedKeyUpgrades, retiredLoops, upgradeMessage } from "../upgrade.ts";
 import {
   Configuration,
   ConfigurationEntity,
@@ -112,9 +112,7 @@ export const sqliteConfigurationLayer = Layer.effect(
         number: ConfigurationRevisionNumber.make(latest.value + 1),
         actor: Option.none(),
         time: yield* DateTime.now,
-        message: Option.some(
-          "Removed coordinator, parent_model, and parent_effort, which usine ignores",
-        ),
+        message: Option.some(upgradeMessage(upgrades)),
         changes: upgrades.map(({ change }) => change),
       });
       const value = yield* Schema.encodeEffect(RevisionJson)(revision);

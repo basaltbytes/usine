@@ -157,8 +157,31 @@ export const RETIRED_OUTCOME_LABELS_MESSAGE =
   "outcome_labels was removed. Declare the loop's successful ends in labels.outcomes, each with its when text and label changes";
 
 /**
- * Returns the problem of a loop value that still has the retired outcome labels key, as authored
- * or as stored, or `None`.
+ * Returns whether `fields` sets the retired outcome labels `key` to a value other than the empty
+ * list, which earlier versions wrote for every loop that declared no outcome labels.
+ */
+const declaresRetiredOutcomeLabels = (fields: Schema.JsonObject, key: string): boolean => {
+  const labels = fields[key];
+  return Object.hasOwn(fields, key) && !(Array.isArray(labels) && labels.length === 0);
+};
+
+/**
+ * Returns `fields` without the retired outcome labels `key` when it holds the empty list, or
+ * `None` when it doesn't.
+ */
+export const withoutEmptyOutcomeLabels = (
+  fields: Schema.JsonObject,
+  authored: boolean,
+): Option.Option<Schema.JsonObject> => {
+  const key = authored ? RETIRED_OUTCOME_LABEL_KEYS.authored : RETIRED_OUTCOME_LABEL_KEYS.stored;
+  return Object.hasOwn(fields, key) && !declaresRetiredOutcomeLabels(fields, key)
+    ? Option.some(Struct.omit(fields, [key]))
+    : Option.none();
+};
+
+/**
+ * Returns the problem of a loop value that still declares outcome labels under the retired key,
+ * as authored or as stored, or `None`. An empty list declares none, so it isn't a problem.
  */
 export const retiredOutcomeLabels = (
   file: InstancePath,
@@ -167,7 +190,7 @@ export const retiredOutcomeLabels = (
 ): Option.Option<ConfigFileError> => {
   const key = authored ? RETIRED_OUTCOME_LABEL_KEYS.authored : RETIRED_OUTCOME_LABEL_KEYS.stored;
   const fields = jsonObject(value);
-  return Option.isSome(fields) && Object.hasOwn(fields.value, key)
+  return Option.isSome(fields) && declaresRetiredOutcomeLabels(fields.value, key)
     ? Option.some(
         ConfigFileError.make({
           file,
@@ -209,6 +232,25 @@ const dropRemovedKeys = Effect.fnUntraced(function* (file: InstancePath, fields:
     keys: removed,
   });
   return Struct.omit(object.value, removed);
+});
+
+/**
+ * Returns authored loop `fields` without an empty `outcome_labels`, which earlier versions exported
+ * for every loop, and logs the key it drops from `file`.
+ */
+const dropEmptyOutcomeLabels = Effect.fnUntraced(function* (
+  file: InstancePath,
+  fields: Schema.Json,
+) {
+  const dropped = Option.flatMap(jsonObject(fields), (object) =>
+    withoutEmptyOutcomeLabels(object, true),
+  );
+  if (Option.isNone(dropped)) return fields;
+  yield* Effect.logWarning("Ignored keys that usine doesn't read; remove them from the file", {
+    file,
+    keys: [RETIRED_OUTCOME_LABEL_KEYS.authored],
+  });
+  return dropped.value;
 });
 
 /**
@@ -444,7 +486,8 @@ export const parseLoopDraft = (file: InstancePath, source: string) =>
   Effect.gen(function* () {
     const name = yield* loopName(file);
     const markdown = yield* splitMarkdown(file, source);
-    const yaml = yield* parseYaml(file, markdown.yaml);
+    const authored = yield* parseYaml(file, markdown.yaml);
+    const yaml = yield* dropEmptyOutcomeLabels(file, authored);
     const retired = retiredOutcomeLabels(file, yaml, true);
     if (Option.isSome(retired)) return yield* retired.value;
     const frontmatter = yield* Schema.decodeUnknownEffect(AuthoredLoopFrontmatter)(yaml, {

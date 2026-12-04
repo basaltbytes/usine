@@ -39,6 +39,25 @@ it("preserves project repository order and lanes through form/text edits", () =>
   expect(readForm(key, formText(key, draft.success))).toEqual(draft);
 });
 
+it.each([
+  { outcomeLabels: [], written: undefined },
+  { outcomeLabels: ["review"], written: "outcome_labels:\n  - review" },
+])(
+  "writes the stored outcome labels $outcomeLabels of an earlier version as $written",
+  ({ outcomeLabels, written }) => {
+    const exported = formText(entityKey("loop", "implement"), {
+      name: "implement",
+      trigger: { on: "issue", if: "true" },
+      agent: "developer",
+      outcomeLabels,
+      body: "Implement the issue.",
+    });
+    expect(exported).not.toContain("outcomeLabels");
+    if (written === undefined) expect(exported).not.toContain("outcome_labels");
+    else expect(exported).toContain(written);
+  },
+);
+
 it("preserves named outcomes when editing another field in a PR loop", () => {
   const key = entityKey("loop", "review-pr");
   const draft = readForm(
