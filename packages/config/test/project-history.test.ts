@@ -75,6 +75,43 @@ describe("projectHistory", () => {
     ]);
   });
 
+  it("lists the project's labels, and no other project's or the instance's of earlier versions", () => {
+    const ready = { name: "ready" };
+    const revisions = history(
+      [change("project", "web", null, project("web", ["acme/web"]))],
+      [change("label", "web/ready", null, ready)],
+      [change("label", "api/ready", null, ready)],
+      // A label name can contain a slash; the project is the text before the first one.
+      [change("label", "web/area/ui", null, { name: "area/ui" })],
+      [change("label", "website/ready", null, ready)],
+      // An earlier version stored a label for the whole instance, under its name alone.
+      [change("label", "ready", null, ready)],
+      [change("label", "web", null, { name: "web" })],
+      // The upgrade removes the instance label and copies it into the projects that use it.
+      [
+        change("label", "ready", ready, null),
+        change("label", "web/ready", ready, { ...ready, color: "0e8a16" }),
+        change("label", "api/ready", null, ready),
+      ],
+      [change("label", "web/ready", { ...ready, color: "0e8a16" }, null)],
+    );
+    expect(listed(revisions)).toEqual([
+      [1, ["project:web"]],
+      [2, ["label:web/ready"]],
+      [4, ["label:web/area/ui"]],
+      [8, ["label:web/ready"]],
+      [9, ["label:web/ready"]],
+    ]);
+    // No project lists the instance labels, which the unfiltered history still holds.
+    for (const id of ["api", "ready", "website"])
+      expect(
+        projectHistory(revisions, ProjectId.make(id)).flatMap(({ changes }) =>
+          changes.map(({ key }) => key.key).filter((key) => key === "label:ready"),
+        ),
+      ).toEqual([]);
+    expect(projectChanges(revisions[5]?.changes ?? [], web, [])).toEqual([]);
+  });
+
   it("lists a role binding by its scope before or after the change", () => {
     const reader = binding("reader", inProject("web"));
     const revisions = history(

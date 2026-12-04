@@ -1198,7 +1198,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "List configuration revisions")
         .annotate(
           OpenApi.Description,
-          "Returns a page of revisions, newest first. Pass nextBefore as before for the next page; the default limit is 50. A page ends before 20 KB of JSON, so it can have fewer revisions than the limit. kind and identifier list the revisions that changed that entity. project lists the revisions that changed the project, one of its loops, a role binding scoped to it before or after the change, or a repository that it had at that revision; with kind or identifier, the entity is one of those.",
+          "Returns a page of revisions, newest first. Pass nextBefore as before for the next page; the default limit is 50. A page ends before 20 KB of JSON, so it can have fewer revisions than the limit. kind and identifier list the revisions that changed that entity. project lists the revisions that changed the project, one of its loops or labels, a role binding scoped to it before or after the change, or a repository that it had at that revision; with kind or identifier, the entity is one of those.",
         ),
       HttpApiEndpoint.get("configurationRevision", "/api/configuration/revisions/:number", {
         params: revisionParams,

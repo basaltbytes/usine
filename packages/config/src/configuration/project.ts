@@ -35,8 +35,9 @@ const ownChange = (changes: ReadonlyArray<Change>, project: ProjectId) =>
 
 /**
  * Returns the changes in `changes`, the changes of one revision, that are to the project
- * `project`: the project itself, a loop named `<project>/<loop>`, a role binding whose scope is the
- * project before or after the change, and a repository of the project. The project's repositories
+ * `project`: the project itself, a loop or label named `<project>/<name>`, a role binding whose
+ * scope is the project before or after the change, and a repository of the project. A label of an
+ * earlier version, whose identifier is its name alone, is a change to no project. The project's repositories
  * are `repositories` and the ones in its own value before or after the change in `changes`.
  */
 export const projectChanges = <C extends Change>(
@@ -54,6 +55,7 @@ export const projectChanges = <C extends Change>(
       case "project":
         return isProject(key, project);
       case "loop":
+      case "label":
         return key.identifier.startsWith(`${project}/`);
       case "binding":
         return bindsProject(before, project) || bindsProject(after, project);

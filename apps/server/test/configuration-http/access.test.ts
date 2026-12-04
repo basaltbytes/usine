@@ -122,7 +122,16 @@ for (const role of ["operator", "maintainer"] as const)
           const own = yield* request("GET", "/revisions?project=acme-project");
           expect(own).toMatchObject({
             status: 200,
-            body: { revisions: [{ number: 3 }, { number: 2 }], nextBefore: null },
+            body: {
+              revisions: [
+                { number: 6 },
+                { number: 5 },
+                { number: 4 },
+                { number: 3 },
+                { number: 2 },
+              ],
+              nextBefore: null,
+            },
           });
           const other = yield* request("GET", "/revisions?project=acme-other");
           expect(other).toEqual({ status: 200, body: { revisions: [], nextBefore: null } });
