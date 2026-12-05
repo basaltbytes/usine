@@ -97,7 +97,7 @@ export const LoopNode = ({ data }: NodeProps<LoopNodeType>) => {
       {loop.without.length > 0 && <ChipLine words={flowCopy.without} labels={loop.without} />}
       <ul className="border-t border-border py-1">
         {rows.length === 0 ? (
-          <li className="flex h-7 items-center px-3 text-xs text-muted-foreground">
+          <li className="flex h-7 items-center px-3 text-xs text-muted-foreground italic">
             {flowCopy.changesNoLabel}
           </li>
         ) : (

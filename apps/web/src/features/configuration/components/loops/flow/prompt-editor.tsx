@@ -2,8 +2,9 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import {
   completionAt,
-  payloadCompletions,
+  insertField,
 } from "~/features/configuration/components/forms/loop/completion";
+import { PayloadFieldsHint } from "~/features/configuration/components/forms/loop/payload-fields";
 import { interpolations, PromptMarkdown } from "~/features/configuration/components/prompt";
 import { stringValue } from "~/features/configuration/lib/forms";
 import { flowCopy } from "~/features/configuration/strings";
@@ -44,25 +45,15 @@ export const PromptEditor = ({
   const [cursor, setCursor] = useState(0);
   const [fieldsOpen, setFieldsOpen] = useState(false);
   const text = stringValue(entry.value.body);
-  const token = completionAt(text, cursor);
-  const suggestions = payloadCompletions(entry.loop.stream)
-    .filter((field) => field.startsWith(token.prefix))
-    .slice(0, 12);
   const writing = editable && mode === "write";
-  const showFields = writing && (fieldsOpen || token.prefix.length > 0) && suggestions.length > 0;
   const lineCount = text.trimEnd() === "" ? 0 : text.trimEnd().split("\n").length;
   const set = (body: string) => setField(entry.loop.name, "body", body);
   const insert = (field: string) => {
-    const inside = /\{\{\s*$/u.test(text.slice(0, token.start));
-    const piece = token.prefix.length > 0 || inside ? field : `{{ ${field} }}`;
-    set(text.slice(0, token.start) + piece + text.slice(cursor));
+    const next = insertField(text, cursor, field, true);
+    set(next.text);
+    setCursor(next.cursor);
     setFieldsOpen(false);
-    requestAnimationFrame(() => {
-      const at = token.start + piece.length;
-      textarea.current?.focus({ preventScroll: true });
-      textarea.current?.setSelectionRange(at, at);
-      setCursor(at);
-    });
+    requestAnimationFrame(() => textarea.current?.setSelectionRange(next.cursor, next.cursor));
   };
   return (
     <div className={cn("flex min-h-0 min-w-0 flex-col gap-2", className)}>
@@ -118,11 +109,6 @@ export const PromptEditor = ({
               event.preventDefault();
               setFieldsOpen(true);
             }
-            if (event.key === "Escape" && showFields) {
-              event.stopPropagation();
-              setFieldsOpen(false);
-              setCursor(-1);
-            }
           }}
         />
       ) : editable ? (
@@ -160,43 +146,19 @@ export const PromptEditor = ({
           <PromptMarkdown template={text} />
         </div>
       )}
-      <div
-        id={`${id}-hint`}
-        className="flex min-h-5 flex-wrap items-center gap-1 text-xs text-muted-foreground"
-      >
-        {showFields ? (
-          <>
-            <span className="mr-1">{copy.insert}</span>
-            {suggestions.map((field) => (
-              <Button
-                key={field}
-                type="button"
-                font="mono"
-                variant="outline"
-                size="xs"
-                onClick={() => insert(field)}
-              >
-                {field}
-              </Button>
-            ))}
-          </>
-        ) : writing ? (
-          <>
-            {copy.promptHint.before} <code className="font-mono">{"{{ item.number }}"}</code>{" "}
-            {copy.promptHint.after}{" "}
-            <button
-              type="button"
-              className="cursor-pointer rounded-sm text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
-              onClick={() => {
-                setFieldsOpen(true);
-                setCursor(textarea.current?.selectionStart ?? text.length);
-              }}
-            >
-              {copy.promptHint.fields}
-            </button>{" "}
-            {copy.promptHint.end}
-          </>
-        ) : null}
+      <div className="min-h-4">
+        {writing && (
+          <PayloadFieldsHint
+            id={`${id}-hint`}
+            stream={entry.loop.stream}
+            open={fieldsOpen}
+            onOpenChange={setFieldsOpen}
+            prefix={completionAt(text, cursor).prefix}
+            editor={textarea}
+            lead={copy.promptFormat}
+            onChoose={insert}
+          />
+        )}
       </div>
       <Problems messages={problems} />
     </div>

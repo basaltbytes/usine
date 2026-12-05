@@ -78,6 +78,7 @@ const commandInputVariants = cva(
     variants: {
       variant: {
         touch: "text-sm max-sm:text-lg pointer-coarse:text-lg",
+        code: "font-mono",
       },
     },
   },
@@ -177,6 +178,7 @@ const commandItemVariants = cva(
       size: {
         touch:
           "text-sm max-sm:min-h-11 pointer-coarse:min-h-11 [&_svg:not([class*='size-'])]:size-4",
+        code: "font-mono",
       },
     },
   },

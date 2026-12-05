@@ -309,7 +309,6 @@ it("saves the other loops and keeps a stale loop's draft with the conflict", asy
   await expect
     .element(page.getByRole("status").filter({ hasText: "Saved 1 loop. 1 loop not saved." }))
     .toBeVisible();
-  await expect.element(page.getByText("Unsaved changes")).toBeVisible();
   const saved = (await commands.loopFlowWrites()).map(({ loop }) => loop);
   expect(saved.filter((loop) => loop === "usine/review-pr")).toHaveLength(1);
   expect(saved.filter((loop) => loop === "usine/rebase-pr")).toHaveLength(2);
@@ -465,7 +464,7 @@ it("shows a read-only role the same view without an editing control", async () =
     /^Remove outcome/,
     /^Edit the prompt$/,
     /^Write in a larger editor$/,
-    /^Declare label changes$/,
+    /^Add label changes$/,
     /^Pause$/,
     /^Issues$/,
     /^Pull requests$/,
@@ -857,7 +856,6 @@ it("edits each section of the drawer and saves every field it changed", async ()
   await drawer.getByRole("spinbutton", { name: "Timeout, minutes" }).fill("45");
   await drawer.getByRole("spinbutton", { name: "Cycle limit" }).fill("5");
   await drawer.getByRole("combobox", { name: "Permissions" }).selectOptions("Read");
-  await drawer.getByRole("textbox", { name: "Step" }).fill("second-review");
   await drawer.getByRole("textbox", { name: "Priority" }).fill("2");
   await expect.element(page.getByText("Unsaved changes")).toBeVisible();
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -874,7 +872,6 @@ it("edits each section of the drawer and saves every field it changed", async ()
       ci: { _tag: "Some", value: { fixLoop: "usine/review-pr", timeoutSeconds: 2700 } },
       maxCycles: 5,
       permissions: "read",
-      step: "second-review",
       priority: { _tag: "Some", value: 2 },
       labels: {
         _tag: "Some",
@@ -918,7 +915,7 @@ it("lets a number field be cleared and typed again", async () => {
 it("asks before a navigation that drops unsaved changes", async () => {
   await mount();
   const drawer = await openDrawer("review-pr");
-  await drawer.getByRole("textbox", { name: "Step" }).fill("second-review");
+  await drawer.getByRole("textbox", { name: "Priority" }).fill("2");
   await expect.element(page.getByText("Unsaved changes")).toBeVisible();
   const list = page.getByRole("button", { name: "List", exact: true });
   await list.click();
@@ -926,7 +923,7 @@ it("asks before a navigation that drops unsaved changes", async () => {
   await expect.element(prompt).toBeVisible();
   await prompt.getByRole("button", { name: "Keep editing" }).click();
   await expect.element(prompt).not.toBeInTheDocument();
-  await expect.element(drawer.getByRole("textbox", { name: "Step" })).toHaveValue("second-review");
+  await expect.element(drawer.getByRole("textbox", { name: "Priority" })).toHaveValue("2");
   await list.click();
   await page
     .getByRole("alertdialog", { name: "Discard unsaved changes?" })
@@ -956,7 +953,7 @@ it("orders the label changes start, outcomes, ci, stops, with a row for every mo
     .toBeVisible();
   await expect
     .element(drawerRow("Question", "when an attempt ends with a question"))
-    .toMatchTextContent(/No label change/);
+    .toMatchTextContent(/No label changes/);
   await expect.element(review.getByRole("button", { name: "Add outcome" })).toBeVisible();
   await page.getByRole("button", { name: "Close the loop" }).click();
   const start = await openDrawer("start-dev");
@@ -1260,8 +1257,44 @@ it("keeps a label that another member changed with the conflict, until Reload la
   await expect
     .element(alert)
     .toMatchTextContent(/The configuration changed since this page read it/);
-  await expect.element(page.getByText("Unsaved changes")).toBeVisible();
   await alert.getByRole("button", { name: "Reload label" }).click();
   await expect.element(alert).not.toBeInTheDocument();
   await expect.element(page.getByText("Unsaved changes")).not.toBeInTheDocument();
+});
+
+it("inserts a payload field from the list that the hint's word opens", async () => {
+  await mount();
+  const drawer = await openDrawer("review-pr");
+  const condition = drawer.getByRole("textbox", { name: "Condition (CEL), optional" });
+  await condition.fill("item.isDr");
+  await userEvent.keyboard("{Control>} {/Control}");
+  const search = page.getByRole("combobox", { name: "Search fields" });
+  await expect.element(search).toHaveValue("item.isDr");
+  await page.getByRole("option", { name: "item.isDraft", exact: true }).click();
+  await expect.element(condition).toHaveValue("item.isDraft");
+  await expect.element(condition).toHaveFocus();
+  // The same list from the hint, grouped by object.
+  await condition.fill("");
+  await drawer.getByRole("button", { name: "field", exact: true }).first().click();
+  await expect.element(page.getByRole("group", { name: "item.labels" })).toBeInTheDocument();
+  await page.getByRole("combobox", { name: "Search fields" }).fill("repo.own");
+  await page.getByRole("option", { name: "repo.owner", exact: true }).click();
+  await expect.element(condition).toHaveValue("repo.owner");
+});
+
+it("shows the result of a save where Unsaved changes was, and moves nothing below", async () => {
+  await mount();
+  await openRow("review-pr", "when the run ends with passed");
+  await page.getByRole("button", { name: "Stop removing agent-review-findings" }).click();
+  await userEvent.keyboard("{Escape}");
+  const node = page.getByRole("button", { name: /^review-pr/ });
+  const status = page.getByRole("status").filter({ hasText: "Unsaved changes" });
+  await expect.element(status).toBeVisible();
+  const top = node.element().getBoundingClientRect().top;
+  const slot = status.element().parentElement;
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const saved = page.getByRole("status").filter({ hasText: "Saved 1 loop." });
+  await expect.element(saved).toBeVisible();
+  expect(saved.element().parentElement).toBe(slot);
+  expect(node.element().getBoundingClientRect().top).toBe(top);
 });

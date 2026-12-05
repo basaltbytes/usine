@@ -165,9 +165,13 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
       stickyHeader
       actions={
         <>
+          {(drafts.summary !== null || (canEdit && changes > 0)) && (
+            <span role="status" className="text-sm text-muted-foreground">
+              {drafts.summary ?? flowCopy.unsaved}
+            </span>
+          )}
           {canEdit && changes > 0 && (
             <>
-              <span className="text-sm text-muted-foreground">{flowCopy.unsaved}</span>
               <CommandButton command={flowCopy.save} disabled={drafts.saving} onClick={drafts.save}>
                 {drafts.saving ? flowCopy.saving : flowCopy.save}
               </CommandButton>
@@ -185,11 +189,6 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
         </>
       }
     >
-      {drafts.summary !== null && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {drafts.summary}
-        </p>
-      )}
       <DraftFailures
         labels={drafts.labels}
         lanes={drafts.lanes}
