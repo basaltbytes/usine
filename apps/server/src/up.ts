@@ -335,6 +335,10 @@ const start = Effect.fnUntraced(function* (
 export const uiOrigin = (origin: Option.Option<UiOrigin>, port: number): UiOrigin =>
   Option.getOrElse(origin, () => UiOrigin.make(`http://127.0.0.1:${port}`));
 
+/** Provides the origin of the web UI of `usine up`, where a check run's Details link opens. */
+export const provideInstanceOrigin = ({ origin, port }: Pick<UpCommand, "origin" | "port">) =>
+  Effect.provideService(InstanceOrigin, Option.some(new URL(uiOrigin(origin, port))));
+
 export const up = (command: UpCommand) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -447,8 +451,7 @@ export const up = (command: UpCommand) =>
           Effect.scoped,
           Effect.forever,
           Effect.provideService(CurrentInstance, instances),
-          // A check run's Details link opens the task page at the UI's origin.
-          Effect.provideService(InstanceOrigin, Option.some(new URL(uiOrigin(origin, port)))),
+          provideInstanceOrigin(command),
           Effect.provideContext(tracer),
           Effect.provideContext(configurationContext),
         );

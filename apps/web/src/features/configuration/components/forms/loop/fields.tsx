@@ -56,13 +56,17 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
             const { cron: _cron, tz: _tz, ...trigger } = next;
             // A schedule trigger reads no labels and needs a condition.
             const { label: _label, without: _without, ...scheduled } = trigger;
-            fields.onChange({
+            const switched = {
               ...value,
               trigger:
                 next.on === "schedule"
                   ? { if: "true", ...scheduled, cron: "0 9 * * *", tz: "UTC" }
                   : trigger,
-            });
+            };
+            // Only a pull request loop posts a check run, and the field hides on any other one.
+            fields.onChange(
+              next.on === "pr" ? switched : withField(switched, "check", { _tag: "None" }),
+            );
           } else fields.onChange(value);
         }}
         definitions={[

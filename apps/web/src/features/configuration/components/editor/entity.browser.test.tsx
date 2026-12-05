@@ -1104,6 +1104,25 @@ it("offers a check run only on a pull request loop and saves the name it's given
   });
 });
 
+it("drops the check run of a loop that switches from pull requests to issues", async () => {
+  await mount("/projects/usine/loops");
+  await button("New loop").click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("draft-loop");
+  await button("Continue").click();
+  const stream = page.getByRole("combobox", { name: "Stream", exact: true });
+  await stream.selectOptions("pr");
+  await page.getByRole("textbox", { name: "Check run", exact: true }).fill("usine/walkthrough");
+  await stream.selectOptions("issue");
+  await page
+    .getByRole("textbox", { name: "Prompt (Markdown)", exact: true })
+    .fill("Walk through {{ item.title }}.");
+  await button("Save").click();
+  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
+  const [request] = await commands.configurationEditorRequests();
+  expect(request?.payload).toHaveProperty("value.trigger.on", "issue");
+  expect(request?.payload).toHaveProperty("value.check", { _tag: "None" });
+});
+
 it("keeps resume confirmation, cancellation, and request errors on the loops list", async () => {
   const router = await mount(
     "/projects/usine/loops?view=list",

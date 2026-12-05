@@ -20,7 +20,7 @@ import { memoryStepOutputLayer } from "@usine/engine/step-outputs/memory";
 import type { CheckRunReport } from "@usine/github/check-writer";
 import { GitHubCheckWriter } from "@usine/github/check-writer";
 import { AppSlug, GitHubApp, Installation, InstallationId } from "@usine/github/github-app";
-import { Effect, Layer, Option } from "effect";
+import { Deferred, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { checkRunAttentionFor } from "../src/operator/check-runs.ts";
 import { ReadyOverview } from "../src/operator/overview/view.ts";
@@ -42,7 +42,11 @@ interface Posted {
   readonly detailsUrl: string | undefined;
 }
 
-/** A store of Run targets and check run records, whose sweep lists the Runs in `unsettled`. */
+/**
+ * A store of Run targets and check run records, whose sweep lists the Runs in `unsettled`. `get`
+ * suspends before it answers, as a SQL read does, so that two reconciles of one Run that run
+ * concurrently would both read no record.
+ */
 const recordsLayer = (
   targets: Map<RunId, RunCheckTarget>,
   records: Map<RunId, RunCheckRun>,
@@ -51,23 +55,34 @@ const recordsLayer = (
   Layer.succeed(RunCheckRuns)({
     target: (runId) => Effect.succeed(Option.fromUndefinedOr(targets.get(runId))),
     unsettled: Effect.sync(() => [...unsettled]),
-    get: (runId) => Effect.succeed(Option.fromUndefinedOr(records.get(runId))),
+    get: (runId) =>
+      Effect.yieldNow.pipe(
+        Effect.andThen(Effect.sync(() => Option.fromUndefinedOr(records.get(runId)))),
+      ),
     save: (record) => Effect.sync(() => void records.set(record.runId, record)),
   });
 
-const writerLayer = (posted: Array<Posted>) =>
+/**
+ * A check writer whose `create` waits for `answer` before it posts, as the HTTP call does. By
+ * default it suspends for one turn.
+ */
+const writerLayer = (posted: Array<Posted>, answer: Effect.Effect<void>) =>
   Layer.succeed(GitHubCheckWriter)({
     create: (_repository, head, name, report: CheckRunReport) =>
-      Effect.sync(() => {
-        posted.push({
-          operation: "create",
-          head,
-          name,
-          state: report.state,
-          detailsUrl: Option.getOrUndefined(report.detailsUrl)?.href,
-        });
-        return CheckRunId.make(posted.length);
-      }),
+      answer.pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            posted.push({
+              operation: "create",
+              head,
+              name,
+              state: report.state,
+              detailsUrl: Option.getOrUndefined(report.detailsUrl)?.href,
+            });
+            return CheckRunId.make(posted.length);
+          }),
+        ),
+      ),
     update: (_repository, checkRunId, report) =>
       Effect.sync(() => {
         posted.push({
@@ -109,7 +124,10 @@ const target = (runId: RunId, state: RunState.RunState, runLoop = loop) =>
     head: Option.some(head),
   });
 
-const harness = (app: Layer.Layer<GitHubApp> = testAppLayer) => {
+const harness = (
+  app: Layer.Layer<GitHubApp> = testAppLayer,
+  createAnswers: Effect.Effect<void> = Effect.yieldNow,
+) => {
   const targets = new Map<RunId, RunCheckTarget>();
   const records = new Map<RunId, RunCheckRun>();
   const unsettled = new Set<RunId>();
@@ -118,7 +136,7 @@ const harness = (app: Layer.Layer<GitHubApp> = testAppLayer) => {
     Layer.provideMerge(memoryStepOutputLayer(() => Effect.succeed(true))),
     Layer.provideMerge(changeBusLayer),
     Layer.provide(recordsLayer(targets, records, unsettled)),
-    Layer.provide(writerLayer(posted)),
+    Layer.provide(writerLayer(posted, createAnswers)),
     Layer.provide(app),
   );
   return { targets, records, unsettled, posted, layer };
@@ -130,6 +148,11 @@ const awaitPosts = (posted: ReadonlyArray<Posted>, count: number) =>
     for (let turn = 0; turn < 1000 && posted.length < count; turn++) yield* Effect.yieldNow;
     assert.isAtLeast(posted.length, count, "the reconciler posted too few check runs");
   });
+
+/** Lets the reconciler's fibers run, so that a post that shouldn't happen has the turns to. */
+const settle = Effect.gen(function* () {
+  for (let turn = 0; turn < 1000; turn++) yield* Effect.yieldNow;
+});
 
 /** Publishes a change of the Run `runId`, as a committed write of the Run does. */
 const publishRunChange = (runId: RunId) =>
@@ -164,7 +187,10 @@ const storeOutput = (runId: RunId, commit: CommitSha) =>
 
 describe("run check runs", () => {
   it.effect("posts the check run of each Run that the change bus reports, once per state", () => {
-    const { targets, records, posted, layer } = harness();
+    // GitHub answers no create until every change is queued, so a reconcile of each change that
+    // ran beside the first would also read no check run and create a second one.
+    const answer = Deferred.makeUnsafe<void>();
+    const { targets, records, posted, layer } = harness(testAppLayer, Deferred.await(answer));
     const runId = RunId.make("changed");
     const later = RunId.make("later");
     return Effect.gen(function* () {
@@ -175,7 +201,11 @@ describe("run check runs", () => {
       yield* publishRunChange(runId);
       // One fiber reconciles changes in order, so the later Run's post follows both changes.
       yield* publishRunChange(later);
+      yield* settle;
+      assert.deepStrictEqual(posted, []);
+      yield* Deferred.succeed(answer, undefined);
       yield* awaitPosts(posted, 2);
+      yield* settle;
 
       assert.deepStrictEqual(
         posted.map(({ operation, state }) => ({ operation, state })),

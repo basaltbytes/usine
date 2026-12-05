@@ -833,6 +833,17 @@ const openDrawer = async (loop: string) => {
   return drawer;
 };
 
+it("drops the check run of a loop that the drawer switches to issues", async () => {
+  await mount();
+  const drawer = await openDrawer("review-pr");
+  const check = drawer.getByRole("textbox", { name: "Check run" });
+  await check.fill("usine/walkthrough");
+  await drawer.getByRole("button", { name: "Issues", exact: true }).click();
+  await expect.element(check).not.toBeInTheDocument();
+  await drawer.getByRole("button", { name: "Pull requests", exact: true }).click();
+  await expect.element(check).toHaveValue("");
+});
+
 it("edits each section of the drawer and saves every field it changed", async () => {
   await mount();
   const drawer = await openDrawer("review-pr");
