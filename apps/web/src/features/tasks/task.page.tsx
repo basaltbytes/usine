@@ -12,17 +12,20 @@ import { TaskNotFound } from "~/features/tasks/components/not-found";
 import { ErrorAlert } from "~/components/error-alert";
 import { useOpenRun } from "~/hooks/use-open-run";
 import { overviewQuery, projectId, projectForRepository } from "~/lib/overview";
-import { TaskComments } from "~/features/tasks/components/comments";
 import { TaskHeader } from "~/features/tasks/components/header";
 import { TaskPullRequests } from "~/features/tasks/components/pull-requests";
 import { taskQuery } from "~/lib/tasks/queries";
-import { TaskRuns } from "~/features/tasks/components/runs/runs";
+import { TaskHistory } from "~/features/tasks/components/history/history";
+import { ItemBody, TaskResult } from "~/features/tasks/components/result";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { cn } from "~/lib/utils";
+import { filesTab, issueTab, resultTab } from "~/features/tasks/strings";
 
 type TaskLayoutProps = { readonly children: ReactNode };
 
 const TaskLayout = ({ children }: TaskLayoutProps) => (
   <main className="px-4 pt-5 pb-10 md:px-5">
-    <div className="flex max-w-5xl flex-col gap-8">{children}</div>
+    <div className="flex flex-col gap-8">{children}</div>
   </main>
 );
 
@@ -61,6 +64,8 @@ export const TaskPage = ({ repository, number }: TaskPageProps) => {
         replace
       />
     );
+  const issue = view.items.find(({ kind }) => kind === "issue");
+  const pullRequests = view.items.filter(({ kind }) => kind === "pr").length;
   return (
     <TaskLayout>
       {project !== undefined && project.repositories.length > 1 && (
@@ -80,12 +85,45 @@ export const TaskPage = ({ repository, number }: TaskPageProps) => {
       {project !== undefined && (
         <TaskHeader task={view} project={project} disabled={overview._tag === "NeedsSetup"} />
       )}
-      <TaskRuns task={view} openRun={openRun} />
-      <TaskPullRequests
-        task={view}
-        project={project === undefined ? undefined : projectId(project)}
-      />
-      <TaskComments task={view} />
+      <Tabs defaultValue="result">
+        <TabsList className={cn(pullRequests === 0 && "hidden")}>
+          <TabsTrigger value="result">{resultTab}</TabsTrigger>
+          {pullRequests > 0 && (
+            <TabsTrigger value="files">
+              {filesTab}
+              {pullRequests > 1 && <span className="tabular-nums">{pullRequests}</span>}
+            </TabsTrigger>
+          )}
+          {issue !== undefined && pullRequests > 0 && (
+            <TabsTrigger value="issue">{issueTab(issue.number)}</TabsTrigger>
+          )}
+        </TabsList>
+        <TabsContent value="result">
+          <div className={cn("flex flex-col gap-8", pullRequests > 0 && "pt-3")}>
+            {issue !== undefined && pullRequests === 0 ? (
+              <ItemBody task={view} item={issue} folds />
+            ) : (
+              <TaskResult task={view} />
+            )}
+            <TaskHistory task={view} openRun={openRun} />
+          </div>
+        </TabsContent>
+        <TabsContent value="files">
+          <div className="pt-3">
+            <TaskPullRequests
+              task={view}
+              project={project === undefined ? undefined : projectId(project)}
+            />
+          </div>
+        </TabsContent>
+        {issue !== undefined && pullRequests > 0 && (
+          <TabsContent value="issue">
+            <div className="pt-3">
+              <ItemBody task={view} item={issue} folds={false} />
+            </div>
+          </TabsContent>
+        )}
+      </Tabs>
     </TaskLayout>
   );
 };

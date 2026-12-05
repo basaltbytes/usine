@@ -73,8 +73,8 @@ import { DateTime, Option, Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
 import { clockLabel, dayTimeLabel } from "~/lib/strings";
-import { RunSummary } from "~/components/runs/drawer";
-import { EventDocument } from "~/features/runs/components/documents";
+import { RunSummary } from "~/components/runs/summary";
+import { EventDocument } from "~/components/runs/documents";
 import { RunHeader } from "~/components/runs/header";
 import { taskUsageOf } from "~/lib/projects/fixture";
 import { UsageBreakdown } from "~/components/runs/usage";
@@ -225,13 +225,16 @@ const heading = (
   } = {},
 ) =>
   renderToStaticMarkup(
-    <RunHeader
-      detail={RunDetailView.make({ ...view, eventPayload: payload })}
-      overview={members === undefined ? undefined : overviewWith(members)}
-      placement={placement}
-      shared={shared}
-      actions={null}
-    />,
+    // The header's agent reads the harness's mark from the capabilities query.
+    <QueryClientProvider client={new QueryClient()}>
+      <RunHeader
+        detail={RunDetailView.make({ ...view, eventPayload: payload })}
+        overview={members === undefined ? undefined : overviewWith(members)}
+        placement={placement}
+        shared={shared}
+        actions={null}
+      />
+    </QueryClientProvider>,
   );
 const header = (view: RunView, options?: Parameters<typeof heading>[1]) =>
   heading(detail(view), options);
@@ -886,15 +889,17 @@ it("renders a CI handoff neutrally and links to the fix run in the run header", 
     }),
   });
   const markup = renderToStaticMarkup(
-    <WithRouter>
-      <RunHeader
-        detail={detail(source)}
-        overview={undefined}
-        placement="page"
-        shared={false}
-        actions={null}
-      />
-    </WithRouter>,
+    <QueryClientProvider client={new QueryClient()}>
+      <WithRouter>
+        <RunHeader
+          detail={detail(source)}
+          overview={undefined}
+          placement="page"
+          shared={false}
+          actions={null}
+        />
+      </WithRouter>
+    </QueryClientProvider>,
   );
   assert.include(markup, "CI failed on aaaaaaaa;");
   assert.include(markup, "act-on-findings run fix-run-");

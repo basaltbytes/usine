@@ -1,0 +1,75 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ProjectScope } from "@usine/core/access";
+import {
+  AnchorKind,
+  AnchorReference,
+  ConversationTitle,
+  defaultFormat,
+  MessageBody,
+} from "@usine/core/conversation";
+import type { ProjectId } from "@usine/core/project";
+import type { RunView } from "@usine/orchestrator/operator";
+import { useState } from "react";
+import { PromptInput } from "~/components/conversations/prompt-input";
+import { ErrorAlert } from "~/components/error-alert";
+import { useReadOnlyReason } from "~/hooks/use-conversation-access";
+import { useOpenConversation } from "~/hooks/use-open-conversation";
+import { conversationApi, rejectionMessage } from "~/lib/api";
+import { conversationsQuery } from "~/lib/conversations/queries";
+import { steerPlaceholder, steerPreamble, steerTitle } from "~/lib/runs/strings";
+
+type SteerProps = {
+  readonly run: Pick<RunView, "id" | "loop" | "repository">;
+  readonly project: ProjectId;
+  /** The number of the Run's Item, or null for a Run without one. */
+  readonly item: number | null;
+};
+
+/**
+ * A message box that starts a supervisor conversation about the Run, anchored to it, and opens the
+ * conversation. Renders nothing for a member who can't post in the Run's project.
+ */
+export const Steer = ({ run, project, item }: SteerProps) => {
+  const queryClient = useQueryClient();
+  const open = useOpenConversation();
+  const scope = ProjectScope.make({ project });
+  const readOnly = useReadOnlyReason(scope);
+  const [draft, setDraft] = useState("");
+  const start = useMutation({
+    mutationFn: (text: string) =>
+      conversationApi((client) =>
+        client.startConversation({
+          payload: {
+            scope,
+            anchor: { kind: AnchorKind.make("run"), reference: AnchorReference.make(run.id) },
+            title: ConversationTitle.make(steerTitle(run.loop, item)),
+            message: {
+              body: MessageBody.make(
+                `${steerPreamble(run.loop, run.repository, run.id)}\n\n${text}`,
+              ),
+              format: defaultFormat,
+              reply: { format: defaultFormat },
+            },
+          },
+        }),
+      ),
+    onSuccess: async (record) => {
+      setDraft("");
+      await queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey });
+      open(record.conversation.id);
+    },
+  });
+  if (readOnly !== undefined) return null;
+  return (
+    <div className="shrink-0 space-y-2 border-t px-5 py-3">
+      {start.isError && <ErrorAlert message={rejectionMessage(start.error)} />}
+      <PromptInput
+        value={draft}
+        change={setDraft}
+        sending={start.isPending}
+        send={() => start.mutate(draft)}
+        placeholder={steerPlaceholder}
+      />
+    </div>
+  );
+};

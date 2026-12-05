@@ -1344,6 +1344,7 @@ export {
   TaskItemView,
   TaskLaneView,
   TaskCommentView,
+  TaskRunLaneView,
   TaskView,
   type TaskReadDepth,
   type TaskReadError,

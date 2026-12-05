@@ -34,6 +34,7 @@ import {
   BoardView,
   FactoryOverview,
   FailedAttemptView,
+  SucceededAttemptView,
   ProjectView,
   ReadyOverview,
   RunDetailView,
@@ -52,7 +53,16 @@ import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { runDetailQuery } from "~/lib/runs/queries";
 import { invalidateChanges } from "~/lib/changes";
-import { ChangeNotice } from "@usine/orchestrator/operator/http";
+import { ChangeNotice, ConversationView } from "@usine/orchestrator/operator/http";
+import { defaultFormat } from "@usine/core/conversation";
+import {
+  ada,
+  conversationId,
+  conversationOf,
+  conversationServer,
+  encodedResponse,
+  queued,
+} from "~/lib/conversations/fixture";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -74,6 +84,17 @@ declare module "vitest/browser" {
     ) => Promise<void>;
   }
 }
+
+const network = globalThis.fetch.bind(globalThis);
+/** Answers the page's requests; a test replaces it to serve a group of the API itself. */
+let answer: typeof network = network;
+// The development server proxies /api to a local instance if one runs. It answers 401 to a request
+// that no test stubs, which sends the page to /sign-in and disconnects the test. Such a request
+// fails here as it does without an instance.
+globalThis.fetch = async (input, init) => {
+  const response = await answer(input, init);
+  return response.status === 401 ? new Response("{}", { status: 500 }) : response;
+};
 
 // In Chromium 159, a view transition started from the drawer's Open run page link crashes the
 // renderer of the test iframe, so these tests open the run page without one.
@@ -255,16 +276,16 @@ it("resolves a failure from Needs attention while retaining unrelated attention,
       )
       .toBeVisible();
     const drawer = page.getByRole("dialog");
-    await expect.element(drawer.getByText("Agent failure", { exact: true })).toBeVisible();
+    const result = drawer.getByRole("tabpanel", { name: "Result", exact: true });
+    await expect.element(result.getByText("Agent failure", { exact: true })).toBeVisible();
     await expect
-      .element(drawer.getByText("Work was completed separately", { exact: false }))
+      .element(result.getByText("Work was completed separately", { exact: false }))
       .toBeVisible();
-    // The labelled button in the body and the expand icon next to Close both link to the Run page.
-    const toPage = drawer.getByRole("link", { name: "Open run page" });
-    await expect.poll(() => toPage.elements().length).toBe(2);
-    expect(new Set(toPage.elements().map((link) => link.getAttribute("href")))).toEqual(
-      new Set(["/projects/resolution-project/runs/resolution-run"]),
-    );
+    // Only the expand icon next to Close links to the Run page.
+    const toPage = drawer.getByRole("link", { name: "Open run page", exact: true });
+    await expect
+      .element(toPage)
+      .toHaveAttribute("href", "/projects/resolution-project/runs/resolution-run");
     await page.getByRole("button", { name: "Close", exact: true }).click();
     const needs = page.getByRole("region", { name: "Needs attention" });
     await expect
@@ -367,29 +388,41 @@ it("marks a closed issue in its drawer and refreshes the agent definition warnin
       ),
     );
     const drawer = page.getByRole("dialog");
+    // The title is the loop and the verdict; the task, the agent, and the opened time follow.
     await expect
-      .element(drawer.getByRole("link", { name: "Issue #1, closed", exact: true }))
+      .element(drawer.getByRole("heading", { name: "implement Failed", exact: true }))
       .toBeVisible();
-    await expect.element(drawer.getByText("Agent failure", { exact: true })).toBeVisible();
+    const task = drawer.getByRole("link", { name: /^Issue #1, closed/u });
+    await expect
+      .element(task)
+      .toHaveAttribute(
+        "href",
+        "/projects/resolution-project/tasks/1?repository=resolution%2Fproject",
+      );
+    await expect.element(drawer.getByText("developer", { exact: true })).toBeVisible();
+    expect(document.querySelector("[data-slot=sheet-header] time")?.getAttribute("datetime")).toBe(
+      run.openedAt,
+    );
+    await expect
+      .element(
+        drawer
+          .getByRole("tabpanel", { name: "Result", exact: true })
+          .getByText("Agent failure", { exact: true }),
+      )
+      .toBeVisible();
     await drawer.getByRole("button", { name: "More actions", exact: true }).click();
     await expect
       .element(page.getByRole("menuitem", { name: "Mark resolved", exact: true }))
       .toBeVisible();
-    // The open drawer hides the rest of the page from assistive technology.
-    const needs = page.getByRole("region", { name: "Needs attention", includeHidden: true });
+    await userEvent.keyboard("{Escape}");
+    // The open drawer leaves the rest of the page to assistive technology.
+    const needs = page.getByRole("region", { name: "Needs attention", exact: true });
     await expect
-      .element(
-        needs.getByRole("link", {
-          name: /Write the release notes/,
-          exact: true,
-          includeHidden: true,
-        }),
-      )
-      .toBeInTheDocument();
+      .element(needs.getByRole("link", { name: /Write the release notes/, exact: true }))
+      .toBeVisible();
     await expect
       .element(needs.getByRole("region", { name: "Run failed (1)", includeHidden: true }))
       .not.toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
     const warning = drawer.getByText("The loaded definition of developer has changed.", {
       exact: false,
     });
@@ -641,8 +674,24 @@ it("shares a direct-link drawer's transcript with the run page and merges earlie
       ),
     );
     const drawer = page.getByRole("dialog");
-    await expect.element(drawer.getByText("Agent failure", { exact: true })).toBeVisible();
-    await drawer.getByRole("link", { name: "Open run page", exact: true }).first().click();
+    await expect
+      .element(
+        drawer
+          .getByRole("tabpanel", { name: "Result", exact: true })
+          .getByText("Agent failure", { exact: true }),
+      )
+      .toBeVisible();
+    // The drawer's Transcript tab reads the transcript that the loader fetched.
+    await drawer.getByRole("tab", { name: "Transcript", exact: true }).click();
+    await expect
+      .element(
+        drawer
+          .getByRole("tabpanel", { name: "Transcript", exact: true })
+          .getByText("Transcript message 4", { exact: true }),
+      )
+      .toBeVisible();
+    await drawer.getByRole("link", { name: "Open run page", exact: true }).click();
+    await expect.element(drawer).not.toBeInTheDocument();
     await expect
       .element(page.getByRole("button", { name: "Load earlier", exact: true }))
       .toBeVisible();
@@ -769,7 +818,10 @@ it("links the tasks that a run's outcome and transcript name, in the drawer and 
       ),
     );
     const drawer = page.getByRole("dialog");
-    const blocked = drawer.getByText(/Blocked by/u).getByRole("link");
+    const blocked = drawer
+      .getByRole("tabpanel", { name: "Result", exact: true })
+      .getByText(/Blocked by/u)
+      .getByRole("link");
     await expect
       .element(blocked)
       .toHaveAttribute(
@@ -777,7 +829,7 @@ it("links the tasks that a run's outcome and transcript name, in the drawer and 
         "/projects/basaltbytes-usine/tasks/12?repository=basaltbytes%2Fusine",
       );
     await expect.element(blocked).toMatchTextContent("Document the cycle budget reset");
-    await drawer.getByRole("link", { name: "Open run page", exact: true }).first().click();
+    await drawer.getByRole("link", { name: "Open run page", exact: true }).click();
     await expect
       .poll(() => router.state.location.pathname)
       .toBe(`/projects/basaltbytes-usine/runs/${id}`);
@@ -793,6 +845,246 @@ it("links the tasks that a run's outcome and transcript name, in the drawer and 
     flushSync(() => root.unmount());
     queryClient.clear();
     host.remove();
+  }
+});
+
+/** A Run of `taskOverview`'s project that passed, with a marked result and an issue as its trigger. */
+const passedRun = (id: RunId) =>
+  RunView.make({
+    ...run,
+    id,
+    repository: taskRepository,
+    loop: LoopName.make("basaltbytes-usine/review-pr"),
+    itemKey: ItemKey.make('["github","basaltbytes/usine",12]'),
+    state: "Succeeded",
+    task: "Review the **cycle budget** change.",
+    resultMessage: "[usine:outcome passed]\n\nThe reset is documented.\n\nNo change was needed.",
+    attempts: run.attempts.map((attempt) =>
+      AttemptView.make({ ...attempt, outcome: SucceededAttemptView.make({}) }),
+    ),
+    canRetry: false,
+    canResolveFailure: false,
+  });
+
+/**
+ * Renders `taskOverview`'s project page with the drawer of `view` open, from a cache that requests
+ * nothing. `member` is the signed-in member, or null for the local admin token.
+ */
+const openDrawer = async (view: RunView, member: typeof ada | null = null) => {
+  const parent = ParentSession.make({
+    id: AgentSessionId.make(`${view.id}-parent`),
+    agent,
+    brain: run.agentBrain,
+  });
+  const overview = taskOverview();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  queryClient.setQueryData(sessionQuery().queryKey, {
+    permissions: administratorPermissions,
+    member,
+  });
+  queryClient.setQueryData(overviewQuery().queryKey, overview);
+  queryClient.setQueryData(attentionQuery().queryKey, overview);
+  queryClient.setQueryData(
+    deskQuery().queryKey,
+    DeskView.make({ running: [], notMoving: [], lastOutcomes: [], workers: [], polls: [] }),
+  );
+  for (const project of overview.projects) {
+    queryClient.setQueryData(projectQuery(projectId(project)).queryKey, project);
+    queryClient.setQueryData(projectTasksQuery(projectId(project)).queryKey, project);
+  }
+  queryClient.setQueryData(
+    runDetailQuery(queryClient, view.id).queryKey,
+    RunDetailView.make({
+      run: view,
+      agentDefinitionChanged: false,
+      eventDedupKey: "event",
+      eventPayload: {
+        number: 12,
+        title: "Document the cycle budget reset",
+        url: "https://github.com/basaltbytes/usine/issues/12",
+        state: "OPEN",
+        labels: { nodes: [{ name: "ready-for-agent" }] },
+      },
+      transcript: [
+        TranscriptEventView.make({
+          sequence: TranscriptSequence.make(1),
+          attemptId,
+          receivedAt: "2026-09-17T00:10:00Z",
+          direction: "outbound",
+          payload: SessionEvent.make({
+            event: TextOutput.make({ session: parent, text: "Reading the budget docs." }),
+          }),
+        }),
+      ],
+      sessionState: [],
+      earlierTranscript: [],
+    }),
+  );
+  const router = createRouter({
+    routeTree,
+    context: { queryClient },
+    history: createMemoryHistory({
+      initialEntries: [`/projects/basaltbytes-usine?run=${view.id}`],
+    }),
+  });
+  await router.load();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  flushSync(() =>
+    root.render(
+      <PermissionsContext.Provider value={administratorPermissions}>
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </PermissionsContext.Provider>,
+    ),
+  );
+  return {
+    router,
+    close: () => {
+      flushSync(() => root.unmount());
+      queryClient.clear();
+      host.remove();
+    },
+  };
+};
+
+it("shows a passed run's result without its outcome marker, and its transcript, prompt, and trigger under their tabs", async () => {
+  const { close } = await openDrawer(passedRun(RunId.make("tabs-run")));
+  try {
+    const drawer = page.getByRole("dialog");
+    // The title drops the loop's project, and the outcome is the verdict.
+    await expect
+      .element(drawer.getByRole("heading", { name: "review-pr Passed", exact: true }))
+      .toBeVisible();
+    const tabs = drawer.getByRole("tab");
+    await expect
+      .poll(() => tabs.elements().map((tab) => tab.textContent))
+      .toEqual(["Result", "Transcript", "Prompt", "Trigger"]);
+    const panel = (name: string) => drawer.getByRole("tabpanel", { name, exact: true });
+    await expect
+      .element(drawer.getByRole("tab", { name: "Result", exact: true }))
+      .toHaveAttribute("aria-selected", "true");
+    await expect
+      .element(panel("Result").getByText("The reset is documented.", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(panel("Result").getByText("No change was needed.", { exact: true }))
+      .toBeVisible();
+    expect(panel("Result").element().textContent).not.toContain("usine:outcome");
+
+    await drawer.getByRole("tab", { name: "Transcript", exact: true }).click();
+    await expect
+      .element(panel("Transcript").getByText("Reading the budget docs.", { exact: true }))
+      .toBeVisible();
+
+    await drawer.getByRole("tab", { name: "Prompt", exact: true }).click();
+    await expect.element(panel("Prompt")).toHaveTextContent("Review the cycle budget change.");
+    await expect.element(panel("Prompt").getByText("cycle budget", { exact: true })).toBeVisible();
+
+    await drawer.getByRole("tab", { name: "Trigger", exact: true }).click();
+    await expect
+      .element(
+        panel("Trigger").getByText(
+          "basaltbytes-usine/review-pr matched #12 Document the cycle budget reset",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(panel("Trigger").getByText("ready-for-agent", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(panel("Trigger").getByRole("heading", { name: "Trigger", exact: true }))
+      .not.toBeInTheDocument();
+  } finally {
+    close();
+  }
+});
+
+it("leaves the page behind clickable, stays open after a click outside, and closes on Escape", async () => {
+  await page.viewport(1280, 900);
+  const { router, close } = await openDrawer(passedRun(RunId.make("beside-run")));
+  try {
+    const drawer = page.getByRole("dialog");
+    await expect
+      .element(drawer.getByRole("heading", { name: "review-pr Passed", exact: true }))
+      .toBeVisible();
+    expect(document.querySelector("[data-slot=sheet-overlay]")).toBeNull();
+    const sidebar = () => document.querySelector("[data-slot=sidebar]")?.getAttribute("data-state");
+    expect(sidebar()).toBe("expanded");
+    await page.getByRole("button", { name: "Toggle Sidebar", exact: true }).click();
+    await expect.poll(sidebar).toBe("collapsed");
+    await expect.element(drawer).toBeVisible();
+    expect(router.state.location.search.run).toBe("beside-run");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(drawer).not.toBeInTheDocument();
+    expect(router.state.location.search.run).toBeUndefined();
+  } finally {
+    close();
+  }
+});
+
+it("starts a conversation anchored to the run from the message box and opens it", async () => {
+  const id = RunId.make("steer-run");
+  const record = conversationOf(
+    [{ turn: "t-1", member: ada, text: "Why was no change needed?", minute: 1, state: queued }],
+    "review-pr run on #12",
+  );
+  const fake = conversationServer((url, init) => network(url, init));
+  const started: Array<unknown> = [];
+  answer = async (input, init) => {
+    const { pathname } = new URL(String(input), globalThis.location.href);
+    // The page reads the session again, so the member is served as well as cached.
+    if (pathname === "/api/auth/session")
+      return Response.json({ permissions: administratorPermissions, member: ada });
+    if (pathname !== "/api/conversations" || init?.method !== "POST")
+      return fake.fetch(input, init);
+    started.push(await new Response(init.body).json());
+    fake.server.conversations.set(record.conversation.id, record);
+    return encodedResponse(ConversationView, record);
+  };
+  const { router, close } = await openDrawer(passedRun(id), ada);
+  try {
+    const box = page
+      .getByRole("dialog")
+      .getByPlaceholder("Message the supervisor about this run", { exact: true });
+    await box.fill("Why was no change needed?");
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => router.state.location.search.conversation).toBe(conversationId);
+    expect(started).toEqual([
+      {
+        scope: { _tag: "Project", project: "basaltbytes-usine" },
+        anchor: { kind: "run", reference: id },
+        title: "basaltbytes-usine/review-pr run on #12",
+        message: {
+          body: `About the basaltbytes-usine/review-pr run ${id} on basaltbytes/usine:\n\nWhy was no change needed?`,
+          format: defaultFormat,
+          reply: { format: defaultFormat },
+        },
+      },
+    ]);
+  } finally {
+    close();
+    answer = network;
+  }
+});
+
+it("shows no message box to a session without a member", async () => {
+  const { close } = await openDrawer(passedRun(RunId.make("local-run")));
+  try {
+    const drawer = page.getByRole("dialog");
+    await expect
+      .element(drawer.getByRole("heading", { name: "review-pr Passed", exact: true }))
+      .toBeVisible();
+    await expect
+      .element(drawer.getByPlaceholder("Message the supervisor about this run", { exact: true }))
+      .not.toBeInTheDocument();
+  } finally {
+    close();
   }
 });
 

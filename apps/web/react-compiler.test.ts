@@ -34,7 +34,6 @@ type CompilationFailure = {
 // TanStack Virtual returns mutable controller methods that memoization can make stale.
 const exclusions = [
   { file: "features/projects/components/column.tsx", component: "BoardColumn" },
-  { file: "features/tasks/components/runs/runs.tsx", component: "TaskRuns" },
 ].map((entry) => ({
   ...entry,
   category: "IncompatibleLibrary",

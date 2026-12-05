@@ -1,14 +1,32 @@
-import { CiHandoffLine, CiWaitLine } from "~/components/runs/ci";
-import { useProjectLinks } from "~/hooks/use-project-links";
 import { ArrowsOutSimpleIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import type { RunId } from "@usine/core/run";
-import type { MachineView, RunDetailView } from "@usine/orchestrator/operator";
+import type { FactoryOverview, RunDetailView } from "@usine/orchestrator/operator";
 import { Option } from "effect";
-import { useState } from "react";
-import { ErrorAlert } from "~/components/error-alert";
+import { useRef, useState } from "react";
 import { ButtonLink } from "~/components/button-link";
-import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
+import { ErrorAlert } from "~/components/error-alert";
+import { ItemHeading } from "~/components/item/heading";
+import { taskCard } from "~/components/item/identity";
+import { Markdown } from "~/components/markdown";
+import { RepositoryReferences } from "~/components/references/scope";
+import { EventDocument } from "~/components/runs/documents";
+import { Steer } from "~/components/runs/drawer-parts/steer";
+import { Duration } from "~/components/runs/header";
+import { ContextualActions } from "~/components/runs/intervention/contextual-actions";
+import {
+  EditAndRetry,
+  type EditIntent,
+  editApplies,
+} from "~/components/runs/intervention/edit-and-retry";
+import { ResultMessage } from "~/components/runs/result-message";
+import { RunSummary } from "~/components/runs/summary";
+import { Conversation } from "~/components/runs/transcript/conversation";
+import { UsageFact } from "~/components/runs/usage";
+import { RunVerdict } from "~/components/runs/verdict";
+import { RunWho } from "~/components/runs/who";
+import { TextTooltip } from "~/components/text-tooltip";
 import {
   Sheet,
   SheetContent,
@@ -16,157 +34,175 @@ import {
   SheetHeader,
   SheetTitle,
 } from "~/components/ui/sheet";
-import { useNow } from "~/hooks/use-now";
-import { clockLabel, timestampLabel } from "~/lib/strings";
-import { machineCreationLine } from "~/lib/workers/strings";
-import {
-  upgradeWaitLine,
-  machineWaitLine,
-  messageDeliveryLabel,
-  queuedMessageLabel,
-} from "~/lib/runs/strings";
-import { overviewQuery } from "~/lib/overview";
-import { RunHeader } from "~/components/runs/header";
-import { ContextualActions } from "~/components/runs/intervention/contextual-actions";
-import {
-  EditAndRetry,
-  type EditIntent,
-  editApplies,
-} from "~/components/runs/intervention/edit-and-retry";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import { useOpenRun } from "~/hooks/use-open-run";
-import { CurrentActivity } from "~/components/runs/transcript/activity";
-import { readerDocument, type AttemptEnd } from "~/lib/runs/transcript/document/model";
-import { previewText } from "~/lib/runs/transcript/document/text";
-import { useHarnessLabel } from "~/lib/configuration/capabilities";
-import { projectTranscript } from "~/lib/runs/transcript/model";
-import { Outcome } from "~/components/runs/transcript/outcome";
-import { RepositoryReferences } from "~/components/references/scope";
+import { useProjectLinks } from "~/hooks/use-project-links";
+import { useShowsView } from "~/hooks/use-web-pages";
+import { useEarlierTranscript } from "~/hooks/runs/transcript";
+import { useRunReader } from "~/hooks/runs/reader";
+import { overviewQuery, projectForRepository, projectId } from "~/lib/overview";
+import { runHeaderItems, runItem } from "~/lib/runs/item";
 import { runDetailQuery } from "~/lib/runs/queries";
-import { TextTooltip } from "~/components/text-tooltip";
+import { resultParts, runVerdict } from "~/lib/runs/result";
+import { loadingRun, loopPausedLabel, openRunPage, openedTitle, runTabs } from "~/lib/runs/strings";
+import { dayTimeLabel, loopShortName } from "~/lib/strings";
 
-type LiveSummaryProps = { readonly detail: RunDetailView };
+const RUN_TABS = ["result", "transcript", "prompt", "trigger"] as const;
+type RunTab = (typeof RUN_TABS)[number];
 
-const LiveSummary = ({ detail }: LiveSummaryProps) => {
-  const harnessLabel = useHarnessLabel();
-  const document = readerDocument(
-    projectTranscript(
-      detail.transcript,
-      detail.run.attempts,
-      detail.sessionState,
-      new Set(detail.earlierTranscript.map(({ attemptId }) => attemptId)),
-      harnessLabel,
-    ),
-    detail.run.attempts,
-    detail.transcript,
-  );
-  const chapter = [...document.chapters].reverse().find(({ live }) => live);
-  const message = document.chapters
-    .flatMap(({ rows }) => rows)
-    .reverse()
-    .find((row) => row._tag === "Message");
+type RunTranscriptProps = { readonly detail: RunDetailView; readonly active: boolean };
+
+/** The Run's transcript reader, as the Run page shows it. */
+const RunTranscript = ({ detail, active }: RunTranscriptProps) => {
+  const { document, through, revision } = useRunReader(detail);
+  const earlier = useEarlierTranscript(detail.run.id);
   return (
-    <div className="space-y-4">
-      {chapter === undefined ? (
-        <p className="text-muted-foreground">Attempt starting</p>
-      ) : (
-        <CurrentActivity chapter={chapter} />
-      )}
-      {message?._tag === "Message" && (
-        <section aria-label="Latest message" className="space-y-1">
-          <p className="flex items-baseline gap-2 text-xs">
-            <span className="font-medium">{message.speaker.name}</span>
-            <TextTooltip text={timestampLabel(message.receivedAt)}>
-              <time
-                dateTime={message.receivedAt}
-                className="font-mono tabular-nums text-muted-foreground"
-              >
-                {clockLabel(message.receivedAt)}
-              </time>
-            </TextTooltip>
-          </p>
-          <p className="line-clamp-6 text-md wrap-anywhere">{previewText(message.text)}</p>
-          {message.delivery !== null && (
-            <p className="text-xs text-muted-foreground">
-              {messageDeliveryLabel(message.delivery)}
-            </p>
-          )}
-          {message.queued !== null && (
-            <p className="text-xs text-muted-foreground">{queuedMessageLabel(message.queued)}</p>
-          )}
-        </section>
-      )}
-    </div>
+    <Conversation
+      runId={detail.run.id}
+      document={document}
+      through={through}
+      revision={revision}
+      runTask={detail.run.task}
+      history={{
+        cursors: detail.earlierTranscript,
+        loading: earlier.isPending,
+        error: earlier.isError ? earlier.error.message : null,
+        load: (cursor) => earlier.mutate(cursor),
+      }}
+      active={active}
+      request={null}
+      onReading={() => undefined}
+    />
   );
 };
 
-const finalEnd = (run: RunDetailView["run"]): Option.Option<AttemptEnd> => {
-  const attempt = run.attempts.at(-1);
-  const salvage = attempt?.salvage ?? null;
-  const ended = attempt?.outcome;
-  // A Run that the operator closed with an outcome keeps its last Attempt's failure.
-  const outcome = Option.fromNullishOr(
-    ended?._tag === "Succeeded" || ended?._tag === "Failed" ? ended.outcome : null,
+type RunDrawerBodyProps = {
+  readonly detail: RunDetailView;
+  readonly overview: FactoryOverview;
+};
+
+/**
+ * A Run in the drawer: its loop and verdict, its Task, agent and times, then its result, transcript,
+ * prompt and trigger as tabs, and a box that messages the supervisor about it.
+ */
+const RunDrawerBody = ({ detail, overview }: RunDrawerBodyProps) => {
+  const { run } = detail;
+  const projectLinks = useProjectLinks();
+  const openRun = useOpenRun();
+  const steers = useShowsView("conversations");
+  const [tab, setTab] = useState<RunTab>("result");
+  const [editing, setEditing] = useState<EditIntent | null>(null);
+  const item = runItem(run, overview, detail.eventPayload);
+  const { heading, title: taskTitle } = runHeaderItems(
+    run,
+    item,
+    taskCard(overview, run.itemKey),
+    detail.settledItemState,
   );
-  if (run.state === "Succeeded")
-    return Option.some({
-      _tag: "Succeeded",
-      message: Option.fromNullishOr(run.resultMessage),
-      outcome,
-    });
-  if (run.state === "Canceled") return Option.some({ _tag: "Canceled", salvage });
-  if (run.state === "Failed" && attempt?.outcome?._tag === "Failed")
-    return Option.some({
-      _tag: "Failed",
-      failure: attempt.outcome.failure,
-      report: Option.fromNullishOr(attempt.outcome.report),
-      outcome,
-      salvage,
-    });
-  return Option.none();
-};
-
-type MachineCreationProps = { readonly machine: MachineView };
-
-const MachineCreation = ({ machine }: MachineCreationProps) => {
-  const now = useNow(15_000);
-  return <p className="text-muted-foreground">{machineCreationLine(machine, now)}</p>;
-};
-
-type RunSummaryProps = { readonly detail: RunDetailView };
-
-export const RunSummary = ({ detail }: RunSummaryProps) => {
-  const run = detail.run;
-  if (run.upgradeWait !== null)
-    return <p className="text-muted-foreground">{upgradeWaitLine(run.upgradeWait)}</p>;
-  if (run.machineWait !== null)
-    return <p className="text-muted-foreground">{machineWaitLine(run.machineWait)}</p>;
-  switch (run.state) {
-    case "Pending":
-      return <p className="text-muted-foreground">Opened, not scheduled yet</p>;
-    case "Waiting":
-      return <p className="text-muted-foreground">Waiting for approval</p>;
-    case "Queued":
-      return detail.machine?.state === "creating" || detail.machine?.state === "preparing" ? (
-        <MachineCreation machine={detail.machine} />
-      ) : (
-        <p className="text-muted-foreground">Approved, waiting for a free worker</p>
-      );
-    case "AwaitingCi":
-      return <CiWaitLine run={run} />;
-    case "HandedOff":
-      return <CiHandoffLine run={run} />;
-    case "Running":
-      return <LiveSummary detail={detail} />;
-    case "Succeeded":
-    case "Failed":
-    case "Canceled":
-      return Option.match(finalEnd(run), {
-        onNone: () => <p className="text-muted-foreground">No attempt started</p>,
-        onSome: (end) => (
-          <Outcome end={end} outOfMemory={run.attempts.at(-1)?.outOfMemory ?? null} />
-        ),
-      });
-  }
+  const project = projectForRepository(overview.projects, run.repository);
+  const result = resultParts(run.resultMessage ?? "");
+  const verdict = runVerdict(run, result.outcome);
+  const panel = "min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-4";
+  return (
+    <RepositoryReferences repository={run.repository}>
+      <SheetHeader variant="floating">
+        <SheetTitle variant="display">
+          <span className="wrap-anywhere">{loopShortName(run.loop)}</span>
+          <RunVerdict verdict={verdict} className="text-sm" />
+        </SheetTitle>
+        <SheetDescription className="sr-only">
+          Run {run.id} of {run.loop} on {run.repository}
+        </SheetDescription>
+        {Option.match(heading, {
+          onNone: () => null,
+          onSome: (origin) => (
+            <Link
+              {...projectLinks.task(run.repository, String(origin.number))}
+              className="min-w-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-solid"
+            >
+              <ItemHeading
+                variant="row"
+                linked={false}
+                item={heading}
+                title={Option.getOrElse(taskTitle, () => "")}
+                className="font-normal"
+              />
+            </Link>
+          ),
+        })}
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <RunWho agent={run.agent} brain={run.attempts.at(-1)?.brain ?? run.agentBrain} />
+          <TextTooltip text={openedTitle(run.openedAt)}>
+            <time dateTime={run.openedAt} className="font-mono tabular-nums">
+              {dayTimeLabel(run.openedAt)}
+            </time>
+          </TextTooltip>
+          {detail.worker !== null && <Duration duration={detail.duration} />}
+          {detail.usage.sessions.length > 0 && (
+            <UsageFact usage={detail.usage} attempts={run.attempts} />
+          )}
+        </div>
+        {run.loopPaused && <p className="text-xs text-muted-foreground">{loopPausedLabel}</p>}
+        {run.approvalReason !== null && (
+          <p className="text-xs text-muted-foreground wrap-anywhere">{run.approvalReason}</p>
+        )}
+        <ContextualActions detail={detail} onEdit={setEditing} openRun={openRun} />
+      </SheetHeader>
+      <Tabs
+        value={tab}
+        onValueChange={(value) => setTab(RUN_TABS.find((key) => key === value) ?? "result")}
+        className="min-h-0 flex-1"
+      >
+        <div className="shrink-0 border-b px-5 pb-3">
+          <TabsList>
+            {RUN_TABS.map((key) => (
+              <TabsTrigger key={key} value={key}>
+                {runTabs[key]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+        <TabsContent value="result" className="flex min-h-0 flex-1 flex-col">
+          <div className={`${panel} space-y-5`}>
+            {editing !== null && editApplies(run, editing) && (
+              <EditAndRetry
+                key={`${run.id}:${editing}`}
+                run={run}
+                intent={editing}
+                close={() => setEditing(null)}
+                openRun={openRun}
+              />
+            )}
+            {/* The header shows the outcome, so a succeeded Run shows its message alone. */}
+            {run.state === "Succeeded" ? (
+              <ResultMessage result={result} />
+            ) : (
+              <RunSummary detail={detail} />
+            )}
+          </div>
+        </TabsContent>
+        <TabsContent value="transcript" keepMounted className="flex min-h-0 flex-1 flex-col">
+          <RunTranscript detail={detail} active={tab === "transcript"} />
+        </TabsContent>
+        <TabsContent value="prompt" className="flex min-h-0 flex-1 flex-col">
+          <div className={panel}>
+            <Markdown className="text-md wrap-anywhere">{run.task}</Markdown>
+          </div>
+        </TabsContent>
+        <TabsContent value="trigger" className="flex min-h-0 flex-1 flex-col">
+          <EventDocument detail={detail} titled={false} />
+        </TabsContent>
+      </Tabs>
+      {steers && project !== undefined && (
+        <Steer
+          run={run}
+          project={projectId(project)}
+          item={Option.getOrNull(Option.map(item, ({ number }) => number))}
+        />
+      )}
+    </RepositoryReferences>
+  );
 };
 
 type RunDrawerProps = {
@@ -176,78 +212,39 @@ type RunDrawerProps = {
   readonly close: () => void;
 };
 
+/** The Run drawer: a card beside the page, which stays usable, so another Run can be opened. */
 export const RunDrawer = ({ runId, open, close }: RunDrawerProps) => {
   const projectLinks = useProjectLinks();
   const { data: overview } = useSuspenseQuery(overviewQuery());
   const queryClient = useQueryClient();
   const detail = useQuery({ ...runDetailQuery(queryClient, runId), enabled: open });
-  const [editing, setEditing] = useState<EditIntent | null>(null);
-  const openRun = useOpenRun();
   const run = detail.data?.run;
+  const popup = useRef<HTMLDivElement>(null);
   return (
     <Sheet
       open={open}
+      modal={false}
+      disablePointerDismissal
       onOpenChange={(next) => {
         if (!next) close();
       }}
     >
       <SheetContent
-        variant="continuous"
+        ref={popup}
+        initialFocus={popup}
+        variant="floating"
+        overlay={false}
         side="right"
-        aria-label="Run detail"
-        className="data-[side=right]:w-full data-[side=right]:sm:max-w-md"
       >
-        <SheetHeader variant="detail" className="shrink-0">
-          {run === undefined || detail.data === undefined ? (
-            <>
-              <SheetTitle>Loading…</SheetTitle>
-              <SheetDescription>Loading run…</SheetDescription>
-            </>
-          ) : (
-            <>
-              <RunHeader
-                detail={detail.data}
-                overview={overview}
-                placement="drawer"
-                shared={open}
-                as={SheetTitle}
-                actions={
-                  <ContextualActions detail={detail.data} onEdit={setEditing} openRun={openRun} />
-                }
-              />
-              <SheetDescription className="sr-only">
-                Run {run.id} of {run.loop} on {run.repository}
-              </SheetDescription>
-            </>
-          )}
-        </SheetHeader>
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
-          {detail.isError && <ErrorAlert message={detail.error.message} />}
-          {run !== undefined && editing !== null && editApplies(run, editing) && (
-            <EditAndRetry
-              key={`${run.id}:${editing}`}
-              run={run}
-              intent={editing}
-              close={() => setEditing(null)}
-              openRun={openRun}
-            />
-          )}
-          {detail.data !== undefined && (
-            <RepositoryReferences repository={detail.data.run.repository}>
-              <RunSummary detail={detail.data} />
-            </RepositoryReferences>
-          )}
-          {run !== undefined && (
-            <ButtonLink
-              {...projectLinks.run(run.repository, run.id)}
-              search={{}}
-              viewTransition
-              variant="outline"
-            >
-              Open run page
-            </ButtonLink>
-          )}
-        </div>
+        {detail.data === undefined ? (
+          <SheetHeader variant="floating">
+            <SheetTitle>{loadingRun}</SheetTitle>
+            <SheetDescription className="sr-only">{loadingRun}</SheetDescription>
+            {detail.isError && <ErrorAlert message={detail.error.message} />}
+          </SheetHeader>
+        ) : (
+          <RunDrawerBody key={runId} detail={detail.data} overview={overview} />
+        )}
         {run !== undefined && (
           <Tooltip>
             <TooltipTrigger
@@ -256,7 +253,7 @@ export const RunDrawer = ({ runId, open, close }: RunDrawerProps) => {
                   {...projectLinks.run(run.repository, run.id)}
                   search={{}}
                   viewTransition
-                  aria-label="Open run page"
+                  aria-label={openRunPage}
                   variant="ghost"
                   size="icon-sm"
                   className="absolute top-4 right-11"
@@ -265,7 +262,7 @@ export const RunDrawer = ({ runId, open, close }: RunDrawerProps) => {
             >
               <ArrowsOutSimpleIcon aria-hidden="true" />
             </TooltipTrigger>
-            <TooltipContent side="bottom">Open run page</TooltipContent>
+            <TooltipContent side="bottom">{openRunPage}</TooltipContent>
           </Tooltip>
         )}
       </SheetContent>

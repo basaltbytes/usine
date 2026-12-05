@@ -42,6 +42,9 @@ const sheetContentVariants = cva(
       variant: {
         continuous: "gap-0",
         panel: "gap-0 outline-none",
+        // A card inset from the window's edges, beside a page that stays usable.
+        floating:
+          "gap-0 rounded-xl ring-1 ring-foreground/12 outline-none data-[side=right]:top-17 data-[side=right]:right-0 data-[side=right]:bottom-0 data-[side=right]:h-auto data-[side=right]:w-full data-[side=right]:border-l-0 data-[side=right]:sm:top-17 data-[side=right]:sm:right-5 data-[side=right]:sm:bottom-5 data-[side=right]:sm:max-w-xl max-sm:rounded-none",
         tray: "rounded-t-xl",
       },
     },
@@ -54,14 +57,17 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
+  overlay = true,
   ...props
 }: SheetPrimitive.Popup.Props & {
   side?: "top" | "right" | "bottom" | "left";
   showCloseButton?: boolean;
+  /** Whether the page behind is dimmed; pass `false` for a sheet beside a page that stays usable. */
+  overlay?: boolean;
 } & VariantProps<typeof sheetContentVariants>) {
   return (
     <SheetPortal>
-      <SheetOverlay />
+      {overlay && <SheetOverlay />}
       <SheetPrimitive.Popup
         data-slot="sheet-content"
         data-side={side}
@@ -87,6 +93,8 @@ const sheetHeaderVariants = cva("flex flex-col gap-1.5 p-6", {
   variants: {
     variant: {
       detail: "gap-3 border-b px-5 pt-5 pr-20 pb-4",
+      // The header of a floating sheet, clear of its two corner buttons.
+      floating: "shrink-0 gap-2 px-5 pt-4 pr-24 pb-3",
     },
   },
 });
@@ -119,6 +127,8 @@ const sheetTitleVariants = cva("text-md font-semibold text-foreground", {
   variants: {
     variant: {
       heading: "border-b px-4 py-4 pr-14",
+      // A name with a state after it, which wraps under the name.
+      display: "flex flex-wrap items-center gap-x-3 gap-y-1 text-xl tracking-tight",
     },
   },
 });

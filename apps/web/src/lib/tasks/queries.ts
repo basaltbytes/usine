@@ -48,3 +48,17 @@ export const taskHistoryQuery = (repository: RepositoryName, number: ItemNumber)
       api((client) => client.task({ params: { owner, repository: name, item: number } }), "full"),
   });
 };
+
+/** Reads an issue or pull request as polling last stored it, with the first page of its entries. */
+export const itemQuery = (repository: RepositoryName, number: ItemNumber) => {
+  const { owner, name } = splitRepositoryName(repository);
+  return queryOptions({
+    queryKey: ["item", repository, number] as const,
+    queryFn: () =>
+      api((client) =>
+        client.item({ params: { owner, repository: name, item: number }, query: {} }),
+      ),
+    staleTime: 30_000,
+    meta: { refreshLabel: "Task", changes: changes.repository(repository) },
+  });
+};

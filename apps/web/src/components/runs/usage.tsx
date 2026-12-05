@@ -119,7 +119,10 @@ export const UsageFact = ({ usage, attempts }: UsageFactProps) => (
       aria-label={`Tokens: ${count.format(usage.tokens)}. Show per pool and session`}
       render={<Button variant="inline-link" size="text" />}
     >
-      <span className="font-mono text-xs tabular-nums">{tokensLabel(usage.tokens)}</span> tokens
+      {/* One child, so the button's flex layout keeps the space before the word. */}
+      <span>
+        <span className="font-mono text-xs tabular-nums">{tokensLabel(usage.tokens)}</span> tokens
+      </span>
     </PopoverTrigger>
     <PopoverContent variant="usage" align="start" className="w-[26rem] max-w-[calc(100vw-2rem)]">
       <UsageBreakdown usage={usage} attempts={attempts} />

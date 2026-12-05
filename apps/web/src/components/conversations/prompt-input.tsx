@@ -28,6 +28,8 @@ type PromptInputProps = {
   readonly stop?: (() => void) | undefined;
   readonly stopping?: boolean;
   readonly inputRef?: Ref<HTMLTextAreaElement>;
+  /** The text of the empty box; by default it asks for a question or a follow-up. */
+  readonly placeholder?: string;
 };
 
 /**
@@ -43,6 +45,7 @@ export const PromptInput = ({
   stop,
   stopping = false,
   inputRef,
+  placeholder,
 }: PromptInputProps) => {
   const hint = useId();
   const empty = value.trim().length === 0;
@@ -63,7 +66,9 @@ export const PromptInput = ({
           rows={2}
           aria-label={messageLabel}
           aria-describedby={hint}
-          placeholder={stop === undefined ? messagePlaceholder : followUpPlaceholder}
+          placeholder={
+            placeholder ?? (stop === undefined ? messagePlaceholder : followUpPlaceholder)
+          }
           className="max-h-60 min-h-14"
           onChange={(event) => change(event.target.value)}
           onKeyDown={(event) => {

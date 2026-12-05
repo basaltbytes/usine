@@ -207,13 +207,23 @@ const summary = (
   attempts: (runId: RunId) => ReadonlyArray<Attempt>,
   result: Option.Option<StepResult> = Option.none(),
   runAgain: Option.Option<RunAgain> = Option.none(),
+  /** The labels the Item had when the Run's Event was recorded; none for an empty payload. */
+  eventLabels: ReadonlyArray<string> = [],
 ) => {
   const runId = RunId.make(id);
   return RunSnapshot.make({
     event: Event.make({
       id: EventId.make(`event-${id}`),
       dedupKey: DedupKey.make(`event/${id}`),
-      payload: {},
+      payload:
+        eventLabels.length === 0
+          ? {}
+          : {
+              labels: {
+                totalCount: eventLabels.length,
+                nodes: eventLabels.map((name) => ({ name })),
+              },
+            },
       receivedAt: at(openedAt),
     }),
     revision: RepositoryRevision.make("main"),
@@ -296,6 +306,8 @@ const runs = [
         ],
       }),
     ),
+    Option.none(),
+    ["bug", "READY"],
   ),
   summary(
     "run-dev",
@@ -528,6 +540,7 @@ describe("Task summary", () => {
       assert.strictEqual(summary.task.runsTotal, results.task.runs.length);
       assert.isUndefined(summary.task.comments);
       assert.isUndefined(summary.task.attemptChanges);
+      assert.isUndefined(summary.task.runLanes);
       assert.isNotEmpty(results.task.comments ?? []);
     }),
   );
@@ -563,6 +576,21 @@ describe("Item read", () => {
 });
 
 describe("Task view", () => {
+  it.effect("names the lane each Run was triggered from, by the labels of its Event", () =>
+    Effect.gen(function* () {
+      const { task } = yield* readTask(40);
+      const lanes = new Map((task.runLanes ?? []).map(({ runId, lane }) => [runId, lane]));
+      assert.deepStrictEqual(
+        [...lanes.keys()],
+        task.runs.map(({ id }) => id),
+      );
+      // Label names match without regard to case, as on GitHub.
+      assert.strictEqual(lanes.get(RunId.make("run-plan")), "Ready");
+      // An Event without labels, such as a schedule tick, has no lane.
+      assert.strictEqual(lanes.get(RunId.make("run-fix")), null);
+    }),
+  );
+
   it.effect("joins an issue and its two pull requests with every Run on them, newest first", () =>
     Effect.gen(function* () {
       const { task, requested } = yield* readTask(40);
