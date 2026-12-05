@@ -1,3 +1,4 @@
+import { noStepOutputs } from "./support/step-outputs.ts";
 import { noLoopLabelRecords } from "./support/loop-labels.ts";
 import { LoopLabelRecord, LoopLabelRecords } from "@usine/engine/loop-labels";
 import { catalog } from "@usine/agents/harness";
@@ -800,6 +801,7 @@ const testLayer = (
     budgets,
     loopLabelRecords,
     runs,
+    noStepOutputs,
     reader,
     controls,
     github,

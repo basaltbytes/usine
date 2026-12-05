@@ -1,5 +1,9 @@
 import { BillingPools } from "@usine/core/agent/pool";
-import { harvestedAttemptChanges, taskPullRequestState } from "../task-changes.ts";
+import {
+  harvestedAttemptChanges,
+  type TaskAttemptChangesView,
+  taskPullRequestState,
+} from "../task-changes.ts";
 import { LaneName } from "@usine/config/board";
 import { boardRepositories } from "@usine/config/project";
 import type { LoadedInstance } from "@usine/config/instance";
@@ -9,6 +13,7 @@ import { type Comment } from "@usine/core/step/result";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl } from "@usine/engine/loop-control";
+import { StepOutputStore, type StoredStepOutput } from "@usine/engine/step-outputs";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { type RunSnapshot, RunReader } from "@usine/engine/run-reader";
 import {
@@ -32,6 +37,7 @@ import {
   TaskCommentView,
   TaskItemView,
   TaskLaneView,
+  TaskOutputView,
   TaskRunLaneView,
   type TaskReadDepth,
   type TaskReadError,
@@ -73,6 +79,37 @@ const harvestedComments = (summary: RunSnapshot): ReadonlyArray<TaskCommentView>
 
 const decodeLaneName = Schema.decodeOption(LaneName);
 
+/**
+ * Returns the Task's view of `output`, which a Run on `item` stored: its pull request is `item`
+ * when that is a pull request, or else the pull request that the Attempt pushed to, and it is stale
+ * when its commit differs from that pull request's last polled head.
+ */
+const outputView = (
+  item: TaskItemView,
+  output: StoredStepOutput,
+  items: ReadonlyArray<TaskItemView>,
+  changes: ReadonlyArray<TaskAttemptChangesView>,
+) => {
+  const pullRequest =
+    item.kind === "pr"
+      ? item.number
+      : changes.find(({ attemptId }) => attemptId === output.attemptId)?.pullRequest;
+  const head = items.find(({ kind, number }) => kind === "pr" && number === pullRequest)
+    ?.pullRequest?.head;
+  return TaskOutputView.make({
+    runId: output.runId,
+    attemptId: output.attemptId,
+    name: output.name,
+    type: output.type,
+    commit: Option.getOrNull(output.commit),
+    size: output.size,
+    createdAt: DateTime.formatIso(output.createdAt),
+    item: item.number,
+    pullRequest: pullRequest ?? null,
+    stale: head !== undefined && Option.exists(output.commit, (commit) => commit !== head),
+  });
+};
+
 const makeTaskReader = Effect.gen(function* () {
   const reader = yield* RunReader;
   const workerStatus = yield* WorkerStatus;
@@ -81,6 +118,7 @@ const makeTaskReader = Effect.gen(function* () {
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const budgets = yield* CycleBudgets;
   const pools = yield* BillingPools;
+  const outputStore = yield* StepOutputStore;
 
   const read = Effect.fn("TaskReader.read")(function* (
     instance: LoadedInstance,
@@ -237,6 +275,28 @@ const makeTaskReader = Effect.gen(function* () {
       concurrency: 4,
     });
     const comments = inspected.flatMap(harvestedComments);
+    const attemptChanges = inspected.flatMap(harvestedAttemptChanges);
+    const items = summary.items;
+    const itemOutputs = yield* Effect.forEach(
+      items,
+      (item) =>
+        outputStore
+          .list(managed.name, item.number, Option.none())
+          .pipe(
+            Effect.map((outputs) =>
+              outputs.map((output) => outputView(item, output, items, attemptChanges)),
+            ),
+          ),
+      { concurrency: 4 },
+    );
+    const outputs = itemOutputs
+      .flat()
+      .sort(
+        (a, b) =>
+          b.createdAt.localeCompare(a.createdAt) ||
+          b.runId.localeCompare(a.runId) ||
+          a.name.localeCompare(b.name),
+      );
     const runLanes = yield* Effect.forEach(inspected, (snapshot) =>
       Option.match(Option.flatMap(snapshot.lane, decodeLaneName), {
         onSome: (lane) => Effect.succeed({ lane: Option.some(lane), stored: true }),
@@ -258,6 +318,7 @@ const makeTaskReader = Effect.gen(function* () {
     yield* Effect.logDebug("Read a Task", {
       ...fields,
       comments: comments.length,
+      outputs: outputs.length,
       runsWithStoredLane: runLanes.filter(({ stored }) => stored).length,
       runsWithLaneFromLabels: runLanes.filter(({ view, stored }) => !stored && view.lane !== null)
         .length,
@@ -265,8 +326,9 @@ const makeTaskReader = Effect.gen(function* () {
     return TaskView.make({
       ...summary,
       comments,
-      attemptChanges: inspected.flatMap(harvestedAttemptChanges),
+      attemptChanges,
       runLanes: runLanes.map(({ view }) => view),
+      outputs,
     });
   });
 

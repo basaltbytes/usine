@@ -1,4 +1,15 @@
 import { noLoopLabelRecords } from "./support/loop-labels.ts";
+import { noStepOutputs, succeededStepOutputs } from "./support/step-outputs.ts";
+import { gunzipSync } from "node:zlib";
+import {
+  StepOutput,
+  StepOutputName,
+  StepOutputSha256,
+  StepOutputType,
+} from "@usine/core/step/output";
+import { StepOutputContext, StepOutputStore } from "@usine/engine/step-outputs";
+import { GitHubUserId, ProjectScope, RequestPermissions, RoleBinding } from "@usine/core/access";
+import { ProjectId } from "@usine/core/project";
 import { NodeServices } from "@effect/platform-node";
 import { harvestFacts } from "@usine/core/step/harvest";
 import { jsonKey } from "@usine/core/json-key";
@@ -39,7 +50,7 @@ import {
   ItemProjectionReader,
   ItemProjectionSource,
 } from "@usine/engine/item-projection";
-import { UnconfirmedStops } from "@usine/engine/engine";
+import { RunNotFoundError, UnconfirmedStops } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { RunEvent, RunReader, RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
@@ -255,6 +266,24 @@ const summary = (
 
 const succeeded = Option.some(AttemptSucceeded.make());
 
+const walkthrough = (commit: string, title: string) => {
+  const content = { format: 1, title };
+  const text = jsonKey(content);
+  return StepOutput.make({
+    name: StepOutputName.make("walkthrough"),
+    type: StepOutputType.make("balade.walkthrough"),
+    commit: Option.some(CommitSha.make(commit.repeat(40))),
+    content,
+    size: new TextEncoder().encode(text).length,
+    // The store keeps the digest the executor computed; these tests don't check it.
+    sha256: StepOutputSha256.make(commit.repeat(64)),
+  });
+};
+/** The plan Run's walkthrough, of a commit before the head of PR #41 that its Attempt pushed. */
+const planWalkthrough = walkthrough("b", "Plan");
+/** The review Run's walkthrough, of the head of PR #41. */
+const reviewWalkthrough = walkthrough("a", "Review");
+
 /**
  * Issue #40 with PR #41, linked by the plan Run's result, and PR #42, linked by the issue's closing
  * reference. Issue #50 has no links.
@@ -307,6 +336,7 @@ const runs = [
             at: Option.none(),
           }),
         ],
+        outputs: [planWalkthrough.ref],
       }),
     ),
     Option.none(),
@@ -383,6 +413,7 @@ const runs = [
             at: Option.none(),
           }),
         ],
+        outputs: [reviewWalkthrough.ref],
       }),
     ),
   ),
@@ -431,6 +462,7 @@ const observation = (
   requested: Ref.Ref<ReadonlyArray<string>>,
   runEvents: ReadonlyArray<RunEvent> = [],
   inspected?: Ref.Ref<number>,
+  outputs: Layer.Layer<StepOutputStore> = noStepOutputs,
 ) => {
   const reader = Layer.succeed(RunReader)({
     runForEvent: () => Effect.die("unused"),
@@ -439,7 +471,9 @@ const observation = (
     inspect: (id) => {
       const run = runs.find(({ run }) => run.id === id);
       const counted = inspected === undefined ? Effect.void : Ref.update(inspected, (n) => n + 1);
-      return run === undefined ? Effect.die("Missing run fixture") : counted.pipe(Effect.as(run));
+      return run === undefined
+        ? Effect.fail(RunNotFoundError.make({ runId: id }))
+        : counted.pipe(Effect.as(run));
     },
     summary: () => Effect.die("unused"),
     evidence: () => Effect.die("unused"),
@@ -509,6 +543,7 @@ const observation = (
         UnconfirmedStops.empty,
       ),
     ),
+    Layer.provideMerge(outputs),
   );
 };
 
@@ -874,6 +909,149 @@ describe("Task view", () => {
       assert.strictEqual(missing._tag, "BoardItemNotFoundError");
       const elsewhere = yield* Effect.flip(readTask(40, RepositoryName.make("someone/else")));
       assert.strictEqual(elsewhere._tag, "BoardProjectNotFoundError");
+    }),
+  );
+});
+
+const storeOutput = (runId: string, item: number, output: StepOutput) =>
+  Effect.flatMap(StepOutputStore, (store) =>
+    store.write(
+      StepOutputContext.make({
+        attemptId: AttemptId.make(`${runId}/${runId === "run-plan" ? 2 : 1}`),
+        runId: RunId.make(runId),
+        stepName: StepName.make("run"),
+        repository,
+        itemNumber: Option.some(ItemNumber.make(item)),
+      }),
+      [output],
+    ),
+  );
+
+/** The fixture instance with the repository in Project `alpha`, and a second Project `beta`. */
+const projectsInstance = Effect.gen(function* () {
+  const fixtureInstance = yield* instance;
+  const projectConfig = yield* Schema.decodeEffect(UsineConfig)({
+    version: 2,
+    repos: [{ name: repository }, { name: "acme/hidden" }],
+    projects: [
+      { id: "alpha", name: "Alpha", repositories: [repository] },
+      { id: "beta", name: "Beta", repositories: ["acme/hidden"] },
+    ],
+  });
+  return LoadedInstance.make({ ...fixtureInstance, config: projectConfig });
+});
+
+const viewerOf = (project: string) =>
+  RoleBinding.make({
+    name: `${project}-viewer`,
+    member: GitHubUserId.make(1),
+    role: "viewer",
+    scope: ProjectScope.make({ project: ProjectId.make(project) }),
+  }).permissions;
+
+describe("Step outputs", () => {
+  it.effect("lists a Task's outputs without their content, and marks those behind the head", () =>
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+      yield* Effect.gen(function* () {
+        const operator = yield* OperatorObservation;
+        yield* storeOutput("run-plan", 40, planWalkthrough);
+        yield* storeOutput("run-review", 41, reviewWalkthrough);
+        const task = yield* operator.task(repository, ItemNumber.make(40), "results");
+        assert.deepStrictEqual(
+          (task.outputs ?? []).map(({ runId, item, pullRequest, commit, stale }) => ({
+            runId: String(runId),
+            item: Number(item),
+            pullRequest: Number(pullRequest),
+            commit: String(commit),
+            stale,
+          })),
+          [
+            // The review Run ran on PR #41 at its head.
+            {
+              runId: "run-review",
+              item: 41,
+              pullRequest: 41,
+              commit: "a".repeat(40),
+              stale: false,
+            },
+            // The plan Run ran on issue #40, and its Attempt pushed PR #41, whose head moved on.
+            { runId: "run-plan", item: 40, pullRequest: 41, commit: "b".repeat(40), stale: true },
+          ],
+        );
+        assert.strictEqual(task.outputs?.[0]?.size, reviewWalkthrough.size);
+        const summary = yield* operator.task(repository, ItemNumber.make(40), "summary");
+        assert.isUndefined(summary.outputs);
+
+        // A larger output adds no bytes to the task, apart from the digits of its size.
+        const size = 100_002;
+        yield* storeOutput(
+          "run-review",
+          41,
+          StepOutput.make({ ...reviewWalkthrough, content: "x".repeat(100_000), size }),
+        );
+        const grown = yield* operator.task(repository, ItemNumber.make(40), "results");
+        assert.strictEqual(
+          jsonKey(grown).length - jsonKey(task).length,
+          String(size).length - String(reviewWalkthrough.size).length,
+        );
+      }).pipe(
+        Effect.provide(
+          observation(requested, [], undefined, succeededStepOutputs).pipe(
+            Layer.provide(fixedInstanceLayer(fixtureInstance)),
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("reads a Run's output body, and answers not found to a viewer of another Project", () =>
+    Effect.gen(function* () {
+      const loaded = yield* projectsInstance;
+      const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+      yield* Effect.gen(function* () {
+        const operator = yield* OperatorObservation;
+        yield* storeOutput("run-review", 41, reviewWalkthrough);
+        const name = reviewWalkthrough.name;
+        const read = yield* operator
+          .runOutput(RunId.make("run-review"), name)
+          .pipe(Effect.provideService(RequestPermissions, viewerOf("alpha")));
+        assert.strictEqual(read.output.sha256, reviewWalkthrough.sha256);
+        assert.strictEqual(
+          gunzipSync(read.gzip).toString("utf8"),
+          jsonKey(reviewWalkthrough.content),
+        );
+
+        const refusals = yield* Effect.forEach(
+          [
+            // A viewer of another Project can't tell the Run exists.
+            ["run-review", name, viewerOf("beta")],
+            ["run-missing", name, viewerOf("alpha")],
+            ["run-review", StepOutputName.make("other"), viewerOf("alpha")],
+            // The plan Run's result names an output that was never stored.
+            ["run-plan", name, viewerOf("alpha")],
+          ] as const,
+          ([runId, output, grants]) =>
+            operator.runOutput(RunId.make(runId), output).pipe(
+              Effect.provideService(RequestPermissions, grants),
+              Effect.flip,
+              Effect.map((error) => error._tag),
+            ),
+        );
+        assert.deepStrictEqual(refusals, [
+          "StepOutputNotFoundError",
+          "StepOutputNotFoundError",
+          "StepOutputNotFoundError",
+          "StepOutputNotFoundError",
+        ]);
+      }).pipe(
+        Effect.provide(
+          observation(requested, [], undefined, succeededStepOutputs).pipe(
+            Layer.provide(fixedInstanceLayer(loaded)),
+          ),
+        ),
+      );
     }),
   );
 });
