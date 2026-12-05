@@ -115,6 +115,7 @@ for (const scenario of [
         dedupKey: DedupKey.make("approval-event"),
         cycleGeneration: CycleGeneration.make(0),
         itemKey: ItemKey.make("github:acme/project:1"),
+        lanes: Option.none(),
         receivedAt: DateTime.makeUnsafe("2026-10-30T12:00:00Z"),
         revision: RepositoryRevision.make("HEAD"),
         task: AttemptTask.make("Implement."),

@@ -1,0 +1,1 @@
+ALTER TABLE `usine_trigger_events` ADD `lane` text;

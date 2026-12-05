@@ -43,7 +43,7 @@ import {
 } from "effect";
 import { LabelReconciler } from "../label-reconciler.ts";
 import { reloadedFrom, type WatchedInstance } from "../reloads.ts";
-import { type ResolvedLoop, resolveTriggerLoops } from "../trigger-submission.ts";
+import { boardRepository, type ResolvedLoop, resolveTriggerLoops } from "../trigger-submission.ts";
 import {
   type InterruptedRepositoryCycle,
   latestPollAt,
@@ -94,6 +94,8 @@ class StoredPollCursor extends Schema.Class<
 
 interface WatchedRepository {
   readonly repository: ManagedRepo;
+  /** The repository with its Project's lanes, or `None` if no Project has it. */
+  readonly board: Option.Option<ManagedRepo>;
   readonly declaredLabels: ReadonlyArray<DeclaredLabel>;
   readonly loops: ReadonlyArray<ResolvedLoop>;
   readonly watches: ReadonlyArray<WatchKey>;
@@ -126,6 +128,7 @@ const watchedRepositories = (
     );
     return {
       repository,
+      board: boardRepository(instance.config, repository.name),
       declaredLabels: labelsForRepository(instance.config, repository.name),
       loops,
       watches: loops.map(watchKey).sort(),
@@ -362,7 +365,7 @@ export class PollingTriggers extends Context.Service<
           const evaluations = yield* Effect.forEach(
             items.values(),
             (item) =>
-              evaluateChangedItem(watched.repository, watched.loops, item, {
+              evaluateChangedItem(watched.repository, watched.board, watched.loops, item, {
                 recorded: Option.fromNullishOr(recorded.get(item.number)),
                 cursorOnly: cursorOnly.has(item.number),
                 openPullRequest: stored.openPullRequests.some(
@@ -581,7 +584,12 @@ export class PollingTriggers extends Context.Service<
           // advance a REST cursor or replace the latest complete cycle's findings.
           const item = hint.item.value;
           const observed = yield* observeItem(watched.repository.name, item);
-          const result = yield* evaluateItem(watched.repository, watched.loops, observed);
+          const result = yield* evaluateItem(
+            watched.repository,
+            watched.board,
+            watched.loops,
+            observed,
+          );
           // The self-write changed the Item, so the next poll fetches it again
           // and records these failures for Needs you.
           for (const failure of result.failures) {

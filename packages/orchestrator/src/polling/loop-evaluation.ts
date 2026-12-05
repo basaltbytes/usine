@@ -19,6 +19,7 @@ import { InvalidGitHubResponseError } from "@usine/github/github-app";
 import { Array as Arr, DateTime, Effect, Option, Result, Schema } from "effect";
 import {
   DEFAULT_BRANCH_REVISION,
+  readBoardLanes,
   type ResolvedLoop,
   submissionLogFields,
   triggerSubmission,
@@ -148,10 +149,12 @@ export const evaluateTriggerOnEach = (
 
 /**
  * Evaluates a projected Item against its repository's active Loops and submits or revokes Runs.
- * Returns label, `if:`, and prompt failures per Loop; fails on Run errors.
+ * `board` is the repository with its Project's lanes, which name the lane each Run is triggered
+ * from. Returns label, `if:`, and prompt failures per Loop; fails on Run and storage errors.
  */
 export const evaluateItem = Effect.fn("PollingTriggers.evaluateItem")(function* (
   repository: ManagedRepo,
+  board: Option.Option<ManagedRepo>,
   resolved: ReadonlyArray<ResolvedLoop>,
   observed: ObservedItem,
 ) {
@@ -256,6 +259,7 @@ export const evaluateItem = Effect.fn("PollingTriggers.evaluateItem")(function* 
       dedupKey,
       cycleGeneration,
       itemKey: item.itemKey,
+      lanes: yield* readBoardLanes(board),
       loop,
       payload,
       receivedAt,

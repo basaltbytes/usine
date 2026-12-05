@@ -209,6 +209,8 @@ const summary = (
   runAgain: Option.Option<RunAgain> = Option.none(),
   /** The labels the Item had when the Run's Event was recorded; none for an empty payload. */
   eventLabels: ReadonlyArray<string> = [],
+  /** The lane name stored with the Run's Event; none for an Event recorded before lanes were. */
+  lane: Option.Option<string> = Option.none(),
 ) => {
   const runId = RunId.make(id);
   return RunSnapshot.make({
@@ -243,6 +245,7 @@ const summary = (
     resolvedFailureAttemptId: Option.none(),
     closedAt: Option.none(),
     approval: Option.none(),
+    lane,
     runAgain,
     repository,
     task: AttemptTask.make("Do the work."),
@@ -345,6 +348,10 @@ const runs = [
         ],
       }),
     ],
+    Option.none(),
+    Option.none(),
+    ["ready"],
+    Option.some("Old name"),
   ),
   summary(
     "run-review",
@@ -576,7 +583,7 @@ describe("Item read", () => {
 });
 
 describe("Task view", () => {
-  it.effect("names the lane each Run was triggered from, by the labels of its Event", () =>
+  it.effect("names the lane each Run was triggered from, as stored or by its Event's labels", () =>
     Effect.gen(function* () {
       const { task } = yield* readTask(40);
       const lanes = new Map((task.runLanes ?? []).map(({ runId, lane }) => [runId, lane]));
@@ -584,7 +591,10 @@ describe("Task view", () => {
         [...lanes.keys()],
         task.runs.map(({ id }) => id),
       );
-      // Label names match without regard to case, as on GitHub.
+      // A stored lane name stays after the lane is renamed: the Event's label is now in "Ready".
+      assert.strictEqual(lanes.get(RunId.make("run-dev")), "Old name");
+      // An Event recorded before lanes were stored takes the current lane that has one of its
+      // labels. Label names match without regard to case, as on GitHub.
       assert.strictEqual(lanes.get(RunId.make("run-plan")), "Ready");
       // An Event without labels, such as a schedule tick, has no lane.
       assert.strictEqual(lanes.get(RunId.make("run-fix")), null);

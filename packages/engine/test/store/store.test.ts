@@ -56,6 +56,27 @@ describe("run store", () => {
     ),
   );
 
+  it.live("reads back the lane that the trigger Event recorded, and none from an older row", () =>
+    withRunStore(
+      Effect.gen(function* () {
+        const store = yield* RunStore;
+        const sql = yield* SqlClient.SqlClient;
+        const runId = RunId.make("event-lane");
+        const submitted = Submission.make({ ...lifecycleSubmission, lane: Option.some("Ready") });
+        yield* store.recordAndClaim(submitted, runId);
+
+        assert.deepStrictEqual((yield* store.submission(runId)).lane, Option.some("Ready"));
+        assert.deepStrictEqual((yield* store.snapshot(runId)).lane, Option.some("Ready"));
+
+        // Versions before lanes were stored left the column null.
+        yield* sql`UPDATE usine_trigger_events SET lane = NULL WHERE event_id = ${submitted.event.id}`;
+
+        assert.deepStrictEqual((yield* store.submission(runId)).lane, Option.none());
+        assert.deepStrictEqual((yield* store.snapshot(runId)).lane, Option.none());
+      }),
+    ),
+  );
+
   it.live("reads the parent model of an attempt row that an earlier version stored", () =>
     withRunStore(
       Effect.gen(function* () {

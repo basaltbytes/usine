@@ -80,8 +80,9 @@ export class TaskCommentView extends Schema.Class<
 }) {}
 
 /**
- * The Board lane a Run was triggered from: the lane, among the lanes as they are now, that has a
- * label the Run's Item had when the Run's Event was recorded.
+ * The Board lane a Run was triggered from: the lane's name as stored when the Run's Event was
+ * recorded. For Events recorded before lanes were stored, the lane among the current lanes that
+ * has a label the Event's Item had.
  */
 export class TaskRunLaneView extends Schema.Class<
   TaskRunLaneView,
@@ -90,8 +91,9 @@ export class TaskRunLaneView extends Schema.Class<
   /** The run associated with this entry. */
   runId: RunId,
   /**
-   * The lane's display name, or null if the Event has no labels, as a schedule tick, or none of
-   * them is a lane's source.
+   * The lane's name as stored when the Run's Event was recorded. For Events recorded before lanes
+   * were stored, the name of the lane among the current lanes that has a label the Event's Item
+   * had. Null if the Event has no labels, as a schedule tick, or none of them is a lane's source.
    */
   lane: Schema.NullOr(LaneName),
 }) {}
@@ -151,7 +153,11 @@ export class TaskView extends Schema.Class<
    * Absent from a summary read.
    */
   attemptChanges: TaskAttemptChangesView.pipe(Schema.Array, Schema.optionalKey),
-  /** The lane each Run was triggered from, newest Run first. Absent from a summary read. */
+  /**
+   * The lane each Run was triggered from, newest Run first: the lane's name as stored when the
+   * Run's Event was recorded. For Events recorded before lanes were stored, the lane among the
+   * current lanes that has a label the Event's Item had. Absent from a summary read.
+   */
   runLanes: TaskRunLaneView.pipe(Schema.Array, Schema.optionalKey),
 }) {}
 

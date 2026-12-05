@@ -10,9 +10,10 @@ import { RunId } from "@usine/core/run";
 import { Claimed, RunEngine, type Submission } from "@usine/engine/engine";
 import { ItemProjection } from "@usine/engine/item-projection";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { evaluateItem } from "../src/polling/loop-evaluation.ts";
 import { resolveTriggerLoop } from "../src/trigger-submission.ts";
+import { repositoryLabelProjectionReaderLayer } from "./support/polling.ts";
 
 it.effect.each(["issue", "pr"] as const)(
   "pins each %s Event to its worker revision, including a later push",
@@ -85,7 +86,7 @@ it.effect.each(["issue", "pr"] as const)(
           contentHash: digit.repeat(64),
           payload: source === "pr" ? { number: 63, headRefOid: sha } : { number: 63 },
         });
-        yield* evaluateItem(repository, [resolved], {
+        yield* evaluateItem(repository, Option.none(), [resolved], {
           projection,
           cycleGeneration: CycleGeneration.make(0),
         }).pipe(Effect.provide(engine));
@@ -102,12 +103,19 @@ it.effect.each(["issue", "pr"] as const)(
           contentHash: "c".repeat(64),
           payload: { number: 63, headRefOid: "missing-head" },
         });
-        const error = yield* evaluateItem(repository, [resolved], {
+        const error = yield* evaluateItem(repository, Option.none(), [resolved], {
           projection: invalid,
           cycleGeneration: CycleGeneration.make(0),
         }).pipe(Effect.provide(engine), Effect.flip);
         assert.strictEqual(error._tag, "InvalidGitHubResponseError");
         assert.strictEqual(submissions.length, 2);
       }
-    }).pipe(Effect.provide(ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer)))),
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer)),
+          repositoryLabelProjectionReaderLayer,
+        ),
+      ),
+    ),
 );

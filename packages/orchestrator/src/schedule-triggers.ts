@@ -315,6 +315,7 @@ export class ScheduleTriggers extends Context.Service<
           agent: due.agent,
           dedupKey,
           itemKey: itemKey(due.repository),
+          lanes: Option.none(),
           loop: due.loop,
           payload,
           receivedAt,

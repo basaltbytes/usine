@@ -35,6 +35,7 @@ import {
   Submission,
 } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
+import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { RunReader, type RunSnapshot } from "@usine/engine/run-reader";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import {
@@ -62,7 +63,12 @@ import {
   Result,
   Schema,
 } from "effect";
-import { resolveTriggerLoops, triggerSubmission } from "./trigger-submission.ts";
+import {
+  boardRepository,
+  readBoardLanes,
+  resolveTriggerLoops,
+  triggerSubmission,
+} from "./trigger-submission.ts";
 import {
   RepositoryPollFailure,
   type RepositoryPollError,
@@ -318,6 +324,7 @@ export class CiMonitor extends Context.Service<
       const parser = yield* ConfigParser;
       const expressions = yield* ExpressionEngine;
       const control = yield* LoopControl;
+      const repositoryLabels = yield* RepositoryLabelProjectionReader;
 
       // A refused workflow-run read, such as a private repository without Actions access, leaves the
       // decision to the check rollup.
@@ -766,6 +773,10 @@ export class CiMonitor extends Context.Service<
           dedupKey,
           cycleGeneration: observation.cycleGeneration,
           itemKey: observation.projection.itemKey,
+          // The lane of the pull request as the failed CI left it.
+          lanes: yield* readBoardLanes(boardRepository(instance.config, repository.name)).pipe(
+            Effect.provideService(RepositoryLabelProjectionReader, repositoryLabels),
+          ),
           payload: observation.projection.payload,
           revision: RepositoryRevision.make(head),
           receivedAt: now,

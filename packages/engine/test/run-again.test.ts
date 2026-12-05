@@ -57,7 +57,10 @@ describe("Run again", () => {
         ]);
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
-          const sighting = submission({ number: 1, item: "succeeded-item" });
+          const sighting = Submission.make({
+            ...submission({ number: 1, item: "succeeded-item" }),
+            lane: Option.some("Ready"),
+          });
           const first = yield* engine.submit(sighting);
           assert(first._tag === "Claimed");
           yield* waitFor(engine, first.runId, ({ run }) => run.state._tag === "Succeeded");
@@ -76,6 +79,8 @@ describe("Run again", () => {
           assert.strictEqual(reran.permissions, "read");
           assert.strictEqual(reran.itemKey, sighting.itemKey);
           assert.deepStrictEqual(reran.event.payload, sighting.event.payload);
+          // The new Run keeps the lane stored with the Item state it runs again.
+          assert.deepStrictEqual(reran.lane, Option.some("Ready"));
           const json1 = jsonKey(["operator-run-again", 1, sighting.event.dedupKey]);
           assert.strictEqual(reran.event.dedupKey, json1);
           assert(Option.isSome(reran.runAgain));
