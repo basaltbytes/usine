@@ -23,6 +23,7 @@ The names below identify fields in the text editor. The form provides controls f
 | `priority` | integer or integer CEL expression | `0` | Queue priority, with higher values first. |
 | `labels` | label changes | omitted | Labels that usine changes on the item when an attempt starts, when it ends with a question or a blocker, when CI passes, and for the run's named outcome. Not allowed on schedule loops. |
 | `ci` | CI policy | omitted | Required checks and fix loop after an agent pushes. An issue or pull request loop with `ci` must declare `labels.on_green`. |
+| `check` | check run name | omitted | Name of the GitHub check run that usine posts on the head of the pull request that started each run, such as `usine/walkthrough`. Only pull request loops accept it. See [Check run](#check-run). |
 
 For example, choose the issue stream, agent `developer`, approval `required`, label `ready-for-agent`, and this condition:
 
@@ -241,6 +242,27 @@ item.labels.nodes.exists(label, label.name == "low-priority") ? -1 : 0
 Schema, expression, and reference checks run before saving. An unknown agent or selector reference rejects the revision. A nullable field can still cause an evaluation failure on a particular item. For issue and pull request triggers, **Needs attention** identifies the loop, item, and expression; other work continues. Failed items are evaluated again after an item change, restart, or applied revision. Failed schedule ticks are evaluated at the next wake.
 
 Each child receives the rendered task and the agent's persona. Fixed instructions require foreground checks, pushed work, `COMMENT` reviews, and the signature `— usine agent: <name>` on GitHub prose. `[usine:blocked]` reports an unresolved blocker; `[usine:question]` asks for an operator decision.
+
+## Check run
+
+A pull request loop that sets `check` gets one GitHub check run with that name for each run, on the head in the run's trigger payload. The name has at most 100 characters, without leading or trailing spaces. An issue or schedule loop with `check` fails validation. The name is saved with the event, so a later edit of the loop doesn't change the check run of an existing run.
+
+usine posts the check run with the App's installation token and updates the same check run as the run changes:
+
+| Run | Check run |
+| --- | --- |
+| An attempt runs, or the run waits for CI | **In progress** |
+| The run closes, and the head has a stored output of the loop, from this run or an earlier one | **Success** |
+| The run closes without such an output | **Failure** |
+| You cancel the run after its first attempt started | **Cancelled** |
+
+usine posts nothing before the first attempt starts, and nothing for a run that closes before then. A retried run sets its check run to **In progress** again. An output counts when its `commit` is the head and an attempt of the loop that succeeded stored it; see [Step outputs](/reference/configuration/agents/#step-outputs).
+
+The check run's **Details** link opens the pull request's task page in the web UI, at the origin that `usine up --origin` or `USINE_ORIGIN` sets, or else at `http://127.0.0.1:<port>`.
+
+Posting needs **Checks: read and write** on the App's installation. When the installation grants **Checks: read-only**, runs still succeed without a check run, and **Needs attention** shows **Check run not posted** for each loop that sets `check`. usine reads the grant again when the installation token renews, within an hour.
+
+CI waits leave out the check runs that the App posts, so a pending or failed check run of usine never holds or fails a CI wait.
 
 ## CI policy
 
