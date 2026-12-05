@@ -1,4 +1,5 @@
 import { type UiOrigin } from "@usine/config/factory";
+import { CONTENT_SECURITY_POLICY } from "./content-security-policy.ts";
 import { Effect, Schema } from "effect";
 import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
@@ -17,18 +18,7 @@ const REQUEST_HEADERS = [
   "last-event-id",
 ];
 const SECURITY_HEADERS = {
-  "content-security-policy": [
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: https:",
-    "font-src 'self' data:",
-    "connect-src 'self'",
-    "object-src 'none'",
-    "base-uri 'none'",
-    "frame-ancestors 'none'",
-    "form-action 'self' https://github.com",
-  ].join("; "),
+  "content-security-policy": CONTENT_SECURITY_POLICY,
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "permissions-policy": "camera=(), microphone=(), geolocation=()",

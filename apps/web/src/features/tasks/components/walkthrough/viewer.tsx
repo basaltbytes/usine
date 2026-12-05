@@ -1,0 +1,39 @@
+import { WalkthroughView } from "@balade/viewer";
+import type { Schema } from "effect";
+import { useRef } from "react";
+import "@balade/viewer/viewer.css";
+import "~/features/tasks/components/balade.css";
+
+type WalkthroughViewerProps = {
+  /** A compiled walkthrough payload, which the viewer decodes. */
+  readonly payload: Schema.Json;
+  readonly headDistance: number | undefined;
+  readonly section: string | undefined;
+  readonly onSectionChange: (section: string) => void;
+  /** The page's scrolling element, which the viewer tracks to mark the section in view. */
+  readonly scrollRoot: HTMLElement;
+};
+
+/**
+ * Renders a walkthrough payload with the balade viewer, with neither stored review marks nor
+ * questions. The viewer and its stylesheet load in this chunk, only when the tab opens.
+ */
+export const WalkthroughViewer = ({
+  payload,
+  headDistance,
+  section,
+  onSectionChange,
+  scrollRoot,
+}: WalkthroughViewerProps) => {
+  const root = useRef(scrollRoot);
+  return (
+    <WalkthroughView
+      className="task-balade"
+      payload={payload}
+      {...(headDistance === undefined ? {} : { headDistance })}
+      {...(section === undefined ? {} : { section })}
+      onSectionChange={onSectionChange}
+      scrollRoot={root}
+    />
+  );
+};
