@@ -64,6 +64,10 @@
       "types": "./dist/repository-label-projection/repository-label-projection.d.ts",
       "default": "./dist/repository-label-projection/repository-label-projection.js"
     },
+    "./run-checks": {
+      "types": "./dist/run-checks/run-checks.d.ts",
+      "default": "./dist/run-checks/run-checks.js"
+    },
     "./loop-labels": {
       "types": "./dist/loop-labels/loop-labels.d.ts",
       "default": "./dist/loop-labels/loop-labels.js"

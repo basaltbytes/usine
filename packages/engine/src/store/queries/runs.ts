@@ -129,6 +129,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
       agent: storedRun.agent,
       permissions: route.permissions,
       ciPolicy: Option.fromNullishOr(route.ciPolicy),
+      check: Option.fromNullishOr(route.check),
     });
   });
 

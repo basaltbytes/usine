@@ -1,3 +1,4 @@
+import { CheckRunName } from "@usine/core/check-run";
 import { CiMissingLoopLabels, CiPolicy } from "@usine/core/ci";
 import { Agent, AgentName } from "@usine/core/agent";
 import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
@@ -45,6 +46,7 @@ export const EventRouteRow = Schema.Struct({
   approvalReason: Schema.NullOr(Schema.NonEmptyString),
   lane: Schema.NullOr(Schema.NonEmptyString),
   permissions: LoopPermissions,
+  check: Schema.NullOr(CheckRunName),
   ciPolicy: Schema.NullOr(CiPolicy),
   ciInstructions: Schema.NullOr(Schema.NonEmptyString),
   ciFailureHead: Schema.NullOr(CommitSha),
@@ -224,6 +226,7 @@ export const submissionFromRow = (row: EventRouteRow): Submission =>
     approvalReason: Option.fromNullishOr(row.approvalReason),
     lane: Option.fromNullishOr(row.lane),
     permissions: row.permissions,
+    check: Option.fromNullishOr(row.check),
     ciPolicy: Option.fromNullishOr(row.ciPolicy),
     ciInstructions: Option.fromNullishOr(row.ciInstructions),
     ciFailureHead: Option.fromNullishOr(row.ciFailureHead),

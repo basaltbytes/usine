@@ -1,3 +1,4 @@
+import { CheckRunName } from "@usine/core/check-run";
 import { CiPolicy } from "@usine/core/ci";
 import { Agent } from "@usine/core/agent";
 import { Attempt, AttemptId, AttemptTask } from "@usine/core/attempt";
@@ -65,6 +66,8 @@ export class RunSnapshot extends Schema.Class<
   permissions: LoopPermissions,
   /** The loop CI policy saved when the event matched. */
   ciPolicy: Schema.Option(CiPolicy).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+  /** The name of the check run that usine posts for the Run, saved when the event matched. */
+  check: Schema.Option(CheckRunName).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 }) {}
 
 /** A Run and the Event it was opened for; the payload is the Item as the trigger saw it. */
