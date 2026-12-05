@@ -255,6 +255,7 @@ export type ProblemField =
   | "ci"
   | "cycles"
   | "permissions"
+  | "check"
   | "step"
   | "priority";
 
@@ -273,6 +274,8 @@ const fieldOf = (key: string | number | undefined): ProblemField | "loop" => {
       return "cycles";
     case "permissions":
       return "permissions";
+    case "check":
+      return "check";
     case "step":
       return "step";
     case "priority":

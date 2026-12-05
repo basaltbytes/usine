@@ -1,3 +1,4 @@
+import { CheckRunName } from "@usine/core/check-run";
 import { SupervisorPlacementKind } from "@usine/agents/harness";
 import { RoleBinding } from "@usine/core/access";
 import { AgentPersona, AgentName } from "@usine/core/agent";
@@ -115,6 +116,8 @@ export class LoopFileView extends Schema.Class<
   permissions: LoopPermissions,
   /** The loop's literal priority or expression, or null for the default zero. */
   priority: Schema.NullOr(LoopPriority),
+  /** The check run that usine posts for each run of a pull request loop, or null for none. */
+  check: Schema.NullOr(CheckRunName),
   /** The step name recorded in runs of this loop. */
   step: StepName,
   /** The referenced agent name. */

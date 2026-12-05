@@ -156,6 +156,27 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
           { path: "permissions", label: loopFormCopy.permissions, options: LOOP_PERMISSIONS },
         ]}
       />
+      {stream === "pr" && (
+        <Fields
+          {...props}
+          value={{
+            ...fields.value,
+            check: stringValue(objectValue(fields.value.check).value),
+          }}
+          onChange={(value) => {
+            const text = stringValue(value.check);
+            fields.onChange({
+              ...fields.value,
+              check: text.trim() === "" ? { _tag: "None" } : { _tag: "Some", value: text },
+            });
+          }}
+          problems={problems.map((problem) =>
+            problem.path[0] === "check" ? { ...problem, path: ["check"] } : problem,
+          )}
+          definitions={[{ path: "check", label: loopFormCopy.check }]}
+        />
+      )}
+      {stream === "pr" && <p className="text-xs text-muted-foreground">{loopFormCopy.checkHint}</p>}
       <ExpressionField {...props} path="body" label={loopFormCopy.prompt} stream={stream} />
       <div className="min-w-0 wrap-anywhere">
         <PromptMarkdown template={stringValue(fields.value.body)} />

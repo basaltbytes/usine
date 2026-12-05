@@ -58,6 +58,7 @@ const loopView = (name: string, stream: "issue" | "pr" | "schedule", agent: stri
   maxCycles: 3,
   permissions: "write",
   priority: null,
+  check: null,
   step: "run",
   agent,
   prompt: "Run the loop.",
