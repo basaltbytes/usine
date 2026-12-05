@@ -943,6 +943,8 @@ it("checks CEL while typing, completes payload fields, previews, saves paused, a
   await userEvent.keyboard("{Control>} {/Control}");
   await page.getByRole("option", { name: "item.title", exact: true }).click();
   await expect.element(condition).toHaveValue("item.title");
+  // The closing list returns the focus to the condition; a fill before that types into it.
+  await expect.element(condition).toHaveFocus();
   await condition.fill('item.state == "OPEN"');
   const priority = 'item.labels.nodes.exists(l, l.name == "low-priority") ? -1 : 0';
   await page.getByRole("textbox", { name: "Priority", exact: true }).fill(priority);
