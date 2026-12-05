@@ -108,11 +108,16 @@ describe("AppSidebar", () => {
     assert.notInclude(text, "Configuration");
   });
 
-  it("keeps Overview, boards, tasks, and Sign out for an admin with the essential pages", () => {
+  it("keeps Overview, boards, tasks, loops, and Sign out for an admin with the essential pages", () => {
     const { hrefs, text } = links("essential");
     assert.sameMembers(
       [...new Set(hrefs)],
-      ["/", "/projects/basaltbytes-usine", "/projects/basaltbytes-usine/tasks"],
+      [
+        "/",
+        "/projects/basaltbytes-usine",
+        "/projects/basaltbytes-usine/tasks",
+        "/projects/basaltbytes-usine/loops",
+      ],
     );
     assert.notInclude(text, "Instance");
     assert.notInclude(text, "New project");
@@ -121,7 +126,7 @@ describe("AppSidebar", () => {
     assert.include(text, "Sign out");
   });
 
-  it("keeps only Board and Tasks under a project with the essential pages", () => {
+  it("keeps only Board, Tasks, and Loops under a project with the essential pages", () => {
     const { hrefs, text } = links("essential");
     assert.deepStrictEqual(
       hrefs.filter((href) => href.startsWith("/projects/")),
@@ -129,18 +134,24 @@ describe("AppSidebar", () => {
         "/projects/basaltbytes-usine",
         "/projects/basaltbytes-usine",
         "/projects/basaltbytes-usine/tasks",
+        "/projects/basaltbytes-usine/loops",
       ],
     );
-    assert.include(text, "Board");
-    assert.include(text, "Tasks");
-    for (const page of ["Loops", "Access", "History", "Settings"]) assert.notInclude(text, page);
+    for (const page of ["Board", "Tasks", "Loops"]) assert.include(text, page);
+    for (const page of ["Access", "History", "Settings"]) assert.notInclude(text, page);
   });
 
   it("lists Conversations with the essential pages once the supervisor is ready", () => {
     const { hrefs, text } = links("essential", "ready");
     assert.sameMembers(
       [...new Set(hrefs)],
-      ["/", "/conversations", "/projects/basaltbytes-usine", "/projects/basaltbytes-usine/tasks"],
+      [
+        "/",
+        "/conversations",
+        "/projects/basaltbytes-usine",
+        "/projects/basaltbytes-usine/tasks",
+        "/projects/basaltbytes-usine/loops",
+      ],
     );
     assert.include(text, "Conversations");
     assert.notInclude(text, "Instance");

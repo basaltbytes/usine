@@ -291,7 +291,7 @@ it("shows runs, labels, and configuration names in code spans", async () => {
   expect(page.getByText("ready-for-review").element().closest("a")).toBeNull();
 });
 
-it("keeps configuration names as code without a link when the web UI hides configuration", async () => {
+it("links a loop name, and keeps agent and worker names as code, with the essential pages", async () => {
   queryClient.setQueryData(overviewQuery().queryKey, {
     ...taskOverview(),
     webPages: "essential" as const,
@@ -300,7 +300,10 @@ it("keeps configuration names as code without a link when the web UI hides confi
   await expect
     .element(link(/fix-ci/u))
     .toHaveAttribute("href", "/projects/basaltbytes-usine/runs/run-again");
-  for (const name of ["review-pr", "developer", "eu-1"]) {
+  await expect
+    .element(link("review-pr"))
+    .toHaveAttribute("href", "/projects/usine/loops/review-pr");
+  for (const name of ["developer", "eu-1"]) {
     const code = page.getByText(name, { exact: true }).element();
     expect(code.tagName).toBe("CODE");
     expect(code.closest("a")).toBeNull();

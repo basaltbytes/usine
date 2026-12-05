@@ -10,6 +10,7 @@ import {
 } from "~/components/ui/select";
 import type { FormProblem } from "~/features/configuration/lib/forms";
 import { flowCopy } from "~/features/configuration/strings";
+import { useShowsView } from "~/hooks/use-web-pages";
 import {
   messagesAt,
   useFlow,
@@ -41,6 +42,8 @@ type AgentFieldProps = {
 export const AgentField = ({ entry, roster, problems }: AgentFieldProps) => {
   const { editable, setField } = useFlow();
   const agent = roster.find(({ name }) => name === entry.agent.name);
+  // The essential pages hide the agent pages.
+  const linked = useShowsView("configuration");
   return (
     <Field label={copy.agent} problems={messagesAt(problems, "agent")}>
       {(id) => (
@@ -83,7 +86,7 @@ export const AgentField = ({ entry, roster, problems }: AgentFieldProps) => {
                 <AgentChoice agent={agent ?? entry.agent} />
               </p>
             )}
-            {editable && agent !== undefined && (
+            {editable && linked && agent !== undefined && (
               <Link
                 to="/configuration/agents/$agent"
                 params={{ agent: agent.name }}

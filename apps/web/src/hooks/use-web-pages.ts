@@ -5,7 +5,10 @@ import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { overviewQuery } from "~/lib/overview";
 import { canReadOverview, usePermissions } from "~/lib/permissions";
 
-/** The views that `settings.web_pages: essential` hides. */
+/**
+ * The views that `settings.web_pages: essential` hides. A project's Loops pages are the `loops`
+ * view, which the essential pages show.
+ */
 const HIDDEN_VIEWS: ReadonlySet<OperatorView> = new Set([
   "configuration",
   "project-configuration",

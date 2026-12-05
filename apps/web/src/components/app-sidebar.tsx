@@ -35,6 +35,7 @@ import {
   InstanceMenu,
   PROJECT_PAGES,
   useInstancePages,
+  useProjectPages,
 } from "~/components/configuration/navigation";
 import { TextTooltip } from "~/components/text-tooltip";
 import { navigationCopy } from "~/lib/configuration/strings";
@@ -44,8 +45,9 @@ import { repositoryCountLabel } from "~/lib/strings";
 import { useShowsView } from "~/hooks/use-web-pages";
 
 /**
- * `tasks` covers the Tasks list and Task pages; `project-configuration` covers a Project's Loops,
- * Access, History, and Settings pages and the page that creates a Project; `project` covers other
+ * `tasks` covers the Tasks list and Task pages; `loops` covers a Project's Loops pages;
+ * `project-configuration` covers its Access, History, and Settings pages and the page that creates
+ * a Project; `project` covers other
  * Project pages, such as a Run page. `configuration` covers the Instance pages except Members.
  */
 export type OperatorView =
@@ -53,6 +55,7 @@ export type OperatorView =
   | "board"
   | "tasks"
   | "project"
+  | "loops"
   | "project-configuration"
   | "configuration"
   | "members"
@@ -67,6 +70,7 @@ export const useOperatorView = (): OperatorView => {
   if (matchRoute({ to: "/configuration", fuzzy: true }) !== false) return "configuration";
   if (matchRoute({ to: "/" }) !== false) return "desk";
   if (matchRoute({ to: "/projects/$project/tasks", fuzzy: true }) !== false) return "tasks";
+  if (matchRoute({ to: "/projects/$project/loops", fuzzy: true }) !== false) return "loops";
   if (
     matchRoute({ to: "/projects/new" }) !== false ||
     PROJECT_PAGES.some(({ to }) => matchRoute({ to, fuzzy: true }) !== false)
@@ -111,9 +115,7 @@ export const AppSidebar = ({
   const admin = useCan("admin");
   const instancePages = useInstancePages();
   const matchRoute = useMatchRoute();
-  const projectPages = PROJECT_PAGES.filter(
-    ({ open }) => configuration && (admin || open === "members"),
-  );
+  const projectPages = useProjectPages();
   const settingsTabs = projectPages.filter(({ tab }) => tab !== null);
   return (
     <Sidebar variant="inset">

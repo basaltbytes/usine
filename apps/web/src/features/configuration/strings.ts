@@ -460,7 +460,7 @@ export const settingsFormFields = [
     label: "Web pages",
     options: WebPages.literals,
     description:
-      "Show every page, or only Overview, boards, tasks, and runs. With essential, this page is hidden: run usine config edit settings instance to change it back.",
+      "Show every page, or only Overview, boards, tasks, runs, and loops. With essential, this page is hidden: run usine config edit settings instance to change it back.",
   },
   {
     path: "operator",

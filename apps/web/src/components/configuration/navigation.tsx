@@ -110,6 +110,18 @@ const INSTANCE_PAGES = [
   },
 ] as const;
 
+/**
+ * Returns the project pages that the member gets a link to, in menu order. With the essential
+ * pages, that is Loops only.
+ */
+export const useProjectPages = () => {
+  const admin = useCan("admin");
+  const configuration = useShowsView("project-configuration");
+  return PROJECT_PAGES.filter(
+    ({ open, tab }) => (admin || open === "members") && (configuration || tab === null),
+  );
+};
+
 /** Returns the instance pages that the member gets a link to, in menu order. */
 export const useInstancePages = () => {
   const admin = useCan("admin");
@@ -168,13 +180,10 @@ const tabClass =
  * History, for the ones that the member gets. Renders nothing on other pages.
  */
 export const SettingsTabs = () => {
-  const admin = useCan("admin");
   const matchRoute = useMatchRoute();
   const { project } = useParams({ strict: false });
   const instancePages = useInstancePages().filter(({ tab }) => tab !== null);
-  const projectPages = PROJECT_PAGES.filter(
-    ({ tab, open }) => tab !== null && (admin || open === "members"),
-  );
+  const projectPages = useProjectPages().filter(({ tab }) => tab !== null);
   const on = (to: (typeof PROJECT_PAGES | typeof INSTANCE_PAGES)[number]["to"]) =>
     matchRoute({ to, fuzzy: true }) !== false;
   const inProject = project !== undefined && projectPages.some(({ to }) => on(to));

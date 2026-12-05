@@ -222,7 +222,8 @@ const Crumbs = ({ view, project, runId, task }: CrumbsProps) => {
       </>
     );
   if (view === "configuration") return <InstanceCrumbs />;
-  if (view === "project-configuration") return <ProjectPageCrumbs project={project} />;
+  if (view === "project-configuration" || view === "loops")
+    return <ProjectPageCrumbs project={project} />;
   if (view === "conversations")
     return (
       <BreadcrumbItem>
