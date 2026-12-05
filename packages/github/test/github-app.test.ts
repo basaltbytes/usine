@@ -428,6 +428,33 @@ describe("GitHubApp", () => {
     }).pipe(Effect.provide(appLayer(installationClient(() => withoutWorkflows, bodies))));
   });
 
+  it.live(
+    "mints the shared token with checks: write when granted, and worker tokens without it",
+    () => {
+      const bodies: Array<typeof TokenRequestBody.Type> = [];
+      const withChecks = { ...permissions, checks: "write" };
+
+      return Effect.gen(function* () {
+        const app = yield* GitHubApp;
+        const discovered = yield* app.installation;
+        assert.deepStrictEqual([discovered.checks, discovered.workflows], ["granted", "granted"]);
+        yield* app.workerToken(project, "write");
+        yield* app.workerToken(project, "read");
+        assert.deepStrictEqual(
+          bodies.map(({ permissions }) => permissions.checks),
+          ["write", "read", "read"],
+        );
+      }).pipe(Effect.provide(appLayer(installationClient(() => withChecks, bodies))));
+    },
+  );
+
+  it.live("reads checks: write as withheld when the installation grants checks: read", () =>
+    Effect.gen(function* () {
+      const app = yield* GitHubApp;
+      assert.strictEqual((yield* app.installation).checks, "withheld");
+    }).pipe(Effect.provide(appLayer(installationClient(() => permissions, [])))),
+  );
+
   it.live("mints a read token without reading the installation", () => {
     const requests: Array<string> = [];
 

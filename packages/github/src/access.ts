@@ -1,7 +1,13 @@
 import type { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Effect, Schema } from "effect";
-import { InstallationId, RepositoryId, Installation, type TokenScope } from "./installation.ts";
+import {
+  InstallationId,
+  RepositoryId,
+  Installation,
+  type InstallationGrants,
+  type TokenScope,
+} from "./installation.ts";
 
 /** The repository permissions required for polling, label updates, and agent-authored changes. */
 export const REQUIRED_REPOSITORY_PERMISSIONS = {
@@ -21,12 +27,15 @@ export const REQUIRED_REPOSITORY_PERMISSIONS = {
 export type RequiredRepositoryPermission = keyof typeof REQUIRED_REPOSITORY_PERMISSIONS;
 
 /**
- * The repository permissions that the App requests: the required ones and `workflows`, which an
- * installation may withhold. Tokens then omit `workflows`, so GitHub refuses agent pushes that
- * add, change, or delete GitHub workflow files.
+ * The repository permissions that the App requests: the required ones, `checks: write`, and
+ * `workflows`, which an installation may withhold. Without `checks: write`, the shared token reads
+ * check runs only, and usine posts no check run. Without `workflows`, tokens omit it, so GitHub
+ * refuses agent pushes that add, change, or delete GitHub workflow files.
  */
 export const APP_REPOSITORY_PERMISSIONS = {
   ...REQUIRED_REPOSITORY_PERMISSIONS,
+  /** Allows the orchestrator to post the check runs of Loops that name one. */
+  checks: "write",
   /** Allows agent-authored changes to GitHub workflow files. */
   workflows: "write",
 } as const;
@@ -77,22 +86,29 @@ export const WORKER_TOKEN_PERMISSIONS = {
 /**
  * Returns the repository permissions to request for a token of `scope`: the shared token gets
  * `APP_REPOSITORY_PERMISSIONS`, and an attempt token gets its level's `WORKER_TOKEN_PERMISSIONS`.
- * Runs `workflows` for the installation's grant only when that set includes `workflows`, so a
- * `read` token never runs it. Omits `workflows` when the installation withholds it, because
- * GitHub refuses a token request for a permission that the installation doesn't grant.
+ * Runs `grants` for the installation's optional grants only when that set includes `workflows` or
+ * `checks: write`, so a `read` token never runs it. Omits `workflows`, and lowers `checks` to
+ * `read`, when the installation withholds them, because GitHub refuses a token request for a
+ * permission that the installation doesn't grant.
  */
 export const tokenPermissions = <E>(
   scope: TokenScope,
-  workflows: Effect.Effect<Installation["workflows"], E>,
+  grants: Effect.Effect<InstallationGrants, E>,
 ): Effect.Effect<TokenPermissions, E> => {
-  const { workflows: level, ...others }: TokenPermissions =
+  const requested: TokenPermissions =
     scope._tag === "InstallationWide"
       ? APP_REPOSITORY_PERMISSIONS
       : WORKER_TOKEN_PERMISSIONS[scope.permissions];
-  if (level === undefined) return Effect.succeed(others);
-  return Effect.map(workflows, (grant) =>
-    grant === "granted" ? { ...others, workflows: level } : others,
-  );
+  const { workflows, checks, ...others } = requested;
+  if (workflows === undefined && checks !== "write") return Effect.succeed(requested);
+  return Effect.map(grants, (grant): TokenPermissions => {
+    const level = checks === "write" && grant.checks === "withheld" ? "read" : checks;
+    const withChecks: TokenPermissions =
+      level === undefined ? others : { ...others, checks: level };
+    return workflows !== undefined && grant.workflows === "granted"
+      ? { ...withChecks, workflows }
+      : withChecks;
+  });
 };
 
 const grants = (actual: string | undefined, required: "read" | "write"): boolean =>

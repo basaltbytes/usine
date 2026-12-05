@@ -199,6 +199,7 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
     const manifest = json1;
     assert.deepEqual(manifest.default_permissions, {
       ...REQUIRED_REPOSITORY_PERMISSIONS,
+      checks: "write",
       workflows: "write",
     });
     assert.deepEqual(manifest.callback_urls, ["https://usine.example/api/auth/callback"]);

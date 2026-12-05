@@ -97,3 +97,90 @@ it.effect.each([
       ),
     ),
 );
+
+const checkRun = (slug: string, status: string, conclusion: string | null) => ({
+  __typename: "CheckRun",
+  status,
+  conclusion,
+  checkSuite: { app: { slug } },
+});
+
+it.effect.each([
+  {
+    case: "a pending usine check run",
+    rollup: "PENDING",
+    contexts: [
+      checkRun("github-actions", "COMPLETED", "SUCCESS"),
+      checkRun("usine-basaltbytes", "IN_PROGRESS", null),
+    ],
+    expected: "success",
+  },
+  {
+    case: "a failed usine check run",
+    rollup: "FAILURE",
+    contexts: [
+      checkRun("github-actions", "COMPLETED", "SUCCESS"),
+      { __typename: "StatusContext", state: "SUCCESS" },
+      checkRun("usine-basaltbytes", "COMPLETED", "FAILURE"),
+    ],
+    expected: "success",
+  },
+  {
+    case: "a usine check run beside a pending job",
+    rollup: "PENDING",
+    contexts: [
+      checkRun("github-actions", "QUEUED", null),
+      checkRun("usine-basaltbytes", "COMPLETED", "FAILURE"),
+    ],
+    expected: "pending",
+  },
+  {
+    case: "a usine check run beside a failed status",
+    rollup: "FAILURE",
+    contexts: [
+      { __typename: "StatusContext", state: "ERROR" },
+      checkRun("usine-basaltbytes", "IN_PROGRESS", null),
+    ],
+    expected: "failure",
+  },
+  {
+    case: "only a usine check run",
+    rollup: "PENDING",
+    contexts: [checkRun("usine-basaltbytes", "IN_PROGRESS", null)],
+    expected: "pending",
+  },
+  {
+    case: "a failed check run of another app",
+    rollup: "FAILURE",
+    contexts: [checkRun("other-app", "COMPLETED", "TIMED_OUT")],
+    expected: "failure",
+  },
+])(
+  "leaves the check runs that usine posted out of the CI state: $case",
+  ({ rollup, contexts, expected }) =>
+    Effect.gen(function* () {
+      const snapshot = yield* (yield* GitHubChecks).snapshot(repository, ItemNumber.make(815));
+      assert.strictEqual(snapshot.state, expected);
+    }).pipe(
+      Effect.provide(
+        withClient(() =>
+          json({
+            data: {
+              repository: {
+                pullRequest: {
+                  state: "OPEN",
+                  headRefOid: head,
+                  headRef: { target: { oid: head } },
+                  mergeable: "MERGEABLE",
+                  statusCheckRollup: {
+                    state: rollup,
+                    contexts: { totalCount: contexts.length, nodes: contexts },
+                  },
+                },
+              },
+            },
+          }),
+        ),
+      ),
+    ),
+);
