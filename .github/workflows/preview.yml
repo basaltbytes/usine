@@ -1,0 +1,43 @@
+name: Preview packages
+
+# Publishes every public package of a commit to pkg.pr.new, so an instance can install a pull
+# request or a commit of main without an npm release. Nothing is published to npm. It needs the
+# pkg.pr.new GitHub App on the repository: https://github.com/apps/pkg-pr-new
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    # A fork's pull request builds code that no maintainer has read.
+    if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          check-latest: true
+          cache: pnpm
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo
+          key: turbo-${{ runner.os }}-preview-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-preview-
+            turbo-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # `--pnpm` packs with pnpm, which resolves the `catalog:` and `workspace:` references.
+      - name: Publish to pkg.pr.new
+        run: pnpm exec pkg-pr-new publish --pnpm --no-template --packageManager=pnpm './apps/server' './packages/*'

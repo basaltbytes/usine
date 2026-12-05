@@ -35,6 +35,7 @@
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
+    "pkg-pr-new": "0.0.95",
     "turbo": "catalog:",
     "typescript": "catalog:",
     "yaml": "2.9.1"

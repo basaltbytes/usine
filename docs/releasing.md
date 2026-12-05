@@ -51,3 +51,18 @@ gh workflow run release.yml --ref main
 ```
 
 The dogfood instance upgrades from `next`. Start the workflow before an instance upgrade, not after each merge.
+
+## Preview packages
+
+The `Preview packages` workflow (`preview.yml`) builds every public package and uploads it to [pkg.pr.new](https://pkg.pr.new) for each commit on `main` and each pull request from a branch of this repository. It publishes nothing to npm and needs no npm approval. The [pkg.pr.new GitHub App](https://github.com/apps/pkg-pr-new) must be installed on the repository; without it the publish step fails.
+
+A preview is addressed by commit or by pull request number:
+
+```sh
+pnpm add https://pkg.pr.new/@usine/server@1a2b3c4   # a commit
+pnpm add https://pkg.pr.new/@usine/server@1580      # the newest commit of pull request 1580
+```
+
+The packages of one preview depend on each other by their pkg.pr.new URLs, so installing `@usine/server` installs the other packages of the same commit. On a pull request, the app comments the install commands and updates the comment on each push.
+
+Use a preview to try a change on an instance before it is merged or released: pin `@usine/server` to the URL in the instance's `package.json`, install, and restart. A preview carries no provenance and its version is the one in the manifest, so don't leave an instance on one: return to the `next` or `latest` version afterwards.
