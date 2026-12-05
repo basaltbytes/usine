@@ -27,7 +27,9 @@ import { ConfigFileError, InstancePath } from "@usine/config/file";
 import { IssueTrigger, PullRequestTrigger } from "@usine/config/trigger";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
-import { LoopName } from "@usine/core/loop";
+import { LoopGreenLabels, LoopLabelChange, LoopName } from "@usine/core/loop";
+import { CheckRunName } from "@usine/core/check-run";
+import { GitHubLabelName } from "@usine/core/label";
 import { Selector } from "@usine/config/selector";
 import { UsineConfig } from "@usine/config/factory";
 import { ConfigParser } from "@usine/config/parser";
@@ -227,12 +229,13 @@ const runtimeLayer = (
   github: GitHubPolling["Service"],
   executor: Layer.Layer<StepExecutor> = gatedExecutor,
   condition: Layer.Layer<TriggerCondition> = alwaysHoldsLayer,
+  labels: Layer.Layer<LoopLabelWriter> = LoopLabelWriter.none,
 ) => {
   const engine = localEngineLayer(directory).pipe(
     Layer.provide(catalogPools),
     Layer.provide(executor),
     Layer.provide(condition),
-    Layer.provide(LoopLabelWriter.none),
+    Layer.provide(labels),
   );
   const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
   const dependencies = Layer.mergeAll(
@@ -728,6 +731,144 @@ describe("PollingTriggers", () => {
         assert.strictEqual(executions, 1);
       }).pipe(Effect.provide(runtimeLayer(directory, github, executor, condition)));
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "opens a walkthrough Run for a merged pull request that needs one and removes the label",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const currentDirectory = yield* fileSystem.makeTempDirectoryScoped({
+          directory: sqliteTempDirectory(),
+          prefix: "usine-walkthrough-",
+        });
+        const directory = InstanceDirectory.make(currentDirectory);
+        const check = CheckRunName.make("usine/walkthrough");
+        const loop = LoopFile.make({
+          ...(yield* issueLoop("walkthrough")),
+          trigger: PullRequestTrigger.make({
+            on: "pr",
+            if: Source.make(
+              '!item.isDraft && item.changedFiles > 0 && item.labels.nodes.exists(label, label.name == "needs-walkthrough")',
+            ),
+          }),
+          approval: "none",
+          permissions: "read",
+          check: Option.some(check),
+          body: PromptTemplate.make("Write the walkthrough of {{ item.headRefOid }}."),
+        });
+        const instance = yield* instanceWith([loop]);
+        const remote = { labels: ["ready-to-merge", "needs-walkthrough"] };
+        const github: GitHubPolling["Service"] = {
+          itemLabels: () => Effect.die("unused item labels"),
+          baseRefHead: unmovedBaseRefHead,
+          missingIssues: () => Effect.succeed([]),
+          labels: () => Effect.succeed(emptyLabelCatalog),
+          changes: (repository, cursor) =>
+            Effect.succeed(
+              repository === watchedRepository
+                ? RepositoryChanges.make({
+                    cursor,
+                    items: [
+                      ChangedPullRequest.make({
+                        number: 171,
+                        updatedAt: DateTime.makeUnsafe("2026-12-05T04:08:10Z"),
+                      }),
+                    ],
+                    backlog: false,
+                    nextPollAt: Option.none(),
+                  })
+                : RepositoryNotModified.make({ cursor, nextPollAt: Option.none() }),
+            ),
+          snapshot: () =>
+            Effect.gen(function* () {
+              return PullRequestSnapshot.make({
+                contentHash: ContentHash.make(
+                  `${remote.labels.includes("needs-walkthrough") ? "a" : "b"}`.repeat(64),
+                ),
+                payload: yield* Schema.decodeEffect(PullRequestPayload)({
+                  ...issuePayload(remote.labels, 171),
+                  state: "MERGED",
+                  mergeable: "UNKNOWN",
+                  mergeStateStatus: "UNKNOWN",
+                  isDraft: false,
+                  merged: true,
+                  mergedAt: "2026-12-05T04:00:00Z",
+                  baseRefName: "main",
+                  headRefName: "feat/171",
+                  headRefOid: "c".repeat(40),
+                  additions: 3,
+                  deletions: 1,
+                  changedFiles: 2,
+                  reviewDecision: null,
+                  statusCheckRollup: null,
+                  reviewThreads: { totalCount: 0, nodes: [] },
+                  reviewRequests: { totalCount: 0, nodes: [] },
+                  reviews: { totalCount: 0, nodes: [] },
+                  closingIssuesReferences: { totalCount: 0, nodes: [] },
+                }),
+              });
+            }).pipe(Effect.orDie),
+        };
+        const applied: Array<LoopLabelChange> = [];
+        const labels = Layer.succeed(LoopLabelWriter)({
+          outcomes: () => Effect.succeedNone,
+          onGreen: () => Effect.succeedSome(LoopGreenLabels.make({})),
+          declared: (name, moment) =>
+            Effect.succeed(
+              name === loop.name && moment === "start"
+                ? Option.some(
+                    LoopLabelChange.make({ remove: [GitHubLabelName.make("needs-walkthrough")] }),
+                  )
+                : Option.none(),
+            ),
+          apply: (_repository, _item, change) =>
+            Effect.sync(() => {
+              applied.push(change);
+              const removed = new Set<string>(change.remove);
+              remote.labels = remote.labels.filter((label) => !removed.has(label));
+            }),
+        });
+        const executor = Layer.succeed(StepExecutor)({
+          workers: Effect.succeed([WorkerName.make("local")]),
+          isLive: () => Effect.succeed(false),
+          outcome: () => Effect.succeedNone,
+          recover: () => Effect.succeed("found" as const),
+          intervene: () => Effect.void,
+          interrupt: () => Effect.void,
+          occupy: (worker) => Effect.succeed({ worker, kind: "local", release: Effect.void }),
+          sweep: Effect.void,
+          discard: () => Effect.void,
+          reserve: () =>
+            Effect.succeed({
+              worker: WorkerName.make("local"),
+              kind: "local",
+              release: Effect.void,
+            }),
+          execute: () =>
+            Effect.succeed(
+              StepCompletion.fromResult(StepResult.make({ message: "Wrote it", facts: [] })),
+            ),
+        });
+
+        yield* Effect.gen(function* () {
+          const polling = yield* PollingTriggers;
+          const engine = yield* RunEngine;
+          const cycle = yield* polling.poll(instance);
+          const runId = claimedRun(cycle);
+          const ran = yield* waitForState(engine, runId, "Succeeded");
+          assert.deepStrictEqual(ran.check, Option.some(check));
+          assert.deepStrictEqual(
+            applied.map(({ add, remove }) => ({ add: [...add], remove: [...remove] })),
+            [{ add: [], remove: [GitHubLabelName.make("needs-walkthrough")] }],
+          );
+          assert.deepStrictEqual(remote.labels, ["ready-to-merge"]);
+          const after = yield* polling.poll(instance);
+          assert.strictEqual(after.submissions.length, 0);
+        }).pipe(
+          Effect.provide(runtimeLayer(directory, github, executor, alwaysHoldsLayer, labels)),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect(

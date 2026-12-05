@@ -144,7 +144,7 @@ export const cycleLimitOf = (loop: LoopFile): Option.Option<CycleLimit> =>
 
 /**
  * Returns the Submission settings that come from the Loop and its Agent: approval, evaluated
- * against `payload`, permissions, CI policy, cycle limit, and Agent.
+ * against `payload`, permissions, CI policy, check run name, cycle limit, and Agent.
  */
 export const loopSettings = Effect.fn("TriggerRouting.loopSettings")(function* (
   expressions: ExpressionEngine["Service"],
@@ -157,6 +157,7 @@ export const loopSettings = Effect.fn("TriggerRouting.loopSettings")(function* (
     ...decision,
     permissions: loop.permissions,
     ciPolicy: loop.ci,
+    check: loop.check,
     cycleLimit: cycleLimitOf(loop),
     agent,
   };

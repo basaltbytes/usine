@@ -69696,6 +69696,18 @@
               }
             ]
           },
+          "check": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\S(?:.*\\S)?$",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "step": {
             "type": "string",
             "minLength": 1
@@ -69753,6 +69765,7 @@
           "maxCycles",
           "permissions",
           "priority",
+          "check",
           "step",
           "agent",
           "prompt",
@@ -75859,6 +75872,9 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_WebhookSilenceNeedEncoded"
                 },
                 {
+                  "$ref": "#/components/schemas/_usine_orchestrator_CheckRunsWithheldNeedEncoded"
+                },
+                {
                   "$ref": "#/components/schemas/CycleBudgetNeedEncoded"
                 },
                 {
@@ -75921,6 +75937,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_WebhookSilenceNeedEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_orchestrator_CheckRunsWithheldNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/CycleBudgetNeedEncoded"
@@ -76842,6 +76861,36 @@
         ],
         "additionalProperties": false
       },
+      "_usine_orchestrator_CheckRunsWithheldNeedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "CheckRunsWithheldNeed"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "loop": {
+            "type": "string",
+            "minLength": 1
+          },
+          "check": {
+            "type": "string",
+            "pattern": "^\\S(?:.*\\S)?$",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "_tag",
+          "id",
+          "loop",
+          "check"
+        ],
+        "additionalProperties": false
+      },
       "_usine_orchestrator_WebhookSilenceNeedEncoded": {
         "type": "object",
         "properties": {
@@ -77203,6 +77252,9 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_WebhookSilenceNeedEncoded"
                 },
                 {
+                  "$ref": "#/components/schemas/_usine_orchestrator_CheckRunsWithheldNeedEncoded"
+                },
+                {
                   "$ref": "#/components/schemas/CycleBudgetNeedEncoded"
                 },
                 {
@@ -77265,6 +77317,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_WebhookSilenceNeedEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_orchestrator_CheckRunsWithheldNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/CycleBudgetNeedEncoded"

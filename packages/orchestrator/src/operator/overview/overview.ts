@@ -4,6 +4,8 @@ import { upgradeAttentionFor } from "../upgrade.ts";
 import { capacityAttentionFor } from "../capacity.ts";
 import { WebhookHealth } from "../../webhooks.ts";
 import { webhookAttentionFor } from "../webhooks.ts";
+import { checkRunAttentionFor } from "../check-runs.ts";
+import { GitHubApp } from "@usine/github/github-app";
 import { groupProjectViews } from "../projects.ts";
 import { readApprovalItems } from "../approval.ts";
 import { boardRepositories } from "@usine/config/project";
@@ -174,6 +176,8 @@ const makeOverviewReader = Effect.gen(function* () {
   const poolAttention = poolAttentionFor(reader, acknowledgements, pools);
   const webhookHealth = yield* WebhookHealth;
   const webhookAttention = webhookAttentionFor(webhookHealth, acknowledgements);
+  const app = yield* Effect.serviceOption(GitHubApp);
+  const checkRunAttention = checkRunAttentionFor(app, acknowledgements);
 
   const projectOverview = Effect.fn("Operator.projectOverview")(function* (
     instance: LoadedInstance,
@@ -718,6 +722,7 @@ const makeOverviewReader = Effect.gen(function* () {
           Effect.flatMap(upgradeAttention),
           Effect.flatMap(capacityAttention),
           Effect.flatMap((view) => webhookAttention(view, instance.config.webhooks)),
+          Effect.flatMap((view) => checkRunAttention(view, instance.loops)),
           Effect.tap(({ needsYou, dismissedNeeds }) =>
             reports.pollReported && reports.scheduleReported
               ? acknowledgements.prune([...needsYou, ...dismissedNeeds].map(attentionKey))

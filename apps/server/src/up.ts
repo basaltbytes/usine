@@ -45,6 +45,7 @@ import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import { Orchestrator } from "@usine/orchestrator/orchestrator";
 import { operatorObservationLayer, runtimeLayer } from "@usine/orchestrator/runtime";
+import { InstanceOrigin } from "@usine/orchestrator/run-checks";
 import {
   Cause,
   Console,
@@ -442,6 +443,11 @@ export const up = (command: UpCommand) =>
           Effect.scoped,
           Effect.forever,
           Effect.provideService(CurrentInstance, instances),
+          // A check run's Details link opens the task page at the UI's origin.
+          Effect.provideService(
+            InstanceOrigin,
+            Option.some(new URL(Option.getOrElse(origin, () => `http://127.0.0.1:${port}`))),
+          ),
           Effect.provideContext(tracer),
           Effect.provideContext(configurationContext),
         );
