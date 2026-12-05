@@ -131,7 +131,7 @@ const RunDrawerBody = ({ detail, overview }: RunDrawerBodyProps) => {
             </Link>
           ),
         })}
-        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <RunWho agent={run.agent} brain={run.attempts.at(-1)?.brain ?? run.agentBrain} />
           <TextTooltip text={openedTitle(run.openedAt)}>
             <time dateTime={run.openedAt} className="font-mono tabular-nums">

@@ -12,9 +12,8 @@ import { Markdown } from "~/components/markdown";
 import { ApprovalLine } from "~/components/runs/approval";
 import { editApplies, type EditIntent } from "~/components/runs/intervention/edit-and-retry";
 import { RunAgainLine } from "~/components/runs/run-again";
-import { RunVerdict } from "~/components/runs/verdict";
+import { RunVerdictMark } from "~/components/runs/verdict";
 import { RunWho } from "~/components/runs/who";
-import { StateMark } from "~/components/status-badge";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { RunEdit } from "~/features/tasks/components/history/edit";
@@ -56,11 +55,9 @@ export const Step = ({ run, item, pushes, comments, opened, openRun }: StepProps
   const verdict = runVerdict(run, result.data?.outcome ?? null);
   return (
     <li className="relative pb-6 pl-6 last:pb-0">
-      <StateMark
-        state={verdict.state}
-        className="absolute top-[7px] left-[-3.5px] ring-4 ring-background"
-      />
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+      {/* A 12px box centred on the rail and on the row's 28px line; it hides the rail behind it. */}
+      <RunVerdictMark verdict={verdict} className="absolute top-2 left-[-6.5px] bg-background" />
+      <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 text-sm leading-5">
         <button
           type="button"
           aria-label={openRunLabel(loopShortName(run.loop))}
@@ -70,11 +67,13 @@ export const Step = ({ run, item, pushes, comments, opened, openRun }: StepProps
           {loopShortName(run.loop)}
         </button>
         {item !== null && <ItemMark item={item} />}
-        <RunVerdict verdict={verdict} marked={false} />
-        <span className="text-xs text-muted-foreground">
+        {!verdict.quiet && (
+          <span className="text-xs font-medium whitespace-nowrap">{verdict.text}</span>
+        )}
+        <span className="flex items-center text-xs text-muted-foreground">
           <RunWho agent={run.agent} brain={run.attempts.at(-1)?.brain ?? run.agentBrain} />
         </span>
-        <span className="ml-auto flex items-center gap-x-3 self-center text-muted-foreground">
+        <span className="ml-auto flex items-center gap-x-3 text-muted-foreground">
           <Opened run={run} />
           <Duration run={run} />
           <RowActions run={run} onEdit={setEditing} openRun={openRun} status={setStatus} />
