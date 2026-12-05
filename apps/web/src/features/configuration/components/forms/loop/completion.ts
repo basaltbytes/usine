@@ -2,7 +2,7 @@ import { environmentFor } from "@usine/config/payload-slices";
 import type { Stream } from "@usine/config/trigger";
 
 /** Paths into the stream payload; list members use an index that the author can replace. */
-export const payloadCompletions = (stream: Stream): readonly string[] => {
+const payloadCompletions = (stream: Stream): readonly string[] => {
   const environment = environmentFor(stream);
   const paths: string[] = [];
   const visit = (path: string, type: string) => {
