@@ -14,8 +14,14 @@ export const RunWho = ({ agent, brain }: RunWhoProps) => {
   const { label, mark } = useHarnessShown()(brain.harness);
   return (
     <TextTooltip text={`${label} · ${brain.model} · ${brain.effort}`}>
-      <span data-slot="run-who" className="inline-flex items-center gap-1.5 whitespace-nowrap">
-        {mark !== null && <BrandMarkIcon mark={mark} />}
+      <span data-slot="run-who" className="whitespace-nowrap">
+        {mark !== null && (
+          // The 20px box is centred on the middle of the text's line, as in `HarnessName`, so the
+          // name keeps its baseline beside other text.
+          <span className="mr-1.5 inline-flex align-[calc(0.36em-10px)]">
+            <BrandMarkIcon mark={mark} />
+          </span>
+        )}
         {agent}
       </span>
     </TextTooltip>

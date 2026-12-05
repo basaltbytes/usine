@@ -5,6 +5,7 @@ describe("resultParts", () => {
   it("takes the outcome marker off the message and splits at the first paragraph", () => {
     expect(resultParts("[usine:outcome findings]\nTwo findings.\n\n- one\n- two")).toEqual({
       outcome: "findings",
+      ciWait: null,
       text: "Two findings.\n\n- one\n- two",
       headline: "Two findings.",
       rest: "- one\n- two",
@@ -15,12 +16,28 @@ describe("resultParts", () => {
     expect(
       resultParts('Pushed the fix.\n\n[usine:awaiting-ci]\n{"pull_request":7,"head":"abc"}').text,
     ).toBe("Pushed the fix.");
-    expect(resultParts('[usine:awaiting-ci]\n{"pull_request":7}').text).toBe("");
+    expect(resultParts("[usine:awaiting-ci]").text).toBe("");
+  });
+
+  it("reads what the run pushed and the label changes it asked for once CI passed", () => {
+    expect(
+      resultParts(
+        '[usine:awaiting-ci]\n{"pull_request":7,"head":"abcdef0123","fix_loop":"fix","on_green":[{"item":7,"add":["ready-for-review"],"remove":[]},{"item":6,"remove":["in-progress"]}]}',
+      ).ciWait,
+    ).toEqual({
+      pullRequest: 7,
+      head: "abcdef0123",
+      onGreen: [
+        { item: 7, add: ["ready-for-review"], remove: [] },
+        { item: 6, add: [], remove: ["in-progress"] },
+      ],
+    });
   });
 
   it("keeps a message without a marker or a second paragraph whole", () => {
     expect(resultParts("Rebased onto main.")).toEqual({
       outcome: null,
+      ciWait: null,
       text: "Rebased onto main.",
       headline: "Rebased onto main.",
       rest: "",

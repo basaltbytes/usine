@@ -25,7 +25,7 @@ type TaskLayoutProps = { readonly children: ReactNode };
 
 const TaskLayout = ({ children }: TaskLayoutProps) => (
   <main className="px-4 pt-5 pb-10 md:px-5">
-    <div className="flex max-w-5xl flex-col gap-8">{children}</div>
+    <div className="flex flex-col gap-8">{children}</div>
   </main>
 );
 

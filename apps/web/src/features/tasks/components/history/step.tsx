@@ -26,6 +26,7 @@ import { Opened } from "~/features/tasks/components/runs/opened";
 import { hideDetails, openRunLabel, showDetails } from "~/features/tasks/strings";
 import { runTextQuery } from "~/lib/runs/queries";
 import { resultParts, runVerdict } from "~/lib/runs/result";
+import { ciPassedLine } from "~/lib/runs/strings";
 import { loopShortName } from "~/lib/strings";
 
 type StepProps = {
@@ -59,7 +60,7 @@ export const Step = ({ run, item, pushes, comments, opened, openRun }: StepProps
         state={verdict.state}
         className="absolute top-[7px] left-[-3.5px] ring-4 ring-background"
       />
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
         <button
           type="button"
           aria-label={openRunLabel(loopShortName(run.loop))}
@@ -73,13 +74,13 @@ export const Step = ({ run, item, pushes, comments, opened, openRun }: StepProps
         <span className="text-xs text-muted-foreground">
           <RunWho agent={run.agent} brain={run.attempts.at(-1)?.brain ?? run.agentBrain} />
         </span>
-        <span className="ml-auto flex items-center gap-x-3 text-muted-foreground">
+        <span className="ml-auto flex items-center gap-x-3 self-center text-muted-foreground">
           <Opened run={run} />
           <Duration run={run} />
           <RowActions run={run} onEdit={setEditing} openRun={openRun} status={setStatus} />
         </span>
       </div>
-      <div className="mt-1.5 max-w-[68ch] space-y-2">
+      <div className="mt-1.5 max-w-[100ch] space-y-2">
         <FailureLine run={run} />
         {run.runAgain !== null && <RunAgainLine run={run} source="link" className="text-xs" />}
         {run.approval !== null && <ApprovalLine approval={run.approval} className="text-xs" />}
@@ -93,9 +94,15 @@ export const Step = ({ run, item, pushes, comments, opened, openRun }: StepProps
             <Skeleton className="h-5 w-3/4" />
           ) : (
             result.data !== undefined &&
-            result.data.headline !== "" && (
+            (result.data.headline !== "" ? (
               <Markdown className="text-sm wrap-anywhere">{result.data.headline}</Markdown>
-            )
+            ) : (
+              result.data.ciWait !== null && (
+                <p className="text-sm">
+                  {ciPassedLine(result.data.ciWait.head, result.data.ciWait.pullRequest)}
+                </p>
+              )
+            ))
           ))}
         <RunEffects
           repository={run.repository}

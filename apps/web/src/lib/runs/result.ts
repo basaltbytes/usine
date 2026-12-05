@@ -1,10 +1,39 @@
 import type { AttemptSummaryView, RunSummaryView } from "@usine/orchestrator/operator";
+import { Option, Schema } from "effect";
+
+/** What a Run asked usine to do once CI passed on the head it pushed. */
+interface CiWait {
+  readonly pullRequest: number;
+  /** The commit the Run pushed. */
+  readonly head: string;
+  /** The label changes usine made on each item when CI passed. */
+  readonly onGreen: ReadonlyArray<{
+    readonly item: number;
+    readonly add: ReadonlyArray<string>;
+    readonly remove: ReadonlyArray<string>;
+  }>;
+}
+
+const Labels = Schema.String.pipe(Schema.Array, Schema.optionalKey);
+const CiWaitJson = Schema.fromJsonString(
+  Schema.Struct({
+    pull_request: Schema.Finite,
+    head: Schema.String,
+    on_green: Schema.Struct({ item: Schema.Finite, add: Labels, remove: Labels }).pipe(
+      Schema.Array,
+      Schema.optionalKey,
+    ),
+  }),
+);
+const decodeCiWait = Schema.decodeUnknownOption(CiWaitJson);
 
 /** A Run's result message, split for a list: its outcome marker, first paragraph, and the rest. */
 export interface ResultParts {
   /** The outcome that the message starts with, such as `passed`, or null without a marker. */
   readonly outcome: string | null;
-  /** The message without its outcome marker. */
+  /** The CI wait the message asked for, or null without one. */
+  readonly ciWait: CiWait | null;
+  /** The message without the markers that usine reads. */
   readonly text: string;
   /** The first paragraph of `text`. */
   readonly headline: string;
@@ -14,7 +43,7 @@ export interface ResultParts {
 
 const MARKER = /^\[usine:outcome ([a-z0-9_-]+)\]\s*/mu;
 /** The marker that asks usine to wait for CI, with the JSON line of what to do when it passes. */
-const CI_WAIT = /^\[usine:awaiting-ci\][^\S\n]*\n?(?:\{.*\})?[^\S\n]*$/mu;
+const CI_WAIT = /^\[usine:awaiting-ci\][^\S\n]*\n?(\{.*\})?[^\S\n]*$/mu;
 
 /**
  * Splits a result message into its outcome marker, first paragraph, and the rest. The markers that
@@ -24,8 +53,18 @@ export const resultParts = (message: string): ResultParts => {
   const outcome = MARKER.exec(message)?.[1] ?? null;
   const text = message.replace(MARKER, "").replace(CI_WAIT, "").trim();
   const cut = text.indexOf("\n\n");
+  const ciWait = Option.map(decodeCiWait(CI_WAIT.exec(message)?.[1]), (wait) => ({
+    pullRequest: wait.pull_request,
+    head: wait.head,
+    onGreen: (wait.on_green ?? []).map(({ item, add = [], remove = [] }) => ({
+      item,
+      add,
+      remove,
+    })),
+  }));
   return {
     outcome,
+    ciWait: Option.getOrNull(ciWait),
     text,
     headline: cut === -1 ? text : text.slice(0, cut),
     rest: cut === -1 ? "" : text.slice(cut + 2).trim(),

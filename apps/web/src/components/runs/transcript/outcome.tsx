@@ -4,7 +4,9 @@ import type { FailureView } from "@usine/orchestrator/operator";
 import { Match, Option } from "effect";
 import { useId } from "react";
 import { Markdown } from "~/components/markdown";
+import { ResultMessage } from "~/components/runs/result-message";
 import { StateMark } from "~/components/status-badge";
+import { resultParts } from "~/lib/runs/result";
 import { cn } from "~/lib/utils";
 import {
   failureMessage,
@@ -131,7 +133,7 @@ const End = ({ end }: EndProps) =>
         <OutcomeLine outcome={outcome} picked={false} />
         {Option.match(message, {
           onNone: () => null,
-          onSome: (text) => <Markdown className="text-md wrap-anywhere">{text}</Markdown>,
+          onSome: (text) => <ResultMessage result={resultParts(text)} />,
         })}
       </div>
     ),

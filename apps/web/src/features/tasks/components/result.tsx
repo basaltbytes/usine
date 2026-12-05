@@ -37,7 +37,7 @@ export const ItemBody = ({ task, item, folds }: ItemBodyProps) => {
   const [open, setOpen] = useState(false);
   if (read.isPending)
     return (
-      <div className="max-w-[72ch] space-y-2">
+      <div className="max-w-[100ch] space-y-2">
         <Skeleton className="h-5 w-2/3" />
         <Skeleton className="h-5 w-full" />
         <Skeleton className="h-5 w-5/6" />
@@ -54,7 +54,7 @@ export const ItemBody = ({ task, item, folds }: ItemBodyProps) => {
     return <p className="text-sm text-muted-foreground">{noDescription}</p>;
   const long = folds && body.text.length > FOLD_AT;
   return (
-    <div className="max-w-[72ch] space-y-2">
+    <div className="max-w-[100ch] space-y-2">
       <Markdown
         className={cn(
           "text-sm wrap-anywhere",

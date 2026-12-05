@@ -272,6 +272,7 @@ export const runTabs = {
 } as const;
 export const openRunPage = "Open run page";
 export const loadingRun = "Loading run…";
+export const loopPausedLabel = "Loop paused";
 export const noResultMessage = "No result message";
 export const steerPlaceholder = "Message the supervisor about this run";
 /** The first lines of a message to the supervisor about a Run, which tell it which Run. */
@@ -279,3 +280,10 @@ export const steerPreamble = (loop: string, repository: string, runId: string): 
   `About the ${loop} run ${runId} on ${repository}:`;
 export const steerTitle = (loop: string, item: number | null): string =>
   item === null ? `${loop} run` : `${loop} run on #${item}`;
+
+/** What a Run that waited for CI did: the commit it pushed and the pull request it pushed it to. */
+export const ciPassedLine = (head: string, pullRequest: number): string =>
+  `Pushed ${head.slice(0, 7)} to #${pullRequest}. CI passed.`;
+export const labelAdded = (label: string, item: number): string => `Added ${label} to #${item}`;
+export const labelRemoved = (label: string, item: number): string =>
+  `Removed ${label} from #${item}`;

@@ -20,6 +20,7 @@ import {
   type EditIntent,
   editApplies,
 } from "~/components/runs/intervention/edit-and-retry";
+import { ResultMessage } from "~/components/runs/result-message";
 import { RunSummary } from "~/components/runs/summary";
 import { Conversation } from "~/components/runs/transcript/conversation";
 import { UsageFact } from "~/components/runs/usage";
@@ -44,7 +45,7 @@ import { overviewQuery, projectForRepository, projectId } from "~/lib/overview";
 import { runHeaderItems, runItem } from "~/lib/runs/item";
 import { runDetailQuery } from "~/lib/runs/queries";
 import { resultParts, runVerdict } from "~/lib/runs/result";
-import { loadingRun, noResultMessage, openRunPage, openedTitle, runTabs } from "~/lib/runs/strings";
+import { loadingRun, loopPausedLabel, openRunPage, openedTitle, runTabs } from "~/lib/runs/strings";
 import { dayTimeLabel, loopShortName } from "~/lib/strings";
 
 const RUN_TABS = ["result", "transcript", "prompt", "trigger"] as const;
@@ -130,7 +131,7 @@ const RunDrawerBody = ({ detail, overview }: RunDrawerBodyProps) => {
             </Link>
           ),
         })}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <RunWho agent={run.agent} brain={run.attempts.at(-1)?.brain ?? run.agentBrain} />
           <TextTooltip text={openedTitle(run.openedAt)}>
             <time dateTime={run.openedAt} className="font-mono tabular-nums">
@@ -142,6 +143,10 @@ const RunDrawerBody = ({ detail, overview }: RunDrawerBodyProps) => {
             <UsageFact usage={detail.usage} attempts={run.attempts} />
           )}
         </div>
+        {run.loopPaused && <p className="text-xs text-muted-foreground">{loopPausedLabel}</p>}
+        {run.approvalReason !== null && (
+          <p className="text-xs text-muted-foreground wrap-anywhere">{run.approvalReason}</p>
+        )}
         <ContextualActions detail={detail} onEdit={setEditing} openRun={openRun} />
       </SheetHeader>
       <Tabs
@@ -170,12 +175,10 @@ const RunDrawerBody = ({ detail, overview }: RunDrawerBodyProps) => {
               />
             )}
             {/* The header shows the outcome, so a succeeded Run shows its message alone. */}
-            {run.state !== "Succeeded" ? (
-              <RunSummary detail={detail} />
-            ) : result.text === "" ? (
-              <p className="text-muted-foreground">{noResultMessage}</p>
+            {run.state === "Succeeded" ? (
+              <ResultMessage result={result} />
             ) : (
-              <Markdown className="text-md wrap-anywhere">{result.text}</Markdown>
+              <RunSummary detail={detail} />
             )}
           </div>
         </TabsContent>

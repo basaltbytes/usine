@@ -288,7 +288,7 @@ it("uses drawer actions while open and restores the underlying page commands aft
     }),
   );
   await router.navigate({ to: ".", search: { run: RunId.make("run-salvage") } });
-  await expect.element(page.getByRole("dialog", { name: /Retry salvage pushes/u })).toBeVisible();
+  await expect.element(page.getByRole("dialog", { name: /Waiting for approval/u })).toBeVisible();
   await userEvent.keyboard("{Control>}k{/Control}");
   await dialog().getByRole("combobox").fill("Approve");
   await expect

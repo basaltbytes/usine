@@ -461,11 +461,9 @@ export const Route = createRootRouteWithContext<RouterContext>()({
         shown ? loadConversations(queryClient, conversation) : undefined,
       ),
       queryClient.ensureQueryData(attentionQuery()),
-      // A rejected drawer query is displayed inside the drawer.
-      Promise.allSettled(
-        run === undefined ? [] : [queryClient.ensureQueryData(runDetailQuery(queryClient, run))],
-      ),
     ]);
+    // The drawer shows its own loading and error states, so the page doesn't wait for its Run.
+    if (run !== undefined) void queryClient.prefetchQuery(runDetailQuery(queryClient, run));
   },
   pendingComponent: () => <BootScreen title="usine" description="Loading…" />,
   errorComponent: Unreachable,
