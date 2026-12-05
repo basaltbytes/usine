@@ -26,6 +26,7 @@ import { runStateLine } from "~/lib/runs/strings";
 import { type RunItem, runHeaderItems, runItem } from "~/lib/runs/item";
 import { cn } from "~/lib/utils";
 import { UsageFact } from "~/components/runs/usage";
+import { RunWho } from "~/components/runs/who";
 import { TextTooltip } from "~/components/text-tooltip";
 
 /** Returns the Item's title, or the Loop and repository if the Run has no Item or its title is unknown. */
@@ -45,7 +46,7 @@ const LiveDuration = ({ endedMillis, since }: LiveDurationProps) => {
 type DurationProps = { readonly duration: RunDurationView };
 
 /** Renders the total Attempt time, which keeps counting while an Attempt runs. */
-const Duration = ({ duration }: DurationProps) => (
+export const Duration = ({ duration }: DurationProps) => (
   <TextTooltip
     text={
       duration.unmeasured === 0
@@ -119,7 +120,7 @@ export const RunHeader = ({
             {run.loop}
           </PageFact>
           <PageFact icon={RobotIcon} title="Agent">
-            {run.agent}
+            <RunWho agent={run.agent} brain={run.attempts.at(-1)?.brain ?? run.agentBrain} />
           </PageFact>
         </>
       }

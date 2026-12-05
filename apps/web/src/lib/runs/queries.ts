@@ -1,9 +1,10 @@
 import { changes } from "~/lib/query-changes";
-import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, type QueryClient } from "@tanstack/react-query";
 import type { RunId } from "@usine/core/run";
 import {
   ColdTranscriptRequest,
   RunDetailView,
+  type RunView,
   TailTranscriptRequest,
   type TranscriptRequest,
 } from "@usine/orchestrator/operator";
@@ -55,5 +56,50 @@ export const runDetailQuery = (queryClient: QueryClient, runId: RunId) => {
       refreshLabel: "Run",
       changes: changes.any(changes.run(runId), changes.kind("configuration")),
     },
+  });
+};
+
+/** The most pages of one text that a read follows; a page ends before 20 KB. */
+const TEXT_PAGES = 8;
+
+/**
+ * Reads a Run's whole result message or task prompt, page by page. Returns an empty string if the
+ * Run has no such text.
+ */
+export const runTextQuery = (runId: RunId, part: "result" | "task") =>
+  queryOptions({
+    queryKey: ["run-text", runId, part] as const,
+    queryFn: async () => {
+      let text = "";
+      let offset: number | null = 0;
+      for (let page = 0; page < TEXT_PAGES && offset !== null; page += 1) {
+        const from: number = offset;
+        const read = await api((client) =>
+          client.runText({ params: { runId, part }, query: { offset: from } }),
+        );
+        text += read.text;
+        offset = read.nextOffset;
+      }
+      return text;
+    },
+    staleTime: 30_000,
+    meta: { refreshLabel: "Run", changes: changes.run(runId) },
+  });
+
+const LIVE_REFRESH_MILLIS = 30_000;
+
+/**
+ * Returns the changes each Attempt made on the Run's GitHub Item. Fetches on mount, when an Attempt
+ * starts or ends, and when a change notice identifies the run.
+ */
+export const runGitHubChangesQuery = (run: Pick<RunView, "id" | "attempts">) => {
+  const ended = run.attempts.filter(({ outcome }) => outcome !== null).length;
+  return queryOptions({
+    queryKey: ["run-github-changes", run.id, run.attempts.length, ended],
+    queryFn: () => api((client) => client.githubChanges({ params: { runId: run.id } })),
+    placeholderData: keepPreviousData,
+    staleTime: LIVE_REFRESH_MILLIS,
+    meta: { refreshLabel: "GitHub changes", changes: changes.run(run.id) },
+    retry: 1,
   });
 };

@@ -130,7 +130,7 @@ export const Outline = ({
         onClick={() => onSelect({ _tag: "Task" })}
         className={entry}
       >
-        <span className="block font-medium">Task</span>
+        <span className="block font-medium">Prompt</span>
         <span className="line-clamp-2 text-xs text-muted-foreground">{previewText(run.task)}</span>
       </button>
       <button
@@ -139,7 +139,7 @@ export const Outline = ({
         onClick={() => onSelect({ _tag: "Event" })}
         className={entry}
       >
-        <span className="block font-medium">Event</span>
+        <span className="block font-medium">Trigger</span>
         <span className="line-clamp-2 text-xs text-muted-foreground">{eventPreview}</span>
         <RunAgainLine run={run} source="text" className="mt-0.5 block text-xs" />
         <ApprovalLine approval={run.approval} className="mt-0.5 block text-xs" />

@@ -263,3 +263,19 @@ export const finalReportLabel = "Final report";
 export const outcomeLabel = "Outcome:";
 
 export const outcomePickedLabel = "Outcome picked by the operator:";
+
+export const runTabs = {
+  result: "Result",
+  transcript: "Transcript",
+  prompt: "Prompt",
+  trigger: "Trigger",
+} as const;
+export const openRunPage = "Open run page";
+export const loadingRun = "Loading run…";
+export const noResultMessage = "No result message";
+export const steerPlaceholder = "Message the supervisor about this run";
+/** The first lines of a message to the supervisor about a Run, which tell it which Run. */
+export const steerPreamble = (loop: string, repository: string, runId: string): string =>
+  `About the ${loop} run ${runId} on ${repository}:`;
+export const steerTitle = (loop: string, item: number | null): string =>
+  item === null ? `${loop} run` : `${loop} run on #${item}`;

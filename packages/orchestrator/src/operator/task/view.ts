@@ -80,9 +80,26 @@ export class TaskCommentView extends Schema.Class<
 }) {}
 
 /**
+ * The Board lane a Run was triggered from: the lane, among the lanes as they are now, that has a
+ * label the Run's Item had when the Run's Event was recorded.
+ */
+export class TaskRunLaneView extends Schema.Class<
+  TaskRunLaneView,
+  Brand.Brand<"@usine/orchestrator/operator/task/TaskRunLaneView">
+>("@usine/orchestrator/TaskRunLaneView")({
+  /** The run associated with this entry. */
+  runId: RunId,
+  /**
+   * The lane's display name, or null if the Event has no labels, as a schedule tick, or none of
+   * them is a lane's source.
+   */
+  lane: Schema.NullOr(LaneName),
+}) {}
+
+/**
  * One Task (ADR 0008). Tasks have no stored identity; `number` is the originating Item: the
- * earliest issue, or else the earliest pull request. A summary read leaves out `comments` and
- * `attemptChanges`, and a representation can hold one page of `runs`.
+ * earliest issue, or else the earliest pull request. A summary read leaves out `comments`,
+ * `attemptChanges`, and `runLanes`, and a representation can hold one page of `runs`.
  */
 export class TaskView extends Schema.Class<
   TaskView,
@@ -134,6 +151,8 @@ export class TaskView extends Schema.Class<
    * Absent from a summary read.
    */
   attemptChanges: TaskAttemptChangesView.pipe(Schema.Array, Schema.optionalKey),
+  /** The lane each Run was triggered from, newest Run first. Absent from a summary read. */
+  runLanes: TaskRunLaneView.pipe(Schema.Array, Schema.optionalKey),
 }) {}
 
 /**

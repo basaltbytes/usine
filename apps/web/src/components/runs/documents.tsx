@@ -17,14 +17,23 @@ import { ReaderLine } from "~/components/runs/transcript/reader-line";
 import { ApprovalLine } from "~/components/runs/approval";
 import { RunAgainLine } from "~/components/runs/run-again";
 import { eventItem, eventItemRef } from "~/lib/runs/item";
+import { cn } from "~/lib/utils";
 
-type PageProps = { readonly label: string; readonly children: ReactNode };
+type PageProps = {
+  readonly label: string;
+  /** Whether the text fills its container's width, as in a drawer, instead of the reader's column. */
+  readonly fill?: boolean;
+  readonly children: ReactNode;
+};
 
-const Page = ({ label, children }: PageProps) => (
+const Page = ({ label, fill = false, children }: PageProps) => (
   <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
     <article
       aria-label={label}
-      className="mx-auto w-full max-w-[38.5rem] space-y-4 px-4 pt-5 pb-16 sm:px-2"
+      className={cn(
+        "w-full space-y-4",
+        fill ? "px-5 py-4" : "mx-auto max-w-[38.5rem] px-4 pt-5 pb-16 sm:px-2",
+      )}
     >
       {children}
     </article>
@@ -34,9 +43,9 @@ const Page = ({ label, children }: PageProps) => (
 type TaskDocumentProps = { readonly task: string };
 
 export const TaskDocument = ({ task }: TaskDocumentProps) => (
-  <Page label="Task">
+  <Page label="Prompt">
     <ReaderLine>
-      <h2 className="text-lg font-semibold">Task</h2>
+      <h2 className="text-lg font-semibold">Prompt</h2>
       <Markdown className="mt-2 text-md wrap-anywhere">{task}</Markdown>
     </ReaderLine>
   </Page>
@@ -44,14 +53,20 @@ export const TaskDocument = ({ task }: TaskDocumentProps) => (
 
 type EventDocumentProps = {
   readonly detail: Pick<RunDetailView, "eventDedupKey" | "eventPayload" | "run">;
+  /**
+   * Whether the Trigger heading shows and the text keeps the reader's column; pass `false` under
+   * a tab that already says it, where the text fills the width.
+   */
+  readonly titled?: boolean;
 };
 
-export const EventDocument = ({ detail }: EventDocumentProps) => {
+export const EventDocument = ({ detail, titled = true }: EventDocumentProps) => {
   const item = eventItem(detail.eventPayload);
+  const Line = titled ? ReaderLine : "div";
   return (
-    <Page label="Event">
-      <ReaderLine>
-        <h2 className="text-lg font-semibold">Event</h2>
+    <Page label="Trigger" fill={!titled}>
+      <Line>
+        {titled && <h2 className="text-lg font-semibold">Trigger</h2>}
         {Option.match(item, {
           onNone: () => (
             <>
@@ -97,8 +112,8 @@ export const EventDocument = ({ detail }: EventDocumentProps) => {
             </div>
           ),
         })}
-      </ReaderLine>
-      <ReaderLine>
+      </Line>
+      <Line>
         <Collapsible>
           <CollapsibleTrigger
             render={
@@ -127,7 +142,7 @@ export const EventDocument = ({ detail }: EventDocumentProps) => {
             </CodeBlock>
           </CollapsibleContent>
         </Collapsible>
-      </ReaderLine>
+      </Line>
     </Page>
   );
 };

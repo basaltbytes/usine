@@ -1,3 +1,4 @@
+import { LaneName } from "@usine/config/board";
 import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
@@ -17,13 +18,17 @@ import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/rea
 import {
   AttemptView,
   FactoryOverview,
+  ItemEntryView,
+  ItemView,
   ProjectView,
   ReadyOverview,
   RunDetailView,
+  RunTextPageView,
   RunView,
+  TaskRunLaneView,
   TaskView,
 } from "@usine/orchestrator/operator";
-import { Array as EffectArray, Schema } from "effect";
+import { Array as EffectArray, Option, Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -54,6 +59,8 @@ let fileFailure: boolean;
 let emptyFiles: boolean;
 let staleHead: CommitSha | undefined;
 let changedPath: string;
+/** The result message of each Run that has one, by Run ID. */
+let results: Map<string, string>;
 const prHead = CommitSha.make("a".repeat(40));
 const attemptHead = CommitSha.make("c".repeat(40));
 const attemptId = AttemptId.make("attempt-changes");
@@ -173,6 +180,63 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return json("{}", 404);
   }
   if (url.pathname === "/api/agents") return json('["developer","reviewer"]');
+  const described = /\/items\/(\d+)$/u.exec(url.pathname)?.[1];
+  const item = [...tasks.values()]
+    .flatMap(({ items }) => items)
+    .find(({ number }) => String(number) === described);
+  if (method === "GET" && item !== undefined) {
+    const text = `Description of #${item.number}`;
+    return json(
+      JSON.stringify(
+        Schema.encodeSync(ItemView)(
+          ItemView.make({
+            itemKey: item.itemKey,
+            repository: taskRepository,
+            kind: item.kind,
+            number: item.number,
+            title: item.title,
+            url: item.url,
+            state: item.state,
+            labels: item.labels,
+            author: null,
+            entries: [
+              ItemEntryView.make({
+                entry: 0,
+                kind: "body",
+                author: null,
+                at: null,
+                text,
+                offset: 0,
+                length: text.length,
+              }),
+            ],
+            entriesTotal: 1,
+            omitted: 0,
+            next: null,
+          }),
+        ),
+      ),
+    );
+  }
+  const resultOf = /^\/api\/runs\/([^/]+)\/text\/result$/u.exec(url.pathname)?.[1];
+  if (method === "GET" && resultOf !== undefined) {
+    const text = results.get(resultOf) ?? "";
+    return json(
+      JSON.stringify(
+        Schema.encodeSync(RunTextPageView)(
+          RunTextPageView.make({
+            runId: RunId.make(resultOf),
+            part: "result",
+            attemptId: null,
+            text,
+            offset: 0,
+            length: text.length,
+            nextOffset: null,
+          }),
+        ),
+      ),
+    );
+  }
   const detailOf = /^\/api\/runs\/([^/]+)$/u.exec(url.pathname)?.[1];
   const summary = [...tasks.values()].flatMap(({ runs }) => runs).find(({ id }) => id === detailOf);
   if (method === "GET" && summary !== undefined)
@@ -258,9 +322,28 @@ const mount = async (number: number | string, width = 1280, repository = taskRep
   await loaded;
 };
 
-const runsTable = () => page.getByRole("region", { name: /^Runs/u });
-const rowOf = (loop: string, nth = 0) =>
-  runsTable().getByRole("row").filter({ hasText: loop }).nth(nth);
+const history = () => page.getByRole("region", { name: /^History/u });
+const openButton = (loop: string) =>
+  page.getByRole("button", { name: `Open the ${loop} run`, exact: true });
+/** The History item of the `nth` newest Run of `loop`; a round's item has a heading, a Run's has none. */
+const stepOf = (loop: string, nth = 0) =>
+  history()
+    .getByRole("listitem")
+    .filter({ has: openButton(loop), hasNot: page.getByRole("heading") })
+    .nth(nth);
+const stageOf = (heading: string) =>
+  history()
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("heading", { name: heading, exact: true }) });
+const runsOf = (stage: ReturnType<typeof stageOf>) =>
+  stage
+    .getByRole("button", { name: /^Open the .+ run$/u })
+    .elements()
+    .map((button) => button.textContent);
+const pullRequestsSection = async () => {
+  await page.getByRole("tab", { name: /^Files/u }).click();
+  return page.getByRole("region", { name: /^Pull requests/u });
+};
 const menuItems = async () => {
   const menu = page.getByRole("menu");
   await expect.element(menu).toBeVisible();
@@ -278,6 +361,7 @@ beforeEach(() => {
   emptyFiles = false;
   staleHead = undefined;
   changedPath = "src/reader.ts";
+  results = new Map();
   taskUnavailable = false;
   taskDelay = undefined;
   taskRequests = [];
@@ -354,64 +438,64 @@ it("heads the page with the originating issue, its current pull request's state,
     });
 });
 
-it("lists every Run newest first, each opening its Run page with why it ended", async () => {
+it("lists every Run newest first in the History, each opening its Run with why it ended", async () => {
   await mount(40);
-  const rows = runsTable().getByRole("row");
-  await expect.poll(() => rows.elements().length).toBe(7);
-  expect(
-    rows
-      .elements()
-      .slice(1)
-      .map((row) => row.querySelector("td")?.textContent),
-  ).toEqual(["Waiting", "Running", "Canceled", "Succeeded", "Failed", "Succeeded"]);
   await expect
-    .element(rowOf("start-dev").getByRole("link", { name: "start-dev" }))
-    .toHaveAttribute("href", "/projects/basaltbytes-usine/runs/run-dev");
-  await expect.element(rowOf("start-dev")).toMatchTextContent("Agent failure");
+    .element(history().getByRole("heading", { name: /^History/u }))
+    .toMatchTextContent("6");
+  const verdicts = () =>
+    [...history().element().querySelectorAll('[data-slot="run-verdict"]')].map(
+      (verdict) => verdict.textContent,
+    );
   await expect
-    .element(rowOf("start-dev"))
+    .poll(verdicts)
+    .toEqual(["Waiting for approval", "Running", "Canceled", "Done", "Failed", "Done"]);
+  await expect.element(stepOf("start-dev")).toMatchTextContent("Agent failure");
+  await expect
+    .element(stepOf("start-dev"))
     .toMatchTextContent("The required check lint failed again");
   await expect
-    .element(rowOf("start-dev").getByRole("link", { name: "Issue #40, open", exact: true }))
+    .element(stepOf("start-dev").getByRole("link", { name: "Issue #40, open", exact: true }))
     .toBeInTheDocument();
-  await expect.element(rowOf("review-pr")).toMatchTextContent("Approved by PhilDL");
-  await expect.element(rowOf("review-pr")).toMatchTextContent("from the UI");
-  await expect.element(rowOf("fix-ci", 1)).toMatchTextContent("Run again by PhilDL");
-  // Two Attempts of 30 minutes each.
-  await expect.element(rowOf("start-dev")).toMatchTextContent("1 h");
   await expect
-    .element(rowOf("plan").getByRole("link", { name: "Pull request #41, merged" }))
+    .element(stepOf("review-pr").getByRole("link", { name: "Pull request #41, merged" }))
     .toHaveAttribute("href", `https://github.com/${taskRepository}/pull/41`);
-  // A Run on the pull request it opened shows that pull request once, in its own column.
-  expect(
-    rowOf("fix-ci", 1)
-      .getByRole("link", { name: "Pull request #42, open", exact: true })
-      .elements(),
-  ).toHaveLength(1);
-  // The short ID links to the earlier Run, not to the row's own Run page.
-  await rowOf("fix-ci", 1).getByRole("link", { name: "run-canc", exact: true }).click();
+  await expect.element(stepOf("review-pr")).toMatchTextContent("reviewer");
+  await expect.element(stepOf("review-pr")).toMatchTextContent("Approved by PhilDL");
+  await expect.element(stepOf("review-pr")).toMatchTextContent("from the UI");
+  await expect.element(stepOf("fix-ci", 1)).toMatchTextContent("Run again by PhilDL");
+  // Two Attempts of 30 minutes each.
+  await expect.element(stepOf("start-dev")).toMatchTextContent("1 h");
+  expect(stepOf("start-dev").element().querySelector("time")?.dateTime).toBe(
+    "2026-10-03T09:00:00.000Z",
+  );
+  // The short ID links to the earlier Run's page.
   await expect
-    .poll(() => router.state.location.pathname)
-    .toBe("/projects/basaltbytes-usine/runs/run-canceled");
+    .element(stepOf("fix-ci", 1).getByRole("link", { name: "run-canc", exact: true }))
+    .toHaveAttribute("href", "/projects/basaltbytes-usine/runs/run-canceled");
+  // The loop's name opens the Run over the Task instead of leaving for the Run page.
+  await stepOf("start-dev").getByRole("button", { name: "Open the start-dev run" }).click();
+  await expect.poll(() => router.state.location.search).toMatchObject({ run: "run-dev" });
+  expect(router.state.location.pathname).toBe("/projects/basaltbytes-usine/tasks/40");
 });
 
 it("offers only the actions that apply to each Run, and never a disabled button", async () => {
   await mount(40);
-  await expect.element(rowOf("fix-ci").getByRole("button", { name: "Approve" })).toBeVisible();
-  await rowOf("fix-ci")
+  await expect.element(stepOf("fix-ci").getByRole("button", { name: "Approve" })).toBeVisible();
+  await stepOf("fix-ci")
     .getByRole("button", { name: /^Actions for/u })
     .click();
   expect(await menuItems()).toEqual(["Cancel run"]);
   await userEvent.keyboard("{Escape}");
 
-  await expect.element(rowOf("start-dev").getByRole("button", { name: "Retry" })).toBeVisible();
-  await rowOf("start-dev")
+  await expect.element(stepOf("start-dev").getByRole("button", { name: "Retry" })).toBeVisible();
+  await stepOf("start-dev")
     .getByRole("button", { name: /^Actions for/u })
     .click();
   expect(await menuItems()).toEqual(["Edit and retry", "Mark resolved"]);
   await userEvent.keyboard("{Escape}");
 
-  await rowOf("plan")
+  await stepOf("plan")
     .getByRole("button", { name: /^Actions for/u })
     .click();
   expect(await menuItems()).toEqual(["Run again", "Edit and run again"]);
@@ -422,15 +506,31 @@ it("offers only the actions that apply to each Run, and never a disabled button"
   // The task has run summaries only, so the form reads the saved task from the run's detail.
   await expect.element(form.getByRole("textbox")).toHaveValue("Saved task of plan");
 
-  await rowOf("fix-ci").getByRole("button", { name: "Approve" }).click();
+  await stepOf("fix-ci").getByRole("button", { name: "Approve" }).click();
   await expect
     .poll(() => sent)
     .toContainEqual({ method: "POST", path: "/api/runs/run-approve/approve" });
 });
 
-it("lists the pull requests with their state and the comments the Runs posted", async () => {
+it("links each Run to the comments it posted, and lists the pull requests with their state under Files", async () => {
   await mount(40);
-  const pullRequests = page.getByRole("region", { name: /^Pull requests/u });
+  // The Result tab opens first, on the newest pull request and its description.
+  await expect
+    .element(page.getByRole("tab", { name: "Result" }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect.element(page.getByText("Description of #42", { exact: true })).toBeVisible();
+  await expect
+    .element(stepOf("review-pr").getByRole("link", { name: /^Review/u }))
+    .toHaveAttribute("href", `https://github.com/${taskRepository}/pull/41#pullrequestreview-7`);
+  await expect
+    .element(stepOf("plan").getByRole("link", { name: /^Comment/u }))
+    .toHaveAttribute("href", `https://github.com/${taskRepository}/issues/40#issuecomment-1`);
+  // A Run that posted nothing has no such link.
+  await expect
+    .element(stepOf("start-dev").getByRole("link", { name: /^(Comment|Review)/u }))
+    .not.toBeInTheDocument();
+
+  const pullRequests = await pullRequestsSection();
   await expect
     .element(pullRequests.getByRole("row").nth(0))
     .toMatchTextContent("Plan the reader rework");
@@ -453,26 +553,58 @@ it("lists the pull requests with their state and the comments the Runs posted", 
         .getByRole("img", { name: "Pull request #42, open", exact: true }),
     )
     .toBeInTheDocument();
+});
 
-  const comments = page.getByRole("region", { name: /^Comments and reviews/u });
-  const review = comments.getByRole("row").nth(0);
-  await expect.element(review).toMatchTextContent("Review");
-  await expect
-    .element(review.getByRole("img", { name: "Pull request #41, merged", exact: true }))
-    .toBeInTheDocument();
-  // The item's mark is the row's only icon; the whole row links to the review.
-  expect(review.element().querySelectorAll("svg")).toHaveLength(1);
-  await expect
-    .element(review.getByRole("link", { name: /^Review/u }))
-    .toHaveAttribute("href", `https://github.com/${taskRepository}/pull/41#pullrequestreview-7`);
-  await expect
-    .element(review.getByRole("link", { name: "review-pr" }))
-    .toHaveAttribute("href", "/projects/basaltbytes-usine/runs/run-review");
-  // A comment's date is GitHub's posted time, or its Attempt's end time when GitHub has none.
-  expect(review.element().querySelector("time")?.dateTime).toBe("2026-10-04T09:05:00.000Z");
-  expect(comments.getByRole("row").nth(1).element().querySelector("time")?.dateTime).toBe(
-    "2026-10-02T09:20:00.000Z",
+it("shows the first paragraph of a Run's result, its named outcome, and the rest behind Details", async () => {
+  results.set(
+    "run-plan",
+    "[usine:outcome passed]\nPlanned the rework in three steps.\n\nThe second step moves the parser.",
   );
+  await mount(40);
+  const plan = stepOf("plan");
+  await expect.element(plan.getByText("Planned the rework in three steps.")).toBeVisible();
+  await expect.element(plan.getByText("Passed", { exact: true })).toBeVisible();
+  await expect.element(plan.getByText("usine:outcome", { exact: false })).not.toBeInTheDocument();
+  await expect.element(plan.getByText("The second step moves the parser.")).not.toBeInTheDocument();
+  await plan.getByRole("button", { name: "Details", exact: true }).click();
+  await expect.element(plan.getByText("The second step moves the parser.")).toBeVisible();
+  await plan.getByRole("button", { name: "Hide details", exact: true }).click();
+  await expect.element(plan.getByText("The second step moves the parser.")).not.toBeInTheDocument();
+  // A Run without a result message has nothing to unfold.
+  await expect
+    .element(stepOf("review-pr").getByRole("button", { name: "Details", exact: true }))
+    .not.toBeInTheDocument();
+});
+
+it("groups the Runs by the lane they were triggered from, and counts a lane the Task came back to", async () => {
+  const task = fullTask();
+  const laneOf = new Map<string, string | null>([
+    ["fix-ci", "In progress"],
+    ["review-pr", "Review"],
+    ["start-dev", "In progress"],
+    ["plan", null],
+  ]);
+  tasks.set(
+    "40",
+    TaskView.make({
+      ...task,
+      runLanes: task.runs.map(({ id, loop }) =>
+        TaskRunLaneView.make({
+          runId: id,
+          lane: Option.getOrNull(
+            Option.map(Option.fromNullishOr(laneOf.get(loop)), (name) => LaneName.make(name)),
+          ),
+        }),
+      ),
+    }),
+  );
+  await mount(40);
+  await expect.element(stageOf("In progress · 2nd pass")).toBeVisible();
+  expect(runsOf(stageOf("In progress · 2nd pass"))).toEqual(["fix-ci", "fix-ci", "fix-ci"]);
+  expect(runsOf(stageOf("Review"))).toEqual(["review-pr"]);
+  expect(runsOf(stageOf("In progress"))).toEqual(["start-dev"]);
+  // A Run triggered from no lane is grouped under its loop.
+  expect(runsOf(stageOf("plan"))).toEqual(["plan"]);
 });
 
 it("moves to the originating Item's address, and explains an Item off the Board", async () => {
@@ -542,7 +674,7 @@ it("shows whole-PR and attempt changes in place and reuses the immutable query",
   tasks.set("40", taskWithChanges());
   await mount(40);
   expect(fileRequests).toHaveLength(0);
-  const pullRequests = page.getByRole("region", { name: /^Pull requests/u });
+  const pullRequests = await pullRequestsSection();
   await pullRequests.getByText("Changes", { exact: true }).nth(1).click();
   const changes = page.getByRole("region", { name: "Changes for pull request #42", exact: true });
   await expect.element(changes.getByText("Checks: passed")).toBeVisible();
@@ -623,11 +755,7 @@ it("shows file marks and patch availability on a phone without widening the task
   changedPath = "src/transcript/reader/really-long-directory/reader-with-a-long-filename.ts";
   tasks.set("40", TaskView.make({ ...taskWithChanges(), attemptChanges: [] }));
   await mount(40, 390);
-  await page
-    .getByRole("region", { name: /^Pull requests/u })
-    .getByText("Changes", { exact: true })
-    .nth(1)
-    .click();
+  await (await pullRequestsSection()).getByText("Changes", { exact: true }).nth(1).click();
   const changes = page.getByRole("region", { name: "Changes for pull request #42", exact: true });
   const path = changes.getByText(changedPath, { exact: true });
   await expect.element(path).toBeVisible();
@@ -652,11 +780,7 @@ it("keeps errors local with retry and shows an empty commit comparison", async (
   tasks.set("40", taskWithChanges());
   fileFailure = true;
   await mount(40);
-  await page
-    .getByRole("region", { name: /^Pull requests/u })
-    .getByText("Changes", { exact: true })
-    .nth(1)
-    .click();
+  await (await pullRequestsSection()).getByText("Changes", { exact: true }).nth(1).click();
   const changes = page.getByRole("region", { name: "Changes for pull request #42", exact: true });
   await expect.element(changes.getByText("Could not load changes", { exact: true })).toBeVisible();
   fileFailure = false;
@@ -669,11 +793,7 @@ it("refreshes the task when Retry follows a pull request whose head changed", as
   tasks.set("40", taskWithChanges());
   staleHead = prHead;
   await mount(40);
-  await page
-    .getByRole("region", { name: /^Pull requests/u })
-    .getByText("Changes", { exact: true })
-    .nth(1)
-    .click();
+  await (await pullRequestsSection()).getByText("Changes", { exact: true }).nth(1).click();
   const changes = page.getByRole("region", { name: "Changes for pull request #42", exact: true });
   await expect
     .element(changes.getByText("The pull request base or head changed.", { exact: false }))

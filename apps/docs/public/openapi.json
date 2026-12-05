@@ -72001,6 +72001,12 @@
             "items": {
               "$ref": "#/components/schemas/TaskAttemptChangesViewEncoded"
             }
+          },
+          "runLanes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_orchestrator_TaskRunLaneViewEncoded"
+            }
           }
         },
         "required": [
@@ -72012,6 +72018,31 @@
           "needsYou",
           "items",
           "runs"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_orchestrator_TaskRunLaneViewEncoded": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lane": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "runId",
+          "lane"
         ],
         "additionalProperties": false
       },

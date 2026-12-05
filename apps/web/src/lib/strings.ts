@@ -154,3 +154,6 @@ export const pageNotShownCopy = {
   supervisor: "Supervisor not ready",
   supervisorSetup: "An instance admin sets it up at /setup.",
 };
+
+/** Returns a loop's name without its project, such as `review-pr` for `usine/review-pr`. */
+export const loopShortName = (loop: string): string => loop.slice(loop.indexOf("/") + 1);

@@ -6,20 +6,15 @@ import { ChildTarget, ParentTarget } from "@usine/core/attempt/channel";
 import type { RunDetailView } from "@usine/orchestrator/operator";
 import { Option } from "effect";
 import { useId, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { cn } from "~/lib/utils";
 import { SessionComposer } from "~/components/runs/intervention/session-composer";
 import { Conversation, type ReaderRequest } from "~/components/runs/transcript/conversation";
 import {
-  readerDocument,
   type Chapter,
   type ChapterRow,
   type ReaderDocument,
   type ReadingPlace,
 } from "~/lib/runs/transcript/document/model";
-import { withGitHubChanges } from "~/lib/runs/transcript/document/github-changes";
-import { useHarnessLabel } from "~/lib/configuration/capabilities";
-import { projectTranscript } from "~/lib/runs/transcript/model";
 import {
   ErrorControls,
   updateTarget,
@@ -28,9 +23,9 @@ import {
 import { errorTally, type NavigableRow } from "~/lib/runs/transcript/navigation/model";
 import { type TranscriptHistory } from "~/components/runs/transcript/transcript";
 import { ReaderLine } from "~/components/runs/transcript/reader-line";
-import { EventDocument, TaskDocument } from "~/features/runs/components/documents";
-import { runGitHubChangesQuery } from "~/features/runs/queries";
+import { EventDocument, TaskDocument } from "~/components/runs/documents";
 import { eventPreview } from "~/lib/runs/item";
+import { useRunReader } from "~/hooks/runs/reader";
 import { Outline, type OutlineSelection } from "~/features/runs/components/outline/outline";
 
 const rowKeys = (row: ChapterRow): ReadonlyArray<string> => {
@@ -78,40 +73,8 @@ export const RunWorkspace = ({ detail, history }: RunWorkspaceProps) => {
   const run = detail.run;
   const permitted = useCanOperateRepository(run.repository);
   const outlineId = useId();
-  const githubChanges = useQuery(runGitHubChangesQuery(run));
-  const harnessLabel = useHarnessLabel();
-  const earlierUnloaded = new Set(detail.earlierTranscript.map(({ attemptId }) => attemptId));
-  const document = withGitHubChanges(
-    readerDocument(
-      projectTranscript(
-        detail.transcript,
-        run.attempts,
-        detail.sessionState,
-        earlierUnloaded,
-        harnessLabel,
-      ),
-      run.attempts,
-      detail.transcript,
-    ),
-    new Map(githubChanges.data?.attempts.map(({ attemptId, changes }) => [attemptId, changes])),
-    earlierUnloaded,
-  );
+  const { document, through, revision, githubChanges } = useRunReader(detail);
   const tally = errorTally(document);
-  const through = detail.transcript.reduce<RunDetailView["transcript"][number]["sequence"] | null>(
-    (latest, event) => (latest === null || event.sequence > latest ? event.sequence : latest),
-    null,
-  );
-  const revision =
-    detail.transcript.length +
-    run.attempts.filter(({ outcome }) => outcome !== null).length +
-    document.chapters.reduce(
-      (count, { rows }) =>
-        count +
-        rows.filter(
-          ({ _tag }) => _tag === "GitHubChange" || _tag === "BoardMove" || _tag === "LoopLabels",
-        ).length,
-      0,
-    );
   const [chosen, setChosen] = useState<OutlineSelection | null>(null);
   const latest = document.chapters.at(-1);
   const selection: OutlineSelection =

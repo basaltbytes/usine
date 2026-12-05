@@ -15,13 +15,14 @@ import { WorkerStatus } from "../../worker-status.ts";
 import { quotaWaits } from "../machines.ts";
 import { readBoardItems } from "../../board/selection.ts";
 import { projectedItem } from "../../board/items.ts";
-import { projectBoard } from "../../board/projection.ts";
+import { payloadLane, projectBoard } from "../../board/projection.ts";
 import { BoardItemNotFoundError, BoardProjectNotFoundError } from "../board.ts";
 import { readRunningEvents, runSummaryView, declaredWorkers } from "../projection.ts";
 import {
   TaskCommentView,
   TaskItemView,
   TaskLaneView,
+  TaskRunLaneView,
   type TaskReadDepth,
   type TaskReadError,
   TaskView,
@@ -103,12 +104,13 @@ const makeTaskReader = Effect.gen(function* () {
     const paused = new Set(states.filter((state) => state.paused).map((state) => state.loop));
     const runWorkers = declaredWorkers(instance.config.workers);
     const waits = quotaWaits(provisioning);
+    const labelNames = Option.match(labelProjection, {
+      onNone: () => [],
+      onSome: ({ labels }) => labels.map(({ name }) => name),
+    });
     const board = yield* projectBoard(
       managed,
-      Option.match(labelProjection, {
-        onNone: () => [],
-        onSome: ({ labels }) => labels.map(({ name }) => name),
-      }),
+      labelNames,
       stored,
       summaries.map((summary) => runSummaryView(summary, paused, runWorkers, waits)),
       pools,
@@ -223,11 +225,28 @@ const makeTaskReader = Effect.gen(function* () {
       concurrency: 4,
     });
     const comments = inspected.flatMap(harvestedComments);
-    yield* Effect.logDebug("Read a Task", { ...fields, comments: comments.length });
+    const runLanes = yield* Effect.forEach(inspected, (snapshot) =>
+      payloadLane(
+        managed,
+        labelNames,
+        details.get(snapshot.itemKey)?.kind ?? "issue",
+        snapshot.event.payload,
+      ).pipe(
+        Effect.map((lane) =>
+          TaskRunLaneView.make({ runId: snapshot.run.id, lane: Option.getOrNull(lane) }),
+        ),
+      ),
+    );
+    yield* Effect.logDebug("Read a Task", {
+      ...fields,
+      comments: comments.length,
+      runsWithLane: runLanes.filter(({ lane }) => lane !== null).length,
+    });
     return TaskView.make({
       ...summary,
       comments,
       attemptChanges: inspected.flatMap(harvestedAttemptChanges),
+      runLanes,
     });
   });
 

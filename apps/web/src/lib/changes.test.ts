@@ -21,7 +21,7 @@ import {
 import { runStatisticsQuery } from "~/features/overview/queries";
 import { statisticsQuery } from "~/lib/statistics/queries";
 import { laneItemsQuery, loadedLaneItemsQuery, projectQuery } from "~/features/projects/queries";
-import { runGitHubChangesQuery } from "~/features/runs/queries";
+import { runGitHubChangesQuery } from "~/lib/runs/queries";
 import { taskRunsQuery } from "~/features/tasks/queries";
 import { agentsQuery, configurationQuery } from "~/lib/configuration/queries";
 import { deskQuery } from "~/lib/desk/queries";

@@ -6,6 +6,7 @@ import { PageCommandsProvider, PageCommandsScope } from "~/components/command-pa
 import { RefreshProvider } from "~/components/refresh/provider";
 import { membersLabel, pageNotShownCopy, tokensPageLabel } from "~/lib/strings";
 import { ChatsCircleIcon, WarningIcon } from "@phosphor-icons/react";
+import { RunCrumbs } from "~/components/runs/crumbs";
 import { ConversationId } from "@usine/core/conversation";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import { useOpenConversation } from "~/hooks/use-open-conversation";
@@ -200,11 +201,12 @@ type CrumbsProps = {
   readonly view: OperatorView;
   readonly project: ProjectView | undefined;
   readonly runId: RunId | undefined;
+  readonly overview: FactoryOverview;
   /** The open Task page's originating item, such as `Issue #481`. */
   readonly task: string | undefined;
 };
 
-const Crumbs = ({ view, project, runId, task }: CrumbsProps) => {
+const Crumbs = ({ view, project, runId, overview, task }: CrumbsProps) => {
   if (view === "tokens")
     return (
       <BreadcrumbItem>
@@ -274,14 +276,11 @@ const Crumbs = ({ view, project, runId, task }: CrumbsProps) => {
         </>
       )}
       {runId !== undefined && (
-        <>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage>
-              Run <span className="font-mono text-xs">{runId.slice(0, 8)}</span>
-            </BreadcrumbPage>
-          </BreadcrumbItem>
-        </>
+        <RunCrumbs
+          runId={runId}
+          overview={overview}
+          taskName={(repository, number) => taskCrumb(overview, repository, number)}
+        />
       )}
       {task !== undefined && (
         <>
@@ -366,6 +365,7 @@ const Shell = () => {
                     <Crumbs
                       view={view}
                       project={project}
+                      overview={data}
                       runId={params.run === undefined ? undefined : RunId.make(params.run)}
                       task={
                         project === undefined || params.number === undefined

@@ -148,6 +148,26 @@ const runningLaneFor = Effect.fn("Board.runningLane")(function* (
 });
 
 /**
+ * Returns the name of the label lane that the labels in `payload` match, among the lanes of
+ * `repository` as they are now: for the payload of a Run's Event, the lane the Run was triggered
+ * from. Returns `None` if the payload has no labels, as a schedule tick, or if no lane has one of
+ * them as a source.
+ */
+export const payloadLane = Effect.fn("Board.payloadLane")(function* (
+  repository: ManagedRepo,
+  repositoryLabels: ReadonlyArray<string>,
+  kind: "issue" | "pr",
+  payload: Event["payload"],
+) {
+  const labels = yield* payloadLabels(kind, payload).pipe(Effect.option);
+  return Option.flatMap(labels, (labels) =>
+    Option.fromNullishOr(
+      labelLaneFor({ labels }, effectiveLanes(repository, repositoryLabels))?.lane.name,
+    ),
+  );
+});
+
+/**
  * Groups the repository's stored Items into Task cards and the cards into lanes. A card with a
  * running Run goes to the label lane that its current Item's labels match. If none matches, the
  * card stays in the lane its Run's trigger matched, read from `runEvents`.

@@ -888,18 +888,18 @@ it("scrolls the reader to a checkpoint chosen in the outline and stops following
   expect(bookmark()?.position).toMatchObject({ _tag: "Anchor", key: "event:12" });
 });
 
-it("shows the Task and the Event in the reader and returns to the same reading place", async () => {
+it("shows the prompt and the trigger in the reader and returns to the same reading place", async () => {
   mount(events, runId, undefined, [liveAttempt]);
   await moveTo(20, 10);
   const outline = page.getByRole("navigation", { name: "Run outline" });
-  await outline.getByRole("button", { name: /^Task/ }).click();
+  await outline.getByRole("button", { name: /^Prompt/ }).click();
   await expect
-    .element(page.getByRole("article", { name: "Task" }).getByText("Read the conversation"))
+    .element(page.getByRole("article", { name: "Prompt" }).getByText("Read the conversation"))
     .toBeVisible();
   await expect
     .element(page.getByRole("region", { name: "Run conversation" }))
     .not.toBeInTheDocument();
-  await outline.getByRole("button", { name: /^Event/ }).click();
+  await outline.getByRole("button", { name: /^Trigger/ }).click();
   await page.getByRole("button", { name: "Raw details", exact: true }).click();
   await expect.element(page.getByText('"tick": "scheduled"', { exact: false })).toBeVisible();
   await outline.getByRole("button", { name: "Attempt 1, running" }).click();
