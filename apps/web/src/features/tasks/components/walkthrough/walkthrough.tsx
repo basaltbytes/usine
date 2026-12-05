@@ -104,7 +104,7 @@ export const TaskWalkthrough = ({
             <WalkthroughViewer
               key={outputKey(output)}
               payload={payload.data}
-              headDistance={headDistance(output.commit, head, payload.data)}
+              headDistance={headDistance(head, payload.data)}
               section={section}
               onSectionChange={onSectionChange}
               scrollRoot={scrollRoot}

@@ -61,8 +61,12 @@ it("renders a hostile walkthrough under the production CSP without running scrip
     ),
   );
   await expect.element(page.getByRole("heading", { level: 1 })).toBeVisible();
-  const diagram = () => host.querySelector("[data-mermaid]")?.getAttribute("data-mermaid");
-  await expect.poll(diagram, { timeout: 20_000 }).not.toBe("pending");
+  const diagrams = () =>
+    [...host.querySelectorAll("[data-mermaid]")].map((diagram) =>
+      diagram.getAttribute("data-mermaid"),
+    );
+  // The viewer refuses a diagram with HTML labels, and draws the one with click callbacks.
+  await expect.poll(diagrams, { timeout: 20_000 }).toEqual(["unavailable", "drawn"]);
   for (const link of host.querySelectorAll("a")) link.click();
   for (const element of host.querySelectorAll("[onclick], g.clickable, .node")) {
     element.dispatchEvent(new MouseEvent("click", { bubbles: true }));

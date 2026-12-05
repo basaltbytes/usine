@@ -185,6 +185,39 @@ it("opens on the newest walkthrough, marks it stale, and keeps older heads' walk
   await expect.element(stale).not.toBeInTheDocument();
 });
 
+it("shows the viewer's head distance for a walkthrough whose source predates the head", async () => {
+  // Compiled again at the head, from a source written two commits before it.
+  outputs.set(
+    "run-recompiled/walkthrough",
+    walkthroughPayload("Walk through the moved reader", walkthroughHead, "f".repeat(40), 2),
+  );
+  task = walkthroughTask([
+    walkthroughOutput("run-recompiled", walkthroughHead, "2026-10-07T10:00:00.000Z", false),
+  ]);
+  await mount();
+  await expect
+    .element(page.getByRole("heading", { name: /^Walk through the moved reader/u }))
+    .toBeVisible();
+  await expect.element(page.getByText("head moved by 2 commits")).toBeVisible();
+  await expect
+    .element(page.getByRole("status").filter({ hasText: "behind the pull request" }))
+    .not.toBeInTheDocument();
+});
+
+it("keeps the section that the reader scrolls to in the URL", async () => {
+  const router = await mount("?tab=walkthrough");
+  await expect
+    .element(page.getByRole("heading", { name: /^Walk through the reader/u }))
+    .toBeVisible();
+  const section = () => router.state.location.search.section;
+  const scroller = document.querySelector("[data-scroll-root]");
+  const details = document.querySelector('[data-balade-section="details"]');
+  if (scroller === null || details === null) throw new Error("The walkthrough isn't rendered");
+  scroller.scrollTop +=
+    details.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 24;
+  await expect.poll(section).toBe("details");
+});
+
 it("opens the walkthrough at the section in the URL", async () => {
   await mount("?section=details");
   await expect

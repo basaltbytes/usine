@@ -25,25 +25,30 @@ export const pullRequestHead = (task: TaskView, output: TaskOutputView): CommitS
 
 // The fields of a compiled payload that tell how far its pin was from the head it compiled against.
 const CompiledHead = Schema.Struct({
+  commit: Schema.String,
   headDistance: Schema.Int,
   pr: Schema.Struct({ head: Schema.String }),
 });
 const decodeCompiledHead = Schema.decodeUnknownOption(CompiledHead);
 
 /**
- * Returns the number of commits between the walkthrough's `commit` and the pull request's `head`:
- * 0 when they are the same, and the compiled distance when the payload was compiled against that
- * same head. Undefined when neither tells it, and then the viewer shows the compiled distance.
+ * Returns the number of commits between the walkthrough's pin, the payload's `commit`, and the
+ * pull request's `head`: 0 when the pin is that head, and the compiled distance when the payload
+ * was compiled against it. Undefined when neither tells it, and then the viewer shows the compiled
+ * distance.
  */
 export const headDistance = (
-  commit: CommitSha | null,
   head: CommitSha | undefined,
   payload: Schema.Json,
-): number | undefined => {
-  if (head === undefined || commit === null) return undefined;
-  if (commit === head) return 0;
-  return Option.match(decodeCompiledHead(payload), {
-    onNone: () => undefined,
-    onSome: (compiled) => (compiled.pr.head === head ? compiled.headDistance : undefined),
-  });
-};
+): number | undefined =>
+  head === undefined
+    ? undefined
+    : Option.match(decodeCompiledHead(payload), {
+        onNone: () => undefined,
+        onSome: (compiled) =>
+          compiled.commit === head
+            ? 0
+            : compiled.pr.head === head
+              ? compiled.headDistance
+              : undefined,
+      });

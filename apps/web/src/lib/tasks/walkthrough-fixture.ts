@@ -22,12 +22,12 @@ const paragraphs = (topic: string) =>
     p: [`${topic}, paragraph ${index + 1}: the reader keeps one page of entries at a time.`],
   }));
 
-const payloadFields = (title: string, commit: string) => ({
+const payloadFields = (title: string, head: string, pin = head, distance = 0) => ({
   format: 1,
   walkthrough: 1,
   title,
-  commit,
-  headDistance: 0,
+  commit: pin,
+  headDistance: distance,
   lang: "en",
   meta: { area: "reader" },
   pr: {
@@ -36,7 +36,7 @@ const payloadFields = (title: string, commit: string) => ({
     author: "usine-bot",
     state: "open",
     base: "b".repeat(40),
-    head: commit,
+    head,
     commits: 2,
     stats: { files: 1, additions: 3, deletions: 1 },
   },
@@ -44,6 +44,7 @@ const payloadFields = (title: string, commit: string) => ({
   nav: [
     { kind: "section", label: "Overview", ref: "overview" },
     { kind: "section", label: "Details", ref: "details" },
+    { kind: "section", label: "Notes", ref: "notes" },
   ],
   sections: [
     {
@@ -58,20 +59,34 @@ const payloadFields = (title: string, commit: string) => ({
       hash: "2",
       blocks: [{ b: "md", nodes: paragraphs("Details") }],
     },
+    {
+      id: "notes",
+      title: "Notes",
+      hash: "3",
+      blocks: [{ b: "md", nodes: paragraphs("Notes") }],
+    },
   ],
   errors: [],
   sourcePath: ".balade/reader.md",
 });
 
-/** Returns a compiled walkthrough of pull request #42 with two sections, `overview` and `details`. */
-export const walkthroughPayload = (title: string, commit: string): Schema.Json =>
-  payloadFields(title, commit);
+/**
+ * Returns a walkthrough of pull request #42 with sections `overview`, `details`, and `notes`, compiled
+ * against `head`. Its source was written at `pin`, `distance` commits before `head`.
+ */
+export const walkthroughPayload = (
+  title: string,
+  head: string,
+  pin = head,
+  distance = 0,
+): Schema.Json => payloadFields(title, head, pin, distance);
 
 const hostileText = `<script>window.hostileRan = true</script><img src="https://evil.example/text.png" onerror="window.hostileRan = true"><a href="javascript:window.hostileRan = true">link</a> ![remote](https://evil.example/markdown.png)`;
 
 /**
  * Returns a compiled walkthrough whose every text is hostile: script tags, event-handler
- * attributes, `javascript:` links, mermaid HTML labels and click callbacks, and remote images.
+ * attributes, `javascript:` links, mermaid HTML labels, and remote images. Its first diagram has
+ * HTML labels, and its second has none and click callbacks.
  */
 export const hostileWalkthroughPayload = (): Schema.Json => ({
   ...payloadFields(hostileText, "a".repeat(40)),
@@ -114,6 +129,13 @@ export const hostileWalkthroughPayload = (): Schema.Json => ({
             "flowchart TD",
             `  A["<img src='https://evil.example/mermaid.png' onerror='window.hostileRan = true'>"] --> B["<a href='javascript:window.hostileRan = true'>B</a>"]`,
             `  B --> C["<script>window.hostileRan = true</script>"]`,
+          ].join("\n"),
+        },
+        {
+          b: "mermaid",
+          source: [
+            "flowchart TD",
+            "  A[Start] --> B[Next]",
             "  click A call hostile()",
             `  click B href "javascript:window.hostileRan = true"`,
           ].join("\n"),
