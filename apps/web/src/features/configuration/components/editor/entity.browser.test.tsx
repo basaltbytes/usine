@@ -943,6 +943,8 @@ it("checks CEL while typing, completes payload fields, previews, saves paused, a
   await userEvent.keyboard("{Control>} {/Control}");
   await page.getByRole("option", { name: "item.title", exact: true }).click();
   await expect.element(condition).toHaveValue("item.title");
+  // The closing list returns the focus to the condition; a fill before that types into it.
+  await expect.element(condition).toHaveFocus();
   await condition.fill('item.state == "OPEN"');
   const priority = 'item.labels.nodes.exists(l, l.name == "low-priority") ? -1 : 0';
   await page.getByRole("textbox", { name: "Priority", exact: true }).fill(priority);
@@ -1078,6 +1080,47 @@ it("drops a trigger's label lists and adds a condition when the loop switches to
     cron: "0 9 * * *",
     tz: "UTC",
   });
+});
+
+it("offers a check run only on a pull request loop and saves the name it's given", async () => {
+  await mount("/projects/usine/loops");
+  await button("New loop").click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("draft-loop");
+  await button("Continue").click();
+  const check = page.getByRole("textbox", { name: "Check run", exact: true });
+  await expect.element(check).not.toBeInTheDocument();
+  await page.getByRole("combobox", { name: "Stream", exact: true }).selectOptions("pr");
+  await check.fill("usine/walkthrough");
+  await page
+    .getByRole("textbox", { name: "Prompt (Markdown)", exact: true })
+    .fill("Walk through {{ item.title }}.");
+  await button("Save").click();
+  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
+  const [request] = await commands.configurationEditorRequests();
+  expect(request?.payload).toHaveProperty("value.trigger.on", "pr");
+  expect(request?.payload).toHaveProperty("value.check", {
+    _tag: "Some",
+    value: "usine/walkthrough",
+  });
+});
+
+it("drops the check run of a loop that switches from pull requests to issues", async () => {
+  await mount("/projects/usine/loops");
+  await button("New loop").click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("draft-loop");
+  await button("Continue").click();
+  const stream = page.getByRole("combobox", { name: "Stream", exact: true });
+  await stream.selectOptions("pr");
+  await page.getByRole("textbox", { name: "Check run", exact: true }).fill("usine/walkthrough");
+  await stream.selectOptions("issue");
+  await page
+    .getByRole("textbox", { name: "Prompt (Markdown)", exact: true })
+    .fill("Walk through {{ item.title }}.");
+  await button("Save").click();
+  await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
+  const [request] = await commands.configurationEditorRequests();
+  expect(request?.payload).toHaveProperty("value.trigger.on", "issue");
+  expect(request?.payload).toHaveProperty("value.check", { _tag: "None" });
 });
 
 it("keeps resume confirmation, cancellation, and request errors on the loops list", async () => {

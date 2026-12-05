@@ -45,6 +45,7 @@ import {
   AppSlug,
   Installation,
   InstallationDiscoveryError,
+  type InstallationGrants,
   InstallationId,
   InstallationToken,
   InstallationWide,
@@ -289,10 +290,17 @@ export class GitHubApp extends Context.Service<
           });
         }
         const workflows = found.permissions.workflows === "write" ? "granted" : "withheld";
-        yield* Effect.annotateCurrentSpan({ installationId: found.id, workflows });
+        const checks = found.permissions.checks === "write" ? "granted" : "withheld";
+        yield* Effect.annotateCurrentSpan({ installationId: found.id, workflows, checks });
         if (workflows === "withheld") {
           yield* Effect.logInfo(
             "The GitHub App installation withholds workflows: write; tokens omit it, so GitHub refuses pushes that add, change, or delete workflow files",
+            { installationId: found.id },
+          );
+        }
+        if (checks === "withheld") {
+          yield* Effect.logInfo(
+            "The GitHub App installation withholds checks: write; usine posts no check run for the loops that name one",
             { installationId: found.id },
           );
         }
@@ -301,19 +309,21 @@ export class GitHubApp extends Context.Service<
           accountLogin: found.account.login,
           appSlug: found.appSlug,
           workflows,
+          checks,
         });
       });
 
       /**
-       * Mints a token of `scope`. Runs `workflows` for the installation's grant only if the
-       * scope's permissions include `workflows`; its failure fails the mint before any request.
+       * Mints a token of `scope`. Runs `grants` for the installation's optional grants only if the
+       * scope's permissions include `workflows` or `checks: write`; its failure fails the mint
+       * before any request.
        */
       const mintToken = Effect.fn("GitHubApp.mintToken")(function* (
         installationId: InstallationId,
         scope: TokenScope,
-        workflows: Effect.Effect<Installation["workflows"], GitHubAppError>,
+        grants: Effect.Effect<InstallationGrants, GitHubAppError>,
       ) {
-        const permissions = yield* tokenPermissions(scope, workflows);
+        const permissions = yield* tokenPermissions(scope, grants);
         const { operation, body } = mintPlan(scope, permissions);
         yield* Effect.annotateCurrentSpan({
           installationId,
@@ -321,6 +331,7 @@ export class GitHubApp extends Context.Service<
           scope: scope._tag,
           permissions: scope._tag === "SingleRepository" ? scope.permissions : "installation",
           workflows: permissions.workflows !== undefined,
+          checks: permissions.checks ?? "none",
         });
         const jwt = yield* sign();
         const response = yield* fetchJson(
@@ -408,7 +419,7 @@ export class GitHubApp extends Context.Service<
             const token = yield* mintToken(
               installation.id,
               InstallationWide.make(),
-              Effect.succeed(installation.workflows),
+              Effect.succeed(installation),
             );
             const renewed: Lease = { installation, token };
             const stored: [Lease, Option.Option<Lease>] = [renewed, Option.some(renewed)];
@@ -511,9 +522,9 @@ export class GitHubApp extends Context.Service<
                 repositoryId: project.repositoryId,
                 permissions,
               }),
-              // The installation's current grant, not the lease's, so a later change to
+              // The installation's current grants, not the lease's, so a later change to
               // `workflows` applies to the next token.
-              discoverInstallation().pipe(Effect.map(({ workflows }) => workflows)),
+              discoverInstallation(),
             ),
         ),
       };
@@ -553,6 +564,7 @@ export {
   InstallationToken,
   InstallationDiscoveryReason,
   InstallationDiscoveryError,
+  type InstallationGrants,
 } from "./installation.ts";
 export {
   GitHubOperation,

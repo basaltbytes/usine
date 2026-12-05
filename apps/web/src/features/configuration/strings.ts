@@ -551,6 +551,9 @@ export const workerFormCopy = {
 };
 
 export const loopFormCopy = {
+  check: "Check run",
+  checkHint:
+    "The GitHub check run that usine posts on the pull request's head for each run, such as usine/walkthrough. Blank posts none.",
   priority: "Priority",
   priorityHint:
     "An integer or CEL expression returning int. Higher values go first; blank means 0.",
@@ -940,6 +943,10 @@ export const flowCopy = {
       write: "Pushes, merges, and workflow changes.",
     },
     permissionNames: { write: "Write", read: "Read" },
+    check: "Check run",
+    checkHint:
+      "The GitHub check run that usine posts on the pull request's head for each run, such as usine/walkthrough. Blank posts none.",
+    noCheck: "None",
     priority: "Priority",
     priorityHint: "Integer or CEL expression. Runs with a higher priority start first. Default: 0.",
     refused: "The server refused this loop:",

@@ -73,6 +73,23 @@ export const ciOutcomesOnPullRequestLoops = (path: ReadonlyArray<string>) =>
   );
 
 /**
+ * Rejects a check run name on an issue or schedule loop: usine posts the check run on the head of
+ * the pull request that started the run. `key` names the field in the reported path.
+ */
+export const checkOnPullRequestLoops = (key: string) =>
+  Schema.makeFilter<{
+    readonly trigger: { readonly on: string };
+    readonly check: Option.Option<unknown>;
+  }>(
+    ({ trigger, check }) =>
+      trigger.on === "pr" ||
+      Option.isNone(check) || {
+        path: [key],
+        issue: `Expected no check on a${trigger.on === "issue" ? "n issue" : " schedule"} loop: usine posts the check run on the head of the pull request that started a run`,
+      },
+  );
+
+/**
  * Rejects a pull request change in `on_green` on a pull request loop, whose item is the pull
  * request. `path` names the field in the reported path.
  */

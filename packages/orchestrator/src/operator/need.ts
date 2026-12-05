@@ -4,6 +4,7 @@ import { ConfigFileError } from "@usine/config/file";
 import { BillingPool } from "@usine/core/agent/pool";
 import { PoolLogin } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, CapacityGroup } from "@usine/core/attempt";
+import { CheckRunName } from "@usine/core/check-run";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopLabelMoment, LoopName, OutcomeName } from "@usine/core/loop";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
@@ -360,6 +361,22 @@ export class WebhookSilenceNeed extends Schema.TaggedClass<
   publicUrl: Schema.String,
 }) {}
 
+/**
+ * A Loop that names a check run while the GitHub App installation withholds `checks: write`. Its
+ * Runs succeed, and usine posts no check run for them.
+ */
+export class CheckRunsWithheldNeed extends Schema.TaggedClass<
+  CheckRunsWithheldNeed,
+  Brand.Brand<"@usine/orchestrator/operator/need/CheckRunsWithheldNeed">
+>("@usine/orchestrator/CheckRunsWithheldNeed")("CheckRunsWithheldNeed", {
+  /** The attention entry identity used to distinguish this condition from other entries. */
+  id: Schema.String,
+  /** The Loop that names the check run. */
+  loop: LoopName,
+  /** The check run name that the Loop sets. */
+  check: CheckRunName,
+}) {}
+
 /** An upgrade has deferred runs for at least ten minutes. */
 export class UpgradeDrainNeed extends Schema.TaggedClass<
   UpgradeDrainNeed,
@@ -397,6 +414,7 @@ export const NeedView = Schema.Union([
   UpgradeDrainNeed,
   ProviderCapacityNeed,
   WebhookSilenceNeed,
+  CheckRunsWithheldNeed,
   CycleBudgetNeed,
   ApprovalNeed,
   BoardProjectionNeed,

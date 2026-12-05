@@ -1,5 +1,6 @@
 import type { Schema } from "effect";
 import { Checkbox } from "~/components/ui/checkbox";
+import { Input } from "~/components/ui/input";
 import { NativeSelect } from "~/components/ui/native-select";
 import { ExpressionField } from "~/features/configuration/components/forms/loop/expression";
 import { shortName } from "~/features/configuration/lib/flow/model";
@@ -64,7 +65,11 @@ type SettingsFieldsProps = {
   readonly problems: ReadonlyArray<FormProblem>;
 };
 
-/** Everything else a loop has: approval, CI, cycles, permissions, priority. */
+/** Returns the form value of a check run name: `None` for a blank one. */
+const checkValue = (text: string): Schema.Json =>
+  text.trim() === "" ? { _tag: "None" } : { _tag: "Some", value: text };
+
+/** Everything else a loop has: approval, CI, check run, cycles, permissions, priority. */
 export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) => {
   const { editable, setField } = useFlow();
   const name = entry.loop.name;
@@ -76,6 +81,8 @@ export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) 
   const ci = ciOf(value);
   const priority = objectValue(value.priority);
   const permissions = stringValue(value.permissions) === "read" ? "read" : "write";
+  const check = objectValue(value.check);
+  const checkName = check._tag === "Some" ? stringValue(check.value) : "";
   const stream = entry.loop.stream;
   return (
     <div className="grid gap-x-4 gap-y-5">
@@ -227,6 +234,25 @@ export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) 
           )
         }
       </Field>
+      {stream === "pr" && (
+        <Field label={copy.check} hint={copy.checkHint} problems={messagesAt(problems, "check")}>
+          {(id) =>
+            editable ? (
+              <Input
+                id={id}
+                variant="code"
+                value={checkName}
+                placeholder="usine/walkthrough"
+                onChange={(event) => set("check", checkValue(event.target.value))}
+              />
+            ) : (
+              <p id={id} className="font-mono text-sm">
+                {checkName === "" ? copy.noCheck : checkName}
+              </p>
+            )
+          }
+        </Field>
+      )}
       {editable ? (
         <ExpressionField
           value={{ priority: priority._tag === "Some" ? String(priority.value) : "" }}

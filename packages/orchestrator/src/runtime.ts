@@ -4,6 +4,9 @@ import type { StepOutputStore } from "@usine/engine/step-outputs";
 import type { LoopLabelWriter } from "@usine/engine/loop-labels";
 import type { TriggerCondition } from "@usine/engine/trigger-condition";
 import { GitHubChecks } from "@usine/github/checks";
+import { GitHubCheckWriter } from "@usine/github/check-writer";
+import { RunCheckRuns } from "@usine/engine/run-checks";
+import { RunChecks } from "./run-checks.ts";
 import { CiMonitor } from "./ci.ts";
 import { WebhookHealth } from "./webhooks.ts";
 import type { RunDatabase, TranscriptCodec } from "@usine/engine/database";
@@ -169,6 +172,15 @@ export const runtimeLayer = (
       GitHubChecks.layer.pipe(Layer.provide(app), Layer.provide(externalHttpClientLayer)),
     ),
   );
+  // Check runs of Loops that name one, posted with the shared token as each Run changes.
+  const runChecks = RunChecks.layer.pipe(
+    Layer.provide(dependencies),
+    Layer.provide(RunCheckRuns.layer.pipe(Layer.provide(database))),
+    Layer.provide(
+      GitHubCheckWriter.layer.pipe(Layer.provide(app), Layer.provide(externalHttpClientLayer)),
+    ),
+    Layer.provide(app),
+  );
   const triggers = Layer.mergeAll(PollingTriggers.layer, ScheduleTriggers.layer).pipe(
     Layer.provide(dependencies),
     Layer.provide(ci),
@@ -198,6 +210,7 @@ export const runtimeLayer = (
     dependencies,
     triggers,
     services,
+    runChecks,
     app,
     files,
     WebhookHealth.layer,

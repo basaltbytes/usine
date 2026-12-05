@@ -1,4 +1,4 @@
-import { ProjectId, qualifyingProject } from "@usine/core/project";
+import { ProjectId, qualifyingProject, repositoryProjectSlug } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import { Array as Arr, Option, Result, Schema } from "effect";
@@ -81,11 +81,7 @@ export const migrateProjects = (
   if (Arr.isArrayNonEmpty(problems)) return Result.fail(ConfigurationInvalid.make({ problems }));
   const used = new Set<string>();
   const projects = instance.config.repos.map((repository) => {
-    const base =
-      repository.name
-        .toLowerCase()
-        .replaceAll(/[^a-z0-9]+/gu, "-")
-        .replaceAll(/^-|-$/gu, "") || "project";
+    const base = repositoryProjectSlug(repository.name) || "project";
     let slug = base;
     for (let suffix = 2; used.has(slug); suffix += 1) slug = `${base}-${suffix}`;
     used.add(slug);

@@ -129,3 +129,61 @@ When a CI fix and a trigger match wait for the same loop and pull request, event
 Loops without a CI policy require their agents to wait for checks before they report.
 
 GitHub does not run pull request workflows on conflicting branches. Writer tasks must resolve the conflict and push a checked tree. A clean agent review leaves any required independent approval and merge to you.
+
+## Add a walkthrough loop
+
+A walkthrough loop writes a [balade](https://balade.dev) walkthrough of each pull request that passes review, stores it as a step output, and reports it in a `usine/walkthrough` check run on the pull request's head.
+
+1. Declare the label `needs-walkthrough` in the project. No board lane maps to it.
+2. In the review loop's `passed` outcome, add `needs-walkthrough` beside `ready-to-merge`:
+
+   ```yaml
+   labels:
+     outcomes:
+       passed:
+         when: You posted the review and it has no blocking finding.
+         add: [ready-to-merge, needs-walkthrough]
+         remove: [agent-review-findings]
+   ```
+
+3. Create a `walkthrough` loop with stream `pr`, agent `developer`, permissions `read`, and `check: usine/walkthrough`. Use this condition:
+
+   ```cel
+   !item.isDraft && item.changedFiles > 0 &&
+   item.labels.nodes.exists(label, label.name == "needs-walkthrough")
+   ```
+
+   The condition doesn't require an open pull request, so a pull request merged before the run starts still gets its walkthrough.
+
+4. Declare the loop's label changes and its outcome. The prompt changes no label:
+
+   ```yaml
+   check: usine/walkthrough
+   labels:
+     on_start:
+       remove: [needs-walkthrough]
+     outcomes:
+       written:
+         when: You wrote the walkthrough output for the head you were given.
+   ```
+
+5. In the task, require the agent to do the following:
+   - Stop if an earlier `usine/walkthrough` check run on `{{ item.headRefOid }}` concluded with success. This run's own check run is the latest one and is in progress, so list them all: `gh api "repos/{{ repo.name }}/commits/{{ item.headRefOid }}/check-runs?check_name=usine/walkthrough&filter=all"`.
+   - Author the walkthrough with the balade authoring skill, stamped at `{{ item.headRefOid }}`.
+   - Pass `balade check --base <base> --head {{ item.headRefOid }}`.
+   - Export the payload with `balade build --format json --base <base> --head {{ item.headRefOid }}`.
+   - Write `.usine/outputs/walkthrough.json` with `type: balade.walkthrough`, `commit: {{ item.headRefOid }}`, and `content: { payload, source }`, where `source` is the walkthrough's Markdoc text.
+   - Don't commit or push.
+
+6. Save and resume the loop.
+
+The worker images include the balade CLI and its authoring skills, so the agent needs no install step.
+
+The output holds both the payload and the source. The Markdoc source refers to files and lines, and balade resolves them from git at the pinned commit, so the worker compiles the payload in its checkout; usine doesn't compile walkthroughs when it reads them. The source lets you compile the walkthrough again after a change of the payload format.
+
+### The check run
+
+usine posts the `usine/walkthrough` check run on the head in the run's trigger payload: **In progress** while the attempt runs, **Success** when that head has a stored output of the walkthrough loop, from this run or an earlier one, **Failure** when the run ends without one, and **Cancelled** when you cancel the run. The check run's **Details** link opens the pull request's task page. See [Check run](/reference/configuration/loops/#check-run).
+
+To make the walkthrough a merge gate, require `usine/walkthrough` in the base branch's protection rules, with the App as the expected source. After a push to a reviewed pull request, the next passed review adds `needs-walkthrough` again, or a member adds it. The check run of usine never holds or fails a CI wait.
+

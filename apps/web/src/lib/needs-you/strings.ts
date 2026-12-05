@@ -54,6 +54,12 @@ export const needCopy = (need: NeedView, harnessLabel: (id: Harness) => string):
       repository: null,
       runId: null,
     }),
+    CheckRunsWithheldNeed: ({ loop, check }) => ({
+      title: `Loop ${loop} can't post its check run`,
+      detail: `The GitHub App installation withholds checks: write, so usine posts no ${check} check run. Its runs still succeed. Grant Checks: Read and write in the GitHub App settings, then approve the change on the installation.`,
+      repository: null,
+      runId: null,
+    }),
     PoolLimitNeed: ({ label, login, window, usedPercent, resetsAt }) => ({
       title: `${label}: rate window at ${usedPercent}%`,
       detail: `${Option.getOrElse(login, () => "Login unavailable")} · ${window} window · resets ${DateTime.formatIso(resetsAt)}`,
@@ -190,6 +196,7 @@ export const attentionBellLabel = (count: number) => `Needs attention (${count})
 
 export const needKindLabel = {
   WebhookSilenceNeed: "Webhook endpoint silent",
+  CheckRunsWithheldNeed: "Check run not posted",
   UpgradeDrainNeed: "Upgrade waiting",
   ProviderCapacityNeed: "Provider at capacity",
   PoolLimitNeed: "Pool rate window",

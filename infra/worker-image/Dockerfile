@@ -47,8 +47,12 @@ ARG BOXD_SHA256_AMD64=38371394b448850f32a2b6b297fe5141c5d8e2afd40037e8d4c93a0a00
 ARG BOXD_SHA256_ARM64=86479f787620fd970c10453cdeb15f871b7ce818e559925e3d6ebfc3c2052b13
 RUN --mount=type=bind,source=install-boxd.sh,target=/tmp/install-boxd.sh sh /tmp/install-boxd.sh
 
+# The balade CLI, which a walkthrough loop's agent runs to author, check, and build a
+# walkthrough. The usine user's skills folders hold its authoring skills; see below.
+ARG BALADE_VERSION=0.20.2
+
 # The launcher prefix must hold the launchers and no platform package.
-RUN npm install -g "pnpm@${PNPM_VERSION}" ${HARNESS_PACKAGES} \
+RUN npm install -g "pnpm@${PNPM_VERSION}" ${HARNESS_PACKAGES} "balade@${BALADE_VERSION}" \
  && if [ -n "${HARNESS_LAUNCHERS}" ]; then \
       npm install --prefix /usr/local/lib/usine-launchers --omit=optional ${HARNESS_LAUNCHERS} \
       && test "$(npm ls --prefix /usr/local/lib/usine-launchers --all --parseable | wc -l)" \
@@ -88,6 +92,12 @@ WORKDIR /home/usine
 # Corepack doesn't use HTTPS_PROXY, so it can't download pnpm behind the
 # gateway; `corepack pnpm` runs this cached version.
 RUN COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack install -g "pnpm@${PNPM_VERSION}"
+
+# balade's authoring skills at the CLI's version, in the user skills folders that the
+# harnesses read: ~/.agents/skills and ~/.claude/skills.
+RUN balade skills install --out /home/usine/.agents/skills \
+ && balade skills install --out /home/usine/.claude/skills \
+ && test -f /home/usine/.agents/skills/balade-authoring/SKILL.md
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/usine-container-init"]
 CMD ["sleep", "infinity"]

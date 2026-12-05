@@ -1,3 +1,4 @@
+import { CheckRunName } from "@usine/core/check-run";
 import { jsonKey } from "@usine/core/json-key";
 import { CiHandoff, CiMissingLoopLabels, CiPolicy } from "@usine/core/ci";
 import { Agent } from "@usine/core/agent";
@@ -88,6 +89,14 @@ export class Submission extends Schema.Class<
    * older Events.
    */
   outcomeInstructions: Schema.Option(Schema.NonEmptyString).pipe(
+    Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
+  /**
+   * The name of the check run that usine posts on the head of the pull request that started the
+   * Run, from the Loop at match time, or `None`.
+   */
+  check: Schema.Option(CheckRunName).pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
     Schema.withConstructorDefault(Effect.succeedNone),
   ),

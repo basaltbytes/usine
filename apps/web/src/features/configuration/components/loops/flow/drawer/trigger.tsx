@@ -7,6 +7,7 @@ import {
   labelEdit,
 } from "~/features/configuration/lib/flow/edits";
 import { fieldValue, stringValue, type FormProblem } from "~/features/configuration/lib/forms";
+import { objectValue } from "~/lib/configuration/json";
 import { flowCopy } from "~/features/configuration/strings";
 import {
   messagesAt,
@@ -41,7 +42,11 @@ export const StreamField = ({ entry, problems }: TriggerProps) => {
           value={[entry.loop.stream]}
           onValueChange={([kind]) => {
             const next = streams.find((stream) => stream === kind);
-            if (next !== undefined) setField(entry.loop.name, "trigger.on", next);
+            if (next === undefined) return;
+            setField(entry.loop.name, "trigger.on", next);
+            // Only a pull request loop posts a check run, and the field hides on any other one.
+            if (next !== "pr" && objectValue(entry.value.check)._tag === "Some")
+              setField(entry.loop.name, "check", { _tag: "None" });
           }}
         >
           {streams.map((kind) => (

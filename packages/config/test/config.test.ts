@@ -1698,6 +1698,81 @@ workers:
     }).pipe(Effect.provide(parserLayer)),
   );
 
+  it.effect(
+    "accepts a check on pull request loops and rejects it on issue and schedule loops",
+    () =>
+      Effect.gen(function* () {
+        const parser = yield* ConfigParser;
+        const check = "check: usine/walkthrough\n";
+        const pr = yield* parser.parseLoopFile(
+          InstancePath.make("loops/walkthrough.md"),
+          `---\ntrigger:\n  on: pr\n  if: 'true'\nagent: developer\npermissions: read\n${check}---\nWrite it.`,
+        );
+        expect(pr.check).toEqual(Option.some("usine/walkthrough"));
+        expect(formatLoop(pr)).toContain(check);
+        const reparsed = yield* parser.parseLoopFile(
+          InstancePath.make("loops/walkthrough.md"),
+          formatLoop(pr),
+        );
+        expect(reparsed).toEqual(pr);
+
+        const json = yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(pr).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
+        );
+        const { check: _check, ...earlier } = json;
+        const stored = yield* parser.checkLoopDraft(
+          InstancePath.make("loops/walkthrough.md"),
+          { value: earlier },
+          Option.none(),
+        );
+        expect(stored.problems).toEqual([]);
+        expect(Option.map(stored.loop, ({ check }) => check)).toEqual(Option.some(Option.none()));
+
+        // A stored loop, from the web UI or the operator API, is checked against the same rule.
+        for (const trigger of [
+          { on: "issue", if: "true" },
+          { on: "schedule", cron: "0 3 * * *", if: "true" },
+        ]) {
+          const refused = yield* parser.checkLoopDraft(
+            InstancePath.make("loops/walkthrough.md"),
+            { value: { ...json, trigger } },
+            Option.none(),
+          );
+          expect(Option.isNone(refused.loop)).toBe(true);
+          expect(refused.problems.map(({ message }) => message).join("\n")).toContain(
+            `Expected no check on ${trigger.on === "issue" ? "an issue" : "a schedule"} loop`,
+          );
+        }
+
+        for (const [file, trigger, stream] of [
+          ["loops/develop.md", "trigger:\n  on: issue\n  if: 'true'\n", "an issue"],
+          [
+            "loops/nightly.md",
+            "trigger:\n  on: schedule\n  cron: \"0 3 * * *\"\n  if: 'true'\n",
+            "a schedule",
+          ],
+        ] as const) {
+          const failure = yield* parser
+            .parseLoopFile(
+              InstancePath.make(file),
+              `---\n${trigger}agent: developer\n${check}---\nRun.`,
+            )
+            .pipe(Effect.flip);
+          expect(failure.stage).toBe("schema");
+          expect(failure.message).toContain(`Expected no check on ${stream} loop`);
+          expect(failure.details?.map(({ path }) => path)).toContainEqual(["check"]);
+        }
+
+        const blank = yield* parser
+          .parseLoopFile(
+            InstancePath.make("loops/walkthrough.md"),
+            `---\ntrigger:\n  on: pr\n  if: 'true'\nagent: developer\ncheck: " usine"\n---\nWrite it.`,
+          )
+          .pipe(Effect.flip);
+        expect(blank.message).toContain("without leading or trailing spaces");
+      }).pipe(Effect.provide(parserLayer)),
+  );
+
   it.effect("accepts integer priorities and checks CEL priorities against the trigger stream", () =>
     Effect.gen(function* () {
       const parser = yield* ConfigParser;

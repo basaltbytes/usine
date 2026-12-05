@@ -103,6 +103,10 @@
       "types": "./dist/polling-triggers.d.ts",
       "default": "./dist/polling-triggers.js"
     },
+    "./run-checks": {
+      "types": "./dist/run-checks.d.ts",
+      "default": "./dist/run-checks.js"
+    },
     "./runtime": {
       "types": "./dist/runtime.d.ts",
       "default": "./dist/runtime.js"

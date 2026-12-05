@@ -58,6 +58,7 @@ const loopView = (name: string, stream: "issue" | "pr" | "schedule", agent: stri
   maxCycles: 3,
   permissions: "write",
   priority: null,
+  check: null,
   step: "run",
   agent,
   prompt: "Run the loop.",
@@ -832,6 +833,17 @@ const openDrawer = async (loop: string) => {
   return drawer;
 };
 
+it("drops the check run of a loop that the drawer switches to issues", async () => {
+  await mount();
+  const drawer = await openDrawer("review-pr");
+  const check = drawer.getByRole("textbox", { name: "Check run" });
+  await check.fill("usine/walkthrough");
+  await drawer.getByRole("button", { name: "Issues", exact: true }).click();
+  await expect.element(check).not.toBeInTheDocument();
+  await drawer.getByRole("button", { name: "Pull requests", exact: true }).click();
+  await expect.element(check).toHaveValue("");
+});
+
 it("edits each section of the drawer and saves every field it changed", async () => {
   await mount();
   const drawer = await openDrawer("review-pr");
@@ -857,6 +869,7 @@ it("edits each section of the drawer and saves every field it changed", async ()
   await drawer.getByRole("spinbutton", { name: "Cycle limit" }).fill("5");
   await drawer.getByRole("combobox", { name: "Permissions" }).selectOptions("Read");
   await drawer.getByRole("textbox", { name: "Priority" }).fill("2");
+  await drawer.getByRole("textbox", { name: "Check run" }).fill("usine/walkthrough");
   await expect.element(page.getByText("Unsaved changes")).toBeVisible();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.element(page.getByRole("status").filter({ hasText: "Saved 1 loop." })).toBeVisible();
@@ -873,6 +886,7 @@ it("edits each section of the drawer and saves every field it changed", async ()
       maxCycles: 5,
       permissions: "read",
       priority: { _tag: "Some", value: 2 },
+      check: { _tag: "Some", value: "usine/walkthrough" },
       labels: {
         _tag: "Some",
         value: {

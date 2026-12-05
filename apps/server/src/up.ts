@@ -45,6 +45,7 @@ import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import { Orchestrator } from "@usine/orchestrator/orchestrator";
 import { operatorObservationLayer, runtimeLayer } from "@usine/orchestrator/runtime";
+import { InstanceOrigin } from "@usine/orchestrator/run-checks";
 import {
   Cause,
   Console,
@@ -330,6 +331,14 @@ const start = Effect.fnUntraced(function* (
   );
 });
 
+/** Returns the origin of the instance's web UI: `origin` when set, else loopback on `port`. */
+export const uiOrigin = (origin: Option.Option<UiOrigin>, port: number): UiOrigin =>
+  Option.getOrElse(origin, () => UiOrigin.make(`http://127.0.0.1:${port}`));
+
+/** Provides the origin of the web UI of `usine up`, where a check run's Details link opens. */
+export const provideInstanceOrigin = ({ origin, port }: Pick<UpCommand, "origin" | "port">) =>
+  Effect.provideService(InstanceOrigin, Option.some(new URL(uiOrigin(origin, port))));
+
 export const up = (command: UpCommand) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -411,7 +420,7 @@ export const up = (command: UpCommand) =>
         const localToken = yield* writeAdminToken(directory);
         const authContext = yield* Layer.build(
           authenticationLayer({
-            origin: Option.getOrElse(origin, () => UiOrigin.make(`http://127.0.0.1:${port}`)),
+            origin: uiOrigin(origin, port),
             origins: config.auth.origins,
             localToken,
             trustedProxies: config.auth.trustedProxies,
@@ -442,6 +451,7 @@ export const up = (command: UpCommand) =>
           Effect.scoped,
           Effect.forever,
           Effect.provideService(CurrentInstance, instances),
+          provideInstanceOrigin(command),
           Effect.provideContext(tracer),
           Effect.provideContext(configurationContext),
         );

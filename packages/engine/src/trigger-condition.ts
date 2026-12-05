@@ -7,6 +7,7 @@ const ADMISSION_SETTING_KEYS = [
   "permissions",
   "ciPolicy",
   "ciInstructions",
+  "check",
   "outcomeInstructions",
   "cycleLimit",
   "agent",

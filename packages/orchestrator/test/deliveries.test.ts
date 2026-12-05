@@ -47,6 +47,7 @@ const installation = Installation.make({
   accountLogin: "basaltbytes",
   appSlug: AppSlug.make("usine-test"),
   workflows: "granted",
+  checks: "granted",
 });
 const project = CoveredProject.make({
   installationId: installation.id,
