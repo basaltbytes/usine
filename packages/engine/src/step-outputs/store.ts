@@ -7,6 +7,8 @@ import { StepOutput, StepOutputName, StepOutputRef, StepOutputType } from "@usin
 import { type Brand, Context, type Effect, type Option, Schema } from "effect";
 import { EnginePersistenceError } from "../engine/error.ts";
 
+export { decompress } from "./gzip.ts";
+
 /** The attempt and item associated with a batch of outputs. */
 export class StepOutputContext extends Schema.Class<
   StepOutputContext,

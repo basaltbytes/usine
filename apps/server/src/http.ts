@@ -521,7 +521,9 @@ const handlers = HttpApiBuilder.group(
       )
       .handleRaw("runOutput", ({ params, request }) =>
         fromOperator((operator) => operator.runOutput(params.runId, params.name)).pipe(
-          Effect.flatMap((stored) => stepOutputResponse(request, stored)),
+          Effect.flatMap((stored) =>
+            stepOutputResponse(request, stored).pipe(Effect.mapError(operatorFailure)),
+          ),
         ),
       )
       .handle("githubChanges", ({ params }) =>

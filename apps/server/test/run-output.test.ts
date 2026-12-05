@@ -85,8 +85,23 @@ it.live("serves an output's stored gzip body with a validator that never changes
       "if-none-match": `"${sha256}"`,
     });
     assert.strictEqual(unchanged.status, 304);
+    assert.strictEqual(unchanged.headers.get("etag"), `W/"${sha256}"`);
+    assert.strictEqual(
+      unchanged.headers.get("cache-control"),
+      "private, max-age=31536000, immutable",
+    );
     const empty = yield* bytes(unchanged);
     assert.strictEqual(empty.length, 0);
+    const any = yield* read(path, { "accept-encoding": "gzip", "if-none-match": "*" });
+    assert.strictEqual(any.status, 304);
+
+    const changed = yield* read(path, {
+      "accept-encoding": "gzip",
+      "if-none-match": `"other", W/"${"e".repeat(64)}"`,
+    });
+    assert.strictEqual(changed.status, 200);
+    const changedBody = yield* bytes(changed);
+    assert.deepStrictEqual(changedBody, stored.gzip);
     assert.strictEqual(gunzipSync(stored.gzip).toString("utf8"), text);
   }),
 );

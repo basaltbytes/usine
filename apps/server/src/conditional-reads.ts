@@ -5,8 +5,9 @@ import { Effect } from "effect";
 import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 /**
- * Validates private JSON reads after authorization and response encoding, except for a response
- * that has an `ETag` already.
+ * Validates private JSON reads after authorization and response encoding. A response whose handler
+ * set an `ETag` keeps it and its `Cache-Control`. The others get the SHA-256 of their body as their
+ * validator and `private, no-cache`.
  */
 export const conditionalReads = HttpRouter.middleware((handler) =>
   Effect.gen(function* () {
@@ -15,18 +16,24 @@ export const conditionalReads = HttpRouter.middleware((handler) =>
       yield* HttpEffect.appendPreResponseHandler((_, response) => {
         if (
           response.status !== 200 ||
-          // A handler that sets its own validator, as for an immutable representation, keeps it.
-          response.headers.etag !== undefined ||
           response.body._tag !== "Uint8Array" ||
           response.body.contentType !== "application/json"
         )
           return Effect.succeed(response);
-        // Weak, so that the validator holds for every content encoding of the representation.
-        const tag = `"${createHash("sha256").update(response.body.body).digest("hex")}"`;
-        const etag = `W/${tag}`;
+        const validator =
+          response.headers.etag === undefined
+            ? {
+                // Weak, so that the validator holds for every content encoding of the representation.
+                etag: `W/"${createHash("sha256").update(response.body.body).digest("hex")}"`,
+                "cache-control": "private, no-cache",
+              }
+            : {
+                etag: response.headers.etag,
+                "cache-control": response.headers["cache-control"] ?? "private, no-cache",
+              };
+        const tag = validator.etag.replace(/^W\//u, "");
         const headers = {
-          etag,
-          "cache-control": "private, no-cache",
+          ...validator,
           vary: [response.headers.vary, "Cookie", "Authorization", "x-usine-view"]
             .filter(Boolean)
             .join(", "),

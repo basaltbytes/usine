@@ -1,4 +1,4 @@
-import { brotliCompress, constants, gunzip, gzip } from "node:zlib";
+import { brotliCompress, constants, gzip } from "node:zlib";
 import { type Brand, Effect, Option, Schema } from "effect";
 import {
   HttpBody,
@@ -47,18 +47,6 @@ const acceptedEncodings = (header: string | undefined): ReadonlyArray<Encoding> 
 /** Returns whether `header`, an `Accept-Encoding` value, accepts `encoding`. */
 export const acceptsEncoding = (header: string | undefined, encoding: Encoding) =>
   acceptedEncodings(header).includes(encoding);
-
-/** Returns the bytes that gzip `bytes` encode; fails for a corrupt body. */
-export const decompressGzip = (bytes: Uint8Array) =>
-  Effect.callback<Uint8Array, CompressionError>((resume) =>
-    gunzip(bytes, (error, result) =>
-      resume(
-        error === null
-          ? Effect.succeed(result)
-          : Effect.fail(CompressionError.make({ encoding: "gzip", cause: error })),
-      ),
-    ),
-  );
 
 const compressibleType = (contentType: string) => {
   const mediaType = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
