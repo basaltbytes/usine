@@ -1,5 +1,6 @@
 import { BillingPools } from "@usine/core/agent/pool";
 import { harvestedAttemptChanges, taskPullRequestState } from "../task-changes.ts";
+import { LaneName } from "@usine/config/board";
 import { boardRepositories } from "@usine/config/project";
 import type { LoadedInstance } from "@usine/config/instance";
 import { ItemKey, ItemNumber } from "@usine/core/item";
@@ -10,7 +11,16 @@ import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { type RunSnapshot, RunReader } from "@usine/engine/run-reader";
-import { Array as EffectArray, Context, DateTime, Effect, Layer, Option, Result } from "effect";
+import {
+  Array as EffectArray,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Result,
+  Schema,
+} from "effect";
 import { WorkerStatus } from "../../worker-status.ts";
 import { quotaWaits } from "../machines.ts";
 import { readBoardItems } from "../../board/selection.ts";
@@ -60,6 +70,8 @@ const harvestedComments = (summary: RunSnapshot): ReadonlyArray<TaskCommentView>
     (a, b) => a.url === b.url,
   );
 };
+
+const decodeLaneName = Schema.decodeOption(LaneName);
 
 const makeTaskReader = Effect.gen(function* () {
   const reader = yield* RunReader;
@@ -226,27 +238,35 @@ const makeTaskReader = Effect.gen(function* () {
     });
     const comments = inspected.flatMap(harvestedComments);
     const runLanes = yield* Effect.forEach(inspected, (snapshot) =>
-      payloadLane(
-        managed,
-        labelNames,
-        details.get(snapshot.itemKey)?.kind ?? "issue",
-        snapshot.event.payload,
-      ).pipe(
-        Effect.map((lane) =>
-          TaskRunLaneView.make({ runId: snapshot.run.id, lane: Option.getOrNull(lane) }),
-        ),
+      Option.match(Option.flatMap(snapshot.lane, decodeLaneName), {
+        onSome: (lane) => Effect.succeed({ lane: Option.some(lane), stored: true }),
+        // An Event recorded before lanes were stored, or one that no lane matched.
+        onNone: () =>
+          payloadLane(
+            managed,
+            labelNames,
+            details.get(snapshot.itemKey)?.kind ?? "issue",
+            snapshot.event.payload,
+          ).pipe(Effect.map((lane) => ({ lane, stored: false }))),
+      }).pipe(
+        Effect.map(({ lane, stored }) => ({
+          view: TaskRunLaneView.make({ runId: snapshot.run.id, lane: Option.getOrNull(lane) }),
+          stored,
+        })),
       ),
     );
     yield* Effect.logDebug("Read a Task", {
       ...fields,
       comments: comments.length,
-      runsWithLane: runLanes.filter(({ lane }) => lane !== null).length,
+      runsWithStoredLane: runLanes.filter(({ stored }) => stored).length,
+      runsWithLaneFromLabels: runLanes.filter(({ view, stored }) => !stored && view.lane !== null)
+        .length,
     });
     return TaskView.make({
       ...summary,
       comments,
       attemptChanges: inspected.flatMap(harvestedAttemptChanges),
-      runLanes,
+      runLanes: runLanes.map(({ view }) => view),
     });
   });
 

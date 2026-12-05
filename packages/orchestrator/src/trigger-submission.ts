@@ -1,17 +1,24 @@
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
 import { approvalFor } from "./approval.ts";
+import { payloadLane } from "./board/projection.ts";
 import type { ConfigFileError } from "@usine/config/file";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
-import type { ManagedRepo } from "@usine/config/factory";
+import type { ManagedRepo, UsineConfig } from "@usine/config/factory";
+import { boardRepositories } from "@usine/config/project";
 import { Agent, AgentName } from "@usine/core/agent";
 import { AttemptTask } from "@usine/core/attempt";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleGeneration, type CycleLimit } from "@usine/core/cycle-budget";
 import { ItemKey } from "@usine/core/item";
 import { LoopName, type LoopOutcomes, OutcomeName, outcomeMarker } from "@usine/core/loop";
-import { RepositoryRevision } from "@usine/core/repository";
+import {
+  canonicalRepositoryName,
+  type RepositoryName,
+  RepositoryRevision,
+} from "@usine/core/repository";
 import { Submission, type SubmissionResult } from "@usine/engine/engine";
+import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { type Brand, type DateTime, Effect, Match, Option, Result, Schema } from "effect";
 
 /**
@@ -74,10 +81,56 @@ export const resolveTriggerLoops = Effect.fn("TriggerRouting.resolveLoops")(func
   return resolved;
 });
 
+/**
+ * The lanes of a repository's Board: the repository with its Project's lanes, and the names of the
+ * repository's stored labels, which propose the lanes of a Project that declares none.
+ */
+export interface BoardLanes {
+  readonly repository: ManagedRepo;
+  readonly labels: ReadonlyArray<string>;
+}
+
+/** Returns `repository` with its Project's lanes, or `None` if no Project has the repository. */
+export const boardRepository = (
+  config: UsineConfig,
+  repository: RepositoryName,
+): Option.Option<ManagedRepo> =>
+  Option.fromUndefinedOr(
+    boardRepositories(config).find(
+      ({ name }) => canonicalRepositoryName(name) === canonicalRepositoryName(repository),
+    ),
+  );
+
+/**
+ * Reads the Board lanes of `board`, a repository with its Project's lanes, with the label names
+ * stored for it. Returns `None` for `None`.
+ */
+export const readBoardLanes = Effect.fn("TriggerRouting.readBoardLanes")(function* (
+  board: Option.Option<ManagedRepo>,
+) {
+  if (Option.isNone(board)) return Option.none<BoardLanes>();
+  const repository = board.value;
+  yield* Effect.annotateCurrentSpan({ repository: repository.name });
+  const reader = yield* RepositoryLabelProjectionReader;
+  const projection = yield* reader.get(repository.name);
+  return Option.some<BoardLanes>({
+    repository,
+    labels: Option.match(projection, {
+      onNone: () => [],
+      onSome: ({ labels }) => labels.map(({ name }) => name),
+    }),
+  });
+});
+
 interface TriggerSubmissionOptions extends ResolvedLoop {
   readonly dedupKey: DedupKey;
   readonly cycleGeneration: CycleGeneration;
   readonly itemKey: ItemKey;
+  /**
+   * The Board lanes that name the lane of the Event, or `None` if no Project has the repository
+   * and for a schedule tick, which has no lane.
+   */
+  readonly lanes: Option.Option<BoardLanes>;
   readonly payload: Schema.Json;
   readonly receivedAt: DateTime.Utc;
   readonly repository: ManagedRepo;
@@ -233,7 +286,42 @@ export const recordedPrompt = (
     : { prompt: withoutOutcomes, removed, removedLabelInstructions: false };
 };
 
-/** Builds the Submission that every trigger stream sends to the engine. */
+/**
+ * Returns the name of the lane, among `lanes`, that has a label of the Item in `payload`: the lane
+ * the Event's Run is triggered from.
+ */
+const eventLane = Effect.fn("TriggerRouting.eventLane")(function* (
+  options: Pick<TriggerSubmissionOptions, "itemKey" | "lanes" | "loop" | "payload" | "repository">,
+) {
+  const fields = {
+    repository: options.repository.name,
+    loop: options.loop.name,
+    itemKey: options.itemKey,
+  };
+  const trigger = options.loop.trigger.on;
+  if (trigger === "schedule") {
+    yield* Effect.logDebug("Event stored without a lane; a schedule tick has none", fields);
+    return Option.none();
+  }
+  if (Option.isNone(options.lanes)) {
+    yield* Effect.logDebug("Event stored without a lane; no Project has the repository", fields);
+    return Option.none();
+  }
+  const { repository, labels } = options.lanes.value;
+  const lane = yield* payloadLane(repository, labels, trigger, options.payload);
+  yield* Option.match(lane, {
+    onNone: () =>
+      Effect.logDebug("Event stored without a lane; no lane has a label of the Item", fields),
+    onSome: (name) =>
+      Effect.logDebug("Event stored with its Board lane", { ...fields, lane: name }),
+  });
+  return lane;
+});
+
+/**
+ * Builds the Submission that every trigger stream sends to the engine, with the Board lane that
+ * the Item's labels in `payload` match.
+ */
 export const triggerSubmission = Effect.fn("TriggerRouting.submission")(function* (
   expressions: ExpressionEngine["Service"],
   options: TriggerSubmissionOptions,
@@ -252,6 +340,7 @@ export const triggerSubmission = Effect.fn("TriggerRouting.submission")(function
     loop: options.loop.name,
     step: options.loop.step,
     ...settings,
+    lane: yield* eventLane(options),
     repository: options.repository.name,
     revision: options.revision,
     ...withGeneratedInstructions(options.task, options.loop),

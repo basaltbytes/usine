@@ -54,8 +54,8 @@ export interface RunAgainIdentity {
 }
 
 /**
- * Returns the Event for a run again, with the closed Run's Item state and revision, the Loop's
- * current settings, and the operator's task and Agent. Its dedup key,
+ * Returns the Event for a run again, with the closed Run's Item state, lane, and revision, the
+ * Loop's current settings, and the operator's task and Agent. Its dedup key,
  * `["operator-run-again", n, <trigger key>]`, never collides with a polled Event.
  */
 export const runAgainSubmission = (
@@ -78,6 +78,7 @@ export const runAgainSubmission = (
     step: request.step,
     approval: request.approval,
     approvalReason: request.approvalReason,
+    lane: ran.lane,
     permissions: request.permissions,
     ciPolicy: request.ciPolicy,
     cycleLimit: request.cycleLimit,

@@ -27,8 +27,13 @@ import {
   evaluateTriggerOnEach,
 } from "../src/polling/loop-evaluation.ts";
 import { PollingTriggers } from "../src/polling-triggers.ts";
-import { resolveTriggerLoop } from "../src/trigger-submission.ts";
-import { memoryCursorStore, pollingTestLayer, unmovedBaseRefHead } from "./support/polling.ts";
+import { boardRepository, resolveTriggerLoop } from "../src/trigger-submission.ts";
+import {
+  memoryCursorStore,
+  pollingTestLayer,
+  repositoryLabelProjectionReaderLayer,
+  unmovedBaseRefHead,
+} from "./support/polling.ts";
 
 interface Item {
   readonly number: number;
@@ -50,12 +55,23 @@ const payload = ({ number, state, labels }: Item) =>
         ),
       };
 
-/** Parses an issue Loop named `develop` with `trigger` and returns an instance that runs it. */
+/**
+ * Parses an issue Loop named `develop` with `trigger` and returns an instance that runs it on a
+ * repository whose Board has the lanes "Ready", for the label `ready`, and "Doing", for `doing`.
+ */
 const instanceWith = (trigger: string) =>
   Effect.gen(function* () {
     const config = yield* Schema.decodeEffect(UsineConfig)({
       version: 1,
-      repos: [{ name: "acme/demo" }],
+      repos: [
+        {
+          name: "acme/demo",
+          lanes: [
+            { name: "Ready", sources: [{ label: "ready" }] },
+            { name: "Doing", sources: [{ label: "doing" }] },
+          ],
+        },
+      ],
     });
     const parser = yield* ConfigParser;
     const loop = yield* parser.parseLoopFile(
@@ -83,7 +99,7 @@ const ConditionContext = Schema.Struct({ item: Schema.Struct({ number: Schema.In
 
 /**
  * Runs `evaluateItem` on each of `items` against an issue Loop with `trigger`, and returns the
- * numbers of the items it opened a run for, its evaluation failures, each item's `evaluateTrigger`
+ * numbers of the items it opened a run for, the lane of each of those runs, its evaluation failures, each item's `evaluateTrigger`
  * verdict, the preview's `evaluateTriggerOnEach` results, and the numbers of the items on which
  * the preview evaluated `if:`.
  */
@@ -135,10 +151,12 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
         contentHash: String(item.number).padStart(64, "0"),
         payload: payload(item),
       });
-      const cycle = yield* evaluateItem(repository, [resolved], {
-        projection,
-        cycleGeneration: CycleGeneration.make(0),
-      }).pipe(Effect.provide(engine));
+      const cycle = yield* evaluateItem(
+        repository,
+        boardRepository(instance.config, repository.name),
+        [resolved],
+        { projection, cycleGeneration: CycleGeneration.make(0) },
+      ).pipe(Effect.provide(engine));
       failures.push(...cycle.failures);
       const verdict = yield* Effect.result(evaluateTrigger(loop, repository, payload(item)));
       verdicts.push(Result.isSuccess(verdict) ? verdict.success : verdict.failure._tag);
@@ -156,6 +174,7 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
     );
     return {
       opened: submissions.map(({ task }) => Number(task.replace(/\D/gu, ""))),
+      lanes: submissions.map(({ lane }) => Option.getOrNull(lane)),
       failures,
       verdicts,
       previewed,
@@ -165,7 +184,14 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
         ),
       ),
     };
-  }).pipe(Effect.provide(ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer))));
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer)),
+        repositoryLabelProjectionReaderLayer,
+      ),
+    ),
+  );
 
 /**
  * Returns the numbers of the `items` that `trigger` opens runs for and of the items the preview
@@ -289,6 +315,19 @@ describe("trigger labels", () => {
       const { opened, previewed } = yield* matchedItems(trigger, items);
       assert.deepStrictEqual(opened, matched);
       assert.deepStrictEqual(previewed, matched);
+    }),
+  );
+
+  it.effect("submits each run with the lane that has one of the item's labels", () =>
+    Effect.gen(function* () {
+      const { opened, lanes } = yield* evaluated("  if: 'true'\n", [
+        { number: 1, state: "OPEN", labels: ["bug", "Doing"] },
+        { number: 2, state: "OPEN", labels: ["ready"] },
+        { number: 3, state: "OPEN", labels: ["bug"] },
+      ]);
+      assert.deepStrictEqual(opened, [1, 2, 3]);
+      // Label names match without regard to case; an item with no lane's label has no lane.
+      assert.deepStrictEqual(lanes, ["Doing", "Ready", null]);
     }),
   );
 

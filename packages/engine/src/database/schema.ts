@@ -66,6 +66,9 @@ export const triggerEvents = snakeCase.table(
     stepName: text().$type<StepName>().notNull(),
     approval: text({ enum: APPROVAL_REQUIREMENTS }).$type<ApprovalRequirement>().notNull(),
     approvalReason: text(),
+    // The name of the Board lane the Item was in at submission, or null when no lane matched and
+    // for older Events.
+    lane: text(),
     ciPolicyJson: text({ mode: "json" }).$type<Schema.Json>(),
     // The generated CI instructions that end `task`, or null without a CI policy and for older
     // Events.

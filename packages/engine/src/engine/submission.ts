@@ -43,6 +43,14 @@ export class Submission extends Schema.Class<
     Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
+  /**
+   * The name of the Board lane the Event's Item was in when the Event was submitted. `None` when
+   * no lane had one of the Item's labels, for a schedule tick, and for older Events.
+   */
+  lane: Schema.Option(Schema.NonEmptyString).pipe(
+    Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   /** The failed head that caused a CI fix event, independent of label selection. */
   ciFailureHead: Schema.Option(CommitSha).pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeedNone),

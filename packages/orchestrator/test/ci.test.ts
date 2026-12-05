@@ -129,7 +129,9 @@ const loop = LoopFile.make({
 const instance = Effect.gen(function* () {
   const decodedValue1 = yield* Schema.decodeEffect(UsineConfig)({
     version: 1,
-    repos: [{ name: repository }],
+    repos: [
+      { name: repository, lanes: [{ name: "In review", sources: [{ label: "in-review" }] }] },
+    ],
   });
   return LoadedInstance.make({
     config: decodedValue1,
@@ -160,7 +162,7 @@ const payload = Schema.decodeEffect(PullRequestPayload)({
   changedFiles: 1,
   reviewDecision: null,
   statusCheckRollup: { state: "FAILURE" },
-  labels: { totalCount: 0, nodes: [] },
+  labels: { totalCount: 1, nodes: [{ name: "in-review" }] },
   reviewRequests: { totalCount: 0, nodes: [] },
   reviews: { totalCount: 0, nodes: [] },
   comments: { totalCount: 0, nodes: [] },
@@ -468,6 +470,7 @@ const openWaitOf = Effect.fn("test.openCiWaitOf")(function* (
     dedupKey: DedupKey.make("ci-development"),
     cycleGeneration: CycleGeneration.make(0),
     itemKey: gitHubItemKey(repository, item),
+    lanes: Option.none(),
     payload: itemPayload,
     receivedAt: yield* DateTime.now,
     repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),
@@ -2300,6 +2303,8 @@ it.live("red CI observed after the deadline starts one budgeted fix with failure
         assert.strictEqual(settled.run.state.fixLoop, loop.name);
         const fix = yield* engine.inspect(settled.run.state.fixRunId);
         assert.strictEqual(fix.run.loop, loop.name);
+        // The fix is triggered from the lane of the pull request as the failed CI left it.
+        assert.deepStrictEqual(fix.lane, Option.some("In review"));
         const projected = runView(settled, new Set(), declaredWorkers([]));
         assert.strictEqual(runNeedsAttention(projected, false), false);
 
@@ -2313,6 +2318,7 @@ it.live("red CI observed after the deadline starts one budgeted fix with failure
           dedupKey: DedupKey.make("another-fix"),
           cycleGeneration: CycleGeneration.make(0),
           itemKey: gitHubItemKey(repository, 815),
+          lanes: Option.none(),
           payload: fixturePayload,
           receivedAt: yield* DateTime.now,
           repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),
@@ -3599,6 +3605,7 @@ it.live.each([
           dedupKey: DedupKey.make("existing-fix"),
           cycleGeneration: CycleGeneration.make(0),
           itemKey: gitHubItemKey(repository, 815),
+          lanes: Option.none(),
           payload: fixturePayload,
           receivedAt: yield* DateTime.now,
           repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),

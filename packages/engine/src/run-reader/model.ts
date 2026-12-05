@@ -43,6 +43,14 @@ export class RunSnapshot extends Schema.Class<
     Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
+  /**
+   * The name of the Board lane the Run was triggered from, as stored when its Event was submitted.
+   * `None` when no lane had one of the Item's labels, for a schedule tick, and for older Events.
+   */
+  lane: Schema.Option(Schema.NonEmptyString).pipe(
+    Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   /** The run-again origin, or `None` for a Run opened by its trigger. */
   runAgain: Schema.Option(RunAgain),
   /** The managed repo checked out for this run. */
@@ -111,6 +119,7 @@ export class RunSummary extends Schema.Class<
   approval: Schema.Option(RunApproval),
   /** The saved approval decision, or None for events recorded before decision explanations. */
   approvalReason: RunSnapshot.fields.approvalReason,
+  lane: RunSnapshot.fields.lane,
   /** The run-again origin, or `None` for a Run opened by its trigger. */
   runAgain: Schema.Option(RunAgain),
   /** The managed repo checked out for this run. */

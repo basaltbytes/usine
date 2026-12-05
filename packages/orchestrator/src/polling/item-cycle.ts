@@ -60,18 +60,19 @@ const dropMissingItem = Effect.fn("PollingTriggers.dropMissingItem")(function* (
 export const evaluateChangedItem = Effect.fn("PollingTriggers.evaluateChangedItem")(
   function* (
     repository: ManagedRepo,
+    board: Option.Option<ManagedRepo>,
     loops: ReadonlyArray<ResolvedLoop>,
     item: ChangedItem,
     kept: KeptItem,
   ) {
     yield* Effect.annotateCurrentSpan({ repository: repository.name, item: item.number });
     const observation = yield* observeItem(repository.name, item);
-    const cycle = yield* evaluateItem(repository, loops, observation);
+    const cycle = yield* evaluateItem(repository, board, loops, observation);
     const failing = failingItem(item, observation.projection.contentHash, cycle.failures);
     yield* logItemEvaluation(repository.name, item.number, kept.recorded, failing);
     return { _tag: "Evaluated", item, observation, cycle, failing } as const;
   },
-  (effect, repository, loops, item, kept) =>
+  (effect, repository, _board, loops, item, kept) =>
     effect.pipe(
       Effect.catchIf(isServerError, (error) => deferItem(repository.name, item, error)),
       // An Item kept only by the cursor may have been deleted or transferred, and must not stall
