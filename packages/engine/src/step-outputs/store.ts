@@ -26,6 +26,12 @@ export class StoredStepOutput extends StepOutputRef.extend<StoredStepOutput>("St
   createdAt: Schema.DateTimeUtcFromString,
 }) {}
 
+/** An output's metadata and its stored body: the gzip encoding of its JSON content. */
+export interface CompressedStepOutput {
+  readonly output: StoredStepOutput;
+  readonly gzip: Uint8Array;
+}
+
 /** Stores output bodies independently from run snapshots (ADR 0034). */
 export class StepOutputStore extends Context.Service<
   StepOutputStore,
@@ -46,5 +52,10 @@ export class StepOutputStore extends Context.Service<
       attemptId: AttemptId,
       name: StepOutputName,
     ) => Effect.Effect<Option.Option<StepOutput>, EnginePersistenceError>;
+    /** Reads an output's metadata and gzip body, without decoding it, only if its attempt succeeded. */
+    readonly readCompressed: (
+      attemptId: AttemptId,
+      name: StepOutputName,
+    ) => Effect.Effect<Option.Option<CompressedStepOutput>, EnginePersistenceError>;
   }
 >()("@usine/engine/step-outputs/store/StepOutputStore") {}
