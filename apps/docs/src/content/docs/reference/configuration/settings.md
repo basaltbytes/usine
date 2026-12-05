@@ -20,7 +20,7 @@ Fields in this table belong to `settings`.
 | `supervisor` | object | not configured | The harness, model, and effort of the supervisor. See [Supervisor](#supervisor). |
 | `upgrade_channel` | `latest` or `next` | `latest` | npm channel checked for global installations managed by systemd or launchd. |
 | `upgrade_mode` | `off`, `propose`, or `automatic` | `propose` | Disable upgrade checks, offer upgrades, or upgrade after admitted attempts finish. |
-| `web_pages` | `all` or `essential` | `all` | The pages that the web UI shows: every page, or only Overview, boards, tasks, and runs. See [Web pages](#web-pages). |
+| `web_pages` | `all` or `essential` | `all` | The pages that the web UI shows: every page, or only Overview, boards, tasks, runs, and loops. See [Web pages](#web-pages). |
 
 Earlier versions also read `coordinator`, `parent_model`, and `parent_effort` in `settings`. usine ignores these keys in an imported `usine.yaml` and removes them from the stored settings. Every attempt runs on the event-driven [coordinator](/reference/configuration/agents/#coordinator).
 
@@ -207,9 +207,10 @@ With `essential`, every member, including instance admins, sees these pages:
 - **Overview**, without **Statistics**.
 - Each project's **Board** and **Tasks** list.
 - Task pages and run pages, with their actions, such as **Approve**.
+- Each project's **Loops**: the Flow view, the list, and the loop pages, where a member with the access edits loops and the project's labels.
 - The supervisor inbox in the page header and **Conversations**, while `GET /api/conversations/status` reports the [supervisor](#supervisor) as `ready`.
 
-The web UI hides the **Instance** pages, which include **Members**, each project's **Loops**, **Access**, **History**, and **Settings**, and **Tokens** and **Statistics**. It also hides the links into those pages, such as **Open worker** on a Needs attention entry and the links on loop, agent, and worker names. A hidden page opened by its URL shows **Page not shown**, and the URL stays as it is. For these pages, **Page not shown** names this setting and the command that changes it; for `/conversations`, it gives the supervisor's status instead, as the next paragraph says. A saved change applies to open pages without a reload.
+The web UI hides the **Instance** pages, which include **Members**, each project's **Settings** with its **Access** and **History** tabs, and **Tokens** and **Statistics**. It also hides the links into those pages, such as **Open worker** on a Needs attention entry, **Edit agent** on a loop, and the links on agent and worker names. Loop names still link to their pages. A hidden page opened by its URL shows **Page not shown**, and the URL stays as it is. For these pages, **Page not shown** names this setting and the command that changes it; for `/conversations`, it gives the supervisor's status instead, as the next paragraph says. A saved change applies to open pages without a reload.
 
 While the supervisor isn't ready, the web UI also hides the supervisor inbox, with the existing conversations and their permission requests, and ignores the `conversation` parameter of a URL. `/conversations` then shows **Supervisor not ready** with the status's reason and says that an instance admin sets it up at `/setup`. The inbox appears without a reload when the status changes to `ready`, and an inbox that is open closes when it changes back. A permission request offers **Allow once** and **Deny**, without **Allow always for**, because the page that lists and revokes standing grants is hidden; standing grants created earlier still apply.
 

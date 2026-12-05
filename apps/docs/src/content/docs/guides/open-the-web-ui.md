@@ -28,12 +28,12 @@ For a shared address, [expose the instance over HTTPS](/guides/expose-an-instanc
 
 ## Show only the essential pages
 
-For an instance that teaches the factory model, or a first trial, the web UI can show only the pages that members need to follow the work: Overview without statistics, each project's board and Tasks list, task pages, and run pages.
+For an instance that teaches the factory model, or a first trial, the web UI can show only the pages that members need to follow the work: Overview without statistics, each project's board, Tasks list, and Loops, task pages, and run pages.
 
 1. In the instance folder, run `usine config edit settings instance`. For a new instance, edit `settings` in the bootstrap `usine.yaml` instead, before the first start.
 2. Under `settings`, add `web_pages: essential`, then save.
 
-Open pages switch without a reload, for every member. Configuration, members, tokens, and statistics are hidden, and their URLs show **Page not shown**. The supervisor inbox and **Conversations** show only while the supervisor is ready; until then, `/conversations` shows **Page not shown** with the reason. To show every page again, run the same command and set `web_pages: all`. See [Web pages](/reference/configuration/settings/#web-pages).
+Open pages switch without a reload, for every member. The Instance pages, each project's Settings, tokens, and statistics are hidden, and their URLs show **Page not shown**. The supervisor inbox and **Conversations** show only while the supervisor is ready; until then, `/conversations` shows **Page not shown** with the reason. To show every page again, run the same command and set `web_pages: all`. See [Web pages](/reference/configuration/settings/#web-pages).
 
 ## Live updates
 

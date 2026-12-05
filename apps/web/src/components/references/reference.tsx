@@ -76,7 +76,8 @@ const Resolved = ({ reference, place, data, written }: ResolvedProps) => {
     case "Label":
       return <LabelBadge name={resolution.label.name} label={resolution.label} />;
     case "Configuration":
-      return configuration ? (
+      // The essential pages show the loop pages and hide the agent and worker pages.
+      return configuration || resolution.kind === "loop" ? (
         <Link
           {...configurationLink(
             resolution.kind,
@@ -134,7 +135,8 @@ type ReferenceProps = ComponentProps<"data"> & { readonly node?: unknown };
  * Renders a reference that `remarkReferences` marked: a task or a run as a chip, a label as its
  * badge, a source line or an item that the board doesn't show as a GitHub link, a run ID that the
  * board doesn't show as a link to its run page, and a loop, agent, or worker name as a link to its
- * configuration page, unless `settings.web_pages` is `essential`. Anything else stays as written.
+ * page; with `settings.web_pages: essential`, only a loop name links. Anything else stays as
+ * written.
  */
 export const Reference = ({ value, children }: ReferenceProps) => {
   const scope = use(ReferenceScopeContext);

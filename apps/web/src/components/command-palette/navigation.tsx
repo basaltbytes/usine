@@ -1,16 +1,14 @@
 import { useNavigate } from "@tanstack/react-router";
 import type { FactoryOverview } from "@usine/orchestrator/operator";
 import { Option } from "effect";
-import { PROJECT_PAGES, useInstancePages } from "~/components/configuration/navigation";
+import { useInstancePages, useProjectPages } from "~/components/configuration/navigation";
 import { navigationCopy } from "~/lib/configuration/strings";
-import { useCan } from "~/lib/permissions";
 import { ItemHeading } from "~/components/item/heading";
 import { cardIdentity } from "~/components/item/identity";
 import { RepositoryMark } from "~/components/repository-mark";
 import { CommandGroup, CommandItem } from "~/components/ui/command";
 import { projectId, projectName } from "~/lib/overview";
 import { useProjectLinks } from "~/hooks/use-project-links";
-import { useShowsView } from "~/hooks/use-web-pages";
 import { paletteCopy } from "./strings";
 
 type NavigationCommandsProps = {
@@ -23,11 +21,7 @@ export const NavigationCommands = ({ overview, select, searching }: NavigationCo
   const navigate = useNavigate();
   const projectLinks = useProjectLinks();
   const instancePages = useInstancePages();
-  const admin = useCan("admin");
-  const configuration = useShowsView("configuration");
-  const projectPages = PROJECT_PAGES.filter(
-    ({ open }) => configuration && (admin || open === "members"),
-  );
+  const projectPages = useProjectPages();
   const tasks = new Map(
     overview.projects
       .flatMap(({ board }) => board.lanes.flatMap(({ items }) => items))

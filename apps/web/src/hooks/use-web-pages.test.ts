@@ -12,10 +12,14 @@ describe("showsView", () => {
   });
 
   it("keeps the other hidden views hidden with the essential pages whatever the supervisor", () => {
-    for (const view of ["configuration", "members", "tokens"] as const) {
+    for (const view of ["configuration", "project-configuration", "members", "tokens"] as const) {
       expect(showsView("essential", view, true), view).toBe(false);
       expect(showsView("all", view, false), view).toBe(true);
     }
     expect(showsView("essential", "board", false)).toBe(true);
+  });
+
+  it("shows a project's Loops pages with the essential pages", () => {
+    expect(showsView("essential", "loops", false)).toBe(true);
   });
 });

@@ -648,8 +648,8 @@ const TrustedProxy = Schema.String.pipe(
 
 /**
  * The pages the web UI shows: `all`, or `essential` for Overview without statistics, each
- * project's board and Tasks list, task pages, and run pages. The operator API is the same for
- * both.
+ * project's board, Tasks list, and Loops pages, task pages, and run pages. The operator API is
+ * the same for both.
  */
 export const WebPages = Schema.Literals(["all", "essential"]);
 export type WebPages = typeof WebPages.Type;

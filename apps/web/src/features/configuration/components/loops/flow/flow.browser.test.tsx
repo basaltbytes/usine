@@ -162,13 +162,14 @@ const mount = async (
   flowStore: LoopFlowStore = store(),
   permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
   width = 1440,
+  webPages: "all" | "essential" = "all",
 ) => {
   await page.viewport(width, 900);
   // The pointer stays where the last test left it. Park it in the corner, off the canvas, so that
   // no node or line is hovered when the canvas mounts.
   await userEvent.hover(page.elementLocator(document.body), { position: { x: 0, y: 0 } });
   await commands.loopFlowResponses({ ...flowStore, permissions: JSON.stringify(permissions) });
-  const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" });
+  const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages });
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   client.setQueryData(overviewQuery().queryKey, overview);
   client.setQueryData(attentionQuery().queryKey, overview);
@@ -194,6 +195,23 @@ const mount = async (
   );
   await expect.element(page.getByRole("button", { name: /^review-pr/ })).toBeVisible();
 };
+
+it("shows the Flow view and the loop form with the essential pages, without the link to the agent page", async () => {
+  await mount(store(), administratorPermissions, 1440, "essential");
+  expect(page.getByText("Page not shown", { exact: true }).elements()).toEqual([]);
+  await page.getByRole("button", { name: /^review-pr/ }).click();
+  const drawer = page.getByRole("complementary", { name: "review-pr" });
+  await expect.element(drawer.getByRole("combobox").first()).toBeVisible();
+  // The agent pages are hidden, so the drawer links to none.
+  expect(drawer.getByRole("link", { name: "Edit agent" }).elements()).toEqual([]);
+});
+
+it("links to the agent page from the loop form with every page", async () => {
+  await mount();
+  await page.getByRole("button", { name: /^review-pr/ }).click();
+  const drawer = page.getByRole("complementary", { name: "review-pr" });
+  await expect.element(drawer.getByRole("link", { name: "Edit agent" })).toBeVisible();
+});
 
 const row = (loop: string, phrase: string) =>
   page.getByRole("button", { name: `Label changes of ${loop} ${phrase}` });

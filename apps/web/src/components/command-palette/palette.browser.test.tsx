@@ -181,7 +181,7 @@ it("navigates to project boards, task lists, a project's Loops, and Instance pag
     .toBe("/configuration/agents");
 });
 
-it("lists no Instance pages and no project Loops with the essential pages", async () => {
+it("lists project Loops, no project Settings, and no Instance pages with the essential pages", async () => {
   const current = client.getQueryData(overviewQuery().queryKey);
   assert(current?._tag === "Ready");
   client.setQueryData(
@@ -200,8 +200,11 @@ it("lists no Instance pages and no project Loops with the essential pages", asyn
       .getByRole("option", { name: /^Instance · / })
       .elements(),
   ).toHaveLength(0);
+  await expect
+    .element(dialog().getByRole("option", { name: "Product · Loops", exact: true }))
+    .toBeVisible();
   expect(
-    dialog().getByRole("option", { name: "Product · Loops", exact: true }).elements(),
+    dialog().getByRole("option", { name: "Product · Settings", exact: true }).elements(),
   ).toHaveLength(0);
 });
 

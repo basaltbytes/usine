@@ -5,6 +5,7 @@ import { RepositoryLink } from "~/features/configuration/components/loops/reposi
 import { Fact, Facts, Unset } from "~/features/configuration/components/section";
 import { approvalLabel, permissionsLabel } from "~/features/configuration/strings";
 import { BrainLine } from "~/components/brain-line";
+import { useShowsView } from "~/hooks/use-web-pages";
 
 const labelMoments = [
   { key: "onStart", label: "When an attempt starts" },
@@ -50,27 +51,37 @@ type LoopFactsProps = {
 export const LoopFacts = ({ loop, configuration }: LoopFactsProps) => {
   const project = configuration.projects.find((project) => loop.name.startsWith(`${project.id}/`));
   const agent = configuration.agents.find(({ name }) => name === loop.agent);
+  // The essential pages hide the project's Settings and the agent pages, so the names aren't links.
+  const linked = useShowsView("configuration");
   return (
     <Facts>
       {project !== undefined && (
         <Fact label="Project">
-          <Link
-            to="/projects/$project/settings"
-            params={{ project: project.id }}
-            className="text-primary hover:underline"
-          >
-            {project.name}
-          </Link>
+          {linked ? (
+            <Link
+              to="/projects/$project/settings"
+              params={{ project: project.id }}
+              className="text-primary hover:underline"
+            >
+              {project.name}
+            </Link>
+          ) : (
+            project.name
+          )}
         </Fact>
       )}
       <Fact label="Agent">
-        <Link
-          to="/configuration/agents/$agent"
-          params={{ agent: loop.agent }}
-          className="text-primary hover:underline"
-        >
-          {loop.agent}
-        </Link>
+        {linked ? (
+          <Link
+            to="/configuration/agents/$agent"
+            params={{ agent: loop.agent }}
+            className="text-primary hover:underline"
+          >
+            {loop.agent}
+          </Link>
+        ) : (
+          loop.agent
+        )}
         {agent !== undefined && (
           <p className="mt-0.5 font-mono text-xs text-muted-foreground">
             <BrainLine brain={agent} />
