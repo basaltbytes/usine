@@ -1,5 +1,11 @@
 # @usine/expression
 
+## 0.7.0
+
+### Minor Changes
+
+- 292f47d: Requires `effect` 4.1.7 instead of 4.0.6 ([#1537](https://github.com/basaltbytes/usine/pull/1537)).
+
 ## 0.6.0
 
 ### Minor Changes
