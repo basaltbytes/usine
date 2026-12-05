@@ -57,13 +57,14 @@ describe("runVerdict", () => {
     expect(runVerdict(run("Succeeded", "ready-to-merge"))).toEqual({
       text: "Ready to merge",
       state: "outcome",
+      quiet: false,
     });
     expect(runVerdict(run("Succeeded"), "passed").text).toBe("Passed");
   });
 
   it("falls back to the state", () => {
-    expect(runVerdict(run("Succeeded"))).toEqual({ text: "Done", state: "Succeeded" });
-    expect(runVerdict(run("Failed"))).toEqual({ text: "Failed", state: "Failed" });
+    expect(runVerdict(run("Succeeded"))).toEqual({ text: "Done", state: "Succeeded", quiet: true });
+    expect(runVerdict(run("Failed"))).toEqual({ text: "Failed", state: "Failed", quiet: true });
     expect(runVerdict(run("Waiting")).text).toBe("Waiting for approval");
   });
 });

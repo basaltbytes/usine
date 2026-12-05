@@ -76,6 +76,8 @@ export interface Verdict {
   readonly text: string;
   /** A state that `StateMark` knows, or `outcome` for a named outcome, which has no tone. */
   readonly state: string;
+  /** Whether the mark alone says it, so a list shows the text as the mark's tooltip only. */
+  readonly quiet: boolean;
 }
 
 const sentence = (name: string) => {
@@ -97,15 +99,15 @@ export const runVerdict = (run: VerdictRun, outcome: string | null = null): Verd
   switch (run.state) {
     case "Succeeded":
       return named === null
-        ? { text: "Done", state: "Succeeded" }
-        : { text: sentence(named), state: "outcome" };
+        ? { text: "Done", state: "Succeeded", quiet: true }
+        : { text: sentence(named), state: "outcome", quiet: false };
     case "Waiting":
-      return { text: "Waiting for approval", state: "needs-you" };
+      return { text: "Waiting for approval", state: "needs-you", quiet: false };
     case "AwaitingCi":
-      return { text: "Waiting for CI", state: "AwaitingCi" };
+      return { text: "Waiting for CI", state: "AwaitingCi", quiet: false };
     case "HandedOff":
-      return { text: "Handed off", state: "HandedOff" };
+      return { text: "Handed off", state: "HandedOff", quiet: false };
     default:
-      return { text: run.state, state: run.state };
+      return { text: run.state, state: run.state, quiet: run.state === "Failed" };
   }
 };

@@ -9,21 +9,27 @@ type RunWhoProps = {
   readonly brain: Pick<BrainSpec, "harness" | "model" | "effort">;
 };
 
-/** Renders the harness's mark, then the Agent's name; the harness, model, and effort are the tooltip. */
+/**
+ * Renders the harness's mark, the Agent's name, then the model and effort it ran with. The
+ * harness's label is the mark's tooltip and accessible name.
+ */
 export const RunWho = ({ agent, brain }: RunWhoProps) => {
   const { label, mark } = useHarnessShown()(brain.harness);
   return (
-    <TextTooltip text={`${label} · ${brain.model} · ${brain.effort}`}>
-      <span data-slot="run-who" className="whitespace-nowrap">
-        {mark !== null && (
-          // The 20px box is centred on the middle of the text's line, as in `HarnessName`, so the
-          // name keeps its baseline beside other text.
-          <span className="mr-1.5 inline-flex align-[calc(0.36em-10px)]">
+    <span data-slot="run-who" className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      {mark === null ? (
+        <span>{label}</span>
+      ) : (
+        <TextTooltip text={label}>
+          <span role="img" aria-label={label} className="inline-flex">
             <BrandMarkIcon mark={mark} />
           </span>
-        )}
-        {agent}
+        </TextTooltip>
+      )}
+      <span>{agent}</span>
+      <span className="text-faint">
+        – {brain.model} {brain.effort}
       </span>
-    </TextTooltip>
+    </span>
   );
 };

@@ -443,9 +443,10 @@ it("lists every Run newest first in the History, each opening its Run with why i
   await expect
     .element(history().getByRole("heading", { name: /^History/u }))
     .toMatchTextContent("6");
+  // A finished Run's verdict is the name of its mark; an open Run also shows it as text.
   const verdicts = () =>
-    [...history().element().querySelectorAll('[data-slot="run-verdict"]')].map(
-      (verdict) => verdict.textContent,
+    [...history().element().querySelectorAll('[data-slot="run-verdict-mark"]')].map((mark) =>
+      mark.getAttribute("aria-label"),
     );
   await expect
     .poll(verdicts)
