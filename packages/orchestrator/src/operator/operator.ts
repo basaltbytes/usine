@@ -112,7 +112,10 @@ import {
   type RunTextPart,
   RunTextPageView,
   RunTranscriptPageView,
+  type StepOutputNotFoundError,
 } from "./run-pages/view.ts";
+import type { CompressedStepOutput } from "@usine/engine/step-outputs";
+import type { StepOutputName } from "@usine/core/step/output";
 import { type FactoryOverview, NeedsSetupOverview, ReadyOverview } from "./overview/view.ts";
 import { BackendUnavailableError } from "./setup.ts";
 import {
@@ -157,6 +160,7 @@ export type OperatorError =
   | RunEngineError
   | LeftoversDiscardRejectedError
   | TranscriptAttemptNotFoundError
+  | StepOutputNotFoundError
   | BoardMoveError
   | CycleBudgetResetRejectedError
   | RunGitHubChangesError
@@ -280,6 +284,8 @@ const makeOperatorObservation = Effect.gen(function* () {
       Effect.flatMap(instances.get, (instance) =>
         pages.transcriptPage(instance, runId, attempt, before, offset),
       ),
+    runOutput: (runId: RunId, name: StepOutputName) =>
+      Effect.flatMap(instances.get, (instance) => pages.output(instance, runId, name)),
     task,
     item,
     desk: Effect.flatMap(instances.get, desk),
@@ -349,6 +355,15 @@ export class OperatorObservation extends Context.Service<
       before: Option.Option<TranscriptSequence>,
       offset: number,
     ) => Effect.Effect<RunTranscriptPageView, OperatorObservationError>;
+    /**
+     * Reads output `name` of the Run's newest succeeded Attempt that stored one, with its gzip
+     * body. Fails with `StepOutputNotFoundError` too when the caller can't read the Run, so the
+     * answer doesn't reveal Runs of other Projects.
+     */
+    readonly runOutput: (
+      runId: RunId,
+      name: StepOutputName,
+    ) => Effect.Effect<CompressedStepOutput, StepOutputNotFoundError | RunStoreError>;
     /**
      * Reads Item `item` of `repository` as polling last stored it, with the page of its body,
      * comments, and reviews from `cursor`. Fails if the Item isn't on its Project's Board.
@@ -1336,6 +1351,7 @@ export {
   RunTextPart,
   RunTranscriptCursor,
   RunTranscriptPageView,
+  StepOutputNotFoundError,
   TextExcerptView,
   TranscriptTextView,
 } from "./run-pages/view.ts";
@@ -1345,6 +1361,7 @@ export {
   TaskLaneView,
   TaskCommentView,
   TaskRunLaneView,
+  TaskOutputView,
   TaskView,
   type TaskReadDepth,
   type TaskReadError,

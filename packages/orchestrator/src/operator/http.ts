@@ -96,6 +96,7 @@ import { AgentName } from "@usine/core/agent";
 import { ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
+import { StepOutputName } from "@usine/core/step/output";
 import { WorkerName } from "@usine/core/worker";
 import { RunAgainResult } from "@usine/engine/engine";
 import { TranscriptSequence } from "@usine/engine/transcript";
@@ -195,6 +196,7 @@ const errorStatuses = {
   CrossSiteRequestError: 403,
   RunNotFoundError: 404,
   TranscriptAttemptNotFoundError: 404,
+  StepOutputNotFoundError: 404,
   BoardProjectNotFoundError: 404,
   BoardItemNotFoundError: 404,
   BoardLaneNotFoundError: 404,
@@ -905,6 +907,15 @@ export const OperatorApi = operatorApi.add(
         .annotate(
           OpenApi.Description,
           "Returns a page of one text of the run: `task`, its effective task prompt; `result`, its result message; `report`, the final report that a failed attempt kept; or `event`, the JSON text of the event that opened it. A page ends before 20 KB of JSON; pass `nextOffset` as `offset` to read on, until it is null. For an issue or pull request, item reads the current body and comments.",
+        ),
+      HttpApiEndpoint.get("runOutput", "/api/runs/:runId/outputs/:name", {
+        params: { runId: RunId, name: StepOutputName },
+        success: Schema.Json,
+      })
+        .annotate(OpenApi.Summary, "Read a step output")
+        .annotate(
+          OpenApi.Description,
+          "Returns the JSON content of output `name` that the run's succeeded attempt stored, gzip-encoded, with an `ETag` of the SHA-256 of its JSON text. The content never changes, so the response may be cached. A task read lists the task's outputs, without their content, in `outputs`. Returns 404 `StepOutputNotFoundError` for an output that no succeeded attempt of the run stored and for a run of a project you can't read.",
         ),
       HttpApiEndpoint.get("githubChanges", "/api/runs/:runId/github-changes", {
         params: runParams,

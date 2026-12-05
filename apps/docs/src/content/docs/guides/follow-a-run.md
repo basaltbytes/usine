@@ -38,7 +38,7 @@ The conversation follows new activity until you scroll away or inspect a tool. S
 | Failed | The run requires an operator response. |
 | Canceled | The run was canceled, superseded, or revoked. |
 
-A task page combines its linked issues and pull requests, run history, agent comments, and reviews. In a multi-repository project, use the repository control to distinguish item numbers.
+A task page combines its linked issues and pull requests, run history, agent comments, and reviews. In a multi-repository project, use the repository control to distinguish item numbers. A task whose run stored a walkthrough opens on **Walkthrough**, which shows the pull request's newest walkthrough; see [Step outputs](/reference/operator-api/#step-outputs).
 
 Usage includes output and uncached input tokens reported by harnesses. Subscription prices are estimates; an unavailable session price leaves the run without a complete price. usine prices Codex sessions from OpenAI's standard rates, and a model request with more than 272K input tokens at the model's long-context rates. [Read statistics](/guides/read-statistics/) covers task and run aggregates.
 

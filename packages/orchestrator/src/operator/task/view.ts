@@ -3,7 +3,9 @@ import { LoopName } from "@usine/core/loop";
 import { LaneName } from "@usine/config/board";
 import { GitHubLabelName } from "@usine/core/label";
 import { ItemKey, ItemNumber } from "@usine/core/item";
-import { RepositoryName } from "@usine/core/repository";
+import { AttemptId } from "@usine/core/attempt";
+import { CommitSha, RepositoryName } from "@usine/core/repository";
+import { StepOutputName, StepOutputType } from "@usine/core/step/output";
 import { RunId } from "@usine/core/run";
 import { CommentKind } from "@usine/core/step/result";
 import type { RunStoreError } from "@usine/engine/engine";
@@ -99,9 +101,45 @@ export class TaskRunLaneView extends Schema.Class<
 }) {}
 
 /**
+ * A step output that a succeeded Attempt of a Run on one of the Task's Items stored, without its
+ * content. Read the content with runOutput.
+ */
+export class TaskOutputView extends Schema.Class<
+  TaskOutputView,
+  Brand.Brand<"@usine/orchestrator/operator/task/TaskOutputView">
+>("@usine/orchestrator/TaskOutputView")({
+  /** The Run whose Attempt wrote the output. */
+  runId: RunId,
+  /** The succeeded Attempt that wrote the output. */
+  attemptId: AttemptId,
+  /** The output's file-name slug, unique within its Attempt. */
+  name: StepOutputName,
+  /** The opaque type that the agent gave the output, such as `balade.walkthrough`. */
+  type: StepOutputType,
+  /** The commit the output describes, or null when the agent gave none. */
+  commit: Schema.NullOr(CommitSha),
+  /** The uncompressed UTF-8 byte count of the output's JSON content. */
+  size: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** The time the output was first stored, as an ISO 8601 timestamp. */
+  createdAt: Schema.String,
+  /** The Item of the Run that wrote the output. */
+  item: ItemNumber,
+  /**
+   * The pull request the output belongs to: the Run's Item when it is a pull request, or else the
+   * pull request that the Attempt pushed to. Null when neither is known.
+   */
+  pullRequest: Schema.NullOr(ItemNumber),
+  /**
+   * Whether the output names a commit that differs from the last polled head of its pull request.
+   * False when the output has no commit, or its pull request or head is unknown.
+   */
+  stale: Schema.Boolean,
+}) {}
+
+/**
  * One Task (ADR 0008). Tasks have no stored identity; `number` is the originating Item: the
  * earliest issue, or else the earliest pull request. A summary read leaves out `comments`,
- * `attemptChanges`, and `runLanes`, and a representation can hold one page of `runs`.
+ * `attemptChanges`, `runLanes`, and `outputs`, and a representation can hold one page of `runs`.
  */
 export class TaskView extends Schema.Class<
   TaskView,
@@ -159,11 +197,17 @@ export class TaskView extends Schema.Class<
    * current lanes that has a label the Event's Item had. Absent from a summary read.
    */
   runLanes: TaskRunLaneView.pipe(Schema.Array, Schema.optionalKey),
+  /**
+   * The step outputs that the succeeded Attempts of the Task's Runs stored, newest first, without
+   * their content. Absent from a summary read.
+   */
+  outputs: TaskOutputView.pipe(Schema.Array, Schema.optionalKey),
 }) {}
 
 /**
  * How much a task read returns: `summary` reads the Task's Items and Run summaries, and `results`
- * also reads every Run's results for its comments, reviews, and attempt commit ranges.
+ * also reads every Run's results for its comments, reviews, attempt commit ranges, and step
+ * outputs.
  */
 export type TaskReadDepth = "summary" | "results";
 

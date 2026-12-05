@@ -3,6 +3,7 @@ import type { AttemptId } from "@usine/core/attempt";
 import type { StepOutput } from "@usine/core/step/output";
 import { DateTime, Effect, Layer, Option, Order, Ref } from "effect";
 import type { EnginePersistenceError } from "../engine/error.ts";
+import { compress, encodeContent } from "./gzip.ts";
 import { StepOutputStore, StoredStepOutput } from "./store.ts";
 
 // SQLite's binary collation compares UTF-8 bytes, independent of the host locale.
@@ -64,6 +65,14 @@ export const memoryStepOutputLayer = (
           if (!(yield* succeeded(attemptId))) return Option.none();
           const current = yield* Ref.get(state);
           return Option.fromUndefinedOr(current.get(jsonKey([attemptId, name]))?.output);
+        }),
+        readCompressed: Effect.fn("StepOutputStore.readCompressed")(function* (attemptId, name) {
+          yield* Effect.annotateCurrentSpan({ attemptId, name });
+          if (!(yield* succeeded(attemptId))) return Option.none();
+          const stored = (yield* Ref.get(state)).get(jsonKey([attemptId, name]));
+          if (stored === undefined) return Option.none();
+          const gzip = yield* encodeContent(stored.output.content).pipe(Effect.flatMap(compress));
+          return Option.some({ output: stored.ref, gzip });
         }),
       });
     }),

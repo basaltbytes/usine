@@ -54,6 +54,7 @@ const readDeclarations: ReadDeclarations = {
   detail: read,
   runTranscript: read,
   runText: read,
+  runOutput: read,
   githubChanges: read,
   desk: read,
   statistics: read,

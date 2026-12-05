@@ -380,8 +380,13 @@ const Shell = () => {
               {inbox && <InboxButton />}
               <NotificationTray needs={needs} />
             </header>
-            {/* A scroll to a focused element stops below a page's sticky header row. */}
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto has-data-sticky:scroll-pt-16">
+            {/* A scroll to a focused element stops below a page's sticky header row. A page that
+                tracks its scroll position, such as a task's walkthrough, finds this element by
+                `data-scroll-root`. */}
+            <div
+              data-scroll-root
+              className="flex min-h-0 flex-1 flex-col overflow-y-auto has-data-sticky:scroll-pt-16"
+            >
               {data._tag === "NeedsSetup" && (
                 <Alert variant="banner">
                   <WarningIcon weight="fill" className="text-needs-you" />

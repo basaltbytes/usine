@@ -25,12 +25,17 @@ import { playwright } from "@vitest/browser-playwright";
 import { NodeServices } from "@effect/platform-node";
 import { Effect } from "effect";
 import { configDefaults, defineConfig, mergeConfig } from "vitest/config";
-import type { Page, Route } from "playwright";
+import type { Page, Request, Route } from "playwright";
 import vite from "./vite.config.ts";
+import { CONTENT_SECURITY_POLICY } from "../server/src/content-security-policy.ts";
 
 // Set on Workers from infra/hetzner/cloud-init.yaml, which use Debian's Chromium, not Playwright's.
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 const boardMoveRequests = new WeakMap<Page, Array<{ url: string; body: unknown }>>();
+/** Stops the request recording that `recordRequests` started, and returns the recorded URLs. */
+const requestRecorders = new WeakMap<Page, () => Promise<Array<string>>>();
+/** Every URL outside the test server. */
+const EXTERNAL = /^(?!https?:\/\/(localhost|127\.0\.0\.1)[:/])/u;
 const boardHistoryRequests = new WeakMap<Page, Array<string>>();
 const delayedMoves = new WeakMap<Page, Promise<Route>>();
 const delayedRunAgains = new WeakMap<Page, Promise<Route>>();
@@ -127,6 +132,27 @@ export default mergeConfig(
                 executablePath === undefined ? {} : { launchOptions: { executablePath } },
               ),
               commands: {
+                contentSecurityPolicy: async () => CONTENT_SECURITY_POLICY,
+                // Records every request of the page until `recordedRequests`, and fails those that
+                // would leave the test server, so that no test reaches the network.
+                recordRequests: async ({ page }) => {
+                  const requests: Array<string> = [];
+                  const record = (request: Request) => requests.push(request.url());
+                  const abort = (route: Route) => route.abort();
+                  page.on("request", record);
+                  await page.route(EXTERNAL, abort);
+                  requestRecorders.set(page, async () => {
+                    page.off("request", record);
+                    await page.unroute(EXTERNAL, abort);
+                    return requests;
+                  });
+                },
+                // Stops recording, and returns the URLs that the page requested, in order.
+                recordedRequests: async ({ page }) => {
+                  const stop = requestRecorders.get(page);
+                  requestRecorders.delete(page);
+                  return stop === undefined ? [] : stop();
+                },
                 accessResponses,
                 bindingEditorResponses,
                 sessionPermissions: async ({ page }) => {

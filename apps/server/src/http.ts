@@ -21,6 +21,7 @@ import {
 import { Changes } from "./changes/changes.ts";
 import { conditionalReads } from "./conditional-reads.ts";
 import { encodedFile, responseCompression } from "./compression.ts";
+import { stepOutputResponse } from "./step-output.ts";
 import type { StartupListener } from "./listener.ts";
 import { RequestPermissions, InstanceScope, ProjectScope, permits } from "@usine/core/access";
 import { DocumentationApi, operatorOpenApi } from "./openapi.ts";
@@ -99,6 +100,8 @@ const operatorFailure = (error: OperatorError) => {
         return `Cycle budget ask ${error.askId} is no longer open.`;
       case "TranscriptAttemptNotFoundError":
         return `Attempt ${error.attemptId} does not belong to run ${error.runId}.`;
+      case "StepOutputNotFoundError":
+        return `Run ${error.runId} has no output named "${error.output}".`;
       case "LeftoversDiscardRejectedError":
         // No running Attempt: the Worker is back in usine.yaml, or its last Attempt is ending.
         if (error.running === 0)
@@ -513,6 +516,13 @@ const handlers = HttpApiBuilder.group(
             params.part,
             Option.fromUndefinedOr(query.attempt),
             query.offset ?? 0,
+          ),
+        ),
+      )
+      .handleRaw("runOutput", ({ params, request }) =>
+        fromOperator((operator) => operator.runOutput(params.runId, params.name)).pipe(
+          Effect.flatMap((stored) =>
+            stepOutputResponse(request, stored).pipe(Effect.mapError(operatorFailure)),
           ),
         ),
       )

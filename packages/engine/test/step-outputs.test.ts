@@ -2,7 +2,8 @@ import { TestClock } from "effect/testing";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeServices } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { describe, expect, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
+import { gunzipSync } from "node:zlib";
 import { AttemptId } from "@usine/core/attempt";
 import { ItemNumber } from "@usine/core/item";
 import { RepositoryName, CommitSha } from "@usine/core/repository";
@@ -14,7 +15,7 @@ import {
   StepOutputType,
   StepOutputSha256,
 } from "@usine/core/step/output";
-import { Effect, Layer, Option, Ref, Context } from "effect";
+import { Effect, Layer, Option, Ref, Context, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { memoryStepOutputLayer } from "../src/step-outputs/memory.ts";
 import { sqliteStepOutputLayer } from "../src/step-outputs/sqlite.ts";
@@ -86,6 +87,8 @@ for (const [name, fixture] of [
           expect(hiddenRefs).toEqual([]);
           const hiddenBody = yield* store.read(context.attemptId, output.name);
           expect(hiddenBody).toEqual(Option.none());
+          const hiddenCompressed = yield* store.readCompressed(context.attemptId, output.name);
+          expect(hiddenCompressed).toEqual(Option.none());
         }
         yield* outcome(context.attemptId, "Succeeded");
         const original = yield* store.list(context.repository, ItemNumber.make(42), Option.none());
@@ -101,6 +104,13 @@ for (const [name, fixture] of [
         expect(original[0]).not.toHaveProperty("content");
         const body = yield* store.read(context.attemptId, output.name);
         expect(body).toEqual(Option.some(output));
+        const compressed = yield* store.readCompressed(context.attemptId, output.name);
+        assert(Option.isSome(compressed));
+        expect(compressed.value.output).toEqual(original[0]);
+        const content = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(
+          gunzipSync(compressed.value.gzip).toString("utf8"),
+        );
+        expect(content).toEqual(output.content);
         const otherItem = yield* store.list(context.repository, ItemNumber.make(43), Option.none());
         expect(otherItem).toEqual([]);
         const otherType = yield* store.list(
