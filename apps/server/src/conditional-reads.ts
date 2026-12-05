@@ -4,7 +4,10 @@ import { createHash } from "node:crypto";
 import { Effect } from "effect";
 import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
-/** Validates private JSON reads after authorization and response encoding. */
+/**
+ * Validates private JSON reads after authorization and response encoding, except for a response
+ * that has an `ETag` already.
+ */
 export const conditionalReads = HttpRouter.middleware((handler) =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -12,6 +15,8 @@ export const conditionalReads = HttpRouter.middleware((handler) =>
       yield* HttpEffect.appendPreResponseHandler((_, response) => {
         if (
           response.status !== 200 ||
+          // A handler that sets its own validator, as for an immutable representation, keeps it.
+          response.headers.etag !== undefined ||
           response.body._tag !== "Uint8Array" ||
           response.body.contentType !== "application/json"
         )

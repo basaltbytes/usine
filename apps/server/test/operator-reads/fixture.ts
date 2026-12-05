@@ -588,6 +588,10 @@ const checkToolResults = Effect.fn("test.checkToolResults")(function* (
     assert.strictEqual(text, whole, part);
   }
 
+  // The fixture's Runs store no output, so the read answers with a short not-found error.
+  const outputText: string = yield* read("runOutput", { runId, name: "walkthrough" });
+  assert.include(outputText, "StepOutputNotFoundError");
+
   sizes.configurationFull = bytes(full.configurationText);
   const configurationText = yield* succeeded("configuration", {});
   sizes.configurationSummary = bytes(configurationText);
