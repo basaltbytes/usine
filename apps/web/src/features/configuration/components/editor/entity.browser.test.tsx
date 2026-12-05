@@ -940,7 +940,8 @@ it("checks CEL while typing, completes payload fields, previews, saves paused, a
   await condition.fill("item.unknown == 1");
   await expect.element(page.getByText("Unknown field: unknown", { exact: true })).toBeVisible();
   await condition.fill("item.tit");
-  await button("item.title").click();
+  await userEvent.keyboard("{Control>} {/Control}");
+  await page.getByRole("option", { name: "item.title", exact: true }).click();
   await expect.element(condition).toHaveValue("item.title");
   await condition.fill('item.state == "OPEN"');
   const priority = 'item.labels.nodes.exists(l, l.name == "low-priority") ? -1 : 0';

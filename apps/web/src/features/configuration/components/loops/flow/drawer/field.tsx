@@ -3,6 +3,7 @@ import { cn } from "~/lib/utils";
 
 type FieldProps = {
   readonly label: string;
+  /** Text under the control. An empty hint keeps its line, so a hint that changes moves nothing. */
   readonly hint?: ReactNode;
   /** The server's problems with the field, under it. */
   readonly problems?: ReadonlyArray<string>;
@@ -20,7 +21,7 @@ export const Field = ({ label, hint, problems = [], children, className }: Field
         {label}
       </label>
       {children(id)}
-      {hint !== undefined && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {hint !== undefined && <p className="min-h-4 text-xs text-muted-foreground">{hint}</p>}
       <Problems messages={problems} />
     </div>
   );

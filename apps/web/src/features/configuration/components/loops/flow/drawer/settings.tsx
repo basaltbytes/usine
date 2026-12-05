@@ -1,6 +1,5 @@
 import type { Schema } from "effect";
 import { Checkbox } from "~/components/ui/checkbox";
-import { Input } from "~/components/ui/input";
 import { NativeSelect } from "~/components/ui/native-select";
 import { ExpressionField } from "~/features/configuration/components/forms/loop/expression";
 import { shortName } from "~/features/configuration/lib/flow/model";
@@ -65,7 +64,7 @@ type SettingsFieldsProps = {
   readonly problems: ReadonlyArray<FormProblem>;
 };
 
-/** Everything else a loop has: approval, CI, cycles, permissions, step, priority. */
+/** Everything else a loop has: approval, CI, cycles, permissions, priority. */
 export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) => {
   const { editable, setField } = useFlow();
   const name = entry.loop.name;
@@ -82,7 +81,7 @@ export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) 
     <div className="grid gap-x-4 gap-y-5">
       <Field
         label={copy.approval}
-        hint={mode === "condition" ? undefined : copy.approvalHint}
+        hint={copy.approvalHints[mode]}
         problems={mode === "condition" ? [] : messagesAt(problems, "approval")}
       >
         {(id) =>
@@ -228,58 +227,37 @@ export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) 
           )
         }
       </Field>
-      <Field label={copy.step} hint={copy.stepHint} problems={messagesAt(problems, "step")}>
-        {(id) =>
-          editable ? (
-            <Input
-              id={id}
-              value={stringValue(value.step)}
-              spellCheck={false}
-              autoComplete="off"
-              variant="code"
-              onChange={(event) => set("step", event.target.value)}
-            />
-          ) : (
-            <p id={id} className="font-mono text-sm">
-              {stringValue(value.step)}
-            </p>
-          )
-        }
-      </Field>
-      <Field
-        label={copy.priority}
-        hint={copy.priorityHint}
-        problems={messagesAt(problems, "priority")}
-      >
-        {(id) =>
-          editable ? (
-            <Input
-              id={id}
-              value={priority._tag === "Some" ? String(priority.value) : ""}
-              spellCheck={false}
-              autoComplete="off"
-              placeholder={copy.priorityPlaceholder}
-              variant="code"
-              onChange={(event) => {
-                const text = event.target.value.trim();
-                set(
-                  "priority",
-                  text === ""
-                    ? { _tag: "None" }
-                    : {
-                        _tag: "Some",
-                        value: /^-?\d+$/u.test(text) ? Number(text) : event.target.value,
-                      },
-                );
-              }}
-            />
-          ) : (
+      {editable ? (
+        <ExpressionField
+          value={{ priority: priority._tag === "Some" ? String(priority.value) : "" }}
+          problems={problems.map((problem) =>
+            problem.path[0] === "priority" ? { ...problem, path: ["priority"] } : problem,
+          )}
+          onChange={(next) => {
+            const typed = stringValue(next.priority);
+            const text = typed.trim();
+            set(
+              "priority",
+              text === ""
+                ? { _tag: "None" }
+                : { _tag: "Some", value: /^-?\d+$/u.test(text) ? Number(text) : typed },
+            );
+          }}
+          path="priority"
+          label={copy.priority}
+          stream={stream}
+          hint={copy.priorityHint}
+          short
+        />
+      ) : (
+        <Field label={copy.priority}>
+          {(id) => (
             <p id={id} className="font-mono text-sm">
               {priority._tag === "Some" ? String(priority.value) : "0"}
             </p>
-          )
-        }
-      </Field>
+          )}
+        </Field>
+      )}
     </div>
   );
 };

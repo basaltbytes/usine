@@ -147,7 +147,10 @@ export const useLoopDrafts = (project: ProjectId) => {
       return rename === null ? [] : [rename];
     });
     void client.fetchQuery({ ...entityQuery(entityKey("loop", loop)), staleTime: 0 }).then(
-      (read) => setDrafts((current) => withDraft(current, loop, reloadedDraft(read, renames))),
+      (read) => {
+        setSummary(null);
+        setDrafts((current) => withDraft(current, loop, reloadedDraft(read, renames)));
+      },
       // The conflict's own read of the loop shows the error, and the draft stays as it was.
       () => undefined,
     );
@@ -161,6 +164,7 @@ export const useLoopDrafts = (project: ProjectId) => {
     const rename = draft === undefined ? null : draftRename(draft);
     void client.fetchQuery({ ...configurationQuery(), staleTime: 0 }).then(
       () => {
+        setSummary(null);
         setLabels((current) => {
           const kept = new Map(current);
           kept.delete(key);
@@ -178,7 +182,10 @@ export const useLoopDrafts = (project: ProjectId) => {
   const reloadLanes = () => {
     if (lanes === null) return;
     void client.fetchQuery({ ...entityQuery(lanes.read.key), staleTime: 0 }).then(
-      () => setLanes(null),
+      () => {
+        setSummary(null);
+        setLanes(null);
+      },
       () => undefined,
     );
   };
