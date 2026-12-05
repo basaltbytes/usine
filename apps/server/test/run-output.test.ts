@@ -36,6 +36,11 @@ const stored = {
   }),
   gzip: new Uint8Array(gzipSync(text)),
 };
+// A stored body that isn't gzip, as a damaged database row would hold.
+const corrupt = {
+  output: StoredStepOutput.make({ ...stored.output, name: StepOutputName.make("corrupt") }),
+  gzip: new Uint8Array([1, 2, 3, 4, 5]),
+};
 
 const app = HttpRouter.toWebHandler(
   Layer.merge(apiRoutes, responseCompression).pipe(
@@ -43,9 +48,13 @@ const app = HttpRouter.toWebHandler(
     HttpRouter.provideRequest(
       Layer.mock(Operator)({
         runOutput: (run, output) =>
-          run === runId && output === stored.output.name
-            ? Effect.succeed(stored)
-            : Effect.fail(StepOutputNotFoundError.make({ runId: run, output })),
+          run !== runId
+            ? Effect.fail(StepOutputNotFoundError.make({ runId: run, output }))
+            : output === stored.output.name
+              ? Effect.succeed(stored)
+              : output === corrupt.output.name
+                ? Effect.succeed(corrupt)
+                : Effect.fail(StepOutputNotFoundError.make({ runId: run, output })),
       }),
     ),
   ),
@@ -103,6 +112,15 @@ it.live("serves an output's stored gzip body with a validator that never changes
     const changedBody = yield* bytes(changed);
     assert.deepStrictEqual(changedBody, stored.gzip);
     assert.strictEqual(gunzipSync(stored.gzip).toString("utf8"), text);
+  }),
+);
+
+it.live("fails with EnginePersistenceError for a corrupt body read without gzip", () =>
+  Effect.gen(function* () {
+    const failed = yield* read(`/api/runs/${runId}/outputs/corrupt`);
+    assert.strictEqual(failed.status, 500);
+    const body = yield* Effect.promise(() => failed.json());
+    assert.strictEqual(body.error, "EnginePersistenceError");
   }),
 );
 
