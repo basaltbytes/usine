@@ -1,3 +1,4 @@
+import { CheckRunName } from "@usine/core/check-run";
 import { CiPolicy } from "@usine/core/ci";
 import { AgentName } from "@usine/core/agent";
 import { CycleLimit, DEFAULT_CYCLE_LIMIT } from "@usine/core/cycle-budget";
@@ -22,6 +23,7 @@ import { environmentFor } from "./payload-slices.ts";
 import { InstancePath, ConfigFileError } from "./file.ts";
 import { ConfigurationEntity } from "./configuration/entity.ts";
 import {
+  checkOnPullRequestLoops,
   ciOutcomesOnPullRequestLoops,
   ciWithGreenLabels,
   disjointLabelChanges,
@@ -172,6 +174,14 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
       Schema.withConstructorDefault(Effect.succeedNone),
     ),
     /**
+     * The name of the check run that usine posts on the head of the pull request that started each
+     * run, or `None`. Only pull request loops set it.
+     */
+    check: Schema.Option(CheckRunName).pipe(
+      Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
+      Schema.withConstructorDefault(Effect.succeedNone),
+    ),
+    /**
      * The label changes that usine applies at the start of an attempt, on a question or blocker,
      * when CI passes, and for the run's outcome, or `None` when the loop leaves labels to the
      * agent.
@@ -195,6 +205,7 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
     body: PromptTemplate,
   }).check(
     scheduleWithoutLabels("labels"),
+    checkOnPullRequestLoops("check"),
     ciWithGreenLabels(["labels", "onGreen"]),
     pullRequestGreenLabels(["labels", "onGreen", "pullRequest"]),
     ciOutcomesOnPullRequestLoops(["labels", "outcomes"]),

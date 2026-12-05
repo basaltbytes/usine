@@ -1,3 +1,4 @@
+import { CheckRunName } from "@usine/core/check-run";
 import { catalog } from "@usine/agents/harness";
 import { boardRepositories, loopProject, repositoryProject } from "./project/operations.ts";
 import type { Project } from "./project/project.ts";
@@ -36,6 +37,7 @@ import {
   UndeclaredLabelChangeWarning,
 } from "./instance/diagnostics.ts";
 import {
+  checkOnPullRequestLoops,
   ciOutcomesOnPullRequestLoops,
   ciWithGreenLabels,
   disjointLabelChanges,
@@ -150,10 +152,12 @@ class LoopFrontmatter extends Schema.Class<
         }),
       ),
     ),
+    check: Schema.OptionFromOptionalKey(CheckRunName),
     labels: Schema.OptionFromOptionalKey(LoopLabelsFromYaml),
     priority: Schema.OptionFromOptionalKey(LoopPriority),
   }).check(
     scheduleWithoutLabels("labels"),
+    checkOnPullRequestLoops("check"),
     ciWithGreenLabels(["labels", "on_green"]),
     pullRequestGreenLabels(["labels", "on_green", "pull_request"]),
     ciOutcomesOnPullRequestLoops(["labels", "outcomes"]),
