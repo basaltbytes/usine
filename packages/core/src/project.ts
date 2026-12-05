@@ -16,3 +16,14 @@ export const qualifyingProject = (identifier: string): Option.Option<ProjectId> 
   const end = identifier.indexOf("/");
   return end < 0 ? Option.none() : Schema.decodeOption(ProjectId)(identifier.slice(0, end));
 };
+
+/**
+ * Returns the project slug derived from the repository name `repository`, such as
+ * `acme-widgets-js` for `Acme/Widgets.js`. Returns an empty string for a name without a letter or
+ * digit.
+ */
+export const repositoryProjectSlug = (repository: string): string =>
+  repository
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/gu, "-")
+    .replaceAll(/^-|-$/gu, "");

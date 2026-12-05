@@ -16,6 +16,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { type AppSlug, GitHubApp } from "./github-app.ts";
 import { type GitHubAppError, isRefusal } from "./error.ts";
 import { queryGraphql } from "./graphql.ts";
+import type { InstallationToken } from "./installation.ts";
 import { retryTransientRequest } from "./retry.ts";
 import { API_ROOT, authorized, invalidResponse, statusError, transportError } from "./http.ts";
 import { ActionsJob, FAILED_CONCLUSIONS, failedStepsExcerpt } from "./actions-log.ts";
@@ -203,15 +204,21 @@ const rollupState = (contexts: ReadonlyArray<RollupContext>): string | undefined
       : "SUCCESS";
 };
 
+const RollupContexts = Schema.Struct({
+  pageInfo: Schema.Struct({ hasNextPage: Schema.Boolean, endCursor: Schema.NullOr(Schema.String) }),
+  nodes: RollupContext.pipe(Schema.NullOr, Schema.Array),
+});
+type RollupContexts = typeof RollupContexts.Type;
 const StatusCheckRollup = Schema.Struct({
   state: Schema.String,
-  contexts: Schema.optionalKey(
-    Schema.Struct({
-      totalCount: Schema.Int,
-      nodes: RollupContext.pipe(Schema.NullOr, Schema.Array),
-    }),
-  ),
+  contexts: Schema.optionalKey(RollupContexts),
 });
+const ROLLUP_CONTEXTS_FIELDS = `pageInfo { hasNextPage endCursor }
+          nodes {
+            __typename
+            ... on CheckRun { status conclusion checkSuite { app { slug } } }
+            ... on StatusContext { state }
+          }`;
 
 const Head = Schema.Struct({
   repository: Schema.NullOr(
@@ -237,11 +244,34 @@ const HEAD_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
       statusCheckRollup {
         state
         contexts(first: ${ROLLUP_CONTEXT_LIMIT}) {
-          totalCount
-          nodes {
-            __typename
-            ... on CheckRun { status conclusion checkSuite { app { slug } } }
-            ... on StatusContext { state }
+          ${ROLLUP_CONTEXTS_FIELDS}
+        }
+      }
+    }
+  }
+}`;
+const CommitRollupContexts = Schema.Struct({
+  repository: Schema.NullOr(
+    Schema.Struct({
+      object: Schema.NullOr(
+        Schema.Struct({
+          statusCheckRollup: Schema.Struct({ contexts: RollupContexts }).pipe(
+            Schema.NullOr,
+            Schema.optionalKey,
+          ),
+        }),
+      ),
+    }),
+  ),
+});
+/** Reads the rollup contexts of a commit after the cursor `after`. */
+const ROLLUP_CONTEXTS_QUERY = `query($owner: String!, $name: String!, $head: GitObjectID!, $after: String!) {
+  repository(owner: $owner, name: $name) {
+    object(oid: $head) {
+      ... on Commit {
+        statusCheckRollup {
+          contexts(first: ${ROLLUP_CONTEXT_LIMIT}, after: $after) {
+            ${ROLLUP_CONTEXTS_FIELDS}
           }
         }
       }
@@ -531,7 +561,7 @@ export class GitHubChecks extends Context.Service<
         );
         const own = all.filter((run) => run.app?.slug === appSlug);
         if (own.length > 0)
-          yield* Effect.logDebug("Left out the check runs that usine posted on the head", {
+          yield* Effect.logInfo("Left out the check runs that usine posted on the head", {
             head,
             checkRuns: own.length,
           });
@@ -588,32 +618,67 @@ export class GitHubChecks extends Context.Service<
           }),
         );
       /**
-       * Returns the rollup state of the head's checks without the check runs that the App posted,
-       * so that a check run of usine's own never holds or fails a CI wait. Keeps GitHub's state
-       * when the rollup has more contexts than the query reads.
+       * Returns the contexts of the rollup of `head` that follow the first page, `contexts`.
+       * Returns `None` when GitHub no longer reports the rollup of `head`.
+       */
+      const remainingContexts = Effect.fn("GitHubChecks.remainingContexts")(function* (
+        token: InstallationToken,
+        repository: { readonly owner: string; readonly name: string },
+        head: CommitSha,
+        contexts: RollupContexts,
+      ) {
+        const nodes: Array<RollupContext | null> = [];
+        let page = contexts.pageInfo;
+        while (page.hasNextPage && page.endCursor !== null) {
+          const result = yield* queryGraphql(
+            http,
+            token,
+            "read-ci-checks",
+            ROLLUP_CONTEXTS_QUERY,
+            { ...repository, head, after: page.endCursor },
+            CommitRollupContexts,
+          );
+          const next = result.repository?.object?.statusCheckRollup?.contexts;
+          if (next === undefined) return Option.none<ReadonlyArray<RollupContext | null>>();
+          nodes.push(...next.nodes);
+          page = next.pageInfo;
+        }
+        return Option.some<ReadonlyArray<RollupContext | null>>(nodes);
+      });
+      /**
+       * Returns the rollup state of the checks of `head` without the check runs that the App
+       * posted, so that a check run of usine's own never holds or fails a CI wait. Reads every
+       * page of a rollup that hasn't succeeded.
        */
       const ciRollupState = Effect.fn("GitHubChecks.ciRollupState")(function* (
+        token: InstallationToken,
+        repository: { readonly owner: string; readonly name: string },
+        head: CommitSha,
         rollup: typeof StatusCheckRollup.Type | null,
       ) {
         if (rollup === null) return undefined;
         const { appSlug } = yield* app.installation;
-        const nodes = rollup.contexts?.nodes ?? [];
-        if (!nodes.some(postedBy(appSlug))) return rollup.state;
-        const total = rollup.contexts?.totalCount ?? 0;
-        if (total > nodes.length) {
+        const contexts = rollup.contexts;
+        if (contexts === undefined || rollup.state === "SUCCESS") return rollup.state;
+        const remaining = yield* remainingContexts(token, repository, head, contexts);
+        if (Option.isNone(remaining)) {
           yield* Effect.logWarning(
-            "The head has more checks than usine reads; its CI state includes usine's check runs",
-            { contexts: total, read: nodes.length },
+            "Read only the first page of the head's checks; its CI state includes usine's check runs",
+            { head, read: contexts.nodes.length },
           );
           return rollup.state;
         }
+        const nodes = [...contexts.nodes, ...remaining.value];
+        if (!nodes.some(postedBy(appSlug))) return rollup.state;
         const others = nodes.filter(
           (node): node is RollupContext => node !== null && !postedBy(appSlug)(node),
         );
         const state = rollupState(others);
-        yield* Effect.logDebug("Left out the check runs that usine posted from the CI state", {
+        yield* Effect.logInfo("Left out the check runs that usine posted from the CI state", {
+          head,
           rollup: rollup.state,
           state: state ?? "none",
+          contexts: nodes.length,
         });
         return state;
       });
@@ -829,7 +894,12 @@ export class GitHubChecks extends Context.Service<
               "read-ci-checks",
               "The pull request awaiting CI is unavailable",
             );
-          const state = yield* ciRollupState(pr.statusCheckRollup);
+          const state = yield* ciRollupState(
+            installationToken,
+            { owner, name },
+            pr.headRefOid,
+            pr.statusCheckRollup,
+          );
           const pullRequestState =
             pr.state === "OPEN" ? "open" : pr.state === "MERGED" ? "merged" : "closed";
           // GitHub's schema makes both `headRef` and its `target` nullable.

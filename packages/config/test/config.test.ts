@@ -1728,6 +1728,22 @@ workers:
         expect(stored.problems).toEqual([]);
         expect(Option.map(stored.loop, ({ check }) => check)).toEqual(Option.some(Option.none()));
 
+        // A stored loop, from the web UI or the operator API, is checked against the same rule.
+        for (const trigger of [
+          { on: "issue", if: "true" },
+          { on: "schedule", cron: "0 3 * * *", if: "true" },
+        ]) {
+          const refused = yield* parser.checkLoopDraft(
+            InstancePath.make("loops/walkthrough.md"),
+            { value: { ...json, trigger } },
+            Option.none(),
+          );
+          expect(Option.isNone(refused.loop)).toBe(true);
+          expect(refused.problems.map(({ message }) => message).join("\n")).toContain(
+            `Expected no check on ${trigger.on === "issue" ? "an issue" : "a schedule"} loop`,
+          );
+        }
+
         for (const [file, trigger, stream] of [
           ["loops/develop.md", "trigger:\n  on: issue\n  if: 'true'\n", "an issue"],
           [

@@ -23,13 +23,16 @@ export const checkRunAttentionFor = (
       Option.match(check, { onNone: () => [], onSome: (value) => [{ loop: name, check: value }] }),
     );
     if (checked.length === 0 || Option.isNone(app)) return overview;
-    const installation = yield* app.value.installation.pipe(Effect.option);
-    if (Option.isNone(installation)) {
-      yield* Effect.logDebug(
-        "Read no checks: write grant for the check run attention: the installation is unavailable",
-      );
-      return overview;
-    }
+    const installation = yield* app.value.installation.pipe(
+      Effect.tapError((error) =>
+        Effect.logWarning(
+          "Added no check run attention: the GitHub App installation can't be read",
+          { errorTag: error._tag, message: error.message },
+        ),
+      ),
+      Effect.option,
+    );
+    if (Option.isNone(installation)) return overview;
     if (installation.value.checks === "granted") return overview;
     yield* Effect.logDebug("The installation withholds checks: write; loops name a check run", {
       loops: checked.map(({ loop }) => loop),

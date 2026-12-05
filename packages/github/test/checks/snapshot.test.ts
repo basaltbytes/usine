@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { ItemNumber } from "@usine/core/item";
 import { Effect } from "effect";
 import { GitHubChecks } from "../../src/checks.ts";
-import { head, json, repository, withClient } from "./support.ts";
+import { head, json, repository, withClient, withClientRequest } from "./support.ts";
 
 it.effect.each([
   { mergeable: "CONFLICTING", rollup: null, expected: "conflict" },
@@ -155,6 +155,15 @@ it.effect.each([
     contexts: [checkRun("other-app", "COMPLETED", "TIMED_OUT")],
     expected: "failure",
   },
+  {
+    case: "a usine check run beside a failed job",
+    rollup: "FAILURE",
+    contexts: [
+      checkRun("github-actions", "COMPLETED", "FAILURE"),
+      checkRun("usine-basaltbytes", "COMPLETED", "SUCCESS"),
+    ],
+    expected: "failure",
+  },
 ])(
   "leaves the check runs that usine posted out of the CI state: $case",
   ({ rollup, contexts, expected }) =>
@@ -174,7 +183,10 @@ it.effect.each([
                   mergeable: "MERGEABLE",
                   statusCheckRollup: {
                     state: rollup,
-                    contexts: { totalCount: contexts.length, nodes: contexts },
+                    contexts: {
+                      pageInfo: { hasNextPage: false, endCursor: null },
+                      nodes: contexts,
+                    },
                   },
                 },
               },
@@ -183,4 +195,75 @@ it.effect.each([
         ),
       ),
     ),
+);
+
+const succeededJobs = (count: number) =>
+  Array.from({ length: count }, () => checkRun("github-actions", "COMPLETED", "SUCCESS"));
+
+it.effect.each([
+  {
+    case: "a failed usine check run on a later page",
+    first: succeededJobs(100),
+    later: [checkRun("usine-basaltbytes", "COMPLETED", "FAILURE"), ...succeededJobs(3)],
+    expected: "success",
+  },
+  {
+    case: "a failed job on a later page beside a usine check run",
+    first: [checkRun("usine-basaltbytes", "COMPLETED", "FAILURE"), ...succeededJobs(99)],
+    later: [checkRun("github-actions", "COMPLETED", "FAILURE")],
+    expected: "failure",
+  },
+])(
+  "reads every page of the head's checks before it leaves usine's out: $case",
+  ({ first, later, expected }) => {
+    const pages: Array<unknown> = [];
+    return Effect.gen(function* () {
+      const snapshot = yield* (yield* GitHubChecks).snapshot(repository, ItemNumber.make(815));
+      assert.strictEqual(snapshot.state, expected);
+      assert.deepStrictEqual(pages, [
+        { owner: "basaltbytes", name: "usine", head, after: "page-1" },
+      ]);
+    }).pipe(
+      Effect.provide(
+        withClientRequest((body) => {
+          if (body.query.includes("object(oid: $head)")) {
+            pages.push(body.variables);
+            return json({
+              data: {
+                repository: {
+                  object: {
+                    statusCheckRollup: {
+                      contexts: {
+                        pageInfo: { hasNextPage: false, endCursor: "page-2" },
+                        nodes: later,
+                      },
+                    },
+                  },
+                },
+              },
+            });
+          }
+          return json({
+            data: {
+              repository: {
+                pullRequest: {
+                  state: "OPEN",
+                  headRefOid: head,
+                  headRef: { target: { oid: head } },
+                  mergeable: "MERGEABLE",
+                  statusCheckRollup: {
+                    state: "FAILURE",
+                    contexts: {
+                      pageInfo: { hasNextPage: true, endCursor: "page-1" },
+                      nodes: first,
+                    },
+                  },
+                },
+              },
+            },
+          });
+        }),
+      ),
+    );
+  },
 );

@@ -2,6 +2,7 @@ import type { CheckRunName, CheckRunState } from "@usine/core/check-run";
 import { ChangeBus } from "@usine/core/changes";
 import { GitHubItemKey, type ItemNumber } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
+import { qualifyingProject, repositoryProjectSlug } from "@usine/core/project";
 import type { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import type { RunState } from "@usine/core/run/state";
@@ -85,8 +86,8 @@ const reportText = (state: CheckRunState, loop: LoopName) => {
 
 /**
  * Returns the Details link of a Run's check run: the task page of its pull request, on the
- * walkthrough tab, at `origin`. The project is the prefix of a qualified Loop name, or else
- * derived from the repository as the web UI derives it.
+ * walkthrough tab, at `origin`. The project is the one that qualifies the Loop name, or else the
+ * one derived from the repository.
  */
 export const taskPageUrl = (
   origin: URL,
@@ -94,14 +95,9 @@ export const taskPageUrl = (
   repository: RepositoryName,
   item: ItemNumber,
 ): URL => {
-  const [prefix, name] = loop.split("/");
-  const project =
-    name === undefined || prefix === undefined
-      ? repository
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/gu, "-")
-          .replace(/^-|-$/gu, "")
-      : prefix;
+  const project = Option.getOrElse(qualifyingProject(loop), () =>
+    repositoryProjectSlug(repository),
+  );
   const url = new URL(`/projects/${encodeURIComponent(project)}/tasks/${item}`, origin);
   url.searchParams.set("repository", repository);
   url.searchParams.set("tab", "walkthrough");
@@ -196,6 +192,9 @@ export class RunChecks extends Context.Service<
         );
       });
 
+      // The Runs whose in-progress check run was skipped and logged as withheld, so that later
+      // changes and sweeps of a running Run don't log the same skip again.
+      const withheldInProgress = new Set<RunId>();
       const reconcileRun = Effect.fn("RunChecks.reconcile")(function* (runId: RunId) {
         yield* Effect.annotateCurrentSpan({ runId });
         const found = yield* records.target(runId);
@@ -226,10 +225,12 @@ export class RunChecks extends Context.Service<
           hasOutput(target.loop, target.repository, number, head),
         );
         if (Option.isNone(desired)) {
-          yield* Effect.logDebug("Posted no check run: no Attempt of the Run started", fields);
+          yield* Effect.logInfo("Posted no check run: no Attempt of the Run started", fields);
           return;
         }
         const state = desired.value;
+        const loggedWithheld = withheldInProgress.has(runId);
+        if (state !== "in_progress") withheldInProgress.delete(runId);
         if (Option.exists(posted, (record) => record.state === state)) return;
         if (Option.isNone(posted) && state === "cancelled") {
           yield* Effect.logInfo(
@@ -239,12 +240,13 @@ export class RunChecks extends Context.Service<
           return;
         }
         const installation = yield* app.installation;
-        // Needs attention reports the withheld grant once per Loop; this skip repeats per change.
         if (installation.checks === "withheld") {
-          yield* Effect.logDebug(
-            "Posted no check run: the GitHub App installation withholds checks: write",
-            { ...fields, desired: state },
-          );
+          if (!(loggedWithheld && state === "in_progress"))
+            yield* Effect.logInfo(
+              "Posted no check run: the GitHub App installation withholds checks: write",
+              { ...fields, desired: state },
+            );
+          if (state === "in_progress") withheldInProgress.add(runId);
           return;
         }
         yield* post(target, check, head, number, state, posted);
@@ -287,16 +289,14 @@ export class RunChecks extends Context.Service<
 
       // One fiber posts every check run, so two changes of a Run never create two check runs.
       yield* Queue.take(queue).pipe(Effect.flatMap(reconcile), Effect.forever, Effect.forkScoped);
-      const bus = yield* ChangeBus;
-      yield* Effect.gen(function* () {
-        const { live } = yield* bus.open;
-        yield* Stream.runForEach(live, ({ changes }) =>
-          Queue.offerAll(
-            queue,
-            changes.flatMap(({ target }) => (target.kind === "run" ? [RunId.make(target.id)] : [])),
-          ),
-        );
-      }).pipe(Effect.scoped, Effect.forkScoped);
+      // Subscribes before the layer is built, so that no change published after it is missed.
+      const { live } = yield* (yield* ChangeBus).open;
+      yield* Stream.runForEach(live, ({ changes }) =>
+        Queue.offerAll(
+          queue,
+          changes.flatMap(({ target }) => (target.kind === "run" ? [RunId.make(target.id)] : [])),
+        ),
+      ).pipe(Effect.forkScoped);
       yield* sweep.pipe(Effect.repeat(Schedule.spaced(SWEEP_INTERVAL)), Effect.forkScoped);
       return RunChecks.of({ reconcile, sweep });
     }),

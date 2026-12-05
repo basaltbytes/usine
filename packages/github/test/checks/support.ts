@@ -1,6 +1,6 @@
 import { jsonKey } from "@usine/core/json-key";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
-import { DateTime, Effect, Layer, Redacted, type Schema } from "effect";
+import { DateTime, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { GitHubApp } from "../../src/github-app.ts";
 import { GitHubChecks } from "../../src/checks.ts";
@@ -48,6 +48,27 @@ export const withClient = (respond: (url: string) => Response) =>
         HttpClient.HttpClient,
         HttpClient.make((request) =>
           Effect.succeed(HttpClientResponse.fromWeb(request, respond(request.url))),
+        ),
+      ),
+    ),
+  );
+const GraphqlRequest = Schema.Struct({ query: Schema.String, variables: Schema.Unknown });
+const decodeGraphqlRequest = Schema.decodeEffect(Schema.fromJsonString(GraphqlRequest));
+
+/** Provides `GitHubChecks` with a client that answers each GraphQL request from its body. */
+export const withClientRequest = (respond: (body: typeof GraphqlRequest.Type) => Response) =>
+  GitHubChecks.layer.pipe(
+    Layer.provide(appLayer),
+    Layer.provide(
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          decodeGraphqlRequest(
+            request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "",
+          ).pipe(
+            Effect.orDie,
+            Effect.map((body) => HttpClientResponse.fromWeb(request, respond(body))),
+          ),
         ),
       ),
     ),

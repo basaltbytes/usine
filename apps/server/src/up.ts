@@ -331,6 +331,10 @@ const start = Effect.fnUntraced(function* (
   );
 });
 
+/** Returns the origin of the instance's web UI: `origin` when set, else loopback on `port`. */
+export const uiOrigin = (origin: Option.Option<UiOrigin>, port: number): UiOrigin =>
+  Option.getOrElse(origin, () => UiOrigin.make(`http://127.0.0.1:${port}`));
+
 export const up = (command: UpCommand) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -412,7 +416,7 @@ export const up = (command: UpCommand) =>
         const localToken = yield* writeAdminToken(directory);
         const authContext = yield* Layer.build(
           authenticationLayer({
-            origin: Option.getOrElse(origin, () => UiOrigin.make(`http://127.0.0.1:${port}`)),
+            origin: uiOrigin(origin, port),
             origins: config.auth.origins,
             localToken,
             trustedProxies: config.auth.trustedProxies,
@@ -444,10 +448,7 @@ export const up = (command: UpCommand) =>
           Effect.forever,
           Effect.provideService(CurrentInstance, instances),
           // A check run's Details link opens the task page at the UI's origin.
-          Effect.provideService(
-            InstanceOrigin,
-            Option.some(new URL(Option.getOrElse(origin, () => `http://127.0.0.1:${port}`))),
-          ),
+          Effect.provideService(InstanceOrigin, Option.some(new URL(uiOrigin(origin, port)))),
           Effect.provideContext(tracer),
           Effect.provideContext(configurationContext),
         );

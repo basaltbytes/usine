@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";
+import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { CheckRunId, CheckRunName, type CheckRunState } from "@usine/core/check-run";
 import { ItemKey, ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
@@ -20,6 +21,7 @@ import type { CheckRunReport } from "@usine/github/check-writer";
 import { GitHubCheckWriter } from "@usine/github/check-writer";
 import { AppSlug, GitHubApp, Installation, InstallationId } from "@usine/github/github-app";
 import { Effect, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { checkRunAttentionFor } from "../src/operator/check-runs.ts";
 import { ReadyOverview } from "../src/operator/overview/view.ts";
 import { InstanceOrigin, RunChecks, taskPageUrl } from "../src/run-checks.ts";
@@ -40,11 +42,15 @@ interface Posted {
   readonly detailsUrl: string | undefined;
 }
 
-/** A store of Run targets and check run records, with every target settled for the sweep. */
-const recordsLayer = (targets: Map<RunId, RunCheckTarget>, records: Map<RunId, RunCheckRun>) =>
+/** A store of Run targets and check run records, whose sweep lists the Runs in `unsettled`. */
+const recordsLayer = (
+  targets: Map<RunId, RunCheckTarget>,
+  records: Map<RunId, RunCheckRun>,
+  unsettled: Set<RunId>,
+) =>
   Layer.succeed(RunCheckRuns)({
     target: (runId) => Effect.succeed(Option.fromUndefinedOr(targets.get(runId))),
-    unsettled: Effect.succeed([]),
+    unsettled: Effect.sync(() => [...unsettled]),
     get: (runId) => Effect.succeed(Option.fromUndefinedOr(records.get(runId))),
     save: (record) => Effect.sync(() => void records.set(record.runId, record)),
   });
@@ -106,15 +112,31 @@ const target = (runId: RunId, state: RunState.RunState, runLoop = loop) =>
 const harness = (app: Layer.Layer<GitHubApp> = testAppLayer) => {
   const targets = new Map<RunId, RunCheckTarget>();
   const records = new Map<RunId, RunCheckRun>();
+  const unsettled = new Set<RunId>();
   const posted: Array<Posted> = [];
   const layer = RunChecks.layer.pipe(
     Layer.provideMerge(memoryStepOutputLayer(() => Effect.succeed(true))),
-    Layer.provide(recordsLayer(targets, records)),
+    Layer.provideMerge(changeBusLayer),
+    Layer.provide(recordsLayer(targets, records, unsettled)),
     Layer.provide(writerLayer(posted)),
     Layer.provide(app),
   );
-  return { targets, records, posted, layer };
+  return { targets, records, unsettled, posted, layer };
 };
+
+/** Lets the reconciler's fibers run until `posted` holds `count` posts. */
+const awaitPosts = (posted: ReadonlyArray<Posted>, count: number) =>
+  Effect.gen(function* () {
+    for (let turn = 0; turn < 1000 && posted.length < count; turn++) yield* Effect.yieldNow;
+    assert.isAtLeast(posted.length, count, "the reconciler posted too few check runs");
+  });
+
+/** Publishes a change of the Run `runId`, as a committed write of the Run does. */
+const publishRunChange = (runId: RunId) =>
+  Effect.gen(function* () {
+    const bus = yield* ChangeBus;
+    yield* bus.publish([{ audience: { _tag: "Readers" }, target: { kind: "run", id: runId } }]);
+  });
 
 const storeOutput = (runId: RunId, commit: CommitSha) =>
   Effect.gen(function* () {
@@ -141,6 +163,59 @@ const storeOutput = (runId: RunId, commit: CommitSha) =>
   });
 
 describe("run check runs", () => {
+  it.effect("posts the check run of each Run that the change bus reports, once per state", () => {
+    const { targets, records, posted, layer } = harness();
+    const runId = RunId.make("changed");
+    const later = RunId.make("later");
+    return Effect.gen(function* () {
+      yield* RunChecks;
+      targets.set(runId, target(runId, RunState.Running.make()));
+      targets.set(later, target(later, RunState.Running.make()));
+      yield* publishRunChange(runId);
+      yield* publishRunChange(runId);
+      // One fiber reconciles changes in order, so the later Run's post follows both changes.
+      yield* publishRunChange(later);
+      yield* awaitPosts(posted, 2);
+
+      assert.deepStrictEqual(
+        posted.map(({ operation, state }) => ({ operation, state })),
+        [
+          { operation: "create", state: "in_progress" },
+          { operation: "create", state: "in_progress" },
+        ],
+      );
+      assert.strictEqual(records.get(runId)?.checkRunId, CheckRunId.make(1));
+      assert.strictEqual(records.get(later)?.checkRunId, CheckRunId.make(2));
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("sweeps the Runs with an unsettled check run at start and every five minutes", () => {
+    const { targets, unsettled, posted, layer } = harness();
+    const first = RunId.make("unsettled-at-start");
+    const missed = RunId.make("missed");
+    targets.set(first, target(first, RunState.Running.make()));
+    unsettled.add(first);
+    return Effect.gen(function* () {
+      yield* RunChecks;
+      yield* awaitPosts(posted, 1);
+      targets.set(missed, target(missed, RunState.Running.make()));
+      unsettled.add(missed);
+      yield* TestClock.adjust("4 minutes");
+      for (let turn = 0; turn < 100; turn++) yield* Effect.yieldNow;
+      assert.strictEqual(posted.length, 1);
+
+      yield* TestClock.adjust("1 minute");
+      yield* awaitPosts(posted, 2);
+      assert.deepStrictEqual(
+        posted.map(({ operation, state }) => ({ operation, state })),
+        [
+          { operation: "create", state: "in_progress" },
+          { operation: "create", state: "in_progress" },
+        ],
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("posts one check run on the pinned head and updates it as the Run changes", () => {
     const { targets, records, posted, layer } = harness();
     const runId = RunId.make("walkthrough-run");

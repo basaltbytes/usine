@@ -858,6 +858,7 @@ it("edits each section of the drawer and saves every field it changed", async ()
   await drawer.getByRole("spinbutton", { name: "Cycle limit" }).fill("5");
   await drawer.getByRole("combobox", { name: "Permissions" }).selectOptions("Read");
   await drawer.getByRole("textbox", { name: "Priority" }).fill("2");
+  await drawer.getByRole("textbox", { name: "Check run" }).fill("usine/walkthrough");
   await expect.element(page.getByText("Unsaved changes")).toBeVisible();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.element(page.getByRole("status").filter({ hasText: "Saved 1 loop." })).toBeVisible();
@@ -874,6 +875,7 @@ it("edits each section of the drawer and saves every field it changed", async ()
       maxCycles: 5,
       permissions: "read",
       priority: { _tag: "Some", value: 2 },
+      check: { _tag: "Some", value: "usine/walkthrough" },
       labels: {
         _tag: "Some",
         value: {
