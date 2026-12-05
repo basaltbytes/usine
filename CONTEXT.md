@@ -108,6 +108,10 @@ _Avoid_: verdict label, outcome label
 **CI wait**:
 The interval after an agent session ends during which a run waits for checks on its recorded pull request head.
 
+**Run check run**:
+The GitHub check run that usine posts for each run of a pull request loop that sets `check`, on the head in the run's trigger payload. It reports the run's state and whether the loop stored an output for that head.
+_Avoid_: status check, commit status
+
 **Step**:
 A named unit of a run with a stored result and step outputs. In v1, each run has one step: the agent action.
 _Avoid_: stage, node, activity
