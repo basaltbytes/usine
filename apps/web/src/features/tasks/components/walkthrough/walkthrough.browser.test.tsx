@@ -8,12 +8,11 @@ import { StepOutputName, StepOutputType } from "@usine/core/step/output";
 import {
   FactoryOverview,
   ProjectView,
-  TaskItemView,
   TaskOutputView,
   TaskView,
 } from "@usine/orchestrator/operator";
 import { AttemptId } from "@usine/core/attempt";
-import { Array as EffectArray, Option, Schema } from "effect";
+import { Option, Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -277,20 +276,17 @@ it("opens on the newest walkthrough, marks it stale, and keeps older heads' walk
   await expect.element(stale).not.toBeInTheDocument();
 });
 
-it("shows the pull request's last polled state and puts the section list on the right", async () => {
-  task = TaskView.make({
-    ...task,
-    items: EffectArray.map(task.items, (item) =>
-      item.kind === "pr" ? TaskItemView.make({ ...item, state: "pr-merged" }) : item,
-    ),
-  });
+it("leaves the viewer's header out, shows the diff size beside the tabs, and puts the section list on the right", async () => {
   await mount();
   await expect
     .element(page.getByRole("heading", { name: /^Walk through the reader/u }))
     .toBeVisible();
-  // The fixture payload was built while the pull request was open.
-  await expect.element(page.getByText("Merged", { exact: true })).toBeVisible();
-  await expect.element(page.getByText("Open", { exact: true })).not.toBeInTheDocument();
+  // The page's own header has the title and the state of the pull request.
+  expect(document.querySelector(".task-balade h1")).toBeNull();
+  await expect.element(page.getByText("wants to merge")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByLabelText("1 file changed, 3 lines added, 1 lines deleted"))
+    .toBeVisible();
   const layout = document.querySelector(".task-balade aside")?.parentElement;
   expect(layout).toBeInstanceOf(HTMLElement);
   if (layout instanceof HTMLElement) {
@@ -327,7 +323,7 @@ it("loads the reader's saved review marks and saves the marks they change", asyn
   });
 });
 
-it("shows the viewer's head distance for a walkthrough whose source predates the head", async () => {
+it("saves the marks of a walkthrough whose source predates the head under the source's commit", async () => {
   // Compiled again at the head, from a source written two commits before it.
   outputs.set(
     "run-recompiled/walkthrough",
@@ -340,7 +336,6 @@ it("shows the viewer's head distance for a walkthrough whose source predates the
   await expect
     .element(page.getByRole("heading", { name: /^Walk through the moved reader/u }))
     .toBeVisible();
-  await expect.element(page.getByText("head moved by 2 commits")).toBeVisible();
   await expect
     .element(page.getByRole("status").filter({ hasText: "behind the pull request" }))
     .not.toBeInTheDocument();

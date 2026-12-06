@@ -13,10 +13,8 @@ import {
   diffSize,
   headDistance,
   pullRequestHead,
-  pullRequestState,
   runLoop,
   walkthroughPayload,
-  withPullRequestState,
 } from "~/features/tasks/lib/outputs";
 import { fileLoader } from "~/features/tasks/lib/file-loader";
 import { reviewMarks } from "~/features/tasks/lib/review-marks";
@@ -139,8 +137,7 @@ type TaskWalkthroughProps = {
 };
 
 /**
- * Shows one walkthrough of the task's pull request with the pull request's last polled state, and
- * marks one whose commit isn't the pull request's head. The viewer saves the reader's review
+ * Shows one walkthrough of the task's pull request, and marks one whose commit isn't the pull request's head. The viewer saves the reader's review
  * marks. A removed walkthrough shows its removal time without fetching its content.
  */
 export const TaskWalkthrough = ({
@@ -151,13 +148,10 @@ export const TaskWalkthrough = ({
   onSectionChange,
 }: TaskWalkthroughProps) => {
   const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
-  const state = pullRequestState(task, output);
-  // The query's structural sharing returns the same object while the content and the state are the
-  // same, and the viewer keeps a pending save only while its payload is the same object.
   const payload = useQuery({
     ...stepOutputQuery(output.runId, output.name),
     enabled: output.prunedAt === null,
-    select: (content) => withPullRequestState(walkthroughPayload(content), state),
+    select: walkthroughPayload,
   });
   const head = pullRequestHead(task, output);
   return (

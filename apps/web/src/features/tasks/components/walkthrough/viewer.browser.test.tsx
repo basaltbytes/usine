@@ -65,7 +65,7 @@ it("renders a hostile walkthrough under the production CSP without running scrip
       />,
     ),
   );
-  await expect.element(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect.element(page.getByRole("heading", { level: 2 }).first()).toBeVisible();
   const diagrams = () =>
     [...host.querySelectorAll("[data-mermaid]")].map((diagram) =>
       diagram.getAttribute("data-mermaid"),

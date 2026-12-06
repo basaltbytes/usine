@@ -49,7 +49,8 @@ const payloadFields = (title: string, head: string, pin = head, distance = 0) =>
   sections: [
     {
       id: "overview",
-      title: "Overview",
+      // The task page leaves the viewer's header out, so the first section tells walkthroughs apart.
+      title,
       hash: "1",
       blocks: [{ b: "md", nodes: paragraphs("Overview") }],
     },
