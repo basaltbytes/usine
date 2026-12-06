@@ -74,16 +74,9 @@ const payloadFields = (title: string, head: string, pin = head, distance = 0) =>
  * Returns a walkthrough of pull request #42 with sections `overview`, `details`, and `notes`, compiled
  * against `head`. Its source was written at `pin`, `distance` commits before `head`.
  */
-export const walkthroughPayload = (
-  title: string,
-  head: string,
-  pin = head,
-  distance = 0,
-): Schema.Json => payloadFields(title, head, pin, distance);
-
 /**
  * The content of a stored walkthrough output, as the walkthrough loop writes it: the compiled
- * payload of `walkthroughPayload` beside its Markdoc source.
+ * payload beside its Markdoc source.
  */
 export const walkthroughContent = (
   title: string,
@@ -91,7 +84,7 @@ export const walkthroughContent = (
   pin = head,
   distance = 0,
 ): Schema.Json => ({
-  payload: walkthroughPayload(title, head, pin, distance),
+  payload: payloadFields(title, head, pin, distance),
   source: `# ${title}\n`,
 });
 
