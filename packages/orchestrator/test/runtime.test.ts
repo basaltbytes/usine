@@ -10,8 +10,9 @@ import { ConfigurationStore } from "@usine/config/configuration";
 import { AppCredentials, AppId, GitHubCredentials, PrivateKey } from "@usine/github/github-app";
 import { Cause, Config, Effect, Exit, FileSystem, Layer, Path, Redacted, Stream } from "effect";
 import { EnvHttpProxyAgent, type Dispatcher, getGlobalDispatcher } from "undici";
-import { vi } from "vitest";
+import { expectTypeOf, vi } from "vitest";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
+import { OutputRetention } from "../src/output-retention.ts";
 import { runtimeLayer } from "../src/runtime.ts";
 
 const STOP = "the runtime stops at its first read of the instance";
@@ -89,3 +90,7 @@ it.live("installs the HTTP dispatcher before it reads the instance for the paren
     assert.strictEqual(httpsProxy, "http://127.0.0.1:9");
   }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
 );
+
+it("includes the output retention job in the runtime", () => {
+  expectTypeOf<OutputRetention>().toExtend<Layer.Success<ReturnType<typeof runtimeLayer>>>();
+});

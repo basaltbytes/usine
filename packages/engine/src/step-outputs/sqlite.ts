@@ -140,10 +140,10 @@ export const sqliteStepOutputLayer = Layer.effect(
           // The left operand's NOCASE collation compares repositories as `list` does.
           const pruned =
             yield* sql`UPDATE usine_step_outputs AS o SET body = X'', pruned_at = ${prunedAt}
-            WHERE o.pruned_at IS NULL AND o.item_number IS NOT NULL AND EXISTS (
-              SELECT 1 FROM usine_item_projections p
-              WHERE o.repository = p.repository AND o.item_number = p.item_number
-                AND json_extract(p.payload_json, '$.state') <> 'OPEN'
+            WHERE o.pruned_at IS NULL AND o.item_number IS NOT NULL
+              AND (o.repository, o.item_number) IN (
+              SELECT p.repository, p.item_number FROM usine_item_projections p
+              WHERE json_extract(p.payload_json, '$.state') <> 'OPEN'
                 AND julianday(COALESCE(
                   json_extract(p.payload_json, '$.mergedAt'),
                   json_extract(p.payload_json, '$.closedAt'),

@@ -209,6 +209,12 @@ for (const [name, fixture] of [
         yield* project("acme/demo", 43, { state: "MERGED", updatedAt: later, mergedAt: later });
         // 44: an open issue that was updated long ago.
         yield* project("acme/demo", 44, { state: "OPEN", updatedAt: earlier });
+        // Another repository's 44 closed before the cutoff, which leaves acme/demo#44 open.
+        yield* project("other/repo", 44, {
+          state: "CLOSED",
+          updatedAt: earlier,
+          closedAt: earlier,
+        });
         // 45: a pull request closed without merging, last updated before the cutoff.
         yield* project("acme/demo", 45, { state: "CLOSED", updatedAt: earlier });
         // 46: a pull request merged before the cutoff but updated after it.
