@@ -5,6 +5,7 @@ import {
   OperatorApi,
   conversationPermissions,
   operatorPermissions,
+  walkthroughPermissions,
 } from "@usine/orchestrator/operator/http";
 import { Option, Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
@@ -50,6 +51,7 @@ export const operationPermission = (operation: OpenApi.OpenAPISpecOperation) =>
 const groupPermissions = {
   [OperatorApi.groups.operator.identifier]: operatorPermissions,
   [OperatorApi.groups.conversation.identifier]: conversationPermissions,
+  [OperatorApi.groups.walkthrough.identifier]: walkthroughPermissions,
   [AuthApi.identifier]: authPermissions,
   [SetupApi.identifier]: setupPermissions,
   [ProviderApi.identifier]: Object.fromEntries(

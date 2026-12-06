@@ -439,6 +439,10 @@ const observation: OperatorObservation["Service"] = {
   runText: () => Effect.die("unused"),
   transcriptPage: () => Effect.die("unused"),
   runOutput: (runId, output) => Effect.fail(StepOutputNotFoundError.make({ runId, output })),
+  walkthroughReview: (runId, output) =>
+    Effect.fail(StepOutputNotFoundError.make({ runId, output })),
+  saveWalkthroughReview: (runId, output) =>
+    Effect.fail(StepOutputNotFoundError.make({ runId, output })),
   task: () => Effect.succeed(task),
   item: (repository, item) => Effect.fail(BoardItemNotFoundError.make({ repository, item })),
   configuration: Effect.succeed(configurationView),

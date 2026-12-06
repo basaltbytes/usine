@@ -1,4 +1,5 @@
 import { noStepOutputs } from "./support/step-outputs.ts";
+import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { noLoopLabelRecords } from "./support/loop-labels.ts";
 import { AttemptSummary } from "@usine/engine/run-reader";
 import { RequestPermissions, RoleBinding, ProjectScope, GitHubUserId } from "@usine/core/access";
@@ -640,6 +641,7 @@ const deskLayer = (
     ]),
   });
   return OperatorObservation.layer.pipe(
+    Layer.provide(memoryWalkthroughReviewStoreLayer),
     Layer.provide(current),
     Layer.provide(catalogPools),
     Layer.provide(configurationLayer),

@@ -2,13 +2,14 @@ import { WarningIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { TaskOutputView, TaskView } from "@usine/orchestrator/operator";
 import type { Array } from "effect";
-import { lazy, Suspense, useId, useState } from "react";
+import { type ComponentProps, lazy, Suspense, useId, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "~/components/ui/native-select";
 import { Skeleton } from "~/components/ui/skeleton";
 import { headDistance, pullRequestHead, runLoop } from "~/features/tasks/lib/outputs";
+import { reviewMarks } from "~/features/tasks/lib/review-marks";
 import { stepOutputQuery } from "~/features/tasks/queries";
 import {
   loadingWalkthrough,
@@ -33,6 +34,19 @@ const LoadingWalkthrough = () => (
 
 const outputKey = ({ attemptId, name }: TaskOutputView) => `${attemptId}/${name}`;
 
+type SavedReviewViewerProps = Omit<ComponentProps<typeof WalkthroughViewer>, "reviewMarks"> & {
+  readonly output: TaskOutputView;
+};
+
+/**
+ * Shows the walkthrough of `output` with the reader's saved review marks. The viewer reloads the
+ * marks, and aborts a pending save, whenever its host changes, so the host changes only with the
+ * output.
+ */
+const SavedReviewViewer = ({ output, ...viewer }: SavedReviewViewerProps) => (
+  <WalkthroughViewer {...viewer} reviewMarks={reviewMarks(output.runId, output.name)} />
+);
+
 type TaskWalkthroughProps = {
   readonly task: TaskView;
   /** The task's walkthroughs, newest first. */
@@ -43,7 +57,8 @@ type TaskWalkthroughProps = {
 
 /**
  * Shows the newest walkthrough of the task's pull request, or an older one that the reader picks,
- * and marks one whose commit isn't the pull request's head.
+ * and marks one whose commit isn't the pull request's head. The reader's review marks are saved for
+ * them.
  */
 export const TaskWalkthrough = ({
   task,
@@ -101,8 +116,9 @@ export const TaskWalkthrough = ({
       ) : (
         scrollRoot !== null && (
           <Suspense fallback={<LoadingWalkthrough />}>
-            <WalkthroughViewer
+            <SavedReviewViewer
               key={outputKey(output)}
+              output={output}
               payload={payload.data}
               headDistance={headDistance(head, payload.data)}
               section={section}

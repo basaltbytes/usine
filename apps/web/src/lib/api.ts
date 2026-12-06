@@ -35,7 +35,10 @@ type Clients = Effect.Success<ReturnType<typeof makeClient>>;
 /** The operator group of the operator API client. */
 export type Client = Clients["operator"];
 
-const run = <A, E>(request: Effect.Effect<A, E, HttpClient.HttpClient>): Promise<A> =>
+const run = <A, E>(
+  request: Effect.Effect<A, E, HttpClient.HttpClient>,
+  signal?: AbortSignal,
+): Promise<A> =>
   Effect.runPromise(
     request.pipe(
       // No exporter sees the browser's spans, so a trace header would give each request span a
@@ -43,6 +46,7 @@ const run = <A, E>(request: Effect.Effect<A, E, HttpClient.HttpClient>): Promise
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provide(FetchHttpClient.layer),
     ),
+    signal === undefined ? undefined : { signal },
   );
 
 /** Runs an operator API request and returns a Promise that rejects with the decoded API error. */
@@ -55,6 +59,16 @@ export const api = <A, E>(
 export const conversationApi = <A, E>(
   request: (client: Clients["conversation"]) => Effect.Effect<A, E>,
 ): Promise<A> => run(Effect.flatMap(makeClient(), (client) => request(client.conversation)));
+
+/** Runs a request of the operator API's walkthrough group, as `api` does, until `signal` aborts. */
+export const walkthroughApi = <A, E>(
+  request: (client: Clients["walkthrough"]) => Effect.Effect<A, E>,
+  signal: AbortSignal,
+): Promise<A> =>
+  run(
+    Effect.flatMap(makeClient(), (client) => request(client.walkthrough)),
+    signal,
+  );
 
 /** Returns the message of the value an `api` request rejected with. */
 export const rejectionMessage = (cause: unknown): string =>
