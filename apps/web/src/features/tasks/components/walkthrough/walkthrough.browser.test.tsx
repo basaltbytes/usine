@@ -22,6 +22,9 @@ import { timestampLabel } from "~/lib/strings";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { taskOverview, taskRepository } from "~/lib/tasks/fixture";
 import {
+  readerBlob,
+  readerText,
+  referencedWalkthroughContent,
   staleCommit,
   walkthroughHead,
   walkthroughOutput,
@@ -48,11 +51,19 @@ let reviewSavesSent: number;
 let abortedSaves: number;
 /** Resolves when the fake server may answer the review saves that it holds. */
 let saveGate: Promise<void>;
+/** The path of each blob read that the page sent, oldest first. */
+let blobRequests: Array<string>;
+/** Returns the answer of the fake server to a blob read, when it doesn't return the blob. */
+let blobFailure: (() => Response) | undefined;
 /** The JSON content of each stored output, by `<run>/<name>`. */
 const outputs = new Map<string, Schema.Json>([
   ["run-review/walkthrough", walkthroughContent("Walk through the reader", staleCommit)],
   ["run-dev/walkthrough", walkthroughContent("First walk through the reader", walkthroughHead)],
   ["run-dev/coverage", { lines: 0.9 }],
+  [
+    "run-referenced/walkthrough",
+    referencedWalkthroughContent("Walk through the reader by reference", walkthroughHead),
+  ],
 ]);
 
 const decodePin = Schema.decodeUnknownOption(
@@ -89,6 +100,13 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     reviewSaves.push(saved);
     reviews.set(key, saved);
     return json(JSON.stringify({ ok: true }));
+  }
+  if (/^\/api\/projects\/[^/]+\/[^/]+\/blobs\/[^/]+$/u.test(url.pathname)) {
+    blobRequests.push(url.pathname);
+    return (
+      blobFailure?.() ??
+      new Response(readerText, { headers: { "content-type": "text/plain; charset=utf-8" } })
+    );
   }
   if (url.pathname === "/api/overview")
     return json(JSON.stringify(Schema.encodeSync(FactoryOverview)(taskOverview())));
@@ -183,6 +201,8 @@ const scrollTo = (id: string) => {
 
 beforeEach(() => {
   outputRequests = [];
+  blobRequests = [];
+  blobFailure = undefined;
   reviews = new Map();
   reviewSaves = [];
   reviewLoads = 0;
@@ -412,4 +432,53 @@ it("shows when output retention removed a walkthrough, and doesn't read it", asy
     .element(outputsSection.getByRole("link", { name: "Download coverage as JSON" }))
     .not.toBeInTheDocument();
   expect(outputRequests).toEqual([]);
+});
+
+const referenced = walkthroughOutput(
+  "run-referenced",
+  walkthroughHead,
+  "2026-10-07T10:00:00.000Z",
+  false,
+);
+
+/** The row of `src/reader.ts`, which opens and closes the file's diff. */
+const readerRow = () => page.getByRole("button", { name: "src/reader.ts" });
+
+it("shows the hunks of a file the walkthrough references, and loads the file once when its row opens", async () => {
+  task = walkthroughTask([referenced]);
+  await mount();
+  await expect.element(readerRow()).toBeVisible();
+  expect(blobRequests).toEqual([]);
+
+  await readerRow().click();
+  await expect.element(page.getByText("@@ -13,5 +13,5 @@")).toBeVisible();
+  await expect
+    .poll(() => blobRequests)
+    .toEqual([`/api/projects/basaltbytes-usine/basaltbytes%2Fusine/blobs/${readerBlob}`]);
+  await page.getByRole("button", { name: "Expand Up" }).click();
+  await expect.element(page.getByText("export const line12 = 12;")).toBeVisible();
+
+  // The reopened row offers the expansion again from the file it already loaded.
+  await readerRow().click();
+  await readerRow().click();
+  await expect.element(page.getByRole("button", { name: "Expand Up" })).toBeVisible();
+  expect(blobRequests).toHaveLength(1);
+});
+
+it("keeps a file's hunks and says why when the file can't be loaded", async () => {
+  blobFailure = () =>
+    json(JSON.stringify({ error: "BlobTooLargeError", message: "The file is too large." }), 413);
+  task = walkthroughTask([referenced]);
+  await mount();
+  await readerRow().click();
+  await expect
+    .element(
+      page.getByText(
+        "The whole file could not be loaded, so the lines around the changes cannot be expanded.",
+      ),
+    )
+    .toBeVisible();
+  await expect.element(page.getByText("@@ -13,5 +13,5 @@")).toBeVisible();
+  expect(page.getByRole("button", { name: /^Expand/u }).elements()).toHaveLength(0);
+  expect(blobRequests).toHaveLength(1);
 });

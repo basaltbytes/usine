@@ -13,7 +13,7 @@ Follow work on an issue or pull request from the task page, the run drawer, and 
 
 1. Open **Overview** and select a running attempt, recent run, or **Needs attention** entry, or open a project's **Board** or **Tasks** list and select a task.
 2. On the **Task page**, review the task tabs:
-   - **Walkthrough** (default opening tab when a run has stored a `balade.walkthrough` step output): renders the pull request's newest walkthrough (including its files and diffs), lets you select earlier walkthroughs, and saves your reviewed sections and files per member (see [Step outputs](/reference/operator-api/#step-outputs)).
+   - **Walkthrough** (default opening tab when a run has stored a `balade.walkthrough` step output): renders the pull request's newest walkthrough (including its files and diffs), loads a file from the repository when you open the row of a file whose content the walkthrough leaves out, lets you select earlier walkthroughs, and saves your reviewed sections and files per member (see [Step outputs](/reference/operator-api/#step-outputs)).
    - **Result** (default when no walkthrough exists): shows the newest pull request description (with CI check status, review status, and merge conflict indicator), or the issue description if no pull request exists yet, followed by any other stored step outputs under **Outputs** (with **Download JSON**) and **History**.
    - **Files** (shown when at least one pull request exists, unless replaced by a current-head **Walkthrough** on a single-PR task): shows the pull request links and diff viewer, with a **Compare** selector for the whole pull request or an individual attempt commit.
    - **Issue #\<number\>** (shown when a task links both an issue and a pull request): shows the full issue description.
