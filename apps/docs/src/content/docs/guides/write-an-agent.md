@@ -3,17 +3,19 @@ title: Write an agent
 description: Choose a harness, model, reasoning effort, and standing instructions.
 ---
 
-Create an agent that loops can use for repository work.
+Create an instance-level agent that loops can reference for repository work.
 
 ## Prerequisites
 
-Instance admin access, and workers with the intended child harness and credentials. See [harness requirements](/reference/configuration/agents/#harness-requirements).
+- Instance admin access
+- Full web pages enabled (`settings.web_pages: all`; **Instance > Agents** is hidden in essential mode, though `usine config edit` works in either mode)
+- Workers with the chosen child harness and credentials configured (see [Harness requirements](/reference/configuration/agents/#harness-requirements))
 
 ## Procedure
 
-1. Open **Instance > Agents > New** and enter a kebab-case name, such as `developer`.
-2. Choose a harness, its model ID, and reasoning effort. For example, choose **Codex**, `gpt-6-astra`, and `medium`. The harness list shows each harness's mark and label; the agent saves the harness ID, such as `codex`. Pi model IDs use `provider/model`.
-3. Enter standing instructions in the persona:
+1. Open **Instance > Agents**, select **New agent**, enter a kebab-case name such as `developer`, and select **Continue**.
+2. Choose a harness, model ID, and reasoning effort (for example, **Codex**, `gpt-6-astra`, and `medium`). Pi model IDs use the `provider/model` format.
+3. Enter standing instructions in the persona field:
 
    ```text
    Complete one repository task at a time. Follow the repository instructions.
@@ -21,16 +23,14 @@ Instance admin access, and workers with the intended child harness and credentia
    Record blockers on the issue or pull request. Do not merge.
    ```
 
-4. Save the agent. Correct validation or preflight failures before assigning it to a loop.
+4. Select **Save** and resolve any validation or preflight errors before assigning the agent to a loop.
 
 ## Check the result
 
-The agent appears in **Instance > Agents** and in the loop agent selector. A new run records that agent definition. Edits apply to new runs; use **Edit and retry** to apply an updated definition to a failed run.
+Confirm that the agent appears in **Instance > Agents** and in the loop form's **Agent** selector. New runs use the saved definition; for failed runs created before an edit, select **Retry with current agent** or **Edit and retry**.
 
-For later CLI edits, run `EDITOR=vi usine config edit agent developer`. [Agents](/reference/configuration/agents/) explains the coordinator and preflight.
+You can also edit an existing agent from the CLI with `EDITOR=vi usine config edit agent developer`. See [Agents](/reference/configuration/agents/) for coordinator and preflight details.
 
 ## Compare models
 
-The agent page's **Models** section compares the models this agent ran with on merged tasks in the selected window: 7 days, 30 days, or all stored runs. Each task counts for the harness and model of the agent's first attempt on it. A task is mixed if a later attempt by the agent used another harness or model; it still counts for the first model. Reasoning effort does not split the tasks.
-
-For each model, the section shows the tasks merged, the tasks that passed the first review, the median review rounds, and the median tokens, price, and time from first attempt to merge per task, with every loop of the task included. A figure based on fewer tasks than the model's total says how many tasks it covers. The configured model is marked **Configured**. The section names the model whose tasks most often passed the first review only when at least two models have 5 or more merged tasks each. When the two highest shares round to the same whole percent, it says that the two models passed the first review equally often. To switch models, edit the agent.
+The **Models** section on an agent page compares the harness and model combinations that the agent used across merged tasks over 7 days, 30 days, or all stored runs. Each task counts under the harness and model of the agent's first attempt (regardless of reasoning effort). The table shows merged tasks, first-review pass rate, median review rounds, and median tokens, cost, and time to merge, marking the active model as **Configured**. Once at least two models have five or more merged tasks, the summary highlights which model passed first review most often.

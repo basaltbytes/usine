@@ -1,17 +1,19 @@
 ---
 title: Configure a gateway
-description: Proxy SSH workers’ GitHub and model credentials through a gateway.
+description: Proxy SSH workers' GitHub and model credentials through a gateway.
 ---
 
-Set up a gateway that keeps real GitHub and model credentials off private SSH workers.
+Deploy a gateway so real GitHub and model credentials stay off private SSH workers.
 
 ## Prerequisites
 
-Instance admin access, a matching usine checkout, a Hetzner project, the `hcloud` CLI, an SSH key registered as `usine-worker`, Tailscale on the orchestrator, and provider credentials. The [gateway setup reference](https://github.com/basaltbytes/usine/blob/main/infra/hetzner/gateway/README.md) describes network and firewall requirements.
+- Instance admin access
+- A matching usine checkout, a Hetzner project, `hcloud`, an SSH key registered as `usine-worker`, Tailscale on the orchestrator, and your provider credentials
+- Network and firewall setup from the [gateway setup reference](https://github.com/basaltbytes/usine/blob/main/infra/hetzner/gateway/README.md)
 
 ## Procedure
 
-1. Create the network and gateway from the checkout. Replace the CIDR with the orchestrator’s public address:
+1. Create the private network and gateway from the checkout, replacing `203.0.113.10/32` with your orchestrator's public IP address:
 
    ```sh
    ssh-add ~/.ssh/usine_worker
@@ -19,31 +21,31 @@ Instance admin access, a matching usine checkout, a Hetzner project, the `hcloud
      ./infra/hetzner/gateway/gateway.sh create
    ```
 
-2. Wait for cloud-init at the printed gateway address, then join the gateway to the orchestrator’s tailnet:
+2. Wait for cloud-init at the printed gateway address, then join the gateway to your orchestrator's tailnet:
 
    ```sh
    ssh root@203.0.113.30 cloud-init status --wait
    ./infra/hetzner/gateway/gateway.sh tailnet-up
    ```
 
-   Complete the printed login. Use a tagged device or configure key expiry for unattended access. Add an SSH alias `usine-gateway` using its tailnet address, `User root`, the identity file, and `HostKeyAlias` set to the trusted public address. Check `ssh usine-gateway true` before removing the gateway’s public SSH rule.
+   Complete the Tailscale login URL. Add an SSH alias `usine-gateway` using the gateway's tailnet IP, `User root`, your identity file, and `HostKeyAlias` set to the trusted public address. Verify `ssh usine-gateway true` before removing the public SSH firewall rule.
 
-3. Install the service:
+3. Install the gateway package:
 
    ```sh
    GATEWAY_SSH=usine-gateway ./infra/hetzner/gateway/gateway.sh install @usine/gateway
    ```
 
-4. Install the pinned harnesses on the orchestrator, where usine starts their login commands:
+4. Install the pinned harnesses on the orchestrator so usine can run their login commands:
 
    ```sh
    npm install --global @anthropic-ai/claude-code@2.1.332 @openai/codex@0.172.0
    ```
 
-   Linux also needs `script` from util-linux and `curl` on the gateway. macOS includes `script`.
+   Linux also requires `script` (from `util-linux`) and `curl` on the gateway.
 
-5. Create the private workers with the gateway’s [worker cloud-init instructions](https://github.com/basaltbytes/usine/blob/main/infra/hetzner/gateway/README.md). They must resolve the gateway domain, accept caller-token SSH variables, and use the proxy and gh socket. Add their SSH aliases with `ProxyJump usine-gateway`.
-6. Copy the gateway admin-token setting into the instance’s private `.env` without printing it, then restart usine so the process reads it:
+5. Create your private workers following the [worker cloud-init instructions](https://github.com/basaltbytes/usine/blob/main/infra/hetzner/gateway/README.md) and configure their SSH aliases with `ProxyJump usine-gateway`.
+6. Copy the gateway admin token into the instance `.env` without printing it, then restart usine:
 
    ```sh
    (umask 077; ssh usine-gateway "grep '^USINE_GATEWAY_ADMIN_TOKEN=' /etc/usine-gateway/secrets.env" >> .env)
@@ -51,37 +53,31 @@ Instance admin access, a matching usine checkout, a Hetzner project, the `hcloud
    usine restart
    ```
 
-7. Edit the SSH worker in **Instance > Workers**. Set gateway domain `gw.internal`, destination `usine-gateway`, admin-token variable `USINE_GATEWAY_ADMIN_TOKEN`, and leave credential providers empty until you connect. Save.
-8. Open **Instance > Settings > Provider connections**. Select **Connect Claude** and **Connect ChatGPT** for the gateway. ChatGPT displays a device code; enable device authorization in your ChatGPT security settings if required. Claude opens an authorization page and asks you to paste the resulting code into usine. **Use an API key** connects either provider with usage-based billing. Settings lists every provider that the gateway serves; a provider that takes only an API key shows its key field.
+7. In **Instance > Workers**, edit your SSH worker, set gateway domain `gw.internal`, destination `usine-gateway`, and admin-token variable `USINE_GATEWAY_ADMIN_TOKEN`, leave provider slots empty until connected, and save.
+8. Open **Instance > Settings** and locate **Provider connections**. Select **Connect Claude** or **Connect ChatGPT** for the gateway (or **Use an API key** for per-token billing). ChatGPT shows a device code; Claude opens an authorization URL and asks you to paste the returned code.
 
-   For a headless orchestrator, run these from the instance folder while `usine up` runs:
+   On a headless orchestrator, run the CLI login commands from the instance folder while `usine up` is running:
 
    ```sh
    usine login claude
    usine login chatgpt
    ```
 
-   Each gateway reports its connection state separately. A gateway that cannot report its state shows an error beside its destination; healthy gateways keep their connection controls. A gateway without the provider-credentials admin API shows that it is older than the orchestrator and names the `@usine/gateway` version to install. A CLI command with `--target` checks the selected gateway.
+   Pass `--target usine-gateway` when multiple gateways exist, or `--api-key` for masked API-key input (for example, `usine login opencode-go --api-key`). usine transfers credentials over SSH to the gateway admin API, saves them with mode `0600`, and updates the workers' `llm_providers` automatically. Use **Replace** or **Disconnect** on the provider row (or `usine logout claude` / `usine logout chatgpt`) to rotate or remove a credential.
 
-   Add `--target usine-gateway` when the instance has several gateways. Add `--api-key` for masked API-key entry. usine transfers completed credentials through the gateway admin API over SSH, saves them with mode `0600`, and updates the workers’ `llm_providers` in a configuration revision. Claude selects `anthropic-messages`; ChatGPT selects `openai-responses`; `usine login opencode-go --api-key` selects `opencode-go`. Routing changes only for providers that the orchestrator's harnesses use. No provider credential requires a manual SSH transfer or service reload. For another provider, run `usine login <provider ID> --api-key`.
-
-   Settings shows each credential's kind on the provider's row; the info icon after **Subscription** shows the reported expiry and last refresh. The row's icons name their action in a tooltip: **Replace Claude login** starts a separate login and keeps the current credential until authorization succeeds, and **Disconnect Claude** removes the managed credential and worker routing. `usine logout claude` and `usine logout chatgpt` perform the same actions.
-
-   Claude uses a subscription token from `claude setup-token`, which expires after one year and has no refresh token. The token does not include its expiry date, so Settings shows **Not included with token** for expiry and **Not applicable** for last refresh, with a reminder to replace the login before it expires. ChatGPT uses a refreshable OAuth login and reports its expiry and last refresh. Gateways that omit refresh capability keep **Not reported** for missing dates; upgrade the gateway to get this distinction.
+   Claude subscription tokens from `claude setup-token` expire after one year without automatic refresh (the info icon shows **Not included with token** for expiry); ChatGPT OAuth logins refresh automatically and report both expiry and last refresh.
 
 ## Check the result
 
-Preflight reaches the admin API and the gateway from the worker. A test attempt receives a caller token and uses `git.gw.internal` and `llm.gw.internal`. Its run page attributes usage to the configured API key or subscription plan.
+Confirm that worker preflight passes and connects to the gateway admin API. Run a test attempt and verify it uses `git.gw.internal` and `llm.gw.internal` with a caller token, and that the run page attributes usage to the configured API key or subscription plan.
 
-The executor manages its own admin API forward; omit `LocalForward` from the gateway SSH alias. A private Hetzner worker reaches the gateway only. A Boat worker uses [the Tailscale connection procedure](/guides/connect-boat-to-a-gateway/). A long-lived worker outside the private network uses [worker-level tailnet settings](/guides/add-an-ssh-worker/#home-worker-on-a-mac).
-
-Each model provider that usine knows has one slot at the gateway, which holds its credential. In the SSH worker’s `gateway.llm_providers`, use `anthropic-messages` for the Anthropic API, `openai-responses` for the OpenAI API or a ChatGPT login, and `opencode-go` for the OpenCode Go plan. See the [worker reference](/reference/configuration/workers/#gateway).
+Omit `LocalForward` from the `usine-gateway` SSH alias, because the executor manages its own tunnel. Each provider has one gateway slot configured in `gateway.llm_providers`: `anthropic-messages`, `openai-responses`, or `opencode-go`. See [Workers](/reference/configuration/workers/#gateway) for slot fields, [Connect Boat to a gateway](/guides/connect-boat-to-a-gateway/) for Boat workers, and [Home worker on a Mac](/guides/add-an-ssh-worker/#home-worker-on-a-mac) for fixed workers outside the private network.
 
 ## Upgrade the gateway
 
-Upgrade the gateway before the orchestrator, to the `@usine/gateway` version that the new `@usine/server` release depends on:
+Upgrade the gateway before upgrading the orchestrator, matching the `@usine/gateway` version that your target `@usine/server` release depends on:
 
-1. List the dependencies of the `@usine/server` version that you install next, and note the `@usine/gateway` version:
+1. Check the required `@usine/gateway` version:
 
    ```sh
    npm view @usine/server@<version> dependencies
@@ -95,18 +91,12 @@ Upgrade the gateway before the orchestrator, to the `@usine/gateway` version tha
 
 3. [Upgrade the orchestrator](/guides/upgrade-an-instance/).
 
-For one release, an upgraded gateway also accepts the previous `/anthropic` and `/openai` prefixes and logs a deprecation warning, so attempts configured by the previous orchestrator can finish.
-
-Preflight checks that the gateway serves each slot in a worker's `llm_providers`, and every route under it that the orchestrator's harnesses call. A gateway that lacks one fails preflight with an instruction to upgrade `@usine/gateway` on it. A gateway newer than the orchestrator works with it, even when the gateway holds a credential for a slot that the orchestrator doesn't know: the orchestrator ignores slots and routes that it doesn't use. A credential of a kind that the orchestrator doesn't know, which a later gateway can report, doesn't fail the read either: preflight refuses only a worker whose `llm_providers` lists that slot, names the kind, and tells you to upgrade the orchestrator to the release that matches the gateway.
-
-If the orchestrator is upgraded first, attempts keep running. While the gateway reports its providers as `anthropic` and `openai` instead of slots, attempts call `/anthropic` and `/openai/v1`, the coordinator and supervisor do the same, and the orchestrator logs a warning once for each worker. **Needs attention** shows **Gateway upgrade needed** for each worker behind a gateway that is older than the orchestrator, including a gateway without the provider-credentials admin API that **Settings > Provider connections** uses, and a gateway that doesn't report the slots it serves, which preflight then can't check. Such a gateway serves `anthropic-messages` and `openai-responses`; a worker that lists another slot fails preflight until you upgrade the gateway. After you upgrade the gateway, the next preflight switches attempts to the slot paths and removes the entry; run [worker preflight](/guides/run-worker-preflight/) to check at once. The coordinator and supervisor switch within two minutes, without a restart. A gateway without credential reporting fails preflight with an instruction to upgrade `@usine/gateway`.
+If the orchestrator is upgraded ahead of the gateway, existing attempts continue running while **Needs attention** reports a gateway upgrade warning for workers behind the older gateway. Running [worker preflight](/guides/run-worker-preflight/) after upgrading the gateway clears the warning and switches traffic to the updated slot routes.
 
 ## Orchestrator credentials
 
-The supervisor runs on the orchestrator host and sends model requests through an SSH forward to the first gateway declared by the instance's SSH workers, so the orchestrator host needs no provider login. Restart usine after changing which gateway appears first. Without a gateway, the orchestrator adds the credential of its own host's harness logins instead; see [Model route](/reference/configuration/settings/#model-route).
+When the instance has SSH workers with a gateway, the supervisor routes model requests through an SSH forward to the first configured gateway, so the orchestrator host needs no local provider login. Restart usine if you change which gateway appears first. Without a gateway, the orchestrator uses its own host's harness logins; see [Model route](/reference/configuration/settings/#model-route).
 
 ## Manual credential configuration
 
-The gateway also accepts credentials in `/etc/usine-gateway/secrets.env`: `ANTHROPIC_API_KEY` or `USINE_GATEWAY_ANTHROPIC_SUBSCRIPTION_TOKEN`, `OPENAI_API_KEY` or `USINE_GATEWAY_CHATGPT_AUTH_FILE`, and `OPENCODE_GO_API_KEY`. Obtain a Claude subscription token with `claude setup-token`. For ChatGPT, use an empty `CODEX_HOME` with `codex login --device-auth`, copy its `auth.json` to the gateway with mode `0600` and ownership by the service user, then remove the temporary copy. A refresh token must have one owner.
-
-Set the corresponding `llm_providers` on workers and reload the gateway service after manual changes. Managed connections take precedence over environment credentials, including after disconnect and reload. [Gateway variables](/reference/cli/#usine-gateway) documents the environment settings.
+You can also set credentials in `/etc/usine-gateway/secrets.env` (`ANTHROPIC_API_KEY` or `USINE_GATEWAY_ANTHROPIC_SUBSCRIPTION_TOKEN`, `OPENAI_API_KEY` or `USINE_GATEWAY_CHATGPT_AUTH_FILE`, and `OPENCODE_GO_API_KEY`), update `llm_providers` on your workers, and reload the gateway service. Generate a Claude token with `claude setup-token`; for ChatGPT, run `codex login --device-auth` with a fresh `CODEX_HOME`, copy `auth.json` to the gateway (`0600`, owned by the gateway user), and remove the temporary copy so the refresh token has one owner. Managed connections from **Provider connections** take precedence over environment variables. See [usine-gateway](/reference/cli/#usine-gateway) for all gateway variables.

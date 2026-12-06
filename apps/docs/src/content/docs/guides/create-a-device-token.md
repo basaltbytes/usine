@@ -3,25 +3,28 @@ title: Create a device token
 description: Authorize a CLI or API client and limit its access.
 ---
 
-Create an instance bearer token for a command-line or external API client.
+Create a bearer token for a CLI tool or external API client and optionally narrow its permissions.
 
 ## Prerequisites
 
-An enrolled GitHub identity with the required role bindings, GitHub Device Flow enabled on the App, and HTTPS access for a remote instance.
+- An enrolled GitHub identity with the required role bindings
+- GitHub Device Flow enabled on the App
+- HTTPS access for a remote instance
+- Full web pages enabled (`settings.web_pages: all`) to manage tokens in the **Tokens** page in the sidebar footer
 
 ## Procedure
 
-1. Run:
+1. Request a token from the CLI:
 
    ```sh
    usine sign-in https://usine.example.com
    ```
 
-2. Open the printed GitHub device page, enter the code, and authorize the App. The CLI prints the instance token once; store it in a secret manager.
-3. Send the token as `Authorization: Bearer <token>` to protected API routes. Use **Tokens** in a browser session to inspect or narrow the device token’s permission ceiling, and to list the operations it may call under **Operations**, such as `operator.overview, operator.approve`.
+2. Open the printed GitHub device URL, enter the code, and authorize the App. Save the printed bearer token in a secret manager (it is displayed once).
+3. Send `Authorization: Bearer <token>` on API requests. To restrict the token's permissions, open **Tokens** in the sidebar footer, select **Edit scopes**, and optionally list allowed operation IDs under **Operations** (for example, `operator.overview, operator.approve`).
 
 ## Check the result
 
-An authenticated `GET /api/auth/session` returns the token’s effective permissions and its operations. Requests require both its permission ceiling and the member’s current bindings. A token with operations can call only those operations and public ones, which need no token, and can always read its session and sign out. Revoke the device entry under **Tokens** to end access.
+Confirm that `GET /api/auth/session` with `Authorization: Bearer <token>` returns the expected effective permissions and allowed operations. Every request must satisfy both the token's ceiling and the member's current role bindings; adding new roles later does not expand an existing token's ceiling.
 
-A device token remains valid until revoked, or until the expiry set when it was created on **Tokens**. Adding a role does not expand an existing device ceiling; use a browser session to edit scopes or sign in on the device again. [Operator API](/reference/operator-api/) documents token issuance and scope updates.
+Device tokens remain valid until revoked under **Tokens** or until their optional expiration date passes. See [Operator HTTP API](/reference/operator-api/) for token endpoints.

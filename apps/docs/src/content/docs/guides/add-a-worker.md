@@ -3,21 +3,23 @@ title: Add a local worker
 description: Run child sessions on the orchestrator machine.
 ---
 
-Add local capacity for attempts that can use the orchestrator machine and Unix account.
+Add local capacity for attempts that run on the orchestrator host under the orchestrator's Unix account.
 
 ## Prerequisites
 
-Instance admin access, an instance using local workers, Git and the rostered harnesses on the orchestrator user’s `PATH`, and credentials for those harnesses. Local agents must be trusted with that user’s files and credentials.
+- Instance admin access
+- Git and your rostered coding-agent harnesses on the orchestrator user's `PATH`, with credentials configured
+- Trust in the repositories and agents running locally, because local child sessions share the orchestrator user's filesystem and credentials
 
 ## Procedure
 
-1. Check the machine has enough memory for all simultaneous attempts. Preflight requires 1.5 GiB per slot and warns below 3 GiB; repository builds can require more.
-2. Open **Instance > Workers > New** and enter a kebab-case name, such as `local-two`.
-3. Choose kind `local` and set **Maximum concurrent attempts** to the capacity the machine can support. Save.
-4. If preflight fails, fix the displayed capability or credential error and save again.
+1. Verify that the host has enough memory for all concurrent attempts. Preflight requires at least 1.5 GiB per slot and warns below 3 GiB; repository builds may need more.
+2. Open **Instance > Workers**, select **New worker**, and enter a kebab-case name such as `local-two`.
+3. Select kind `local`, set **Concurrent attempts** to the slot count the host can support, and save.
+4. If preflight reports an error, fix the missing tool or credential and save again.
 
 ## Check the result
 
-The worker appears in **Overview** and **Instance > Workers** with passing preflight and its slot count. Waiting runs can use the added slots.
+Confirm that the worker appears in **Overview** and **Instance > Workers** with passing preflight and the configured slot count.
 
-Local children run as the orchestrator user. Their checkout is under `.usine/workers/<name>/attempts/`. For another machine, [add an SSH worker](/guides/add-an-ssh-worker/). [Workers](/reference/configuration/workers/) lists connection fields and cache behavior.
+Local child checkouts are stored under `.usine/workers/<name>/attempts/`. To isolate attempts on another machine, [add an SSH worker](/guides/add-an-ssh-worker/). See [Workers](/reference/configuration/workers/) for all configuration fields.

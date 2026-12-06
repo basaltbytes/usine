@@ -3,17 +3,15 @@ title: Import and export format
 description: YAML and Markdown serialization for configuration snapshots and entity editing.
 ---
 
-Stored configuration is authoritative. Use `usine config export <folder>` to create a snapshot, and `usine config import <folder>` to replace stored configuration with that snapshot. The web UI and `usine config edit` save revisions directly. Editing an export does not apply it until import.
+Stored configuration in `.usine/runtime.sqlite` is authoritative. Use `usine config export <folder>` to export a snapshot as files and `usine config import <folder>` to replace stored configuration from a folder. Editing exported files has no effect until you import them.
 
 ## Folder layout
 
-| Path | Type | Default | Description |
+| Path | Format | Default | Description |
 | --- | --- | --- | --- |
-| `usine.yaml` | YAML document | required | Instance settings, registry, projects with their lanes and labels, workers, and role bindings. |
-| `projects/<project>/loops/<loop>.md` | Markdown with YAML frontmatter | no loops | One loop in the named project. |
+| `usine.yaml` | YAML document | required | Instance settings, registry, projects (with lanes and declared labels), workers, and role bindings. |
+| `projects/<project>/loops/<loop>.md` | Markdown with YAML frontmatter | no loops | One loop in the project. |
 | `agents/<agent>.md` | Markdown with YAML frontmatter | empty directory | One agent's brain spec and persona. |
-
-For example:
 
 ```text
 config-export/
@@ -26,30 +24,28 @@ config-export/
         start-dev.md
 ```
 
-Agent and loop names are lowercase letters and digits separated by single hyphens. The loop identity is `<project>/<loop>`. The `agents/` directory must exist; a project without loops can omit its loops directory.
+Agent and loop names use lowercase kebab-case (`a-z`, `0-9`, single hyphens), and loop IDs take the form `<project>/<loop>`. The `agents/` directory must exist; projects with no loops can omit `loops/`.
 
-Imports validate the complete folder and save one revision. Missing entities are removed. Keep all entities from a fresh export when adding one. Invalid YAML, unknown or duplicate keys, schema failures, invalid expressions, and unresolved references reject the whole import. An unchanged import saves no revision. New loops start paused; the initial bootstrap import preserves pause state.
-
-Exports replace configuration files and remove stale Markdown files in their agent and loop directories. They apply defaults and do not preserve comments. They exclude credentials, revision history, and loop pause state; use [instance backups](/guides/back-up-instance-state/) for recovery.
+`usine config import` validates the entire folder and writes one revision (removing entities omitted from the folder, starting new loops paused, and skipping unchanged imports). `usine config export` replaces exported files, deletes stale agent and loop files, omits comments, and excludes credentials, revision history, and pause state (use [Back up instance state](/guides/back-up-instance-state/) for backups).
 
 ## Settings and collections
 
-The top-level YAML document uses snake_case keys. Each collection entry has the fields in its entity reference.
+`usine.yaml` uses `snake_case` keys:
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `version` | `2` | required | Project configuration format version. |
-| `settings` | [settings](/reference/configuration/settings/) | `{}` | Polling, attempt limits, parent defaults, upgrade policy, and the pages of the web UI. |
+| `version` | `2` | required | Configuration format version. |
+| `settings` | [Settings](/reference/configuration/settings/) | `{}` | Polling, attempt limits, supervisor settings, upgrade policy, and web UI pages (`all` or `essential`). |
 | `operator` | GitHub login | omitted | Login used for initial enrollment. |
-| `webhooks` | webhook settings | `{ mode: off }` | Optional source of early repository refreshes. |
-| `auth` | browser origin and proxy settings | `{ origins: [], trusted_proxies: [] }` | Extra trusted browser origins and reverse proxies. |
-| `tracing` | tracing settings | omitted | OTLP span export destination. |
+| `webhooks` | webhook settings | `{ mode: off }` | Optional GitHub webhook hints. |
+| `auth` | auth settings | `{ origins: [], trusted_proxies: [] }` | Extra browser origins and trusted reverse proxies. |
+| `tracing` | tracing settings | omitted | OTLP span export settings. |
 | `repos` | list of registry entries | required | Managed repositories and selector tags. |
 | `projects` | list of projects | `[]` | Project membership, lanes, and declared labels. |
-| `workers` | non-empty list of workers | one local worker | Ordered worker records used for scheduling. |
+| `workers` | non-empty list of workers | one local worker | Ordered worker definitions. |
 | `bindings` | list of role bindings | `[]` | Member roles on the instance or a project. |
 
-The smallest document is `version: 2` with `repos: []`. A complete example with one development loop uses:
+The smallest valid `usine.yaml` is `version: 2` with `repos: []`. Complete example:
 
 ```yaml title="usine.yaml"
 version: 2
@@ -80,11 +76,11 @@ webhooks:
   mode: off
 ```
 
-[Settings](/reference/configuration/settings/), [projects and registry](/reference/configuration/projects/), [workers](/reference/configuration/workers/), and [access](/reference/access/) list field types and defaults. Quote label colors. A project references registered repositories, and a repository belongs to at most one project. A project declares its own labels. A top-level `labels` key with entries, which earlier versions read, fails the import with a message that names the project's `labels`; an empty list is ignored. A version 1 file can't declare labels: remove the key, import the folder, then declare each label in its project.
+Quote hex label colors (such as `"0e8a16"`). A repository belongs to at most one project, and each project declares its own `labels` (a top-level `labels` key with entries fails import; move labels into each project's `labels` list). See [Settings](/reference/configuration/settings/), [Projects and registry](/reference/configuration/projects/), [Workers](/reference/configuration/workers/), and [Access](/reference/access/) for detailed schemas.
 
 ## Loop Markdown
 
-A loop file starts with `---`, YAML frontmatter, and a closing `---`. Its non-blank body is the task template. LF and CRLF line endings are accepted. The file name supplies the loop name; its directory supplies the project. The [loop reference](/reference/configuration/loops/) lists the frontmatter fields by entity: trigger, selector, approval, cycle budget, permissions, priority, and CI policy.
+A loop file uses `---` YAML frontmatter followed by a non-blank Markdown prompt template (LF or CRLF line endings). The filename provides the loop name, and its parent directory provides the project ID. Frontmatter fields include `trigger`, `selector`, `approval`, `labels`, `max_cycles`, `permissions`, `priority`, and `ci` (see [Loops](/reference/configuration/loops/)).
 
 ```markdown title="projects/widgets/loops/start-dev.md"
 ---
@@ -92,6 +88,9 @@ trigger:
   on: issue
   label: ready-for-agent
   if: item.state == "OPEN"
+labels:
+  on_start:
+    remove: [ready-for-agent]
 approval: required
 agent: developer
 step: implement
@@ -99,11 +98,11 @@ max_cycles: 3
 permissions: write
 ---
 Complete issue {{ item.number }}: {{ item.title }}.
-Remove ready-for-agent before editing. Open a pull request that closes the issue.
+Open a pull request that closes the issue.
 Run the repository checks and push. Do not merge.
 ```
 
-A scheduled loop uses the same format:
+Schedule loop example:
 
 ```markdown title="projects/widgets/loops/weekly-dependencies.md"
 ---
@@ -118,11 +117,11 @@ Check {{ repo.name }} for outdated dependencies at {{ item.tick.scheduledAtLocal
 Open one pull request with passing checks. Do not merge.
 ```
 
-Quote cron expressions and CEL containing YAML punctuation. A loop must reference an existing agent. Selectors must reference registered repositories and tags and can only narrow project membership. Undeclared labels in trigger `label` and `without` lists, conditions, lanes, or `labels`, including its `outcomes`, produce warnings. A schedule loop can't set `labels`, `label`, or `without`, and a loop with a `ci` policy can't declare `labels.outcomes`. A one-label `label` list is written as a single name. A loop that still declares outcome labels fails validation; see [Loops](/reference/configuration/loops/#retired-outcome-labels).
+Quote cron expressions and CEL strings that contain YAML punctuation. Loops must reference an existing agent, and selectors can only narrow the project's repositories. Schedule loops cannot set `labels`, `trigger.label`, or `trigger.without`, and issue loops with a `ci` policy cannot declare `labels.outcomes` (pull request loops with `ci` can). A single trigger label serializes as a scalar string. See [Retired outcome labels](/reference/configuration/loops/#retired-outcome-labels) for legacy loop validation errors.
 
 ## Agent Markdown
 
-An agent file uses the same frontmatter delimiters. Its non-blank body is the persona. The file name supplies the agent name. See [Agents](/reference/configuration/agents/) for model selection, effort values, and harness requirements.
+Agent files use `---` YAML frontmatter followed by a non-blank persona body, with the filename as the agent name. See [Agents](/reference/configuration/agents/) for fields and harness requirements.
 
 ```markdown title="agents/developer.md"
 ---
@@ -137,7 +136,7 @@ Do not merge pull requests.
 
 ## Entity editing
 
-`usine config edit` opens one entity, without an enclosing collection. A worker edit contains one worker object; a project edit contains one project object. Settings edits include `version`, `settings`, `operator`, `webhooks`, `auth`, and `tracing`. Loop and agent edits use the Markdown formats above. Names remain in the entity key.
+`usine config edit` opens one entity without an enclosing collection (one worker object, one project object, or a loop/agent Markdown file; `settings instance` contains `version`, `settings`, `operator`, `webhooks`, `auth`, and `tracing`):
 
 ```sh
 usine config export ./config-export
@@ -146,4 +145,4 @@ EDITOR=vi usine config edit loop widgets/start-dev
 usine config log loop widgets/start-dev
 ```
 
-On the first start with empty configuration tables, the instance can import bootstrap files in this format. With no bootstrap document, startup creates empty configuration for setup. Subsequent starts use stored configuration. See [`usine config`](/reference/configuration/config/) for revision application and exit statuses.
+On the first start with empty configuration tables, `usine up` imports bootstrap files in this layout (or creates empty configuration if none exist); later starts read `.usine/runtime.sqlite`. See [`usine config`](/reference/configuration/config/) for revision application and exit codes.

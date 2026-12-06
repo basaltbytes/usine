@@ -3,15 +3,15 @@ title: Reference
 description: Stored configuration, CLI commands, access, and the operator HTTP API.
 ---
 
-Use these references to look up supported fields, defaults, and commands. For procedures, see [Guides](/guides/overview/).
+Use these references to look up supported fields, defaults, and commands. For step-by-step procedures, see [Guides](/guides/overview/).
 
 ## Configuration
 
-- [Settings](/reference/configuration/settings/): polling, attempt limits, parent defaults, webhooks, origins, and tracing.
-- [Projects and registry](/reference/configuration/projects/): managed repositories, project membership, lanes, and labels.
+- [Settings](/reference/configuration/settings/): polling, attempt limits, supervisor settings, web pages, webhooks, origins, and tracing.
+- [Projects and registry](/reference/configuration/projects/): managed repositories, project membership, lanes, and declared labels.
 - [Workers](/reference/configuration/workers/): local, SSH, provisioned, and Cloudflare connections.
-- [Loops](/reference/configuration/loops/): triggers, selectors, tasks, approvals, permissions, priorities, and CI policy.
-- [Agents](/reference/configuration/agents/): harnesses, models, effort, and personas.
+- [Loops](/reference/configuration/loops/): triggers, selectors, prompts, approvals, label changes, permissions, priorities, and CI policy.
+- [Agents](/reference/configuration/agents/): harnesses, models, effort, decision brains, and personas.
 - [Expressions](/reference/configuration/expressions/): CEL variables, payload fields, functions, and examples.
 
 ## Commands and access
@@ -23,4 +23,4 @@ Use these references to look up supported fields, defaults, and commands. For pr
 
 ## HTTP API
 
-The [operator HTTP API](/reference/operator-api/) documents authenticated reads, configuration, run actions, sign-in, and tokens. Download its [OpenAPI document](/openapi.json), or request `/api/openapi.json` from a running instance.
+The [Operator HTTP API](/reference/operator-api/) documents authenticated reads, configuration, run actions, sign-in, and tokens. Download its [OpenAPI document](/openapi.json), or request `/api/openapi.json` from a running instance.

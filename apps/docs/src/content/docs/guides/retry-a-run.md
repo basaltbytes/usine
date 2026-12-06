@@ -3,44 +3,48 @@ title: Retry a failed run
 description: Retry a failed attempt, optionally changing its task or agent.
 ---
 
-Start another attempt in an existing failed run after fixing its cause.
+Start another attempt in a failed run after fixing its underlying cause.
 
 ## Prerequisites
 
-A failed run and project operator access or a higher role. Inspect its failure and worker preflight before retrying.
+- A failed run
+- Project operator access or a higher role
+
+Inspect the failure message and worker preflight before retrying.
 
 ## Procedure
 
-1. Open the failed run from **Needs attention** or its task’s run list.
-2. Read the attempt outcome. Fix infrastructure, harness, or credential failures before continuing. A question or blocker needs [an operator answer](/guides/answer-an-agent/).
-3. Select **Retry** to retain the effective task and agent. To change either, select **Edit and retry**, edit the task or choose a rostered agent, and select **Save and retry**. Selecting the same agent uses its current definition. When the agent's definition changed after the run was created, the run page offers **Retry with current agent**, which keeps the effective task and uses the agent's current definition. Unless the run waits for an answer to a question or blocker, the page leads with it, and **Retry** moves to the menu.
-4. If **Cycle budget exhausted** prevents new work on the item, inspect the admitted rounds in **Needs attention** before selecting **Reset cycle budget**.
+1. Open the failed run from **Needs attention** or under **History** on the task page.
+2. Review the attempt outcome and fix any infrastructure, harness, or credential error first. (For an agent question or blocker, see [Answer an agent question or blocker](/guides/answer-an-agent/).)
+3. Choose how to retry:
+   - **Retry**: runs another attempt with the existing prompt and agent definition.
+   - **Retry with current agent** (shown when the agent definition changed after the run opened): keeps the prompt and uses the agent's current saved definition.
+   - **Edit and retry**: lets you modify the prompt or select another agent before selecting **Save and retry**.
+4. If **Cycle budget exhausted** blocks new work on the item, inspect the completed rounds in **Needs attention** and select **Reset cycle budget**.
 
 ## Check the result
 
-A new attempt appears in the same run. The event stays unchanged. Edited task and agent definitions apply to all later attempts until another edit. A salvage branch, when available, supplies the prior attempt’s work.
+Confirm that a new attempt starts inside the same run while keeping the original trigger event intact. Edited prompts and agents apply to all subsequent attempts in that run, and any salvage branch from the prior attempt supplies its work.
 
-The engine automatically retries infrastructure failures up to three attempts per run; attempts that a provider refused for capacity don't count. A CI wait that times out or ends with partly run CI also records an infrastructure failure, but isn't retried automatically: rerun or fix the CI, then retry the run. When CI didn't finish and a rerun on the same head passes, select **Apply CI labels** in **Needs attention** to apply the wait's label changes without another attempt; see [Review and fix loops](/guides/review-fix-loops/#apply-the-ci-labels-after-a-rerun). A successful report without an outcome that usine could apply offers the loop's outcomes in **Needs attention** instead; see [Pick a run's outcome](/guides/work-with-runs/#pick-a-runs-outcome). Agent failures, agent configuration failures, internal encoding defects, runaway limits, child-session budget failures, questions, and blockers require operator action. A retry uses the existing run’s cycle-budget reservation.
+The engine retries infrastructure failures automatically up to three attempts per run (provider capacity refusals do not count toward this limit). CI timeouts, partial CI runs, agent failures, agent configuration failures, runaway limits, child-session budget failures, questions, and blockers require operator action. When a rerun of incomplete CI passes on the same head, select **Apply CI labels** in **Needs attention** instead of starting another attempt (see [Apply the CI labels after a rerun](/guides/review-fix-loops/#apply-the-ci-labels-after-a-rerun)); when a successful report omits a declared outcome, select the outcome directly (see [Pick an outcome](/guides/work-with-runs/#pick-an-outcome)).
 
-## A model that the harness doesn't offer
+## Unsupported models
 
-When the agent's harness doesn't offer its model or reasoning effort, the run fails after one attempt with **Agent configuration**. Its **Needs attention** entry names the agent, the harness, the model, and the harness's message, such as the models that the installed Codex CLI offers. While the agent's definition stays unchanged, the loop opens no new run for the item, including for an event that arrived while the failed run ran, and the item's board card says that the run holds it, names the agent to edit, and offers **Retry**. Dismissing the **Needs attention** entry doesn't end the hold.
+If a harness does not offer an agent's configured model or reasoning effort, the run fails after one attempt with **Agent configuration**. While the agent definition stays unchanged, the loop suppresses new runs on that item and the board card links to the agent to fix.
 
-The fix is either the agent or the worker:
+Resolve the failure by either:
 
-- Edit the agent, then select **Retry with current agent** on the run or on the board card, which offers it in place of **Retry** once the agent changed. An event that waits in the item's queue doesn't need the retry: it opens its run with the edited agent at the next reconcile, and a later sighting of the item opens a run with it too.
-- If the worker's harness is older than the model, as when the Codex or Claude Code CLI on the worker doesn't list it yet, update the harness on the worker, then select **Retry** on the run or on the held item's board card, with the agent unchanged.
+- Editing the agent and selecting **Retry with current agent** on the run or board card (queued events automatically adopt the updated agent on the next reconcile), or
+- Updating the harness CLI on the worker if it predates the model, then selecting **Retry**.
 
-**Mark resolved** also ends the hold, and the loop's next event on the item opens a run.
+Selecting **Mark resolved** also clears the suppression so the next event can open a run. OpenCode reports missing gateway slots or disabled models as credential failures rather than **Agent configuration**; see [OpenCode children](/reference/configuration/agents/#opencode-children).
 
-OpenCode reports a missing gateway slot, a provider that the worker's credential route doesn't reach, or a model that it lists but turned off as a credential failure, not as **Agent configuration**: the engine retries the attempt, and the fix is the worker's credential or gateway. See [OpenCode children](/reference/configuration/agents/#opencode-children).
+If an active attempt cannot be confirmed stopped, its checkout and worker slot remain reserved until worker connectivity returns and reconciliation finishes.
 
-If the parent task cannot be confirmed stopped, its checkout and worker slot remain reserved. Wait for reconciliation or restore access to the worker; starting duplicate work does not release that slot.
+## Provider capacity waits
 
-## A run that waits for its provider
+A provider capacity refusal (such as a subscription rate limit, or Claude Code switching to usage credits when [`settings.allow_usage_credits`](/reference/configuration/settings/#usage-credits) is disabled) pauses the run with **Provider at capacity** instead of failing it. The run waits until the provider's reported reset time, or backs off after 5, 15, 30, and then every 60 minutes.
 
-A provider capacity refusal, such as a subscription usage limit, never fails a run. A Claude Code child that starts billing usage credits after its plan's usage limit ends with a capacity refusal too, unless [`settings.allow_usage_credits`](/reference/configuration/settings/#usage-credits) allows usage credits. The run shows **Provider at capacity** with the provider's message and the time of its next try. It waits until the reset time when the harness reports one. Otherwise it waits 5, 15, and 30 minutes, then 60 minutes between tries, with no limit on the total wait.
+Refusals apply per **capacity group**: the harness, model, and credential source (the gateway when it supplies the provider's credential, or the individual worker otherwise). Other runs needing the same group wait without occupying worker slots while one probe attempt tests the group at each retry window; once a probe succeeds, waiting runs resume. Runs using a different harness, model, or credential source continue unaffected.
 
-The refusal marks the capacity group of the attempt: its harness and model, and the holder of the credential that the harness used. For a worker behind a gateway whose `llm_providers` lists the harness's provider, the gateway holds the credential, so all workers behind that gateway share the group. Otherwise, the worker holds it, with its own login or its provisioner's API key. Runs that need the same group wait without starting an attempt and without holding a worker slot. At each next try, one attempt tests the group. Each group backs off after its own refusals. A run waits for the group of its latest refusal, or for the group of the worker slot it gets next when that group is at capacity too. When the provider answers that attempt, or the attempt ends without a refusal, the other runs start. A notice that the harness writes itself, such as Claude Code's usage-limit message, isn't an answer. Runs on another harness or model, or with a credential that another worker or gateway holds, keep running.
-
-**Needs attention** shows one entry for each capacity group at capacity, with its worker or gateway, the time it started refusing, the next try, and the number of waiting runs. Each waiting run shows the next try of its group, including a run that has no attempt yet. While another run's attempt tests the group, a waiting run shows that its next try comes after that test. Select **Retry** on a waiting run to start its next attempt now; that attempt tests the group. Select **Cancel run** to stop waiting.
+**Needs attention** lists one entry per capacity group with its waiting run count and next retry time. Select **Retry** on any waiting run to test the group immediately, or **Cancel run** to stop waiting.

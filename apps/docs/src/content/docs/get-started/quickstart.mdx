@@ -1,27 +1,27 @@
 ---
 title: Quickstart
-description: Install usine, connect a scratch repository, and approve an agent run that opens your first pull request.
+description: Install usine, start a local instance in essential mode, and approve an agent run that opens your first pull request.
 ---
 
 import { Code, TabItem, Tabs } from "@astrojs/starlight/components";
 import { bootstrapCommand } from "../../../quickstart/bootstrap.ts";
 import { quickstartRoutes } from "../../../quickstart/routes.ts";
 
-This quickstart opens a pull request that adds one sentence to a scratch repository's README. It uses one local worker, one developer agent, and one loop that waits for your approval. The event-driven coordinator runs each attempt without a parent session, so the developer agent's harness credential is the only model credential the instance needs.
+This quickstart opens a pull request that adds one sentence to a scratch repository's README. It configures a local instance in **essential mode** (`settings.web_pages: essential`) with one local worker, one developer agent, and one loop that waits for your approval. Because the event-driven coordinator runs each attempt without a parent session, the developer agent's harness credential is the only model credential you need.
 
 ## Prerequisites
 
 Use macOS, Linux, or [Windows with WSL2](/guides/run-usine-on-windows/) with Node.js 22.22 or later, npm, Git, and the [GitHub CLI](https://cli.github.com/) installed. You need a GitHub account that can create a repository and a GitHub App.
 
-You also need one model login or API key. Choose the harness that accepts it:
+You also need one model login or API key. Choose the harness that matches your credential:
 
-- **Pi**: an API key for a provider that Pi supports, such as OpenAI, Anthropic, or OpenRouter; an OpenCode Zen or OpenCode Go key; a ChatGPT subscription through Pi's **OpenAI Codex** login, the `openai-codex` provider; or an OpenAI-compatible or local endpoint that you add to Pi's `models.json`. Pi's other account logins aren't supported, including its **OpenAI** ChatGPT sign-in, its OpenRouter sign-in, and a Claude subscription.
+- **Pi**: an API key for a Pi-supported provider (such as OpenAI, Anthropic, or OpenRouter), an OpenCode Zen or OpenCode Go key, a ChatGPT subscription via Pi's **OpenAI Codex** (`openai-codex`) login, or an OpenAI-compatible or local endpoint in Pi's `models.json`. Pi's other account logins (including its **OpenAI** ChatGPT sign-in, OpenRouter sign-in, and Claude subscriptions) are not supported.
 - **Claude Code**: a Claude subscription, which works only inside Claude Code, or an Anthropic API key.
 - **Codex**: a ChatGPT subscription that includes Codex, or an OpenAI API key.
 
-Subscription usage counts against your plan's limits. The provider bills API-key usage per token.
+Subscription usage counts against your plan's limits, while API-key usage bills per token.
 
-Run the commands in the same terminal, as the user who will run `usine up`. Keep the computer awake while the run is open. The tabs in the following steps show each harness; select the one that matches your credential.
+Run the commands in the same terminal as the user who will run `usine up`, and keep the computer awake while the run is open. Select the tab that matches your harness in the steps below.
 
 ## 1. Install the CLI
 
@@ -30,7 +30,7 @@ npm install --global @usine/server
 usine --version
 ```
 
-Expected: npm finishes installing, and `usine --version` prints the installed release number.
+Confirm that npm finishes installing and `usine --version` prints the release number.
 
 ## 2. Install the harness
 
@@ -43,11 +43,11 @@ Expected: npm finishes installing, and `usine --version` prints the installed re
     pi
     ```
 
-    In Pi, enter `/login` and choose your provider's API key entry. For a ChatGPT subscription, choose **Sign in with an account**, then **OpenAI Codex**, the `openai-codex` provider. usine refuses the other entries under **Sign in with an account**, including **OpenAI** and **OpenRouter**. For an OpenAI-compatible or local endpoint, add the provider to `~/.pi/agent/models.json` instead. Use `/model` to select the model, then ask it to reply with `ready`. Then enter `/thinking` to list the thinking levels that the selected model supports, and press Escape to close the list.
+    In Pi, run `/login` and choose your provider's API key entry. For a ChatGPT subscription, choose **Sign in with an account**, then **OpenAI Codex** (`openai-codex`). usine refuses the other entries under **Sign in with an account**, including **OpenAI** and **OpenRouter**. For an OpenAI-compatible or local endpoint, add the provider to `~/.pi/agent/models.json` instead. Use `/model` to select a model, ask it to reply with `ready`, then run `/thinking` to list the thinking levels that the model supports and press Escape to close the list.
 
-    Expected: Pi replies `ready`, and `/thinking` lists at least one level. Note the model's `provider/model` ID, such as `openrouter/openai/gpt-6-astra` or `openai-codex/gpt-6-astra`, and its levels, then exit Pi with Ctrl+C twice. Pi saves the credential for this user in `~/.pi/agent` (or `PI_CODING_AGENT_DIR` if set). Pi also reads a provider's key variable, such as `OPENROUTER_API_KEY`, from the environment of `usine up`; it doesn't read the instance `.env`.
+    Confirm that Pi replies `ready` and `/thinking` lists at least one level. Note the model's `provider/model` ID (such as `openrouter/openai/gpt-6-astra` or `openai-codex/gpt-6-astra`) and its supported levels, then press Ctrl+C twice to exit Pi. Pi saves the credential in `~/.pi/agent` (or `PI_CODING_AGENT_DIR` when set) and reads provider key variables such as `OPENROUTER_API_KEY` from the environment of `usine up`, not from the instance `.env`.
 
-    The bootstrap agent in step 4 sets `effort: medium`. usine refuses an effort that `/thinking` doesn't list for the model, even though Pi replies `ready` here. Many models in Pi's registry don't list `medium`; for those, use one of the listed levels in step 4. A model from `models.json` lists only `off` unless its entry sets `"reasoning": true`. If the model supports reasoning, set `"reasoning": true` on its entry and check `/thinking` again. Otherwise, use `off`.
+    The bootstrap agent in step 4 sets `effort: medium`. usine refuses an effort level that `/thinking` doesn't list for the model; if your model doesn't list `medium`, replace it with a listed level in step 4. A model from `models.json` lists only `off` unless its entry includes `"reasoning": true`.
 
   </TabItem>
   <TabItem label="Claude Code">
@@ -58,7 +58,7 @@ Expected: npm finishes installing, and `usine --version` prints the installed re
     claude --version
     ```
 
-    Expected: `claude --version` prints `2.1.332 (Claude Code)`. You connect Claude from usine after starting the orchestrator in step 5. On Linux, sign-in from usine also needs the `script` command from util-linux.
+    Confirm that `claude --version` prints `2.1.332 (Claude Code)`. You connect Claude inside usine after starting the orchestrator in step 5. On Linux, signing in from usine also requires the `script` command from `util-linux`.
 
   </TabItem>
   <TabItem label="Codex">
@@ -69,14 +69,14 @@ Expected: npm finishes installing, and `usine --version` prints the installed re
     codex --version
     ```
 
-    Expected: `codex --version` prints `codex-cli 0.172.0`. You connect ChatGPT or an OpenAI API key from usine after starting the orchestrator in step 5.
+    Confirm that `codex --version` prints `codex-cli 0.172.0`. You connect ChatGPT or an OpenAI API key inside usine after starting the orchestrator in step 5.
 
   </TabItem>
 </Tabs>
 
 ## 3. Create a scratch repository
 
-Sign in to GitHub, save your login for the commands below, and create a private repository with a README:
+Sign in to GitHub, store your login for the following commands, and create a private repository with a README:
 
 ```sh
 gh auth login
@@ -84,11 +84,11 @@ export GITHUB_LOGIN="$(gh api user --jq .login)"
 gh repo create "$GITHUB_LOGIN/usine-scratch" --private --add-readme
 ```
 
-Expected: `gh` prints the URL of your new `usine-scratch` repository. Use a new repository so the example loop only sees the issue you create in this quickstart.
+Confirm that `gh` prints the URL of your new `usine-scratch` repository. Using a dedicated repository ensures the example loop only processes the issue you create here.
 
 ## 4. Create the bootstrap files
 
-Create a separate instance folder on persistent storage and write these files. The command substitutes the GitHub login from step 3 into `usine.yaml`. For Pi, replace the `model` value with the `provider/model` ID that you selected in step 2 before you run it. If `/thinking` didn't list `medium` for that model, also replace `medium` in `effort: medium` with a level that it listed.
+Create an instance folder on persistent storage and write the bootstrap files. The command substitutes your GitHub login from step 3 into `usine.yaml`. For Pi, replace `model` with the `provider/model` ID from step 2 before running it, and replace `medium` in `effort: medium` if `/thinking` didn't list `medium`.
 
 <Tabs syncKey="harness">
   {quickstartRoutes.map((route) => (
@@ -98,15 +98,16 @@ Create a separate instance folder on persistent storage and write these files. T
   ))}
 </Tabs>
 
-Expected: `ls` lists `developer.md` under `agents` and `first-pr.md` under `projects/scratch/loops`. The `scratch` project contains your repository. Omitting `workers` selects the default local worker, which runs children on this machine as this user.
+Confirm that `ls` lists `developer.md` under `agents` and `first-pr.md` under `projects/scratch/loops`.
 
-The tabs differ only in the developer agent's `harness` and `model`, which select the harness from step 2. The `effort` value must be a level that the model supports; `medium` works for each tab's example model. For Pi, `/thinking` lists those levels, as shown in step 2. For Claude Code, `sonnet` selects the latest Sonnet model. Use another model ID that the harness accepts if you prefer.
+The bootstrap files configure four things:
 
-The event-driven coordinator starts one child with the task and turns the child's report into the attempt's outcome, so the instance needs no parent model or credential. See [Coordinator](/reference/configuration/agents/#coordinator).
+- `usine.yaml` registers `usine-scratch` under the **Scratch** project, declares the `ready-for-agent` label, and enables **essential mode** (`settings.web_pages: essential`). Omitting `workers` uses the default local worker, which runs attempts on this machine as your Unix user.
+- `agents/developer.md` sets the developer agent's `harness`, `model`, and `effort`. The `effort` must be a level the model supports; for Claude Code, `sonnet` selects the latest Sonnet model.
+- `projects/scratch/loops/first-pr.md` matches open issues with the `ready-for-agent` label and requires approval. When an attempt starts, usine removes `ready-for-agent` from the issue before the agent updates the README and opens a pull request.
+- The event-driven coordinator runs each attempt without a parent session, so no extra model credential is required. See [Coordinator](/reference/configuration/agents/#coordinator).
 
-The loop selects open issues labeled `ready-for-agent` and requires approval. Its task removes that label before changing the README, then opens a pull request that closes the issue. Review the instructions before continuing.
-
-These are bootstrap files: the first start imports them into the configuration database. Later starts read the database. Use [configuration editing](/guides/change-the-configuration/) to save later changes, and keep `.usine/` and `.env` out of Git.
+The first start imports these bootstrap files into the configuration database, and later starts read from that database. Use the web UI or `usine config` to save later changes, and keep `.usine/` and `.env` out of Git.
 
 ## 5. Start the orchestrator
 
@@ -116,57 +117,55 @@ From `~/usine-instance`, run:
 usine up
 ```
 
-Expected on the first start:
+On the first start, the terminal prints:
 
 ```text
 usine is running in setup mode at http://127.0.0.1:7331
 ```
 
-The terminal also prints a one-time sign-in link, and the browser opens setup. Open the printed sign-in link to start the temporary setup session. Leave `usine up` running; use a second terminal for later commands. If the link expires, run `usine sign-in-link` from `~/usine-instance` to generate another.
+The terminal also prints a one-time sign-in link and opens setup in your browser. Open the printed link to start the setup session, and leave `usine up` running while using a second terminal for later commands. If the link expires, run `usine sign-in-link` from `~/usine-instance`.
 
 ## 6. Connect a GitHub App and your credential
 
-The App requires **Contents**, **Issues**, and **Pull requests** read and write, with **Checks** and **Metadata** read-only. Setup also requests **Workflows: read and write**, which lets write-access attempts push changes under `.github/workflows/`. Workflows is optional: if the App or its installation withholds it, GitHub refuses any agent push that adds, changes, or deletes a workflow file. GitHub can also refuse a push that brings workflow changes into a branch, such as a merge of the base branch after a workflow changed there, so a fix or rebase run on such a branch fails until a person updates the branch. Read-access tokens omit Workflows and cannot push code. usine reads the installation's permissions before it mints each write-access token, so granting or removing Workflows later applies to the next token, including the hourly renewal inside a running attempt, without a restart.
+The GitHub App requires read and write access to **Contents**, **Issues**, and **Pull requests**, plus read-only access to **Checks** and **Metadata**. Setup also requests **Workflows: read and write** so write-access attempts can push changes under `.github/workflows/`. Workflows is optional; if withheld, GitHub refuses pushes that modify workflow files or merge base-branch workflow changes. usine checks installation permissions before minting each write-access token, so permission changes take effect on the next token without a restart.
 
 In the setup screen:
 
-1. Enter a unique App name, then select **Create App on GitHub** and confirm on GitHub. The instance supplies the required permissions and callback URLs.
-2. After GitHub returns you to setup, select **Install App on GitHub**. Install it on your account and select only `usine-scratch`.
-3. Return to setup and select **Check installation**. Then select **Sign in with GitHub**; this sign-in makes you the first instance admin.
+1. Enter a unique App name, select **Create App on GitHub**, and confirm on GitHub.
+2. When GitHub returns you to setup, select **Install App on GitHub**, install the App on your account, and select only `usine-scratch`.
+3. Return to setup, select **Check installation**, and then select **Sign in with GitHub** to become the first instance admin.
 
-Then connect the credential for your harness in **Provider connections**:
+Next, connect the credential for your harness under **Provider connections**:
 
 <Tabs syncKey="harness">
   <TabItem label="Pi">
-    Skip **Provider connections**. Pi children use the credential that you saved in step 2.
+    Skip **Provider connections**. Pi sessions use the credential you saved in step 2.
   </TabItem>
   <TabItem label="Claude Code">
-    If Claude Code is already signed in on this host, the provider's row shows a green check and **Subscription**; continue with the next step. Otherwise, select **Connect Claude**. Open the displayed authorization page, sign in with your Claude account, and paste the resulting code into usine. Wait for the green check and **Subscription** on the provider's row. For an Anthropic API key, select the key icon, **Use an API key**, instead. On a headless host, run `usine login claude` from the instance folder in a second terminal.
+    If Claude Code is already signed in on this host, its row shows a green check and **Subscription**; continue to the next step. Otherwise, select **Connect Claude**, sign in on the authorization page, and paste the returned code into usine until the row shows a green check and **Subscription**. To use an Anthropic API key instead, select the key icon (**Use an API key**). On a headless host, run `usine login claude` from the instance folder in a second terminal.
 
-    Local preflight and children use the same `CLAUDE_CONFIG_DIR` as the orchestrator. Set it before starting `usine up` when you use a custom credential directory.
+    Local preflight and sessions use the same `CLAUDE_CONFIG_DIR` as the orchestrator; set it before running `usine up` if you use a custom directory.
 
   </TabItem>
   <TabItem label="Codex">
-    Select **Connect ChatGPT**. Open the displayed sign-in page and enter its device code. Enable device authorization in ChatGPT security settings if required. Wait for the green check and **Subscription** on the provider's row. For an OpenAI API key, select the key icon, **Use an API key**, instead. On a headless host, run `usine login chatgpt` from the instance folder in a second terminal.
+    Select **Connect ChatGPT**, open the sign-in page, and enter the device code (enable device authorization in ChatGPT security settings if prompted). Wait for the green check and **Subscription** on the row. To use an OpenAI API key instead, select the key icon (**Use an API key**). On a headless host, run `usine login chatgpt` from the instance folder in a second terminal.
 
-    usine saves the local worker's Codex login in `~/.codex/auth.json` (`CODEX_HOME` when set). Local preflight and children use the same `CODEX_HOME` as the orchestrator; set it before starting `usine up` when you use a custom credential directory. Local Codex preflight and children use file credential storage, overriding `cli_auth_credentials_store` in Codex configuration, and ignore keyring credentials. To sign in directly for usine, run `codex -c 'cli_auth_credentials_store="file"' login --device-auth`.
+    usine saves the local Codex login in `~/.codex/auth.json` (or `CODEX_HOME` when set), using file credential storage rather than a system keyring. To sign in directly from the shell, run `codex -c 'cli_auth_credentials_store="file"' login --device-auth`.
 
   </TabItem>
 </Tabs>
 
-The optional **Supervisor** section sets up the supervisor, which answers questions about runs, tasks, and the source. Its fields start from the developer agent's harness, model, and effort; select **Save** to keep them, or skip the section. The pencil icon, **Change supervisor**, reopens them. On this instance, which has a local worker, the supervisor runs on this host with the harness's own login, as the local worker's attempts do, so it needs no container runtime and no other sign-in; with Claude Code, it uses the login that you already have. It has the harness's tools there, so only instance admins, such as you, can ask it. usine checks the harness after **Open usine**, and the supervisor answers from the inbox in the page header once its status is **Ready**. See [Where the supervisor runs](/reference/configuration/settings/#where-the-supervisor-runs).
+Optionally, configure the **Supervisor** section to ask questions about runs, tasks, and code from the page header. Its fields default to the developer agent's harness, model, and effort; select **Save** to enable it, or skip it for now. On a local instance, the supervisor runs on this host using your local harness login (no container runtime required) and is restricted to instance admins. See [Supervisor placement](/reference/configuration/settings/#supervisor-placement).
 
-Finally, select **Open usine** to activate the runtime. The bootstrap already registered `usine-scratch` and created the **Scratch** project.
+Finally, select **Open usine** to start the runtime.
 
-Expected: the terminal reports `usine is running at http://127.0.0.1:7331`, and the web UI lists **Scratch**. The App credentials are saved in `.usine/github-app.json`. Open **Loops**, under **Scratch**, and confirm that `scratch/first-pr` is running; select **Resume** if it is paused.
+Confirm that the terminal prints `usine is running at http://127.0.0.1:7331` and the web UI opens in **essential mode** showing **Overview** and **Scratch** (**Board**, **Tasks**, and **Loops**). Open **Scratch > Loops** and verify that `first-pr` is active; select **Resume** if it is paused.
 
-API-key children report usage in the API keys pool; subscription children use the matching plan pool. Instance > Settings provides the same connect, replace, and disconnect actions as setup, and `usine logout claude` or `usine logout chatgpt` disconnects a local harness.
-
-Setup can resume at `/setup` if interrupted. See [Sign in to an instance](/guides/sign-in/) for existing App credentials and member access.
+You can return to `/setup` at any time as an instance admin to change provider connections or configure the supervisor. See [Sign in to an instance](/guides/sign-in/) for existing App credentials and member access.
 
 ## 7. Create and approve the issue
 
-In a second terminal, sign in to GitHub if needed and create the issue:
+In a second terminal, create an issue in your scratch repository:
 
 ```sh
 export GITHUB_LOGIN="$(gh api user --jq .login)"
@@ -176,18 +175,28 @@ gh issue create --repo "$GITHUB_LOGIN/usine-scratch" \
   --label ready-for-agent
 ```
 
-Expected: `gh` prints the issue URL. Within the next polling cycle (60 seconds by default), the UI shows a run waiting for approval. In **Scratch > Tasks**, open the task and its run, review the task text, and select **Approve**.
+Confirm that `gh` prints the issue URL. Within the next polling cycle (60 seconds by default), a run appears waiting for approval. Open **Scratch > Tasks**, select the task, then select the `first-pr` run under **History** to open the run drawer. Review the **Prompt** and **Trigger** tabs, then select **Approve**.
 
-The run queues for a worker, then starts an attempt. Follow its messages on the run page. [Follow a run](/guides/follow-a-run/) explains approvals, transcripts, and recovery if the attempt fails.
+The run queues for the local worker and starts an attempt. Watch live progress in the drawer's **Transcript** tab, or select **Open run page** for the full workspace. See [Follow a run](/guides/follow-a-run/) for transcript inspection and failure recovery.
 
 ## 8. Review the pull request
 
-After the attempt succeeds, open the pull request linked from the run, or list it in the terminal:
+After the attempt succeeds, the task page's **Result** tab shows the pull request description and **Files** shows the diff. You can also list open pull requests in the terminal:
 
 ```sh
 gh pr list --repo "$GITHUB_LOGIN/usine-scratch" --state open
 ```
 
-Expected: one open pull request adds the requested sentence to `README.md` and includes a closing reference to the issue in its body. Review the diff before merging. The loop does not merge it for you.
+Confirm that one open pull request adds the requested sentence to `README.md` and includes a closing reference to the issue in its body. Review the diff before merging; the loop does not merge pull requests automatically.
 
-To stop the instance after the run finishes, press Ctrl+C in the terminal running `usine up`. For another task, [write a loop](/guides/write-a-loop/) or [change the agent](/guides/write-an-agent/).
+## Next steps
+
+To stop the instance, press Ctrl+C in the terminal running `usine up`.
+
+Essential mode keeps the sidebar focused on **Overview**, **Board**, **Tasks**, **Loops**, and **Conversations** (when the supervisor is ready). When you want to manage multiple agents, remote workers, members, device tokens, or statistics in the web UI, switch to all pages:
+
+```sh
+usine config edit settings instance
+```
+
+Change `web_pages: essential` to `web_pages: all` and save; open browser tabs update immediately without a reload. From there, [write a loop](/guides/write-a-loop/), [write an agent](/guides/write-an-agent/), or [add a worker](/guides/add-a-worker/).
