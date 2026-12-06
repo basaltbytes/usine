@@ -81,6 +81,20 @@ export const walkthroughPayload = (
   distance = 0,
 ): Schema.Json => payloadFields(title, head, pin, distance);
 
+/**
+ * The content of a stored walkthrough output, as the walkthrough loop writes it: the compiled
+ * payload of `walkthroughPayload` beside its Markdoc source.
+ */
+export const walkthroughContent = (
+  title: string,
+  head: string,
+  pin = head,
+  distance = 0,
+): Schema.Json => ({
+  payload: walkthroughPayload(title, head, pin, distance),
+  source: `# ${title}\n`,
+});
+
 const hostileText = `<script>window.hostileRan = true</script><img src="https://evil.example/text.png" onerror="window.hostileRan = true"><a href="javascript:window.hostileRan = true">link</a> ![remote](https://evil.example/markdown.png)`;
 
 /**

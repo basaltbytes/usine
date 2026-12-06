@@ -8,7 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "~/components/ui/native-select";
 import { Skeleton } from "~/components/ui/skeleton";
-import { headDistance, pullRequestHead, runLoop } from "~/features/tasks/lib/outputs";
+import { headDistance, pullRequestHead, runLoop, walkthroughPayload } from "~/features/tasks/lib/outputs";
 import { reviewMarks } from "~/features/tasks/lib/review-marks";
 import { stepOutputQuery } from "~/features/tasks/queries";
 import {
@@ -130,8 +130,8 @@ export const TaskWalkthrough = ({
             <SavedReviewViewer
               key={outputKey(output)}
               output={output}
-              payload={payload.data}
-              headDistance={headDistance(head, payload.data)}
+              payload={walkthroughPayload(payload.data)}
+              headDistance={headDistance(head, walkthroughPayload(payload.data))}
               section={section}
               onSectionChange={onSectionChange}
               scrollRoot={scrollRoot}
