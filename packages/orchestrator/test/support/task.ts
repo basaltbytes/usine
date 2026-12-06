@@ -1,4 +1,5 @@
 import { noLoopLabelRecords } from "./loop-labels.ts";
+import { memoryWalkthroughReviewStoreLayer } from "../../src/walkthrough-review/memory.ts";
 import { noStepOutputs } from "./step-outputs.ts";
 import {
   StepOutput,
@@ -509,6 +510,7 @@ export const observation = (
     latest: Effect.succeedNone,
   });
   return OperatorObservation.layer.pipe(
+    Layer.provide(memoryWalkthroughReviewStoreLayer),
     Layer.provide(catalogPools),
     Layer.provide(configurationLayer),
     Layer.provide(

@@ -5,6 +5,7 @@ import { GitHubUserId, ProjectScope, RequestPermissions, RoleBinding } from "@us
 import { AttemptId } from "@usine/core/attempt";
 import { ItemNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
+import { ActingMember, OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -13,7 +14,7 @@ import { StepName } from "@usine/core/step";
 import { StepOutput, StepOutputName } from "@usine/core/step/output";
 import { PullRequest, StepResult } from "@usine/core/step/result";
 import { StepOutputContext, StepOutputStore } from "@usine/engine/step-outputs";
-import { Effect, Layer, Option, Ref, Schema } from "effect";
+import { Effect, flow, Layer, Option, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { gunzipSync } from "node:zlib";
 import { OperatorObservation } from "../src/operator/operator.ts";
@@ -220,5 +221,77 @@ describe("Step outputs", () => {
         ),
       );
     }),
+  );
+
+  it.effect(
+    "saves each member's walkthrough review marks apart, and refuses a stamp of another commit",
+    () =>
+      Effect.gen(function* () {
+        const loaded = yield* projectsInstance;
+        const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+        const runId = RunId.make("run-review");
+        const name = reviewWalkthrough.name;
+        const marks = (stamp: string, section: string) => ({
+          version: 1 as const,
+          walkthrough: "walkthroughs/review.md",
+          pr: 41,
+          stamp,
+          sections: { [section]: { hash: `hash-${section}`, at: "2026-12-06T10:00:00.000Z" } },
+          files: {},
+        });
+        const as = (member: string, project = "alpha") =>
+          flow(
+            Effect.provideService(ActingMember, Option.some(OperatorLogin.make(member))),
+            Effect.provideService(RequestPermissions, viewerOf(project)),
+          );
+        yield* Effect.gen(function* () {
+          const operator = yield* OperatorObservation;
+          const adas = marks("a".repeat(40), "intro");
+          yield* operator.saveWalkthroughReview(runId, name, adas).pipe(as("ada"));
+          const graces = marks("a".repeat(40), "design");
+          const before = yield* operator.walkthroughReview(runId, name).pipe(as("grace"));
+          yield* operator.saveWalkthroughReview(runId, name, graces).pipe(as("grace"));
+          const reads = yield* Effect.forEach(["ada", "grace"], (member) =>
+            operator.walkthroughReview(runId, name).pipe(as(member)),
+          );
+          // Grace read none of Ada's marks, and her save left Ada's alone.
+          assert.deepStrictEqual(before, Option.none());
+          assert.deepStrictEqual(reads, [Option.some(adas), Option.some(graces)]);
+
+          const refusals = yield* Effect.forEach(
+            [
+              operator
+                .saveWalkthroughReview(runId, name, marks("b".repeat(40), "intro"))
+                .pipe(as("ada")),
+              // A viewer of another Project can't tell the Run exists.
+              operator.walkthroughReview(runId, name).pipe(as("ada", "beta")),
+              operator.saveWalkthroughReview(runId, name, adas).pipe(as("ada", "beta")),
+              // A credential without a member has no marks to read.
+              operator
+                .walkthroughReview(runId, name)
+                .pipe(Effect.provideService(RequestPermissions, viewerOf("alpha"))),
+            ],
+            (refused) =>
+              refused.pipe(
+                Effect.flip,
+                Effect.map((error) => error._tag),
+              ),
+          );
+          assert.deepStrictEqual(refusals, [
+            "WalkthroughStampMismatchError",
+            "StepOutputNotFoundError",
+            "StepOutputNotFoundError",
+            "AccessDenied",
+          ]);
+          const kept = yield* operator.walkthroughReview(runId, name).pipe(as("ada"));
+          assert.deepStrictEqual(kept, Option.some(adas));
+        }).pipe(
+          Effect.provide(
+            observation(requested, [], undefined, succeededStepOutputs).pipe(
+              Layer.provide(fixedInstanceLayer(loaded)),
+            ),
+          ),
+        );
+      }),
   );
 });

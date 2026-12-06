@@ -1,6 +1,7 @@
 // Fetch and agent SDK interfaces require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { configurationLayer } from "./support/configuration.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
@@ -153,6 +154,7 @@ const productionObservation = (
     Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: environment }))),
   );
   return OperatorObservation.layer.pipe(
+    Layer.provide(memoryWalkthroughReviewStoreLayer),
     Layer.provide(catalogPools),
     Layer.provide(configurationLayer),
     Layer.provide(Layer.merge(idleTriggersLayer, MarcbachmannCelLayer)),
