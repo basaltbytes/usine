@@ -7,7 +7,7 @@ import { Navigate, useNavigate } from "@tanstack/react-router";
 import type { ItemNumber } from "@usine/core/item";
 import type { RepositoryName } from "@usine/core/repository";
 import { OperatorHttpError } from "@usine/orchestrator/operator/http";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { TaskNotFound } from "~/features/tasks/components/not-found";
 import { ErrorAlert } from "~/components/error-alert";
 import { useOpenRun } from "~/hooks/use-open-run";
@@ -21,7 +21,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { cn } from "~/lib/utils";
 import { filesTab, issueTab, resultTab, walkthroughTab } from "~/features/tasks/strings";
 import { walkthroughsOf } from "~/features/tasks/lib/outputs";
-import { TaskWalkthrough } from "~/features/tasks/components/walkthrough/walkthrough";
+import {
+  TaskWalkthrough,
+  WalkthroughPicker,
+  walkthroughKey,
+} from "~/features/tasks/components/walkthrough/walkthrough";
 import { TaskOutputs } from "~/features/tasks/components/outputs/outputs";
 
 type TaskLayoutProps = { readonly children: ReactNode };
@@ -65,6 +69,7 @@ export const TaskPage = ({
   const navigate = useNavigate();
   const openRun = useOpenRun();
   const task = useSuspenseQuery(taskQuery(repository, number));
+  const [pickedWalkthrough, setPickedWalkthrough] = useState<string | undefined>(undefined);
   if (Schema.is(OperatorHttpError)(task.error) && task.error.error === "BoardItemNotFoundError")
     return <TaskNotFound repository={repository} number={String(number)} />;
   const failure = task.isError && (
@@ -104,6 +109,11 @@ export const TaskPage = ({
   // The walkthrough is the best way to review the code, so a task with one opens on it.
   const current: TaskTab =
     tab !== undefined && available(tab) ? tab : hasWalkthrough ? "walkthrough" : "result";
+  // The newest walkthrough unless the reader picked another one that the task still has.
+  const walkthrough = hasWalkthrough
+    ? (walkthroughs.find((candidate) => walkthroughKey(candidate) === pickedWalkthrough) ??
+      walkthroughs[0])
+    : undefined;
   return (
     <TaskLayout>
       {project !== undefined && project.repositories.length > 1 && (
@@ -124,23 +134,33 @@ export const TaskPage = ({
         <TaskHeader task={view} project={project} disabled={overview._tag === "NeedsSetup"} />
       )}
       <Tabs value={current} onValueChange={(next: TaskTab) => onTabChange(next)}>
-        <TabsList className={cn(pullRequests === 0 && !hasWalkthrough && "hidden")}>
-          {hasWalkthrough && <TabsTrigger value="walkthrough">{walkthroughTab}</TabsTrigger>}
-          <TabsTrigger value="result">{resultTab}</TabsTrigger>
-          {hasFilesTab && (
-            <TabsTrigger value="files">
-              {filesTab}
-              {pullRequests > 1 && <span className="tabular-nums">{pullRequests}</span>}
-            </TabsTrigger>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <TabsList className={cn(pullRequests === 0 && !hasWalkthrough && "hidden")}>
+            {hasWalkthrough && <TabsTrigger value="walkthrough">{walkthroughTab}</TabsTrigger>}
+            <TabsTrigger value="result">{resultTab}</TabsTrigger>
+            {hasFilesTab && (
+              <TabsTrigger value="files">
+                {filesTab}
+                {pullRequests > 1 && <span className="tabular-nums">{pullRequests}</span>}
+              </TabsTrigger>
+            )}
+            {hasIssueTab && <TabsTrigger value="issue">{issueTab(issue.number)}</TabsTrigger>}
+          </TabsList>
+          {current === "walkthrough" && walkthrough !== undefined && walkthroughs.length > 1 && (
+            <WalkthroughPicker
+              task={view}
+              walkthroughs={walkthroughs}
+              value={walkthroughKey(walkthrough)}
+              onChange={setPickedWalkthrough}
+            />
           )}
-          {hasIssueTab && <TabsTrigger value="issue">{issueTab(issue.number)}</TabsTrigger>}
-        </TabsList>
-        {hasWalkthrough && (
+        </div>
+        {walkthrough !== undefined && (
           <TabsContent value="walkthrough">
             <TaskWalkthrough
               task={view}
               project={project === undefined ? undefined : projectId(project)}
-              walkthroughs={walkthroughs}
+              output={walkthrough}
               section={section}
               onSectionChange={onSectionChange}
             />

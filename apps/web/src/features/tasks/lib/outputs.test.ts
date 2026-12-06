@@ -1,6 +1,6 @@
 import { CommitSha } from "@usine/core/repository";
 import { describe, expect, it } from "vitest";
-import { headDistance, walkthroughPayload } from "./outputs";
+import { headDistance, walkthroughPayload, withPullRequestState } from "./outputs";
 
 const pin = CommitSha.make("a".repeat(40));
 const head = CommitSha.make("b".repeat(40));
@@ -35,5 +35,22 @@ describe("walkthroughPayload", () => {
   it("returns content of another shape as it is", () => {
     expect(walkthroughPayload({ lines: 0.9 })).toStrictEqual({ lines: 0.9 });
     expect(walkthroughPayload("text")).toBe("text");
+  });
+});
+
+describe("withPullRequestState", () => {
+  it("replaces the state that the payload was built with", () => {
+    const payload = { title: "T", pr: { number: 42, state: "open" } };
+    expect(withPullRequestState(payload, "merged")).toStrictEqual({
+      title: "T",
+      pr: { number: 42, state: "merged" },
+    });
+  });
+
+  it("returns the payload as it is without a state or a pull request", () => {
+    const payload = { title: "T", pr: { number: 42, state: "open" } };
+    expect(withPullRequestState(payload, undefined)).toBe(payload);
+    expect(withPullRequestState({ title: "T" }, "merged")).toStrictEqual({ title: "T" });
+    expect(withPullRequestState("text", "merged")).toBe("text");
   });
 });

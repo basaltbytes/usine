@@ -8,11 +8,12 @@ import { StepOutputName, StepOutputType } from "@usine/core/step/output";
 import {
   FactoryOverview,
   ProjectView,
+  TaskItemView,
   TaskOutputView,
   TaskView,
 } from "@usine/orchestrator/operator";
 import { AttemptId } from "@usine/core/attempt";
-import { Option, Schema } from "effect";
+import { Array as EffectArray, Option, Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -274,6 +275,30 @@ it("opens on the newest walkthrough, marks it stale, and keeps older heads' walk
     .element(page.getByRole("heading", { name: /^First walk through the reader/u }))
     .toBeVisible();
   await expect.element(stale).not.toBeInTheDocument();
+});
+
+it("shows the pull request's last polled state and puts the section list on the right", async () => {
+  task = TaskView.make({
+    ...task,
+    items: EffectArray.map(task.items, (item) =>
+      item.kind === "pr" ? TaskItemView.make({ ...item, state: "pr-merged" }) : item,
+    ),
+  });
+  await mount();
+  await expect
+    .element(page.getByRole("heading", { name: /^Walk through the reader/u }))
+    .toBeVisible();
+  // The fixture payload was built while the pull request was open.
+  await expect.element(page.getByText("Merged", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Open", { exact: true })).not.toBeInTheDocument();
+  const layout = document.querySelector(".task-balade aside")?.parentElement;
+  expect(layout).toBeInstanceOf(HTMLElement);
+  if (layout instanceof HTMLElement) {
+    const style = getComputedStyle(layout);
+    expect(style.flexDirection).toBe("row-reverse");
+    expect(style.paddingLeft).toBe("0px");
+    expect(style.paddingRight).toBe("0px");
+  }
 });
 
 it("loads the reader's saved review marks and saves the marks they change", async () => {
