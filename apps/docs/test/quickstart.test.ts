@@ -60,6 +60,10 @@ it.effect("loads the committed examples/essential folder with its Claude Code st
   }).pipe(Effect.scoped, Effect.provide(folderLayer.pipe(Layer.provideMerge(NodeServices.layer)))),
 );
 
+it("keeps local runtime state and secrets out of Git in the essential .gitignore", () => {
+  expect(essentialGitignore).toEqual(".usine/\n.env\n");
+});
+
 for (const route of quickstartRoutes) {
   it.effect(`loads the quickstart files for ${route.label}`, () =>
     Effect.gen(function* () {
