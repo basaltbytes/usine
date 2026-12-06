@@ -5,12 +5,12 @@ import { Effect, DateTime, Layer, Option, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import { EnginePersistenceError } from "../engine/error.ts";
 import { compress, decodeContent, decompress, encodeContent } from "./gzip.ts";
-import { StepOutputStore, StoredStepOutput } from "./store.ts";
+import { StepOutputPrunedError, StepOutputStore, StoredStepOutput } from "./store.ts";
 
 const RefFields = { ...StoredStepOutput.fields, commit: Schema.OptionFromNullOr(CommitSha) };
 const fields = `o.attempt_id AS attemptId, o.run_id AS runId, o.step_name AS stepName,
   o.name, o.type, o.repository, o.item_number AS itemNumber, o."commit" AS "commit",
-  o.size, o.sha256, o.created_at AS createdAt`;
+  o.size, o.sha256, o.created_at AS createdAt, o.pruned_at AS prunedAt`;
 const succeeded = `JOIN usine_attempts a ON a.attempt_id = o.attempt_id
   AND json_extract(a.outcome_json, '$._tag') = 'Succeeded'`;
 const failure = (operation: string) => (cause: unknown) =>
@@ -33,6 +33,8 @@ export const sqliteStepOutputLayer = Layer.effect(
         )`;
           yield* sql`CREATE INDEX usine_step_outputs_item_type ON usine_step_outputs (repository, item_number, type)`;
         }),
+        // A pruned row keeps its metadata and an empty body.
+        "0002_pruned_at": sql`ALTER TABLE usine_step_outputs ADD COLUMN pruned_at TEXT`,
       }),
     }).pipe(Effect.mapError(failure("migrate step outputs")));
 
@@ -48,6 +50,12 @@ export const sqliteStepOutputLayer = Layer.effect(
       const { body, ...ref } = yield* Schema.decodeUnknownEffect(
         Schema.Struct({ ...RefFields, body: Schema.Uint8Array }),
       )(row);
+      if (Option.isSome(ref.prunedAt))
+        return yield* StepOutputPrunedError.make({
+          attemptId,
+          output: name,
+          prunedAt: ref.prunedAt.value,
+        });
       return Option.some({ output: StoredStepOutput.make(ref), gzip: body });
     });
 
@@ -75,7 +83,8 @@ export const sqliteStepOutputLayer = Layer.effect(
             })} ON CONFLICT(attempt_id, name) DO UPDATE SET
           run_id = excluded.run_id, step_name = excluded.step_name, type = excluded.type,
           repository = excluded.repository, item_number = excluded.item_number,
-          "commit" = excluded."commit", size = excluded.size, sha256 = excluded.sha256, body = excluded.body`;
+          "commit" = excluded."commit", size = excluded.size, sha256 = excluded.sha256, body = excluded.body,
+          pruned_at = NULL`;
           }
           yield* Effect.logInfo("Stored step outputs", {
             attemptId: context.attemptId,
@@ -109,14 +118,49 @@ export const sqliteStepOutputLayer = Layer.effect(
           const content = yield* decompress(stored.value.gzip).pipe(Effect.flatMap(decodeContent));
           return Option.some(StepOutput.make({ ...stored.value.output, content }));
         },
-        Effect.mapError(failure("read step output")),
+        Effect.catchTag("StepOutputPrunedError", Effect.fail, (cause) =>
+          cause.pipe(failure("read step output"), Effect.fail),
+        ),
       ),
       readCompressed: Effect.fn("StepOutputStore.readCompressed")(
         function* (attemptId, name) {
           yield* Effect.annotateCurrentSpan({ attemptId, name });
           return yield* readStored(attemptId, name);
         },
-        Effect.mapError(failure("read compressed step output")),
+        Effect.catchTag("StepOutputPrunedError", Effect.fail, (cause) =>
+          cause.pipe(failure("read compressed step output"), Effect.fail),
+        ),
+      ),
+      prune: Effect.fn("StepOutputStore.prune")(
+        function* (closedBefore) {
+          const cutoff = DateTime.formatIso(closedBefore);
+          yield* Effect.annotateCurrentSpan({ closedBefore: cutoff });
+          const now = yield* DateTime.now;
+          const prunedAt = DateTime.formatIso(now);
+          // The left operand's NOCASE collation compares repositories as `list` does.
+          const pruned =
+            yield* sql`UPDATE usine_step_outputs AS o SET body = X'', pruned_at = ${prunedAt}
+            WHERE o.pruned_at IS NULL AND o.item_number IS NOT NULL AND EXISTS (
+              SELECT 1 FROM usine_item_projections p
+              WHERE o.repository = p.repository AND o.item_number = p.item_number
+                AND json_extract(p.payload_json, '$.state') <> 'OPEN'
+                AND julianday(COALESCE(
+                  json_extract(p.payload_json, '$.mergedAt'),
+                  json_extract(p.payload_json, '$.closedAt'),
+                  json_extract(p.payload_json, '$.updatedAt')
+                )) < julianday(${cutoff})
+            )
+            RETURNING attempt_id`;
+          yield* (pruned.length > 0 ? Effect.logInfo : Effect.logDebug)(
+            "Pruned step output bodies of closed items",
+            {
+              closedBefore: cutoff,
+              pruned: pruned.length,
+            },
+          );
+          return pruned.length;
+        },
+        Effect.mapError(failure("prune step outputs")),
       ),
     });
   }),
