@@ -5,6 +5,7 @@ import { LaneSource, Lane } from "../board.ts";
 import { canonicalLabelName } from "@usine/core/label";
 import { nonBlankString, uniqueRepositoryNames } from "../checks.ts";
 import { DeclaredLabels } from "../label.ts";
+import { BranchPattern } from "@usine/core/merge";
 
 const laneSourceKey = (source: LaneSource): string =>
   "label" in source ? `label:${canonicalLabelName(source.label)}` : `state:${source.state}`;
@@ -54,6 +55,14 @@ export class Project extends Schema.Class<
     Schema.withDecodingDefaultKey(Effect.succeed([])),
     Schema.withConstructorDefault(Effect.succeed([])),
   ),
+  /**
+   * The head branch patterns of release pull requests, such as `changeset-release/*`, which usine
+   * never merges; decoding defaults to none.
+   */
+  releaseBranches: Schema.Array(BranchPattern).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
 }) {
   /** Returns whether `repository` is a member, comparing repository names case-insensitively. */
   includes(repository: RepositoryName): boolean {
@@ -62,3 +71,8 @@ export class Project extends Schema.Class<
     );
   }
 }
+
+/** A project as the configuration files and the configuration store write it. */
+export const ProjectFromYaml = Project.pipe(
+  Schema.encodeKeys({ releaseBranches: "release_branches" }),
+);
