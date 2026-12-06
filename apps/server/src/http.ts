@@ -1,4 +1,5 @@
 import { GitHubFiles } from "@usine/github/files";
+import { GitHubBlobs } from "@usine/github/blobs";
 import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/github/file-changes";
 import { providerRoutes } from "./providers/http.ts";
 import type { ProviderLogins } from "./providers/control.ts";
@@ -22,6 +23,7 @@ import { Changes } from "./changes/changes.ts";
 import { conditionalReads } from "./conditional-reads.ts";
 import { encodedFile, responseCompression } from "./compression.ts";
 import { stepOutputResponse } from "./step-output.ts";
+import { blobResponse } from "./blob.ts";
 import type { StartupListener } from "./listener.ts";
 import { RequestPermissions, InstanceScope, ProjectScope, permits } from "@usine/core/access";
 import { DocumentationApi, operationPermissions, operatorOpenApi } from "./openapi.ts";
@@ -463,6 +465,11 @@ const handlers = HttpApiBuilder.group(
           ),
         ),
       )
+      .handleRaw("projectBlob", ({ params }) =>
+        requireProjectRepository(params.project, params.repository).pipe(
+          Effect.andThen(blobResponse(params.repository, params.sha)),
+        ),
+      )
       .handle("projectTask", ({ params, query }) =>
         requireProjectRepository(params.project, query.repository).pipe(
           Effect.andThen(taskRepresentation(query.repository, params.item)),
@@ -856,6 +863,7 @@ export const serverLayer = (
         | GitHubApp
         | GitHubPolling
         | GitHubFiles
+        | GitHubBlobs
         | ProviderLogins
       >
     | Layer.Layer<never> = Layer.empty,

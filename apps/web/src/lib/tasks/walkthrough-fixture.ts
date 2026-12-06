@@ -86,12 +86,68 @@ export const walkthroughContent = (
   source: `# ${title}\n`,
 });
 
+/** The blob of `src/reader.ts` at the head of the walkthrough that `referencedWalkthroughContent` returns. */
+export const readerBlob = "2".repeat(40);
+/** The text of `readerBlob`: 30 lines, of which line 15 changed. */
+export const readerText = Array.from(
+  { length: 30 },
+  (_, index) => `export const line${index + 1} = ${index + 1};\n`,
+).join("");
+
+/**
+ * Returns the content of a stored walkthrough of pull request #42 at `head`, built without file
+ * content: its section `overview` lists file `src/reader.ts`, which holds only the hunk that
+ * changes line 15 and references both sides by blob SHA.
+ */
+export const referencedWalkthroughContent = (title: string, head: string): Schema.Json => ({
+  payload: {
+    ...payloadFields(title, head),
+    format: 2,
+    sections: [
+      {
+        id: "overview",
+        title: "Overview",
+        hash: "1",
+        blocks: [{ b: "files", paths: ["src/reader.ts"] }],
+      },
+    ],
+    nav: [{ kind: "section", label: "Overview", ref: "overview" }],
+    files: [
+      {
+        path: "src/reader.ts",
+        status: "M",
+        additions: 1,
+        deletions: 1,
+        hash: "4",
+        lang: "typescript",
+        diff: {
+          unified: [
+            "@@ -13,5 +13,5 @@",
+            " export const line13 = 13;",
+            " export const line14 = 14;",
+            "-export const line15 = 0;",
+            "+export const line15 = 15;",
+            " export const line16 = 16;",
+            " export const line17 = 17;",
+            "",
+          ].join("\n"),
+          contentOmitted: "referenced",
+          oldBlob: "1".repeat(40),
+          newBlob: readerBlob,
+        },
+      },
+    ],
+  },
+  source: `# ${title}\n`,
+});
+
 const hostileText = `<script>window.hostileRan = true</script><img src="https://evil.example/text.png" onerror="window.hostileRan = true"><a href="javascript:window.hostileRan = true">link</a> ![remote](https://evil.example/markdown.png)`;
 
 /**
  * Returns a compiled walkthrough whose every text is hostile: script tags, event-handler
  * attributes, `javascript:` links, mermaid HTML labels, and remote images. Its first diagram has
- * HTML labels, and its second has none and click callbacks.
+ * HTML labels, and its second has none and click callbacks. Its second file references its content
+ * by blob SHA, from a path that is a remote URL.
  */
 export const hostileWalkthroughPayload = (): Schema.Json => ({
   ...payloadFields(hostileText, "a".repeat(40)),
@@ -113,6 +169,21 @@ export const hostileWalkthroughPayload = (): Schema.Json => ({
         unified: `@@ -1 +1 @@\n-${hostileText}\n+${hostileText}`,
         oldContent: hostileText,
         newContent: hostileText,
+      },
+    },
+    {
+      path: `https://evil.example/<img src="https://evil.example/referenced.png">.ts`,
+      status: "M",
+      additions: 1,
+      deletions: 1,
+      why: hostileText,
+      hash: "4",
+      lang: "html",
+      diff: {
+        unified: `@@ -1 +1 @@\n-${hostileText}\n+${hostileText}`,
+        contentOmitted: "referenced",
+        oldBlob: "1".repeat(40),
+        newBlob: "2".repeat(40),
       },
     },
   ],
@@ -157,6 +228,13 @@ export const hostileWalkthroughPayload = (): Schema.Json => ({
           changed: [1],
         },
         { b: "evil/kind", html: hostileText, src: "https://evil.example/preset.png" },
+        {
+          b: "files",
+          paths: [
+            `src/<img src="https://evil.example/path.png" onerror="window.hostileRan = true">.ts`,
+            `https://evil.example/<img src="https://evil.example/referenced.png">.ts`,
+          ],
+        },
       ],
     },
   ],

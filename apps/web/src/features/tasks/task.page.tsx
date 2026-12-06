@@ -159,6 +159,7 @@ export const TaskPage = ({
           <TabsContent value="walkthrough">
             <TaskWalkthrough
               task={view}
+              project={project === undefined ? undefined : projectId(project)}
               output={walkthrough}
               section={section}
               onSectionChange={onSectionChange}

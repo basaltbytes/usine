@@ -26,6 +26,7 @@ export const GitHubOperation = Schema.Literals([
   "read-app",
   "read-ci-checks",
   "read-merge-state",
+  "read-blob",
   "read-pull-request-files",
   "update-check-run",
   "update-item-labels",

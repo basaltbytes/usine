@@ -1,4 +1,4 @@
-import { pullRequestFilesRead } from "./files-http.ts";
+import { projectBlobRead, pullRequestFilesRead } from "./files-http.ts";
 import { HarnessPresentation } from "@usine/agents/harness";
 import {
   describeQuery,
@@ -211,6 +211,9 @@ const errorStatuses = {
   GitHubItemNotFoundError: 404,
   FileChangesNotFoundError: 404,
   PullRequestFilesChangedError: 409,
+  BlobNotFoundError: 404,
+  BlobTooLargeError: 413,
+  BlobNotTextError: 415,
   RunOperationRejectedError: 409,
   OutcomeLabelsRefusedError: 502,
   CiNotPassedError: 409,
@@ -1033,6 +1036,7 @@ export const OperatorApi = operatorApi.add(
         ),
       boardLaneItemsRead,
       pullRequestFilesRead,
+      projectBlobRead,
       HttpApiEndpoint.get("projectTask", "/api/projects/:project/tasks/:item", {
         params: {
           project: ProjectId,

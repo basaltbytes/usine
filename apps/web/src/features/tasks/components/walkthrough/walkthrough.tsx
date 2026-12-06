@@ -1,5 +1,7 @@
 import { ArchiveIcon, WarningIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import type { ProjectId } from "@usine/core/project";
+import type { RepositoryName } from "@usine/core/repository";
 import type { TaskOutputView, TaskView } from "@usine/orchestrator/operator";
 import { type ComponentProps, lazy, Suspense, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
@@ -15,6 +17,7 @@ import {
   walkthroughPayload,
   withPullRequestState,
 } from "~/features/tasks/lib/outputs";
+import { fileLoader } from "~/features/tasks/lib/file-loader";
 import { reviewMarks } from "~/features/tasks/lib/review-marks";
 import { stepOutputQuery } from "~/features/tasks/queries";
 import {
@@ -40,17 +43,27 @@ const LoadingWalkthrough = () => (
   </div>
 );
 
-type SavedReviewViewerProps = Omit<ComponentProps<typeof WalkthroughViewer>, "reviewMarks"> & {
+type SavedReviewViewerProps = Omit<
+  ComponentProps<typeof WalkthroughViewer>,
+  "reviewMarks" | "loadFile"
+> & {
   readonly output: TaskOutputView;
+  readonly repository: RepositoryName;
+  readonly project: ProjectId | undefined;
 };
 
 /**
- * Shows the walkthrough of `output` with the reader's saved review marks. The viewer reloads the
- * marks, and aborts a pending save, whenever its host changes, so the host changes only with the
- * output.
+ * Shows the walkthrough of `output` with the reader's saved review marks, and loads the files it
+ * references from `repository`. The viewer reloads the marks, and aborts a pending save or file
+ * load, whenever its host changes, so the host changes only with the output. The props are the
+ * output and strings, not the task, which a task update in the repository replaces.
  */
-const SavedReviewViewer = ({ output, ...viewer }: SavedReviewViewerProps) => (
-  <WalkthroughViewer {...viewer} reviewMarks={reviewMarks(output.runId, output.name)} />
+const SavedReviewViewer = ({ output, repository, project, ...viewer }: SavedReviewViewerProps) => (
+  <WalkthroughViewer
+    {...viewer}
+    reviewMarks={reviewMarks(output.runId, output.name)}
+    loadFile={project === undefined ? undefined : fileLoader(project, repository)}
+  />
 );
 
 /** Identifies a walkthrough among those of one task. */
@@ -89,6 +102,8 @@ export const WalkthroughPicker = ({
 
 type TaskWalkthroughProps = {
   readonly task: TaskView;
+  /** The project of the task's repository; without it, referenced files show their changed lines only. */
+  readonly project: ProjectId | undefined;
   /** The walkthrough to show. */
   readonly output: TaskOutputView;
   readonly section: string | undefined;
@@ -102,6 +117,7 @@ type TaskWalkthroughProps = {
  */
 export const TaskWalkthrough = ({
   task,
+  project,
   output,
   section,
   onSectionChange,
@@ -151,6 +167,8 @@ export const TaskWalkthrough = ({
             <SavedReviewViewer
               key={walkthroughKey(output)}
               output={output}
+              repository={task.repository}
+              project={project}
               payload={payload.data}
               headDistance={headDistance(head, payload.data)}
               section={section}

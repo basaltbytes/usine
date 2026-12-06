@@ -58,6 +58,10 @@
     "./file-changes": {
       "types": "./dist/file-changes.d.ts",
       "default": "./dist/file-changes.js"
+    },
+    "./blobs": {
+      "types": "./dist/blobs/blobs.d.ts",
+      "default": "./dist/blobs/blobs.js"
     }
   },
   "publishConfig": {
