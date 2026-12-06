@@ -17,7 +17,8 @@ export type WalkthroughReviewMark = typeof WalkthroughReviewMark.Type;
 export const WalkthroughReviewState = Schema.Struct({
   version: Schema.Literal(1),
   walkthrough: Schema.String,
-  pr: Schema.Int,
+  /** The pull request's number; absent for a walkthrough of a spec or plan, which has none. */
+  pr: Schema.optionalKey(Schema.Int),
   stamp: Schema.String,
   /** Keyed by section ID. */
   sections: Schema.Record(Schema.String, WalkthroughReviewMark),
