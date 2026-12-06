@@ -63,6 +63,7 @@ import {
   permitsSomewhere,
   projectItemMove,
   projectLoopOf,
+  pullRequestMergeOf,
   repositoryItemMove,
   repositoryOf,
 } from "@usine/orchestrator/operator/http";
@@ -107,6 +108,10 @@ const operatorFailure = (error: OperatorError) => {
         if (error.running === 0)
           return `Could not discard the leftovers on worker "${error.worker}": it is in usine.yaml, or an attempt on it is ending.`;
         return `${error.running} ${error.running === 1 ? "attempt is" : "attempts are"} still running on worker "${error.worker}". Discard its leftovers after they end.`;
+      case "MergeRefusedError":
+        return error.message;
+      case "GitHubMergeRefusedError":
+        return `GitHub refused the merge: ${error.message}`;
       case "CiNotPassedError":
       case "OutcomeLabelsRefusedError":
       case "WorkerPreflightRejectedError":
@@ -569,6 +574,28 @@ const handlers = HttpApiBuilder.group(
             lane: move.toLane,
           });
           return yield* fromOperator((operator) => operator.moveBoardItem(move)).pipe(acknowledge);
+        }),
+      )
+      .handle(
+        "mergeCheck",
+        Effect.fn("Http.mergeCheck")(function* ({ params, query }) {
+          const repository = yield* projectRepository(params);
+          yield* Effect.annotateCurrentSpan({ repository, item: params.item });
+          return yield* fromOperator((operator) =>
+            operator.mergeCheck(repository, params.item, Option.fromUndefinedOr(query.head)),
+          );
+        }),
+      )
+      .handle(
+        "mergePullRequest",
+        Effect.fn("Http.mergePullRequest")(function* ({ params, payload }) {
+          const merge = yield* invalidRequest(pullRequestMergeOf({ params, payload }));
+          yield* Effect.annotateCurrentSpan({
+            repository: merge.repository,
+            item: merge.pullRequest,
+            head: merge.head,
+          });
+          return yield* fromOperator((operator) => operator.mergePullRequest(merge));
         }),
       )
       .handle("pause", ({ params }) =>

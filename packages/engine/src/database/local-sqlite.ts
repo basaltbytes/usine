@@ -31,7 +31,7 @@ import {
 } from "../repository-label-projection/repository-label-projection.ts";
 import { LoopControl } from "../loop-control/loop-control.ts";
 import { BoardMoves } from "../board-moves/board-moves.ts";
-import type { PullRequestMerges } from "../pull-request-merges/pull-request-merges.ts";
+import { PullRequestMerges } from "../pull-request-merges/pull-request-merges.ts";
 import { CycleBudgets } from "../cycle-budget/cycle-budget.ts";
 import { layerWithDatabase, type RunEngine } from "../engine/engine.ts";
 import { UnconfirmedStops } from "../engine/unconfirmed-stops.ts";
@@ -217,6 +217,7 @@ export const observationLayer = (
   | ItemProjectionReader
   | LoopControl
   | LoopLabelRecords
+  | PullRequestMerges
   | RepositoryLabelProjectionReader
   | RunReader
   | StepOutputStore
@@ -229,6 +230,7 @@ export const observationLayer = (
     ItemProjectionReader.layer,
     LoopControl.layer,
     LoopLabelRecords.layer,
+    PullRequestMerges.layer,
     RepositoryLabelProjectionReader.layer,
     RunReader.layer,
   ).pipe(Layer.provideMerge(database), Layer.merge(UnconfirmedStops.empty));
