@@ -28,7 +28,15 @@ Link to site routes, such as `/guides/follow-a-run/`. Update `astro.config.mjs` 
 
 `sidebar.mjs` lists guides in five task groups. Add each guide to its group and link it from that group's overview page. `node --test scripts/docs/sidebar.test.mjs` from the repository root compares the sidebar with every file under `guides/` and checks group overview links. The root `pnpm test` includes this check.
 
-Custom styling lives in `src/styles/theme.css` (palette tokens, typography, clean tabs, Expressive Code copy controls, and 44-pixel mobile menu targets) and `src/components/home.astro` (landing page). After generating the site, `test/built-navigation.mjs` verifies that Starlight's `#starlight__sidebar` renders every guide group and its links.
+Custom styling lives in `src/styles/theme.css` (palette tokens, typography, clean tabs, Expressive Code copy controls, and 44-pixel mobile menu targets). After generating the site, `test/built-navigation.mjs` verifies that Starlight's `#starlight__sidebar` renders every guide group and its links.
+
+## Landing page
+
+The landing page is `src/pages/index.astro`, a page of its own outside Starlight, in the web UI's dark theme only. Its components are in `src/components/landing/` and its styles in `src/styles/landing.css`, which copies the dark tokens of `apps/web/src/index.css`.
+
+The page replicates parts of the web UI in plain HTML and CSS: a board that replays one task, the Flow view, the task page with its walkthrough, and the Overview statistics. `data.ts` holds what they show, a snapshot of the instance that works on `basaltbytes/usine`, read on 6 December 2026. When the web UI changes, update the matching component by hand. The loop files in `loop-file.astro` follow the loops reference; the starter files in `start.astro` come from `src/quickstart/`, as on the quickstart page.
+
+`behaviors.ts` holds every interaction. After generating the site, `test/built-landing.mjs` verifies that each link from the landing page to a page of the site resolves, and that the quickstart step shows each harness route.
 
 A fenced `mermaid` code block renders to SVG at build time with [Pele](https://pele.run/). The rehype plugin in `diagrams/rehype.mjs` runs for Markdown and MDX through Astro's unified processor. Invalid diagrams fail the build with the page path, fence position, and Pele error. Diagram colors use Starlight theme tokens through `--pele-*` variables in `src/styles/diagrams.css`, so switching themes updates the SVG through CSS.
 

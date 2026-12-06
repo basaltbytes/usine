@@ -1,0 +1,71 @@
+---
+import { runs } from "./data.ts";
+import Icon from "./icon.astro";
+import Mark from "./mark.astro";
+
+interface Props {
+  /** Shows each run only from the story stage that starts it. */
+  story?: boolean;
+  /** Shows only the newest `limit` runs when the history isn't a story. */
+  limit?: number;
+}
+const { story = false, limit = runs.length } = Astro.props;
+const shown = [...runs].reverse().slice(0, story ? runs.length : limit);
+---
+
+<div class="u-history">
+  <h4 class="u-section-title">
+    History
+    {
+      story ? (
+        <span class="u-muted u-num">
+          <span data-until={runs[0].from - 1}>0</span>
+          {runs.map((run, i) => (
+            <span data-from={run.from} data-until={runs[i + 1] ? runs[i + 1].from - 1 : undefined} hidden>{i + 1}</span>
+          ))}
+        </span>
+      ) : (
+        <span class="u-muted u-num">7</span>
+      )
+    }
+  </h4>
+  {
+    story && (
+      <div class="u-empty" data-until={runs[0].from - 1}>
+        <p class="u-strong">No runs yet</p>
+        <p class="u-muted">A run opens when a loop&rsquo;s trigger matches one of the task&rsquo;s items</p>
+      </div>
+    )
+  }
+  <ol class="u-runs">
+    {
+      shown.map((run) => {
+        const live = story && run.from < run.done;
+        const after = story ? run.done : undefined;
+        return (
+          <li class="u-run" data-from={story ? run.from : undefined} hidden={story}>
+            <p class="u-run-phase">{run.phase}</p>
+            <div class="u-run-line">
+              {live && <span class="u-dot" data-state="running" data-until={run.done - 1} />}
+              <span class="u-dot" data-state="done" data-from={after} hidden={live} />
+              <span class="u-run-loop">{run.loop}</span>
+              <span class="u-ref"><Icon name="merge" size={14} />#1599</span>
+              {run.verdict && <span class="u-strong" data-from={after} hidden={live}>{run.verdict}</span>}
+              <span class="u-run-who">
+                <Mark harness={run.harness} />
+                <span class="u-muted">{run.agent}</span>
+                <span class="u-faint u-run-model">&ndash; {run.model}</span>
+              </span>
+              <span class="u-run-when u-mono u-num">
+                {live && <span data-until={run.done - 1}>Running <span data-tick="0">0 s</span></span>}
+                <span data-from={after} hidden={live}>{run.at} &nbsp; {run.took}</span>
+              </span>
+            </div>
+            <p class="u-run-text" data-from={after} hidden={live}>{run.text}</p>
+          </li>
+        );
+      })
+    }
+  </ol>
+  {!story && shown.length < 7 && <p class="u-muted u-xs u-history-more">{7 - shown.length} earlier runs</p>}
+</div>

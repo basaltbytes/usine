@@ -1,0 +1,146 @@
+---
+import Chip from "./chip.astro";
+import Icon from "./icon.astro";
+import Mark from "./mark.astro";
+
+type Card = { ref: string; kind: "issue" | "pr"; title: string; loop: string; agent: string; state: "running" | "queued" | "done"; note: string };
+
+const lanes: { name: string; label: string; stages: number[]; cards: Card[] }[] = [
+  {
+    name: "Ready",
+    label: "ready-for-agent",
+    stages: [1],
+    cards: [{ ref: "#1568", kind: "issue", title: "Web: flaky browser test “drops a trigger’s label lists” counts two save requests", loop: "start-dev", agent: "developer", state: "queued", note: "Queued" }],
+  },
+  {
+    name: "In progress",
+    label: "agent-in-progress",
+    stages: [2],
+    cards: [
+      { ref: "#1353", kind: "issue", title: "Operator operation: merge a pull request, with the checks the overseer makes by hand", loop: "start-dev", agent: "developer", state: "running", note: "Running 4 h 28 min" },
+      { ref: "#1573", kind: "issue", title: "Web: edit loops and labels in the Flow view, and group the menu by project", loop: "start-dev", agent: "developer", state: "running", note: "Running 1 h 12 min" },
+    ],
+  },
+  {
+    name: "Review",
+    label: "ready-for-review",
+    stages: [3, 5],
+    cards: [
+      { ref: "#1589", kind: "pr", title: "Retention for step output bodies", loop: "review-pr", agent: "reviewer", state: "running", note: "Running 12 min" },
+      { ref: "#1585", kind: "pr", title: "Show step outputs on the task page, with the walkthrough rendered in the task", loop: "review-pr", agent: "reviewer", state: "queued", note: "Queued" },
+    ],
+  },
+  {
+    name: "Findings",
+    label: "agent-review-findings",
+    stages: [4],
+    cards: [{ ref: "#1584", kind: "pr", title: "Walkthrough loop: a usine check run per run of a loop that sets check", loop: "act-on-findings", agent: "developer", state: "running", note: "Running 6 min · 2 findings" }],
+  },
+  {
+    name: "Merge",
+    label: "ready-to-merge",
+    stages: [6],
+    cards: [
+      { ref: "#1588", kind: "pr", title: "Save walkthrough review marks per member", loop: "walkthrough", agent: "developer", state: "done", note: "Walkthrough ready" },
+      { ref: "#1600", kind: "pr", title: "Web: walkthrough at full width, section list on the right, picker beside the tabs", loop: "walkthrough", agent: "developer", state: "done", note: "Walkthrough ready" },
+    ],
+  },
+];
+
+// What the replayed task's card shows at each stage of the replay.
+const story = new Map([
+  [1, { loop: "start-dev", agent: "developer", state: "waiting", note: "" }],
+  [2, { loop: "start-dev", agent: "developer", state: "running", note: "" }],
+  [3, { loop: "review-pr", agent: "reviewer", state: "running", note: "1st pass" }],
+  [4, { loop: "act-on-findings", agent: "developer", state: "running", note: "1 finding" }],
+  [5, { loop: "review-pr", agent: "reviewer", state: "running", note: "2nd pass" }],
+  [6, { loop: "walkthrough", agent: "developer", state: "done", note: "Walkthrough ready" }],
+]);
+const storyTitle = "Walkthroughs: load file content on demand instead of storing it in the payload";
+---
+
+<div class="u-board">
+  <div class="u-page-title">
+    <h3><span class="u-repo-mark" aria-hidden="true">b</span>basaltbytes/usine</h3>
+    <span class="u-muted">8 lanes, 341 items</span>
+  </div>
+  <div class="u-lanes" tabindex="0" role="group" aria-label="Board lanes">
+    {
+      lanes.map((lane, index) => (
+        <section class="u-lane" aria-label={`${lane.name} lane`}>
+          <h4>
+            {index > 0 && <span class="u-lane-arrow" aria-hidden="true" />}
+            <span>{lane.name}</span>
+            <span class="u-muted u-num">
+              {lane.stages.map((stage) => (
+                <span data-from={stage} data-until={stage} hidden>{lane.cards.length + 1}</span>
+              ))}
+              <span data-not={lane.stages.join(" ")}>{lane.cards.length}</span>
+            </span>
+          </h4>
+          <Chip name={lane.label} />
+          <ul class="u-cards">
+            {lane.stages.map((stage) => {
+              const run = story.get(stage);
+              if (run === undefined) return null;
+              return (
+                <li data-from={stage} data-until={stage} hidden>
+                  <article class="u-card u-card-story" data-state={run.state}>
+                    <button type="button" class="u-card-title u-card-open" data-tab="task">
+                      <span class="u-ref">
+                        <Icon name={stage >= 3 ? "pr" : "issue"} size={14} />
+                        {stage >= 3 ? "#1599" : "#1598"}
+                      </span>
+                      {storyTitle}
+                    </button>
+                    <p class="u-card-run">
+                      <span class="u-dot" data-state={run.state} />
+                      <span class="u-mono">{run.loop}</span>
+                      <Mark harness="claude" />
+                      <span class="u-muted">{run.agent}</span>
+                    </p>
+                    {run.state === "waiting" && (
+                      <>
+                        <p class="u-needs u-xs" role="status">Waiting for approval</p>
+                        <div class="u-card-actions">
+                          <button type="button" class="u-btn u-btn-primary" data-go="2">Approve</button>
+                        </div>
+                      </>
+                    )}
+                    {run.state === "running" && (
+                      <p class="u-muted u-xs">
+                        Running <span class="u-num" data-tick="0">0 s</span>
+                        {run.note && ` · ${run.note}`}
+                      </p>
+                    )}
+                    {run.state === "done" && <p class="u-muted u-xs">{run.note}</p>}
+                  </article>
+                </li>
+              );
+            })}
+            {lane.cards.map((card) => (
+              <li>
+                <article class="u-card">
+                  <p class="u-card-title">
+                    <span class="u-ref">
+                      <Icon name={card.kind} size={14} />
+                      {card.ref}
+                    </span>
+                    {card.title}
+                  </p>
+                  <p class="u-card-run">
+                    <span class="u-dot" data-state={card.state} />
+                    <span class="u-mono">{card.loop}</span>
+                    <Mark harness="claude" />
+                    <span class="u-muted">{card.agent}</span>
+                  </p>
+                  <p class="u-muted u-xs">{card.note}</p>
+                </article>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+  </div>
+</div>

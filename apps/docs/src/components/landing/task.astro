@@ -1,0 +1,61 @@
+---
+import Chip from "./chip.astro";
+import History from "./history.astro";
+import Icon from "./icon.astro";
+import Walkthrough from "./walkthrough.astro";
+
+// The task page of the story. Stages match Board.astro.
+const status: { from: number; until: number; text: string; label: string; tone?: string }[] = [
+  { from: 0, until: 0, text: "Not started", label: "" },
+  { from: 1, until: 1, text: "Waiting for approval", label: "ready-for-agent", tone: "needs" },
+  { from: 2, until: 2, text: "Running", label: "agent-in-progress" },
+  { from: 3, until: 3, text: "Running", label: "ready-for-review" },
+  { from: 4, until: 4, text: "Running", label: "agent-review-findings" },
+  { from: 5, until: 5, text: "Running", label: "ready-for-review" },
+  { from: 6, until: 6, text: "Ready to merge", label: "ready-to-merge" },
+  { from: 7, until: 7, text: "Done", label: "" },
+];
+---
+
+<div class="u-task" data-tabs>
+  <div class="u-task-head">
+    <h3>
+      <span class="u-ref"><Icon name="check" />#1598</span>{" "}
+      Walkthroughs: load file content on demand instead of storing it in the payload
+    </h3>
+    <button type="button" class="u-btn u-btn-primary" data-go="2" data-from="1" data-until="1" hidden>Approve</button>
+    <button type="button" class="u-btn u-btn-primary" data-go="7" data-from="6" data-until="6" hidden>
+      <Icon name="merge" size={14} /> Merge
+    </button>
+  </div>
+  <p class="u-task-meta" role="status">
+    <span class="u-ref" data-from="3" hidden><Icon name="merge" size={14} />#1599</span>
+    {
+      status.map((entry) => (
+        <span data-from={entry.from} data-until={entry.until} hidden={entry.from !== 1}>
+          <span class:list={[entry.tone === "needs" && "u-needs"]}>{entry.text}</span>
+          {entry.label && <Chip name={entry.label} />}
+        </span>
+      ))
+    }
+  </p>
+  <div class="u-task-tabs">
+    <div class="u-seg" role="tablist" aria-label="Task views">
+      <button type="button" role="tab" data-tab="result" aria-selected="true">Result</button>
+      <button type="button" role="tab" data-tab="walkthrough" aria-selected="false" data-select-at="6">Walkthrough</button>
+    </div>
+    <span class="u-muted u-xs u-num" data-from="3" hidden>30 files changed <span class="u-add">+26186</span> <span class="u-del">&minus;8941</span></span>
+  </div>
+  <div data-panel="result">
+    <History story />
+  </div>
+  <div data-panel="walkthrough" hidden>
+    <div class="u-empty" data-until="5">
+      <p class="u-strong">No walkthrough yet</p>
+      <p class="u-muted">The walkthrough loop writes one when the review passes</p>
+    </div>
+    <div data-from="6" hidden>
+      <Walkthrough />
+    </div>
+  </div>
+</div>

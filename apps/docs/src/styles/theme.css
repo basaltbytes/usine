@@ -369,15 +369,6 @@ h1#_top {
   overflow-wrap: anywhere;
 }
 
-/* Splash landing page container */
-[data-has-hero] .content-panel {
-  border-top: 0;
-}
-
-[data-has-hero] .sl-container {
-  max-width: 72rem;
-}
-
 .usine-footer-meta {
   margin-top: 1.5rem;
   padding-top: 1rem;

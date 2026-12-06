@@ -1,0 +1,23 @@
+---
+import { labelColorOf } from "./data.ts";
+
+interface Props {
+  name: string;
+  /** `token` is the bare colored name used in Flow rows. */
+  as?: "chip" | "token";
+  sign?: "+" | "-";
+}
+const { name, as = "chip", sign } = Astro.props;
+const color = labelColorOf(name);
+---
+
+{
+  as === "chip" ? (
+    <span class="u-chip" style={`--c:${color}`}>{name}</span>
+  ) : (
+    <span class:list={["u-token", sign === "-" && "u-token-off"]} style={`--c:${color}`}>
+      {sign === "+" ? "+ " : sign === "-" ? "− " : ""}
+      {name}
+    </span>
+  )
+}

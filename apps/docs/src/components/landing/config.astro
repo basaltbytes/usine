@@ -1,0 +1,112 @@
+---
+import Mark from "./mark.astro";
+
+interface Props {
+  view: "agents" | "workers";
+}
+const { view } = Astro.props;
+
+const agents = [
+  { name: "developer", harness: "claude", label: "Claude Code", model: "claude-opus-5-5", loops: "start-dev, act-on-findings, walkthrough" },
+  { name: "finisher", harness: "codex", label: "Codex", model: "gpt-6.2-astra", loops: "rebase-pr" },
+  { name: "reviewer", harness: "claude", label: "Claude Code", model: "claude-opus-5-5", loops: "review-pr" },
+];
+const workers = [
+  { name: "usine-worker-1", location: "usine-worker-1", slots: 1, busy: 0, paused: true },
+  { name: "boat-pool", location: "boat default, one machine per attempt", slots: 4, busy: 0, paused: false },
+  { name: "boxd-pool", location: "boxd 2x8 fra, one machine per attempt", slots: 4, busy: 0, paused: false, story: true },
+];
+---
+
+{
+  view === "agents" ? (
+    <div class="u-config">
+      <div class="u-page-title">
+        <h3>Agents</h3>
+        <span class="u-muted">3 agents</span>
+      </div>
+      <div class="u-table-scroll" tabindex="0" role="group" aria-label="Agents table">
+        <table class="u-table">
+          <thead>
+            <tr>
+              <th scope="col">Agent</th>
+              <th scope="col">Harness</th>
+              <th scope="col">Model</th>
+              <th scope="col">Effort</th>
+              <th scope="col">Loops</th>
+            </tr>
+          </thead>
+          <tbody>
+            {agents.map((agent) => (
+              <tr>
+                <td class="u-strong">{agent.name}</td>
+                <td class="u-nowrap"><Mark harness={agent.harness} /> {agent.label}</td>
+                <td class="u-mono">{agent.model}</td>
+                <td>high</td>
+                <td class="u-muted">{agent.loops}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  ) : (
+    <div class="u-config">
+      <div class="u-page-title">
+        <h3>Workers</h3>
+        <span class="u-muted">3 workers</span>
+      </div>
+      <div class="u-table-scroll" tabindex="0" role="group" aria-label="Workers table">
+        <table class="u-table">
+          <thead>
+            <tr>
+              <th scope="col">Worker</th>
+              <th scope="col">Kind</th>
+              <th scope="col">Location</th>
+              <th scope="col">Slots in use</th>
+              <th scope="col">Last preflight</th>
+            </tr>
+          </thead>
+          <tbody>
+            {workers.map((worker) => (
+              <tr>
+                <td class="u-strong u-nowrap">{worker.name}</td>
+                <td>SSH</td>
+                <td class="u-mono">{worker.location}</td>
+                <td class="u-nowrap">
+                  {worker.story ? (
+                    <>
+                      <span class="u-slots" data-from="2" data-until="5" hidden>
+                        <i data-busy />
+                        {Array.from({ length: worker.slots - 1 }, () => <i />)}
+                        <span class="u-num">1 of {worker.slots}</span>
+                      </span>
+                      <span class="u-slots" data-not="2 3 4 5">
+                        {Array.from({ length: worker.slots }, () => <i />)}
+                        <span class="u-num">0 of {worker.slots}</span>
+                      </span>
+                    </>
+                  ) : (
+                    <span class="u-slots">
+                      {Array.from({ length: worker.slots }, () => <i />)}
+                      <span class="u-num">0 of {worker.slots}</span>
+                    </span>
+                  )}
+                </td>
+                <td>
+                  {worker.paused && <p class="u-muted u-xs">Paused: takes no new attempts</p>}
+                  <p class="u-inline" role="status">
+                    <span class="u-dot" data-state="done" data-preflight-dot />
+                    <span class="u-strong" data-preflight-state>Passed</span>
+                    <span class="u-muted u-mono u-xs" data-preflight-time>6 Dec 17:01</span>
+                  </p>
+                  <button type="button" class="u-linkish" data-preflight>Run preflight</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}

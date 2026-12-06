@@ -1,0 +1,170 @@
+---
+import Icon from "./icon.astro";
+
+interface Props {
+  /** The section that is open first. */
+  open?: string;
+}
+const { open = "overview" } = Astro.props;
+
+// Lines 135 to 155 of packages/github/src/blobs/blobs.ts in pull request #1599, all added.
+const source = [
+  '      read: Effect.fn("GitHubBlobs.read")(function* (repository: RepositoryName, sha: BlobSha) {',
+  "        yield* Effect.annotateCurrentSpan({ repository, sha });",
+  "        const read = BlobRead.make({",
+  "          repository: RepositoryName.make(canonicalRepositoryName(repository)),",
+  "          sha,",
+  "        });",
+  "        const cached = yield* cache.get(read.repository, sha);",
+  "        if (Option.isSome(cached)) {",
+  '          yield* Effect.logDebug("Read a blob from the disk cache", { repository, sha });',
+  "          return cached.value;",
+  "        }",
+  "        return yield* Cache.get(pending, read).pipe(",
+  "          Effect.tapError((error) =>",
+  '            Effect.logInfo("Could not read a blob", {',
+  "              repository,",
+  "              sha,",
+  "              errorTag: error._tag,",
+  "            }),",
+  "          ),",
+  "        );",
+  "      }),",
+];
+const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** Colors strings, keywords, and called methods of one TypeScript line. */
+const tsHtml = (line: string) => {
+  const token = /("[^"]*")|\b(yield\*|function\*|const|return|if)(?=[\s(])|\.([A-Za-z_]+)(?=\()/gu;
+  let html = "";
+  let at = 0;
+  for (const match of line.matchAll(token)) {
+    html += escape(line.slice(at, match.index));
+    if (match[1]) html += `<span class="s">${escape(match[1])}</span>`;
+    else if (match[2]) html += `<span class="w">${escape(match[2])}</span>`;
+    else html += `.<span class="f">${match[3]}</span>`;
+    at = match.index + match[0].length;
+  }
+  return html + escape(line.slice(at));
+};
+const fileBlock = `<div class="wt-file" data-mode="change">
+<div class="wt-file-head"><span class="u-mono">packages/github/src/blobs/blobs.ts</span><span class="u-muted u-mono">lines 135\u2013155</span><span class="u-seg wt-modes" role="group" aria-label="Code view">${["plain", "change", "diff"]
+  .map((mode) => `<button type="button" data-mode-set="${mode}" aria-pressed="${mode === "change"}">${mode}</button>`)
+  .join("")}</span></div>
+<pre class="wt-code" tabindex="0" aria-label="Added lines 135 to 155 of blobs.ts"><code>${source
+  .map((line, i) => `<span class="wl"><span class="wn">${135 + i}</span><span class="wm">+</span><span class="wc">${tsHtml(line)}</span></span>`)
+  .join("")}</code></pre>
+</div>`;
+
+const groups = [
+  {
+    name: "Overview",
+    sections: [
+      {
+        id: "overview", icon: "info", title: "Why the tab now loads files by blob SHA",
+        html: `<p>A stored walkthrough payload holds the full content of every changed file. balade 0.21 can build a payload without it (<code>balade build --file-content none</code>): each file entry keeps its hunks and the blob SHA of each side, and the viewer calls <code>host.loadFile</code> when the reader opens the file&rsquo;s row. Issue #1598 measures 148 KB instead of 2.2 MB for one walkthrough.</p>
+<div class="u-note"><p class="u-strong">Key point</p><p>A blob SHA names content that never changes. So the only real decision per request is the access check on the project and repository. The disk cache and the shared in-flight request follow from immutability, and each one is only safe if the access check runs first.</p></div>`,
+      },
+    ],
+  },
+  {
+    name: "Reading a blob from GitHub",
+    sections: [
+      {
+        id: "read-path", icon: "flow", title: "One read: disk cache, shared request, GitHub",
+        html: `<p><code>GitHubBlobs.read(repository, sha)</code> has three levels. Each level only runs when the level before it has no answer.</p>
+${fileBlock}
+<p>The repository name is canonicalized before it becomes a key, so <code>Owner/Repo</code> and <code>owner/repo</code> share one cache entry and one in-flight request.</p>
+<p class="u-strong">Why the in-flight sharing uses a zero time-to-live</p>
+<p><code>pending</code> is an Effect <code>Cache</code> with <code>timeToLive: () =&gt; 0</code>. Two reads of the same blob that arrive while the first request runs get the same result. When the request ends, the entry expires at once. So the memory cache never holds texts, and a failure (rate limit, 404, too large) is not kept: the next read asks GitHub again.</p>`,
+      },
+      {
+        id: "disk-cache", icon: "file", title: "cache.ts", mono: true,
+        html: `<p><code>GitHubBlobs</code> in <code>@usine/github/blobs</code> reads a blob from GitHub&rsquo;s Git blobs endpoint and keeps its text in a disk cache under <code>&lt;instance&gt;/.usine/blobs</code>.</p>`,
+      },
+    ],
+  },
+  {
+    name: "The operator endpoint",
+    sections: [
+      {
+        id: "endpoint", icon: "shield", title: "projectBlob: access first, then the blob",
+        html: `<p><code>projectBlob</code>, <code>GET /api/projects/:project/:repository/blobs/:sha</code>, checks project access and returns the text, with fixed error statuses for the failure cases. The handler checks access before it reads the cache, so a cached blob is served only after the check.</p>`,
+      },
+    ],
+  },
+  {
+    name: "The walkthrough tab",
+    sections: [
+      {
+        id: "web-loader", icon: "window", title: "loadFile and a stable viewer host",
+        html: `<p>The Walkthrough tab passes a <code>loadFile</code> function to the balade viewer. The function calls <code>projectBlob</code> and passes the viewer&rsquo;s <code>AbortSignal</code> through.</p>`,
+      },
+    ],
+  },
+  {
+    name: "Proof",
+    sections: [
+      {
+        id: "tests", icon: "flask", title: "What the tests prove",
+        html: `<p><code>BlobSha</code> accepts 40 or 64 lowercase hex digits. Any other value answers 400 without a GitHub request. A cached blob is never served to a member without read access to the project.</p>`,
+      },
+    ],
+  },
+  {
+    name: "Full PR diff",
+    sections: [
+      {
+        id: "files", icon: "diff", title: "All changed files",
+        html: `<ul class="u-files"><li><code>packages/github/src/blobs/blobs.ts</code><span class="u-add">+212</span></li><li><code>packages/github/src/blobs/cache.ts</code><span class="u-add">+148</span></li><li><code>apps/docs/public/openapi.json</code><span class="u-add">+25604</span><span class="u-del">&minus;8731</span></li><li class="u-muted">27 more files</li></ul>`,
+      },
+    ],
+  },
+];
+const total = groups.reduce((n, g) => n + g.sections.length, 0);
+const all = groups.flatMap((g) => g.sections);
+---
+
+<div class="u-wt-box">
+<div class="u-wt" data-wt data-wt-total={total}>
+  <div class="u-wt-main">
+    {
+      all.map((section, index) => (
+        <section data-wt-panel={section.id} hidden={section.id !== open}>
+          <h4 class="u-wt-title">
+            <Icon name={section.icon} size={18} class="u-faint" />
+            <span class:list={[section.mono && "u-mono"]}>{section.title}</span>
+          </h4>
+          <div class="u-prose" set:html={section.html} />
+          <div class="u-wt-foot">
+            <button type="button" class="u-btn u-btn-outline" data-wt-mark aria-pressed="false">
+              <Icon name="tick" size={14} />
+              <span data-wt-mark-label>Mark reviewed</span>
+            </button>
+          </div>
+        </section>
+      ))
+    }
+  </div>
+  <aside class="u-wt-rail" aria-label="Walkthrough sections">
+    <p class="u-xs u-num" role="status"><span data-wt-count>0</span>/{total} sections reviewed</p>
+    <div class="u-wt-bar" aria-hidden="true"><span data-wt-bar></span></div>
+    <button type="button" class="u-btn u-btn-outline u-wt-next" data-wt-next>
+      <Icon name="arrow" size={14} /> Next unreviewed
+    </button>
+    {
+      groups.map((group) => (
+        <div class="u-wt-group">
+          <p class="u-caps">{group.name}</p>
+          {group.sections.map((section) => (
+            <button type="button" class="u-wt-item" data-wt-section={section.id} aria-current={section.id === open ? "true" : undefined}>
+              <span class="u-wt-check" aria-hidden="true" />
+              <Icon name={section.icon} size={14} class="u-faint" />
+              <span class:list={["u-truncate", section.mono && "u-mono u-add"]}>{section.title}</span>
+            </button>
+          ))}
+        </div>
+      ))
+    }
+  </aside>
+</div>
+</div>
