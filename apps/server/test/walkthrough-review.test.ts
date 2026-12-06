@@ -26,7 +26,6 @@ const path = "/api/runs/run-review/outputs/walkthrough/review";
 const marks = (stamp: string, section: string) => ({
   version: 1,
   walkthrough: "walkthroughs/review.md",
-  pr: 41,
   stamp,
   sections: { [section]: { hash: `hash-${section}`, at: "2026-12-06T10:00:00.000Z" } },
   files: { [`${section}//src/index.ts`]: { hash: "file", at: "2026-12-06T10:01:00.000Z" } },

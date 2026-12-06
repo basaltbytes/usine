@@ -148,6 +148,22 @@ const groups = (
     ],
   ],
   [
+    "Step outputs",
+    [
+      {
+        key: "settings.output_retention_days",
+        value:
+          settings.outputRetentionDays === null
+            ? unset("Not set")
+            : mono(settings.outputRetentionDays),
+        effect:
+          settings.outputRetentionDays === null
+            ? "usine keeps the content of every step output."
+            : "Days after an issue or pull request closes before usine removes the content of its step outputs. Their names and sizes stay.",
+      },
+    ],
+  ],
+  [
     "Web UI",
     [
       {

@@ -89,11 +89,13 @@ export const TaskPage = ({
   const walkthroughs = walkthroughsOf(view);
   const hasWalkthrough = EffectArray.isReadonlyArrayNonEmpty(walkthroughs);
   const hasIssueTab = issue !== undefined && pullRequests > 0;
-  // A walkthrough lists the files of its pull request with their diffs, so it replaces Files. Files
-  // stays while the walkthrough can't stand in for it: the newest one is behind the pull request's
-  // head, or the task has more than one pull request.
+  // One current walkthrough can show all of a single pull request's diffs while its body is kept.
   const hasFilesTab =
-    pullRequests > 0 && !(hasWalkthrough && pullRequests === 1 && !walkthroughs[0].stale);
+    pullRequests > 0 &&
+    (pullRequests > 1 ||
+      !hasWalkthrough ||
+      walkthroughs[0].stale ||
+      walkthroughs[0].prunedAt !== null);
   const available = (candidate: TaskTab) =>
     candidate === "result" ||
     (candidate === "walkthrough" && hasWalkthrough) ||

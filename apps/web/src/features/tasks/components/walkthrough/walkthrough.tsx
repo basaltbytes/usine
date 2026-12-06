@@ -1,4 +1,4 @@
-import { WarningIcon } from "@phosphor-icons/react";
+import { ArchiveIcon, WarningIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { TaskOutputView, TaskView } from "@usine/orchestrator/operator";
 import type { Array } from "effect";
@@ -19,6 +19,8 @@ import {
   walkthroughFailed,
   walkthroughLabel,
   walkthroughOf,
+  walkthroughRemoved,
+  walkthroughRemovedDetail,
 } from "~/features/tasks/strings";
 
 const WalkthroughViewer = lazy(() =>
@@ -57,8 +59,8 @@ type TaskWalkthroughProps = {
 
 /**
  * Shows the newest walkthrough of the task's pull request, or an older one that the reader picks,
- * and marks one whose commit isn't the pull request's head. The reader's review marks are saved for
- * them.
+ * and marks one whose commit isn't the pull request's head. The viewer saves the reader's review
+ * marks. A removed walkthrough shows its removal time without fetching its content.
  */
 export const TaskWalkthrough = ({
   task,
@@ -71,7 +73,10 @@ export const TaskWalkthrough = ({
   const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
   const output =
     walkthroughs.find((candidate) => outputKey(candidate) === selected) ?? walkthroughs[0];
-  const payload = useQuery(stepOutputQuery(output.runId, output.name));
+  const payload = useQuery({
+    ...stepOutputQuery(output.runId, output.name),
+    enabled: output.prunedAt === null,
+  });
   const head = pullRequestHead(task, output);
   return (
     <div
@@ -97,14 +102,20 @@ export const TaskWalkthrough = ({
           </NativeSelect>
         </div>
       )}
-      {output.stale && output.commit !== null && head !== undefined && (
+      {output.stale && output.prunedAt === null && output.commit !== null && head !== undefined && (
         <Alert variant="warning" role="status">
           <WarningIcon weight="fill" className="text-needs-you" />
           <AlertTitle>{staleWalkthrough}</AlertTitle>
           <AlertDescription>{staleWalkthroughDetail(output.commit, head)}</AlertDescription>
         </Alert>
       )}
-      {payload.isPending ? (
+      {output.prunedAt !== null ? (
+        <Alert role="status">
+          <ArchiveIcon />
+          <AlertTitle>{walkthroughRemoved}</AlertTitle>
+          <AlertDescription>{walkthroughRemovedDetail(output.prunedAt)}</AlertDescription>
+        </Alert>
+      ) : payload.isPending ? (
         <LoadingWalkthrough />
       ) : payload.isError ? (
         <div className="space-y-2">

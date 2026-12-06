@@ -303,4 +303,6 @@ Step output storage adds the behavior described in [ADR 0034](../adr/0034-step-o
 
 The durable completion includes validated documents. Before recording attempt success, the engine writes each body idempotently by attempt and name to `usine_step_outputs`, preserving its creation time on replay. The SQL adapter uses `SqlClient` and the `usine_step_output_migrations` ledger. Bodies use gzip; metadata contains the run, step, repository, item number, optional commit, content size, SHA-256, and creation time. The in-memory adapter follows the same contract with an injected attempt-success reader.
 
+With `settings.output_retention_days` set ([#854](https://github.com/basaltbytes/usine/issues/854)), an hourly orchestrator job empties the body of each output whose item's projection shows it closed or merged before the cutoff, and sets the row's `pruned_at`; reads of that body fail with `StepOutputPrunedError`.
+
 Output queries expose only documents of succeeded attempts. Run snapshots, listings, and `usine export-run` include output refs from `StepResult.outputs`; these reads do not fetch bodies. Each output file is limited to 8 MiB, with at most ten outputs per attempt. Invalid JSON, envelope fields, names, and commit mismatches fail the attempt with a file-specific `AgentFailure`, preserving ordinary salvage behavior.

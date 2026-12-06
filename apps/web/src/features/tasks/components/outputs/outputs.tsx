@@ -8,6 +8,7 @@ import {
   downloadOutput,
   downloadOutputLabel,
   openRunLabel,
+  outputRemoved,
   outputSize,
   outputsTitle,
 } from "~/features/tasks/strings";
@@ -41,7 +42,10 @@ type TaskOutputsProps = {
   readonly openRun: (runId: RunId) => void;
 };
 
-/** Lists the task's outputs other than walkthroughs, newest first, with the run that wrote each. */
+/**
+ * Lists the task's outputs other than walkthroughs, newest first, with the run that wrote each,
+ * and when output retention removed an output's content.
+ */
 export const TaskOutputs = ({ task, openRun }: TaskOutputsProps) => {
   const outputs = otherOutputsOf(task);
   if (outputs.length === 0) return null;
@@ -67,7 +71,13 @@ export const TaskOutputs = ({ task, openRun }: TaskOutputsProps) => {
             <Button variant="link" size="inline" onClick={() => openRun(output.runId)}>
               {openRunLabel(runLoop(task, output.runId))}
             </Button>
-            {(outputRenderers.get(output.type) ?? jsonDownload)(output)}
+            {output.prunedAt === null ? (
+              (outputRenderers.get(output.type) ?? jsonDownload)(output)
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                {outputRemoved(output.prunedAt)}
+              </span>
+            )}
           </li>
         ))}
       </ul>

@@ -106,6 +106,7 @@ const outputView = (
     commit: Option.getOrNull(output.commit),
     size: output.size,
     createdAt: DateTime.formatIso(output.createdAt),
+    prunedAt: Option.getOrNull(Option.map(output.prunedAt, DateTime.formatIso)),
     item: item.number,
     pullRequest: pullRequest ?? null,
     stale: head !== undefined && Option.exists(output.commit, (commit) => commit !== head),

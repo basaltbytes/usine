@@ -527,6 +527,10 @@ describe("Settings page", () => {
       page,
       "settings.allow_usage_credits false A Claude Code child stops at its first request on usage credits, and the attempt waits for the plan limit to reset.",
     );
+    assert.include(
+      page,
+      "settings.output_retention_days Not set usine keeps the content of every step output.",
+    );
     assert.include(page, "operator PhilDL");
     assert.include(page, "webhooks.mode off");
     assert.include(page, "Last hint received None since startup");
