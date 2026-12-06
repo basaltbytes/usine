@@ -1,5 +1,44 @@
 # @usine/server
 
+## 0.8.0
+
+### Minor Changes
+
+- 6676181: A project maintainer can merge a task's pull request from its task page with **Merge**, which sends the head that the page shows and confirms the pull request, the merge method, and the head's short SHA. usine refuses the merge, and the button says why, when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head hasn't passed (usine's own check runs, such as a walkthrough, don't count), or a run of the task is queued or running. A project's `release_branches` lists the head branch patterns that usine never merges, and a repository's `merge_method` names the method, else usine uses squash when the repository allows it, else merge, else rebase. The task's history lists each merge, and usine deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, or the base of an open pull request. The operator API adds `mergePullRequest` and `mergeCheck` at `/api/projects/:owner/:repository/pulls/:item/merge`, which `usine mcp` serves as tools; a supervisor turn's merge is a permission request that only **Allow once** answers. `@usine/core` adds `@usine/core/merge`, `@usine/github` adds `GitHubMerges` at `@usine/github/merge`, `@usine/engine` stores merges in `usine_pull_request_merges` through `PullRequestMerges` at `@usine/engine/pull-request-merges`, and `@usine/orchestrator` adds `PullRequestMerger` and `TaskView.merges`.
+- 8885678: With `settings.output_retention_days`, usine deletes the content of the step outputs of issues and pull requests that closed or merged more than that many days ago, and keeps their metadata. Without it, nothing is deleted. The task page shows such a walkthrough as removed, with the time, in **Walkthrough**, and such an output as **Removed** under **Outputs**. `GET /api/runs/:runId/outputs/:name` answers `410` with `StepOutputPrunedError`. **Instance > Settings** shows and edits the setting.
+- 96e0008: The task page opens on a **Walkthrough** tab when a run of the task stored a `balade.walkthrough` output. The tab renders the pull request's newest walkthrough in the page, marks one whose commit isn't the pull request head, and offers the walkthroughs of older heads. The `tab` and `section` search parameters link to a tab and a walkthrough section. **Result** lists the task's other outputs with the run that wrote each and a JSON download. `GET /api/runs/:runId/outputs/:name` returns an output's content, gzip-encoded with an immutable `ETag`, and answers `404` for a run of a project you can't read.
+- 15641bd: A pull request loop can set `check`, the name of a GitHub check run, such as `usine/walkthrough`, that usine posts on the head of the pull request that started each run: in progress once an attempt starts, success when the head has a stored output of the loop from this run or an earlier one, failure when the run closes without one, and cancelled when you cancel it. Each run has one check run, whose **Details** link opens the pull request's task page, and the loop form and the Flow drawer edit the name. The GitHub App now requests **Checks: read and write**, which an installation may withhold: runs then succeed without a check run, and **Needs attention** shows **Check run not posted** for each loop that sets `check`. CI waits leave out the check runs that the App posts, so they never hold or fail a wait. `@usine/core` adds `@usine/core/check-run`. In `@usine/engine`, `Submission` and `RunSnapshot` add `check`, `usine_trigger_events` adds the nullable `check_name` column, and `@usine/engine/run-checks` stores each run's check run in `usine_run_check_runs`. `@usine/github` adds `GitHubCheckWriter` at `@usine/github/check-writer`, `Installation` adds `checks`, and `tokenPermissions` takes the installation's grants. `@usine/orchestrator` adds `RunChecks` and `InstanceOrigin` at `@usine/orchestrator/run-checks`.
+- 105f5eb: The **Walkthrough** tab loads a changed file when the reader opens its row, so a walkthrough built with `balade build --file-content none` can hold each file's hunks and blob SHAs instead of its content, and still offers context expansion. The operator API adds `projectBlob` at `GET /api/projects/:project/:repository/blobs/:sha`, which returns a blob's text to a member who can read the project. usine caches blobs under `.usine/blobs` in the instance directory, up to 256 MB, and answers 413 for a blob over 8 MiB, 415 for one that isn't UTF-8, and 503 with `Retry-After` when GitHub limits the request rate. `@usine/core` adds `BlobSha` to `@usine/core/repository`, `@usine/github` adds `GitHubBlobs` at `@usine/github/blobs`, and `@usine/orchestrator` adds the endpoint and its error statuses.
+- 81b9cc2: The task page's **Walkthrough** tab saves the sections and files that a member marks reviewed, so the marks survive a reload and no other member sees them. `GET` and `PUT /api/runs/:runId/outputs/:name/review` read and replace the calling member's marks on a step output; a save whose stamp isn't the walkthrough's commit returns `409` with `WalkthroughStampMismatchError`.
+
+### Patch Changes
+
+- 8d77fb7: The web UI renders walkthroughs and diffs with `@balade/viewer` 0.22.0, the version of the balade CLI in the worker images.
+  
+  The viewer reads payload formats 1 and 2. A walkthrough built by balade 0.21 leaves out the base copy of each changed file, and the content of generated files and of files over 256 KiB.
+- 5e1cb41: Saving review marks accepts a review state without `pr`, which the balade viewer 0.20 sends for a walkthrough of a spec or plan.
+- 0b2b508: The Walkthrough tab of a task no longer repeats the pull request's title and state: it shows the walkthrough's sections and their list, and the size of the diff (files changed, lines added and deleted) beside the tabs. Section titles that wrap keep their icon on the first line. The web UI uses `@balade/viewer` 0.22.0 and the worker images install the balade CLI 0.22.0.
+- 7247a02: The Walkthrough tab reads the compiled payload from a walkthrough output's content, `{ payload, source }`, which is the shape that the walkthrough loop writes. It passed the whole content to the viewer, which answered that the data doesn't match the format it reads.
+- b11846b: The Walkthrough tab of a task uses the page's whole width, with the section list on the right. The picker of an older walkthrough is on the row of the tabs and shows only for a task with several walkthroughs.
+- 6bbff07: On a task page, the **Walkthrough** tab replaces **Files** when the task's pull request has a walkthrough of its head. **Files** stays when the newest walkthrough is behind the head, and when the task has more than one pull request.
+- Updated dependencies [6676181]
+- Updated dependencies [8885678]
+- Updated dependencies [8885678]
+- Updated dependencies [96e0008]
+- Updated dependencies [8885678]
+- Updated dependencies [96e0008]
+- Updated dependencies [15641bd]
+- Updated dependencies [105f5eb]
+- Updated dependencies [81b9cc2]
+  - @usine/core@0.9.0
+  - @usine/config@0.8.0
+  - @usine/engine@0.9.0
+  - @usine/github@0.7.0
+  - @usine/orchestrator@0.8.0
+  - @usine/agents@0.8.1
+  - @usine/durable@0.4.1
+  - @usine/gateway@0.4.1
+
 ## 0.7.0
 
 ### Minor Changes
