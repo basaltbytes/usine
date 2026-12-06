@@ -1,4 +1,4 @@
-import { WalkthroughView } from "@balade/viewer";
+import { type WalkthroughHost, WalkthroughView } from "@balade/viewer";
 import type { Schema } from "effect";
 import { useRef } from "react";
 import "@balade/viewer/viewer.css";
@@ -12,11 +12,14 @@ type WalkthroughViewerProps = {
   readonly onSectionChange: (section: string) => void;
   /** The page's scrolling element, which the viewer tracks to mark the section in view. */
   readonly scrollRoot: HTMLElement;
+  /** Loads and saves the reader's review marks; without it, the marks stay in memory. */
+  readonly reviewMarks: WalkthroughHost["reviewState"];
 };
 
 /**
- * Renders a walkthrough payload with the balade viewer, with neither stored review marks nor
- * questions. The viewer and its stylesheet load in this chunk, only when the tab opens.
+ * Renders a walkthrough payload with the balade viewer, with the reader's review marks from
+ * `reviewMarks` and without questions. The viewer and its stylesheet load in this chunk, only when
+ * the tab opens.
  */
 export const WalkthroughViewer = ({
   payload,
@@ -24,12 +27,14 @@ export const WalkthroughViewer = ({
   section,
   onSectionChange,
   scrollRoot,
+  reviewMarks,
 }: WalkthroughViewerProps) => {
   const root = useRef(scrollRoot);
   return (
     <WalkthroughView
       className="task-balade"
       payload={payload}
+      {...(reviewMarks === undefined ? {} : { host: { reviewState: reviewMarks } })}
       {...(headDistance === undefined ? {} : { headDistance })}
       {...(section === undefined ? {} : { section })}
       onSectionChange={onSectionChange}

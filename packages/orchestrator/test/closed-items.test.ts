@@ -1,4 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { idleCiMonitor } from "./support/ci.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
@@ -308,6 +309,7 @@ const withFactory = <A, E>(
     return yield* test.pipe(
       Effect.provide(
         Operator.layer.pipe(
+          Layer.provide(memoryWalkthroughReviewStoreLayer),
           Layer.provide(fixedInstanceLayer(instance)),
           Layer.provide(configurationLayer),
           Layer.provideMerge(polling),

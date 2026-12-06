@@ -1,4 +1,5 @@
 import { noStepOutputs } from "./support/step-outputs.ts";
+import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { noLoopLabelRecords } from "./support/loop-labels.ts";
 import { LoopLabelRecord, LoopLabelRecords } from "@usine/engine/loop-labels";
 import { catalog } from "@usine/agents/harness";
@@ -832,6 +833,7 @@ const testLayer = (
     merging,
   );
   return Operator.layer.pipe(
+    Layer.provide(memoryWalkthroughReviewStoreLayer),
     Layer.provide(configurationLayer),
     Layer.provide(dependencies),
     Layer.provideMerge(Layer.succeed(BillingPools)(catalog.pools)),

@@ -146,6 +146,15 @@ import type { RunStatisticsView, StatisticsView, StatisticsWindow } from "./stat
 import { WorkerStatus, type WorkerPreflightRejectedError } from "../worker-status.ts";
 
 import { OverviewReader } from "./overview/overview.ts";
+import {
+  WalkthroughReviews,
+  type WalkthroughStampMismatchError,
+} from "./walkthrough-review/walkthrough-review.ts";
+export { WalkthroughStampMismatchError } from "./walkthrough-review/walkthrough-review.ts";
+import type {
+  WalkthroughReviewState,
+  WalkthroughReviewStoreError,
+} from "../walkthrough-review/store.ts";
 import { RunPages } from "./run-pages/run-pages.ts";
 /** A refused board move, failed label write, or failure to read or record the move. */
 export type BoardMoveError =
@@ -174,7 +183,9 @@ export type OperatorError =
   | CycleBudgetResetRejectedError
   | RunGitHubChangesError
   | ConfigurationStoreError
-  | BackendUnavailableError;
+  | BackendUnavailableError
+  | WalkthroughReviewStoreError
+  | WalkthroughStampMismatchError;
 /** What each lookup of a write member's target fails with. */
 interface ExecutingTargetErrors {
   readonly run: RunStoreError;
@@ -182,6 +193,12 @@ interface ExecutingTargetErrors {
   readonly loop: LoopNotFoundError;
   readonly cycleBudgetAsk: EnginePersistenceError;
 }
+/** A failure to read or save a member's walkthrough review marks. */
+export type WalkthroughReviewError =
+  | AccessDenied
+  | StepOutputNotFoundError
+  | RunStoreError
+  | WalkthroughReviewStoreError;
 /** A failure to read stored operator views or locate a requested transcript attempt. */
 export type OperatorObservationError =
   | AccessDenied
@@ -199,6 +216,7 @@ const makeOperatorObservation = Effect.gen(function* () {
   const { statistics, runStatistics } = yield* OperatorStatistics;
   const configuration = yield* OperatorConfiguration;
   const instances = yield* CurrentInstance;
+  const reviews = yield* WalkthroughReviews;
 
   const task = Effect.fn("Operator.task")(function* (
     repository: RepositoryName,
@@ -295,6 +313,12 @@ const makeOperatorObservation = Effect.gen(function* () {
       ),
     runOutput: (runId: RunId, name: StepOutputName) =>
       Effect.flatMap(instances.get, (instance) => pages.output(instance, runId, name)),
+    walkthroughReview: (runId: RunId, name: StepOutputName) =>
+      Effect.flatMap(instances.get, (instance) => reviews.walkthroughReview(instance, runId, name)),
+    saveWalkthroughReview: (runId: RunId, name: StepOutputName, state: WalkthroughReviewState) =>
+      Effect.flatMap(instances.get, (instance) =>
+        reviews.saveWalkthroughReview(instance, runId, name, state),
+      ),
     task,
     item,
     desk: Effect.flatMap(instances.get, desk),
@@ -374,6 +398,25 @@ export class OperatorObservation extends Context.Service<
       name: StepOutputName,
     ) => Effect.Effect<CompressedStepOutput, StepOutputNotFoundError | RunStoreError>;
     /**
+     * Reads the calling member's review marks on output `name` of the Run, or `None` when they
+     * saved none. Fails as `runOutput` does when the caller can't read the output, and with
+     * `AccessDenied` for a credential without a member.
+     */
+    readonly walkthroughReview: (
+      runId: RunId,
+      name: StepOutputName,
+    ) => Effect.Effect<Option.Option<WalkthroughReviewState>, WalkthroughReviewError>;
+    /**
+     * Replaces the calling member's review marks on output `name` of the Run with `state`. Fails
+     * with `WalkthroughStampMismatchError` when `state.stamp` isn't the `commit` of the output's
+     * walkthrough content, and otherwise as `walkthroughReview` does.
+     */
+    readonly saveWalkthroughReview: (
+      runId: RunId,
+      name: StepOutputName,
+      state: WalkthroughReviewState,
+    ) => Effect.Effect<void, WalkthroughReviewError | WalkthroughStampMismatchError>;
+    /**
      * Reads Item `item` of `repository` as polling last stored it, with the page of its body,
      * comments, and reviews from `cursor`. Fails if the Item isn't on its Project's Board.
      */
@@ -410,7 +453,7 @@ export class OperatorObservation extends Context.Service<
 >()("@usine/orchestrator/operator/operator/OperatorObservation") {
   /**
    * Provides read-only operator views from stored runs, configuration, trigger status, and worker
-   * status.
+   * status, and members' walkthrough review marks from `WalkthroughReviewStore`.
    */
   static readonly layer = Layer.effect(OperatorObservation, makeOperatorObservation).pipe(
     Layer.provide(
@@ -424,8 +467,10 @@ export class OperatorObservation extends Context.Service<
           ),
         ),
         // The Run pages and statistics share the overview's usage reader, so each ended Attempt's
-        // reports are read once.
-        RunPages.layer.pipe(Layer.provide(RunUsageReader.layer)),
+        // reports are read once. Walkthrough reviews find their output through the Run pages.
+        WalkthroughReviews.layer.pipe(
+          Layer.provideMerge(RunPages.layer.pipe(Layer.provide(RunUsageReader.layer))),
+        ),
         OperatorStatistics.layer.pipe(Layer.provide(RunUsageReader.layer)),
       ),
     ),
