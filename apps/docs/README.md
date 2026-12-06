@@ -34,9 +34,9 @@ A fenced `mermaid` code block renders to SVG at build time with [Pele](https://p
 
 Diagrams retain their measured label sizes. Wide diagrams scroll inside a keyboard-focusable frame, including on mobile. Prefer vertical layouts when a horizontal diagram would require extensive scrolling. `test/diagrams.test.ts` renders every diagram page in `src/content/docs/` through the same plugin during the docs build; it also checks parse failures and distinct SVG reference IDs for pages with multiple diagrams.
 
-`node scripts/docs/check.mjs` checks every Markdown and MDX page for issue references and historical wording. The root `pnpm check` runs it, and `pnpm test` tests rejection with fixture pages. Quickstart files in `quickstart/` are imported directly by the quickstart page; edit them instead of duplicating examples. Their parser tests run in the docs build.
+`node scripts/docs/check.mjs` checks every Markdown and MDX page for issue references and historical wording. The root `pnpm check` runs it, and `pnpm test` tests rejection with fixture pages. Starter files in `examples/essential/` are imported directly by the quickstart page; edit them instead of duplicating examples. Their parser tests run in the docs build.
 
-The quickstart shows one developer agent route per local harness: Claude Code, Codex, and Pi. `src/quickstart/routes.ts` lists each route's harness and example model, and `src/quickstart/bootstrap.ts` builds each route's bootstrap command. The bootstrap test runs each command and loads the folder it writes, and `test/built-quickstart.mjs` checks that each tab of the built page shows its route's harness and model. Keep the login instructions, the routes, and the bootstrap files aligned.
+The quickstart defaults to Claude Code and shows one `agents/developer.md` tab per local harness: Claude Code, Codex, and Pi. `src/quickstart/routes.ts` lists each route's harness and example model, and `src/quickstart/bootstrap.ts` exports the files from `examples/essential/` and substitutes each route's harness and model. `test/quickstart.test.ts` loads `examples/essential/` and every route variant through `@usine/config`, and `test/built-quickstart.mjs` checks that each tab of the built page shows its route's harness and model. Keep the login instructions, the routes, and `examples/essential/` aligned.
 
 ## OpenAPI
 

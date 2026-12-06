@@ -32,7 +32,7 @@
     },
     "@usine/docs#build": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/server/src/**"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/server/src/**", "$TURBO_ROOT$/examples/**"],
       "outputs": ["dist/**", "public/openapi.json"]
     }
   }

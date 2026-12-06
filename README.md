@@ -46,7 +46,7 @@ usine up
 
 `usine up` prints a sign-in link and opens setup in your browser. In setup, you create the GitHub App, install it on your repositories, and connect a Claude or ChatGPT login or an API key. Pi agents use the login or API key that you save in Pi.
 
-The [quickstart](https://docs.usine.dev/get-started/quickstart/) covers the full path, including the agent CLIs to install, up to a first pull request opened by an agent on a scratch repository.
+The [quickstart](https://docs.usine.dev/get-started/quickstart/) walks through starting a local instance in essential mode (or copying [`examples/essential`](examples/essential/)) up to approving your first pull request.
 
 To pin the server version in the instance folder instead of installing it globally, run `npm create usine@latest my-factory`.
 

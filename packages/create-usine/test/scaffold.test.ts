@@ -395,3 +395,95 @@ it.live(
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, FetchHttpClient.layer))),
   60_000,
 );
+
+it.live(
+  "scaffolds the essential template, rejects unknown templates, and imports its files on first start",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture();
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(() => f.usine("stop", "--force", "--timeout", "10")).pipe(
+          Effect.ensuring(
+            Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+              fileSystem.remove(f.root, { recursive: true, force: true }),
+            ).pipe(Effect.orDie),
+          ),
+        ),
+      );
+      yield* Effect.promise(() =>
+        rejects(f.create(f.folder, "--template", "unknown"), /empty|essential/i),
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const folderExists = yield* fs.exists(f.folder);
+      assert.isFalse(folderExists);
+
+      const { stdout } = yield* Effect.promise(() => f.create(f.folder, "--template", "essential"));
+      assert.include(stdout, "replace YOUR_ORG/YOUR_REPO in usine.yaml");
+      assert.include(stdout, "npm run usine -- up");
+
+      const exampleRoot = fileURLToPath(new URL("../../../examples/essential", import.meta.url));
+      for (const relative of [
+        "usine.yaml",
+        "agents/developer.md",
+        "projects/main/loops/implement-issue.md",
+      ]) {
+        const expected = yield* fs.readFileString(join(exampleRoot, relative));
+        const actual = yield* fs.readFileString(join(f.folder, relative));
+        assert.equal(actual, expected, relative);
+      }
+
+      const port = yield* freePort();
+      const args = ["up", "--detach", "--port", String(port), "--allow-volatile-instance"];
+      yield* Effect.promise(() => f.usine(...args));
+      yield* Effect.promise(() => f.usine("stop"));
+
+      const database = new DatabaseSync(join(f.folder, ".usine/runtime.sqlite"), {
+        readOnly: true,
+      });
+      try {
+        const revisions = database
+          .prepare("SELECT number FROM usine_configuration_revisions")
+          .all();
+        assert.lengthOf(revisions, 1);
+        const keys = database
+          .prepare("SELECT key FROM usine_configuration_entities")
+          .all()
+          .map(({ key }) => String(key));
+        assert.include(keys, "project:main");
+        assert.include(keys, "agent:developer");
+        assert.include(keys, "loop:main/implement-issue");
+      } finally {
+        database.close();
+      }
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  60_000,
+);
+
+it.live("accepts -t essential with pnpm and --template empty explicitly", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture("pnpm");
+    yield* Effect.addFinalizer(() =>
+      Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+        fileSystem.remove(f.root, { recursive: true, force: true }),
+      ).pipe(Effect.orDie),
+    );
+    const fs = yield* FileSystem.FileSystem;
+
+    const { stdout: essentialOut } = yield* Effect.promise(() =>
+      f.create(f.folder, "-t", "essential"),
+    );
+    assert.include(essentialOut, "pnpm usine up");
+    assert.include(essentialOut, "replace YOUR_ORG/YOUR_REPO in usine.yaml");
+    const hasUsineYaml = yield* fs.exists(join(f.folder, "usine.yaml"));
+    assert.isTrue(hasUsineYaml);
+
+    const emptyFolder = join(f.root, "empty-instance");
+    const { stdout: emptyOut } = yield* Effect.promise(() =>
+      f.create(emptyFolder, "--template", "empty"),
+    );
+    assert.include(emptyOut, "pnpm usine up");
+    assert.notInclude(emptyOut, "YOUR_ORG/YOUR_REPO");
+    const hasEmptyUsineYaml = yield* fs.exists(join(emptyFolder, "usine.yaml"));
+    assert.isFalse(hasEmptyUsineYaml);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
