@@ -11,13 +11,13 @@ export const WalkthroughReviewMark = Schema.Struct({
 export type WalkthroughReviewMark = typeof WalkthroughReviewMark.Type;
 
 /**
- * A reader's review marks on one walkthrough: the balade viewer's `ReviewState`, which
- * `@balade/core` exports only as a type. `stamp` is the commit that the walkthrough is pinned to.
+ * A reader's review marks on one walkthrough in the balade viewer's `ReviewState` format.
+ * `stamp` is the commit that the walkthrough is pinned to.
  */
 export const WalkthroughReviewState = Schema.Struct({
   version: Schema.Literal(1),
   walkthrough: Schema.String,
-  pr: Schema.Int,
+  pr: Schema.optionalKey(Schema.Int),
   stamp: Schema.String,
   /** Keyed by section ID. */
   sections: Schema.Record(Schema.String, WalkthroughReviewMark),

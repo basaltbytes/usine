@@ -61804,7 +61804,6 @@
                       "required": [
                         "version",
                         "walkthrough",
-                        "pr",
                         "stamp",
                         "sections",
                         "files"
@@ -63531,7 +63530,6 @@
                 "required": [
                   "version",
                   "walkthrough",
-                  "pr",
                   "stamp",
                   "sections",
                   "files"
