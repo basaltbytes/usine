@@ -114,7 +114,7 @@ import {
   RunTranscriptPageView,
   type StepOutputNotFoundError,
 } from "./run-pages/view.ts";
-import type { CompressedStepOutput } from "@usine/engine/step-outputs";
+import type { CompressedStepOutput, StepOutputPrunedError } from "@usine/engine/step-outputs";
 import type { StepOutputName } from "@usine/core/step/output";
 import { type FactoryOverview, NeedsSetupOverview, ReadyOverview } from "./overview/view.ts";
 import { BackendUnavailableError } from "./setup.ts";
@@ -161,6 +161,7 @@ export type OperatorError =
   | LeftoversDiscardRejectedError
   | TranscriptAttemptNotFoundError
   | StepOutputNotFoundError
+  | StepOutputPrunedError
   | BoardMoveError
   | CycleBudgetResetRejectedError
   | RunGitHubChangesError
@@ -358,12 +359,16 @@ export class OperatorObservation extends Context.Service<
     /**
      * Reads output `name` of the Run's newest succeeded Attempt that stored one, with its gzip
      * body. Fails with `StepOutputNotFoundError` too when the caller can't read the Run, so the
-     * answer doesn't reveal Runs of other Projects.
+     * answer doesn't reveal Runs of other Projects, and with `StepOutputPrunedError` when
+     * retention deleted the body.
      */
     readonly runOutput: (
       runId: RunId,
       name: StepOutputName,
-    ) => Effect.Effect<CompressedStepOutput, StepOutputNotFoundError | RunStoreError>;
+    ) => Effect.Effect<
+      CompressedStepOutput,
+      StepOutputNotFoundError | StepOutputPrunedError | RunStoreError
+    >;
     /**
      * Reads Item `item` of `repository` as polling last stored it, with the page of its body,
      * comments, and reviews from `cursor`. Fails if the Item isn't on its Project's Board.

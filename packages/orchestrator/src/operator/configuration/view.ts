@@ -476,6 +476,11 @@ export class SettingsView extends Schema.Class<
   maxBackgroundWaitMinutes: Schema.NullOr(Schema.Int),
   /** Whether children may keep working on usage credits after the plan's usage limit. */
   allowUsageCredits: Schema.Boolean,
+  /**
+   * The days after an Item closes or merges before usine deletes the content of its step outputs,
+   * or null to keep all content.
+   */
+  outputRetentionDays: Schema.NullOr(Schema.Int),
   /** The pages the web UI shows: `all`, or `essential`. */
   webPages: WebPages,
   /**

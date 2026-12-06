@@ -197,6 +197,7 @@ const errorStatuses = {
   RunNotFoundError: 404,
   TranscriptAttemptNotFoundError: 404,
   StepOutputNotFoundError: 404,
+  StepOutputPrunedError: 410,
   BoardProjectNotFoundError: 404,
   BoardItemNotFoundError: 404,
   BoardLaneNotFoundError: 404,
@@ -915,7 +916,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Read a step output")
         .annotate(
           OpenApi.Description,
-          "Returns the JSON content of output `name` that the run's succeeded attempt stored, gzip-encoded, with an `ETag` of the SHA-256 of its JSON text. The content never changes, so the response may be cached. A task read lists the task's outputs, without their content, in `outputs`. Returns 404 `StepOutputNotFoundError` for an output that no succeeded attempt of the run stored and for a run of a project you can't read.",
+          "Returns the JSON content of output `name` that the run's succeeded attempt stored, gzip-encoded, with an `ETag` of the SHA-256 of its JSON text. The content never changes, so the response may be cached. A task read lists the task's outputs, without their content, in `outputs`. Returns 404 `StepOutputNotFoundError` for an output that no succeeded attempt of the run stored and for a run of a project you can't read. Returns 410 `StepOutputPrunedError` when `settings.output_retention_days` deleted the content after the run's item closed; the task read still lists the output, with `prunedAt`.",
         ),
       HttpApiEndpoint.get("githubChanges", "/api/runs/:runId/github-changes", {
         params: runParams,

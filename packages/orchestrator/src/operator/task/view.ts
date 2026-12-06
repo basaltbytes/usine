@@ -122,6 +122,11 @@ export class TaskOutputView extends Schema.Class<
   size: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** The time the output was first stored, as an ISO 8601 timestamp. */
   createdAt: Schema.String,
+  /**
+   * The time `settings.output_retention_days` deleted the output's content, as an ISO 8601
+   * timestamp, or null while usine keeps it. A read of pruned content answers 410.
+   */
+  prunedAt: Schema.NullOr(Schema.String),
   /** The Item of the Run that wrote the output. */
   item: ItemNumber,
   /**

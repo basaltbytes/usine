@@ -5,7 +5,11 @@ import { type AttemptId } from "@usine/core/attempt";
 import type { LoadedInstance } from "@usine/config/instance";
 import { type RunId } from "@usine/core/run";
 import type { StepOutputName } from "@usine/core/step/output";
-import { type CompressedStepOutput, StepOutputStore } from "@usine/engine/step-outputs";
+import {
+  type CompressedStepOutput,
+  type StepOutputPrunedError,
+  StepOutputStore,
+} from "@usine/engine/step-outputs";
 import * as RunState from "@usine/core/run/state";
 import {
   RunEngine,
@@ -22,7 +26,16 @@ import {
   TranscriptSequence,
   TranscriptSessionsQuery,
 } from "@usine/engine/transcript";
-import { Array as EffectArray, Context, Effect, Layer, Match, Option, Schema } from "effect";
+import {
+  Array as EffectArray,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  Schema,
+} from "effect";
 import { settledItemState } from "../../board/items.ts";
 import { WorkerStatus } from "../../worker-status.ts";
 import { repositoryScope } from "../access.ts";
@@ -401,7 +414,16 @@ const makeRunPages = Effect.gen(function* () {
         Option.exists(candidate.result, ({ outputs }) => outputs.some((ref) => ref.name === name)),
     );
     if (Option.isNone(attempt)) return yield* notFound("no succeeded attempt stored it");
-    const stored = yield* outputStore.readCompressed(attempt.value.id, name);
+    const stored = yield* outputStore.readCompressed(attempt.value.id, name).pipe(
+      Effect.tapErrorTag("StepOutputPrunedError", (pruned) =>
+        Effect.logInfo("Step output read found its body pruned", {
+          runId,
+          attemptId: attempt.value.id,
+          name,
+          prunedAt: DateTime.formatIso(pruned.prunedAt),
+        }),
+      ),
+    );
     if (Option.isNone(stored)) return yield* notFound("the store has no body for it");
     yield* Effect.logDebug("Read a step output", {
       runId,
@@ -464,13 +486,17 @@ export class RunPages extends Context.Service<
     ) => Effect.Effect<RunTranscriptPageView, RunPagesError>;
     /**
      * Reads output `name` of the newest succeeded Attempt of the Run that stored one, with its gzip
-     * body. Fails with `StepOutputNotFoundError` too when the caller can't read the Run.
+     * body. Fails with `StepOutputNotFoundError` too when the caller can't read the Run, and with
+     * `StepOutputPrunedError` when retention deleted the body.
      */
     readonly output: (
       instance: LoadedInstance,
       runId: RunId,
       name: StepOutputName,
-    ) => Effect.Effect<CompressedStepOutput, StepOutputNotFoundError | RunStoreError>;
+    ) => Effect.Effect<
+      CompressedStepOutput,
+      StepOutputNotFoundError | StepOutputPrunedError | RunStoreError
+    >;
   }
 >()("@usine/orchestrator/operator/run-pages/run-pages/RunPages") {
   static readonly layer = Layer.effect(RunPages, makeRunPages);
