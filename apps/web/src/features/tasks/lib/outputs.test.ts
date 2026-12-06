@@ -1,6 +1,6 @@
 import { CommitSha } from "@usine/core/repository";
 import { describe, expect, it } from "vitest";
-import { headDistance, walkthroughPayload, withPullRequestState } from "./outputs";
+import { diffSize, headDistance, walkthroughPayload } from "./outputs";
 
 const pin = CommitSha.make("a".repeat(40));
 const head = CommitSha.make("b".repeat(40));
@@ -38,19 +38,14 @@ describe("walkthroughPayload", () => {
   });
 });
 
-describe("withPullRequestState", () => {
-  it("replaces the state that the payload was built with", () => {
-    const payload = { title: "T", pr: { number: 42, state: "open" } };
-    expect(withPullRequestState(payload, "merged")).toStrictEqual({
-      title: "T",
-      pr: { number: 42, state: "merged" },
-    });
+describe("diffSize", () => {
+  it("returns the size of the pull request's diff", () => {
+    const stats = { files: 2, additions: 13, deletions: 1 };
+    expect(diffSize({ title: "T", pr: { number: 42, stats } })).toStrictEqual(stats);
   });
 
-  it("returns the payload as it is without a state or a pull request", () => {
-    const payload = { title: "T", pr: { number: 42, state: "open" } };
-    expect(withPullRequestState(payload, undefined)).toBe(payload);
-    expect(withPullRequestState({ title: "T" }, "merged")).toStrictEqual({ title: "T" });
-    expect(withPullRequestState("text", "merged")).toBe("text");
+  it("returns nothing for a payload without a pull request", () => {
+    expect(diffSize({ title: "T" })).toBeUndefined();
+    expect(diffSize("text")).toBeUndefined();
   });
 });

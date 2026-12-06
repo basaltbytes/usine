@@ -10,17 +10,18 @@ import { Button } from "~/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "~/components/ui/native-select";
 import { Skeleton } from "~/components/ui/skeleton";
 import {
+  diffSize,
   headDistance,
   pullRequestHead,
-  pullRequestState,
   runLoop,
   walkthroughPayload,
-  withPullRequestState,
 } from "~/features/tasks/lib/outputs";
 import { fileLoader } from "~/features/tasks/lib/file-loader";
 import { reviewMarks } from "~/features/tasks/lib/review-marks";
 import { stepOutputQuery } from "~/features/tasks/queries";
 import {
+  diffSizeLabel,
+  filesChanged,
   loadingWalkthrough,
   retryWalkthrough,
   staleWalkthrough,
@@ -100,6 +101,31 @@ export const WalkthroughPicker = ({
   </NativeSelect>
 );
 
+type WalkthroughDiffSizeProps = { readonly output: TaskOutputView };
+
+/**
+ * Shows how many files the walkthrough's diff changes and how many lines it adds and deletes.
+ * Shows nothing while the walkthrough loads, and for one whose body was removed.
+ */
+export const WalkthroughDiffSize = ({ output }: WalkthroughDiffSizeProps) => {
+  const size = useQuery({
+    ...stepOutputQuery(output.runId, output.name),
+    enabled: output.prunedAt === null,
+    select: (content) => diffSize(walkthroughPayload(content)),
+  }).data;
+  if (size === undefined) return null;
+  return (
+    <p
+      aria-label={diffSizeLabel(size.files, size.additions, size.deletions)}
+      className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+    >
+      <span>{filesChanged(size.files)}</span>
+      <span className="text-run-succeeded">+{size.additions}</span>
+      <span className="text-destructive">−{size.deletions}</span>
+    </p>
+  );
+};
+
 type TaskWalkthroughProps = {
   readonly task: TaskView;
   /** The project of the task's repository; without it, referenced files show their changed lines only. */
@@ -111,8 +137,7 @@ type TaskWalkthroughProps = {
 };
 
 /**
- * Shows one walkthrough of the task's pull request with the pull request's last polled state, and
- * marks one whose commit isn't the pull request's head. The viewer saves the reader's review
+ * Shows one walkthrough of the task's pull request, and marks one whose commit isn't the pull request's head. The viewer saves the reader's review
  * marks. A removed walkthrough shows its removal time without fetching its content.
  */
 export const TaskWalkthrough = ({
@@ -123,13 +148,10 @@ export const TaskWalkthrough = ({
   onSectionChange,
 }: TaskWalkthroughProps) => {
   const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
-  const state = pullRequestState(task, output);
-  // The query's structural sharing returns the same object while the content and the state are the
-  // same, and the viewer keeps a pending save only while its payload is the same object.
   const payload = useQuery({
     ...stepOutputQuery(output.runId, output.name),
     enabled: output.prunedAt === null,
-    select: (content) => withPullRequestState(walkthroughPayload(content), state),
+    select: walkthroughPayload,
   });
   const head = pullRequestHead(task, output);
   return (

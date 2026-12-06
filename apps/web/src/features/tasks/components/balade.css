@@ -25,12 +25,3 @@
   --balade-font-mono: var(--font-mono);
   min-width: 0;
 }
-
-/* The page already has its own margins, and the task header is on the left: the walkthrough fills
-   the page's width with its text on the left and its section list on the right. */
-.task-balade.balade-viewer > div:has(> aside) {
-  flex-direction: row-reverse;
-  max-width: none;
-  margin-inline: 0;
-  padding-inline: 0;
-}
