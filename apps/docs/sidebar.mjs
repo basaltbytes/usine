@@ -68,6 +68,7 @@ export const guideGroups = [
       { slug: "guides/run-again" },
       { slug: "guides/export-a-run" },
       { slug: "guides/move-a-task" },
+      { slug: "guides/merge-a-pull-request" },
       { slug: "guides/read-statistics" },
     ],
   },

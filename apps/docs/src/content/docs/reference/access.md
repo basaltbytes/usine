@@ -33,7 +33,7 @@ An instance admin binding uses `role: admin` and `scope: { _tag: Instance }`. Pr
 | --- | --- | --- | --- |
 | `viewer` | project | no automatic grant | Read tasks, runs, transcripts, loops, and lanes. |
 | `operator` | project | no automatic grant | Viewer access plus approve, retry, cancel, message, pause, reset budgets, and move cards. |
-| `maintainer` | project | no automatic grant | Operator access plus edit loops and project lanes. |
+| `maintainer` | project | no automatic grant | Operator access plus edit loops and project lanes, and merge pull requests. |
 | `admin` | instance | first member | All operations, including membership, bindings, workers, registry, settings, and upgrades. |
 
 Roles on a project accumulate across bindings. Lists omit projects without read access, including their attention items. Shared agents and non-secret settings remain readable to members with project read access. Removing a member revokes tokens and deletes bindings; the UI protects the last member and last admin member from removal.
