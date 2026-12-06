@@ -1,24 +1,29 @@
 ---
 title: Quickstart
-description: Run usine locally in essential mode with your existing Claude Code, Codex, or Pi setup and approve your first pull request.
+description: Run usine locally in essential mode with Claude Code, Codex, or Pi and approve your first pull request.
 ---
 
 import { Code, TabItem, Tabs } from "@astrojs/starlight/components";
-import { bootstrapCommand } from "../../../quickstart/bootstrap.ts";
+import {
+  developerAgent,
+  essentialGitignore,
+  essentialImplementLoop,
+  essentialUsineYaml,
+} from "../../../quickstart/bootstrap.ts";
 import { quickstartRoutes } from "../../../quickstart/routes.ts";
 
-Start a local usine instance in **essential mode** (`settings.web_pages: essential`) using a coding agent you already have installed on your machine. You connect a GitHub repository, label an open issue, approve the run, and review the pull request the agent opens.
+Start a local usine instance in **essential mode** (`settings.web_pages: essential`) using Claude Code (or Codex or Pi) already signed in on your machine. You connect a GitHub repository, label an open issue, approve the run, and review the pull request the agent opens.
 
 ## Prerequisites
 
 - macOS, Linux, or [Windows with WSL2](/guides/run-usine-on-windows/)
 - Node.js 22.22 or later, npm, and Git
 - A GitHub account with a repository where you can install a GitHub App
-- **Claude Code**, **Codex**, or **Pi** already installed and signed in as your Unix user
+- **Claude Code** already installed and signed in as your Unix user (or **Codex** or **Pi**)
 
 OpenCode runs on SSH workers rather than the local worker; see [OpenCode children](/reference/configuration/agents/#opencode-children) to add an SSH worker after starting your instance.
 
-Select the tab for your coding agent in the steps below. Keep your computer awake while runs are active.
+Keep your computer awake while runs are active.
 
 ## 1. Install usine
 
@@ -31,25 +36,60 @@ usine --version
 
 Confirm that `usine --version` prints a release number. To pin `@usine/server` inside a folder instead of installing globally, scaffold with `npm create usine@latest my-factory`.
 
-## 2. Create a local instance
+## 2. Create the instance folder
 
-Create an instance folder on persistent storage with a minimal configuration in essential mode. Replace `YOUR_ORG/YOUR_REPO` with your GitHub repository before running the command. For Pi, replace `model` with a `provider/model` ID from your Pi setup, and change `effort` if your model does not support `medium`.
+The fastest way is to copy the starter folder from [`examples/essential`](https://github.com/basaltbytes/usine/tree/main/examples/essential):
+
+```sh
+npx degit basaltbytes/usine/examples/essential ~/usine-instance
+cd ~/usine-instance
+```
+
+Then open `usine.yaml` and replace `YOUR_ORG/YOUR_REPO` with your GitHub repository. If you use Codex or Pi instead of Claude Code, update `agents/developer.md` as shown below.
+
+Prefer to build the folder yourself, or want to see what each file does? Create `~/usine-instance` on persistent storage with these files:
+
+### Instance configuration
+
+Create `usine.yaml` in the instance root and replace `YOUR_ORG/YOUR_REPO` with your repository:
+
+<Code lang="yaml" title="usine.yaml" code={essentialUsineYaml.trimEnd()} />
+
+This enables **essential mode** (`settings.web_pages: essential`), registers your repository under the **Main** project, and declares the `ready-for-agent` label. Omitting `workers` uses the default local worker, which runs attempts on this machine as your Unix user.
+
+### Developer agent
+
+Create `agents/developer.md`. The starter folder defaults to **Claude Code**; switch tabs if you use **Codex** or **Pi**:
 
 <Tabs syncKey="harness">
   {quickstartRoutes.map((route) => (
     <TabItem label={route.label}>
-      <Code lang="sh" code={bootstrapCommand(route)} />
+      <Code lang="md" title="agents/developer.md" code={developerAgent(route).trimEnd()} />
     </TabItem>
   ))}
 </Tabs>
 
-These three files define your starting setup:
+For Pi, replace `model` with a `provider/model` ID from your Pi setup, and change `effort` if your model does not support `medium`.
 
-- `usine.yaml` enables **essential mode** (`settings.web_pages: essential`), registers your repository under the **Main** project, and declares the `ready-for-agent` label. Omitting `workers` uses the default local worker, which runs attempts on this machine as your Unix user.
-- `agents/developer.md` sets the developer agent's `harness`, `model`, and `effort`.
-- `projects/main/loops/implement-issue.md` matches open issues with the `ready-for-agent` label, removes the label when an attempt starts, requires your approval before running, and opens a non-draft pull request without merging it.
+### First loop
 
-The first start imports these files into `.usine/runtime.sqlite`. Later starts read from that database, so use the web UI or `usine config` for changes after setup. Keep `.usine/` and `.env` out of Git.
+Create `projects/main/loops/implement-issue.md`:
+
+<Code
+  lang="md"
+  title="projects/main/loops/implement-issue.md"
+  code={essentialImplementLoop.trimEnd()}
+/>
+
+This loop matches open issues with the `ready-for-agent` label, removes the label when an attempt starts, waits for your approval before running, and opens a non-draft pull request without merging it.
+
+### Ignore runtime files
+
+Create `.gitignore` so local runtime state and secrets stay out of Git:
+
+<Code lang="text" title=".gitignore" code={essentialGitignore.trimEnd()} />
+
+The first start imports these files into `.usine/runtime.sqlite`. Later starts read from that database, so use the web UI or `usine config` for changes after setup.
 
 ## 3. Start usine and connect GitHub
 

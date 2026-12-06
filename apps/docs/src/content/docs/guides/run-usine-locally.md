@@ -25,13 +25,16 @@ For a single-developer local instance, **essential mode** (`settings.web_pages: 
 
    Confirm that `usine --version` prints a release number. The package includes the web UI.
 
-2. Create an instance folder with a minimal bootstrap `usine.yaml` and one agent file. Replace `YOUR_ORG/YOUR_REPO`, the project details, and the agent's harness and model with your own values:
+2. Copy the [`examples/essential`](https://github.com/basaltbytes/usine/tree/main/examples/essential) starter folder to persistent storage, or create `usine.yaml` and `agents/developer.md` in a new folder:
 
    ```sh
-   mkdir -p ~/usine-instance/agents
+   npx degit basaltbytes/usine/examples/essential ~/usine-instance
    cd ~/usine-instance
-   printf '.usine/\n.env\n' > .gitignore
-   cat > usine.yaml <<'YAML'
+   ```
+
+   Edit `usine.yaml` and replace `YOUR_ORG/YOUR_REPO` with your repository:
+
+   ```yaml title="usine.yaml"
    version: 2
    settings:
      web_pages: essential
@@ -43,20 +46,9 @@ For a single-developer local instance, **essential mode** (`settings.web_pages: 
        repositories: [YOUR_ORG/YOUR_REPO]
        labels:
          - name: ready-for-agent
-   YAML
-   cat > agents/developer.md <<'AGENT'
-   ---
-   harness: codex
-   model: gpt-6-astra
-   effort: medium
-   ---
-
-   Complete one repository task at a time. Follow the repository instructions and
-   do not merge pull requests. Push every commit before returning your final answer.
-   AGENT
    ```
 
-   Omitting `workers` uses the default local worker, which runs attempts on your machine as your Unix user.
+   `agents/developer.md` defaults to Claude Code (`harness: claude`, `model: sonnet`, `effort: medium`); edit it if you use Codex or Pi. Omitting `workers` uses the default local worker, which runs attempts on your machine as your Unix user.
 
 3. Start the orchestrator:
 
