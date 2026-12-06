@@ -20,6 +20,7 @@ Fields in this table belong to `settings`.
 | `supervisor` | object | unset | Brain spec (`harness`, `model`, `effort`) for the supervisor. See [Supervisor](#supervisor). |
 | `supervisor_image_pull_timeout_minutes` | integer ≥ 1 | unlimited | Timeout in minutes for each supervisor sandbox image pull (requires restart). |
 | `supervisor_limits` | object | defaults below | Resource limits for supervisor sandbox containers (requires restart). See [Host limits](#host-limits). |
+| `output_retention_days` | integer ≥ 1 | keep all | Days after an issue or pull request closes or merges before usine deletes the content of its [step outputs](/reference/configuration/agents/#step-outputs). See [Output retention](#output-retention). |
 | `upgrade_channel` | `latest` or `next` | `latest` | npm channel checked for managed global installations. |
 | `upgrade_mode` | `off`, `propose`, or `automatic` | `propose` | Upgrade behavior: disable checks, propose upgrades, or install once active attempts finish. |
 | `web_pages` | `all` or `essential` | `all` | Pages shown in the web UI: every page, or essential operational pages only. See [Web pages](#web-pages). |
@@ -48,6 +49,17 @@ Set `max_background_wait_minutes` to cap that wait. When the limit expires while
 When a Claude subscription hits its usage limit on an account with usage credits enabled, Claude Code bills subsequent requests to credits. By default (`allow_usage_credits: false`), usine closes the child on the first credit-billed report and enters a capacity-group wait until the plan window resets (see [Provider capacity waits](/guides/retry-a-run/#provider-capacity-waits)). Set `allow_usage_credits: true` to let Claude Code attempts continue on usage credits. This setting applies to attempts only, not the supervisor.
 
 Supported reasoning effort values are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`, depending on the selected harness and model (see [Agents](/reference/configuration/agents/#agent)).
+
+### Output retention
+
+A step output can hold source code: a walkthrough carries the old and new contents of every changed file. Without `output_retention_days`, usine keeps the content of every output. With it, usine deletes, at startup and every hour, the content of each output whose issue or pull request closed or merged more than that many days ago, whatever the outcome of the attempt that stored it. The close time is the time of the merge, or of the close. For a pull request closed without merging, it is the time of the pull request's last change that polling stored, which is the close or later. usine never deletes the content of an output of an open item, of an item that polling never stored, or of a schedule run.
+
+The output's name, type, commit, size, and SHA-256 stay. The task page shows it as removed, with the time it was removed, and `GET /api/runs/:runId/outputs/:name` answers `410`; see [Step outputs](/reference/operator-api/#step-outputs). A change to the setting applies at the next hourly pass. Raising it later doesn't restore deleted content.
+
+```yaml
+settings:
+  output_retention_days: 30
+```
 
 ## Supervisor
 

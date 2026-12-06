@@ -114,7 +114,7 @@ import {
   RunTranscriptPageView,
   type StepOutputNotFoundError,
 } from "./run-pages/view.ts";
-import type { CompressedStepOutput } from "@usine/engine/step-outputs";
+import type { CompressedStepOutput, StepOutputPrunedError } from "@usine/engine/step-outputs";
 import type { StepOutputName } from "@usine/core/step/output";
 import { type FactoryOverview, NeedsSetupOverview, ReadyOverview } from "./overview/view.ts";
 import { BackendUnavailableError } from "./setup.ts";
@@ -170,6 +170,7 @@ export type OperatorError =
   | LeftoversDiscardRejectedError
   | TranscriptAttemptNotFoundError
   | StepOutputNotFoundError
+  | StepOutputPrunedError
   | BoardMoveError
   | CycleBudgetResetRejectedError
   | RunGitHubChangesError
@@ -382,12 +383,16 @@ export class OperatorObservation extends Context.Service<
     /**
      * Reads output `name` of the Run's newest succeeded Attempt that stored one, with its gzip
      * body. Fails with `StepOutputNotFoundError` too when the caller can't read the Run, so the
-     * answer doesn't reveal Runs of other Projects.
+     * answer doesn't reveal Runs of other Projects, and with `StepOutputPrunedError` when
+     * retention deleted the body.
      */
     readonly runOutput: (
       runId: RunId,
       name: StepOutputName,
-    ) => Effect.Effect<CompressedStepOutput, StepOutputNotFoundError | RunStoreError>;
+    ) => Effect.Effect<
+      CompressedStepOutput,
+      StepOutputNotFoundError | StepOutputPrunedError | RunStoreError
+    >;
     /**
      * Reads the calling member's review marks on output `name` of the Run, or `None` when they
      * saved none. Fails as `runOutput` does when the caller can't read the output, and with
@@ -400,13 +405,16 @@ export class OperatorObservation extends Context.Service<
     /**
      * Replaces the calling member's review marks on output `name` of the Run with `state`. Fails
      * with `WalkthroughStampMismatchError` when `state.stamp` isn't the `commit` of the output's
-     * walkthrough content, and otherwise as `walkthroughReview` does.
+     * walkthrough content, with `StepOutputPrunedError` when retention removed it, and otherwise as `walkthroughReview` does.
      */
     readonly saveWalkthroughReview: (
       runId: RunId,
       name: StepOutputName,
       state: WalkthroughReviewState,
-    ) => Effect.Effect<void, WalkthroughReviewError | WalkthroughStampMismatchError>;
+    ) => Effect.Effect<
+      void,
+      WalkthroughReviewError | WalkthroughStampMismatchError | StepOutputPrunedError
+    >;
     /**
      * Reads Item `item` of `repository` as polling last stored it, with the page of its body,
      * comments, and reviews from `cursor`. Fails if the Item isn't on its Project's Board.

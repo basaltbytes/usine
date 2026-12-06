@@ -419,6 +419,7 @@ const configurationView = ConfigurationView.make({
     maxAttemptTokens: null,
     maxBackgroundWaitMinutes: null,
     allowUsageCredits: false,
+    outputRetentionDays: null,
     webPages: "all",
     supervisorPlacement: "container",
     supervisor: null,

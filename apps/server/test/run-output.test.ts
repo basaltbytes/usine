@@ -6,7 +6,7 @@ import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { StepOutputName, StepOutputSha256, StepOutputType } from "@usine/core/step/output";
-import { StoredStepOutput } from "@usine/engine/step-outputs";
+import { StepOutputPrunedError, StoredStepOutput } from "@usine/engine/step-outputs";
 import { Operator, StepOutputNotFoundError } from "@usine/orchestrator/operator";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
@@ -54,7 +54,15 @@ const app = HttpRouter.toWebHandler(
               ? Effect.succeed(stored)
               : output === corrupt.output.name
                 ? Effect.succeed(corrupt)
-                : Effect.fail(StepOutputNotFoundError.make({ runId: run, output })),
+                : output === "pruned"
+                  ? Effect.fail(
+                      StepOutputPrunedError.make({
+                        attemptId: stored.output.attemptId,
+                        output,
+                        prunedAt: DateTime.makeUnsafe("2026-12-04T03:00:00Z"),
+                      }),
+                    )
+                  : Effect.fail(StepOutputNotFoundError.make({ runId: run, output })),
       }),
     ),
   ),
@@ -135,6 +143,19 @@ it.live("answers 404 for an output that the run didn't store", () =>
     });
     const invalid = yield* read(`/api/runs/${runId}/outputs/Not%20a%20slug`);
     assert.strictEqual(invalid.status, 400);
+  }),
+);
+
+it.live("answers 410 for an output whose content retention removed", () =>
+  Effect.gen(function* () {
+    const gone = yield* read(`/api/runs/${runId}/outputs/pruned`, { "accept-encoding": "gzip" });
+    assert.strictEqual(gone.status, 410);
+    const body = yield* Effect.promise(() => gone.json());
+    assert.deepStrictEqual(body, {
+      error: "StepOutputPrunedError",
+      message:
+        'The content of output "pruned" was removed on 2026-12-04, after its item closed, by settings.output_retention_days.',
+    });
   }),
 );
 

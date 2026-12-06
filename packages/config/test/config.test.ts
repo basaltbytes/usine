@@ -104,6 +104,7 @@ describe("ConfigParser", () => {
       expect(config.settings.pollInterval).toBe(60);
       expect(config.settings.maxChildren).toBe(4);
       expect(config.settings.webPages).toBe("all");
+      expect(config.settings.outputRetentionDays).toEqual(Option.none());
       expect(config.workers).toHaveLength(1);
       expect(config.workers[0]?.name).toBe("local");
       expect(config.repos).toEqual([]);
@@ -151,6 +152,20 @@ describe("ConfigParser", () => {
         )
         .pipe(Effect.flip);
       expect(badPages.stage).toBe("schema");
+      const retained = yield* parser.parseUsineYaml(
+        InstancePath.make("usine.yaml"),
+        "version: 1\nrepos: []\nsettings:\n  output_retention_days: 30\n",
+      );
+      expect(retained.settings.outputRetentionDays).toEqual(Option.some(30));
+      const exportedRetention = yield* Schema.encodeEffect(UsineConfig)(retained);
+      expect(exportedRetention.settings?.output_retention_days).toBe(30);
+      const badRetention = yield* parser
+        .parseUsineYaml(
+          InstancePath.make("usine.yaml"),
+          "version: 1\nrepos: []\nsettings:\n  output_retention_days: 0\n",
+        )
+        .pipe(Effect.flip);
+      expect(badRetention.stage).toBe("schema");
       expect(configuredWorker.settings.pollInterval).toBe(30);
       expect(configuredWorker.settings.maxChildren).toBe(2);
       expect(configuredWorker.workers[0]?.maxConcurrentAttempts).toBe(1);

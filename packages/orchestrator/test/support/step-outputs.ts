@@ -8,6 +8,7 @@ export const noStepOutputs = Layer.succeed(StepOutputStore)({
   list: () => Effect.succeed([]),
   read: () => Effect.succeedNone,
   readCompressed: () => Effect.succeedNone,
+  prune: () => Effect.succeed(0),
 });
 
 /** Stores step outputs in memory, every one of them from a succeeded Attempt. */

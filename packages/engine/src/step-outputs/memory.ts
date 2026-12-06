@@ -1,26 +1,54 @@
 import { jsonKey } from "@usine/core/json-key";
 import type { AttemptId } from "@usine/core/attempt";
+import type { ItemNumber } from "@usine/core/item";
+import type { RepositoryName } from "@usine/core/repository";
 import type { StepOutput } from "@usine/core/step/output";
 import { DateTime, Effect, Layer, Option, Order, Ref } from "effect";
 import type { EnginePersistenceError } from "../engine/error.ts";
 import { compress, encodeContent } from "./gzip.ts";
-import { StepOutputStore, StoredStepOutput } from "./store.ts";
+import { StepOutputPrunedError, StepOutputStore, StoredStepOutput } from "./store.ts";
 
 // SQLite's binary collation compares UTF-8 bytes, independent of the host locale.
 const binaryOrder = Order.mapInput(Order.Array(Order.Number), (value: string) =>
   Array.from(new TextEncoder().encode(value)),
 );
 
-/** Provides an independent store; `succeeded` reads the caller's attempt outcomes. */
+/** A stored output; `output` is `None` once retention deleted its body. */
+interface Entry {
+  readonly ref: StoredStepOutput;
+  readonly output: Option.Option<StepOutput>;
+}
+
+/**
+ * Provides an independent store. `succeeded` reads the caller's attempt outcomes, and `closedAt`
+ * reads the time an Item closed or merged, `None` while it is open or unknown; it defaults to no
+ * closed Items.
+ */
 export const memoryStepOutputLayer = (
   succeeded: (attemptId: AttemptId) => Effect.Effect<boolean, EnginePersistenceError>,
+  closedAt: (
+    repository: RepositoryName,
+    itemNumber: ItemNumber,
+  ) => Effect.Effect<Option.Option<DateTime.Utc>, EnginePersistenceError> = () =>
+    Effect.succeedNone,
 ) =>
   Layer.effect(
     StepOutputStore,
     Effect.gen(function* () {
-      const state = yield* Ref.make<
-        ReadonlyMap<string, { readonly ref: StoredStepOutput; readonly output: StepOutput }>
-      >(new Map());
+      const state = yield* Ref.make<ReadonlyMap<string, Entry>>(new Map());
+      // Fails for a pruned body, and returns `None` for a missing output or one hidden by its attempt.
+      const readEntry = Effect.fnUntraced(function* (attemptId: AttemptId, name: string) {
+        if (!(yield* succeeded(attemptId))) return Option.none();
+        const stored = (yield* Ref.get(state)).get(jsonKey([attemptId, name]));
+        if (stored === undefined) return Option.none();
+        if (Option.isSome(stored.ref.prunedAt))
+          return yield* StepOutputPrunedError.make({
+            attemptId,
+            output: stored.ref.name,
+            prunedAt: stored.ref.prunedAt.value,
+          });
+        return Option.map(stored.output, (output) => ({ ref: stored.ref, output }));
+      });
       return StepOutputStore.of({
         write: Effect.fn("StepOutputStore.write")(function* (context, outputs) {
           yield* Effect.annotateCurrentSpan({ attemptId: context.attemptId, runId: context.runId });
@@ -36,7 +64,7 @@ export const memoryStepOutputLayer = (
                   ...context,
                   createdAt: previous?.ref.createdAt ?? createdAt,
                 }),
-                output,
+                output: Option.some(output),
               });
             }
             return next;
@@ -62,17 +90,45 @@ export const memoryStepOutputLayer = (
         }),
         read: Effect.fn("StepOutputStore.read")(function* (attemptId, name) {
           yield* Effect.annotateCurrentSpan({ attemptId, name });
-          if (!(yield* succeeded(attemptId))) return Option.none();
-          const current = yield* Ref.get(state);
-          return Option.fromUndefinedOr(current.get(jsonKey([attemptId, name]))?.output);
+          const stored = yield* readEntry(attemptId, name);
+          return Option.map(stored, ({ output }) => output);
         }),
         readCompressed: Effect.fn("StepOutputStore.readCompressed")(function* (attemptId, name) {
           yield* Effect.annotateCurrentSpan({ attemptId, name });
-          if (!(yield* succeeded(attemptId))) return Option.none();
-          const stored = (yield* Ref.get(state)).get(jsonKey([attemptId, name]));
-          if (stored === undefined) return Option.none();
-          const gzip = yield* encodeContent(stored.output.content).pipe(Effect.flatMap(compress));
-          return Option.some({ output: stored.ref, gzip });
+          const stored = yield* readEntry(attemptId, name);
+          if (Option.isNone(stored)) return Option.none();
+          const { ref, output } = stored.value;
+          const gzip = yield* encodeContent(output.content).pipe(Effect.flatMap(compress));
+          return Option.some({ output: ref, gzip });
+        }),
+        prune: Effect.fn("StepOutputStore.prune")(function* (closedBefore) {
+          yield* Effect.annotateCurrentSpan({ closedBefore: DateTime.formatIso(closedBefore) });
+          const prunedAt = yield* DateTime.now;
+          const current = yield* Ref.get(state);
+          const expired = yield* Effect.filter([...current.entries()], ([, { ref }]) =>
+            Option.isNone(ref.prunedAt) && Option.isSome(ref.itemNumber)
+              ? closedAt(ref.repository, ref.itemNumber.value).pipe(
+                  Effect.map(Option.exists((closed) => DateTime.isLessThan(closed, closedBefore))),
+                )
+              : Effect.succeed(false),
+          );
+          yield* Ref.update(state, (latest) => {
+            const next = new Map(latest);
+            for (const [key, { ref }] of expired)
+              next.set(key, {
+                ref: StoredStepOutput.make({ ...ref, prunedAt: Option.some(prunedAt) }),
+                output: Option.none(),
+              });
+            return next;
+          });
+          yield* (expired.length > 0 ? Effect.logInfo : Effect.logDebug)(
+            "Pruned step output bodies of closed items",
+            {
+              closedBefore: DateTime.formatIso(closedBefore),
+              pruned: expired.length,
+            },
+          );
+          return expired.length;
         }),
       });
     }),

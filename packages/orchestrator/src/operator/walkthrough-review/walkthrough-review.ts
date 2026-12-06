@@ -4,6 +4,7 @@ import { ActingMember } from "@usine/core/operator";
 import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
 import { type Brand, Context, Effect, Layer, Option, Schema } from "effect";
+import type { StepOutputPrunedError } from "@usine/engine/step-outputs";
 import type { RunStoreError } from "@usine/engine/engine";
 import {
   WalkthroughReviewKey,
@@ -128,7 +129,7 @@ export class WalkthroughReviews extends Context.Service<
     /**
      * Replaces the calling member's marks on output `output` of the Run with `state`. Fails with
      * `WalkthroughStampMismatchError` when `state.stamp` isn't the `commit` of the output's
-     * walkthrough content.
+     * walkthrough content, and with `StepOutputPrunedError` when retention removed it.
      */
     readonly saveWalkthroughReview: (
       instance: LoadedInstance,
@@ -138,6 +139,7 @@ export class WalkthroughReviews extends Context.Service<
     ) => Effect.Effect<
       void,
       | AccessDenied
+      | StepOutputPrunedError
       | StepOutputNotFoundError
       | RunStoreError
       | WalkthroughReviewStoreError

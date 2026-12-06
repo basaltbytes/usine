@@ -654,7 +654,10 @@ const TrustedProxy = Schema.String.pipe(
 export const WebPages = Schema.Literals(["all", "essential"]);
 export type WebPages = typeof WebPages.Type;
 
-/** Instance-wide defaults for polling, upgrades, agent attempts, and the web UI's pages. */
+/**
+ * Instance-wide defaults for polling, upgrades, agent attempts, step output retention, and the web
+ * UI's pages.
+ */
 export class Settings extends Schema.Class<Settings, Brand.Brand<"@usine/config/factory/Settings">>(
   "@usine/config/Settings",
 )({
@@ -710,6 +713,13 @@ export class Settings extends Schema.Class<Settings, Brand.Brand<"@usine/config/
       }),
     ),
   ).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+  /**
+   * The days after an Item closes or merges before usine deletes the bodies of its step outputs,
+   * or `None` to keep every body.
+   */
+  outputRetentionDays: Schema.OptionFromOptionalKey(PositiveInt).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   /** The pages the web UI shows; decoding defaults to `all`. */
   webPages: WebPages.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("all")),
@@ -776,6 +786,7 @@ const SettingsFromYaml = Settings.pipe(
     allowUsageCredits: "allow_usage_credits",
     supervisorLimits: "supervisor_limits",
     supervisorImagePullTimeoutMinutes: "supervisor_image_pull_timeout_minutes",
+    outputRetentionDays: "output_retention_days",
     webPages: "web_pages",
   }),
 );

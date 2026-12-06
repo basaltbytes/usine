@@ -7,6 +7,7 @@ import { GitHubChecks } from "@usine/github/checks";
 import { GitHubCheckWriter } from "@usine/github/check-writer";
 import { RunCheckRuns } from "@usine/engine/run-checks";
 import { RunChecks } from "./run-checks.ts";
+import { OutputRetention } from "./output-retention.ts";
 import { CiMonitor } from "./ci.ts";
 import { WebhookHealth } from "./webhooks.ts";
 import type { RunDatabase, TranscriptCodec } from "@usine/engine/database";
@@ -183,6 +184,8 @@ export const runtimeLayer = (
     ),
     Layer.provide(app),
   );
+  // Deletes the step output bodies of closed Items after `settings.output_retention_days`.
+  const outputRetention = OutputRetention.layer.pipe(Layer.provide(dependencies));
   const triggers = Layer.mergeAll(PollingTriggers.layer, ScheduleTriggers.layer).pipe(
     Layer.provide(dependencies),
     Layer.provide(ci),
@@ -221,6 +224,7 @@ export const runtimeLayer = (
     triggers,
     services,
     runChecks,
+    outputRetention,
     app,
     files,
     WebhookHealth.layer,

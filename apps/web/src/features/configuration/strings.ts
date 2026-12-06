@@ -444,6 +444,13 @@ export const settingsFormFields = [
       "Minutes a child that answered waits for its background tasks to start a turn. Then it returns its answer and its background tasks stop. Leave blank for no limit.",
   },
   {
+    path: "settings.output_retention_days",
+    label: "Output retention (days)",
+    kind: "number",
+    description:
+      "Days after an issue or pull request closes before usine removes the content of its step outputs. Leave blank to keep all content.",
+  },
+  {
     path: "settings.upgrade_channel",
     label: "Upgrade channel",
     options: UpgradeChannel.literals,

@@ -1,4 +1,5 @@
 import type { RepositoryName } from "@usine/core/repository";
+import { timestampLabel } from "~/lib/strings";
 
 export const taskNotFound = "Task not found";
 export const taskNotFoundDescription = (repository: RepositoryName, number: string): string =>
@@ -66,6 +67,9 @@ export const retryWalkthrough = "Retry";
 export const staleWalkthrough = "This walkthrough is behind the pull request";
 export const staleWalkthroughDetail = (commit: string, head: string) =>
   `It describes ${commit.slice(0, 7)}; the pull request head is now ${head.slice(0, 7)}.`;
+export const walkthroughRemoved = "This walkthrough was removed";
+export const walkthroughRemovedDetail = (prunedAt: string) =>
+  `Output retention removed its content on ${timestampLabel(prunedAt)}, after its issue or pull request closed.`;
 
 export const outputsTitle = "Outputs";
 export const outputSize = (bytes: number) =>
@@ -76,3 +80,4 @@ export const outputSize = (bytes: number) =>
       : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 export const downloadOutput = "Download JSON";
 export const downloadOutputLabel = (name: string) => `Download ${name} as JSON`;
+export const outputRemoved = (prunedAt: string) => `Removed ${timestampLabel(prunedAt)}`;

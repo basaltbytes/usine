@@ -103,6 +103,8 @@ The 0.x APIs can change between minor releases.
 
 For a global server installation managed by systemd, `settings.upgrade_channel` selects `latest` (default) or `next`. `settings.upgrade_mode` selects `off`, `propose` (default), or `automatic`. Committed configuration revisions apply both settings; automatic mode waits for admitted attempts to finish before upgrading.
 
+`settings.output_retention_days` is the number of days after an item closes or merges before the orchestrator deletes the content of its step outputs. Without it, `outputRetentionDays` is `None` and nothing is deleted.
+
 `settings.web_pages` selects the pages of the web UI: `all` (default) or `essential`, exported as `WebPages` from `/factory`. It changes presentation only; see the [settings reference](https://docs.usine.dev/reference/configuration/settings/#web-pages).
 
 ## Configuration revisions

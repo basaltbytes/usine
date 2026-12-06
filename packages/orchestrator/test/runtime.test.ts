@@ -32,8 +32,9 @@ import {
   Stream,
 } from "effect";
 import { EnvHttpProxyAgent, type Dispatcher, getGlobalDispatcher } from "undici";
-import { vi } from "vitest";
+import { expectTypeOf, vi } from "vitest";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
+import { OutputRetention } from "../src/output-retention.ts";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { operatorObservationLayer, runtimeLayer } from "../src/runtime.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
@@ -118,6 +119,10 @@ it.live("installs the HTTP dispatcher before it reads the instance for the paren
     assert.strictEqual(httpsProxy, "http://127.0.0.1:9");
   }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
 );
+
+it("includes the output retention job in the runtime", () => {
+  expectTypeOf<OutputRetention>().toExtend<Layer.Success<ReturnType<typeof runtimeLayer>>>();
+});
 
 // Every Attempt stores a walkthrough written at commit aaa….
 const walkthroughExecutor = Layer.succeed(StepExecutor)({

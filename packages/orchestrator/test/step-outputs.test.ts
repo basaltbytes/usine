@@ -14,7 +14,8 @@ import { StepName } from "@usine/core/step";
 import { StepOutput, StepOutputName } from "@usine/core/step/output";
 import { PullRequest, StepResult } from "@usine/core/step/result";
 import { StepOutputContext, StepOutputStore } from "@usine/engine/step-outputs";
-import { Effect, flow, Layer, Option, Ref, Schema } from "effect";
+import { memoryStepOutputLayer } from "@usine/engine/step-outputs/memory";
+import { DateTime, Effect, flow, Layer, Option, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { gunzipSync } from "node:zlib";
 import { OperatorObservation, WalkthroughStampMismatchError } from "../src/operator/operator.ts";
@@ -217,6 +218,66 @@ describe("Step outputs", () => {
         Effect.provide(
           observation(requested, [], undefined, succeededStepOutputs).pipe(
             Layer.provide(fixedInstanceLayer(loaded)),
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("lists a pruned output with its prune time, and answers its body read as pruned", () =>
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+      // PR #41 closed at the test clock's start.
+      const outputs = memoryStepOutputLayer(
+        () => Effect.succeed(true),
+        (_, item) =>
+          Effect.succeed(item === 41 ? Option.some(DateTime.makeUnsafe(0)) : Option.none()),
+      );
+      yield* Effect.gen(function* () {
+        const operator = yield* OperatorObservation;
+        yield* storeOutput("run-review", 41, reviewWalkthrough);
+        yield* storeOutput("run-split", 40, splitWalkthrough);
+        const runId = RunId.make("run-review");
+        const name = reviewWalkthrough.name;
+        const asAda = Effect.provideService(ActingMember, Option.some(OperatorLogin.make("ada")));
+        const marks = {
+          version: 1 as const,
+          walkthrough: "walkthroughs/review.md",
+          pr: 41,
+          stamp: "a".repeat(40),
+          sections: {},
+          files: {},
+        };
+        yield* operator.saveWalkthroughReview(runId, name, marks).pipe(asAda);
+        yield* TestClock.adjust("1 day");
+        const pruned = yield* (yield* StepOutputStore).prune(DateTime.makeUnsafe(1));
+        assert.strictEqual(pruned, 1);
+        const save = yield* operator
+          .saveWalkthroughReview(runId, name, marks)
+          .pipe(asAda, Effect.flip);
+        assert.strictEqual(save._tag, "StepOutputPrunedError");
+        const saved = yield* operator.walkthroughReview(runId, name).pipe(asAda);
+        assert.deepStrictEqual(saved, Option.some(marks));
+        const task = yield* operator.task(repository, ItemNumber.make(40), "results");
+        assert.deepStrictEqual(
+          (task.outputs ?? []).map(({ runId, prunedAt }) => [String(runId), prunedAt]),
+          [
+            ["run-split", null],
+            ["run-review", "1970-01-02T00:00:00.000Z"],
+          ],
+        );
+        const read = yield* operator
+          .runOutput(RunId.make("run-review"), reviewWalkthrough.name)
+          .pipe(Effect.flip);
+        assert(read._tag === "StepOutputPrunedError");
+        assert.strictEqual(DateTime.formatIso(read.prunedAt), "1970-01-02T00:00:00.000Z");
+        const kept = yield* operator.runOutput(RunId.make("run-split"), splitWalkthrough.name);
+        assert.strictEqual(kept.output.sha256, splitWalkthrough.sha256);
+      }).pipe(
+        Effect.provide(
+          observation(requested, [], undefined, outputs, [...runs, splitRun]).pipe(
+            Layer.provide(fixedInstanceLayer(fixtureInstance)),
           ),
         ),
       );
