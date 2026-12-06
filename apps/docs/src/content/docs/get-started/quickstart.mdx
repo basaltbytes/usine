@@ -25,29 +25,28 @@ OpenCode runs on SSH workers rather than the local worker; see [OpenCode childre
 
 Keep your computer awake while runs are active.
 
-## 1. Install usine
+## 1. Create the instance folder
 
-Install the CLI and web UI globally:
+The fastest way is to scaffold a folder with `create-usine` using the `essential` template, which installs a pinned `@usine/server` and writes the starter files:
+
+```sh
+npm create usine@latest ~/usine-instance -- --template essential
+cd ~/usine-instance
+```
+
+Or, if you prefer a global CLI installation, install `@usine/server` and copy [`examples/essential`](https://github.com/basaltbytes/usine/tree/main/examples/essential):
 
 ```sh
 npm install --global @usine/server
-usine --version
-```
-
-Confirm that `usine --version` prints a release number. To pin `@usine/server` inside a folder instead of installing globally, scaffold with `npm create usine@latest my-factory`.
-
-## 2. Create the instance folder
-
-The fastest way is to copy the starter folder from [`examples/essential`](https://github.com/basaltbytes/usine/tree/main/examples/essential):
-
-```sh
 npx degit basaltbytes/usine/examples/essential ~/usine-instance
 cd ~/usine-instance
 ```
 
-Then open `usine.yaml` and replace `YOUR_ORG/YOUR_REPO` with your GitHub repository. If you use Codex or Pi instead of Claude Code, update `agents/developer.md` as shown below.
+Open `usine.yaml` and replace `YOUR_ORG/YOUR_REPO` with your GitHub repository. If you use Codex or Pi instead of Claude Code, update `agents/developer.md` as shown below.
 
-Prefer to build the folder yourself, or want to see what each file does? Create `~/usine-instance` on persistent storage with these files:
+## 2. Review or create the starter files
+
+Whether you scaffolded the folder above or prefer to create `~/usine-instance` by hand on persistent storage, here is every file in the starter setup:
 
 ### Instance configuration
 
@@ -93,14 +92,14 @@ The first start imports these files into `.usine/runtime.sqlite`. Later starts r
 
 ## 3. Start usine and connect GitHub
 
-From `~/usine-instance`, start the orchestrator:
+From `~/usine-instance`, start the orchestrator (run `npm run usine -- up` if you scaffolded with `create-usine`, or `usine up` if you installed globally):
 
 ```sh
 cd ~/usine-instance
-usine up
+npm run usine -- up
 ```
 
-The terminal prints `usine is running in setup mode at http://127.0.0.1:7331` along with a one-time sign-in link and opens setup in your browser. Open the printed link to start the setup session, and keep this terminal open. If the link expires, run `usine sign-in-link` from `~/usine-instance` in another terminal.
+The terminal prints `usine is running in setup mode at http://127.0.0.1:7331` along with a one-time sign-in link and opens setup in your browser. Open the printed link to start the setup session, and keep this terminal open. If the link expires, run `npm run usine -- sign-in-link` (or `usine sign-in-link`) from `~/usine-instance` in another terminal.
 
 In the setup screen:
 

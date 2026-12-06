@@ -1,5 +1,20 @@
 {
   "$schema": "https://turborepo.com/schema.json",
   "extends": ["//"],
-  "tasks": { "test": { "dependsOn": ["build"] } }
+  "tasks": {
+    "build": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!README.md",
+        "!CHANGELOG.md",
+        "!test/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx",
+        "!vitest.config.ts",
+        "!tsconfig.check.json",
+        "$TURBO_ROOT$/examples/essential/**"
+      ]
+    },
+    "test": { "dependsOn": ["build"] }
+  }
 }

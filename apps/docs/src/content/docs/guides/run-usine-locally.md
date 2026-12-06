@@ -100,9 +100,9 @@ To close the terminal while the instance runs, [start it detached](/guides/keep-
 To keep the server version inside the instance folder instead of installing globally, scaffold the folder with `create-usine`:
 
 ```sh
-npm create usine@latest my-factory
+npm create usine@latest my-factory -- --template essential
 cd my-factory
 npm run usine -- up
 ```
 
-The command writes a `package.json` that pins an exact `@usine/server` version and installs it locally. Run CLI commands through the package manager (for example, `npm run usine -- status`). Use `usine upgrade` to update the pin; see [Upgrade an instance](/guides/upgrade-an-instance/).
+Omit `-- --template essential` to start with an empty folder instead. The command writes a `package.json` that pins an exact `@usine/server` version and installs it locally. Run CLI commands through the package manager (for example, `npm run usine -- status`). Use `usine upgrade` to update the pin; see [Upgrade an instance](/guides/upgrade-an-instance/).
