@@ -25,14 +25,18 @@ usine merges only when all of these hold, and otherwise refuses with the reason:
 - The pull request's head is the commit that the page showed. A push after your review stops the merge, so you can't merge commits that you didn't read.
 - The pull request is open and isn't a draft.
 - Its head branch matches none of the project's [`release_branches`](/reference/configuration/projects/#project), such as `changeset-release/*`. usine never merges a release pull request.
-- GitHub reports no conflict with the base, and at least one check has reported on the head, and every check and commit status on it has passed, the run check runs of usine included.
-- No attempt is running on the task. A loop that finishes after the merge can push to a merged branch.
+- GitHub reports no conflict with the base, and at least one check has reported on the head, and every check and commit status on it has passed. usine's own check runs, such as a walkthrough, don't count, as in the CI wait. When branch protection requires one of them, GitHub refuses the merge itself.
+- No run of the task is queued or running. An attempt that starts or finishes after the merge can push to a merged branch. A run that waits for CI on the pull request doesn't stop the merge, since its checks have passed: the CI wait reads the merged pull request with passed checks and completes the run as it does for any passed CI.
 
 GitHub still applies the repository's branch protection rules. When GitHub refuses the merge, usine shows its reason.
 
 ## Check the result
 
-The task shows the pull request as merged, and its **History** lists the merge with the method, the head, and the member who merged. usine deletes the head branch when it belongs to the repository, unless GitHub deletes it after a merge itself. A branch from a fork stays.
+The task shows the pull request as merged, and its **History** lists the merge with the method, the head, and the member who merged. usine deletes the head branch when it belongs to the repository, unless GitHub deletes it after a merge itself. These branches stay:
+
+- A branch from a fork.
+- The repository's default branch, a protected branch, and a branch that is the base of an open pull request, since GitHub closes the pull requests on a deleted base.
+- A branch that moved past the merged head, so its new commits stay.
 
 usine merges with the method that the repository's [`merge_method`](/reference/configuration/projects/#registry-entry) names. Without the setting, usine uses squash when the repository allows it, else merge, else rebase.
 

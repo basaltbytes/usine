@@ -6,6 +6,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GitHubApp } from "./github-app.ts";
 import type { GitHubAppError } from "./error.ts";
 import { queryGraphql } from "./graphql.ts";
+import { ciRollupState, STATUS_CHECK_ROLLUP_FIELDS, StatusCheckRollup } from "./ci-rollup.ts";
 import {
   branchHead,
   checksState,
@@ -36,8 +37,8 @@ export class MergeCandidate extends Schema.Class<
   /** Whether GitHub can merge the head into the base: `unknown` while GitHub computes it. */
   mergeable: Schema.Literals(["mergeable", "conflicting", "unknown"]),
   /**
-   * The combined state of the checks and commit statuses on the head, the check runs that usine
-   * posted included, or `none` when none has reported.
+   * The combined state of the checks and commit statuses on the head without the check runs that
+   * usine posted, or `none` when none has reported.
    */
   checks: Schema.Literals(["none", "pending", "success", "failure"]),
   /** The merge methods that the repository allows. */
@@ -69,27 +70,43 @@ const MergeState = Schema.Struct({
           isDraft: Schema.Boolean,
           headRefName: Schema.String,
           isCrossRepository: Schema.Boolean,
-          statusCheckRollup: Schema.NullOr(Schema.Struct({ state: Schema.String })),
+          statusCheckRollup: Schema.NullOr(StatusCheckRollup),
         }),
       ),
     }),
   ),
 });
-// Unlike the CI wait, a merge counts the check runs that usine posted, so the rollup state stands.
 const MERGE_STATE_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge
     pullRequest(number: $number) {
       ${PULL_REQUEST_HEAD_FIELDS}
       isDraft headRefName isCrossRepository
-      statusCheckRollup { state }
+      ${STATUS_CHECK_ROLLUP_FIELDS}
     }
   }
 }`;
 
 const Merged = Schema.Struct({ sha: CommitSha });
 const ErrorBody = Schema.Struct({ message: Schema.NonEmptyString });
-const BranchRef = Schema.Struct({ object: Schema.Struct({ sha: CommitSha }) });
+const Branch = Schema.Struct({
+  commit: Schema.Struct({ sha: CommitSha }),
+  protected: Schema.Boolean,
+});
+const BranchUse = Schema.Struct({
+  repository: Schema.NullOr(
+    Schema.Struct({
+      defaultBranchRef: Schema.NullOr(Schema.Struct({ name: Schema.String })),
+      pullRequests: Schema.Struct({ totalCount: Schema.Int }),
+    }),
+  ),
+});
+const BRANCH_USE_QUERY = `query($owner: String!, $name: String!, $branch: String!) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
+    pullRequests(baseRefName: $branch, states: [OPEN]) { totalCount }
+  }
+}`;
 
 const repositoryPath = (repository: RepositoryName) => {
   const { owner, name } = splitRepositoryName(repository);
@@ -121,7 +138,8 @@ export class GitHubMerges extends Context.Service<
     ) => Effect.Effect<CommitSha, GitHubAppError | GitHubMergeRefusedError>;
     /**
      * Deletes the branch `branch` while its tip is `head`. Returns `false`, and keeps the branch,
-     * when it no longer exists or points at another commit.
+     * when it no longer exists, points at another commit, is the default branch, is protected, or
+     * is the base of an open pull request, since GitHub closes the pull requests on a deleted base.
      */
     readonly deleteBranch: (
       repository: RepositoryName,
@@ -160,6 +178,13 @@ export class GitHubMerges extends Context.Service<
                 "read-merge-state",
                 `Pull request ${repository}#${pullRequest} is unavailable`,
               );
+            const rollup = yield* ciRollupState(
+              { http, app },
+              token,
+              { owner, name },
+              pr.headRefOid,
+              pr.statusCheckRollup,
+            );
             const methods: Array<MergeMethod> = [];
             if (found.mergeCommitAllowed) methods.push("merge");
             if (found.squashMergeAllowed) methods.push("squash");
@@ -172,7 +197,7 @@ export class GitHubMerges extends Context.Service<
               branchHead: branchHead(pr),
               crossRepository: pr.isCrossRepository,
               mergeable: mergeability(pr),
-              checks: checksState(pr.statusCheckRollup?.state),
+              checks: checksState(rollup),
               methods,
               deleteBranchOnMerge: found.deleteBranchOnMerge,
             });
@@ -237,11 +262,39 @@ export class GitHubMerges extends Context.Service<
             head: CommitSha,
           ) {
             yield* Effect.annotateCurrentSpan({ repository, branch, head });
+            const { owner, name } = splitRepositoryName(repository);
             const token = yield* app.installationToken;
+            const use = yield* queryGraphql(
+              http,
+              token,
+              "delete-branch",
+              BRANCH_USE_QUERY,
+              { owner, name, branch },
+              BranchUse,
+            );
+            if (use.repository?.defaultBranchRef?.name === branch) {
+              yield* Effect.logInfo("The merged branch is the default branch; it stays", {
+                repository,
+                branch,
+              });
+              return false;
+            }
+            const bases = use.repository?.pullRequests.totalCount ?? 0;
+            if (bases > 0) {
+              yield* Effect.logInfo(
+                "The merged branch is the base of open pull requests; it stays",
+                {
+                  repository,
+                  branch,
+                  pullRequests: bases,
+                },
+              );
+              return false;
+            }
             const ref = branch.split("/").map(encodeURIComponent).join("/");
             const read = yield* http
               .execute(
-                HttpClientRequest.get(`${repositoryPath(repository)}/git/ref/heads/${ref}`).pipe(
+                HttpClientRequest.get(`${repositoryPath(repository)}/branches/${ref}`).pipe(
                   authorized(token.value),
                 ),
               )
@@ -254,12 +307,17 @@ export class GitHubMerges extends Context.Service<
               const now = yield* Clock.currentTimeMillis;
               return yield* statusError("delete-branch", read, now);
             }
-            const tip = yield* HttpClientResponse.schemaBodyJson(BranchRef)(read).pipe(
-              Effect.mapBoth({
-                onSuccess: ({ object }) => object.sha,
-                onFailure: (error) => invalidResponse("delete-branch", error.message),
-              }),
+            const found = yield* HttpClientResponse.schemaBodyJson(Branch)(read).pipe(
+              Effect.mapError((error) => invalidResponse("delete-branch", error.message)),
             );
+            if (found.protected) {
+              yield* Effect.logInfo("The merged branch is protected; it stays", {
+                repository,
+                branch,
+              });
+              return false;
+            }
+            const tip = found.commit.sha;
             if (tip !== head) {
               yield* Effect.logInfo("The branch moved past the merged head; it stays", {
                 repository,

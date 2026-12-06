@@ -90,6 +90,17 @@ it.effect("reads the merge state of a pull request and the methods its repositor
 
 const moved = CommitSha.make("c".repeat(40));
 
+const checkRun = (slug: string, status: string, conclusion: string | null): Schema.Json => ({
+  __typename: "CheckRun",
+  status,
+  conclusion,
+  checkSuite: { app: { slug } },
+});
+const rollup = (state: string, nodes: ReadonlyArray<Schema.Json>): Schema.Json => ({
+  state,
+  contexts: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [...nodes] },
+});
+
 it.effect.each([
   { fields: { statusCheckRollup: null }, read: { checks: "none" } },
   { fields: { statusCheckRollup: { state: "PENDING" } }, read: { checks: "pending" } },
@@ -104,6 +115,42 @@ it.effect.each([
   { fields: { isCrossRepository: true }, read: { crossRepository: true } },
   { fields: { headRef: { target: { oid: moved } } }, read: { head, branchHead: moved } },
   { fields: { headRef: null }, read: { head, branchHead: head } },
+  {
+    fields: {
+      statusCheckRollup: rollup("FAILURE", [
+        checkRun("usine-basaltbytes", "COMPLETED", "FAILURE"),
+        checkRun("github-actions", "COMPLETED", "SUCCESS"),
+      ]),
+    },
+    read: { checks: "success" },
+  },
+  {
+    fields: {
+      statusCheckRollup: rollup("PENDING", [
+        checkRun("usine-basaltbytes", "IN_PROGRESS", null),
+        checkRun("github-actions", "COMPLETED", "SUCCESS"),
+      ]),
+    },
+    read: { checks: "success" },
+  },
+  {
+    fields: {
+      statusCheckRollup: rollup("FAILURE", [
+        checkRun("usine-basaltbytes", "COMPLETED", "FAILURE"),
+        checkRun("github-actions", "COMPLETED", "FAILURE"),
+      ]),
+    },
+    read: { checks: "failure" },
+  },
+  {
+    fields: {
+      statusCheckRollup: rollup("PENDING", [
+        checkRun("usine-basaltbytes", "COMPLETED", "SUCCESS"),
+        checkRun("github-actions", "IN_PROGRESS", null),
+      ]),
+    },
+    read: { checks: "pending" },
+  },
 ] as const)("reads $fields as $read", ({ fields, read }) =>
   Effect.gen(function* () {
     const merges = yield* GitHubMerges;
@@ -144,6 +191,20 @@ it.effect("fails with GitHub's reason when GitHub refuses the merge", () =>
   ),
 );
 
+/** Answers whether `branch` is the default branch and how many open pull requests it is the base of. */
+const branchUse = (defaultBranch: string, bases: number) =>
+  json({
+    data: {
+      repository: {
+        defaultBranchRef: { name: defaultBranch },
+        pullRequests: { totalCount: bases },
+      },
+    },
+  });
+const branch = (sha: CommitSha, isProtected = false) =>
+  json({ name: "usine/issue-1353", commit: { sha }, protected: isProtected });
+const graphql = "https://api.github.com/graphql";
+
 it.effect("deletes a branch at the merged head, and reports a branch that no longer exists", () => {
   const sent: Array<Sent> = [];
   return Effect.gen(function* () {
@@ -155,40 +216,79 @@ it.effect("deletes a branch at the merged head, and reports a branch that no lon
     assert.deepStrictEqual(
       sent.map(({ method, url }) => [method, url]),
       [
-        ["GET", "https://api.github.com/repos/basaltbytes/usine/git/ref/heads/usine/issue-1353"],
+        ["POST", graphql],
+        ["GET", "https://api.github.com/repos/basaltbytes/usine/branches/usine/issue-1353"],
         [
           "DELETE",
           "https://api.github.com/repos/basaltbytes/usine/git/refs/heads/usine/issue-1353",
         ],
-        ["GET", "https://api.github.com/repos/basaltbytes/usine/git/ref/heads/gone"],
+        ["POST", graphql],
+        ["GET", "https://api.github.com/repos/basaltbytes/usine/branches/gone"],
       ],
     );
   }).pipe(
     Effect.provide(
       mergesWith(sent, ({ method, url }) =>
-        url.endsWith("/gone")
-          ? refusal("Not Found", 404)
-          : method === "GET"
-            ? json({ ref: "refs/heads/usine/issue-1353", object: { sha: head } })
-            : new Response(null, { status: 204 }),
+        url === graphql
+          ? branchUse("main", 0)
+          : url.endsWith("/gone")
+            ? refusal("Not Found", 404)
+            : method === "GET"
+              ? branch(head)
+              : new Response(null, { status: 204 }),
       ),
     ),
   );
 });
 
-it.effect("keeps a branch that moved past the merged head", () => {
+it.effect.each([
+  {
+    keeps: "a branch that moved past the merged head",
+    use: () => branchUse("main", 0),
+    found: () => branch(moved),
+  },
+  {
+    keeps: "the default branch",
+    use: () => branchUse("usine/issue-1353", 0),
+    found: () => branch(head),
+  },
+  {
+    keeps: "a protected branch",
+    use: () => branchUse("main", 0),
+    found: () => branch(head, true),
+  },
+  {
+    keeps: "the base of an open pull request",
+    use: () => branchUse("main", 2),
+    found: () => branch(head),
+  },
+])("keeps $keeps", ({ use, found }) => {
   const sent: Array<Sent> = [];
   return Effect.gen(function* () {
     const merges = yield* GitHubMerges;
     const deleted = yield* merges.deleteBranch(repository, "usine/issue-1353", head);
     assert.isFalse(deleted);
-    assert.deepStrictEqual(
+    assert.notInclude(
       sent.map(({ method }) => method),
-      ["GET"],
+      "DELETE",
     );
   }).pipe(
     Effect.provide(
-      mergesWith(sent, () => json({ ref: "refs/heads/usine/issue-1353", object: { sha: moved } })),
+      mergesWith(sent, ({ method, url }) =>
+        url === graphql ? use() : method === "GET" ? found() : new Response(null, { status: 204 }),
+      ),
     ),
   );
+});
+
+it.effect("asks GitHub which open pull requests the branch is the base of", () => {
+  const sent: Array<Sent> = [];
+  return Effect.gen(function* () {
+    const merges = yield* GitHubMerges;
+    yield* merges.deleteBranch(repository, "usine/issue-1353", head);
+    const [query] = sent;
+    assert.deepInclude(query?.body, {
+      variables: { owner: "basaltbytes", name: "usine", branch: "usine/issue-1353" },
+    });
+  }).pipe(Effect.provide(mergesWith(sent, () => branchUse("main", 1))));
 });

@@ -19,11 +19,17 @@ import { OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import { TaskItemView, TaskMergeView, TaskView } from "@usine/orchestrator/operator";
+import {
+  TaskItemView,
+  TaskMergeView,
+  TaskPullRequestState,
+  TaskView,
+} from "@usine/orchestrator/operator";
 import { Array as EffectArray } from "effect";
 import { flushSync } from "react-dom";
 import { expect, it } from "vitest";
 import { page } from "vitest/browser";
+import { taskQuery } from "~/lib/tasks/queries";
 import { overviewQuery } from "~/lib/overview";
 import { fullTask, taskRepository } from "~/lib/tasks/fixture";
 import {
@@ -116,6 +122,40 @@ it("merges an open pull request at the head the page shows, after a confirmation
   expect(line.element().querySelector("time")?.dateTime).toBe("2026-10-07T09:00:00.000Z");
 });
 
+it("closes the confirmation when the head moves, and says so", async () => {
+  fake.tasks.set("40", taskWithChanges());
+  await mount(40);
+  await mergeButton().click();
+  const dialog = page.getByRole("alertdialog");
+  await expect.element(dialog).toMatchTextContent("at aaaaaaa");
+
+  const pushed = CommitSha.make("e".repeat(40));
+  const task = taskWithChanges();
+  app.queryClient.setQueryData(
+    taskQuery(taskRepository, ItemNumber.make(40)).queryKey,
+    TaskView.make({
+      ...task,
+      items: EffectArray.map(task.items, (item) =>
+        item.pullRequest === null
+          ? item
+          : TaskItemView.make({
+              ...item,
+              pullRequest: TaskPullRequestState.make({ ...item.pullRequest, head: pushed }),
+            }),
+      ),
+    }),
+  );
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect
+    .element(mergeButton())
+    .toHaveAccessibleDescription("Head moved to eeeeeee while you confirmed");
+  await expect.element(mergeButton()).toBeEnabled();
+  expect(fake.merges).toEqual([]);
+
+  await mergeButton().click();
+  await expect.element(page.getByRole("alertdialog")).toMatchTextContent("at eeeeeee");
+});
+
 it("shows why a merge failed", async () => {
   fake.tasks.set("40", taskWithChanges());
   fake.mergeRejection = "usine can't merge basaltbytes/usine#42: A check on the head failed.";
@@ -146,7 +186,14 @@ it.each<{ readonly refusal: MergeRefusal; readonly label: string }>([
   { refusal: ChecksMissing.make({}), label: "No checks reported" },
   { refusal: ChecksPending.make({}), label: "Checks pending" },
   { refusal: ChecksFailed.make({}), label: "Checks failed" },
-  { refusal: AttemptRunning.make({ runId: RunId.make("run-again") }), label: "Attempt running" },
+  {
+    refusal: AttemptRunning.make({ runId: RunId.make("run-again"), state: "Running" }),
+    label: "Attempt running",
+  },
+  {
+    refusal: AttemptRunning.make({ runId: RunId.make("run-again"), state: "Queued" }),
+    label: "Attempt queued",
+  },
   {
     refusal: MergeMethodNotAllowed.make({ method: "rebase" }),
     label: "Merge method rebase not allowed",

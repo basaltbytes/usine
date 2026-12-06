@@ -10,7 +10,11 @@ import {
 } from "@usine/core/repository";
 import { PullRequestMergeRecord, PullRequestMerges } from "@usine/engine/pull-request-merges";
 import type { GitHubAppError } from "@usine/github/github-app";
-import { type GitHubMergeRefusedError, GitHubMerges } from "@usine/github/merge";
+import {
+  type GitHubMergeRefusedError,
+  GitHubMerges,
+  type MergeCandidate,
+} from "@usine/github/merge";
 import { ChangedPullRequest } from "@usine/github/polling";
 import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import { PollingTriggers } from "../../polling-triggers.ts";
@@ -72,10 +76,51 @@ const makeMerger = Effect.gen(function* () {
       releaseBranches:
         instance.config.projects.find((project) => project.includes(repository))?.releaseBranches ??
         [],
-      running: task.runs.filter(({ state }) => state === "Running").map(({ id }) => id),
+      active: task.runs.flatMap(({ id, state }) =>
+        state === "Queued" || state === "Running" ? [{ id, state }] : [],
+      ),
       configured,
     });
     return { item, candidate, method: mergeMethod(candidate, configured), decision } as const;
+  });
+
+  /**
+   * Deletes the merged head branch unless it is a fork's, which isn't the repository's to delete,
+   * or GitHub deletes it after the merge itself. Returns whether the branch is deleted.
+   */
+  const deleteMergedBranch = Effect.fn("PullRequestMerger.deleteMergedBranch")(function* (
+    repository: RepositoryName,
+    pullRequest: ItemNumber,
+    candidate: MergeCandidate,
+    head: CommitSha,
+  ) {
+    const branch = candidate.headBranch;
+    if (candidate.crossRepository) {
+      yield* Effect.logInfo("The merged branch is in another repository; it stays", {
+        repository,
+        pullRequest,
+        branch,
+      });
+      return false;
+    }
+    if (candidate.deleteBranchOnMerge) {
+      yield* Effect.logInfo("The repository deletes the merged branch itself", {
+        repository,
+        pullRequest,
+        branch,
+      });
+      return true;
+    }
+    return yield* github.deleteBranch(repository, branch, head).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not delete the merged branch; it stays on GitHub", {
+          repository,
+          pullRequest,
+          branch,
+          errorTag: error._tag,
+        }).pipe(Effect.as(false)),
+      ),
+    );
   });
 
   const check = Effect.fn("PullRequestMerger.check")(function* (
@@ -121,46 +166,45 @@ const makeMerger = Effect.gen(function* () {
     const method = decision.success;
     const actor = yield* requestActor(instance.config.operator);
     const mergedBy = Option.getOrElse(actor, () => localActor);
-    const commit = yield* github.merge(repository, pullRequest, head, method);
-    const mergedAt = yield* DateTime.now;
-    yield* records
-      .record(
-        PullRequestMergeRecord.make({
-          repository,
-          itemKey: item.itemKey,
-          pullRequest,
-          head,
-          commit,
-          method,
-          mergedBy,
-          mergedAt,
-        }),
-      )
-      .pipe(
-        Effect.catch((error) =>
-          Effect.logError("Could not record the merge; the task history leaves it out", {
-            repository,
-            pullRequest,
-            commit,
-            errorTag: error._tag,
-          }),
-        ),
-      );
-    // GitHub deletes the branch itself when the repository sets it, and a fork's branch isn't the
-    // repository's to delete. A branch that moved past the merged head keeps its new commits.
-    const branchDeleted =
-      candidate.deleteBranchOnMerge ||
-      (!candidate.crossRepository &&
-        (yield* github.deleteBranch(repository, candidate.headBranch, head).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not delete the merged branch; it stays on GitHub", {
+    yield* Effect.logInfo("Member is merging a pull request", {
+      repository,
+      pullRequest,
+      head,
+      method,
+      mergedBy,
+    });
+    // Once GitHub merges, the record has to follow, even when the request is interrupted.
+    const { commit, mergedAt } = yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        const commit = yield* github.merge(repository, pullRequest, head, method);
+        const mergedAt = yield* DateTime.now;
+        yield* records
+          .record(
+            PullRequestMergeRecord.make({
               repository,
+              itemKey: item.itemKey,
               pullRequest,
-              branch: candidate.headBranch,
-              errorTag: error._tag,
-            }).pipe(Effect.as(false)),
-          ),
-        )));
+              head,
+              commit,
+              method,
+              mergedBy,
+              mergedAt,
+            }),
+          )
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logError("Could not record the merge; the task history leaves it out", {
+                repository,
+                pullRequest,
+                commit,
+                errorTag: error._tag,
+              }),
+            ),
+          );
+        return { commit, mergedAt } as const;
+      }),
+    );
+    const branchDeleted = yield* deleteMergedBranch(repository, pullRequest, candidate, head);
     yield* polling.hint(
       repository,
       ChangedPullRequest.make({ number: pullRequest, updatedAt: mergedAt }),
@@ -183,7 +227,7 @@ const makeMerger = Effect.gen(function* () {
 
 /**
  * Merges pull requests with the checks that a member makes by hand: the head that they read, a
- * mergeable pull request with passed checks, no running Attempt on its Task, and no release
+ * mergeable pull request with passed checks, no queued or running Attempt on its Task, and no release
  * branch. The caller checks the member's access to merge.
  */
 export class PullRequestMerger extends Context.Service<

@@ -26,6 +26,8 @@ import {
   mergeConfirm,
   mergeConfirmDescription,
   mergeConfirmTitle,
+  mergeHeadMovedDetail,
+  mergeHeadMovedWhileConfirming,
   mergeLabel,
   mergeNoHead,
   mergeNoMethod,
@@ -61,7 +63,8 @@ type CheckedMergeProps = MergeButtonProps & { readonly head: CommitSha };
 /** Asks the server whether it would merge at `head`, and offers the merge only when it would. */
 const CheckedMerge = ({ task, item, head, several, merge }: CheckedMergeProps) => {
   const check = useQuery(mergeCheckQuery(task.repository, item.number, head));
-  const [confirming, setConfirming] = useState(false);
+  // The head that the open confirmation names; a refetch with a new head closes it.
+  const [confirming, setConfirming] = useState<CommitSha | null>(null);
   if (check.isPending)
     return <MergeControl item={item} several={several} merge={merge} note={mergeChecking} />;
   if (check.isError)
@@ -87,10 +90,21 @@ const CheckedMerge = ({ task, item, head, several, merge }: CheckedMergeProps) =
     );
   if (method === null)
     return <MergeControl item={item} several={several} merge={merge} note={mergeNoMethod} />;
+  const moved = confirming !== null && confirming !== head;
   return (
     <>
-      <MergeControl item={item} several={several} merge={merge} open={() => setConfirming(true)} />
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+      <MergeControl
+        item={item}
+        several={several}
+        merge={merge}
+        note={moved ? mergeHeadMovedWhileConfirming(head) : undefined}
+        detail={moved ? mergeHeadMovedDetail : undefined}
+        open={() => setConfirming(head)}
+      />
+      <AlertDialog
+        open={confirming === head}
+        onOpenChange={(open) => setConfirming(open ? head : null)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{mergeConfirmTitle(item.number)}</AlertDialogTitle>
@@ -102,7 +116,7 @@ const CheckedMerge = ({ task, item, head, several, merge }: CheckedMergeProps) =
             <AlertDialogCancel>{mergeCancel}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                setConfirming(false);
+                setConfirming(null);
                 merge.mutate({ pullRequest: item.number, head });
               }}
             >
@@ -119,8 +133,8 @@ type MergeControlProps = {
   readonly item: TaskItemView;
   readonly several: boolean;
   readonly merge: MergePullRequest;
-  /** Why the button is off, as a fragment; without one, `open` enables it. */
-  readonly note?: string;
+  /** Why the button is off, or what changed, as a fragment; `open` enables the button. */
+  readonly note?: string | undefined;
   /** The tooltip of `note`, such as the refusal as one sentence. */
   readonly detail?: string | undefined;
   readonly open?: () => void;

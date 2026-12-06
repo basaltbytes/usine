@@ -1099,7 +1099,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Check a pull request merge")
         .annotate(
           OpenApi.Description,
-          "Reads the pull request on GitHub and returns whether usine would merge it now, with the merge method, or the reason that it refuses: the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, its checks haven't all passed, or an attempt runs on its task.",
+          "Reads the pull request on GitHub and returns whether usine would merge it now, with the merge method, or the reason that it refuses: the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, its checks haven't all passed, or a run of its task is queued or running. usine's own check runs, such as a walkthrough, don't count.",
         ),
       HttpApiEndpoint.post(
         "mergePullRequest",
@@ -1113,7 +1113,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Merge a pull request")
         .annotate(
           OpenApi.Description,
-          "Merges a pull request of a project repository at the head that you read, with the method that the repository setting `merge_method` names, else squash when the repository allows it, else merge, else rebase. Refuses with 409 when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head hasn't passed, or an attempt runs on its task; mergeCheck tells the same without merging. Deletes the head branch when it belongs to the repository. Needs maintain on the project.",
+          "Merges a pull request of a project repository at the head that you read, with the method that the repository setting `merge_method` names, else squash when the repository allows it, else merge, else rebase. Refuses with 409 when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head other than usine's own hasn't passed, or a run of its task is queued or running; mergeCheck tells the same without merging. Deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, the base of an open pull request, or moved past the merged head. Needs maintain on the project.",
         ),
       HttpApiEndpoint.post("runWorkerPreflight", "/api/workers/:worker/preflight", {
         params: workerParams,

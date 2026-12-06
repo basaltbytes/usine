@@ -100,8 +100,13 @@ export const mergeConfirmDescription = (
   head: CommitSha,
 ) => `#${number} ${title} at ${head.slice(0, 7)}, ${mergeMethodPhrase[method]}.`;
 export const mergeBranchDeleted =
-  "usine deletes the head branch when it belongs to the repository.";
+  "usine deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, or the base of an open pull request.";
 export const mergeConfirm = "Merge";
+/** Why the confirmation closed: the head moved while it was open. */
+export const mergeHeadMovedWhileConfirming = (head: CommitSha) =>
+  `Head moved to ${head.slice(0, 7)} while you confirmed`;
+export const mergeHeadMovedDetail =
+  "The pull request's head moved while the confirmation was open. Read the new commits before you merge.";
 export const mergeCancel = "Cancel";
 /** Why the Merge button is off, as a fragment; the view's `reason` is the full sentence. */
 export const mergeRefusalLabel = (refusal: MergeRefusal): string => {
@@ -125,7 +130,7 @@ export const mergeRefusalLabel = (refusal: MergeRefusal): string => {
     case "ChecksFailed":
       return "Checks failed";
     case "AttemptRunning":
-      return "Attempt running";
+      return refusal.state === "Queued" ? "Attempt queued" : "Attempt running";
     case "MergeMethodNotAllowed":
       return `Merge method ${refusal.method} not allowed`;
   }

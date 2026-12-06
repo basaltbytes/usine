@@ -91,12 +91,14 @@ export class ChecksFailed extends Schema.TaggedClass<
   Brand.Brand<"@usine/core/merge/ChecksFailed">
 >("MergeRefusal/ChecksFailed")("ChecksFailed", {}) {}
 
-/** An attempt runs on the pull request's task. */
+/** An attempt runs, or is about to start, on the pull request's task. */
 export class AttemptRunning extends Schema.TaggedClass<
   AttemptRunning,
   Brand.Brand<"@usine/core/merge/AttemptRunning">
 >("MergeRefusal/AttemptRunning")("AttemptRunning", {
   runId: RunId,
+  /** `Queued` while the run waits for an attempt to start, else `Running`. */
+  state: Schema.Literals(["Queued", "Running"]),
 }) {}
 
 /** The repository setting names a merge method that the repository doesn't allow. */
@@ -147,7 +149,9 @@ export const mergeRefusalMessage = (refusal: MergeRefusal): string => {
     case "ChecksFailed":
       return "A check on the head failed.";
     case "AttemptRunning":
-      return `An attempt is running on the task, in run ${refusal.runId}.`;
+      return refusal.state === "Queued"
+        ? `An attempt is about to start on the task, in run ${refusal.runId}.`
+        : `An attempt is running on the task, in run ${refusal.runId}.`;
     case "MergeMethodNotAllowed":
       return `The repository setting names the ${refusal.method} method, which the repository doesn't allow.`;
   }

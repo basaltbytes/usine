@@ -18,7 +18,7 @@ import * as RunState from "@usine/core/run/state";
 import type { PullRequestMergeRecord } from "@usine/engine/pull-request-merges";
 import { GitHubMergeRefusedError, GitHubMerges, MergeCandidate } from "@usine/github/merge";
 import type { ChangedItem } from "@usine/github/polling";
-import { Effect, Layer, Option, Ref, Result, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Result, Schema } from "effect";
 import { mergeDecision, mergeMethod, PullRequestMerge } from "../src/operator/merge/merge.ts";
 import { PullRequestMerger } from "../src/operator/merge/merger.ts";
 import { TaskReader } from "../src/operator/task/task.ts";
@@ -54,13 +54,15 @@ const candidate = (fields: Partial<MergeCandidate> = {}) =>
     ...fields,
   });
 
-/** The fixture's Runs, none of which runs. */
-const settled = runs.filter(({ run }) => run.state._tag !== "Running");
+/** The fixture's Runs, none of which runs or is about to. */
+const settled = runs.filter(
+  ({ run }) => run.state._tag !== "Running" && run.state._tag !== "Queued",
+);
 
 const context = {
   expected: Option.some(head),
   releaseBranches: [],
-  running: [],
+  active: [],
   configured: Option.none<MergeMethod>(),
 };
 
@@ -70,6 +72,7 @@ const refusalOf = (decision: ReturnType<typeof mergeDecision>) =>
 describe("mergeDecision", () => {
   it.each([
     [{ state: "merged" as const }, "PullRequestNotOpen"],
+    [{ state: "closed" as const }, "PullRequestNotOpen"],
     [
       { head: CommitSha.make("c".repeat(40)), branchHead: CommitSha.make("c".repeat(40)) },
       "HeadMoved",
@@ -90,11 +93,14 @@ describe("mergeDecision", () => {
     assert.strictEqual(refusalOf(decision)?._tag, tag);
   });
 
-  it("refuses while an attempt runs on the task", () => {
-    const decision = mergeDecision(candidate(), { ...context, running: [RunId.make("run-1")] });
+  it.each(["Queued", "Running"] as const)("refuses while a run of the task is %s", (state) => {
+    const decision = mergeDecision(candidate(), {
+      ...context,
+      active: [{ id: RunId.make("run-1"), state }],
+    });
     assert.deepStrictEqual(
       refusalOf(decision),
-      AttemptRunning.make({ runId: RunId.make("run-1") }),
+      AttemptRunning.make({ runId: RunId.make("run-1"), state }),
     );
   });
 
@@ -129,6 +135,8 @@ describe("mergeDecision", () => {
 interface Fixture {
   readonly candidate: MergeCandidate;
   readonly refuse?: boolean;
+  /** Runs while GitHub merges, before it answers. */
+  readonly merging?: Effect.Effect<void>;
   readonly runs?: typeof runs;
   readonly instance?: LoadedInstance;
 }
@@ -155,7 +163,10 @@ const withMerger = <A, E>(
                 message: "Required status check is expected.",
               }),
             )
-          : Effect.sync(() => merges.push({ head: mergedHead, method })).pipe(Effect.as(merged)),
+          : (fixture.merging ?? Effect.void).pipe(
+              Effect.andThen(Effect.sync(() => merges.push({ head: mergedHead, method }))),
+              Effect.as(merged),
+            ),
       deleteBranch: (_repository, branch, tip) =>
         Effect.sync(() => deleted.push({ branch, head: tip })).pipe(Effect.as(true)),
     });
@@ -234,6 +245,12 @@ describe("PullRequestMerger", () => {
         );
         assert.isFalse(fork.result.branchDeleted);
         assert.deepStrictEqual(fork.deleted, []);
+        const forkOfDeleting = yield* withMerger(
+          { candidate: candidate({ crossRepository: true, deleteBranchOnMerge: true }) },
+          (merger, loaded) => merger.merge(loaded, request),
+        );
+        assert.isFalse(forkOfDeleting.result.branchDeleted);
+        assert.deepStrictEqual(forkOfDeleting.deleted, []);
         const own = yield* withMerger(
           { candidate: candidate({ deleteBranchOnMerge: true }) },
           (merger, loaded) => merger.merge(loaded, request),
@@ -271,25 +288,64 @@ describe("PullRequestMerger", () => {
     }),
   );
 
-  it.effect("refuses while an attempt runs on the pull request's task", () =>
+  it.effect.each([
+    { state: RunState.Running.make(), refusal: "Running" as const },
+    { state: RunState.Queued.make(), refusal: "Queued" as const },
+  ])("refuses while a run of the pull request's task is $refusal", ({ state, refusal }) =>
     Effect.gen(function* () {
-      const running = summary(
+      const active = summary(
         "run-implement",
         40,
         "implement",
-        RunState.Running.make(),
+        state,
         "2026-10-04T09:00:00.000Z",
         (runId) => [attempt(runId, 1, "2026-10-04T09:00:00.000Z", Option.none(), Option.none())],
       );
       const { result } = yield* withMerger(
-        { candidate: candidate(), runs: [...settled, running] },
+        { candidate: candidate(), runs: [...settled, active] },
         (merger, loaded) => merger.check(loaded, repository, pullRequest, Option.some(head)),
       );
       assert.deepStrictEqual(
         result.refusal,
-        AttemptRunning.make({ runId: RunId.make("run-implement") }),
+        AttemptRunning.make({ runId: RunId.make("run-implement"), state: refusal }),
       );
-      assert.strictEqual(result.reason, "An attempt is running on the task, in run run-implement.");
+      assert.strictEqual(
+        result.reason,
+        refusal === "Running"
+          ? "An attempt is running on the task, in run run-implement."
+          : "An attempt is about to start on the task, in run run-implement.",
+      );
+    }),
+  );
+
+  it.effect("records a merge that GitHub made when the request is interrupted", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const answer = yield* Deferred.make<void>();
+      const { result, records, merges } = yield* withMerger(
+        {
+          candidate: candidate(),
+          merging: Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(answer)),
+          ),
+        },
+        (merger, loaded) =>
+          Effect.gen(function* () {
+            const fiber = yield* Effect.forkChild(merger.merge(loaded, request));
+            yield* Deferred.await(started);
+            const interrupted = yield* fiber.pipe(Fiber.interrupt, Effect.forkChild);
+            yield* Effect.yieldNow;
+            yield* Deferred.succeed(answer, undefined);
+            yield* Fiber.join(interrupted);
+            return yield* Fiber.await(fiber);
+          }),
+      );
+      assert.isTrue(Exit.hasInterrupts(result));
+      assert.deepStrictEqual(merges, [{ head, method: "squash" }]);
+      assert.deepStrictEqual(
+        records.map(({ commit, mergedBy }) => ({ commit, mergedBy })),
+        [{ commit: merged, mergedBy: "octocat" }],
+      );
     }),
   );
 

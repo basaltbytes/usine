@@ -106,8 +106,8 @@ export interface MergeContext {
   readonly expected: Option.Option<CommitSha>;
   /** The release branch patterns of the repository's project. */
   readonly releaseBranches: ReadonlyArray<BranchPattern>;
-  /** The Runs of the pull request's Task that an Attempt runs in. */
-  readonly running: ReadonlyArray<RunId>;
+  /** The Runs of the pull request's Task that an Attempt runs in or is about to start in. */
+  readonly active: ReadonlyArray<{ readonly id: RunId; readonly state: "Queued" | "Running" }>;
   /** The merge method that the repository setting names. */
   readonly configured: Option.Option<MergeMethod>;
 }
@@ -162,8 +162,9 @@ export const mergeDecision = (
     case "success":
       break;
   }
-  const [running] = context.running;
-  if (running !== undefined) return Result.fail(AttemptRunning.make({ runId: running }));
+  const [active] = context.active;
+  if (active !== undefined)
+    return Result.fail(AttemptRunning.make({ runId: active.id, state: active.state }));
   return Option.match(mergeMethod(candidate, context.configured), {
     onNone: () =>
       Result.fail(
