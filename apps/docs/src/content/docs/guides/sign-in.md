@@ -7,23 +7,25 @@ Open an authenticated browser session for an instance.
 
 ## Prerequisites
 
-A running instance and either an enrolled GitHub identity or local access to the instance machine. For an existing GitHub App, an admin must enable Device Flow and set its callback to `<instance-origin>/api/auth/callback`, with client ID and secret in the instance environment.
+- A running instance
+- An enrolled GitHub identity, or shell access to the instance machine for a one-time sign-in link
+- For an existing GitHub App: Device Flow enabled, callback set to `<instance-origin>/api/auth/callback`, and client ID and secret configured in `.env`
 
 ## Procedure
 
-1. Open the instance’s canonical address. For local access, use `http://127.0.0.1:7331` with the configured port.
-2. Select **Sign in with GitHub** and authorize the App. For first-member enrollment or local recovery, run this command in the instance folder and open its printed private URL instead:
+1. Open the instance URL (for a local instance, `http://127.0.0.1:7331` with its configured port).
+2. Select **Sign in with GitHub** and authorize the App. For first-admin enrollment or local recovery, generate a one-time sign-in link from the instance folder instead:
 
    ```sh
    usine sign-in-link
    ```
 
-   The one-time link works for ten minutes. First-member enrollment requires the local link or setup flow; public GitHub sign-in cannot enroll the first member.
+   Open the printed link within ten minutes. Public GitHub sign-in cannot enroll the first instance admin.
 
-3. Complete GitHub identity verification when prompted and open the instance.
+3. Complete GitHub verification when prompted to open the instance.
 
 ## Check the result
 
-The browser shows the projects and actions permitted by your current role bindings. The first member receives instance admin access. **Sign out** revokes the browser session.
+Confirm that the sidebar lists the projects permitted by your role bindings (the first enrolled member receives instance `admin` access). Select **Sign out** in the sidebar footer to end the browser session.
 
-Browser sessions expire after 30 days and use an HttpOnly, SameSite=Strict cookie, with Secure on HTTPS. The bundled UI adds the required CSRF header on writes. [Manage members](/guides/manage-members/) to grant project access, or [create a device token](/guides/create-a-device-token/) for API use.
+Browser sessions expire after 30 days and use `HttpOnly`, `SameSite=Strict` cookies (with `Secure` over HTTPS). See [Grant member access](/guides/manage-members/) for additional users, or [Create a device token](/guides/create-a-device-token/) for API clients.

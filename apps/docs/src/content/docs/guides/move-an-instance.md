@@ -3,23 +3,25 @@ title: Move an instance to another machine
 description: Transfer stored state, credentials, and recovery metadata without duplicate execution.
 ---
 
-Move an instance while keeping its configuration, run history, and recoverable attempts.
+Transfer an instance to a new host while preserving configuration, run history, and recoverable attempts.
 
 ## Prerequisites
 
-Access to both machines, the same usine version on the destination or one supporting forward migration, a prepared remote-worker connection, and a destination instance folder on persistent storage.
+- Access to both source and destination machines
+- The same usine version on the destination, or a newer version supporting forward migration
+- Prepared remote-worker connectivity and a destination folder on persistent storage
 
 ## Procedure
 
-1. Run `usine status` on the source and install the required version on the destination. Stop the source orchestrator and keep it stopped:
+1. Run `usine status` on the source to note the installed version, install that version on the destination, and stop the source orchestrator:
 
    ```sh
    usine stop
    ```
 
-   Use `--force` only if the destination must reattach active attempts. Only one orchestrator may run the instance.
+   Keep the source stopped so only one orchestrator runs the instance. Use `--force` only if the destination must reattach active attempts.
 
-2. Copy the instance folder as its destination owner, excluding dependencies, logs, backups, and process records:
+2. Copy the instance folder as the destination owner, excluding dependencies, logs, backups, and runtime lock files:
 
    ```sh
    rsync -a --chmod=go-rwx --exclude node_modules/ --exclude .usine/usine.log \
@@ -28,14 +30,12 @@ Access to both machines, the same usine version on the destination or one suppor
      ./ usine-orchestrator:factory/
    ```
 
-   Keep `.usine/runtime.sqlite`, `.env`, App credentials, `.usine/instance-id`, worker state, SSH recovery records, known-hosts files, and `.usine/attempt-connections/`.
+   Keep `.usine/runtime.sqlite`, `.env`, `.usine/github-app.json`, `.usine/instance-id`, worker state, SSH recovery records, known-hosts files, and `.usine/attempt-connections/`.
 
-3. Copy the referenced SSH keys and trusted host entries. Supply the harness logins that the supervisor and local workers use for the destination service user, with private file permissions. A copied refresh token must have only one active owner; alternatively, create a fresh login on the destination.
-4. Update `.env` for the destination origin and every credential variable used by workers. Adjust fixed-worker firewalls for the destination’s address if needed.
-5. Start `usine up` or the configured service on the destination and inspect startup recovery.
+3. Copy referenced SSH keys and trusted host entries, and set up harness logins for the destination service user with owner-only permissions. Avoid sharing an OAuth refresh token between two active machines; create a fresh login on the destination if needed.
+4. Update `.env` for the destination `USINE_ORIGIN` and any worker credential variables, and update fixed-worker firewall rules for the new orchestrator IP address.
+5. Start `usine up` (or the configured service) on the destination and inspect startup recovery logs.
 
 ## Check the result
 
-`usine status` reports the destination process. The expected configuration and history appear in the UI, and retained attempts reattach or retry from salvage. The source remains stopped.
-
-A local worker's attempt reattaches only when the destination instance folder has the source's absolute path. At another path, its reattachment fails and its run retries on a new attempt.
+Confirm that `usine status` reports the running destination process, the web UI shows your configuration and history, and the source remains stopped. Retained remote attempts reattach or retry from salvage; local-worker attempts reattach only when the destination folder uses the exact same absolute path as the source, and otherwise retry on a new attempt.

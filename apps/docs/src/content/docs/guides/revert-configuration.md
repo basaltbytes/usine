@@ -3,18 +3,19 @@ title: Revert a configuration revision
 description: Restore saved configuration values with a new revision.
 ---
 
-Restore all entities changed by a selected revision.
+Restore every entity modified by an earlier configuration revision.
 
 ## Prerequisites
 
-A running instance and edit access to every affected entity.
+- A running instance with full web pages enabled (`settings.web_pages: all`)
+- Edit access to every entity changed by the target revision
 
 ## Procedure
 
-1. Open **Instance > Settings > History**, or a project's **Settings > History** for the revisions that changed that project: the project, its loops, its repositories, and the role bindings scoped to it, deleted ones included. To list one entity's revisions, select **Filter** and choose the entity, or select the history link under the entity's name on its page.
-2. Find the revision and inspect the before-and-after diff for every affected entity. The four latest revisions are open; select another revision to open it.
-3. Select **Revert**, add a message if useful, and confirm. If a later change conflicts, inspect the latest values and edit them directly instead.
+1. Open **Instance > Settings > History**, or open `<Project> > Settings > History` to view revisions scoped to one project (the project, its loops, declared labels, repositories, and project role bindings). Use **Filter** (or the history link on an entity page) to narrow the list to one entity.
+2. Locate the revision and inspect the before-and-after diff for each affected entity (the four latest revisions start expanded).
+3. Select **Revert**, enter an optional message, and select **Confirm revert**. If a later revision conflicts with the revert, inspect the current values and edit the entity directly instead.
 
 ## Check the result
 
-A new revision restores the selected revision’s before values. History retains both revisions. Runtime validation and preflight apply to the restored configuration.
+Confirm that a new revision appears in **History** restoring the previous values while keeping both revisions in the log. Runtime validation and worker preflight run on the restored configuration.

@@ -1,4 +1,6 @@
 version: 2
+settings:
+  web_pages: essential
 repos:
   - name: YOUR_GITHUB_LOGIN/usine-scratch
 projects:

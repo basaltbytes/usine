@@ -3,15 +3,17 @@ title: Host usine on a Linux server
 description: Run an instance on any Linux server with systemd, HTTPS, managed upgrades, and backups.
 ---
 
-Run an always-on instance on a VPS or another Linux machine. This setup uses one instance per server, a global npm installation owned by the `usine` user, and systemd to start it at boot.
+Run an always-on instance on a VPS or Linux server. This setup runs one instance per server using a global npm installation owned by the `usine` user, managed by systemd at boot.
 
 ## Prerequisites
 
-A Linux machine with systemd and cgroup v2, SSH access, administrator privileges, and persistent storage. Install Node.js 22.22 or later and npm system-wide, with `node` and `npm` on `/usr/local/bin` or `/usr/bin`. Install Git, Bash, curl, `timeout`, `flock`, and polkit; on Debian or Ubuntu, the last tools come from `coreutils`, `util-linux`, and `polkitd`.
+- A Linux machine with systemd, cgroup v2, SSH access, administrator privileges, and persistent storage
+- Node.js 22.22 or later and npm installed system-wide (`node` and `npm` in `/usr/local/bin` or `/usr/bin`)
+- Git, Bash, curl, `timeout`, `flock`, and polkit (on Debian or Ubuntu: `coreutils`, `util-linux`, and `polkitd`)
+- A GitHub account that can create and install a GitHub App
+- A domain with a reverse proxy, or a Tailscale tailnet with MagicDNS and HTTPS enabled (keep port 7331 bound to loopback)
 
-On an instance without a local worker, the [supervisor](/reference/configuration/settings/#where-the-supervisor-runs) needs a container runtime for the `usine` user: each supervisor turn runs in a read-only container on this server. With a local worker, it runs on the server with the harness's own login, as local attempts do, and needs no container runtime. Use Docker. Rootless Podman needs the setuid helpers `newuidmap` and `newgidmap`, which can't run under the `NoNewPrivileges=yes` setting of the unit below. Step 2 installs Docker.
-
-You also need a GitHub account that can create and install a GitHub App. For HTTPS, use a domain with a reverse proxy or a Tailscale tailnet with MagicDNS and HTTPS enabled. Keep port 7331 reachable only through loopback.
+On an instance without a local worker, the [supervisor](/reference/configuration/settings/#supervisor-placement) runs each turn in a read-only container on this server and needs Docker. On an instance with a local worker, the supervisor runs directly on the server with the harness's login and needs no container runtime. Use Docker rather than rootless Podman, because rootless Podman requires setuid helpers (`newuidmap` and `newgidmap`) that `NoNewPrivileges=yes` blocks.
 
 ## Procedure
 
@@ -24,7 +26,7 @@ You also need a GitHub account that can create and install a GitHub App. For HTT
    sudo -iu usine
    ```
 
-   In this `usine` login shell, install the package without root access:
+   Inside that `usine` login shell, install `@usine/server` without root access:
 
    ```sh
    npm config set prefix /home/usine/.local
@@ -33,14 +35,14 @@ You also need a GitHub account that can create and install a GitHub App. For HTT
    exit
    ```
 
-2. To run the supervisor, install Docker and let the `usine` user run containers. On Debian 13, the daemon and the `docker` command are in separate packages:
+2. If you run the supervisor without a local worker, install Docker and add `usine` to the `docker` group. On Debian 13, the daemon and CLI are separate packages:
 
    ```sh
    sudo apt-get install docker.io docker-cli
    sudo usermod --append --groups docker usine
    ```
 
-   Members of the `docker` group control the Docker daemon, which runs as root: they can start a container that mounts any path of the server or runs privileged. The `usine` user is then equivalent to root, so run usine on a server dedicated to it. Rootless Docker avoids the group, because its daemon runs as the `usine` user outside the unit; usine supports it, but it is untested. A running service only picks up the new group when it restarts; if `usine.service` already runs, restart it. Skip this step if you don't configure a supervisor.
+   Members of the `docker` group have root-equivalent control over the host, so dedicate this server to usine. If `usine.service` is already running, restart it after changing group membership. Skip this step if you do not run the supervisor sandbox.
 
 3. As an administrator, create `/etc/systemd/system/usine.service`:
 
@@ -70,9 +72,9 @@ You also need a GitHub account that can create and install a GitHub App. For HTT
    WantedBy=multi-user.target
    ```
 
-   Keep `usine up` in the foreground so systemd manages its main process. `KillMode=mixed` lets the orchestrator drain attempts before systemd terminates remaining processes. The server reads the instance's `.env` itself; store service credentials there with mode `0600` rather than using `EnvironmentFile=`.
+   Keep `usine up` in the foreground so systemd tracks the main process, and use `KillMode=mixed` so active attempts can drain before remaining processes exit. Store service credentials in `/home/usine/factory/.env` (mode `0600`) instead of `EnvironmentFile=`; the server reads `.env` directly.
 
-4. Create `/etc/systemd/system/usine-upgrade.service` for the independent upgrade helper:
+4. Create `/etc/systemd/system/usine-upgrade.service` for the upgrade helper:
 
    ```ini
    [Unit]
@@ -90,9 +92,9 @@ You also need a GitHub account that can create and install a GitHub App. For HTT
    NoNewPrivileges=yes
    ```
 
-   The orchestrator writes `run.sh` when an upgrade starts. Leave this service disabled at boot; the orchestrator starts it on demand so package replacement and rollback can continue while `usine.service` stops.
+   Leave this unit disabled at boot. The orchestrator writes `run.sh` and starts it on demand so package replacement and rollback continue while `usine.service` stops.
 
-5. Create `/etc/polkit-1/rules.d/50-usine.rules` to let the service user manage only these units:
+5. Create `/etc/polkit-1/rules.d/50-usine.rules` so `usine` can manage only these two units:
 
    ```js
    polkit.addRule(function (action, subject) {
@@ -107,7 +109,7 @@ You also need a GitHub account that can create and install a GitHub App. For HTT
    });
    ```
 
-   Then load the units and start the orchestrator:
+   Reload systemd and start the orchestrator:
 
    ```sh
    sudo systemctl daemon-reload
@@ -115,13 +117,13 @@ You also need a GitHub account that can create and install a GitHub App. For HTT
    sudo journalctl -u usine.service -n 80
    ```
 
-6. From your own machine, forward the loopback listener over SSH:
+6. From your workstation, forward the loopback port over SSH:
 
    ```sh
    ssh -N -L 7331:127.0.0.1:7331 your-user@server.example.com
    ```
 
-   Replace `server.example.com` with your host and use your configured SSH account. In a separate SSH session, generate a sign-in link as the service user:
+   In a second SSH session on the server, generate a sign-in link as `usine`:
 
    ```sh
    sudo -iu usine
@@ -129,20 +131,26 @@ You also need a GitHub account that can create and install a GitHub App. For HTT
    /home/usine/.local/bin/usine sign-in-link
    ```
 
-   Open the printed link on your own machine. Complete GitHub App creation, installation, and first-admin sign-in, then select **Open usine**. [Open the web UI](/guides/open-the-web-ui/) explains later connections.
+   Open the printed link on your workstation, complete GitHub App creation, installation, and first-admin sign-in, and select **Open usine**. See [Open the web UI](/guides/open-the-web-ui/) for daily access.
 
-7. Configure [remote workers](/guides/workers/). If using local workers, install and authenticate their harnesses as that user and ensure the service's `PATH` includes them. [The quickstart](/get-started/quickstart/) demonstrates authentication for each harness.
-8. [Expose the instance over HTTPS](/guides/expose-an-instance/) using Caddy, another reverse proxy, or Tailscale Serve. Set `USINE_ORIGIN` in `/home/usine/factory/.env` to the HTTPS address, update the GitHub App callback, and restart the service. Complete first-member enrollment before sharing the address.
-9. [Back up instance state](/guides/back-up-instance-state/) to protected storage on another machine, including the runtime database and the credential files. Keep a recoverable backup before [upgrading](/guides/upgrade-an-instance/). Run `/home/usine/.local/bin/usine upgrade --check` from the instance folder as `usine`; **Instance > Settings** controls proposed or automatic upgrades. The helper backs up the runtime database before replacing the package and restores the previous package and database if installation or readiness fails.
+7. Configure [workers](/guides/workers/). If you use a local worker, install and authenticate its harnesses as `usine` and make sure the service's `PATH` includes them.
+8. [Expose the instance over HTTPS](/guides/expose-an-instance/) using Caddy, another reverse proxy, or Tailscale Serve. Set `USINE_ORIGIN` in `/home/usine/factory/.env`, update the GitHub App callback URL, and restart the service after completing first-admin enrollment.
+9. [Back up instance state](/guides/back-up-instance-state/) to another machine before relying on [managed upgrades](/guides/upgrade-an-instance/). Check available releases with `/home/usine/.local/bin/usine upgrade --check` as `usine`, and configure proposed or automatic upgrades in **Instance > Settings**.
 
 ## Check the result
 
-`systemctl is-enabled usine.service` prints `enabled`, and `systemctl is-active usine.service` prints `active`. From `/home/usine/factory` as `usine`, `/home/usine/.local/bin/usine status` reports `usine.service` as managed with systemctl. Check readiness on the server:
+Confirm that systemd reports the service as enabled and active, and check readiness on the server:
 
 ```sh
+systemctl is-enabled usine.service
+systemctl is-active usine.service
 curl --fail http://127.0.0.1:7331/api/ready
 ```
 
-After startup recovery, the response is `{"ok":true}`. The HTTPS UI requires sign-in, and an anonymous request to `/api/auth/session` returns 401. Inspect `journalctl -u usine.service` for startup errors and `journalctl -u usine-upgrade.service` for upgrade outcomes. Verify that your backup contains every database file reported by `usine backup`, and use [restore instance state](/guides/restore-instance-state/) to check recovery on a separate instance folder.
+`usine status` (run as `usine` in `/home/usine/factory`) should report `usine.service` as managed with systemctl, and `/api/ready` should return `{"ok":true}` after startup recovery. Also verify that:
 
-For a server in a Hetzner gateway's private network, use the [advanced Hetzner setup](/guides/run-the-orchestrator-on-a-server/).
+- Anonymous requests to `https://<your-domain>/api/auth/session` return HTTP 401.
+- `journalctl -u usine.service` and `journalctl -u usine-upgrade.service` show no unexpected errors.
+- Your backup includes every database file reported by `usine backup` and passes a test [restore](/guides/restore-instance-state/) into a separate folder.
+
+For a server inside a Hetzner gateway's private network, see [Run the orchestrator in a Hetzner gateway network](/guides/run-the-orchestrator-on-a-server/).

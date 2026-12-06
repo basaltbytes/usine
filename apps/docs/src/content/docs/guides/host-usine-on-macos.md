@@ -3,17 +3,19 @@ title: Host usine on a Mac
 description: Run an always-on orchestrator with launchd, tailnet HTTPS, and managed upgrades.
 ---
 
-Run one instance as a macOS LaunchAgent owned by your login user. launchd starts it at login and restarts it after an exit. The upgrade helper runs as a second job so it can replace the package and restore backups while the orchestrator stops.
+Run one instance as a macOS LaunchAgent owned by your login user. launchd starts the orchestrator at login and restarts it if it exits, while a second LaunchAgent runs package upgrades and rollbacks while the orchestrator stops.
 
 ## Prerequisites
 
-An always-on Mac, Homebrew, persistent storage, and a user account that can create and install a GitHub App. This setup uses a LaunchAgent, so the user must log in after every reboot. Configure automatic login only if appropriate for the machine; FileVault can require an unlock before login. Logging out stops the jobs. For unattended startup before login, use the [Linux hosting guide](/guides/host-usine-on-linux/).
+- An always-on Mac with Homebrew and persistent storage
+- A GitHub account that can create and install a GitHub App
+- A login session after each reboot (LaunchAgents stop when you log out; for unattended startup before login, [host usine on a Linux server](/guides/host-usine-on-linux/))
 
-The examples use `/Users/usine` as the home directory and `/opt/homebrew` as the Homebrew prefix. Replace both throughout with your home directory and the output of `brew --prefix`; Intel Macs commonly use `/usr/local`. Use absolute paths in plists because launchd does not expand `~` or shell variables.
+The examples below use `/Users/usine` and `/opt/homebrew`. Replace both with your home directory and the output of `brew --prefix` (Intel Macs commonly use `/usr/local`). Always use absolute paths in plists because launchd does not expand `~` or shell variables.
 
 ## Install
 
-1. Install Node.js and the helper's command-line tools:
+1. Install Node.js and the tools required by the upgrade helper:
 
    ```sh
    brew install node@22 coreutils findutils flock
@@ -26,7 +28,7 @@ The examples use `/Users/usine` as the home directory and `/opt/homebrew` as the
    printf 'USINE_LAUNCHD_SERVICE=gui/%s/dev.usine\n' "$(id -u)" >> "$HOME/factory/.env"
    ```
 
-   The helper uses GNU `stat`, `df`, `sort`, `find`, and `timeout`, plus `flock`. Both jobs need the PATH shown below, including the `gnubin` directories. It upgrades the global npm prefix; keep one instance per prefix.
+   Keep one instance per global npm prefix so managed upgrades affect only this instance. Both LaunchAgents require the `PATH` shown below, including the GNU `gnubin` directories.
 
 2. Save `~/Library/LaunchAgents/dev.usine.plist`:
 
@@ -59,7 +61,7 @@ The examples use `/Users/usine` as the home directory and `/opt/homebrew` as the
    </plist>
    ```
 
-   Keep `up` in the foreground. `ExitTimeOut` gives shutdown up to 300 seconds before launchd terminates the process. The orchestrator reads the instance's `.env`; jobs inherit no terminal shell settings. Set worker credentials there and include any local worker harnesses in PATH.
+   Keep `up` in the foreground so launchd tracks the process; `ExitTimeOut` allows up to 300 seconds for shutdown. Because LaunchAgents do not inherit shell startup files, put worker credentials in `~/factory/.env` and include any local harness binaries in `PATH`.
 
 3. Save `~/Library/LaunchAgents/dev.usine-upgrade.plist`:
 
@@ -89,9 +91,9 @@ The examples use `/Users/usine` as the home directory and `/opt/homebrew` as the
    </plist>
    ```
 
-   The server writes `run.sh` before `launchctl kickstart` starts the helper. Keep `RunAtLoad` and `KeepAlive` false for this job so login and helper exits do not repeat an upgrade. If you change the server label, use that label plus `-upgrade` for the helper.
+   Keep `RunAtLoad` and `KeepAlive` set to `false` so login or helper exits do not trigger upgrades. If you change the orchestrator label, name the helper `<label>-upgrade`.
 
-4. Validate and load both jobs from the owning user's login session, without `sudo`:
+4. Validate and load both LaunchAgents from the owning user's session (without `sudo`):
 
    ```sh
    plutil -lint "$HOME/Library/LaunchAgents/dev.usine.plist" "$HOME/Library/LaunchAgents/dev.usine-upgrade.plist"
@@ -103,9 +105,9 @@ The examples use `/Users/usine` as the home directory and `/opt/homebrew` as the
    usine sign-in-link
    ```
 
-   Open the sign-in link locally and complete GitHub App setup and first-admin enrollment. `status` reports `gui/<uid>/dev.usine, managed with launchctl` once the instance owns its lock.
+   Open the sign-in link locally to complete GitHub App setup and first-admin enrollment. Once running, `usine status` reports `gui/<uid>/dev.usine, managed with launchctl`.
 
-## Sleep and HTTPS
+## Prevent sleep and enable HTTPS
 
 Keep the Mac on AC power and disable system sleep on AC power:
 
@@ -114,23 +116,23 @@ sudo pmset -c sleep 0
 pmset -g custom
 ```
 
-The display can still sleep. `caffeinate -s` prevents system sleep while that command runs, but stops when its session ends. Closing a laptop lid can still suspend it.
+The display can still sleep, though closing a laptop lid may suspend the machine.
 
-Install and connect Tailscale, enable HTTPS for the tailnet, and publish only the loopback listener:
+To publish the loopback listener over HTTPS on a Tailscale tailnet:
 
 ```sh
 tailscale serve --bg http://127.0.0.1:7331
 ```
 
-Set `USINE_ORIGIN` in `~/factory/.env` to the HTTPS URL that Tailscale prints. Update the GitHub App callback to that origin plus `/api/auth/callback`, then run `usine restart` from the instance folder. See [expose an instance](/guides/expose-an-instance/) for access and origin settings.
+Set `USINE_ORIGIN` in `~/factory/.env` to the HTTPS URL Tailscale prints, update the GitHub App callback URL to `<origin>/api/auth/callback`, and run `usine restart` from `~/factory`. See [Expose an instance over HTTPS](/guides/expose-an-instance/).
 
 ## Lifecycle and upgrades
 
-Run lifecycle commands as the owning user from `~/factory`. `usine stop` uses `launchctl bootout` so KeepAlive does not restart the job, including while launchd waits to restart it after a crash. The command reads `USINE_LAUNCHD_SERVICE` from the instance environment even when no process runs. An unloaded job counts as stopped; other launchctl errors fail the command. `usine restart` unloads and bootstraps it again, then uses `kickstart`. After a stop, `usine up --detach` reloads `~/Library/LaunchAgents/dev.usine.plist`. The configured plist controls launch arguments; detached-start flags do not change it. A later login loads the plist again. Remove the server plist after stopping it if you want it to stay disabled across logins.
+Run `usine stop`, `usine up --detach`, and `usine restart` as the owning user from `~/factory`. These commands manage the LaunchAgent via `launchctl` using the `USINE_LAUNCHD_SERVICE` value in `.env`, and launch arguments come from `dev.usine.plist`. To keep the service disabled across future logins, remove `dev.usine.plist` after stopping it.
 
-`usine upgrade --check` and **Instance > Settings** use the same channels and idle-drain policy as managed Linux installations. The helper downloads the target package, backs up the runtime database, unloads the server, installs the target package from the npm cache, loads the server, and checks version and readiness. A failed install or readiness check restores the prior package and database before restarting it. Failed recovery leaves the server stopped. Read [upgrade an instance](/guides/upgrade-an-instance/) for backup retention and recovery.
+`usine upgrade --check` and **Instance > Settings** use the same release channels and idle-drain policy as Linux deployments. The helper backs up the runtime database, installs the target version, and restores the prior package and database if installation or readiness fails. See [Upgrade an instance](/guides/upgrade-an-instance/) for backup retention and recovery.
 
-Set `USINE_UPGRADE_BACKUP_DIR` and `USINE_UPGRADE_BACKUP_KEEP` in the helper plist's `EnvironmentVariables` to change backup storage or retention. Reload the helper after editing its plist, while no upgrade runs:
+To customize backup storage or retention, set `USINE_UPGRADE_BACKUP_DIR` and `USINE_UPGRADE_BACKUP_KEEP` in `dev.usine-upgrade.plist`, then reload the helper while no upgrade is active:
 
 ```sh
 launchctl bootout "gui/$(id -u)/dev.usine-upgrade"
@@ -146,4 +148,4 @@ tail -n 80 "$HOME/factory/.usine/usine.log"
 tail -n 80 "$HOME/factory/.usine/upgrade/helper.log"
 ```
 
-After startup recovery, readiness returns `{"ok":true}`. Test `usine stop`, `usine up --detach`, and `usine restart`, and confirm that each new PID appears in `launchctl print` and `usine status`. On the Mac, verify recovery after a process crash and after reboot and login. Before relying on managed upgrades, test a release upgrade and a failed upgrade on a separate instance with recoverable backups. Rotate the two log files as part of host maintenance.
+Confirm that `/api/ready` returns `{"ok":true}` after startup recovery. Test `usine stop`, `usine up --detach`, and `usine restart` to verify that the PID updates in `launchctl print` and `usine status`, and configure log rotation for both log files.

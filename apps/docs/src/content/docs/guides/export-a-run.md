@@ -3,23 +3,25 @@ title: Export a run
 description: Save a run and its transcript as JSON.
 ---
 
-Save evidence for one run without starting execution.
+Export one run and its full transcript to a JSON file without starting the orchestrator.
 
 ## Prerequisites
 
-Access to the instance folder, a known run ID from its drawer URL, and a new output path.
+- Access to the instance folder
+- The run ID (from `?run=<id>` in a run drawer URL or `/projects/<project>/runs/<id>` on a run page)
+- A destination file path that does not already exist
 
 ## Procedure
 
-1. Open the run and copy its ID from `?run=<id>` in the URL.
-2. From the instance folder, export it:
+1. Copy the run ID from the browser URL.
+2. From the instance folder, run:
 
    ```sh
    usine export-run <run-id> --output /evidence/run.json
    ```
 
-3. Inspect the JSON for repository content, credentials in tool output, and other private information before sharing it.
+3. Review the exported JSON for repository contents, credentials in tool output, or other sensitive data before sharing it.
 
 ## Check the result
 
-The command creates a private JSON file containing the run snapshot and transcript. Step results include output refs with the name, type, optional commit, content size, and SHA-256; the export does not include output bodies. It refuses an existing output path or unknown run. The operation reads the runtime store without starting the orchestrator. It includes the complete transcript, including compressed segments of ended attempts and messages received after compression.
+Confirm that `/evidence/run.json` exists with private permissions and contains the run snapshot, step output references (name, type, commit, size, and SHA-256, excluding output bodies), and complete transcript. `usine export-run` reads `.usine/runtime.sqlite` directly and refuses to overwrite an existing file.

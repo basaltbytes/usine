@@ -3,18 +3,19 @@ title: Remove a worker
 description: Stop admitting attempts and retire a worker safely.
 ---
 
-Remove a worker from stored configuration before deleting its machine.
+Remove a worker from instance configuration before deleting its underlying machine.
 
 ## Prerequisites
 
-Instance admin access and another configured worker of the same kind.
+- Instance admin access
+- Another configured worker of the same kind if you want runs to keep executing
 
 ## Procedure
 
 1. Open **Instance > Workers**, select the worker, choose **Delete**, and confirm.
-2. Wait for its running attempts and retained recovery work to finish. Removal stops new admissions but keeps the attempts’ original connection for cleanup.
-3. For a fixed machine, delete it at its provider after confirming no retained checkout needs recovery. Provisioned workers perform a final sweep using their retained provider credentials.
+2. Wait for active attempts and retained recovery work to complete; usine stops scheduling new work on the worker while retaining its connection details for cleanup.
+3. For a fixed machine, delete it at your cloud provider after confirming no retained checkout needs recovery. Provisioned workers run a final cleanup sweep automatically.
 
 ## Check the result
 
-The worker leaves the scheduler after its last attempt ends. If **Worker not configured** reports that the worker is not in **Instance > Workers** and still has retained attempts, restore the worker for recovery or use **Discard leftovers** only after checking the consequences. Failed remote deletion remains visible in logs.
+Confirm that the worker disappears from the scheduler after its last attempt finishes. If **Worker not configured** appears because retained attempts remain for a deleted worker, either restore the worker to complete recovery or choose **Discard leftovers** after verifying that no unpushed work is needed.
