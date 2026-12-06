@@ -15,6 +15,10 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./check-run": {
+      "types": "./dist/check-run.d.ts",
+      "default": "./dist/check-run.js"
+    },
     "./cycle-budget": {
       "types": "./dist/cycle-budget.d.ts",
       "default": "./dist/cycle-budget.js"

@@ -1,3 +1,5 @@
+import { noStepOutputs } from "./support/step-outputs.ts";
+import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { noLoopLabelRecords } from "./support/loop-labels.ts";
 import { LoopLabelRecord, LoopLabelRecords } from "@usine/engine/loop-labels";
 import { catalog } from "@usine/agents/harness";
@@ -26,7 +28,15 @@ import { WebhookHealth } from "../src/webhooks.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { pollingTestLayer } from "./support/polling.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
-import { GitHubApp, InstallationToken, InstallationWide } from "@usine/github/github-app";
+import {
+  AppSlug,
+  GitHubApp,
+  Installation,
+  InstallationId,
+  InstallationToken,
+  InstallationWide,
+} from "@usine/github/github-app";
+import { CheckRunName } from "@usine/core/check-run";
 import { GitHubPolling } from "@usine/github/polling";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { configurationLayer } from "./support/configuration.ts";
@@ -70,7 +80,7 @@ import { StepResult } from "@usine/core/step/result";
 import { SshDestination, WorkerCredentialHolder, WorkerName } from "@usine/core/worker";
 import { AgentFile } from "@usine/config/agent";
 import { GitHubLabelName } from "@usine/core/label";
-import { IssueTrigger } from "@usine/config/trigger";
+import { IssueTrigger, PullRequestTrigger } from "@usine/config/trigger";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { LoopName, OutcomeName } from "@usine/core/loop";
@@ -529,6 +539,7 @@ const testLayer = (
   capacityWaits: Effect.Effect<ReadonlyArray<CapacityWait>> = Effect.succeed([]),
   /** The label changes that the Loops' `labels` applied, or failed to apply. */
   loopLabelRecords: Layer.Layer<LoopLabelRecords> = noLoopLabelRecords,
+  app: Layer.Layer<GitHubApp> = testAppLayer,
 ) => {
   const acknowledged: Array<AttentionAcknowledgement> = [];
   const readTranscript = (query: TranscriptQuery) =>
@@ -756,7 +767,7 @@ const testLayer = (
     onItem: () => Effect.die("unused"),
   });
   const dependencies = Layer.mergeAll(
-    testAppLayer,
+    app,
     Layer.succeed(AttentionAcknowledgements)({
       list: Effect.sync(() => [...acknowledged]),
       prune: (current) =>
@@ -800,6 +811,7 @@ const testLayer = (
     budgets,
     loopLabelRecords,
     runs,
+    noStepOutputs,
     reader,
     controls,
     github,
@@ -815,6 +827,7 @@ const testLayer = (
     idleCiMonitor,
   );
   return Operator.layer.pipe(
+    Layer.provide(memoryWalkthroughReviewStoreLayer),
     Layer.provide(configurationLayer),
     Layer.provide(dependencies),
     Layer.provideMerge(Layer.succeed(BillingPools)(catalog.pools)),
@@ -875,6 +888,81 @@ describe("Operator", () => {
             ),
           ),
         );
+      }),
+  );
+
+  it.effect(
+    "asks for attention for each Loop that names a check run while checks: write is withheld",
+    () =>
+      Effect.gen(function* () {
+        const fixtureInstance = yield* instance;
+        const walkthrough = LoopFile.make({
+          ...loop,
+          name: LoopName.make("walkthrough"),
+          trigger: PullRequestTrigger.make({ on: "pr", if: Source.make("true") }),
+          check: Option.some(CheckRunName.make("usine/walkthrough")),
+        });
+        const loaded = LoadedInstance.make({ ...fixtureInstance, loops: [loop, walkthrough] });
+        const app = yield* GitHubApp.pipe(Effect.provide(testAppLayer));
+        const installation = (checks: "granted" | "withheld") =>
+          Layer.succeed(GitHubApp)({
+            ...app,
+            installation: Effect.succeed(
+              Installation.make({
+                id: InstallationId.make(1),
+                accountLogin: "acme",
+                appSlug: AppSlug.make("usine-test"),
+                workflows: "granted",
+                checks,
+              }),
+            ),
+          });
+        const withheldNeeds = (checks: "granted" | "withheld") =>
+          Effect.gen(function* () {
+            const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+            const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+            const reads = yield* Ref.make(0);
+            const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+            return yield* Effect.gen(function* () {
+              const operator = yield* Operator;
+              return (yield* operator.overview).needsYou.filter(
+                (need) => need._tag === "CheckRunsWithheldNeed",
+              );
+            }).pipe(
+              Effect.provide(
+                testLayer(
+                  approved,
+                  moved,
+                  reads,
+                  revision,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  installation(checks),
+                ).pipe(Layer.provide(fixedInstanceLayer(loaded))),
+              ),
+            );
+          });
+
+        const withheld = yield* withheldNeeds("withheld");
+        assert.deepStrictEqual(
+          withheld.map((need) =>
+            need._tag === "CheckRunsWithheldNeed" ? [need.loop, need.check] : need._tag,
+          ),
+          [["walkthrough", "usine/walkthrough"]],
+        );
+        const granted = yield* withheldNeeds("granted");
+        assert.deepStrictEqual(granted, []);
       }),
   );
 

@@ -3,6 +3,7 @@ import { AgentSessionId, TokenCount } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { RunId } from "@usine/core/run";
+import { StepOutputName } from "@usine/core/step/output";
 import { WorkerName } from "@usine/core/worker";
 import { TranscriptSequence } from "@usine/engine/transcript";
 import { type Brand, Schema } from "effect";
@@ -85,6 +86,20 @@ export class RunBriefView extends Schema.TaggedClass<
 export const RunTextPart = Schema.Literals(["task", "result", "report", "event"]);
 /** A text of a run: its task prompt, result message, an attempt's report, or its event JSON. */
 export type RunTextPart = typeof RunTextPart.Type;
+
+/**
+ * No succeeded Attempt of the Run stored an output of that name, or the caller can't read the Run.
+ * Both answer alike, so a caller can't tell a Run of a Project it can't read from a missing one.
+ */
+export class StepOutputNotFoundError extends Schema.TaggedError<
+  StepOutputNotFoundError,
+  Brand.Brand<"@usine/orchestrator/operator/run-pages/StepOutputNotFoundError">
+>("@usine/orchestrator/StepOutputNotFoundError")("StepOutputNotFoundError", {
+  /** The Run that was read. */
+  runId: RunId,
+  /** The name of the output that was read. */
+  output: StepOutputName,
+}) {}
 
 /** A page of one text of a Run. */
 export class RunTextPageView extends Schema.Class<

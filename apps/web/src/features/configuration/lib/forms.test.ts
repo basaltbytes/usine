@@ -116,3 +116,19 @@ it("preserves an agent's decision brain through form/text edits", () => {
   const removed = withField(draft.success, "decision", undefined);
   expect(formText(key, removed)).not.toContain("decision:");
 });
+
+it("writes a pull request loop's check run and drops a cleared one", () => {
+  const key = entityKey("loop", "walkthrough");
+  const draft = readForm(
+    key,
+    "---\ntrigger: { on: pr, if: 'true' }\nagent: developer\npermissions: read\ncheck: usine/walkthrough\n---\nWrite the walkthrough.\n",
+  );
+  expect(Result.isSuccess(draft)).toBe(true);
+  if (Result.isFailure(draft)) return;
+  const exported = formText(key, draft.success);
+  expect(exported).toContain("check: usine/walkthrough");
+  expect(readForm(key, exported)).toEqual(draft);
+
+  const cleared = formText(key, withField(draft.success, "check", { _tag: "None" }));
+  expect(cleared).not.toContain("check:");
+});

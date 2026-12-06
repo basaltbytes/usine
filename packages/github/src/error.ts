@@ -5,6 +5,7 @@ import { AppPermissionError } from "./access.ts";
 /** The GitHub request that failed, used by API, rate-limit, and response errors. */
 export const GitHubOperation = Schema.Literals([
   "configure-webhook",
+  "create-check-run",
   "create-repository-label",
   "discover-installation",
   "fetch-base-ref-head",
@@ -23,6 +24,7 @@ export const GitHubOperation = Schema.Literals([
   "read-app",
   "read-ci-checks",
   "read-pull-request-files",
+  "update-check-run",
   "update-item-labels",
 ]);
 export type GitHubOperation = typeof GitHubOperation.Type;

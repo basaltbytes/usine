@@ -45,6 +45,7 @@ export const hideDetails = "Hide details";
 export const openRunLabel = (loop: string) => `Open the ${loop} run`;
 export const loadingRunEdit = "Loading the run's prompt";
 
+export const walkthroughTab = "Walkthrough";
 export const resultTab = "Result";
 export const filesTab = "Files";
 export const issueTab = (number: number) => `Issue #${number}`;
@@ -55,3 +56,23 @@ export const showAll = "Show all";
 export const showLess = "Show less";
 export const bodyTruncated = "The rest is on GitHub";
 export const itemFailed = "Could not load the description";
+
+export const walkthroughLabel = "Walkthrough";
+export const walkthroughOf = (commit: string | null, loop: string) =>
+  commit === null ? loop : `${commit.slice(0, 7)} · ${loop}`;
+export const loadingWalkthrough = "Loading the walkthrough…";
+export const walkthroughFailed = "Could not load the walkthrough";
+export const retryWalkthrough = "Retry";
+export const staleWalkthrough = "This walkthrough is behind the pull request";
+export const staleWalkthroughDetail = (commit: string, head: string) =>
+  `It describes ${commit.slice(0, 7)}; the pull request head is now ${head.slice(0, 7)}.`;
+
+export const outputsTitle = "Outputs";
+export const outputSize = (bytes: number) =>
+  bytes < 1024
+    ? `${bytes} B`
+    : bytes < 1024 * 1024
+      ? `${(bytes / 1024).toFixed(1)} KB`
+      : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+export const downloadOutput = "Download JSON";
+export const downloadOutputLabel = (name: string) => `Download ${name} as JSON`;

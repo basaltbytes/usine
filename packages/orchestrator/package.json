@@ -103,6 +103,10 @@
       "types": "./dist/polling-triggers.d.ts",
       "default": "./dist/polling-triggers.js"
     },
+    "./run-checks": {
+      "types": "./dist/run-checks.d.ts",
+      "default": "./dist/run-checks.js"
+    },
     "./runtime": {
       "types": "./dist/runtime.d.ts",
       "default": "./dist/runtime.js"
@@ -118,6 +122,18 @@
     "./ssh": {
       "types": "./dist/ssh.d.ts",
       "default": "./dist/ssh.js"
+    },
+    "./walkthrough-review": {
+      "types": "./dist/walkthrough-review/store.d.ts",
+      "default": "./dist/walkthrough-review/store.js"
+    },
+    "./walkthrough-review/memory": {
+      "types": "./dist/walkthrough-review/memory.d.ts",
+      "default": "./dist/walkthrough-review/memory.js"
+    },
+    "./walkthrough-review/sqlite": {
+      "types": "./dist/walkthrough-review/sqlite.d.ts",
+      "default": "./dist/walkthrough-review/sqlite.js"
     },
     "./webhooks": {
       "types": "./dist/webhooks.d.ts",

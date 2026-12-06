@@ -23,6 +23,7 @@ Field names below match the text editor and [Import and export format](/referenc
 | `priority` | integer or integer CEL expression | `0` | Queue priority (higher runs first). |
 | `labels` | label changes | omitted | Labels usine adds or removes at attempt start, on question/blocker, on passing CI, and for named outcomes. Not allowed on schedule loops. |
 | `ci` | CI policy | omitted | CI wait settings and fix loop after an agent pushes. Requires `labels.on_green` on issue and pull request loops. |
+| `check` | check run name | omitted | GitHub check run posted on the triggering pull request's head (such as `usine/walkthrough`). Pull request loops only. See [Check run](#check-run). |
 
 Example prompt (with `on: issue`, `label: ready-for-agent`, `if: item.state == "OPEN"`, and `labels.on_start.remove: [ready-for-agent]`):
 
@@ -200,6 +201,23 @@ item.labels.nodes.exists(label, label.name == "low-priority") ? -1 : 0
 `{{ expression }}` interpolates any scalar CEL result (convert lists or objects first, such as `{{ item.labels.nodes.map(label, label.name).join(", ") }}`). Schema and type errors block saving; runtime evaluation errors on nullable fields appear in **Needs attention** without blocking other items.
 
 Each child receives the rendered prompt, the agent persona, and fixed instructions requiring foreground checks, pushed work, `COMMENT` reviews, and the `— usine agent: <name>` signature on GitHub prose.
+
+## Check run
+
+A pull request loop with `check` (up to 100 characters, trimmed; rejected on issue and schedule loops) posts one GitHub check run on the triggering pull request's head. The check name is saved with the trigger event so later loop edits do not affect existing runs.
+
+usine creates the check run once the first attempt starts and updates it as the run progresses:
+
+| Run state | Check run |
+| --- | --- |
+| Attempt running or waiting for CI | **In progress** |
+| Closed with a stored [step output](/reference/configuration/agents/#step-outputs) from this loop matching the head commit (from this run or an earlier one) | **Success** |
+| Closed without a matching output | **Failure** |
+| Canceled after the first attempt started | **Cancelled** |
+
+Retrying a run returns its check run to **In progress**. The check run's **Details** link opens the task page at `USINE_ORIGIN` / `--origin` (or `http://127.0.0.1:<port>`).
+
+Posting check runs requires **Checks: read and write** on the GitHub App installation; with **Checks: read-only**, runs still succeed without a check run while **Needs attention** shows **Check run not posted** (checked again on the next hourly token renewal). CI waits ignore check runs posted by the App so they never block or fail CI waits.
 
 ## CI policy
 

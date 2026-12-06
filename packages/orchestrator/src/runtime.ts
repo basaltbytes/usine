@@ -4,6 +4,9 @@ import type { StepOutputStore } from "@usine/engine/step-outputs";
 import type { LoopLabelWriter } from "@usine/engine/loop-labels";
 import type { TriggerCondition } from "@usine/engine/trigger-condition";
 import { GitHubChecks } from "@usine/github/checks";
+import { GitHubCheckWriter } from "@usine/github/check-writer";
+import { RunCheckRuns } from "@usine/engine/run-checks";
+import { RunChecks } from "./run-checks.ts";
 import { CiMonitor } from "./ci.ts";
 import { WebhookHealth } from "./webhooks.ts";
 import type { RunDatabase, TranscriptCodec } from "@usine/engine/database";
@@ -46,6 +49,7 @@ import { PollingTriggers } from "./polling-triggers.ts";
 import { ScheduleTriggers } from "./schedule-triggers.ts";
 import { triggerConditionLayer } from "./trigger-condition.ts";
 import { workerEngineLayer } from "./worker-engine.ts";
+import { sqliteWalkthroughReviewStoreLayer } from "./walkthrough-review/sqlite.ts";
 import { WorkerStatus } from "./worker-status.ts";
 
 /**
@@ -55,7 +59,7 @@ import { WorkerStatus } from "./worker-status.ts";
 export const operatorObservationLayer = (
   instanceDirectory: InstanceDirectory,
   database: Layer.Layer<
-    RunDatabase | StepOutputStore | TranscriptCodec,
+    RunDatabase | StepOutputStore | TranscriptCodec | SqlClient.SqlClient,
     EnginePersistenceError
   > = localSqliteLayer(instanceDirectory),
 ) =>
@@ -67,6 +71,7 @@ export const operatorObservationLayer = (
     Layer.provide(
       Layer.mergeAll(
         localObservationLayer(instanceDirectory, database),
+        sqliteWalkthroughReviewStoreLayer.pipe(Layer.provide(database)),
         idleTriggersLayer,
         MarcbachmannCelLayer,
         WorkerStatus.idle,
@@ -169,6 +174,15 @@ export const runtimeLayer = (
       GitHubChecks.layer.pipe(Layer.provide(app), Layer.provide(externalHttpClientLayer)),
     ),
   );
+  // Check runs of Loops that name one, posted with the shared token as each Run changes.
+  const runChecks = RunChecks.layer.pipe(
+    Layer.provide(dependencies),
+    Layer.provide(RunCheckRuns.layer.pipe(Layer.provide(database))),
+    Layer.provide(
+      GitHubCheckWriter.layer.pipe(Layer.provide(app), Layer.provide(externalHttpClientLayer)),
+    ),
+    Layer.provide(app),
+  );
   const triggers = Layer.mergeAll(PollingTriggers.layer, ScheduleTriggers.layer).pipe(
     Layer.provide(dependencies),
     Layer.provide(ci),
@@ -186,7 +200,15 @@ export const runtimeLayer = (
     Orchestrator.layer,
   ).pipe(
     Layer.provide(
-      Layer.mergeAll(dependencies, triggers, ci, itemHistory, app, supervisorPlacement),
+      Layer.mergeAll(
+        dependencies,
+        triggers,
+        ci,
+        itemHistory,
+        app,
+        supervisorPlacement,
+        sqliteWalkthroughReviewStoreLayer.pipe(Layer.provide(database)),
+      ),
     ),
   );
   // Supervisor turns read the source with tokens that the GitHub App mints.
@@ -198,6 +220,7 @@ export const runtimeLayer = (
     dependencies,
     triggers,
     services,
+    runChecks,
     app,
     files,
     WebhookHealth.layer,

@@ -1,7 +1,11 @@
 import { jsonKey } from "@usine/core/json-key";
 import { fileURLToPath } from "node:url";
 import { webRequest } from "../../../tooling/test/http.mts";
-import { RunSummaryView, AttemptSummaryView } from "@usine/orchestrator/operator";
+import {
+  RunSummaryView,
+  AttemptSummaryView,
+  StepOutputNotFoundError,
+} from "@usine/orchestrator/operator";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import {
   administratorPermissions,
@@ -434,6 +438,11 @@ const observation: OperatorObservation["Service"] = {
   brief: () => Effect.die("unused"),
   runText: () => Effect.die("unused"),
   transcriptPage: () => Effect.die("unused"),
+  runOutput: (runId, output) => Effect.fail(StepOutputNotFoundError.make({ runId, output })),
+  walkthroughReview: (runId, output) =>
+    Effect.fail(StepOutputNotFoundError.make({ runId, output })),
+  saveWalkthroughReview: (runId, output) =>
+    Effect.fail(StepOutputNotFoundError.make({ runId, output })),
   task: () => Effect.succeed(task),
   item: (repository, item) => Effect.fail(BoardItemNotFoundError.make({ repository, item })),
   configuration: Effect.succeed(configurationView),

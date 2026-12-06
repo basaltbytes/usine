@@ -1,6 +1,7 @@
 import { Diff } from "@balade/viewer";
 import type { FileChanges } from "@usine/github/file-changes";
 import "@balade/viewer/viewer.css";
+import "~/features/tasks/components/balade.css";
 import "~/features/tasks/components/pull-request/diff.css";
 
 type PullRequestDiffProps = {
@@ -10,7 +11,7 @@ type PullRequestDiffProps = {
 
 export const PullRequestDiff = ({ changes, repository }: PullRequestDiffProps) => (
   <Diff
-    className="task-diff"
+    className="task-balade task-diff"
     defaultExpanded={false}
     files={changes.files.map(({ oldPath, ...file }) =>
       oldPath === null ? file : { ...file, oldPath },

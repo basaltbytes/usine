@@ -1,5 +1,5 @@
 import { changes } from "~/lib/query-changes";
-import { ProjectId } from "@usine/core/project";
+import { ProjectId, repositoryProjectSlug } from "@usine/core/project";
 import { queryOptions } from "@tanstack/react-query";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import type { NeedView, ProjectView } from "@usine/orchestrator/operator";
@@ -50,13 +50,7 @@ export const overviewQuery = () =>
   });
 
 export const projectId = (project: ProjectView): ProjectId =>
-  project.id ??
-  ProjectId.make(
-    project.repository
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/gu, "-")
-      .replace(/^-|-$/gu, ""),
-  );
+  project.id ?? ProjectId.make(repositoryProjectSlug(project.repository));
 
 export const projectName = (project: ProjectView): string => project.name ?? project.repository;
 

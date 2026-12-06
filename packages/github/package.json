@@ -39,6 +39,10 @@
       "types": "./dist/github-app.d.ts",
       "default": "./dist/github-app.js"
     },
+    "./check-writer": {
+      "types": "./dist/check-writer.d.ts",
+      "default": "./dist/check-writer.js"
+    },
     "./checks": {
       "types": "./dist/checks.d.ts",
       "default": "./dist/checks.js"

@@ -38,6 +38,7 @@ const appLayer = Layer.succeed(GitHubApp)({
       accountLogin: "basaltbytes",
       appSlug: AppSlug.make("usine-basaltbytes"),
       workflows: "granted",
+      checks: "granted",
     }),
   ),
   repositories: Effect.die("unused installation repositories"),

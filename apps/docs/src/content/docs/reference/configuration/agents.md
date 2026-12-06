@@ -102,4 +102,4 @@ An agent can return up to 10 structured JSON documents per attempt by writing `.
 }
 ```
 
-`type` is a non-empty string (≤ 128 UTF-16 code units), `content` is any JSON value, and an optional `commit` must match the attempt's pinned base commit (provided in child completion instructions). `.usine/` is excluded from commits and salvage. The orchestrator collects outputs on local, SSH, and Cloudflare workers (requiring Node.js on `PATH`), redacts attempt credentials before computing byte size and SHA-256, and stores references in the step result.
+`type` is a non-empty string (≤ 128 UTF-16 code units), `content` is any JSON value, and an optional `commit` must match the attempt's pinned base commit (provided in child completion instructions). `.usine/` is excluded from commits and salvage. The orchestrator collects outputs on local, SSH, and Cloudflare workers (requiring Node.js on `PATH`), redacts attempt credentials before computing byte size and SHA-256, and stores references in the step result. The task page and operator API list and serve stored outputs; see [Step outputs](/reference/operator-api/#step-outputs).

@@ -127,7 +127,10 @@ The terminal also prints a one-time sign-in link and opens setup in your browser
 
 ## 6. Connect a GitHub App and your credential
 
-The GitHub App requires read and write access to **Contents**, **Issues**, and **Pull requests**, plus read-only access to **Checks** and **Metadata**. Setup also requests **Workflows: read and write** so write-access attempts can push changes under `.github/workflows/`. Workflows is optional; if withheld, GitHub refuses pushes that modify workflow files or merge base-branch workflow changes. usine checks installation permissions before minting each write-access token, so permission changes take effect on the next token without a restart.
+The GitHub App requires read and write access to **Contents**, **Issues**, and **Pull requests**, plus read-only access to **Checks** and **Metadata**. Setup also requests two optional write permissions:
+
+- **Workflows: read and write**: lets write-access attempts push changes under `.github/workflows/`. If withheld, GitHub refuses pushes that modify workflow files or merge base-branch workflow changes. usine checks installation permissions before minting each write-access token, so permission changes take effect on the next token without a restart.
+- **Checks: read and write**: lets usine post GitHub check runs for loops that configure `check`. If the installation grants **Checks: read-only**, those runs still succeed without posting a check run and **Needs attention** notes the missing grant. Attempt tokens always keep **Checks: read-only**.
 
 In the setup screen:
 

@@ -5,7 +5,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { OperatorHttpError } from "@usine/orchestrator/operator/http";
 import { Option, Schema } from "effect";
 import { RouteError, RoutePending } from "~/components/route-status";
-import { TaskPage } from "~/features/tasks/task.page";
+import { TaskPage, TaskTab } from "~/features/tasks/task.page";
 import { TaskNotFound } from "~/features/tasks/components/not-found";
 import { taskQuery } from "~/lib/tasks/queries";
 import { taskNotFound } from "~/features/tasks/strings";
@@ -16,7 +16,26 @@ const decodeNumber = Schema.decodeUnknownOption(
 );
 const TaskRoute = () => {
   const { repository, number } = Route.useLoaderData();
-  return <TaskPage key={`${repository}#${number}`} repository={repository} number={number} />;
+  const { tab, section } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  return (
+    <TaskPage
+      key={`${repository}#${number}`}
+      repository={repository}
+      number={number}
+      tab={tab}
+      section={section}
+      onTabChange={(next) =>
+        void navigate({
+          search: (previous) => ({ ...previous, tab: next, section: undefined }),
+          replace: true,
+        })
+      }
+      onSectionChange={(next) =>
+        void navigate({ search: (previous) => ({ ...previous, section: next }), replace: true })
+      }
+    />
+  );
 };
 const MissingTask = () => {
   const { repository } = Route.useSearch();
@@ -43,7 +62,12 @@ export const Route = createFileRoute("/projects/$project/tasks/$number")({
       });
   },
   validateSearch: Schema.toStandardSchemaV1(
-    Schema.Struct({ repository: Schema.optional(RepositoryName) }),
+    Schema.Struct({
+      repository: Schema.optional(RepositoryName),
+      tab: Schema.optional(TaskTab),
+      /** The walkthrough section to open, by its ID in the payload. */
+      section: Schema.optional(Schema.String),
+    }),
   ),
   loaderDeps: ({ search }) => ({ repository: search.repository }),
   loader: async ({ context, params, deps }) => {

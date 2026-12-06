@@ -99,12 +99,14 @@ export const formText = (key: ConfigurationEntityKey, value: Schema.JsonObject):
       selector,
       priority,
       ci,
+      check,
       labels,
       ...rest
     } = value;
     const selected = objectValue(selector);
     const ranked = objectValue(priority);
     const configured = objectValue(ci);
+    const named = objectValue(check);
     const declared = objectValue(labels);
     let frontmatter: Schema.JsonObject = { ...rest, max_cycles: maxCycles ?? 3 };
     // Earlier versions stored an empty list for every loop. Validation rejects a non-empty one.
@@ -116,6 +118,7 @@ export const formText = (key: ConfigurationEntityKey, value: Schema.JsonObject):
     if (ranked._tag === "Some") frontmatter = { ...frontmatter, priority: ranked.value ?? 1 };
     if (configured._tag === "Some")
       frontmatter = { ...frontmatter, ci: encodeCiDraft(objectValue(configured.value)) };
+    if (named._tag === "Some") frontmatter = { ...frontmatter, check: named.value ?? "" };
     if (declared._tag === "Some")
       frontmatter = { ...frontmatter, labels: labelsDraft(objectValue(declared.value)) };
     return `---\n${writeYaml(frontmatter)}---\n${stringValue(body)}`;

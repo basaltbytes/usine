@@ -1,3 +1,9 @@
+import {
+  CHECK_RUN_STATES,
+  type CheckRunId,
+  type CheckRunName,
+  type CheckRunState,
+} from "@usine/core/check-run";
 import type { Schema } from "effect";
 import { jsonExtract, jsonValid } from "./dialect.ts";
 import { AttentionRevision } from "../attention/model.ts";
@@ -20,7 +26,7 @@ import {
   type LoopPermissions,
 } from "@usine/core/loop";
 import { OperatorActor } from "@usine/core/operator";
-import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
+import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { APPROVAL_CHANNELS, type ApprovalChannel } from "@usine/core/run/approval";
 import { StepName } from "@usine/core/step";
@@ -81,6 +87,9 @@ export const triggerEvents = snakeCase.table(
     // instructions, or null when the Loop declares fewer than two outcomes and no CI policy, and
     // for older Events.
     outcomeInstructions: text(),
+    // The name of the check run that usine posts on the pull request's head for the Run, from the
+    // Loop at match time, or null.
+    checkName: text().$type<CheckRunName>(),
     // The Loop's permissions at match time, used by every Attempt of the Run.
     permissions: text({ enum: LOOP_PERMISSIONS })
       .$type<LoopPermissions>()
@@ -585,6 +594,27 @@ export const loopLabelChanges = snakeCase.table(
     index("usine_loop_label_changes_item").on(table.itemKey, table.changedAt),
     index("usine_loop_label_changes_attempt").on(table.attemptId),
   ],
+);
+
+/**
+ * The check run that usine posted for a Run whose Loop names one, with the state it last posted.
+ * A Run has at most one check run, on the head of the pull request that started it.
+ */
+export const runCheckRuns = snakeCase.table(
+  "usine_run_check_runs",
+  {
+    runId: text()
+      .$type<RunId>()
+      .primaryKey()
+      .references(() => runs.runId),
+    repository: text().$type<RepositoryName>().notNull(),
+    head: text().$type<CommitSha>().notNull(),
+    name: text().$type<CheckRunName>().notNull(),
+    checkRunId: integer({ mode: "number" }).$type<CheckRunId>().notNull(),
+    state: text({ enum: CHECK_RUN_STATES }).$type<CheckRunState>().notNull(),
+    postedAt: text().notNull(),
+  },
+  (table) => [index("usine_run_check_runs_state").on(table.state)],
 );
 
 /** Operator runtime toggles, separate from the authored Loop configuration. */

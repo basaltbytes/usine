@@ -4,6 +4,8 @@ import type { FileChangesQuery } from "@usine/github/file-changes";
 import { changes } from "~/lib/query-changes";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { ProjectId } from "@usine/core/project";
+import type { RunId } from "@usine/core/run";
+import type { StepOutputName } from "@usine/core/step/output";
 import { splitRepositoryName } from "@usine/core/repository";
 import type { TaskView } from "@usine/orchestrator/operator";
 import { api } from "~/lib/api";
@@ -44,6 +46,17 @@ export const taskRunsQuery = (task: TaskView) => {
     },
   });
 };
+
+/**
+ * Reads a run's step output. Its content never changes, so it stays fresh for the page's life and
+ * is apart from the polled task query.
+ */
+export const stepOutputQuery = (runId: RunId, name: StepOutputName) =>
+  queryOptions({
+    queryKey: ["step-output", runId, name] as const,
+    queryFn: () => api((client) => client.runOutput({ params: { runId, name } })),
+    staleTime: Infinity,
+  });
 
 export const pullRequestFilesQuery = (
   project: ProjectId,

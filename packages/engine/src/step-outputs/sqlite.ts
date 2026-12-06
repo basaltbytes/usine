@@ -1,12 +1,13 @@
-import { StepOutput } from "@usine/core/step/output";
+import type { AttemptId } from "@usine/core/attempt";
+import { StepOutput, type StepOutputName } from "@usine/core/step/output";
 import { CommitSha } from "@usine/core/repository";
 import { Effect, DateTime, Layer, Option, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import { EnginePersistenceError } from "../engine/error.ts";
+import { compress, decodeContent, decompress, encodeContent } from "./gzip.ts";
 import { StepOutputStore, StoredStepOutput } from "./store.ts";
 
 const RefFields = { ...StoredStepOutput.fields, commit: Schema.OptionFromNullOr(CommitSha) };
-const ContentJson = Schema.fromJsonString(Schema.Json);
 const fields = `o.attempt_id AS attemptId, o.run_id AS runId, o.step_name AS stepName,
   o.name, o.type, o.repository, o.item_number AS itemNumber, o."commit" AS "commit",
   o.size, o.sha256, o.created_at AS createdAt`;
@@ -14,21 +15,6 @@ const succeeded = `JOIN usine_attempts a ON a.attempt_id = o.attempt_id
   AND json_extract(a.outcome_json, '$._tag') = 'Succeeded'`;
 const failure = (operation: string) => (cause: unknown) =>
   EnginePersistenceError.make({ operation, cause });
-
-const compress = (text: string) =>
-  Effect.promise(() =>
-    new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip")))
-      .arrayBuffer()
-      .then((body) => new Uint8Array(body)),
-  );
-const decompress = (body: Uint8Array) =>
-  Effect.tryPromise({
-    try: () =>
-      new Response(
-        new Blob([new Uint8Array(body)]).stream().pipeThrough(new DecompressionStream("gzip")),
-      ).text(),
-    catch: failure("decompress step output"),
-  });
 
 /** Provides output persistence on the application's SqlClient, with its own migration ledger. */
 export const sqliteStepOutputLayer = Layer.effect(
@@ -50,6 +36,21 @@ export const sqliteStepOutputLayer = Layer.effect(
       }),
     }).pipe(Effect.mapError(failure("migrate step outputs")));
 
+    const readStored = Effect.fn("StepOutputStore.readStored")(function* (
+      attemptId: AttemptId,
+      name: StepOutputName,
+    ) {
+      const rows = yield* sql`SELECT ${sql.literal(fields)}, o.body
+        FROM usine_step_outputs o ${sql.literal(succeeded)}
+        WHERE o.attempt_id = ${attemptId} AND o.name = ${name}`;
+      const row = rows[0];
+      if (row === undefined) return Option.none();
+      const { body, ...ref } = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ ...RefFields, body: Schema.Uint8Array }),
+      )(row);
+      return Option.some({ output: StoredStepOutput.make(ref), gzip: body });
+    });
+
     return StepOutputStore.of({
       write: Effect.fn("StepOutputStore.write")(
         function* (context, outputs) {
@@ -57,8 +58,7 @@ export const sqliteStepOutputLayer = Layer.effect(
           const now = yield* DateTime.now;
           const createdAt = DateTime.formatIso(now);
           for (const output of outputs) {
-            const json = yield* Schema.encodeEffect(ContentJson)(output.content).pipe(Effect.orDie);
-            const body = yield* compress(json);
+            const body = yield* encodeContent(output.content).pipe(Effect.flatMap(compress));
             yield* sql`INSERT INTO usine_step_outputs ${sql.insert({
               attempt_id: context.attemptId,
               run_id: context.runId,
@@ -104,20 +104,19 @@ export const sqliteStepOutputLayer = Layer.effect(
       read: Effect.fn("StepOutputStore.read")(
         function* (attemptId, name) {
           yield* Effect.annotateCurrentSpan({ attemptId, name });
-          const rows = yield* sql`SELECT ${sql.literal(fields)}, o.body
-            FROM usine_step_outputs o ${sql.literal(succeeded)}
-            WHERE o.attempt_id = ${attemptId} AND o.name = ${name}`;
-          const row = rows[0];
-          if (row === undefined) return Option.none();
-          const decoded = yield* Schema.decodeUnknownEffect(
-            Schema.Struct({ ...RefFields, body: Schema.Uint8Array }),
-          )(row);
-          const content = yield* decompress(decoded.body).pipe(
-            Effect.flatMap(Schema.decodeUnknownEffect(ContentJson)),
-          );
-          return Option.some(StepOutput.make({ ...decoded, content }));
+          const stored = yield* readStored(attemptId, name);
+          if (Option.isNone(stored)) return Option.none();
+          const content = yield* decompress(stored.value.gzip).pipe(Effect.flatMap(decodeContent));
+          return Option.some(StepOutput.make({ ...stored.value.output, content }));
         },
         Effect.mapError(failure("read step output")),
+      ),
+      readCompressed: Effect.fn("StepOutputStore.readCompressed")(
+        function* (attemptId, name) {
+          yield* Effect.annotateCurrentSpan({ attemptId, name });
+          return yield* readStored(attemptId, name);
+        },
+        Effect.mapError(failure("read compressed step output")),
       ),
     });
   }),

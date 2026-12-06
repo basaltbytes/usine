@@ -60,6 +60,14 @@ The task page's **Files** tab exposes pull request diffs via `GET /api/projects/
 
 Without `X-Usine-View: full`, file responses paginate by `offset` (up to 100 files and 20 KB per page, returning `total` and `nextOffset`). Responses include `filesTruncated`, per-file counts, and test/generated path flags (GitHub limits PR lists to 3,000 files and comparisons to 300 files). Error envelopes distinguish `FileChangesNotFoundError` (404), `ProjectNotInstalledError` (503), `PullRequestFilesChangedError` (409), and `GitHubRateLimitError` (503).
 
+## Step outputs
+
+Task reads with `X-Usine-View: task` or `X-Usine-View: full` include metadata for stored [step outputs](/reference/configuration/agents/#step-outputs) from succeeded attempts in `outputs` (newest first, omitting bodies), with `runId`, `attemptId`, `name`, `type`, `commit`, `size`, `createdAt`, `item`, `pullRequest`, and `stale` (true when `commit` differs from the polled pull request head).
+
+- `GET /api/runs/:runId/outputs/:name` requires project `read` access and returns the stored output JSON (served compressed with `Content-Encoding: gzip` when accepted, or decoded JSON otherwise; returns HTTP 404 `StepOutputNotFoundError` if absent or unreadable). Responses are immutable with a SHA-256 `ETag` supporting `If-None-Match` (HTTP 304).
+- On the task page, a task with a `balade.walkthrough` output opens on **Walkthrough** (or **Result** otherwise), rendering the newest walkthrough with a selector for older heads, a stale-head indicator, and deep links via `?tab=walkthrough&section=<id>`. Other outputs appear under **Result > Outputs** with **Download JSON**.
+- `GET /api/runs/:runId/outputs/:name/review` and `PUT /api/runs/:runId/outputs/:name/review` read and replace the calling member's private walkthrough review marks in balade review-state format (requiring a member credential or local admin token with project `read`; returning HTTP 409 `WalkthroughStampMismatchError` if `stamp` does not match the walkthrough content's `commit`). These review endpoints are excluded from MCP tools and supervisor turns.
+
 ## Conversations
 
 Members interact with the [supervisor](/reference/configuration/settings/#supervisor) through scoped conversations (instance or project), visible to anyone with `read` access on that scope (returning HTTP 404 `ConversationNotFound` otherwise). Starting a conversation, posting, and canceling require `operate` on the scope (or instance `admin` when `placement` is `host`) and a ready supervisor.

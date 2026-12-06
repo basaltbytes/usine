@@ -96,6 +96,8 @@ import { AgentName } from "@usine/core/agent";
 import { ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
+import { StepOutputName } from "@usine/core/step/output";
+import { WalkthroughReviewState } from "../walkthrough-review/store.ts";
 import { WorkerName } from "@usine/core/worker";
 import { RunAgainResult } from "@usine/engine/engine";
 import { TranscriptSequence } from "@usine/engine/transcript";
@@ -195,6 +197,7 @@ const errorStatuses = {
   CrossSiteRequestError: 403,
   RunNotFoundError: 404,
   TranscriptAttemptNotFoundError: 404,
+  StepOutputNotFoundError: 404,
   BoardProjectNotFoundError: 404,
   BoardItemNotFoundError: 404,
   BoardLaneNotFoundError: 404,
@@ -235,6 +238,8 @@ const errorStatuses = {
   NotGrantable: 400,
   GrantNotFound: 404,
   PermissionStoreError: 500,
+  WalkthroughStampMismatchError: 409,
+  WalkthroughReviewStoreError: 500,
 } as const;
 
 /**
@@ -675,6 +680,36 @@ const conversationGroup = HttpApiGroup.make("conversation")
   .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
   .middleware(OperatorHttpPolicy);
 
+const walkthroughGroup = HttpApiGroup.make("walkthrough")
+  .annotate(OpenApi.Title, "Walkthroughs")
+  .annotate(
+    OpenApi.Description,
+    "Each member's review marks on the walkthroughs that runs stored as step outputs. A member reads and saves only their own marks; nobody reads another member's. Each operation needs a member credential and read on the run's project. A supervisor turn can't call any of these operations.",
+  )
+  .add(
+    HttpApiEndpoint.get("review", "/api/runs/:runId/outputs/:name/review", {
+      params: { runId: RunId, name: StepOutputName },
+      success: Schema.NullOr(WalkthroughReviewState),
+    })
+      .annotate(OpenApi.Summary, "Read your review marks on a walkthrough")
+      .annotate(
+        OpenApi.Description,
+        "Returns the calling member's review marks on output `name` of the run, in the balade viewer's review state format, or null when they saved none. Returns 404 `StepOutputNotFoundError` for an output that no succeeded attempt of the run stored and for a run of a project you can't read.",
+      ),
+    HttpApiEndpoint.put("saveReview", "/api/runs/:runId/outputs/:name/review", {
+      params: { runId: RunId, name: StepOutputName },
+      payload: WalkthroughReviewState,
+      success: acknowledged,
+    })
+      .annotate(OpenApi.Summary, "Save your review marks on a walkthrough")
+      .annotate(
+        OpenApi.Description,
+        "Replaces the calling member's review marks on output `name` of the run. `stamp` must be the `commit` of the walkthrough in the output's content; marks of another commit, or on an output whose content names no commit, return 409 `WalkthroughStampMismatchError`. Returns 404 `StepOutputNotFoundError` as the read does.",
+      ),
+  )
+  .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
+  .middleware(OperatorHttpPolicy);
+
 /**
  * The operator's HTTP API contract for reads and interventions, shared by server handlers and
  * generated clients. An action's acknowledgement only means the request was accepted.
@@ -905,6 +940,15 @@ export const OperatorApi = operatorApi.add(
         .annotate(
           OpenApi.Description,
           "Returns a page of one text of the run: `task`, its effective task prompt; `result`, its result message; `report`, the final report that a failed attempt kept; or `event`, the JSON text of the event that opened it. A page ends before 20 KB of JSON; pass `nextOffset` as `offset` to read on, until it is null. For an issue or pull request, item reads the current body and comments.",
+        ),
+      HttpApiEndpoint.get("runOutput", "/api/runs/:runId/outputs/:name", {
+        params: { runId: RunId, name: StepOutputName },
+        success: Schema.Json,
+      })
+        .annotate(OpenApi.Summary, "Read a step output")
+        .annotate(
+          OpenApi.Description,
+          "Returns the JSON content of output `name` that the run's succeeded attempt stored, gzip-encoded, with an `ETag` of the SHA-256 of its JSON text. The content never changes, so the response may be cached. A task read lists the task's outputs, without their content, in `outputs`. Returns 404 `StepOutputNotFoundError` for an output that no succeeded attempt of the run stored and for a run of a project you can't read.",
         ),
       HttpApiEndpoint.get("githubChanges", "/api/runs/:runId/github-changes", {
         params: runParams,
@@ -1304,6 +1348,7 @@ export const OperatorApi = operatorApi.add(
     .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
     .middleware(OperatorHttpPolicy),
   conversationGroup,
+  walkthroughGroup,
 );
 
 /** Minimum route permissions; the conversation's scope is checked when it is read. */
@@ -1324,3 +1369,9 @@ export const conversationPermissions = {
   keyof typeof OperatorApi.groups.conversation.endpoints,
   "read" | "operate"
 >;
+
+/** Minimum route permissions; the run's project is checked when its output is read. */
+export const walkthroughPermissions = {
+  review: "read",
+  saveReview: "read",
+} as const satisfies Record<keyof typeof OperatorApi.groups.walkthrough.endpoints, "read">;

@@ -81,6 +81,7 @@ import { apiRoutes } from "../../src/http.ts";
 import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { type OperatorCall, OperatorUnavailableError } from "../../src/mcp/server.ts";
 import { loadOperatorTools, MAX_RESULT_BYTES, PublishedApi } from "../../src/mcp/tools.ts";
+import { memoryWalkthroughReviewStoreLayer } from "@usine/orchestrator/walkthrough-review/memory";
 import { operatorOpenApi } from "../../src/openapi.ts";
 import { operatorToolkit } from "../../src/supervisor/toolkit.ts";
 
@@ -588,6 +589,10 @@ const checkToolResults = Effect.fn("test.checkToolResults")(function* (
     assert.strictEqual(text, whole, part);
   }
 
+  // The fixture's Runs store no output, so the read answers with a short not-found error.
+  const outputText: string = yield* read("runOutput", { runId, name: "walkthrough" });
+  assert.include(outputText, "StepOutputNotFoundError");
+
   sizes.configurationFull = bytes(full.configurationText);
   const configurationText = yield* succeeded("configuration", {});
   sizes.configurationSummary = bytes(configurationText);
@@ -711,6 +716,7 @@ export const checkReads = ({
       Layer.provide(LoopLabelWriter.none),
     );
     const observation = OperatorObservation.layer.pipe(
+      Layer.provide(memoryWalkthroughReviewStoreLayer),
       Layer.provide(Layer.mock(ConfigurationStore)({ list: () => Effect.succeed([]) })),
       Layer.provide(Layer.mock(CurrentInstance)({ get: Effect.succeed(fixtureInstance) })),
       Layer.provide(Layer.mergeAll(idleTriggersLayer, MarcbachmannCelLayer, WorkerStatus.idle)),

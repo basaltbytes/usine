@@ -87,3 +87,51 @@ When the reviewer reports findings, `act-on-findings` runs. After the developer 
 When a CI wait fails because GitHub Actions timed out or ran only in part, the run keeps its recorded `on_green` label changes and offers **Apply CI labels** in **Needs attention**. After you rerun the incomplete workflow runs on GitHub and checks pass on the same head, select **Apply CI labels** (requires operate access). usine verifies that the pull request is still at the recorded head with passing checks, applies the recorded label changes, and marks the failure resolved. If a newer commit was pushed or the pull request was closed, mark the failure resolved instead.
 
 Attempt tokens omit Actions write access, so agents cannot rerun workflows; instruct agents to report missing or canceled CI jobs as a blocker for an operator.
+
+## Add a walkthrough loop
+
+A walkthrough loop generates a [balade](https://balade.dev) walkthrough for each pull request that passes review, saves it as a step output rendered on the task page's **Walkthrough** tab, and posts a `usine/walkthrough` check run on the pull request's head.
+
+1. Declare the `needs-walkthrough` label in your project (no board lane is required).
+2. In your review loop's `passed` outcome, add `needs-walkthrough` alongside `ready-to-merge`:
+
+   ```yaml
+   labels:
+     outcomes:
+       passed:
+         when: You posted the review and it has no blocking finding.
+         add: [ready-to-merge, needs-walkthrough]
+         remove: [agent-review-findings]
+   ```
+
+3. Create a `walkthrough` loop on the **Pull requests** stream with agent `developer`, **Read** permissions, `check: usine/walkthrough`, start label `needs-walkthrough`, and this condition (omitting `item.state == "OPEN"` so pull requests merged before the run starts still receive a walkthrough):
+
+   ```cel
+   !item.isDraft && item.changedFiles > 0
+   ```
+
+4. Configure `labels` so usine removes `needs-walkthrough` at attempt start and records the completion outcome:
+
+   ```yaml
+   check: usine/walkthrough
+   labels:
+     on_start:
+       remove: [needs-walkthrough]
+     outcomes:
+       written:
+         when: You wrote the walkthrough output for the head you were given.
+   ```
+
+5. In the prompt, instruct the agent to:
+   - Exit early if an earlier `usine/walkthrough` check run on `{{ item.headRefOid }}` already concluded with `success` (list all runs with `gh api "repos/{{ repo.name }}/commits/{{ item.headRefOid }}/check-runs?check_name=usine/walkthrough&filter=all"` because the current run's check is in progress).
+   - Author the walkthrough with the balade authoring skill stamped at `{{ item.headRefOid }}`, validate it with `balade check --base <base> --head {{ item.headRefOid }}`, and build JSON with `balade build --format json --base <base> --head {{ item.headRefOid }}`.
+   - Write `.usine/outputs/walkthrough.json` with `type: "balade.walkthrough"`, `commit: "{{ item.headRefOid }}"`, and `content: { payload, source }` (where `source` is the Markdoc text, allowing recompilation if the payload format changes later).
+   - Leave Git history untouched (do not commit or push).
+
+6. Save and resume the loop. Worker images already include the `balade` CLI and its authoring skills.
+
+### Walkthrough check run
+
+usine posts the `usine/walkthrough` check run on the pull request head: **In progress** while an attempt runs, **Success** when a stored output from the loop exists for that head, **Failure** when the run closes without one, and **Cancelled** if you cancel the run. Selecting **Details** on GitHub opens the pull request's task page.
+
+To enforce walkthroughs before merging, require `usine/walkthrough` from the GitHub App in branch protection rules. Check runs posted by usine are excluded from CI waits so they never block or fail CI waits. See [Check run](/reference/configuration/loops/#check-run).

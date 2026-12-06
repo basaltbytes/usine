@@ -144,6 +144,7 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
   const dismiss = <DismissNeed need={need} action="dismissNeed" />;
   switch (need._tag) {
     case "WebhookSilenceNeed":
+    case "CheckRunsWithheldNeed":
     case "ProviderCapacityNeed":
     case "PoolLimitNeed": {
       const copy = needCopy(need, harnessLabel);

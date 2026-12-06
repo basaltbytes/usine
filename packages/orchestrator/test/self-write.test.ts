@@ -1,4 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { idleCiMonitor } from "./support/ci.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { testAppLayer } from "./support/github-app.ts";
@@ -242,6 +243,7 @@ describe("Board self-writes", () => {
             Layer.provideMerge(dependencies),
           );
           const layer = Operator.layer.pipe(
+            Layer.provide(memoryWalkthroughReviewStoreLayer),
             Layer.provide(fixedInstanceLayer(fixtureInstance)),
             Layer.provide(configurationLayer),
             Layer.provideMerge(pollingLayer),

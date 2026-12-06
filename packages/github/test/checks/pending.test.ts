@@ -237,6 +237,7 @@ it.effect("reads unfinished check runs and pending commit statuses with their Ac
       [
         { name: "test (web)", actionsJob: Option.some({ runId: 1, jobId: 2 }) },
         { name: "deploy", actionsJob: Option.none() },
+        { name: "other-app", actionsJob: Option.none() },
         { name: "external-ci", actionsJob: Option.none() },
       ],
     );
@@ -248,6 +249,9 @@ it.effect("reads unfinished check runs and pending commit statuses with their Ac
               runningCheck("test (web)"),
               queuedCheck("deploy"),
               { ...runningCheck("lint"), status: "completed" },
+              // usine's own check run never holds a CI wait.
+              { ...runningCheck("usine/walkthrough"), app: { slug: "usine-basaltbytes" } },
+              { ...queuedCheck("other-app"), app: { slug: "other-app" } },
             ])
           : json({
               statuses: [

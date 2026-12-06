@@ -4,13 +4,16 @@ import { Effect, FileSystem, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
+import type { RunDatabase } from "../../src/database/database.ts";
 import { localSqliteLayer } from "../../src/database/local-sqlite.ts";
 import { RunStore } from "../../src/store/store.ts";
 import { undeclaredPools } from "../support.ts";
 
 export { lifecycleSubmission, testAgent } from "./fixtures.ts";
 
-export const withRunStore = <A, E>(effect: Effect.Effect<A, E, RunStore | SqlClient.SqlClient>) =>
+export const withRunStore = <A, E>(
+  effect: Effect.Effect<A, E, RunDatabase | RunStore | SqlClient.SqlClient>,
+) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const currentDirectory = yield* fileSystem.makeTempDirectoryScoped({

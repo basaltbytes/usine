@@ -112,6 +112,15 @@ export const LoopFacts = ({ loop, configuration }: LoopFactsProps) => {
         <Unset>runs per item before a reset</Unset>
       </Fact>
       <Fact label="Permissions">{permissionsLabel[loop.permissions]}</Fact>
+      {loop.stream === "pr" && (
+        <Fact label="Check run">
+          {loop.check === null ? (
+            <Unset>None</Unset>
+          ) : (
+            <code className="font-mono text-xs">{loop.check}</code>
+          )}
+        </Fact>
+      )}
       <Fact label="Label changes">
         {loop.labels === null ? (
           <Unset>None; the agent changes the labels</Unset>

@@ -73,6 +73,7 @@ export const needRepositories = (need: NeedView) =>
     WorkerPausedNeed: () => [],
     PoolLimitNeed: () => [],
     WebhookSilenceNeed: () => [],
+    CheckRunsWithheldNeed: () => [],
     UpgradeDrainNeed: () => [],
     ProviderCapacityNeed: () => [],
     UnresponsiveWorkerNeed: ({ attempts }) => attempts.map(({ repository }) => repository),

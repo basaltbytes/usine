@@ -7,6 +7,8 @@ import { StepOutput, StepOutputName, StepOutputRef, StepOutputType } from "@usin
 import { type Brand, Context, type Effect, type Option, Schema } from "effect";
 import { EnginePersistenceError } from "../engine/error.ts";
 
+export { decompress } from "./gzip.ts";
+
 /** The attempt and item associated with a batch of outputs. */
 export class StepOutputContext extends Schema.Class<
   StepOutputContext,
@@ -25,6 +27,12 @@ export class StoredStepOutput extends StepOutputRef.extend<StoredStepOutput>("St
   ...StepOutputContext.fields,
   createdAt: Schema.DateTimeUtcFromString,
 }) {}
+
+/** An output's metadata and its stored body: the gzip encoding of its JSON content. */
+export interface CompressedStepOutput {
+  readonly output: StoredStepOutput;
+  readonly gzip: Uint8Array;
+}
 
 /** Stores output bodies independently from run snapshots (ADR 0034). */
 export class StepOutputStore extends Context.Service<
@@ -46,5 +54,10 @@ export class StepOutputStore extends Context.Service<
       attemptId: AttemptId,
       name: StepOutputName,
     ) => Effect.Effect<Option.Option<StepOutput>, EnginePersistenceError>;
+    /** Reads an output's metadata and gzip body, without decoding it, only if its attempt succeeded. */
+    readonly readCompressed: (
+      attemptId: AttemptId,
+      name: StepOutputName,
+    ) => Effect.Effect<Option.Option<CompressedStepOutput>, EnginePersistenceError>;
   }
 >()("@usine/engine/step-outputs/store/StepOutputStore") {}

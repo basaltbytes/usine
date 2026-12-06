@@ -44,6 +44,10 @@ const acceptedEncodings = (header: string | undefined): ReadonlyArray<Encoding> 
   );
 };
 
+/** Returns whether `header`, an `Accept-Encoding` value, accepts `encoding`. */
+export const acceptsEncoding = (header: string | undefined, encoding: Encoding) =>
+  acceptedEncodings(header).includes(encoding);
+
 const compressibleType = (contentType: string) => {
   const mediaType = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
   return (

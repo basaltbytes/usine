@@ -66,7 +66,7 @@
         "shadcn/no-unknown-classes": [
           "error",
           {
-            "allow": ["task-diff"]
+            "allow": ["task-diff", "task-balade"]
           }
         ],
         "shadcn/require-static-classes": "error",

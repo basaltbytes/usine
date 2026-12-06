@@ -80,7 +80,7 @@ Quote hex label colors (such as `"0e8a16"`). A repository belongs to at most one
 
 ## Loop Markdown
 
-A loop file uses `---` YAML frontmatter followed by a non-blank Markdown prompt template (LF or CRLF line endings). The filename provides the loop name, and its parent directory provides the project ID. Frontmatter fields include `trigger`, `selector`, `approval`, `labels`, `max_cycles`, `permissions`, `priority`, and `ci` (see [Loops](/reference/configuration/loops/)).
+A loop file uses `---` YAML frontmatter followed by a non-blank Markdown prompt template (LF or CRLF line endings). The filename provides the loop name, and its parent directory provides the project ID. Frontmatter fields include `trigger`, `selector`, `approval`, `labels`, `max_cycles`, `permissions`, `priority`, `check`, and `ci` (see [Loops](/reference/configuration/loops/)).
 
 ```markdown title="projects/widgets/loops/start-dev.md"
 ---

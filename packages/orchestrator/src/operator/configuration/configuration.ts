@@ -213,6 +213,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
         maxCycles: loop.maxCycles,
         permissions: loop.permissions,
         priority: Option.getOrNull(loop.priority),
+        check: Option.getOrNull(loop.check),
         step: loop.step,
         agent: loop.agent,
         prompt: loop.body,
