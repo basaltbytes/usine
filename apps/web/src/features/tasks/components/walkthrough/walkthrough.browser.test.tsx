@@ -533,3 +533,29 @@ it("aborts the read of a file when the reader leaves the walkthrough before it l
   await expect.poll(() => abortedBlobs).toBe(1);
   release();
 });
+
+it("keeps loading a file when the task changes while the file loads", async () => {
+  let release = () => {};
+  blobGate = new Promise((resolve) => {
+    release = resolve;
+  });
+  task = walkthroughTask([referenced]);
+  await mount();
+  await readerRow().click();
+  await expect.poll(() => blobRequests).toHaveLength(1);
+
+  // A task update in the repository refetches the task with a changed field.
+  task = TaskView.make({ ...task, title: `${task.title} (updated)` });
+  await queryClient.refetchQueries({ queryKey: ["task"] });
+  expect(
+    queryClient.getQueriesData<TaskView>({ queryKey: ["task"] }).map(([, data]) => data?.title),
+  ).toContain(task.title);
+
+  release();
+  await expect.element(page.getByRole("button", { name: "Expand Up" })).toBeVisible();
+  await readerRow().click();
+  await readerRow().click();
+  await expect.element(page.getByRole("button", { name: "Expand Up" })).toBeVisible();
+  expect(abortedBlobs).toBe(0);
+  expect(blobRequests).toHaveLength(1);
+});

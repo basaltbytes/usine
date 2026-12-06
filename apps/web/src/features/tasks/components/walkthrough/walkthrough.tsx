@@ -1,6 +1,7 @@
 import { ArchiveIcon, WarningIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { ProjectId } from "@usine/core/project";
+import type { RepositoryName } from "@usine/core/repository";
 import type { TaskOutputView, TaskView } from "@usine/orchestrator/operator";
 import { type ComponentProps, lazy, Suspense, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
@@ -47,20 +48,21 @@ type SavedReviewViewerProps = Omit<
   "reviewMarks" | "loadFile"
 > & {
   readonly output: TaskOutputView;
-  readonly task: TaskView;
+  readonly repository: RepositoryName;
   readonly project: ProjectId | undefined;
 };
 
 /**
  * Shows the walkthrough of `output` with the reader's saved review marks, and loads the files it
- * references from the task's repository. The viewer reloads the marks, and aborts a pending save
- * or file load, whenever its host changes, so the host changes only with the output.
+ * references from `repository`. The viewer reloads the marks, and aborts a pending save or file
+ * load, whenever its host changes, so the host changes only with the output. The props are the
+ * output and strings, not the task, which a task update in the repository replaces.
  */
-const SavedReviewViewer = ({ output, task, project, ...viewer }: SavedReviewViewerProps) => (
+const SavedReviewViewer = ({ output, repository, project, ...viewer }: SavedReviewViewerProps) => (
   <WalkthroughViewer
     {...viewer}
     reviewMarks={reviewMarks(output.runId, output.name)}
-    loadFile={project === undefined ? undefined : fileLoader(project, task.repository)}
+    loadFile={project === undefined ? undefined : fileLoader(project, repository)}
   />
 );
 
@@ -165,7 +167,7 @@ export const TaskWalkthrough = ({
             <SavedReviewViewer
               key={walkthroughKey(output)}
               output={output}
-              task={task}
+              repository={task.repository}
               project={project}
               payload={payload.data}
               headDistance={headDistance(head, payload.data)}
