@@ -340,6 +340,36 @@ it("opens the walkthrough at the section in the URL", async () => {
   await expect.poll(() => scroller?.scrollTop ?? 0).toBeGreaterThan(0);
 });
 
+it.each([
+  { prunedAt: null, tab: "Walkthrough" },
+  { prunedAt: "2026-11-20T08:00:00.000Z", tab: "Files" },
+])(
+  "opens $tab for a files link when the head walkthrough's removal time is $prunedAt",
+  async ({ prunedAt, tab }) => {
+    const full = walkthroughTask([TaskOutputView.make({ ...older, prunedAt })]);
+    const [origin, ...others] = full.items;
+    task = TaskView.make({
+      ...full,
+      items: [origin, ...others.filter(({ kind, number }) => kind !== "pr" || number === 42)],
+    });
+    await mount("?tab=files");
+    await expect
+      .element(page.getByRole("tab", { name: tab, exact: true }))
+      .toHaveAttribute("aria-selected", "true");
+    if (prunedAt === null) {
+      await expect.element(page.getByRole("tab", { name: /^Files/u })).not.toBeInTheDocument();
+    }
+  },
+);
+
+it("keeps the Files tab beside a walkthrough that is behind the pull request, or one of several pull requests", async () => {
+  await mount();
+  await expect
+    .element(page.getByRole("tab", { name: "Walkthrough" }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect.element(page.getByRole("tab", { name: /^Files/u })).toBeInTheDocument();
+});
+
 it("shows no Walkthrough tab and opens on Result for a task without one", async () => {
   task = walkthroughTask([coverage]);
   await mount("?tab=walkthrough");
@@ -347,6 +377,7 @@ it("shows no Walkthrough tab and opens on Result for a task without one", async 
     .element(page.getByRole("tab", { name: "Result" }))
     .toHaveAttribute("aria-selected", "true");
   await expect.element(page.getByRole("tab", { name: "Walkthrough" })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("tab", { name: /^Files/u })).toBeInTheDocument();
   const outputsSection = page.getByRole("region", { name: /^Outputs/u });
   await expect.element(outputsSection).toMatchTextContent("acme.coverage");
   await expect
