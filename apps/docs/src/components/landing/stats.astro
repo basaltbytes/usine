@@ -1,0 +1,86 @@
+---
+import { taskPoints } from "./data.ts";
+
+const W = 860;
+const H = 170;
+const PAD = { left: 44, top: 8, bottom: 22 };
+const MIN = 1;
+const MAX = 10080 * 1.4;
+const y = (minutes: number) =>
+  PAD.top + ((Math.log(MAX) - Math.log(minutes)) / (Math.log(MAX) - Math.log(MIN))) * (H - PAD.top - PAD.bottom);
+const x = (day: number) => PAD.left + (day / 30) * (W - PAD.left - 8);
+
+const dots = taskPoints.map(([day, minutes]) => ({ cx: x(day).toFixed(1), cy: y(minutes).toFixed(1) }));
+const ticks = [
+  { label: "1 w", v: 10080 },
+  { label: "1 d", v: 1440 },
+  { label: "4 h", v: 240 },
+  { label: "1 h", v: 60 },
+  { label: "15 min", v: 15 },
+  { label: "1 min", v: 1 },
+];
+const days = [
+  { label: "7 Nov", d: 0 },
+  { label: "14 Nov", d: 7 },
+  { label: "21 Nov", d: 14 },
+  { label: "28 Nov", d: 21 },
+  { label: "5 Dec", d: 28 },
+];
+const share = [
+  { name: "start-dev", pct: 14, color: "var(--loop-1)" },
+  { name: "start-dev-opencode", pct: 1, color: "var(--loop-2)", under: true },
+  { name: "review-pr", pct: 41, color: "var(--loop-3)" },
+  { name: "act-on-findings", pct: 21, color: "var(--loop-4)" },
+  { name: "other loops", pct: 1, color: "var(--loop-5)" },
+  { name: "waiting", pct: 24, color: "var(--surface2)" },
+];
+---
+
+<div class="u-stats">
+  <div class="u-stats-head">
+    <h4 class="u-section-title">Tasks done</h4>
+    <span class="u-muted u-xs">7 Nov to 6 Dec 2026, by UTC day</span>
+  </div>
+  <p class="u-figures">
+    <span><b class="u-num">185</b> tasks</span>
+    <span><b class="u-num">2 h 54 min</b> median time in usine</span>
+    <span><b class="u-num">~$19.71</b> median price</span>
+  </p>
+  <svg class="u-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Scatter chart of the time each of the 185 tasks done from 7 November to 6 December 2026 took, with the median at 2 hours 54 minutes">
+    {
+      ticks.map((tick) => (
+        <>
+          <line x1={PAD.left} x2={W} y1={y(tick.v)} y2={y(tick.v)} class="u-grid" />
+          <text x={PAD.left - 8} y={y(tick.v) + 3} text-anchor="end" class="u-axis">{tick.label}</text>
+        </>
+      ))
+    }
+    {days.map((day) => <text x={x(day.d)} y={H - 4} class="u-axis">{day.label}</text>)}
+    <line x1={PAD.left} x2={W} y1={y(174)} y2={y(174)} class="u-median" />
+    {dots.map((dot) => <circle cx={dot.cx} cy={dot.cy} r="2.4" class="u-dotmark" />)}
+  </svg>
+  <div class="u-stats-foot">
+    <div>
+      <h4 class="u-section-title">Time per task</h4>
+      <div class="u-share" role="img" aria-label="Share of task time per loop">
+        {share.map((part) => <span style={`flex:${part.pct};background:${part.color}`} />)}
+      </div>
+      <ul class="u-legend">
+        {share.map((part) => (
+          <li>
+            <span class="u-swatch" style={`background:${part.color}`} />
+            {part.name} <span class="u-muted u-num">{part.under ? "under 1%" : `${part.pct}%`}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+    <div>
+      <h4 class="u-section-title">First time right</h4>
+      <p class="u-figures u-figures-col">
+        <span><b class="u-num">14%</b> of tasks</span>
+        <span><b class="u-num">0.8</b> operator actions per task</span>
+      </p>
+    </div>
+  </div>
+
+</div>

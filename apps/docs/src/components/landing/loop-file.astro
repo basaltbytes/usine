@@ -1,0 +1,251 @@
+---
+// A loop file beside the Flow node it becomes. A block of the file and the part of the node it
+// defines share a `data-part`, so pointing at one lights the other.
+import { labelColorOf, proseHtml, yamlHtml } from "./data.ts";
+import Chip from "./chip.astro";
+import Icon from "./icon.astro";
+import Mark from "./mark.astro";
+
+type Segment = { part?: string; name?: string; lines: string[] };
+type Row = { part: string; icon: string; when: string; pr?: boolean; add?: string[]; remove?: string[] };
+const kindIcon = { Issue: "issue", PR: "pr", Schedule: "loops" };
+type Detail = { part?: string; term: string; text: string };
+type Loop = {
+  name: string;
+  on: "Issue" | "PR" | "Schedule";
+  /** The label the loop starts on; a schedule loop has none. */
+  starts: string | null;
+  lane: string;
+  agent: string;
+  caption?: string;
+  skips?: string[];
+  segments: Segment[];
+  prompt: string[];
+  rows: Row[];
+  details: Detail[];
+};
+
+// The loop format of the loops reference and of the loop guides: issue, pull request, and schedule loops.
+const loops: Loop[] = [
+  {
+    name: "start-dev", on: "Issue", starts: "ready-for-agent", lane: "Ready · Added by hand", agent: "developer",
+    segments: [
+      {
+        part: "trigger", name: "Trigger",
+        lines: [
+          "trigger:",
+          "  on: issue",
+          "  label: ready-for-agent",
+          "  if: >-",
+          '    item.state == "OPEN" &&',
+          '    !item.closedByPullRequestsReferences.nodes.exists(pr, pr.state == "OPEN")',
+        ],
+      },
+      { part: "approval", name: "Approval", lines: ["approval: required"] },
+      { part: "agent", name: "Agent", lines: ["agent: developer"] },
+      { part: "ci", name: "CI policy", lines: ["ci:", "  fix_loop: basaltbytes-usine/act-on-findings", "  timeout_seconds: 1800"] },
+      { lines: ["labels:"] },
+      { part: "start", name: "Labels at start", lines: ["  on_start:", "    remove: [ready-for-agent]", "    add: [agent-in-progress]"] },
+      { part: "green", name: "Labels when CI passes", lines: ["  on_green:", "    remove: [agent-in-progress]", "    pull_request:", "      add: [ready-for-review]"] },
+    ],
+    prompt: [
+      "Complete issue #{{ item.number }}: {{ item.title }}.",
+      "Follow the repository instructions and open a non-draft pull request whose body closes the issue.",
+      "Run the required local checks and push. Do not merge the pull request.",
+    ],
+    rows: [
+      { part: "start", icon: "play", when: "At start", add: ["agent-in-progress"], remove: ["ready-for-agent"] },
+      { part: "green", icon: "check", when: "CI passes", remove: ["agent-in-progress"] },
+      { part: "green", icon: "check", when: "CI passes", pr: true, add: ["ready-for-review"] },
+    ],
+    details: [
+      { part: "approval", term: "Approval", text: "Always required" },
+      { part: "ci", term: "CI", text: "Waits for CI after the agent pushes, up to 30 minutes. A failure starts act-on-findings." },
+      { part: "prompt", term: "Preview", text: "Complete issue #1598: Walkthroughs: load file content on demand instead of storing it in the payload." },
+    ],
+  },
+  {
+    name: "review-pr", on: "PR", starts: "ready-for-review", lane: "Review", agent: "reviewer", skips: ["review-passed", "ready-to-merge"],
+    segments: [
+      {
+        part: "trigger", name: "Trigger",
+        lines: [
+          "trigger:",
+          "  on: pr",
+          "  label: ready-for-review",
+          "  without: [review-passed, ready-to-merge]",
+          '  if: item.state == "OPEN" && !item.isDraft && item.mergeable != "CONFLICTING"',
+        ],
+      },
+      { part: "agent", name: "Agent", lines: ["agent: reviewer"] },
+      { lines: ["labels:"] },
+      { part: "start", name: "Labels at start", lines: ["  on_start:", "    remove: [ready-for-review]"] },
+      { lines: ["  outcomes:"] },
+      {
+        part: "passed", name: "Outcome passed",
+        lines: ["    passed:", "      when: You posted the review and it has no blocking finding.", "      add: [ready-to-merge, needs-walkthrough]", "      remove: [agent-review-findings]"],
+      },
+      {
+        part: "findings", name: "Outcome findings",
+        lines: ["    findings:", "      when: You posted a review with at least one blocking finding.", "      add: [agent-review-findings]"],
+      },
+    ],
+    prompt: [
+      "Review PR #{{ item.number }} at {{ item.headRefOid }}.",
+      "Fetch and verify that commit, review it, and check the live head again before you post a COMMENT review.",
+      "Report merge conflicts as findings.",
+    ],
+    rows: [
+      { part: "start", icon: "play", when: "At start", remove: ["ready-for-review"] },
+      { part: "passed", icon: "flow", when: "passed", add: ["ready-to-merge", "needs-walkthrough"], remove: ["agent-review-findings"] },
+      { part: "findings", icon: "flow", when: "findings", add: ["agent-review-findings"] },
+    ],
+    details: [
+      { term: "Outcomes", text: "usine adds each outcome and its when line to the prompt. The agent starts its report with [usine:outcome passed] or [usine:outcome findings]." },
+      { part: "prompt", term: "Preview", text: "Review PR #1599 at d30da85b269fdf4e6a0b9bd975d45aed6e39e5fa." },
+    ],
+  },
+  {
+    name: "walkthrough", on: "PR", starts: "needs-walkthrough", lane: "No lane", agent: "developer",
+    segments: [
+      {
+        part: "trigger", name: "Trigger",
+        lines: ["trigger:", "  on: pr", "  label: needs-walkthrough", "  if: >-", "    !item.isDraft && item.changedFiles > 0"],
+      },
+      { part: "agent", name: "Agent", lines: ["agent: developer"] },
+      { part: "permissions", name: "Permissions", lines: ["permissions: read"] },
+      { part: "check", name: "Check run", lines: ["check: usine/walkthrough"] },
+      { lines: ["labels:"] },
+      { part: "start", name: "Labels at start", lines: ["  on_start:", "    remove: [needs-walkthrough]"] },
+      { lines: ["  outcomes:"] },
+      { part: "written", name: "Outcome written", lines: ["    written:", "      when: You wrote the walkthrough output for the head you were given."] },
+    ],
+    prompt: [
+      "Write a balade walkthrough of PR #{{ item.number }} at {{ item.headRefOid }}.",
+      "Validate it with balade check, then write .usine/outputs/walkthrough.json.",
+      "Leave Git history untouched: do not commit or push.",
+    ],
+    rows: [
+      { part: "start", icon: "play", when: "At start", remove: ["needs-walkthrough"] },
+      { part: "written", icon: "flow", when: "written" },
+    ],
+    details: [
+      { part: "check", term: "Check run", text: "usine/walkthrough on the pull request head: in progress while the attempt runs, success once the output is stored." },
+      { part: "permissions", term: "Access", text: "Read. The attempt reviews and comments, and GitHub blocks its code pushes." },
+      { part: "prompt", term: "Preview", text: "Write a balade walkthrough of PR #1599 at d30da85b269fdf4e6a0b9bd975d45aed6e39e5fa." },
+    ],
+  },
+  {
+    name: "weekly-dependencies", on: "Schedule", starts: null, lane: "", agent: "developer", caption: "Under Schedule loops",
+    segments: [
+      { part: "trigger", name: "Trigger", lines: ["trigger:", "  on: schedule", "  cron: 0 6 * * 1", "  tz: Europe/Paris", '  if: "true"'] },
+      { part: "agent", name: "Agent", lines: ["agent: developer"] },
+    ],
+    prompt: [
+      "Check {{ repo.name }} for outdated dependencies as of {{ item.tick.scheduledAtLocal }}.",
+      "Open one pull request with the updates and passing repository checks. Do not merge.",
+    ],
+    rows: [],
+    details: [
+      { part: "trigger", term: "Schedule", text: "Mondays at 06:00, Europe/Paris. One run opens for each selected repository." },
+      { term: "Board", text: "The runs appear under Runs without a card." },
+      { part: "prompt", term: "Preview", text: "Schedule loops run on ticks. There are no polled items to preview." },
+    ],
+  },
+];
+
+const segment = (part: string | undefined, name: string | undefined, html: string) =>
+  part === undefined
+    ? html
+    : `<span class="lf-seg" data-part="${part}" tabindex="0" role="group" aria-label="${name}">${html}</span>`;
+const fence = `<span class="ln"><span class="c">---</span></span>`;
+const code = (loop: Loop) =>
+  [
+    fence,
+    ...loop.segments.map((entry) => segment(entry.part, entry.name, yamlHtml(entry.lines))),
+    fence,
+    `<span class="ln"> </span>`,
+    segment("prompt", "Prompt", proseHtml(loop.prompt)),
+  ].join("\n");
+---
+
+<div class="lf" data-tabs>
+  <div class="lf-bar">
+    <span class="u-mono lf-path">projects/basaltbytes-usine/loops/</span>
+    <div class="lf-tabs" role="tablist" aria-label="Loop files">
+      {
+        loops.map((loop, index) => (
+          <button type="button" role="tab" class="lf-tab u-mono" data-tab={loop.name} aria-selected={index === 0 ? "true" : "false"}>
+            {loop.name}.md
+          </button>
+        ))
+      }
+    </div>
+  </div>
+  {
+    loops.map((loop, index) => (
+      <div class="lf-panel" data-panel={loop.name} data-link hidden={index > 0}>
+        <pre class="lf-code" tabindex="0" aria-label={`${loop.name}.md`}><code set:html={code(loop)} /></pre>
+        <div class="lf-node">
+          <p class="u-caps">{loop.caption ?? "In the Flow view"}</p>
+          {loop.starts !== null && (
+            <>
+              <div class="u-flow-label" data-part="trigger" style={`--c:${labelColorOf(loop.starts)}`}>
+                <span class="u-flow-label-name">
+                  <span>{loop.starts}</span>
+                  <Icon name={kindIcon[loop.on]} size={14} />
+                </span>
+                <span class="u-muted u-xs">{loop.lane}</span>
+              </div>
+              <span class="lf-wire" style={`--c:${labelColorOf(loop.starts)}`} aria-hidden="true" />
+            </>
+          )}
+          <div class="u-flow-loop">
+            <div class="u-flow-loop-head">
+              <span class="u-flow-loop-name">
+                <span class="u-mono">{loop.name}</span>
+                <span class="u-muted u-xs" data-part="trigger"><Icon name={kindIcon[loop.on]} size={14} />{loop.on}</span>
+              </span>
+              <span class="u-muted u-xs u-flow-loop-agent" data-part="agent">
+                {loop.agent}
+                <Mark harness="claude" />
+                <span class="u-mono">claude-opus-5-5</span>
+              </span>
+            </div>
+            {loop.skips && (
+              <p class="u-flow-skips" data-part="trigger">
+                <span class="u-muted">Skips items with</span>
+                {loop.skips.map((name) => <Chip name={name} as="token" />)}
+              </p>
+            )}
+            <ul>
+              {loop.rows.map((row) => (
+                <li data-part={row.part}>
+                  <span class="u-flow-when">
+                    <Icon name={row.icon} size={14} class="u-faint" />
+                    {row.when}
+                    {row.pr && <span class="u-muted"><Icon name="pr" size={14} />PR</span>}
+                  </span>
+                  <span class="u-flow-changes">
+                    {(row.add ?? []).map((name) => <Chip name={name} as="token" sign="+" />)}
+                    {(row.remove ?? []).map((name) => <Chip name={name} as="token" sign="-" />)}
+                    {!row.add && !row.remove && <span class="u-muted">No label changes</span>}
+                  </span>
+                </li>
+              ))}
+              {loop.rows.length === 0 && <li class="u-muted lf-none">No label changes</li>}
+            </ul>
+          </div>
+          <dl class="lf-details">
+            {loop.details.map((detail) => (
+              <div data-part={detail.part}>
+                <dt>{detail.term}</dt>
+                <dd>{detail.text}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </div>
+    ))
+  }
+</div>

@@ -1,0 +1,962 @@
+---
+// The landing page: a replica of the web UI that replays one real task, then the loop format, a
+// walkthrough, and the quickstart, each as a part of the product the visitor can operate.
+import Board from "./board.astro";
+import Config from "./config.astro";
+import Flow from "./flow.astro";
+import Foot from "./foot.astro";
+import { yamlHtml } from "./data.ts";
+import Icon from "./icon.astro";
+import Install from "./install.astro";
+import LoopFile from "./loop-file.astro";
+import Mark from "./mark.astro";
+import Nav from "./nav.astro";
+import Note from "./note.astro";
+import Start from "./start.astro";
+import Stats from "./stats.astro";
+import Task from "./task.astro";
+import Tasks from "./tasks.astro";
+import Walkthrough from "./walkthrough.astro";
+
+const views = [
+  { id: "overview", crumbs: ["Overview"] },
+  { id: "board", crumbs: ["basaltbytes/usine"] },
+  { id: "tasks", crumbs: ["basaltbytes/usine", "Tasks"] },
+  { id: "loops", crumbs: ["basaltbytes/usine", "Loops"] },
+  { id: "agents", crumbs: ["Instance", "Agents"] },
+  { id: "workers", crumbs: ["Instance", "Workers"] },
+  { id: "task", crumbs: ["basaltbytes/usine", "Tasks", "Issue #1598"] },
+];
+const harnesses = [
+  { id: "claude", label: "Claude Code", login: "Claude subscription" },
+  { id: "codex", label: "Codex", login: "ChatGPT subscription" },
+  { id: "opencode", label: "OpenCode", login: "API key" },
+  { id: "pi", label: "Pi", login: "API keys and subscriptions" },
+];
+const declares = [
+  { key: "trigger.on", text: "An issue, a pull request, or a schedule" },
+  { key: "trigger.if", text: "Any condition on the item, as a CEL expression" },
+  { key: "approval", text: "None, required, or an expression that decides" },
+  { key: "labels", text: "Label changes at start, on a question, on a blocker" },
+  { key: "labels.outcomes", text: "Named endings the agent reports, each with its labels" },
+  { key: "ci", text: "Wait for CI after a push and hand failures to a fix loop" },
+  { key: "check", text: "A check run on the pull request head" },
+  { key: "permissions", text: "Write, or read with code pushes blocked" },
+  { key: "priority", text: "Which queued run takes the next worker slot" },
+  { key: "max_cycles", text: "How many runs one item may open before you reset it" },
+  { key: "selector", text: "Which repositories of the project it applies to" },
+];
+const agentFile = ["---", "harness: claude", "model: claude-opus-5-5", "effort: high", "---"];
+const workerFile = ["workers:", "  - name: local", "    kind: local", "    max_concurrent_attempts: 2"];
+// One tick per stage of the replay, in the color of the label the task carries at that stage.
+const ticks = ["#a6e3a1", "#f9e2af", "#89b4fa", "#f38ba8", "#89b4fa", "#cba6f7", "#cdd6f4"];
+const facts = [
+  {
+    term: "Agents",
+    text: "An agent is one file too: a harness, a model, and its instructions. Claude Code, Codex, OpenCode, and Pi run side by side, each on the subscription or API key you already have. None is the default.",
+    link: { href: "/reference/configuration/agents/", label: "Agents reference" },
+  },
+  {
+    term: "Approvals and questions",
+    text: "A loop with approval: required waits for you. Approvals, failures, and questions appear in Needs attention and as a GitHub comment, and a reaction from your phone is enough to answer.",
+    link: { href: "/guides/follow-a-run/", label: "Follow a run" },
+  },
+  {
+    term: "Workers",
+    text: "The orchestrator runs on your machine. Attempts run on the local worker, on SSH hosts, or on a machine provisioned for each attempt. usine installs from npm and is licensed under the GNU AGPL-3.0.",
+    link: { href: "/guides/workers/", label: "Workers and hosting" },
+  },
+];
+---
+
+<div class="lp">
+  <Nav />
+  <main>
+    <section class="wrap lp-hero">
+      <h1>Coding agents on your GitHub repos, run by loops you write.</h1>
+      <div class="lp-hero-row">
+        <p class="lp-lead">
+          usine watches the issues and pull requests of the repositories you register. A loop you write decides which
+          ones start a run with{" "}
+          {
+            harnesses.map((harness, i) => (
+              <>
+                {i === harnesses.length - 1 ? ", or " : i > 0 ? ", " : ""}
+                <span class="lp-harness"><Mark harness={harness.id} size={13} /> {harness.label}</span>
+              </>
+            ))
+          }
+          , on your machine or on remote workers.
+        </p>
+        <div class="lp-actions">
+          <a class="btn btn-primary" href="/get-started/quickstart/">Start locally in 2 minutes</a>
+          <Install />
+        </div>
+      </div>
+    </section>
+
+    <section
+      id="app"
+      class="lp-stage"
+      aria-label="The usine interface, replaying a task"
+      data-story="1"
+      data-auto={JSON.stringify({ 2: 3600, 3: 3400, 4: 3400, 5: 3400 })}
+      data-tabs
+    >
+      <div class="u-app">
+        <aside class="u-side">
+          <p class="u-side-brand">
+            <svg width="16" height="16" viewBox="0 0 64 64" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="4" fill="#585b70"></rect>
+              <rect x="4" y="24" width="16" height="16" rx="4" fill="#6c7086"></rect>
+              <rect x="4" y="44" width="16" height="16" rx="4" fill="#7f849c"></rect>
+              <rect x="24" y="44" width="16" height="16" rx="4" fill="#9399b2"></rect>
+              <rect x="44" y="44" width="16" height="16" rx="4" fill="#a6adc8"></rect>
+              <rect x="44" y="24" width="16" height="16" rx="4" fill="#bac2de"></rect>
+              <rect x="44" y="4" width="16" height="16" rx="4" fill="#cdd6f4"></rect>
+              <circle cx="32" cy="32" r="6" fill="#cba6f7"></circle>
+            </svg>
+            usine
+          </p>
+          <nav class="u-side-nav" aria-label="usine views">
+            <button type="button" class="u-side-item" data-nav data-tab="overview">
+              <Icon name="overview" /> Overview
+              <span class="u-side-count u-needs u-num" data-from="1" data-until="1">1</span>
+              <span class="u-side-count u-muted u-num" data-not="1">0</span>
+            </button>
+            <p class="u-side-group">Projects</p>
+            <p class="u-side-item u-side-static"><span class="u-repo-mark" aria-hidden="true">b</span> basaltbytes/usine</p>
+            <button type="button" class="u-side-item u-side-sub" data-nav data-tab="board" aria-current="page">
+              <Icon name="board" /> Board
+            </button>
+            <button type="button" class="u-side-item u-side-sub" data-nav data-tab="tasks">
+              <Icon name="tasks" /> Tasks
+            </button>
+            <button type="button" class="u-side-item u-side-sub" data-nav data-tab="loops">
+              <Icon name="loops" /> Loops
+            </button>
+            <p class="u-side-group">Instance</p>
+            <button type="button" class="u-side-item" data-nav data-tab="agents">
+              <Icon name="agents" /> Agents
+            </button>
+            <button type="button" class="u-side-item" data-nav data-tab="workers">
+              <Icon name="workers" /> Workers
+            </button>
+          </nav>
+          <p class="u-side-live"><span class="u-dot" data-state="done"></span> Live</p>
+        </aside>
+
+        <div class="u-panel">
+          <header class="u-head">
+            <Icon name="sidebar" class="u-faint" />
+            {
+              views.map((view) => (
+                <p class="u-crumbs" data-tab-text={view.id} hidden={view.id !== "board"}>
+                  {view.crumbs.map((crumb, i) => (
+                    <>
+                      {i > 0 && <Icon name="chevron" size={12} class="u-faint" />}
+                      <span class:list={[i === view.crumbs.length - 1 && "u-crumb-here"]}>{crumb}</span>
+                    </>
+                  ))}
+                </p>
+              ))
+            }
+          </header>
+          <div class="u-view" data-panel="overview" hidden>
+            <div class="u-page-title"><h3>Overview</h3></div>
+            <div class="lp-needs">
+              <h4 class="u-section-title">
+                Needs attention
+                <span class="u-needs u-num" data-from="1" data-until="1">1</span>
+                <span class="u-muted u-num" data-not="1">0</span>
+              </h4>
+              <div class="lp-need" data-from="1" data-until="1">
+                <span class="u-dot" data-state="waiting"></span>
+                <p>
+                  <span class="u-mono">start-dev</span> waits for approval on{" "}
+                  <span class="u-ref"><Icon name="issue" size={14} />#1598</span>{" "}
+                  Walkthroughs: load file content on demand instead of storing it in the payload
+                </p>
+                <button type="button" class="u-btn u-btn-primary" data-go="2">Approve</button>
+              </div>
+              <p class="u-muted" data-not="1">No run is waiting for you.</p>
+            </div>
+            <Stats />
+          </div>
+          <div class="u-view" data-panel="board">
+            <Board openTask />
+          </div>
+          <div class="u-view" data-panel="tasks" hidden>
+            <Tasks openTask />
+          </div>
+          <div class="u-view u-view-flush" data-panel="loops" hidden>
+            <p class="u-muted lp-flow-hint">Select a loop to see the labels it reads and writes.</p>
+            <Flow />
+          </div>
+          <div class="u-view" data-panel="agents" hidden>
+            <Config view="agents" />
+          </div>
+          <div class="u-view" data-panel="workers" hidden>
+            <Config view="workers" />
+          </div>
+          <div class="u-view" data-panel="task" hidden>
+            <Task />
+          </div>
+        </div>
+      </div>
+      <div class="wrap lp-replay">
+        <div class="lp-ticks" aria-hidden="true">
+          {ticks.map((color) => <span style={`--c:${color}`} />)}
+        </div>
+        <Note />
+        <button type="button" class="btn btn-quiet btn-small" data-tab="task" data-from="6" data-until="6" hidden>Open the task</button>
+        <button type="button" class="btn btn-quiet btn-small" data-go="1" data-from="2" hidden>Restart</button>
+      </div>
+    </section>
+
+    <section class="wrap lp-loops" aria-labelledby="lp-loops-title">
+      <div class="lp-loops-head">
+        <h2 id="lp-loops-title">A loop is a file</h2>
+        <div>
+          <p>
+            The YAML names the trigger, the label changes, and the agent. The text under it is the prompt. Select a block
+            of the file to see what it becomes in the Flow view.
+          </p>
+          <p>
+            usine imports the file once, then keeps each change as a revision. Edit a loop in the Flow view, with{" "}
+            <code>usine config edit loop</code>, or export the folder, change it, and import it again.
+          </p>
+          <p class="lp-links">
+            <a class="text-link" href="/reference/configuration/loops/">Loop reference</a>
+            <a class="text-link" href="/reference/configuration/expressions/">Expressions</a>
+            <a class="text-link" href="/reference/configuration/import-export/">Import and export</a>
+          </p>
+        </div>
+      </div>
+      <LoopFile />
+      <div class="lp-declares">
+        <div>
+          <h3>What a loop can declare</h3>
+          <p>
+            None of this is built in. usine&rsquo;s own repository runs on six loops like these, and each one is a file
+            you could rewrite.
+          </p>
+        </div>
+        <dl>
+          {
+            declares.map((entry) => (
+              <div>
+                <dt class="u-mono">{entry.key}</dt>
+                <dd>{entry.text}</dd>
+              </div>
+            ))
+          }
+        </dl>
+      </div>
+    </section>
+
+    <section class="wrap lp-loops" aria-labelledby="lp-walk-title">
+      <div class="lp-loops-head">
+        <h2 id="lp-walk-title">A walkthrough of every pull request</h2>
+        <div>
+          <p>
+            When a review passes, a loop writes a walkthrough of the diff: the design idea first, then each part of the
+            change in reading order, with the code next to the explanation.
+          </p>
+          <p>
+            You mark sections as you read them. A pull request that an agent wrote stays one you understand before you
+            merge it.
+          </p>
+          <p class="lp-links">
+            <a class="text-link" href="/guides/review-fix-loops/#add-a-walkthrough-loop">Add a walkthrough loop</a>
+            <a class="text-link" href="https://balade.dev">Built with balade</a>
+          </p>
+        </div>
+      </div>
+      <div class="lp-walk">
+        <p class="lp-walk-bar">
+          <span class="u-ref"><Icon name="merge" size={14} />#1599</span>
+          <span class="u-truncate">Walkthroughs: load file content on demand by blob SHA</span>
+          <span class="u-muted u-xs u-num">30 files changed <span class="u-add">+26186</span> <span class="u-del">&minus;8941</span></span>
+        </p>
+        <div class="lp-walk-panel">
+          <Walkthrough open="read-path" />
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap lp-facts" aria-labelledby="lp-facts-title">
+      <h2 id="lp-facts-title">The rest of the instance</h2>
+      <dl>
+        {
+          facts.map((fact) => (
+            <div>
+              <dt>{fact.term}</dt>
+              <dd>
+                <p>{fact.text}</p>
+                <a class="text-link" href={fact.link.href}>{fact.link.label}</a>
+              </dd>
+              {fact.term === "Agents" && (
+                <dd class="lp-spec" role="img" aria-label="The reviewer agent file: harness claude, model claude-opus-5-5, effort high">
+                  <p class="lp-file u-mono">agents/reviewer.md</p>
+                  <pre class="lp-code"><code set:html={yamlHtml(agentFile)} /></pre>
+                </dd>
+              )}
+              {fact.term === "Approvals and questions" && (
+                <dd class="lp-spec" role="img" aria-label="start-dev waits for approval, answered with a thumbs up reaction">
+                  <p class="lp-row lp-row-needs">
+                    <span class="lp-row-name">
+                      <span class="u-dot" data-state="waiting" />
+                      <span class="u-mono">start-dev</span>
+                      <span class="u-needs">Waiting for approval</span>
+                    </span>
+                    <span class="lp-react"><Icon name="thumb" size={14} /> <span class="u-num">1</span></span>
+                  </p>
+                </dd>
+              )}
+              {fact.term === "Workers" && (
+                <dd class="lp-spec" role="img" aria-label="A local worker with two slots in usine.yaml, and the two slots it shows on the Workers page">
+                  <p class="lp-file u-mono">usine.yaml</p>
+                  <pre class="lp-code"><code set:html={yamlHtml(workerFile)} /></pre>
+                  <p class="lp-row">
+                    <span class="lp-row-name u-mono">local</span>
+                    <span class="u-slots"><i /><i /><span class="u-num u-muted">0 of 2</span></span>
+                  </p>
+                </dd>
+              )}
+            </div>
+          ))
+        }
+      </dl>
+    </section>
+
+    <section class="wrap lp-loops lp-proof" aria-labelledby="lp-proof-title">
+      <div class="lp-loops-head">
+        <h2 id="lp-proof-title">The instance that builds usine</h2>
+        <div>
+          <p>
+            usine&rsquo;s own repository is worked by one instance with six loops. These figures cover 7 November to
+            6 December 2026, as its Overview page reported them.
+          </p>
+          <dl class="lp-figures">
+            <div>
+              <dt class="u-num">185</dt>
+              <dd>tasks done</dd>
+            </div>
+            <div>
+              <dt class="u-num">2 h 54 min</dt>
+              <dd>median time per task</dd>
+            </div>
+            <div>
+              <dt class="u-num">0.8</dt>
+              <dd>operator actions per task</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap lp-loops lp-start" aria-labelledby="lp-start-title">
+      <div class="lp-start-head">
+        <div>
+          <h2 id="lp-start-title">Start with the login you already have</h2>
+          <p>
+            The quickstart runs one loop on your machine with your Claude Code, Codex, or Pi login, and ends with your
+            first approved pull request.
+          </p>
+        </div>
+        <a class="btn btn-primary" href="/get-started/quickstart/">Open the quickstart</a>
+      </div>
+      <Start />
+    </section>
+  </main>
+  <Foot />
+</div>
+
+<style is:global>
+  .lp-hero {
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+    padding-block: 5.5rem 3.5rem;
+  }
+
+  .lp-hero-row {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.5rem;
+  }
+
+  .lp-hero h1 {
+    font-size: clamp(2.5rem, 5.4vw, 4rem);
+    font-weight: 560;
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+  }
+
+  .lp-lead {
+    max-width: 60ch;
+    font-size: 1.0625rem;
+    color: var(--subtext1);
+  }
+
+  .lp-harness {
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .lp-actions {
+    display: flex;
+    max-width: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .lp-actions .cmd {
+    min-width: 0;
+  }
+
+  .lp-stage {
+    width: min(100% - 2rem, 76rem);
+    margin-inline: auto;
+  }
+
+  .lp .u-app {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    height: 38rem;
+    border: 1px solid var(--stroke);
+    /* The panel inside has a 10px radius and sits 8px in, so the frame takes 18px. */
+    border-radius: 18px;
+    background: var(--mantle);
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .lp .u-side {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.875rem 0.5rem 0.75rem;
+    color: var(--subtext1);
+  }
+
+  .lp .u-side-brand,
+  .lp .u-side-live {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-inline: 0.5rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .lp .u-side-live {
+    margin-top: auto;
+    font-weight: 400;
+    color: var(--subtext1);
+  }
+
+  .lp .u-side-nav {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .lp .u-side-group {
+    padding: 1rem 0.5rem 0.35rem;
+    font-size: 0.75rem;
+    color: var(--subtext0);
+  }
+
+  .lp .u-side-item {
+    display: flex;
+    width: 100%;
+    height: 2rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 0.5rem;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .lp button.u-side-item {
+    cursor: pointer;
+    transition:
+      background-color 150ms ease-out,
+      color 150ms ease-out;
+  }
+
+  .lp .u-side-item:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .lp .u-side-sub {
+    padding-inline-start: 1.75rem;
+  }
+
+  .lp .u-side-item[aria-current] {
+    background: var(--surface0);
+    color: var(--text);
+  }
+
+  .lp .u-side-count {
+    margin-inline-start: auto;
+    font-size: 0.75rem;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .lp button.u-side-item:not([aria-current]):hover {
+      background: color-mix(in srgb, var(--surface0) 55%, transparent);
+      color: var(--text);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .lp .u-side-item {
+      height: 2.75rem;
+    }
+  }
+
+  .lp .u-panel {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    margin: 0.5rem 0.5rem 0.5rem 0;
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    background: var(--base);
+    overflow: hidden;
+  }
+
+  .lp .u-view {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding: 1.25rem 1.25rem 1.5rem;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--surface1) transparent;
+  }
+
+  .lp .u-view-flush {
+    gap: 0;
+    padding: 0;
+  }
+
+  .lp-flow-hint {
+    padding: 0.9rem 1.25rem 0;
+  }
+
+  .lp-needs {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .lp-need {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 8px;
+    background: var(--mantle);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--peach) 45%, transparent);
+  }
+
+  .lp-need p {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .lp-replay {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 1rem;
+    min-height: 3.25rem;
+    padding-top: 0.75rem;
+  }
+
+  .lp-replay .story-note {
+    min-width: 0;
+    flex: 1 1 24rem;
+  }
+
+  .lp-ticks {
+    display: flex;
+    gap: 3px;
+  }
+
+  .lp-ticks span {
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--surface1);
+    transition: background-color 200ms ease-out;
+  }
+
+  .lp-stage[data-stage="1"] .lp-ticks span:nth-child(-n + 1),
+  .lp-stage[data-stage="2"] .lp-ticks span:nth-child(-n + 2),
+  .lp-stage[data-stage="3"] .lp-ticks span:nth-child(-n + 3),
+  .lp-stage[data-stage="4"] .lp-ticks span:nth-child(-n + 4),
+  .lp-stage[data-stage="5"] .lp-ticks span:nth-child(-n + 5),
+  .lp-stage[data-stage="6"] .lp-ticks span:nth-child(-n + 6),
+  .lp-stage[data-stage="7"] .lp-ticks span:nth-child(-n + 7) {
+    background: var(--c);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lp-ticks span {
+      transition: none;
+    }
+  }
+
+  .lp-loops {
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+    padding-top: 6rem;
+  }
+
+  .lp-loops-head {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    gap: 0.75rem 3.5rem;
+  }
+
+  .lp-loops-head h2 {
+    font-size: 1.5rem;
+    font-weight: 560;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+  }
+
+  .lp-loops-head > div {
+    display: flex;
+    max-width: 62ch;
+    flex-direction: column;
+    gap: 0.75rem;
+    color: var(--subtext1);
+  }
+
+  .lp-loops-head code {
+    padding: 0.08rem 0.3rem;
+    border: 1px solid var(--hairline);
+    border-radius: 4px;
+    background: var(--mantle);
+    font-family: var(--mono);
+    font-size: 0.8em;
+    color: var(--text);
+  }
+
+  .lp-declares {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    gap: 1rem 3.5rem;
+    padding-top: 0.5rem;
+  }
+
+  .lp-declares h3 {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .lp-declares > div p {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--subtext0);
+  }
+
+  .lp-declares dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 3rem;
+    margin: 0;
+  }
+
+  .lp-declares dl > div {
+    display: grid;
+    grid-template-columns: 8.5rem minmax(0, 1fr);
+    gap: 0.75rem;
+    padding-block: 0.55rem;
+    border-top: 1px solid var(--hairline);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .lp-declares dt {
+    padding-top: 0.1rem;
+    color: var(--blue);
+  }
+
+  .lp-declares dd {
+    margin: 0;
+    color: var(--subtext1);
+  }
+
+  .lp-walk {
+    border: 1px solid var(--stroke);
+    border-radius: 18px;
+    background: var(--mantle);
+    overflow: hidden;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+  }
+
+  .lp-walk-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 2.75rem;
+    padding: 0.25rem 1.25rem 0;
+    font-weight: 500;
+  }
+
+  .lp-walk-bar .u-muted {
+    margin-inline-start: auto;
+    flex-shrink: 0;
+    font-weight: 400;
+  }
+
+  .lp-walk-panel {
+    margin: 0 0.5rem 0.5rem;
+    padding: 1.25rem;
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    background: var(--base);
+  }
+
+  .lp-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1.5rem;
+  }
+
+  .lp-file {
+    color: var(--subtext0);
+  }
+
+  .lp-code {
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    background: var(--mantle);
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    line-height: 1.25rem;
+  }
+
+  .lp-code .k {
+    color: var(--blue);
+  }
+
+  .lp-code .v {
+    color: var(--green);
+  }
+
+  .lp-code .c {
+    color: var(--overlay0);
+  }
+
+  .lp-facts {
+    padding-block: 5rem 4rem;
+  }
+
+  .lp-facts h2,
+  .lp-start h2 {
+    font-size: 1.5rem;
+    font-weight: 560;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+  }
+
+  .lp-facts dl {
+    margin: 2rem 0 0;
+  }
+
+  .lp-facts dl > div {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr) 21rem;
+    gap: 0.75rem 3.5rem;
+    padding-block: 1.5rem 1rem;
+    border-top: 1px solid var(--hairline);
+  }
+
+  .lp-spec {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding-top: 0.2rem;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    user-select: none;
+  }
+
+  .lp-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .lp-row {
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 1.5rem;
+  }
+
+  .lp-row-name {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.45rem;
+    white-space: nowrap;
+  }
+
+  .lp-react {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    height: 1.5rem;
+    padding: 0 0.5rem;
+    border: 1px solid color-mix(in srgb, var(--blue) 50%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--blue) 14%, transparent);
+  }
+
+  .lp-facts dt {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .lp-facts dd {
+    margin: 0;
+  }
+
+  .lp-facts dd p {
+    max-width: 60ch;
+    color: var(--subtext1);
+  }
+
+  .lp-figures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.25rem 3.5rem;
+    margin: 0.75rem 0 0;
+  }
+
+  .lp-figures dt {
+    font-size: 2.25rem;
+    font-weight: 560;
+    line-height: 1.1;
+    letter-spacing: -0.035em;
+    font-optical-sizing: auto;
+    color: var(--text);
+  }
+
+  .lp-figures dd {
+    margin: 0.3rem 0 0;
+    font-size: 0.875rem;
+    color: var(--subtext0);
+  }
+
+  .lp-proof {
+    padding-block: 1rem 0;
+  }
+
+  .lp-start {
+    padding-block: 6rem 6rem;
+  }
+
+  .lp-start-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1.25rem 3rem;
+  }
+
+  .lp-start-head h2 {
+    font-size: clamp(1.75rem, 3.4vw, 2.5rem);
+    font-weight: 560;
+    line-height: 1.1;
+    letter-spacing: -0.035em;
+  }
+
+  .lp-start-head p {
+    max-width: 56ch;
+    margin-top: 0.75rem;
+    color: var(--subtext1);
+  }
+
+  @media (max-width: 60rem) {
+    .lp-hero {
+      padding-block: 3rem 2rem;
+    }
+
+    .lp .u-app {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto minmax(0, 1fr);
+      height: 44rem;
+    }
+
+    .lp .u-side {
+      padding: 0.5rem;
+    }
+
+    .lp .u-side-brand,
+    .lp .u-side-live,
+    .lp .u-side-group,
+    .lp .u-side-static,
+    .lp .u-side-count {
+      display: none;
+    }
+
+    .lp .u-side-nav {
+      flex-direction: row;
+      gap: 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .lp .u-side-item {
+      width: auto;
+      height: 2.75rem;
+      flex-shrink: 0;
+      padding-inline: 0.75rem;
+    }
+
+    .lp .u-panel {
+      margin: 0 0.5rem 0.5rem;
+    }
+
+    .lp-facts dl > div,
+    .lp-loops-head,
+    .lp-declares,
+    .lp-declares dl {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .lp-walk-bar .u-muted {
+      display: none;
+    }
+
+    .lp-spec {
+      max-width: 22rem;
+      padding-top: 0.5rem;
+    }
+  }
+</style>

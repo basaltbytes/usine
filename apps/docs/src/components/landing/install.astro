@@ -1,0 +1,16 @@
+---
+import Icon from "./icon.astro";
+
+interface Props {
+  command?: string;
+}
+const { command = "npm install --global @usine/server" } = Astro.props;
+---
+
+<div class="cmd">
+  <code><span class="cmd-prompt" aria-hidden="true">$</span>{command}</code>
+  <button type="button" class="cmd-copy" data-copy={command} aria-label="Copy install command">
+    <Icon name="copy" size={14} />
+    <span data-copy-label>Copy</span>
+  </button>
+</div>

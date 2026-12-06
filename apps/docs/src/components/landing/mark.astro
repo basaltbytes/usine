@@ -1,0 +1,34 @@
+---
+import { MarkColor } from "@usine/core/agent/mark";
+import { anthropic, openai, opencodeGo } from "@usine/core/agent/provider";
+import { Option, Schema } from "effect";
+
+interface Props {
+  harness: string;
+  size?: number;
+}
+const { harness, size = 14 } = Astro.props;
+
+// Each harness shows the mark of the vendor behind it. Pi has none.
+const vendors = new Map(Object.entries({ claude: anthropic, codex: openai, opencode: opencodeGo }));
+const brand = Option.getOrUndefined(Option.flatMap(Option.fromNullishOr(vendors.get(harness)), (vendor) => vendor.mark));
+// The page is dark, so it takes the drawing for dark backgrounds when the vendor publishes one.
+const drawing =
+  brand === undefined ? undefined : brand.dark === "light" || brand.dark === "light-on-tile" ? brand.light : brand.dark;
+const isColor = Schema.is(MarkColor);
+---
+
+{
+  drawing && (
+    <svg class="u-mark" width={size} height={size} viewBox={drawing.viewBox.join(" ")} aria-hidden="true" focusable="false">
+      {drawing.paths.map((path) => (
+        <path
+          d={path.d}
+          fill={isColor(path.fill) ? path.fill : path.fill.stops[0].color}
+          fill-opacity={path.opacity}
+          fill-rule={path.fillRule}
+        />
+      ))}
+    </svg>
+  )
+}
