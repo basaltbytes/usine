@@ -3,6 +3,7 @@ import { Context, Effect, type Layer, type Scope } from "effect";
 
 import type { AttentionAcknowledgements } from "../../src/attention/attention.ts";
 import type { BoardMoves } from "../../src/board-moves/board-moves.ts";
+import type { PullRequestMerges } from "../../src/pull-request-merges/pull-request-merges.ts";
 import type { CursorStore } from "../../src/cursor/cursor.ts";
 import type { CycleBudgets } from "../../src/cycle-budget/cycle-budget.ts";
 import type { EnginePersistenceError } from "../../src/engine/error.ts";
@@ -36,6 +37,7 @@ export class WriteFailures extends Context.Service<
 export type PersistencePorts =
   | AttentionAcknowledgements
   | BoardMoves
+  | PullRequestMerges
   | CursorStore
   | CycleBudgets
   | ItemProjectionReader

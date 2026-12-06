@@ -567,6 +567,23 @@ export const boardMoves = snakeCase.table(
   ],
 );
 
+/** The pull requests that members merged through usine, each recorded after GitHub merged it. */
+export const pullRequestMerges = snakeCase.table(
+  "usine_pull_request_merges",
+  {
+    mergeId: integer({ mode: "number" }).primaryKey({ autoIncrement: true }),
+    repository: text().$type<RepositoryName>().notNull(),
+    itemKey: text().$type<ItemKey>().notNull(),
+    pullRequest: integer({ mode: "number" }).notNull(),
+    head: text().notNull(),
+    commit: text().notNull(),
+    method: text().notNull(),
+    mergedBy: text().notNull(),
+    mergedAt: text().notNull(),
+  },
+  (table) => [index("usine_pull_request_merges_item").on(table.itemKey, table.mergedAt)],
+);
+
 /**
  * The label changes that usine applied, or failed to apply, to a Run's Item for its Loop's
  * `labels`, so that the operator surfaces tell them apart from the Agent's changes.

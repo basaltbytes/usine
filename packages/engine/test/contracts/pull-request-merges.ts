@@ -1,0 +1,48 @@
+import { assert, describe, it } from "@effect/vitest";
+import { ItemKey, ItemNumber } from "@usine/core/item";
+import { CommitSha } from "@usine/core/repository";
+import { DateTime, Effect } from "effect";
+
+import {
+  PullRequestMergeRecord,
+  PullRequestMerges,
+} from "../../src/pull-request-merges/pull-request-merges.ts";
+import { lifecycleSubmission } from "../store/fixtures.ts";
+import { type PersistenceAdapter, withPersistence } from "./adapter.ts";
+
+export const pullRequestMergesContract = (adapter: PersistenceAdapter) => {
+  describe(`${adapter.name} PullRequestMerges contract`, () => {
+    it.effect("returns the merges of the requested pull requests, oldest first", () =>
+      withPersistence(
+        adapter,
+        Effect.gen(function* () {
+          const merges = yield* PullRequestMerges;
+          const later = PullRequestMergeRecord.make({
+            repository: lifecycleSubmission.repository,
+            itemKey: lifecycleSubmission.itemKey,
+            pullRequest: ItemNumber.make(42),
+            head: CommitSha.make("a".repeat(40)),
+            commit: CommitSha.make("b".repeat(40)),
+            method: "squash",
+            mergedBy: "octocat",
+            mergedAt: lifecycleSubmission.event.receivedAt,
+          });
+          const earlier = PullRequestMergeRecord.make({
+            ...later,
+            method: "rebase",
+            mergedAt: DateTime.subtract(later.mergedAt, { seconds: 1 }),
+          });
+          const other = PullRequestMergeRecord.make({
+            ...later,
+            itemKey: ItemKey.make("github:acme/other:pr:7"),
+          });
+          yield* merges.record(later);
+          yield* merges.record(earlier);
+          yield* merges.record(other);
+          assert.deepStrictEqual(yield* merges.forItems([later.itemKey]), [earlier, later]);
+          assert.deepStrictEqual(yield* merges.forItems([]), []);
+        }),
+      ),
+    );
+  });
+};

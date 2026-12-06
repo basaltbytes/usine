@@ -31,6 +31,7 @@ import {
 } from "../repository-label-projection/repository-label-projection.ts";
 import { LoopControl } from "../loop-control/loop-control.ts";
 import { BoardMoves } from "../board-moves/board-moves.ts";
+import type { PullRequestMerges } from "../pull-request-merges/pull-request-merges.ts";
 import { CycleBudgets } from "../cycle-budget/cycle-budget.ts";
 import { layerWithDatabase, type RunEngine } from "../engine/engine.ts";
 import { UnconfirmedStops } from "../engine/unconfirmed-stops.ts";
@@ -172,6 +173,7 @@ export const layer = (
 ): Layer.Layer<
   | AttentionAcknowledgements
   | BoardMoves
+  | PullRequestMerges
   | CursorStore
   | CycleBudgets
   | ItemProjectionReader
