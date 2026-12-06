@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { jsonKey } from "@usine/core/json-key";
 import { ActingMember, OperatorLogin } from "@usine/core/operator";
 import { Operator, OperatorObservation } from "@usine/orchestrator/operator";
-import { Context, Effect, Layer, Option, Ref } from "effect";
+import { Context, Effect, Layer, Option, Ref, type Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { RequestCredentialKind } from "../src/auth/http.ts";
 import { apiRoutes } from "../src/http.ts";
@@ -59,15 +59,11 @@ it.live("keeps each member's review marks to them, and refuses another commit's 
     yield* Effect.addFinalizer(() =>
       Effect.promise(() => Promise.all(Object.values(apps).map((app) => app.dispose()))),
     );
-    const call = (as: keyof typeof apps, method: "GET" | "PUT", body?: unknown) =>
-      Effect.promise(() =>
-        apps[as].handler(
-          new Request(`http://localhost${path}`, {
-            method,
-            headers: { "content-type": "application/json" },
-            ...(body === undefined ? {} : { body: jsonKey(body) }),
-          }),
-        ),
+    const call = (as: keyof typeof apps, method: "GET" | "PUT", body?: Schema.Json) => {
+      const init: RequestInit = { method, headers: { "content-type": "application/json" } };
+      if (body !== undefined) init.body = jsonKey(body);
+      return Effect.promise(() =>
+        apps[as].handler(new Request(`http://localhost${path}`, init)),
       ).pipe(
         Effect.flatMap((response) =>
           Effect.promise(() => response.json()).pipe(
@@ -75,6 +71,7 @@ it.live("keeps each member's review marks to them, and refuses another commit's 
           ),
         ),
       );
+    };
 
     const empty = yield* call("alice", "GET");
     assert.deepStrictEqual(empty, { status: 200, body: null });

@@ -139,7 +139,7 @@ import { WorkerStatus, type WorkerPreflightRejectedError } from "../worker-statu
 
 import { OverviewReader } from "./overview/overview.ts";
 import {
-  makeWalkthroughReviews,
+  WalkthroughReviews,
   type WalkthroughStampMismatchError,
 } from "./walkthrough-review/walkthrough-review.ts";
 export { WalkthroughStampMismatchError } from "./walkthrough-review/walkthrough-review.ts";
@@ -207,7 +207,7 @@ const makeOperatorObservation = Effect.gen(function* () {
   const { statistics, runStatistics } = yield* OperatorStatistics;
   const configuration = yield* OperatorConfiguration;
   const instances = yield* CurrentInstance;
-  const reviews = yield* makeWalkthroughReviews;
+  const reviews = yield* WalkthroughReviews;
 
   const task = Effect.fn("Operator.task")(function* (
     repository: RepositoryName,
@@ -458,8 +458,10 @@ export class OperatorObservation extends Context.Service<
           ),
         ),
         // The Run pages and statistics share the overview's usage reader, so each ended Attempt's
-        // reports are read once.
-        RunPages.layer.pipe(Layer.provide(RunUsageReader.layer)),
+        // reports are read once. Walkthrough reviews find their output through the Run pages.
+        WalkthroughReviews.layer.pipe(
+          Layer.provideMerge(RunPages.layer.pipe(Layer.provide(RunUsageReader.layer))),
+        ),
         OperatorStatistics.layer.pipe(Layer.provide(RunUsageReader.layer)),
       ),
     ),

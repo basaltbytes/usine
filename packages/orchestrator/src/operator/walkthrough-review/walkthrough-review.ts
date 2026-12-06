@@ -4,13 +4,16 @@ import { ActingMember } from "@usine/core/operator";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
-import { type Brand, Effect, Option, Schema } from "effect";
+import { type Brand, Context, Effect, Layer, Option, Schema } from "effect";
+import type { RunStoreError } from "@usine/engine/engine";
 import {
   WalkthroughReviewKey,
   type WalkthroughReviewState,
   WalkthroughReviewStore,
+  type WalkthroughReviewStoreError,
 } from "../../walkthrough-review/store.ts";
 import { RunPages } from "../run-pages/run-pages.ts";
+import type { StepOutputNotFoundError } from "../run-pages/view.ts";
 
 /** The review marks name another commit than the one the step output was pinned to. */
 export class WalkthroughStampMismatchError extends Schema.TaggedError<
@@ -25,11 +28,7 @@ export class WalkthroughStampMismatchError extends Schema.TaggedError<
   commit: Schema.Option(CommitSha),
 }) {}
 
-/**
- * Reads and saves the calling member's review marks on a step output. Both check that the caller
- * can read the output's Run, as a read of the output does.
- */
-export const makeWalkthroughReviews = Effect.gen(function* () {
+const makeWalkthroughReviews = Effect.gen(function* () {
   const pages = yield* RunPages;
   const store = yield* WalkthroughReviewStore;
 
@@ -97,3 +96,44 @@ export const makeWalkthroughReviews = Effect.gen(function* () {
 
   return { walkthroughReview, saveWalkthroughReview } as const;
 });
+
+/**
+ * Reads and saves the calling member's review marks on a step output. Both check that the caller
+ * can read the output's Run, as a read of the output does.
+ */
+export class WalkthroughReviews extends Context.Service<
+  WalkthroughReviews,
+  {
+    /**
+     * Reads the calling member's marks on output `output` of the Run, or `None` when they saved
+     * none. Fails with `AccessDenied` for a request without a member.
+     */
+    readonly walkthroughReview: (
+      instance: LoadedInstance,
+      runId: RunId,
+      output: StepOutputName,
+    ) => Effect.Effect<
+      Option.Option<WalkthroughReviewState>,
+      AccessDenied | StepOutputNotFoundError | RunStoreError | WalkthroughReviewStoreError
+    >;
+    /**
+     * Replaces the calling member's marks on output `output` of the Run with `state`. Fails with
+     * `WalkthroughStampMismatchError` when `state.stamp` isn't the output's commit.
+     */
+    readonly saveWalkthroughReview: (
+      instance: LoadedInstance,
+      runId: RunId,
+      output: StepOutputName,
+      state: WalkthroughReviewState,
+    ) => Effect.Effect<
+      void,
+      | AccessDenied
+      | StepOutputNotFoundError
+      | RunStoreError
+      | WalkthroughReviewStoreError
+      | WalkthroughStampMismatchError
+    >;
+  }
+>()("@usine/orchestrator/operator/walkthrough-review/walkthrough-review/WalkthroughReviews") {
+  static readonly layer = Layer.effect(WalkthroughReviews, makeWalkthroughReviews);
+}
