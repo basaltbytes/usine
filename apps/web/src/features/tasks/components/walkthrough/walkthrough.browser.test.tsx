@@ -35,6 +35,10 @@ let root: Root;
 let queryClient: QueryClient;
 let task: TaskView;
 let outputRequests: Array<string>;
+/** The signed-in member's review marks, by `<run>/<name>`. */
+let reviews: Map<string, unknown>;
+/** The bodies of the review saves the page sent, oldest first. */
+let reviewSaves: Array<unknown>;
 /** The JSON content of each stored output, by `<run>/<name>`. */
 const outputs = new Map<string, Schema.Json>([
   ["run-review/walkthrough", walkthroughPayload("Walk through the reader", staleCommit)],
@@ -46,11 +50,18 @@ const json = (body: string, status = 200) =>
   new Response(body, { status, headers: { "content-type": "application/json" } });
 
 // The operator client uses `globalThis.fetch`, so this fake server answers the page's requests.
-globalThis.fetch = async (input: RequestInfo | URL) => {
-  const url = new URL(
-    input instanceof Request ? input.url : String(input),
-    globalThis.location.href,
-  );
+globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const request = new Request(input, init);
+  const url = new URL(request.url, globalThis.location.href);
+  const review = /^\/api\/runs\/([^/]+)\/outputs\/([^/]+)\/review$/u.exec(url.pathname);
+  if (review !== null) {
+    const key = `${review[1]}/${review[2]}`;
+    if (request.method === "GET") return json(JSON.stringify(reviews.get(key) ?? null));
+    const saved: unknown = await request.json();
+    reviewSaves.push(saved);
+    reviews.set(key, saved);
+    return json(JSON.stringify({ ok: true }));
+  }
   if (url.pathname === "/api/overview")
     return json(JSON.stringify(Schema.encodeSync(FactoryOverview)(taskOverview())));
   if (/^\/api\/projects\/[^/]+$/u.test(url.pathname)) {
@@ -128,6 +139,8 @@ const coverage = TaskOutputView.make({
 
 beforeEach(() => {
   outputRequests = [];
+  reviews = new Map();
+  reviewSaves = [];
   task = walkthroughTask([newest, older, coverage]);
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(overviewQuery().queryKey, taskOverview());
@@ -183,6 +196,37 @@ it("opens on the newest walkthrough, marks it stale, and keeps older heads' walk
     .element(page.getByRole("heading", { name: /^First walk through the reader/u }))
     .toBeVisible();
   await expect.element(stale).not.toBeInTheDocument();
+});
+
+it("loads the reader's saved review marks and saves the marks they change", async () => {
+  const intro = { hash: "1", at: "2026-10-06T11:00:00.000Z" };
+  reviews.set("run-review/walkthrough", {
+    version: 1,
+    walkthrough: ".balade/reader.md",
+    pr: 42,
+    stamp: staleCommit,
+    sections: { overview: intro },
+    files: {},
+  });
+  await mount();
+  await expect
+    .element(page.getByRole("heading", { name: /^Walk through the reader/u }))
+    .toBeVisible();
+  // A section's own mark button is the only one in it that says whether it is pressed.
+  const markOf = (section: string) =>
+    document.querySelector<HTMLButtonElement>(
+      `[data-balade-section="${section}"] button[aria-pressed]`,
+    );
+  await expect.poll(() => markOf("overview")?.getAttribute("aria-pressed")).toBe("true");
+  expect(markOf("details")?.getAttribute("aria-pressed")).toBe("false");
+  expect(reviewSaves).toEqual([]);
+
+  markOf("details")?.click();
+  await expect.poll(() => reviewSaves).toHaveLength(1);
+  expect(reviewSaves[0]).toMatchObject({
+    stamp: staleCommit,
+    sections: { overview: intro, details: { hash: "2" } },
+  });
 });
 
 it("shows the viewer's head distance for a walkthrough whose source predates the head", async () => {

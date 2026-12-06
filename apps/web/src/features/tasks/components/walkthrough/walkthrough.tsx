@@ -9,6 +9,7 @@ import { Button } from "~/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "~/components/ui/native-select";
 import { Skeleton } from "~/components/ui/skeleton";
 import { headDistance, pullRequestHead, runLoop } from "~/features/tasks/lib/outputs";
+import { reviewMarks } from "~/features/tasks/lib/review-marks";
 import { stepOutputQuery } from "~/features/tasks/queries";
 import {
   loadingWalkthrough,
@@ -43,7 +44,8 @@ type TaskWalkthroughProps = {
 
 /**
  * Shows the newest walkthrough of the task's pull request, or an older one that the reader picks,
- * and marks one whose commit isn't the pull request's head.
+ * and marks one whose commit isn't the pull request's head. The reader's review marks on a
+ * walkthrough with a commit are saved for them.
  */
 export const TaskWalkthrough = ({
   task,
@@ -108,6 +110,9 @@ export const TaskWalkthrough = ({
               section={section}
               onSectionChange={onSectionChange}
               scrollRoot={scrollRoot}
+              reviewMarks={
+                output.commit === null ? undefined : reviewMarks(output.runId, output.name)
+              }
             />
           </Suspense>
         )
