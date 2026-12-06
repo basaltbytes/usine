@@ -10,6 +10,7 @@ import { Button } from "~/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "~/components/ui/native-select";
 import { Skeleton } from "~/components/ui/skeleton";
 import {
+  diffSize,
   headDistance,
   pullRequestHead,
   pullRequestState,
@@ -21,6 +22,8 @@ import { fileLoader } from "~/features/tasks/lib/file-loader";
 import { reviewMarks } from "~/features/tasks/lib/review-marks";
 import { stepOutputQuery } from "~/features/tasks/queries";
 import {
+  diffSizeLabel,
+  filesChanged,
   loadingWalkthrough,
   retryWalkthrough,
   staleWalkthrough,
@@ -99,6 +102,31 @@ export const WalkthroughPicker = ({
     ))}
   </NativeSelect>
 );
+
+type WalkthroughDiffSizeProps = { readonly output: TaskOutputView };
+
+/**
+ * Shows how many files the walkthrough's diff changes and how many lines it adds and deletes.
+ * Shows nothing while the walkthrough loads, and for one whose body was removed.
+ */
+export const WalkthroughDiffSize = ({ output }: WalkthroughDiffSizeProps) => {
+  const size = useQuery({
+    ...stepOutputQuery(output.runId, output.name),
+    enabled: output.prunedAt === null,
+    select: (content) => diffSize(walkthroughPayload(content)),
+  }).data;
+  if (size === undefined) return null;
+  return (
+    <p
+      aria-label={diffSizeLabel(size.files, size.additions, size.deletions)}
+      className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+    >
+      <span>{filesChanged(size.files)}</span>
+      <span className="text-run-succeeded">+{size.additions}</span>
+      <span className="text-destructive">−{size.deletions}</span>
+    </p>
+  );
+};
 
 type TaskWalkthroughProps = {
   readonly task: TaskView;

@@ -23,6 +23,7 @@ import { filesTab, issueTab, resultTab, walkthroughTab } from "~/features/tasks/
 import { walkthroughsOf } from "~/features/tasks/lib/outputs";
 import {
   TaskWalkthrough,
+  WalkthroughDiffSize,
   WalkthroughPicker,
   walkthroughKey,
 } from "~/features/tasks/components/walkthrough/walkthrough";
@@ -146,13 +147,18 @@ export const TaskPage = ({
             )}
             {hasIssueTab && <TabsTrigger value="issue">{issueTab(issue.number)}</TabsTrigger>}
           </TabsList>
-          {current === "walkthrough" && walkthrough !== undefined && walkthroughs.length > 1 && (
-            <WalkthroughPicker
-              task={view}
-              walkthroughs={walkthroughs}
-              value={walkthroughKey(walkthrough)}
-              onChange={setPickedWalkthrough}
-            />
+          {current === "walkthrough" && walkthrough !== undefined && (
+            <div className="flex min-w-0 items-center gap-3">
+              <WalkthroughDiffSize output={walkthrough} />
+              {walkthroughs.length > 1 && (
+                <WalkthroughPicker
+                  task={view}
+                  walkthroughs={walkthroughs}
+                  value={walkthroughKey(walkthrough)}
+                  onChange={setPickedWalkthrough}
+                />
+              )}
+            </div>
           )}
         </div>
         {walkthrough !== undefined && (

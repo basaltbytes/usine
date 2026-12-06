@@ -105,3 +105,27 @@ export const headDistance = (
               ? compiled.headDistance
               : undefined,
       });
+
+// The changed files of a compiled payload, with the line counts that the compiler read from git.
+const CompiledFiles = Schema.Struct({
+  files: Schema.Array(Schema.Struct({ additions: Schema.Int, deletions: Schema.Int })),
+});
+const decodeCompiledFiles = Schema.decodeUnknownOption(CompiledFiles);
+
+/** The size of a walkthrough's diff: its changed files and their added and deleted lines. */
+export type DiffSize = {
+  readonly files: number;
+  readonly additions: number;
+  readonly deletions: number;
+};
+
+/** Returns the size of the diff that `payload` walks through, or `undefined` when it lists no files. */
+export const diffSize = (payload: Schema.Json): DiffSize | undefined =>
+  Option.match(decodeCompiledFiles(payload), {
+    onNone: () => undefined,
+    onSome: ({ files }) => ({
+      files: files.length,
+      additions: files.reduce((sum, file) => sum + file.additions, 0),
+      deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+    }),
+  });

@@ -60,6 +60,10 @@ export const bodyTruncated = "The rest is on GitHub";
 export const itemFailed = "Could not load the description";
 
 export const walkthroughLabel = "Walkthrough";
+export const filesChanged = (count: number) =>
+  count === 1 ? "1 file changed" : `${count} files changed`;
+export const diffSizeLabel = (files: number, additions: number, deletions: number) =>
+  `${filesChanged(files)}, ${additions} lines added, ${deletions} lines deleted`;
 export const walkthroughOf = (commit: string | null, loop: string) =>
   commit === null ? loop : `${commit.slice(0, 7)} · ${loop}`;
 export const loadingWalkthrough = "Loading the walkthrough…";
