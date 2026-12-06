@@ -89,10 +89,15 @@ export const TaskPage = ({
   const walkthroughs = walkthroughsOf(view);
   const hasWalkthrough = EffectArray.isReadonlyArrayNonEmpty(walkthroughs);
   const hasIssueTab = issue !== undefined && pullRequests > 0;
+  // A walkthrough lists the files of its pull request with their diffs, so it replaces Files. Files
+  // stays while the walkthrough can't stand in for it: the newest one is behind the pull request's
+  // head, or the task has more than one pull request.
+  const hasFilesTab =
+    pullRequests > 0 && !(hasWalkthrough && pullRequests === 1 && !walkthroughs[0].stale);
   const available = (candidate: TaskTab) =>
     candidate === "result" ||
     (candidate === "walkthrough" && hasWalkthrough) ||
-    (candidate === "files" && pullRequests > 0) ||
+    (candidate === "files" && hasFilesTab) ||
     (candidate === "issue" && hasIssueTab);
   // The walkthrough is the best way to review the code, so a task with one opens on it.
   const current: TaskTab =
@@ -120,7 +125,7 @@ export const TaskPage = ({
         <TabsList className={cn(pullRequests === 0 && !hasWalkthrough && "hidden")}>
           {hasWalkthrough && <TabsTrigger value="walkthrough">{walkthroughTab}</TabsTrigger>}
           <TabsTrigger value="result">{resultTab}</TabsTrigger>
-          {pullRequests > 0 && (
+          {hasFilesTab && (
             <TabsTrigger value="files">
               {filesTab}
               {pullRequests > 1 && <span className="tabular-nums">{pullRequests}</span>}
@@ -151,14 +156,16 @@ export const TaskPage = ({
             <TaskHistory task={view} openRun={openRun} />
           </div>
         </TabsContent>
-        <TabsContent value="files">
-          <div className="pt-3">
-            <TaskPullRequests
-              task={view}
-              project={project === undefined ? undefined : projectId(project)}
-            />
-          </div>
-        </TabsContent>
+        {hasFilesTab && (
+          <TabsContent value="files">
+            <div className="pt-3">
+              <TaskPullRequests
+                task={view}
+                project={project === undefined ? undefined : projectId(project)}
+              />
+            </div>
+          </TabsContent>
+        )}
         {hasIssueTab && (
           <TabsContent value="issue">
             <div className="pt-3">
