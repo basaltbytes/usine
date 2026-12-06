@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { ItemNumber } from "@usine/core/item";
+import { jsonKey } from "@usine/core/json-key";
 import { CommitSha } from "@usine/core/repository";
 import { Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -7,7 +8,7 @@ import { GitHubMerges } from "../src/merge.ts";
 import { appLayer, head, json, repository } from "./checks/support.ts";
 
 const refusal = (message: string, status: number) =>
-  new Response(JSON.stringify({ message }), {
+  new Response(jsonKey({ message }), {
     status,
     headers: { "content-type": "application/json" },
   });
@@ -91,7 +92,8 @@ it.effect("merges at the head that the caller read and returns the merge commit"
   const merged = CommitSha.make("b".repeat(40));
   return Effect.gen(function* () {
     const merges = yield* GitHubMerges;
-    assert.strictEqual(yield* merges.merge(repository, pullRequest, head, "squash"), merged);
+    const commit = yield* merges.merge(repository, pullRequest, head, "squash");
+    assert.strictEqual(commit, merged);
     const [request] = sent;
     assert.strictEqual(request?.method, "PUT");
     assert.strictEqual(
@@ -121,8 +123,10 @@ it.effect("deletes a branch, and reports a branch that no longer exists", () => 
   const sent: Array<Sent> = [];
   return Effect.gen(function* () {
     const merges = yield* GitHubMerges;
-    assert.isTrue(yield* merges.deleteBranch(repository, "usine/issue-1353"));
-    assert.isFalse(yield* merges.deleteBranch(repository, "gone"));
+    const deleted = yield* merges.deleteBranch(repository, "usine/issue-1353");
+    const gone = yield* merges.deleteBranch(repository, "gone");
+    assert.isTrue(deleted);
+    assert.isFalse(gone);
     assert.strictEqual(
       sent[0]?.url,
       "https://api.github.com/repos/basaltbytes/usine/git/refs/heads/usine/issue-1353",

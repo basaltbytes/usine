@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ItemKey, ItemNumber } from "@usine/core/item";
+import { OperatorLogin } from "@usine/core/operator";
 import { CommitSha } from "@usine/core/repository";
 import { DateTime, Effect } from "effect";
 
@@ -24,7 +25,7 @@ export const pullRequestMergesContract = (adapter: PersistenceAdapter) => {
             head: CommitSha.make("a".repeat(40)),
             commit: CommitSha.make("b".repeat(40)),
             method: "squash",
-            mergedBy: "octocat",
+            mergedBy: OperatorLogin.make("octocat"),
             mergedAt: lifecycleSubmission.event.receivedAt,
           });
           const earlier = PullRequestMergeRecord.make({
@@ -39,8 +40,10 @@ export const pullRequestMergesContract = (adapter: PersistenceAdapter) => {
           yield* merges.record(later);
           yield* merges.record(earlier);
           yield* merges.record(other);
-          assert.deepStrictEqual(yield* merges.forItems([later.itemKey]), [earlier, later]);
-          assert.deepStrictEqual(yield* merges.forItems([]), []);
+          const found = yield* merges.forItems([later.itemKey]);
+          const none = yield* merges.forItems([]);
+          assert.deepStrictEqual(found, [earlier, later]);
+          assert.deepStrictEqual(none, []);
         }),
       ),
     );
