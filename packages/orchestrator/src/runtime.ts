@@ -28,6 +28,7 @@ import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { GitHubApp } from "@usine/github/github-app";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter } from "@usine/github/item-writer";
+import { GitHubMerges } from "@usine/github/merge";
 import { GitHubLabelWriter } from "@usine/github/label-writer";
 import { GitHubPolling } from "@usine/github/polling";
 import { Effect, Layer } from "effect";
@@ -192,13 +193,17 @@ export const runtimeLayer = (
     Layer.provide(harnesses),
     Layer.provide(NodeServices.layer),
   );
+  const merges = GitHubMerges.layer.pipe(
+    Layer.provide(app),
+    Layer.provide(externalHttpClientLayer),
+  );
   const services = Layer.mergeAll(
     Operator.layer,
     OperatorConfiguration.layer,
     Orchestrator.layer,
   ).pipe(
     Layer.provide(
-      Layer.mergeAll(dependencies, triggers, ci, itemHistory, app, supervisorPlacement),
+      Layer.mergeAll(dependencies, triggers, ci, itemHistory, app, merges, supervisorPlacement),
     ),
   );
   // Supervisor turns read the source with tokens that the GitHub App mints.

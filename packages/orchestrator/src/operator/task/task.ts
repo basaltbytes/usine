@@ -14,6 +14,8 @@ import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl } from "@usine/engine/loop-control";
 import { StepOutputStore, type StoredStepOutput } from "@usine/engine/step-outputs";
+import { PullRequestMerges } from "@usine/engine/pull-request-merges";
+import { TaskMergeView } from "../merge/merge.ts";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { type RunSnapshot, RunReader } from "@usine/engine/run-reader";
 import {
@@ -119,6 +121,7 @@ const makeTaskReader = Effect.gen(function* () {
   const budgets = yield* CycleBudgets;
   const pools = yield* BillingPools;
   const outputStore = yield* StepOutputStore;
+  const mergeRecords = yield* PullRequestMerges;
 
   const read = Effect.fn("TaskReader.read")(function* (
     instance: LoadedInstance,
@@ -232,9 +235,17 @@ const makeTaskReader = Effect.gen(function* () {
         }),
       );
     }
+    const records = yield* mergeRecords.forItems(
+      Array.from(details.values()).flatMap(({ itemKey, kind }) => (kind === "pr" ? [itemKey] : [])),
+    );
+    const merged = new Set(records.map(({ itemKey }) => itemKey));
     const [first, ...rest] = task.items.flatMap(({ itemKey }) => {
       const detail = details.get(itemKey);
-      return detail === undefined ? [] : [detail];
+      if (detail === undefined) return [];
+      // A pull request that usine merged reads as merged before polling stores the merge.
+      return detail.state === "pr-open" && merged.has(itemKey)
+        ? [TaskItemView.make({ ...detail, state: "pr-merged", conflicting: false })]
+        : [detail];
     });
     if (first === undefined) {
       return yield* BoardItemNotFoundError.make({ repository: managed.name, item: number });
@@ -257,6 +268,16 @@ const makeTaskReader = Effect.gen(function* () {
       items: [first, ...rest],
       runs,
       runsTotal: runs.length,
+      merges: records.map((record) =>
+        TaskMergeView.make({
+          pullRequest: record.pullRequest,
+          method: record.method,
+          head: record.head,
+          commit: record.commit,
+          mergedBy: record.mergedBy,
+          mergedAt: DateTime.formatIso(record.mergedAt),
+        }),
+      ),
     });
     const fields = {
       repository: managed.name,

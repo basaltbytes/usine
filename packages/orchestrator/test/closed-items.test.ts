@@ -42,6 +42,7 @@ import { Source } from "@usine/expression/expression-engine";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter } from "@usine/github/item-writer";
+import { noGitHubMerges } from "./support/merges.ts";
 import {
   BaseRefName,
   ChangedIssue,
@@ -293,6 +294,7 @@ const withFactory = <A, E>(
       Layer.succeed(GitHubItemHistory)({
         appChanges: () => Effect.die("these tests read no Item history"),
       }),
+      noGitHubMerges,
       Layer.succeed(ScheduleTriggers)({
         latest: Effect.succeedNone,
         run: () => Effect.never,

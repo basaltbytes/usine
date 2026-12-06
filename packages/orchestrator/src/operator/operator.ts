@@ -84,6 +84,14 @@ import { LoopControl, type LoopRuntimeState } from "@usine/engine/loop-control";
 import { RunReader } from "@usine/engine/run-reader";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { GitHubItemWriter } from "@usine/github/item-writer";
+import type { CommitSha } from "@usine/core/repository";
+import type {
+  PullRequestMerge,
+  PullRequestMergeCheckView,
+  PullRequestMergedView,
+} from "./merge/merge.ts";
+import { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
+export { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 import type { GitHubAppError } from "@usine/github/github-app";
 import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result } from "effect";
@@ -153,6 +161,7 @@ export type BoardMoveError =
 /** A failure to observe or change runs, tasks, loop state, or operator acknowledgements. */
 export type OperatorError =
   | AccessDenied
+  | MergeError
   | CiNotPassedError
   | WorkerPreflightRejectedError
   | LoopNotFoundError
@@ -486,6 +495,7 @@ const makeOperator = Effect.gen(function* () {
   const items = yield* ItemProjectionReader;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const github = yield* GitHubItemWriter;
+  const merger = yield* PullRequestMerger;
   const reader = yield* RunReader;
   const boardMoves = yield* BoardMoves;
   const polling = yield* PollingTriggers;
@@ -922,6 +932,21 @@ const makeOperator = Effect.gen(function* () {
     return CycleBudgetResetView.make({ replayedCiFixEventIds: replayed });
   });
 
+  const mergeCheck = (
+    repository: RepositoryName,
+    number: ItemNumber,
+    head: Option.Option<CommitSha>,
+  ) =>
+    Effect.flatMap(instances.get, (instance) => merger.check(instance, repository, number, head));
+
+  const mergePullRequest = Effect.fn("Operator.mergePullRequest")(function* (
+    request: PullRequestMerge,
+  ) {
+    const instance = yield* instances.get;
+    yield* authorize(instance, "mergePullRequest", request);
+    return yield* merger.merge(instance, request);
+  });
+
   const resolveWrite = Effect.fn("Operator.resolveWrite")(function* <K extends WriteOperation>(
     request: WriteRequest<K>,
   ) {
@@ -960,6 +985,8 @@ const makeOperator = Effect.gen(function* () {
         authorize(instance, "discardLeftovers", worker),
       ).pipe(Effect.andThen(runs.discardLeftovers(worker)), Effect.asVoid),
     moveBoardItem,
+    mergeCheck,
+    mergePullRequest,
     githubChanges: (runId: RunId) =>
       Effect.flatMap(instances.get, (instance) =>
         reader.inspect(runId).pipe(
@@ -1081,6 +1108,17 @@ const makeSetupOperator = (errorTag: string) =>
       })),
       pause: refuse("pause", loop),
       unpause: refuse("unpause", loop),
+      mergeCheck: refuse(
+        "mergeCheck",
+        (repository: RepositoryName, pullRequest: ItemNumber, _head: Option.Option<CommitSha>) => ({
+          repository,
+          pullRequest,
+        }),
+      ),
+      mergePullRequest: refuse("mergePullRequest", (merge: PullRequestMerge) => ({
+        repository: merge.repository,
+        pullRequest: merge.pullRequest,
+      })),
     } as const;
   });
 
@@ -1195,6 +1233,24 @@ export class Operator extends Context.Service<
      */
     readonly moveBoardItem: (move: BoardMove) => Effect.Effect<void, BoardMoveError>;
     /**
+     * Reads the pull request on GitHub with its Task and returns whether usine would merge it now,
+     * with the method, or why it refuses. With `head`, a head that moved is a refusal too.
+     */
+    readonly mergeCheck: (
+      repository: RepositoryName,
+      pullRequest: ItemNumber,
+      head: Option.Option<CommitSha>,
+    ) => Effect.Effect<PullRequestMergeCheckView, MergeCheckError | BackendUnavailableError>;
+    /**
+     * Merges the pull request at the head that the member read, records the merge for its Task,
+     * deletes the head branch when it belongs to the repository, and hints a refresh of the pull
+     * request. Fails with `MergeRefusedError` for any refusal of `mergeCheck`, and with
+     * `GitHubMergeRefusedError` when GitHub refuses the merge.
+     */
+    readonly mergePullRequest: (
+      merge: PullRequestMerge,
+    ) => Effect.Effect<PullRequestMergedView, MergeError | BackendUnavailableError>;
+    /**
      * Reads the changes on the Run's GitHub Item during each Attempt from the Item's timeline: the
      * Agent's label, comment, and review changes, and the operator's Board moves.
      */
@@ -1230,7 +1286,13 @@ export class Operator extends Context.Service<
 >()("@usine/orchestrator/operator/operator") {
   /** Provides operator observations and mutations using the run engine and GitHub writers. */
   static readonly layer = Layer.effect(Operator, makeOperator).pipe(
-    Layer.provide(Layer.merge(OperatorObservation.layer, RunGitHubChanges.layer)),
+    Layer.provide(
+      Layer.mergeAll(
+        OperatorObservation.layer,
+        RunGitHubChanges.layer,
+        PullRequestMerger.layer.pipe(Layer.provide(TaskReader.layer)),
+      ),
+    ),
   );
 
   /**
@@ -1248,6 +1310,14 @@ export class Operator extends Context.Service<
 }
 
 export { CiNotPassedError } from "../ci.ts";
+export {
+  MergeRefusedError,
+  PullRequestMerge,
+  PullRequestMergeCheckView,
+  PullRequestMergedView,
+  PullRequestMergePayload,
+  TaskMergeView,
+} from "./merge/merge.ts";
 export {
   ProjectStatus,
   ProjectView,

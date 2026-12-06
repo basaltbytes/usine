@@ -36,6 +36,7 @@ export {
   projectItemMove,
   projectLoopOf,
   type RawWriteRequest,
+  pullRequestMergeOf,
   repositoryItemMove,
   repositoryOf,
 } from "./operations/requests.ts";
@@ -89,12 +90,17 @@ export {
 } from "./configuration/model.ts";
 import { UpgradeRequest, UpgradeView } from "./upgrade.ts";
 export { UpgradeRequest, UpgradeView } from "./upgrade.ts";
+import {
+  PullRequestMergeCheckView,
+  PullRequestMergedView,
+  PullRequestMergePayload,
+} from "./merge/merge.ts";
 import { AttentionKey } from "@usine/engine/attention";
 import { FileStage, InstancePath } from "@usine/config/file";
 import { AttemptId } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
 import { ItemNumber } from "@usine/core/item";
-import { RepositoryName } from "@usine/core/repository";
+import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
 import { WorkerName } from "@usine/core/worker";
@@ -206,6 +212,8 @@ const errorStatuses = {
   RunOperationRejectedError: 409,
   OutcomeLabelsRefusedError: 502,
   CiNotPassedError: 409,
+  MergeRefusedError: 409,
+  GitHubMergeRefusedError: 409,
   RunRetryBlockedError: 409,
   RunInterventionRejectedError: 409,
   LeftoversDiscardRejectedError: 409,
@@ -1038,6 +1046,41 @@ export const OperatorApi = operatorApi.add(
         .annotate(
           OpenApi.Description,
           "Moves the item using the lanes of the project that contains its repository.",
+        ),
+      HttpApiEndpoint.get("mergeCheck", "/api/projects/:owner/:repository/pulls/:item/merge", {
+        params: repositoryItemParams,
+        query: { head: Schema.optionalKey(CommitSha) },
+        success: PullRequestMergeCheckView,
+      })
+        .annotate(
+          OpenApi.Transform,
+          describeQuery(
+            new Map([
+              [
+                "head",
+                "The head commit that you read. With it, the check also refuses a head that moved.",
+              ],
+            ]),
+          ),
+        )
+        .annotate(OpenApi.Summary, "Check a pull request merge")
+        .annotate(
+          OpenApi.Description,
+          "Reads the pull request on GitHub and returns whether usine would merge it now, with the merge method, or the reason that it refuses: the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, its checks haven't all passed, or an attempt runs on its task.",
+        ),
+      HttpApiEndpoint.post(
+        "mergePullRequest",
+        "/api/projects/:owner/:repository/pulls/:item/merge",
+        {
+          params: repositoryItemParams,
+          payload: PullRequestMergePayload,
+          success: PullRequestMergedView,
+        },
+      )
+        .annotate(OpenApi.Summary, "Merge a pull request")
+        .annotate(
+          OpenApi.Description,
+          "Merges a pull request of a project repository at the head that you read, with the method that the repository allows: squash when it allows several, unless the repository setting `merge_method` names another. Refuses with 409 when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head hasn't passed, or an attempt runs on its task; mergeCheck tells the same without merging. Deletes the head branch when it belongs to the repository. Needs maintain on the project.",
         ),
       HttpApiEndpoint.post("runWorkerPreflight", "/api/workers/:worker/preflight", {
         params: workerParams,

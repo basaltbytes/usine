@@ -27,6 +27,7 @@ import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Source } from "@usine/expression/expression-engine";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter } from "@usine/github/item-writer";
+import { noGitHubMerges } from "./support/merges.ts";
 import { GitHubRateLimitError, type GitHubAppError } from "@usine/github/github-app";
 import {
   ChangedIssue,
@@ -231,6 +232,7 @@ describe("Board self-writes", () => {
             Layer.succeed(GitHubItemHistory)({
               appChanges: () => Effect.die("Board moves read no Item history"),
             }),
+            noGitHubMerges,
             Layer.succeed(ScheduleTriggers)({
               latest: Effect.succeedNone,
               run: () => Effect.never,

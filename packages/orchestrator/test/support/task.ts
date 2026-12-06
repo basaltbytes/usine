@@ -1,5 +1,7 @@
 import { noLoopLabelRecords } from "./loop-labels.ts";
 import { noStepOutputs } from "./step-outputs.ts";
+import { noMergeRecords } from "./merges.ts";
+import type { PullRequestMerges } from "@usine/engine/pull-request-merges";
 import {
   StepOutput,
   StepOutputName,
@@ -446,12 +448,13 @@ export const runs = [
   ),
 ];
 
-export const observation = (
+/** The stores and states that a Task read reads, with the fixture's Items and `fixtureRuns`. */
+export const taskReads = (
   requested: Ref.Ref<ReadonlyArray<string>>,
   runEvents: ReadonlyArray<RunEvent> = [],
   inspected?: Ref.Ref<number>,
-  outputs: Layer.Layer<StepOutputStore> = noStepOutputs,
   fixtureRuns: ReadonlyArray<RunSnapshot> = runs,
+  mergeRecords: Layer.Layer<PullRequestMerges> = noMergeRecords,
 ) => {
   const reader = Layer.succeed(RunReader)({
     runForEvent: () => Effect.die("unused"),
@@ -508,8 +511,32 @@ export const observation = (
     run: () => Effect.never,
     latest: Effect.succeedNone,
   });
-  return OperatorObservation.layer.pipe(
-    Layer.provide(catalogPools),
+  return Layer.mergeAll(
+    noCycleBudgets,
+    noLoopLabelRecords,
+    reader,
+    controls,
+    itemReader,
+    labels,
+    polling,
+    schedules,
+    MarcbachmannCelLayer,
+    WorkerStatus.idle,
+    UnconfirmedStops.empty,
+    mergeRecords,
+    catalogPools,
+  );
+};
+
+export const observation = (
+  requested: Ref.Ref<ReadonlyArray<string>>,
+  runEvents: ReadonlyArray<RunEvent> = [],
+  inspected?: Ref.Ref<number>,
+  outputs: Layer.Layer<StepOutputStore> = noStepOutputs,
+  fixtureRuns: ReadonlyArray<RunSnapshot> = runs,
+  mergeRecords: Layer.Layer<PullRequestMerges> = noMergeRecords,
+) =>
+  OperatorObservation.layer.pipe(
     Layer.provide(configurationLayer),
     Layer.provide(
       Layer.mock(AttentionAcknowledgements)({
@@ -517,24 +544,9 @@ export const observation = (
         prune: () => Effect.void,
       }),
     ),
-    Layer.provide(
-      Layer.mergeAll(
-        noCycleBudgets,
-        noLoopLabelRecords,
-        reader,
-        controls,
-        itemReader,
-        labels,
-        polling,
-        schedules,
-        MarcbachmannCelLayer,
-        WorkerStatus.idle,
-        UnconfirmedStops.empty,
-      ),
-    ),
+    Layer.provide(taskReads(requested, runEvents, inspected, fixtureRuns, mergeRecords)),
     Layer.provideMerge(outputs),
   );
-};
 
 export const readTask = (
   number: number,
