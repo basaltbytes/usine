@@ -1,7 +1,7 @@
 import { ArchiveIcon, WarningIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { TaskOutputView, TaskView } from "@usine/orchestrator/operator";
-import { type ComponentProps, lazy, Suspense, useMemo, useState } from "react";
+import { type ComponentProps, lazy, Suspense, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -107,20 +107,15 @@ export const TaskWalkthrough = ({
   onSectionChange,
 }: TaskWalkthroughProps) => {
   const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
+  const state = pullRequestState(task, output);
+  // The query's structural sharing returns the same object while the content and the state are the
+  // same, and the viewer keeps a pending save only while its payload is the same object.
   const payload = useQuery({
     ...stepOutputQuery(output.runId, output.name),
     enabled: output.prunedAt === null,
+    select: (content) => withPullRequestState(walkthroughPayload(content), state),
   });
   const head = pullRequestHead(task, output);
-  const state = pullRequestState(task, output);
-  // One object per content and state: the viewer keeps a pending save only while its payload is the same.
-  const shown = useMemo(
-    () =>
-      payload.data === undefined
-        ? undefined
-        : withPullRequestState(walkthroughPayload(payload.data), state),
-    [payload.data, state],
-  );
   return (
     <div
       ref={(node) =>
@@ -156,8 +151,8 @@ export const TaskWalkthrough = ({
             <SavedReviewViewer
               key={walkthroughKey(output)}
               output={output}
-              payload={shown ?? null}
-              headDistance={headDistance(head, shown ?? null)}
+              payload={payload.data}
+              headDistance={headDistance(head, payload.data)}
               section={section}
               onSectionChange={onSectionChange}
               scrollRoot={scrollRoot}

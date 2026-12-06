@@ -37,8 +37,7 @@ export const walkthroughPayload = (content: Schema.Json): Schema.Json =>
     onSome: ({ payload }) => payload,
   });
 
-const isJsonObject = (value: Schema.Json): value is { readonly [key: string]: Schema.Json } =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const decodeJsonObject = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json));
 
 /** Returns the pull request state that the viewer shows for the last polled state of `item`. */
 export const pullRequestState = (
@@ -68,9 +67,13 @@ export const withPullRequestState = (
   payload: Schema.Json,
   state: "open" | "closed" | "merged" | undefined,
 ): Schema.Json => {
-  if (state === undefined || !isJsonObject(payload)) return payload;
-  const { pr } = payload;
-  return pr !== undefined && isJsonObject(pr) ? { ...payload, pr: { ...pr, state } } : payload;
+  if (state === undefined) return payload;
+  return Option.match(
+    Option.flatMap(decodeJsonObject(payload), (fields) =>
+      Option.map(decodeJsonObject(fields["pr"]), (pr) => ({ ...fields, pr: { ...pr, state } })),
+    ),
+    { onNone: () => payload, onSome: (shown) => shown },
+  );
 };
 
 // The fields of a compiled payload that tell how far its pin was from the head it compiled against.

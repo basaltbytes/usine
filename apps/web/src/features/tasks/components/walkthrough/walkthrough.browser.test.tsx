@@ -13,7 +13,7 @@ import {
   TaskView,
 } from "@usine/orchestrator/operator";
 import { AttemptId } from "@usine/core/attempt";
-import { Option, Schema } from "effect";
+import { Array as EffectArray, Option, Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -250,7 +250,7 @@ it("opens on the newest walkthrough, marks it stale, and keeps older heads' walk
 it("shows the pull request's last polled state and puts the section list on the right", async () => {
   task = TaskView.make({
     ...task,
-    items: task.items.map((item) =>
+    items: EffectArray.map(task.items, (item) =>
       item.kind === "pr" ? TaskItemView.make({ ...item, state: "pr-merged" }) : item,
     ),
   });
