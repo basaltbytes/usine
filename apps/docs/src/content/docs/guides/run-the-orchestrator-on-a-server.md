@@ -3,49 +3,46 @@ title: Run the orchestrator in a Hetzner gateway network
 description: Create a Hetzner orchestrator with systemd and tailnet HTTPS access.
 ---
 
-Create an always-on orchestrator in a gateway’s Hetzner private network.
-
-For a VPS or another Linux machine without this gateway setup, [host usine on a Linux server](/guides/host-usine-on-linux/).
+Deploy an always-on orchestrator inside a gateway's Hetzner private network. For a general VPS or Linux machine without this gateway topology, [host usine on a Linux server](/guides/host-usine-on-linux/).
 
 ## Prerequisites
 
-A configured gateway and private network, a matching usine checkout, `hcloud`, SSH keys registered in the Hetzner project, and Tailscale with MagicDNS and HTTPS certificates enabled. Use remote workers; this server image has no child harnesses.
+- A configured Hetzner gateway and private network
+- A matching usine repository checkout with `hcloud` installed and SSH keys registered in the Hetzner project
+- Tailscale with MagicDNS and HTTPS certificates enabled
+- Remote workers (this server image does not include local coding-agent harnesses)
 
 ## Procedure
 
-1. In the tailnet policy, permit your devices to reach `tag:usine-orchestrator` on TCP 22 and 443, and configure who can apply that tag. Remove broader grants that would allow unintended access.
-2. Create the server from the checkout:
+1. In your tailnet policy, allow your devices to access `tag:usine-orchestrator` on TCP ports 22 and 443, and restrict who can apply that tag.
+2. Provision the server from the checkout:
 
    ```sh
    SSH_KEY=usine-worker ./infra/hetzner/gateway/gateway.sh orchestrator ~/.ssh/id_ed25519.pub
    ```
 
-   The script creates its private-network connection, firewall, Unix user, Node.js installation, global usine package, and systemd units. It prints the private address.
+   The script configures the private network interface, firewall, `usine` user, Node.js, global `@usine/server`, and systemd units, then prints the server's private IP address.
 
-3. Wait for cloud-init through the gateway, then join the tailnet and publish HTTPS:
+3. Wait for cloud-init via the gateway, join the tailnet, and enable HTTPS (replacing `10.42.0.4` with the printed private address):
 
    ```sh
    ssh -J usine-gateway -i ~/.ssh/usine_worker root@10.42.0.4 cloud-init status --wait
    GATEWAY_SSH=usine-gateway ./infra/hetzner/gateway/gateway.sh orchestrator-tailnet-up -i ~/.ssh/usine_worker
    ```
 
-   Replace the sample private address. Complete the printed Tailscale login. The script enables nftables, which restricts SSH to the tailnet, and prints the HTTPS address.
+   Complete the Tailscale login URL. The script enables nftables (restricting SSH to the tailnet) and prints the HTTPS URL.
 
-4. Connect as `usine` over the tailnet. Set up the gateway and worker SSH aliases, private keys, and trusted known-hosts entries in `/home/usine/.ssh/`. Check `ssh usine-gateway true` and each fixed worker connection as this user.
-5. Create `/home/usine/factory` and initialize it using the [quickstart](/get-started/quickstart/), or [move an existing instance](/guides/move-an-instance/). Configure remote workers. Set `USINE_ORIGIN` in the instance’s private `.env` to the printed HTTPS address.
-6. Start the service from the instance folder:
+4. Connect as `usine` over the tailnet, configure gateway and worker SSH aliases, private keys, and known-hosts entries in `/home/usine/.ssh/`, and verify `ssh usine-gateway true` plus each fixed worker connection.
+5. Create `/home/usine/factory` and initialize it from the [quickstart](/get-started/quickstart/) or [move an existing instance](/guides/move-an-instance/). Configure remote workers and set `USINE_ORIGIN` in `.env` to the printed HTTPS URL.
+6. Start the service from `/home/usine/factory`:
 
    ```sh
    systemctl start usine.service
    journalctl -u usine.service -f
    ```
 
-   Complete setup and member enrollment through the local sign-in link before sharing access.
+   Complete setup and first-admin enrollment using the local sign-in link before sharing access.
 
 ## Check the result
 
-`usine status` reports `usine.service` as managed with systemctl. The HTTPS UI requires sign-in and shows the expected projects and workers. Startup recovery finishes before readiness succeeds.
-
-The unit starts at boot and restarts after failures. Run `usine stop` or `usine restart` from the instance folder to retain systemd management. The service reads `.env` itself and inherits no shell variables. Keep credentials there or in its configured credential files.
-
-The listener stays on loopback. Tailscale access rules restrict network reachability; instance role bindings govern product access. [Upgrade an instance](/guides/upgrade-an-instance/) describes the included upgrade helper.
+Confirm that `usine status` reports `usine.service` as managed with systemctl and that the HTTPS web UI requires sign-in and lists your projects and workers. Keep the listener bound to loopback; Tailscale controls network access while usine role bindings govern instance access. See [Upgrade an instance](/guides/upgrade-an-instance/) for managed upgrades.

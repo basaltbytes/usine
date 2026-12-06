@@ -3,24 +3,28 @@ title: Run worker preflight
 description: Check worker tools, credentials, and capacity after a repair.
 ---
 
-Recheck a running worker after fixing a connection, login, or package.
+Recheck a worker's tools, credentials, and container runtime after fixing a host issue or login.
 
 ## Prerequisites
 
-Instance admin access and a worker with no running attempt or other preflight.
+- Instance admin access
+- A worker with no active attempt or in-progress preflight
 
 ## Procedure
 
 1. Open **Instance > Workers** and select the worker.
-2. Read its last check results and fix each failing capability on the worker or in its stored connection.
-3. Select **Run preflight** and inspect the updated checks and remediation messages.
+2. Review the latest check results and resolve any failing capability on the host or in its worker configuration.
+3. Select **Run preflight** and confirm the updated check results.
 
 ## Check the result
 
-A passing preflight restores scheduling and updates the recorded check time. A failed check blocks new attempts on that worker and appears in **Needs attention**. Other workers continue. **Preflight findings** lists gaps that don't block attempts, such as a kernel log that the SSH user can't read, which leaves memory kills without process names. A gateway that is older than the orchestrator doesn't block attempts either; **Needs attention** shows **Gateway upgrade needed** for each worker behind it until a preflight finds it upgraded.
+A passing preflight clears scheduling blocks and updates the last-checked timestamp. A failing check blocks new attempts on that worker and appears in **Needs attention** while other workers continue accepting work. Non-blocking gaps (such as missing kernel journal access for OOM diagnostics) appear under **Preflight findings**.
 
-Preflight checks tools and credentials and pulls the SSH attempt image. The preflight of a configuration save doesn't pull: it checks the image that the machine has, or that the registry has it. When the machine lacks the image, the worker takes no attempt until a preflight that starts after the save pulls and checks it. A save that starts while you run preflight waits for it. **Run preflight** checks the harnesses of the saved agents and drops the result of a harness that no saved agent uses. Preflight doesn't install harnesses. Provisioned workers defer machine and harness checks until a machine is available. [Workers](/reference/configuration/workers/) describes the checks and limits.
+Preflight verifies the harnesses used by saved agents and pulls missing SSH attempt images (saving a worker configuration checks whether the image exists in the registry without blocking to pull it; a follow-up preflight pulls it before admitting work). Preflight never installs harnesses automatically, and provisioned workers run host and harness checks once a machine is created. See [Workers](/reference/configuration/workers/) for all capability checks and limits.
 
-Codex preflight checks the worker's CLI version against the accepted releases: 0.172.0, which worker images install, and 0.164.0, the release that recorded the Codex replay fixtures. Any other Codex version, including 0.159.0 through 0.159.3, fails the version check before any account request or agent work. Install a supported version on the worker to restore scheduling.
+Version-pinned harnesses must match accepted releases before attempts can launch:
 
-If Codex does not offer the configured model, the launch error and log include the offered model IDs and the CLI version reported by the app server. Select an offered model or upgrade the worker. Rebuild and select worker snapshots or attempt images to install 0.172.0 on provisioned workers; redeploy the Cloudflare Worker to rebuild its container image.
+- **Codex**: `0.172.0` (installed by worker images; `0.164.0` is also accepted). If a configured model is unavailable on the worker's Codex CLI, the launch error lists the offered model IDs and CLI version.
+- **OpenCode**: `2.3.2`.
+
+Rebuild worker snapshots or redeploy the Cloudflare Worker when upgrading to a release with updated harness pins.

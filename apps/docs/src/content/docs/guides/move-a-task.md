@@ -1,22 +1,23 @@
 ---
 title: Move a task on the board
-description: Route a task by changing its current item’s GitHub labels.
+description: Route a task by changing its current item's GitHub labels.
 ---
 
-Move a task to a configured label lane and let its matching loop start.
+Move a task to another configured label lane so its matching loop can start.
 
 ## Prerequisites
 
-A project with authored label lanes and project operator access or a higher role.
+- A project with configured label lanes
+- Project operator access or a higher role
 
 ## Procedure
 
-1. Open the project’s **Board** and find the task. Expand **Unmapped** if it has no matching lane.
-2. Read the card’s repository and current item. For linked issues and pull requests, the current item determines which GitHub item receives the labels.
-3. Drag the card to a label lane, or select **Move to** in its menu. Read-only state lanes cannot accept moves that change GitHub state.
+1. Open `<Project> > Board` and locate the task (expand **Unmapped** if it matches no lane), or open the task page directly.
+2. Check the card's repository and current item; for tasks with linked issues and pull requests, label changes apply to the current item.
+3. Drag the card to another label lane, select **Move to** from the card menu, or select **Move to** in the task page header. Read-only state lanes cannot accept moves that would change GitHub state.
 
 ## Check the result
 
-The item gains the destination lane’s labels and loses other authored lanes’ labels. Its matching active loop opens a run after polling. Moving a card does not close an issue or merge a pull request.
+Confirm that the current item gains the destination lane's labels and loses labels belonging to other authored lanes. On the next poll, any matching active loop opens a run. Moving a task does not close an issue or merge a pull request.
 
-An arrow between lanes lists matching loops and indicates pause, queue, running, or approval state. [Projects and registry](/reference/configuration/projects/#lane) describes lane placement.
+Arrows between lanes show matching loops along with their pause, queue, running, or approval state. See [Lane](/reference/configuration/projects/#lane) for lane placement rules.

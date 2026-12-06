@@ -3,27 +3,37 @@ title: Change the configuration
 description: Save an entity change as a configuration revision.
 ---
 
-Change stored configuration through an entity form or the local CLI.
+Update stored instance or project configuration through the web UI or the local CLI.
 
 ## Prerequisites
 
-A running instance and the role required for the entity: instance admin for settings and shared entities, or project maintainer for loops and lanes. Local CLI changes require access to the instance folder.
+- A running instance
+- The required role for the entity: instance admin for shared settings, agents, workers, and instance access, or project maintainer for loops, project labels, and lanes
+- Full web pages enabled (`settings.web_pages: all`) to edit pages other than project **Loops** in the web UI (CLI edits work in either mode)
+- Shell access to the instance folder for CLI edits
 
 ## Procedure
 
-1. Open the page that lists the entity, under its project or under **Instance** in the sidebar, and select the entity to change. To create an entity, select the **New** button at the right of the list's title, such as **New loop**, then enter a name and select **Continue**. On an empty list, the button is in the empty state. To change a loop, a worker, or a label, select **Edit**. The page of an agent, a repository, or a role binding, a project's **Settings** page, and **Instance > Settings** have no **Edit** button: they open as a form, and **Save** is available after you change a field.
-2. Change the fields. Use **Edit as text** for the entity's serialized representation. Review validation errors and, for loops, **Preview**.
-3. Add a revision message if useful and select **Save**. On a page that opens as a form, **Discard changes** restores the stored values. If another revision changed the entity first, inspect the diff, use **Reload text**, and reapply your draft. When a save takes more than a few seconds, the form shows the step it runs, such as checking the workers; see [revision application](/reference/configuration/config/#revision-application).
-4. For a local edit of an existing entity, run the matching command from the instance folder instead:
+1. Open the entity in the sidebar:
+   - **Loops and project labels**: open `<Project> > Loops` to edit loops in the Flow view drawer and labels in their node popovers, or switch to **List** to open a single loop page and select **Edit**.
+   - **Project settings, repositories, and access**: open `<Project> > Settings` (**General**, **Access**, and **History** tabs).
+   - **Instance settings, agents, workers, and access**: open the corresponding page under **Instance** in the sidebar.
+   - To create an entity, select its **New** button (such as **New loop**, **New agent**, or **New worker**), enter a name, and select **Continue**.
+
+   **Instance > Settings**, `<Project> > Settings`, agent pages, repository pages, and role binding pages open directly as forms (**Save** activates once you change a field, and **Discard changes** restores stored values). Worker pages and single loop detail pages open in read view with an **Edit** button.
+
+2. Update the fields, or switch to **Edit as text** to edit the serialized format directly. Check validation messages and, for loops, **Preview**.
+3. Add an optional revision message and select **Save**. If another revision changed the entity while you were editing, inspect the diff, select **Reload text**, and reapply your edits.
+4. To edit an existing entity from the terminal instead, run `usine config edit` from the instance folder:
 
    ```sh
    EDITOR=vi usine config edit settings instance
    ```
 
-   Save and close the editor. Use [import and export](/reference/configuration/import-export/) for a complete configuration snapshot or bulk changes.
+   Save and close the editor. See [Import and export format](/reference/configuration/import-export/) for full snapshots or bulk edits.
 
 ## Check the result
 
-Open the entity’s **History** and confirm its changed fields, actor, time, and revision message. Accepted live changes apply to new work. CLI storage success can precede runtime acceptance; check [revision application](/reference/configuration/config/#revision-application) for preflight and restart requirements.
+Open **Instance > Settings > History** (or `<Project> > Settings > History`) to verify the changed fields, actor, timestamp, and revision message. Live changes apply immediately to new work; see [Revision application](/reference/configuration/config/#revision-application) for preflight and restart requirements.
 
-New loops start paused. [Revert a configuration revision](/guides/revert-configuration/) to restore a saved value.
+New loops start paused. See [Revert a configuration revision](/guides/revert-configuration/) to undo a saved change.

@@ -3,18 +3,19 @@ title: Approve a run
 description: Inspect a waiting run and allow its first attempt to start.
 ---
 
-Approve a run that a loop requires you to inspect before execution.
+Approve a run that requires inspection before its first attempt starts.
 
 ## Prerequisites
 
-A run in the waiting state and project operator access or a higher role.
+- A run in the `Waiting` state
+- Project operator access or a higher role
 
 ## Procedure
 
-1. Open its approval entry in **Needs attention** or select the task’s waiting run.
-2. Read **Task** and **Event**, including the approval decision and saved item state.
-3. Select **Approve**. If the work should not run, use [Cancel run](/guides/cancel-a-run/) instead.
+1. Open the approval entry in **Needs attention**, or select the waiting run under **History** on the task page.
+2. Inspect the **Prompt** and **Trigger** tabs in the run drawer (or **Prompt** and **Trigger** in the run page outline) to review the rendered prompt, approval reason, and saved item state.
+3. Select **Approve**. If the work should not run, [cancel the run](/guides/cancel-a-run/) instead.
 
 ## Check the result
 
-The run becomes queued and starts when a worker slot is free. Its event records the approver, time, and channel. If the item changes before approval, a matching new state supersedes the waiting run; an item that stops matching revokes it.
+Confirm that the run moves to **Queued** and starts once a worker slot is available; its trigger record stores the approver and timestamp. If the GitHub item changes before you approve, a new matching state supersedes the waiting run, while a state that stops matching the trigger revokes it.

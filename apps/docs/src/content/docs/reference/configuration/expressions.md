@@ -1,175 +1,150 @@
 ---
 title: Expressions
-description: The CEL dialect of loop conditions and prompt interpolation, the item and repo variables for each trigger, and the functions and macros available.
+description: The CEL dialect for loop conditions, approvals, priorities, and prompt interpolation, plus stream variables, functions, and examples.
 sidebar:
   order: 4
 ---
 
-Loops use [CEL](https://cel.dev) for selection, conditional approval, queue priority, and task interpolation. Conditions return booleans; priorities return integers; each `{{ ... }}` in a task returns a scalar. Edit expressions in the loop form or with `usine config edit loop <project>/<loop>`.
+Loops use [CEL](https://cel.dev) for trigger conditions, conditional approvals, queue priorities, and prompt interpolation. Conditions and approvals return booleans, priorities return integers, and each `{{ ... }}` interpolation in a prompt returns a scalar. Edit expressions in the Flow view loop drawer (using the unified payload field picker) or via `usine config edit loop <project>/<loop>`.
 
-Before saving a revision, usine type-checks every expression against its stream's variables. An unknown field, a type mismatch, or a wrong result type rejects the edit or complete import; the stored configuration stays unchanged. Evaluation happens later, against each item's payload or tick.
+Before saving a revision, usine type-checks every expression against its stream's variables, rejecting unknown fields, type mismatches, or wrong return types.
 
 ## Variables
 
-Expressions can use `repo` and `item`. Their types come from the payload slice for each stream. GitHub supplies item values with its GraphQL field names; the orchestrator supplies repository and tick values. These fields have no configurable defaults, shown as `—` in the tables.
+Expressions can read `repo` and `item`, populated from each stream's payload slice (using GitHub GraphQL field names for issues and pull requests).
 
 ### `repo`
 
 The managed repository that the item or tick belongs to.
 
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `repo.name` | string | — | The full `owner/name`, as registered in the stored configuration. |
-| `repo.owner` | string | — | The owner part of the name. |
-| `repo.url` | string | — | `https://github.com/<owner>/<name>`. |
+| Field | Type | Description |
+| --- | --- | --- |
+| `repo.name` | string | Registered `owner/name`. |
+| `repo.owner` | string | Repository owner. |
+| `repo.url` | string | `https://github.com/<owner>/<name>`. |
 
 ### `item` for `on: issue`
 
-The issue payload slice. A field marked nullable can be `null` on a given item. See [Fields that can be null](#fields-that-can-be-null).
+Fields marked nullable can be `null` on a given item; see [Nullable fields](#nullable-fields).
 
-| Field | Type | Default | Nullable | Description |
-| --- | --- | --- | --- | --- |
-| `number` | int | — | | The issue number. |
-| `title` | string | — | | Item title. |
-| `body` | string | — | | The Markdown body. |
-| `url` | string | — | | Canonical GitHub item URL. |
-| `state` | string | — | | `OPEN` or `CLOSED`. |
-| `stateReason` | string | — | yes | GitHub's state reason, such as `COMPLETED` or `NOT_PLANNED`. |
-| `createdAt` | string | — | | ISO 8601 UTC timestamp. Convert with `timestamp()` to compare. |
-| `updatedAt` | string | — | | ISO 8601 UTC timestamp. |
-| `closedAt` | string | — | yes | ISO 8601 UTC timestamp. |
-| `author.login` | string | — | `author` | `author` is null for a deleted account. |
-| `issueType.name` | string | — | `issueType` | `issueType` is null if the issue has no type. |
-| `milestone.title` | string | — | `milestone` | `milestone` is null if the issue has no milestone. |
-| `labels.totalCount` | int | — | | Number of labels. |
-| `labels.nodes[].name` | string | — | | All current labels. Polling completes a truncated label connection. |
-| `labelEvents` | map | — | | The last label-addition event for each current label with available history, indexed by label name. See [Label actors](#label-actors). |
-| `labelEvents["name"].actor.login` | string | — | `actor` | The GitHub actor's login. For a GitHub App, this is the App slug without `[bot]`. |
-| `labelEvents["name"].actor.type` | string | — | `actor` | GitHub's actor type, such as `Bot` or `User`. |
-| `labelEvents["name"].createdAt` | string | — | | ISO 8601 UTC time of the last `LabeledEvent`. |
-| `assignees.totalCount` | int | — | | Number of assignees. |
-| `assignees.nodes[].login` | string | — | | The first 10 assignees. |
-| `comments.totalCount` | int | — | | Number of comments. |
-| `comments.nodes[]` | list | — | | The last 20 comments: `author.login` (`author` nullable), `body`, `createdAt`. |
-| `closedByPullRequestsReferences.totalCount` | int | — | | Number of closing pull request references. |
-| `closedByPullRequestsReferences.nodes[]` | list | — | | The first 10 pull requests that close the issue, including closed ones: `number`, `state`, `isDraft`, `url`. |
+| Field | Type | Nullable | Description |
+| --- | --- | --- | --- |
+| `number` | int | | Issue number. |
+| `title` | string | | Issue title. |
+| `body` | string | | Markdown body. |
+| `url` | string | | Canonical GitHub URL. |
+| `state` | string | | `OPEN` or `CLOSED`. |
+| `stateReason` | string | yes | GitHub state reason (such as `COMPLETED` or `NOT_PLANNED`). |
+| `createdAt` | string | | ISO 8601 UTC timestamp (convert with `timestamp()` to compare). |
+| `updatedAt` | string | | ISO 8601 UTC timestamp. |
+| `closedAt` | string | yes | ISO 8601 UTC timestamp. |
+| `author.login` | string | `author` | `author` is null for a deleted account. |
+| `issueType.name` | string | `issueType` | `issueType` is null if unset. |
+| `milestone.title` | string | `milestone` | `milestone` is null if unset. |
+| `labels.totalCount` | int | | Number of labels. |
+| `labels.nodes[].name` | string | | All current labels. |
+| `labelEvents` | map | | Latest label-addition event per current label with available history. See [Label actors](#label-actors). |
+| `labelEvents["name"].actor.login` | string | `actor` | Actor login (GitHub App slug without `[bot]`). |
+| `labelEvents["name"].actor.type` | string | `actor` | GitHub actor type (`User`, `Bot`, etc.). |
+| `labelEvents["name"].createdAt` | string | | ISO 8601 UTC time of the latest `LabeledEvent`. |
+| `assignees.totalCount` | int | | Number of assignees. |
+| `assignees.nodes[].login` | string | | First 10 assignees. |
+| `comments.totalCount` | int | | Number of comments. |
+| `comments.nodes[]` | list | | Last 20 comments: `author.login` (`author` nullable), `body`, `createdAt`. |
+| `closedByPullRequestsReferences.totalCount` | int | | Number of closing pull request references. |
+| `closedByPullRequestsReferences.nodes[]` | list | | First 10 closing pull requests: `number`, `state`, `isDraft`, `url`. |
 
 ### `item` for `on: pr`
 
-The pull-request payload slice.
-
-| Field | Type | Default | Nullable | Description |
-| --- | --- | --- | --- | --- |
-| `number` | int | — | | The pull request number. |
-| `title` | string | — | | Item title. |
-| `body` | string | — | | Markdown item body. |
-| `url` | string | — | | Canonical GitHub item URL. |
-| `state` | string | — | | `OPEN`, `CLOSED`, or `MERGED`. |
-| `isDraft` | bool | — | | Whether the pull request is a draft. |
-| `merged` | bool | — | | Whether the pull request merged. |
-| `createdAt` | string | — | | ISO 8601 UTC timestamp. |
-| `updatedAt` | string | — | | ISO 8601 UTC timestamp. |
-| `mergedAt` | string | — | yes | ISO 8601 UTC timestamp. |
-| `author.login` | string | — | `author` | `author` is null for a deleted account. |
-| `baseRefName` | string | — | | The target branch. |
-| `baseRefOid` | string | — | yes | The full target branch commit SHA. Null for stored payloads polled before this field was available. Test with `item.baseRefOid != null`. |
-| `headRefName` | string | — | | The source branch. |
-| `headRefOid` | string | — | | The head commit SHA. Attempts of `pr` loops start from this commit. |
-| `additions` | int | — | | Added lines in the diff. |
-| `deletions` | int | — | | Removed lines in the diff. |
-| `changedFiles` | int | — | | Changed files in the diff. |
-| `reviewDecision` | string | — | yes | `APPROVED`, `CHANGES_REQUESTED`, or `REVIEW_REQUIRED`. Null if the branch requires no review. |
-| `mergeable` | string | — | | `MERGEABLE`, `CONFLICTING`, or `UNKNOWN`. GitHub computes it lazily, so the first poll after the base branch changes can return `UNKNOWN`. |
-| `mergeStateStatus` | string | — | | GitHub's merge state, such as `CLEAN`, `BLOCKED`, `BEHIND`, or `DIRTY`. |
-| `statusCheckRollup.state` | string | — | `statusCheckRollup` | The combined check state, such as `SUCCESS`, `FAILURE`, or `PENDING`. `statusCheckRollup` is null if the head commit has no checks. |
-| `labels.totalCount` | int | — | | Number of labels. |
-| `labels.nodes[].name` | string | — | | All current labels. Polling completes a truncated label connection. |
-| `labelEvents` | map | — | | The last label-addition event for each current label with available history, indexed by label name. See [Label actors](#label-actors). |
-| `labelEvents["name"].actor.login` | string | — | `actor` | The GitHub actor's login. For a GitHub App, this is the App slug without `[bot]`. |
-| `labelEvents["name"].actor.type` | string | — | `actor` | GitHub's actor type, such as `Bot` or `User`. |
-| `labelEvents["name"].createdAt` | string | — | | ISO 8601 UTC time of the last `LabeledEvent`. |
-| `reviewRequests.totalCount` | int | — | | Number of review requests. |
-| `reviewRequests.nodes[].requestedReviewer.login` | string | — | see below | The first 10 review requests. |
-| `reviews.totalCount` | int | — | | Number of reviews. |
-| `reviews.nodes[]` | list | — | | The last 20 reviews: `author.login` (`author` nullable), `state`, `body`, `submittedAt` (nullable), `commit.oid` (`commit` nullable). |
-| `reviewThreads.totalCount` | int | — | | Number of review threads. |
-| `reviewThreads.nodes[]` | list | — | | The first 50 threads: `isResolved`, `isOutdated`, `path`, and `comments` with `totalCount` and the first 10 `nodes`, each with `author.login` (`author` nullable) and `body`. |
-| `comments.totalCount` | int | — | | Number of comments. |
-| `comments.nodes[]` | list | — | | The last 20 comments: `author.login` (`author` nullable), `body`, `createdAt`. |
-| `closingIssuesReferences.totalCount` | int | — | | Number of closing issue references. |
-| `closingIssuesReferences.nodes[]` | list | — | | The first 10 issues that the pull request closes: `number`, `state`. |
-
-`requestedReviewer` is null if the reviewer is a deleted account. A team review request has no `login`, so `login` reads as `null`.
+| Field | Type | Nullable | Description |
+| --- | --- | --- | --- |
+| `number` | int | | Pull request number. |
+| `title` | string | | Pull request title. |
+| `body` | string | | Markdown body. |
+| `url` | string | | Canonical GitHub URL. |
+| `state` | string | | `OPEN`, `CLOSED`, or `MERGED`. |
+| `isDraft` | bool | | Whether the pull request is a draft. |
+| `merged` | bool | | Whether the pull request is merged. |
+| `createdAt` | string | | ISO 8601 UTC timestamp. |
+| `updatedAt` | string | | ISO 8601 UTC timestamp. |
+| `mergedAt` | string | yes | ISO 8601 UTC timestamp. |
+| `author.login` | string | `author` | `author` is null for a deleted account. |
+| `baseRefName` | string | | Target branch name. |
+| `baseRefOid` | string | yes | Target branch commit SHA (`null` on older stored payloads; check `item.baseRefOid != null`). |
+| `headRefName` | string | | Source branch name. |
+| `headRefOid` | string | | Head commit SHA (`pr` attempts start at this commit). |
+| `additions` | int | | Added lines. |
+| `deletions` | int | | Removed lines. |
+| `changedFiles` | int | | Changed file count. |
+| `reviewDecision` | string | yes | `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED`, or `null`. |
+| `mergeable` | string | | `MERGEABLE`, `CONFLICTING`, or `UNKNOWN` (computed lazily by GitHub). |
+| `mergeStateStatus` | string | | GitHub merge state (`CLEAN`, `BLOCKED`, `BEHIND`, `DIRTY`, etc.). |
+| `statusCheckRollup.state` | string | `statusCheckRollup` | Combined check state (`SUCCESS`, `FAILURE`, `PENDING`); `statusCheckRollup` is null when no checks exist. |
+| `labels.totalCount` | int | | Number of labels. |
+| `labels.nodes[].name` | string | | All current labels. |
+| `labelEvents` | map | | Latest label-addition event per current label. See [Label actors](#label-actors). |
+| `labelEvents["name"].actor.login` | string | `actor` | Actor login (GitHub App slug without `[bot]`). |
+| `labelEvents["name"].actor.type` | string | `actor` | GitHub actor type (`User`, `Bot`, etc.). |
+| `labelEvents["name"].createdAt` | string | | ISO 8601 UTC time of the latest `LabeledEvent`. |
+| `reviewRequests.totalCount` | int | | Number of review requests. |
+| `reviewRequests.nodes[].requestedReviewer.login` | string | see below | First 10 review requests (`requestedReviewer` is null for deleted accounts; team requests have `login == null`). |
+| `reviews.totalCount` | int | | Number of reviews. |
+| `reviews.nodes[]` | list | | Last 20 reviews: `author.login` (`author` nullable), `state`, `body`, `submittedAt` (nullable), `commit.oid` (`commit` nullable). |
+| `reviewThreads.totalCount` | int | | Number of review threads. |
+| `reviewThreads.nodes[]` | list | | First 50 threads: `isResolved`, `isOutdated`, `path`, and `comments` (`totalCount` and first 10 `nodes` with `author.login` and `body`). |
+| `comments.totalCount` | int | | Number of comments. |
+| `comments.nodes[]` | list | | Last 20 comments: `author.login` (`author` nullable), `body`, `createdAt`. |
+| `closingIssuesReferences.totalCount` | int | | Number of closing issue references. |
+| `closingIssuesReferences.nodes[]` | list | | First 10 closing issues: `number`, `state`. |
 
 ### Label actors
 
-Issue and pull request expressions can read `item.labelEvents["ready-for-agent"]`.
-Only current labels appear in the map. Removing and reapplying a label replaces its
-entry with the latest addition's actor and time. A deleted actor is `null`; a label
-with no available history has no entry. Check membership with
-`"ready-for-agent" in item.labelEvents` before indexing, then check `actor != null`
-before reading its fields.
-
-Polling fetches the last 100 `LabeledEvent` entries in the snapshot query. It reads
-older pages only while current labels lack an event, up to ten pages in total. If
-that limit prevents completing the map, the snapshot keeps the events found and
-omits labels whose history is unavailable. The map's actor fields affect event
-deduplication; timestamps do not.
-
-The actor identifies the GitHub account that applied the label. An operator action
-through the board uses the App's identity too.
+`item.labelEvents["<label>"]` contains the latest addition actor and time for each current label whose history appears within the latest 1,000 `LabeledEvent` entries (up to 10 pages of 100). Check `"<label>" in item.labelEvents` and `actor != null` before reading actor fields. Actor fields affect event deduplication; timestamps do not. Board moves apply labels under the GitHub App identity.
 
 ### `item` for `on: schedule`
 
-A schedule has no GitHub item. `item` contains the tick.
+| Field | Type | Description |
+| --- | --- | --- |
+| `item.tick.scheduledAt` | string | Scheduled instant in UTC (for example, `2026-10-19T07:00:00.000Z`). |
+| `item.tick.scheduledAtLocal` | string | Same instant in the trigger's time zone (`2026-10-19T09:00:00.000+02:00[Europe/Paris]`). |
+| `item.tick.cron` | string | Trigger's `cron` expression. |
+| `item.tick.tz` | string | Trigger's `tz` IANA time zone. |
 
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `item.tick.scheduledAt` | string | — | The time that the tick was scheduled for, in UTC, such as `2026-10-19T07:00:00.000Z`. |
-| `item.tick.scheduledAtLocal` | string | — | The same instant in the trigger's time zone, such as `2026-10-19T09:00:00.000+02:00[Europe/Paris]`. |
-| `item.tick.cron` | string | — | The trigger's `cron`. |
-| `item.tick.tz` | string | — | The trigger's `tz`. |
+## Nullable fields
 
-## Fields that can be null
+When a nullable field is `null`:
 
-The fields marked nullable above are nullable in the CEL environment. When such a field is null:
-
-- Comparing it with a value gives `false`: `item.reviewDecision == "APPROVED"` is `false` if the branch requires no review.
-- Comparing it with `null`, in either order, tests for a value: `item.milestone != null`, `null == item.author`.
-- Reading a field of a null object fails the evaluation: `item.milestone.title == "v1"` fails with `No such key: title` on an issue without a milestone. Test the object first: `item.milestone != null && item.milestone.title == "v1"`. CEL's `&&` returns `false` if either side is `false`, even if the other side fails.
-- Selecting a field of a null object with `.?` gives an empty optional instead of failing: `item.?milestone.?title.orValue("none")` is `"none"` on an issue without a milestone. The null field itself counts as present, so `item.?reviewDecision.orValue("NONE")` is `null` if the branch requires no review. See [Optional values](#optional-values).
-- `has(item.milestone.title)` is `false`, but `has(item.milestone)` is `true`, because the field exists. Test the value with `!= null`.
-
-Fields of a nullable object keep their types, so a misspelled `item.milestone.titel` still rejects the edit or import. Field names after `.?` aren't checked.
+- Direct comparisons evaluate to `false` (for example, `item.reviewDecision == "APPROVED"` is `false` when null).
+- Compare with `null` (`item.milestone != null`) before reading nested fields; dereferencing a null object directly fails evaluation.
+- Optional chaining (`.?`) yields an empty optional instead of failing: `item.?milestone.?title.orValue("none")` returns `"none"` when `milestone` is null. Note that a present null scalar still counts as present for `.?`, and field names after `.?` are not statically type-checked, so prefer `!= null` in `if` conditions.
+- `has(item.milestone)` is `true` even when `milestone` is null; test `!= null` instead.
 
 ```cel
 item.milestone != null && item.milestone.title == "v1"
 ```
 
-In the body, `{{ item.milestone != null ? item.milestone.title : "no milestone" }}` and `{{ item.?milestone.?title.orValue("no milestone") }}` both render on every issue. A null value renders as `null`.
+In prompts, `{{ item.milestone != null ? item.milestone.title : "no milestone" }}` and `{{ item.?milestone.?title.orValue("no milestone") }}` handle null safely.
 
 ## Evaluation failures
 
-An evaluation failure leaves the stored loop definition unchanged:
+Runtime evaluation failures never modify stored configuration:
 
-- **`if` of an `issue` or `pr` loop.** usine opens no run for that loop on that item and leaves the item's queued runs as they are. Other loops, other items, and the poll cursor continue. **Needs attention** shows the failure with the loop and the item while it lasts, and usine logs it once per loop, item, and content hash. The first poll after a restart or an applied revision fetches failing items again, so a fixed loop evaluates them without waiting for a change.
-- **The labels of an `issue` or `pr` item, for a trigger with `label` or `without`.** If usine can't read the item's labels, it handles the loop as it handles a failed `if`, and **Needs attention** says that reading the item's labels failed. usine doesn't evaluate `if` on that item.
-- **`if` of a `schedule` loop.** The tick fails for that repository, and usine evaluates it again at the next wake.
-- **The recheck before a queued run opens.** usine logs a warning, and the run opens as if the check had passed.
-- **An `approval` condition.** The run requires approval and logs a warning. The saved decision explains the evaluation failure.
-- **A `{{ ... }}` interpolation.** See [Render failures](/reference/configuration/loops/#task-templates).
+- **Issue or pull request `if` (or unreadable labels)**: opens no run for that loop on that item, displays an entry in **Needs attention**, and lets other loops and items continue. Affected items re-evaluate after an item change, restart, or configuration update.
+- **Schedule `if`**: fails that repository's tick and retries on the next tick.
+- **Approval expression**: defaults to requiring approval and logs a warning.
+- **Prompt `{{ ... }}` interpolation**: see [Task templates](/reference/configuration/loops/#task-templates).
 
 ## Language
 
-The environment registers only the types and variables above. It adds no functions to the cel-js standard set and enables CEL [optional values](#optional-values).
+Expressions use standard CEL with [optional values](#optional-values) enabled and only the variables documented above.
 
 ### Operators
 
-- Comparison: `==`, `!=`, `<`, `<=`, `>`, `>=`. You can compare an `int` with a `double`.
-- Logic: `&&`, `||`, `!`, and the conditional `condition ? a : b`.
-- Arithmetic: `+`, `-`, `*`, `/`, `%`. `+` also concatenates strings and lists.
+- Comparison: `==`, `!=`, `<`, `<=`, `>`, `>=` (`int` and `double` compare directly).
+- Logic: `&&`, `||`, `!`, and ternary `condition ? a : b`.
+- Arithmetic and concatenation: `+`, `-`, `*`, `/`, `%` (`+` concatenates strings and lists).
 - Membership: `value in list`.
-- Literals: integers, doubles, strings in `"..."` or `'...'`, `true`, `false`, `null`, lists `[...]`, and maps `{...}`. A list or map literal must contain values of one type.
+- Literals: integers, doubles, `"..."` / `'...'` strings, `true`, `false`, `null`, homogeneous lists `[...]`, and maps `{...}`.
 
 ### Macros
 
@@ -181,7 +156,7 @@ The environment registers only the types and variables above. It adds no functio
 | `list.filter(x, predicate)` | list | `item.reviews.nodes.filter(r, r.state == "COMMENTED")` |
 | `list.map(x, expression)` | list | `item.labels.nodes.map(label, label.name)` |
 | `list.map(x, predicate, expression)` | list | `item.reviews.nodes.map(r, r.state == "COMMENTED", r.body)` |
-| `has(object.field)` | bool | `false` if `object` is null. See [Fields that can be null](#fields-that-can-be-null). |
+| `has(object.field)` | bool | `false` if `object` is null; see [Nullable fields](#nullable-fields). |
 | `cel.bind(name, value, expression)` | any | `cel.bind(n, size(item.labels.nodes), n > 0 && n < 5)` |
 
 ### Functions
@@ -189,120 +164,88 @@ The environment registers only the types and variables above. It adds no functio
 | Function | Description |
 | --- | --- |
 | `size(x)`, `x.size()` | Length of a string, list, or map. |
-| `s.contains(t)`, `s.startsWith(t)`, `s.endsWith(t)` | Substring tests. |
-| `s.matches(re)` | Regular expression test, in JavaScript `RegExp` syntax. Inline flags such as `(?i)` aren't supported. Write `[Cc][Ss][Vv]`, or convert to lowercase first. |
-| `s.lowerAscii()`, `s.upperAscii()`, `s.trim()` | Case and whitespace. |
-| `s.indexOf(t)`, `s.lastIndexOf(t)`, `s.substring(start, end)` | Positions and slices. Indexes start at 0. |
-| `s.split(separator)` | List of strings. |
-| `list.join()`, `list.join(separator)` | Joins a list of strings. |
-| `string(x)`, `int(x)`, `uint(x)`, `double(x)`, `bool(x)`, `bytes(x)`, `dyn(x)` | Conversions. |
-| `type(x)` | The type of a value. |
-| `timestamp(s)` | Parses an ISO 8601 string, such as `item.updatedAt`. |
-| `duration(s)` | Parses a duration such as `"72h"`, `"30m"`, or `"1h30m"`. |
-| `t.getFullYear()`, `t.getMonth()`, `t.getDate()`, `t.getDayOfMonth()`, `t.getDayOfWeek()`, `t.getDayOfYear()`, `t.getHours()`, `t.getMinutes()`, `t.getSeconds()`, `t.getMilliseconds()` | Parts of a timestamp, in UTC or in the time zone passed as an argument. `getMonth` and `getDayOfMonth` start at 0, `getDate` at 1, and `getDayOfWeek` is 0 on Sunday. |
-| `d.getHours()`, `d.getMinutes()`, `d.getSeconds()`, `d.getMilliseconds()` | Parts of a duration. |
+| `s.contains(t)`, `s.startsWith(t)`, `s.endsWith(t)` | Substring checks. |
+| `s.matches(re)` | JavaScript `RegExp` match (inline flags like `(?i)` are unsupported; use `lowerAscii()` or character classes). |
+| `s.lowerAscii()`, `s.upperAscii()`, `s.trim()` | Case conversion and whitespace trimming. |
+| `s.indexOf(t)`, `s.lastIndexOf(t)`, `s.substring(start, end)` | Zero-based string indexing and slicing. |
+| `s.split(separator)` | Split string into a list. |
+| `list.join()`, `list.join(separator)` | Join a list of strings. |
+| `string(x)`, `int(x)`, `uint(x)`, `double(x)`, `bool(x)`, `bytes(x)`, `dyn(x)` | Type conversions. |
+| `type(x)` | Runtime type of a value. |
+| `timestamp(s)` | Parse an ISO 8601 timestamp string. |
+| `duration(s)` | Parse a duration string (such as `"72h"`, `"30m"`, or `"1h30m"`). |
+| `t.getFullYear()`, `t.getMonth()`, `t.getDate()`, `t.getDayOfMonth()`, `t.getDayOfWeek()`, `t.getDayOfYear()`, `t.getHours()`, `t.getMinutes()`, `t.getSeconds()`, `t.getMilliseconds()` | Timestamp parts in UTC or an optional IANA time zone (`getMonth`/`getDayOfMonth` are 0-based; `getDate` is 1-based; Sunday is `0`). |
+| `d.getHours()`, `d.getMinutes()`, `d.getSeconds()`, `d.getMilliseconds()` | Duration parts. |
 
-Subtracting two timestamps gives a duration, and durations compare. No function returns the current time. A schedule loop can use `item.tick.scheduledAt`.
+Subtracting two timestamps yields a duration. No function reads the current wall-clock time; schedule loops can read `item.tick.scheduledAt`.
 
 ### Optional values
 
-`.?` and `[?]` select a value that might be missing. Instead of failing, they give an optional, which contains a value or is empty. Every selection after a `.?` in the same chain also gives an optional.
-
 | Syntax | Result |
 | --- | --- |
-| `object.?field` | The field's value, or an empty optional if `object` is null or has no such field. |
-| `map.?key`, `map[?key]` | The value at `key`, or an empty optional if the key is absent. |
-| `list[?index]` | The element at `index`, or an empty optional if the index is out of range: `item.labels.nodes[?0].?name.orValue("none")`. |
-| `o.orValue(fallback)` | The value of `o`, or `fallback` if `o` is empty. `fallback` must have the value's type. |
-| `o.or(other)` | `o` if it contains a value, otherwise the optional `other`. |
+| `object.?field` | Field value, or empty optional if `object` is null or lacks the field. |
+| `map.?key`, `map[?key]` | Value at `key`, or empty optional if absent. |
+| `list[?index]` | Element at `index`, or empty optional if out of range (`item.labels.nodes[?0].?name.orValue("none")`). |
+| `o.orValue(fallback)` | Value of `o`, or `fallback` (must match type) if empty. |
+| `o.or(other)` | `o` if present, otherwise `other`. |
 | `o.hasValue()` | `true` if `o` contains a value. |
-| `o.value()` | The value of `o`. Evaluation fails if `o` is empty. |
-| `optional.of(x)`, `optional.none()` | An optional that contains `x`, and an empty optional. |
+| `o.value()` | Value of `o` (fails evaluation if empty). |
+| `optional.of(x)`, `optional.none()` | Construct a present or empty optional. |
 
-An `if` must still produce a `bool`, and an interpolation a scalar, so end the chain with `orValue` or `hasValue()`. `{{ item.?milestone.?title }}` fails validation with `Expected a scalar value, got optional<string>`.
-
-cel-js doesn't check field names after `.?`, so `item.?milestone.?titel.orValue("none") == "v1"` loads and is always `false`. In an interpolation, the same typo fails validation with `Expected a scalar value, got dyn`. In an `if`, prefer the `!= null` form, which keeps field names checked.
+End optional chains with `orValue(...)` or `hasValue()` so `if` returns `bool` and interpolations return a scalar.
 
 ## Label declarations
 
-When an instance loads, usine collects the string literals that a loop's `if` compares with a label `name` under `item.labels`, through `==`, `!=`, `in`, and the `exists`, `all`, `exists_one`, `filter`, and `map` macros. For each literal that the loop's project doesn't declare, it logs `Loop trigger references an undeclared GitHub label`. The loop still loads.
+At load time, usine scans string literals compared against `item.labels` names and warns for any label not declared in the loop's project.
 
 ## Examples
 
-An issue is ready, and no open pull request closes it yet:
+For label matching, prefer declarative `trigger.label` and `trigger.without` (see [Trigger](/reference/configuration/loops/#trigger)) and keep other state checks in `if`.
+
+Open issue with no open closing pull request (paired with `trigger.label: ready-for-agent`):
 
 ```cel
 item.state == "OPEN" &&
-item.labels.nodes.exists(label, label.name == "ready-for-agent") &&
 !item.closedByPullRequestsReferences.nodes.exists(pr, pr.state == "OPEN")
 ```
 
-Start human-labeled issues automatically and require approval for bot-set labels:
+Require approval unless a human `User` applied `ready-for-agent`:
 
 ```cel
 item.labelEvents["ready-for-agent"].actor.type != "User"
 ```
 
-The approval expression returns `false` for a `User` actor and `true` for other
-actor types. Missing history or a null actor causes an evaluation error, which
-requires approval and logs a warning. A board move uses the App identity and
-requires approval under this condition. Use `on: pr` for the same policy on pull
-requests. The loop's `max_cycles` limit still applies.
-
-A pull request is ready for review, and no outcome label is present:
+Open, non-draft pull request ready for review (paired with `trigger.label: ready-for-review` and `trigger.without: [review-passed, ready-to-merge]`):
 
 ```cel
-item.state == "OPEN" &&
-!item.isDraft &&
-item.labels.nodes.exists(label, label.name == "ready-for-review") &&
-!item.labels.nodes.exists(label, label.name == "review-passed") &&
-!item.labels.nodes.exists(label, label.name == "ready-to-merge")
+item.state == "OPEN" && !item.isDraft
 ```
 
-A review left findings to fix. The loop’s `max_cycles` limits the rounds ([Write review and fix loops](/guides/review-fix-loops/)):
+Open, non-draft pull request with merge conflicts (paired with `trigger.label: ready-to-merge`):
 
 ```cel
-item.state == "OPEN" &&
-!item.isDraft &&
-item.labels.nodes.exists(label, label.name == "agent-review-findings")
+item.state == "OPEN" && !item.isDraft && item.mergeable == "CONFLICTING"
 ```
 
-A review passed:
-
-```cel
-item.state == "OPEN" &&
-!item.isDraft &&
-item.labels.nodes.exists(label, label.name == "review-passed")
-```
-
-A pull request marked for merge has a conflicting branch:
-
-```cel
-item.state == "OPEN" &&
-!item.isDraft &&
-item.mergeable == "CONFLICTING" &&
-item.labels.nodes.exists(label, label.name == "ready-to-merge")
-```
-
-A schedule that skips weekends in its own time zone:
+Schedule condition that skips weekends in the trigger's time zone:
 
 ```cel
 timestamp(item.tick.scheduledAt).getDayOfWeek(item.tick.tz) != 0 &&
 timestamp(item.tick.scheduledAt).getDayOfWeek(item.tick.tz) != 6
 ```
 
-Prompt interpolations from the same tasks:
+Prompt interpolation example:
 
 ```text
-Pull request {{ item.number }} is marked `ready-to-merge` but GitHub reports its branch `{{ item.headRefName }}` as conflicting with `{{ item.baseRefName }}`.
+Pull request #{{ item.number }} is marked `ready-to-merge`, but branch `{{ item.headRefName }}` conflicts with `{{ item.baseRefName }}`.
 ```
 
 ## Priority expressions
 
-A loop's [`priority`](/reference/configuration/loops/#priority) accepts an integer or a CEL expression returning `int`, using the same stream-specific `item` and `repo` variables as `trigger.if`:
+[`priority`](/reference/configuration/loops/#priority) accepts an integer or a CEL expression returning `int`:
 
 ```cel
 item.labels.nodes.exists(l, l.name == "low-priority") ? -1 : 0
 ```
 
-The scheduler evaluates priority against the saved event snapshot when the run requests a worker slot. Higher values go first; equal values use lane rank and then event arrival. The default is `0`. Evaluation errors, including results outside the safe integer range, use `0` and produce a warning. The editor checks the result type and previews the value for each stored match.
+Higher values schedule first (default `0`; ties break by lane rank, then event age).
