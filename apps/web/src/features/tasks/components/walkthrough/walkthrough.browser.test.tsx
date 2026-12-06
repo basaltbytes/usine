@@ -25,7 +25,7 @@ import {
   staleCommit,
   walkthroughHead,
   walkthroughOutput,
-  walkthroughPayload,
+  walkthroughContent,
   walkthroughTask,
 } from "~/lib/tasks/walkthrough-fixture";
 import { routeTree } from "~/route-tree.gen";
@@ -50,12 +50,14 @@ let abortedSaves: number;
 let saveGate: Promise<void>;
 /** The JSON content of each stored output, by `<run>/<name>`. */
 const outputs = new Map<string, Schema.Json>([
-  ["run-review/walkthrough", walkthroughPayload("Walk through the reader", staleCommit)],
-  ["run-dev/walkthrough", walkthroughPayload("First walk through the reader", walkthroughHead)],
+  ["run-review/walkthrough", walkthroughContent("Walk through the reader", staleCommit)],
+  ["run-dev/walkthrough", walkthroughContent("First walk through the reader", walkthroughHead)],
   ["run-dev/coverage", { lines: 0.9 }],
 ]);
 
-const decodePin = Schema.decodeUnknownOption(Schema.Struct({ commit: Schema.String }));
+const decodePin = Schema.decodeUnknownOption(
+  Schema.Struct({ payload: Schema.Struct({ commit: Schema.String }) }),
+);
 const decodeStamp = Schema.decodeUnknownOption(Schema.Struct({ stamp: Schema.String }));
 
 const json = (body: string, status = 200) =>
@@ -77,7 +79,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     await saveGate;
     if (request.signal.aborted) abortedSaves += 1;
     // As the server does, refuse marks that aren't stamped with the walkthrough's commit.
-    const pin = Option.map(decodePin(outputs.get(key)), ({ commit }) => commit);
+    const pin = Option.map(decodePin(outputs.get(key)), ({ payload }) => payload.commit);
     const stamp = Option.map(decodeStamp(saved), ({ stamp }) => stamp);
     if (Option.isNone(pin) || !Option.contains(stamp, pin.value))
       return json(
@@ -274,7 +276,7 @@ it("shows the viewer's head distance for a walkthrough whose source predates the
   // Compiled again at the head, from a source written two commits before it.
   outputs.set(
     "run-recompiled/walkthrough",
-    walkthroughPayload("Walk through the moved reader", walkthroughHead, "f".repeat(40), 2),
+    walkthroughContent("Walk through the moved reader", walkthroughHead, "f".repeat(40), 2),
   );
   task = walkthroughTask([
     walkthroughOutput("run-recompiled", walkthroughHead, "2026-10-07T10:00:00.000Z", false),

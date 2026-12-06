@@ -23,6 +23,20 @@ export const pullRequestHead = (task: TaskView, output: TaskOutputView): CommitS
   task.items.find(({ kind, number }) => kind === "pr" && number === output.pullRequest)?.pullRequest
     ?.head;
 
+// The content of a walkthrough output: the compiled payload beside the Markdoc source it came from.
+const WalkthroughContent = Schema.Struct({ payload: Schema.Json });
+const decodeWalkthroughContent = Schema.decodeUnknownOption(WalkthroughContent);
+
+/**
+ * Returns the compiled payload of a walkthrough output's content, `{ payload, source }`. Content
+ * of another shape is returned as it is, and the viewer reports that it can't read it.
+ */
+export const walkthroughPayload = (content: Schema.Json): Schema.Json =>
+  Option.match(decodeWalkthroughContent(content), {
+    onNone: () => content,
+    onSome: ({ payload }) => payload,
+  });
+
 // The fields of a compiled payload that tell how far its pin was from the head it compiled against.
 const CompiledHead = Schema.Struct({
   commit: Schema.String,

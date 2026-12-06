@@ -71,15 +71,20 @@ const payloadFields = (title: string, head: string, pin = head, distance = 0) =>
 });
 
 /**
- * Returns a walkthrough of pull request #42 with sections `overview`, `details`, and `notes`, compiled
- * against `head`. Its source was written at `pin`, `distance` commits before `head`.
+ * Returns the content of a stored walkthrough output, as the walkthrough loop writes it: the
+ * compiled payload beside its Markdoc source. The walkthrough is of pull request #42 with sections
+ * `overview`, `details`, and `notes`, compiled against `head`. Its source was written at `pin`,
+ * `distance` commits before `head`.
  */
-export const walkthroughPayload = (
+export const walkthroughContent = (
   title: string,
   head: string,
   pin = head,
   distance = 0,
-): Schema.Json => payloadFields(title, head, pin, distance);
+): Schema.Json => ({
+  payload: payloadFields(title, head, pin, distance),
+  source: `# ${title}\n`,
+});
 
 const hostileText = `<script>window.hostileRan = true</script><img src="https://evil.example/text.png" onerror="window.hostileRan = true"><a href="javascript:window.hostileRan = true">link</a> ![remote](https://evil.example/markdown.png)`;
 
