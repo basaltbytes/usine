@@ -4,7 +4,7 @@ import { sameAgent } from "@usine/core/agent";
 import { type AttemptId } from "@usine/core/attempt";
 import type { LoadedInstance } from "@usine/config/instance";
 import { type RunId } from "@usine/core/run";
-import type { StepOutputName } from "@usine/core/step/output";
+import type { StepOutput, StepOutputName, StepOutputRef } from "@usine/core/step/output";
 import {
   type CompressedStepOutput,
   type StepOutputPrunedError,
@@ -391,43 +391,59 @@ const makeRunPages = Effect.gen(function* () {
     });
   });
 
-  const output = Effect.fn("Operator.runOutput")(function* (
+  const outputNotFound = (runId: RunId, name: StepOutputName, reason: string) =>
+    Effect.logInfo("Step output read found no output", { runId, name, reason }).pipe(
+      Effect.andThen(Effect.fail(StepOutputNotFoundError.make({ runId, output: name }))),
+    );
+
+  /**
+   * Finds the newest succeeded Attempt of the Run that stored output `name`, and that output's
+   * ref. Fails with `StepOutputNotFoundError` too when the caller can't read the Run.
+   */
+  const findOutput = Effect.fnUntraced(function* (
     instance: LoadedInstance,
     runId: RunId,
     name: StepOutputName,
   ) {
-    yield* Effect.annotateCurrentSpan({ runId, name });
-    const notFound = (reason: string) =>
-      Effect.logInfo("Step output read found no output", { runId, name, reason }).pipe(
-        Effect.andThen(Effect.fail(StepOutputNotFoundError.make({ runId, output: name }))),
-      );
+    const notFound = (reason: string) => outputNotFound(runId, name, reason);
     const snapshot = yield* reader
       .inspect(runId)
       .pipe(Effect.catchTag("RunNotFoundError", () => notFound("no such run")));
     yield* requirePermission("read", repositoryScope(instance, snapshot.repository)).pipe(
       Effect.catchTag("AccessDenied", () => notFound("the caller can't read the run's project")),
     );
-    const attempt = EffectArray.findLast(
-      snapshot.attempts,
-      (candidate) =>
-        Option.exists(candidate.outcome, ({ _tag }) => _tag === "Succeeded") &&
-        Option.exists(candidate.result, ({ outputs }) => outputs.some((ref) => ref.name === name)),
-    );
-    if (Option.isNone(attempt)) return yield* notFound("no succeeded attempt stored it");
-    const stored = yield* outputStore.readCompressed(attempt.value.id, name).pipe(
+    for (const attempt of EffectArray.reverse(snapshot.attempts)) {
+      if (!Option.exists(attempt.outcome, ({ _tag }) => _tag === "Succeeded")) continue;
+      const ref = Option.flatMap(attempt.result, ({ outputs }) =>
+        EffectArray.findFirst(outputs, (candidate) => candidate.name === name),
+      );
+      if (Option.isSome(ref)) return { attemptId: attempt.id, ref: ref.value };
+    }
+    return yield* notFound("no succeeded attempt stored it");
+  });
+
+  const output = Effect.fn("Operator.runOutput")(function* (
+    instance: LoadedInstance,
+    runId: RunId,
+    name: StepOutputName,
+  ) {
+    yield* Effect.annotateCurrentSpan({ runId, name });
+    const { attemptId } = yield* findOutput(instance, runId, name);
+    const stored = yield* outputStore.readCompressed(attemptId, name).pipe(
       Effect.tapErrorTag("StepOutputPrunedError", (pruned) =>
         Effect.logInfo("Step output read found its body pruned", {
           runId,
-          attemptId: attempt.value.id,
+          attemptId,
           name,
           prunedAt: DateTime.formatIso(pruned.prunedAt),
         }),
       ),
     );
-    if (Option.isNone(stored)) return yield* notFound("the store has no body for it");
+    if (Option.isNone(stored))
+      return yield* outputNotFound(runId, name, "the store has no body for it");
     yield* Effect.logDebug("Read a step output", {
       runId,
-      attemptId: attempt.value.id,
+      attemptId,
       name,
       size: stored.value.output.size,
       compressed: stored.value.gzip.length,
@@ -435,7 +451,30 @@ const makeRunPages = Effect.gen(function* () {
     return stored.value;
   });
 
-  return { detail, brief, runText, transcriptPage, output } as const;
+  const outputRef = Effect.fn("Operator.runOutputRef")(function* (
+    instance: LoadedInstance,
+    runId: RunId,
+    name: StepOutputName,
+  ) {
+    yield* Effect.annotateCurrentSpan({ runId, name });
+    const { ref } = yield* findOutput(instance, runId, name);
+    return ref;
+  });
+
+  const outputContent = Effect.fn("Operator.runOutputContent")(function* (
+    instance: LoadedInstance,
+    runId: RunId,
+    name: StepOutputName,
+  ) {
+    yield* Effect.annotateCurrentSpan({ runId, name });
+    const { attemptId } = yield* findOutput(instance, runId, name);
+    const stored = yield* outputStore.read(attemptId, name);
+    if (Option.isNone(stored))
+      return yield* outputNotFound(runId, name, "the store has no body for it");
+    return stored.value;
+  });
+
+  return { detail, brief, runText, transcriptPage, output, outputRef, outputContent } as const;
 });
 
 /** A failure to read a Run page: a refused read, a store failure, or a missing Attempt. */
@@ -497,6 +536,24 @@ export class RunPages extends Context.Service<
       CompressedStepOutput,
       StepOutputNotFoundError | StepOutputPrunedError | RunStoreError
     >;
+    /**
+     * Reads the ref of output `name` of the newest succeeded Attempt of the Run that stored one,
+     * without its body. Fails with `StepOutputNotFoundError` too when the caller can't read the Run.
+     */
+    readonly outputRef: (
+      instance: LoadedInstance,
+      runId: RunId,
+      name: StepOutputName,
+    ) => Effect.Effect<StepOutputRef, StepOutputNotFoundError | RunStoreError>;
+    /**
+     * Reads output `name` of the newest succeeded Attempt of the Run that stored one, with its
+     * decoded content. Fails with `StepOutputNotFoundError` too when the caller can't read the Run.
+     */
+    readonly outputContent: (
+      instance: LoadedInstance,
+      runId: RunId,
+      name: StepOutputName,
+    ) => Effect.Effect<StepOutput, StepOutputNotFoundError | StepOutputPrunedError | RunStoreError>;
   }
 >()("@usine/orchestrator/operator/run-pages/run-pages/RunPages") {
   static readonly layer = Layer.effect(RunPages, makeRunPages);

@@ -5,6 +5,7 @@ import { GitHubUserId, ProjectScope, RequestPermissions, RoleBinding } from "@us
 import { AttemptId } from "@usine/core/attempt";
 import { ItemNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
+import { ActingMember, OperatorLogin } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -14,10 +15,10 @@ import { StepOutput, StepOutputName } from "@usine/core/step/output";
 import { PullRequest, StepResult } from "@usine/core/step/result";
 import { StepOutputContext, StepOutputStore } from "@usine/engine/step-outputs";
 import { memoryStepOutputLayer } from "@usine/engine/step-outputs/memory";
-import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
+import { DateTime, Effect, flow, Layer, Option, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { gunzipSync } from "node:zlib";
-import { OperatorObservation } from "../src/operator/operator.ts";
+import { OperatorObservation, WalkthroughStampMismatchError } from "../src/operator/operator.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { succeededStepOutputs } from "./support/step-outputs.ts";
 import {
@@ -237,9 +238,27 @@ describe("Step outputs", () => {
         const operator = yield* OperatorObservation;
         yield* storeOutput("run-review", 41, reviewWalkthrough);
         yield* storeOutput("run-split", 40, splitWalkthrough);
+        const runId = RunId.make("run-review");
+        const name = reviewWalkthrough.name;
+        const asAda = Effect.provideService(ActingMember, Option.some(OperatorLogin.make("ada")));
+        const marks = {
+          version: 1 as const,
+          walkthrough: "walkthroughs/review.md",
+          pr: 41,
+          stamp: "a".repeat(40),
+          sections: {},
+          files: {},
+        };
+        yield* operator.saveWalkthroughReview(runId, name, marks).pipe(asAda);
         yield* TestClock.adjust("1 day");
         const pruned = yield* (yield* StepOutputStore).prune(DateTime.makeUnsafe(1));
         assert.strictEqual(pruned, 1);
+        const save = yield* operator
+          .saveWalkthroughReview(runId, name, marks)
+          .pipe(asAda, Effect.flip);
+        assert.strictEqual(save._tag, "StepOutputPrunedError");
+        const saved = yield* operator.walkthroughReview(runId, name).pipe(asAda);
+        assert.deepStrictEqual(saved, Option.some(marks));
         const task = yield* operator.task(repository, ItemNumber.make(40), "results");
         assert.deepStrictEqual(
           (task.outputs ?? []).map(({ runId, prunedAt }) => [String(runId), prunedAt]),
@@ -263,5 +282,109 @@ describe("Step outputs", () => {
         ),
       );
     }),
+  );
+
+  it.effect(
+    "saves each member's walkthrough review marks apart, and refuses a stamp of another commit than the walkthrough's",
+    () =>
+      Effect.gen(function* () {
+        const loaded = yield* projectsInstance;
+        const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+        const runId = RunId.make("run-review");
+        const name = reviewWalkthrough.name;
+        const marks = (stamp: string, section: string) => ({
+          version: 1 as const,
+          walkthrough: "walkthroughs/review.md",
+          pr: 41,
+          stamp,
+          sections: { [section]: { hash: `hash-${section}`, at: "2026-12-06T10:00:00.000Z" } },
+          files: {},
+        });
+        const as = (member: string, project = "alpha") =>
+          flow(
+            Effect.provideService(ActingMember, Option.some(OperatorLogin.make(member))),
+            Effect.provideService(RequestPermissions, viewerOf(project)),
+          );
+        yield* Effect.gen(function* () {
+          const operator = yield* OperatorObservation;
+          yield* storeOutput("run-review", 41, reviewWalkthrough);
+          const adas = marks("a".repeat(40), "intro");
+          yield* operator.saveWalkthroughReview(runId, name, adas).pipe(as("ada"));
+          const graces = marks("a".repeat(40), "design");
+          const before = yield* operator.walkthroughReview(runId, name).pipe(as("grace"));
+          yield* operator.saveWalkthroughReview(runId, name, graces).pipe(as("grace"));
+          const reads = yield* Effect.forEach(["ada", "grace"], (member) =>
+            operator.walkthroughReview(runId, name).pipe(as(member)),
+          );
+          // Grace read none of Ada's marks, and her save left Ada's alone.
+          assert.deepStrictEqual(before, Option.none());
+          assert.deepStrictEqual(reads, [Option.some(adas), Option.some(graces)]);
+
+          const refusals = yield* Effect.forEach(
+            [
+              operator
+                .saveWalkthroughReview(runId, name, marks("b".repeat(40), "intro"))
+                .pipe(as("ada")),
+              // A viewer of another Project can't tell the Run exists.
+              operator.walkthroughReview(runId, name).pipe(as("ada", "beta")),
+              operator.saveWalkthroughReview(runId, name, adas).pipe(as("ada", "beta")),
+              // A credential without a member has no marks to read.
+              operator
+                .walkthroughReview(runId, name)
+                .pipe(Effect.provideService(RequestPermissions, viewerOf("alpha"))),
+            ],
+            (refused) =>
+              refused.pipe(
+                Effect.flip,
+                Effect.map((error) => error._tag),
+              ),
+          );
+          assert.deepStrictEqual(refusals, [
+            "WalkthroughStampMismatchError",
+            "StepOutputNotFoundError",
+            "StepOutputNotFoundError",
+            "AccessDenied",
+          ]);
+          const kept = yield* operator.walkthroughReview(runId, name).pipe(as("ada"));
+          assert.deepStrictEqual(kept, Option.some(adas));
+
+          // Compiled again at the output's commit, the walkthrough keeps the commit that its
+          // source was written at, and the viewer stamps the marks with that one.
+          yield* storeOutput("run-review", 41, walkthrough("a", "Review", "f"));
+          const recompiled = marks("f".repeat(40), "intro");
+          yield* operator.saveWalkthroughReview(runId, name, recompiled).pipe(as("ada"));
+          const ofOutput = yield* operator
+            .saveWalkthroughReview(runId, name, adas)
+            .pipe(as("ada"), Effect.flip);
+          assert.instanceOf(ofOutput, WalkthroughStampMismatchError);
+          assert.deepStrictEqual(
+            [ofOutput.stamp, ofOutput.commit],
+            ["a".repeat(40), Option.some("f".repeat(40))],
+          );
+
+          // Content that names no commit takes no marks, and the stored ones stay.
+          yield* storeOutput(
+            "run-review",
+            41,
+            StepOutput.make({ ...reviewWalkthrough, content: { format: 1, title: "Review" } }),
+          );
+          const unpinned = yield* operator
+            .saveWalkthroughReview(runId, name, recompiled)
+            .pipe(as("ada"), Effect.flip);
+          assert.instanceOf(unpinned, WalkthroughStampMismatchError);
+          assert.deepStrictEqual(
+            [unpinned.stamp, unpinned.commit],
+            ["f".repeat(40), Option.none()],
+          );
+          const unchanged = yield* operator.walkthroughReview(runId, name).pipe(as("ada"));
+          assert.deepStrictEqual(unchanged, Option.some(recompiled));
+        }).pipe(
+          Effect.provide(
+            observation(requested, [], undefined, succeededStepOutputs).pipe(
+              Layer.provide(fixedInstanceLayer(loaded)),
+            ),
+          ),
+        );
+      }),
   );
 });

@@ -50,6 +50,7 @@ import {
 import { HttpClient, HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
 import { assert, it } from "@effect/vitest";
+import { memoryWalkthroughReviewStoreLayer } from "@usine/orchestrator/walkthrough-review/memory";
 import { apiRoutes } from "../src/http.ts";
 import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
 
@@ -173,6 +174,7 @@ it.live(
           Layer.provide(LoopLabelWriter.none),
         );
         const observation = Layer.merge(OperatorObservation.layer, Operator.layer).pipe(
+          Layer.provide(memoryWalkthroughReviewStoreLayer),
           Layer.provide(
             Layer.mergeAll(
               current,

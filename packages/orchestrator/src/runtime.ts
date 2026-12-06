@@ -50,6 +50,7 @@ import { PollingTriggers } from "./polling-triggers.ts";
 import { ScheduleTriggers } from "./schedule-triggers.ts";
 import { triggerConditionLayer } from "./trigger-condition.ts";
 import { workerEngineLayer } from "./worker-engine.ts";
+import { sqliteWalkthroughReviewStoreLayer } from "./walkthrough-review/sqlite.ts";
 import { WorkerStatus } from "./worker-status.ts";
 
 /**
@@ -59,7 +60,7 @@ import { WorkerStatus } from "./worker-status.ts";
 export const operatorObservationLayer = (
   instanceDirectory: InstanceDirectory,
   database: Layer.Layer<
-    RunDatabase | StepOutputStore | TranscriptCodec,
+    RunDatabase | StepOutputStore | TranscriptCodec | SqlClient.SqlClient,
     EnginePersistenceError
   > = localSqliteLayer(instanceDirectory),
 ) =>
@@ -71,6 +72,7 @@ export const operatorObservationLayer = (
     Layer.provide(
       Layer.mergeAll(
         localObservationLayer(instanceDirectory, database),
+        sqliteWalkthroughReviewStoreLayer.pipe(Layer.provide(database)),
         idleTriggersLayer,
         MarcbachmannCelLayer,
         WorkerStatus.idle,
@@ -201,7 +203,15 @@ export const runtimeLayer = (
     Orchestrator.layer,
   ).pipe(
     Layer.provide(
-      Layer.mergeAll(dependencies, triggers, ci, itemHistory, app, supervisorPlacement),
+      Layer.mergeAll(
+        dependencies,
+        triggers,
+        ci,
+        itemHistory,
+        app,
+        supervisorPlacement,
+        sqliteWalkthroughReviewStoreLayer.pipe(Layer.provide(database)),
+      ),
     ),
   );
   // Supervisor turns read the source with tokens that the GitHub App mints.

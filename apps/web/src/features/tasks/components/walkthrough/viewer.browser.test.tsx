@@ -57,6 +57,7 @@ it("renders a hostile walkthrough under the production CSP without running scrip
         section={undefined}
         onSectionChange={() => undefined}
         scrollRoot={document.documentElement}
+        reviewMarks={undefined}
       />,
     ),
   );

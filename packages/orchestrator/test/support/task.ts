@@ -1,4 +1,5 @@
 import { noLoopLabelRecords } from "./loop-labels.ts";
+import { memoryWalkthroughReviewStoreLayer } from "../../src/walkthrough-review/memory.ts";
 import { noStepOutputs } from "./step-outputs.ts";
 import {
   StepOutput,
@@ -254,8 +255,12 @@ export const summary = (
 
 export const succeeded = Option.some(AttemptSucceeded.make());
 
-export const walkthrough = (commit: string, title: string) => {
-  const content = { format: 1, title };
+/**
+ * Returns output `walkthrough` of commit `commit` repeated, whose content was written at commit
+ * `pin` repeated.
+ */
+export const walkthrough = (commit: string, title: string, pin = commit) => {
+  const content = { format: 1, title, commit: pin.repeat(40) };
   const text = jsonKey(content);
   return StepOutput.make({
     name: StepOutputName.make("walkthrough"),
@@ -509,6 +514,7 @@ export const observation = (
     latest: Effect.succeedNone,
   });
   return OperatorObservation.layer.pipe(
+    Layer.provide(memoryWalkthroughReviewStoreLayer),
     Layer.provide(catalogPools),
     Layer.provide(configurationLayer),
     Layer.provide(
