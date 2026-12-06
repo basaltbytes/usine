@@ -3,16 +3,16 @@ title: Access
 description: Member roles, role bindings, sessions, device tokens, and local access.
 ---
 
-Members sign in with GitHub. Role bindings determine project access and instance administration. Manage enrollment under **Instance > Members**. Manage grants under **Access**: a project's **Access** page for the project's roles, and **Instance > Settings > Access** for the admin role.
+Members sign in with GitHub, and role bindings govern project access and instance administration. Manage enrollment under **Instance > Members**, project roles under `<Project> > Settings > Access`, and instance admin roles under **Instance > Settings > Access**.
 
 ## Role binding
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `name` | non-empty string | required | Unique binding identity. |
-| `member` | positive integer | required | Stable numeric GitHub user ID. |
-| `role` | `viewer`, `operator`, `maintainer`, or `admin` | required | Cumulative access granted to the member. |
-| `scope` | tagged scope | required | Project scope for project roles or instance scope for admin. |
+| `name` | non-empty string | required | Unique binding identifier. |
+| `member` | positive integer | required | Numeric GitHub user ID. |
+| `role` | `viewer`, `operator`, `maintainer`, or `admin` | required | Cumulative role granted to the member. |
+| `scope` | tagged scope | required | Project scope for project roles, or instance scope for `admin`. |
 
 Edit one binding with `usine config edit binding alice-widgets`:
 
@@ -25,30 +25,30 @@ scope:
   project: widgets
 ```
 
-An instance admin binding uses `role: admin` and `scope: { _tag: Instance }`. Project scopes must reference an existing project. A binding prepared for a numeric ID grants access only after that account enrolls. Identity checks use numeric IDs, so reusing a former login cannot impersonate a member.
+An instance admin binding sets `role: admin` and `scope: { _tag: Instance }`. Project scopes must reference an existing project. Because identity checks use numeric GitHub user IDs, a renamed GitHub login cannot impersonate another member.
 
 ## Roles
 
 | Role | Scope | Default | Description |
 | --- | --- | --- | --- |
-| `viewer` | project | no automatic grant | Read tasks, runs, transcripts, loops, and lanes. |
-| `operator` | project | no automatic grant | Viewer access plus approve, retry, cancel, message, pause, reset budgets, and move cards. |
-| `maintainer` | project | no automatic grant | Operator access plus edit loops and project lanes, and merge pull requests. |
-| `admin` | instance | first member | All operations, including membership, bindings, workers, registry, settings, and upgrades. |
+| `viewer` | project | none | Read tasks, runs, transcripts, loops, and lanes. |
+| `operator` | project | none | Viewer access plus approve, retry, cancel, message, pause, reset cycle budgets, and move cards. |
+| `maintainer` | project | none | Operator access plus edit loops, declared project labels, and project lanes, and merge pull requests. |
+| `admin` | instance | first enrolled member | Full access, including membership, bindings, workers, registry, settings, and upgrades. |
 
-Roles on a project accumulate across bindings. Lists omit projects without read access, including their attention items. Shared agents and non-secret settings remain readable to members with project read access. Removing a member revokes tokens and deletes bindings; the UI protects the last member and last admin member from removal.
+Roles on a project accumulate across bindings. API responses and the UI omit projects you lack read access to, while shared agents and non-secret settings remain readable to any member with project read access. Removing a member revokes their tokens and deletes their bindings; the UI blocks removing the last member or last instance admin.
 
 ## Credentials
 
 | Credential | Type | Default lifetime | Description |
 | --- | --- | --- | --- |
-| Browser session | HttpOnly cookie | 30 days | Follows current member bindings on every request and requires a CSRF header for writes. |
-| Device token | bearer token | until revoked, or until its expiry | Intersects its permission ceiling with current member bindings on every request. An operation ceiling limits it to the listed operations. |
-| One-time sign-in link | private URL | 10 minutes | Opens a member browser session once and permits first-member enrollment through local access. |
-| Local admin token | private file | one process start | Gives the built-in local actor instance admin access without a member identity. |
+| Browser session | `HttpOnly` cookie | 30 days | Reflects current member bindings on every request and requires `X-Usine-CSRF` on writes. |
+| Device token | bearer token | until revoked or expired | Intersects its permission ceiling (and optional operation ceiling) with current member bindings on each request. |
+| One-time sign-in link | private URL | 10 minutes | Opens one browser session and enables local first-admin enrollment. |
+| Local admin token | private file | one process start | Grants the local CLI instance admin access without a member identity. |
 
-`usine sign-in <origin>` issues a device token after GitHub authorization. **Tokens** lists browsers and devices with creation and last-use times. Secrets appear once; the instance stores hashes. Revoking an entry ends its access. Device scopes cannot exceed the caller’s effective permissions. Read, operate, and maintain scopes are independent, so include read for clients that fetch data before acting. Browser sessions have no editable ceiling. A device token can also have an operation ceiling, the operation IDs that it may call, such as `operator.approve`; reading its session and signing out stay allowed. When a stored ceiling names an ID that matches no operation, such as an ID that a release renamed, **Tokens** shows it as unknown and the instance logs a warning; edit the token's scopes to replace it. An expiry, set at creation, ends a device token's access at that time.
+`usine sign-in <origin>` issues a device token after GitHub authorization, displaying the secret once (the server stores only a hash) and listing active sessions and tokens on **Tokens** in the sidebar footer. Device token scopes cannot exceed the caller's effective permissions, and read, operate, and maintain scopes are independent; an optional operation ceiling restricts the token to specific operation IDs (such as `operator.approve`, while still permitting session reads and sign-out). If a stored ceiling references an unknown or renamed operation ID, **Tokens** flags it so you can edit the token's scopes.
 
-The local admin token is `.usine/admin-token`, a regular file owned by the service user with mode `0600`. Startup replaces it. Local lifecycle commands reject unsafe files before sending signals. Local writes and configuration CLI revisions record **local admin**. If binding edits remove admin access, use the configuration CLI on the instance machine to restore it.
+The local admin token is stored in `.usine/admin-token` (owner-only, mode `0600`) and regenerated on each startup. Local CLI edits record **local admin** as the actor, and can restore instance admin bindings if all admin access is accidentally removed.
 
-Health, sign-in, the OpenAPI schema, and the release-string version endpoint are public. Other operator routes require a session or bearer token. The webhook endpoint checks GitHub signatures separately. [Sign in](/guides/sign-in/) and [grant member access](/guides/manage-members/) provide procedures.
+Health, sign-in, `/api/openapi.json`, and `/api/version` are public; all other operator routes require authentication, and GitHub webhooks verify HMAC signatures separately. See [Sign in to an instance](/guides/sign-in/) and [Grant member access](/guides/manage-members/).

@@ -3,40 +3,36 @@ title: Connect Boat to a gateway
 description: Use gateway credentials from Boat sandboxes over Tailscale.
 ---
 
-Keep GitHub and subscription credentials on the gateway while Boat attempts use caller tokens.
+Route Boat sandbox GitHub and model traffic through your gateway over Tailscale so real credentials stay on the gateway.
 
 ## Prerequisites
 
-A configured Boat worker, a paid Boat plan supporting saved snapshots, a gateway with both required provider credentials, instance admin access, a matching usine checkout, and Tailscale administration access.
+- A configured Boat worker and a paid Boat plan supporting saved snapshots
+- A gateway with the required provider credentials configured
+- Instance admin access, a matching usine checkout, and Tailscale admin access
 
 ## Procedure
 
-1. Join the gateway and orchestrator to the tailnet. Record the gateway’s `100.64.0.0/10` IPv4 address. Set `USINE_GATEWAY_PROXY_HOST=0.0.0.0` on the gateway, apply the gateway nftables rules that allow port 80 on `tailscale0`, and restart the gateway. Keep admin and forward-proxy ports private.
-2. Create a Tailscale OAuth client with `auth_keys` write access for `tag:usine-attempt`. Store its client ID and secret as `TAILSCALE_CLIENT_ID` and `TAILSCALE_CLIENT_SECRET` in the instance `.env`, then restart usine.
-3. Configure tag ownership and a tailnet grant that permits attempt nodes to reach only the gateway’s TCP port 80:
+1. Join the gateway and orchestrator to your tailnet and note the gateway's `100.64.0.0/10` IPv4 address. On the gateway, set `USINE_GATEWAY_PROXY_HOST=0.0.0.0`, allow TCP port 80 on `tailscale0` in `nftables`, and restart the gateway while keeping the admin and forward-proxy ports private.
+2. Create a Tailscale OAuth client with `auth_keys` write scope for `tag:usine-attempt`, save its credentials as `TAILSCALE_CLIENT_ID` and `TAILSCALE_CLIENT_SECRET` in the instance `.env`, and restart usine.
+3. Configure tag ownership and a tailnet grant allowing attempt nodes to connect only to TCP port 80 on the gateway (removing broader additive grants):
 
    ```json
    { "src": ["tag:usine-attempt"], "dst": ["tag:usine-gateway"], "ip": ["tcp:80"] }
    ```
 
-   Remove broader grants matching attempt nodes because grants are additive. Normal Boat SSH uses Boat’s endpoint.
-
-4. Build a saved snapshot with Tailscale:
+4. Build a Boat snapshot with Tailscale installed (`BOAT_API_KEY` must be set in your shell; requires `curl`, `jq`, and OpenSSH):
 
    ```sh
    infra/boat/build-snapshot.sh usine-attempt ~/.ssh/usine_boat
    ```
 
-   Set `BOAT_API_KEY` in this shell. The script requires `curl`, `jq`, and OpenSSH. It installs Tailscale, stops its daemon, removes its identity, and flushes filesystem writes before saving. Keep credentials and repository checkouts out of the source snapshot.
+   The script installs Tailscale, clears its node identity before saving, verifies the snapshot in a temporary sandbox, and deletes both temporary sandboxes on exit. Keep credentials and repository checkouts out of the snapshot. Because Boat snapshots do not retain container images, enable [machine reuse](/reference/configuration/workers/#provisioner) if you want to share pulled attempt images across attempts.
 
-   After Boat reports the snapshot ready, the script creates a verification sandbox from it with a 15-minute TTL and runs `tailscale version`. It reports success only after this check and deletes both temporary sandboxes on exit. If Tailscale verification fails, it exits with an error. You can rerun the script with the same snapshot name.
-
-   Boat snapshots do not retain container images. Each new machine pulls the attempt image during preflight. [Machine reuse](/reference/configuration/workers/#provisioner) spreads the download cost across attempts; attempt image upgrades do not require rebuilding the Boat snapshot.
-
-5. Edit the Boat worker. Set the gateway’s domain, SSH destination, admin-token variable, and provider list. Set provisioner snapshot `usine-attempt`, tailnet gateway address, client-ID variable `TAILSCALE_CLIENT_ID`, and client-secret variable `TAILSCALE_CLIENT_SECRET`. Save.
+5. Edit the Boat worker in **Instance > Workers**, configure the gateway domain, SSH destination, admin-token variable, and provider slots, set provisioner snapshot `usine-attempt`, enter the tailnet gateway address and OAuth client variables (`TAILSCALE_CLIENT_ID` and `TAILSCALE_CLIENT_SECRET`), and save.
 
 ## Check the result
 
-Preflight validates snapshot readiness, OAuth tag access, and the gateway address. From a test attempt, gateway port 80 answers while ports 22, 3128, and 7070 are blocked. Usage appears under the credential’s plan.
+Confirm that preflight validates the snapshot, OAuth tag access, and gateway address. Run a test attempt and verify that gateway port 80 responds while ports 22, 3128, and 7070 remain blocked, and that usage appears under the gateway credential's plan.
 
-Boat retains direct internet access for package downloads. Cleanup revokes the gateway attachment, logs out of Tailscale, and deletes the sandbox. Restore the orchestrator or delete orphan sandboxes after an outage; a live sandbox stays on the tailnet until cleanup.
+Boat sandboxes keep direct internet access for package downloads. During cleanup, usine revokes the gateway attachment, logs the sandbox out of Tailscale, and deletes the sandbox; after an outage, delete any orphaned sandboxes so they leave the tailnet.

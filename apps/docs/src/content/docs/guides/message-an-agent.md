@@ -1,29 +1,26 @@
 ---
 title: Message a running agent
-description: Take over a parent or child session and release it after a response.
+description: Take over a live child session on the run page and release it after a response.
 ---
 
-Send guidance to a live session while preserving the attempt’s conversation.
+Send guidance to a live agent session while keeping the attempt's transcript intact.
 
 ## Prerequisites
 
-A running attempt with a live session and project operator access or a higher role.
+- A running attempt with a live child session
+- Project operator access or a higher role
 
 ## Procedure
 
-1. Open the run drawer or conversation. Choose **Message the parent** or **Message this child** for a live child.
-2. Send the guidance. A message places a hold, so an idle session waits for you before returning its result. A working session can queue the message until its next delivery point.
-3. Read the response and delivery status. If the message says **Not delivered**, inspect whether the session is paused or has ended before sending again. Use **Pause session** if you need to interrupt the current work.
-4. Select **Release parent** or **Release child** when the session can continue or return its answer.
+1. Open the **run page** (from the run drawer, select **Open run page**; the live session composer is on the run page, while the run drawer hosts the supervisor message box).
+2. Select the active attempt in the outline, locate the composer below the transcript (**Message this child**), and send your guidance. Sending a message places a **hold** so an idle session waits for your release before returning its result; a busy session queues the message until its next delivery point.
+3. Read the agent's reply and delivery status. Select **Pause session** to interrupt active work if needed.
+4. Select **Release child** when the session can finish and return its final result to the coordinator.
 
 ## Check the result
 
-The transcript includes your message and the attempt shows **Operator intervened**. Release removes the hold. Wall-clock runaway limits exclude held time; token limits still count.
+Confirm that your message appears in the transcript and the attempt displays **Operator intervened**. Wall-clock runaway limits pause while a session is held (token limits still count). Holds, pauses, and unread messages survive an orchestrator restart.
 
-A child's delivery point depends on its harness.
+If a held child replies to you without producing any commit, pull request, comment, or step output, the attempt fails once you release it. Messages that could not be delivered before a session ended show **Not acted on**. See the [Operator HTTP API](/reference/operator-api/) for programmatic steering.
 
-Input addressed to the parent goes to the attempt's live child: a message, a `Steer` from the API, **Pause session**, and release. The transcript shows **Forwarded to child** and a queued note until the child reads it. While the next child starts, the input waits for it. With no live or starting child, such as while the coordinator handles a child's report, the input is rejected, and the transcript records the reason. A steer adds guidance without a hold. A held child's answer ends the attempt only after you release it. If you messaged the child and it answers without changing anything, the attempt fails once you release it: an answer to the operator with no commit, pull request, comment, or step output is not a result. Holds, pauses, and messages the child hasn't read survive an orchestrator restart.
-
-**Not acted on** means the input was withdrawn or its session ended before reading it. An interruption pauses the session until new guidance or release. See the [operator API](/reference/operator-api/).
-
-A terminal resume action is available only while the checkout and required local credential still exist. Gateway-authenticated Codex sessions have no resume action because a terminal lacks the gateway credential.
+On the run page outline, sessions with a local checkout and local harness credential also offer a terminal icon (**Resume details**) with a copyable CLI command to resume the session locally. Gateway-authenticated Codex sessions omit this action because a local terminal does not have the gateway credential.
