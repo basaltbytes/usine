@@ -48,6 +48,7 @@ const readDeclarations: ReadDeclarations = {
   boardLaneItems: read,
   projectTask: read,
   pullRequestFiles: read,
+  mergeCheck: read,
   task: read,
   taskRuns: read,
   item: read,

@@ -147,6 +147,9 @@ import {
 } from "@usine/engine/repository-label-projection";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter, type ItemLabelMutation } from "@usine/github/item-writer";
+import type { GitHubMerges } from "@usine/github/merge";
+import type { PullRequestMerges } from "@usine/engine/pull-request-merges";
+import { noMerging } from "./support/merges.ts";
 import { Source } from "@usine/expression/expression-engine";
 import {
   DateTime,
@@ -181,6 +184,7 @@ import {
   type WriteInputs,
   type WriteOperation,
   type CallResolution,
+  PullRequestMerge,
 } from "../src/operator/operator.ts";
 import { writeDeclarations } from "../src/operator/operations/declarations.ts";
 import { decodeWriteRequest, type RawWriteRequest } from "../src/operator/operations/requests.ts";
@@ -540,6 +544,7 @@ const testLayer = (
   /** The label changes that the Loops' `labels` applied, or failed to apply. */
   loopLabelRecords: Layer.Layer<LoopLabelRecords> = noLoopLabelRecords,
   app: Layer.Layer<GitHubApp> = testAppLayer,
+  merging: Layer.Layer<GitHubMerges | PullRequestMerges> = noMerging,
 ) => {
   const acknowledged: Array<AttentionAcknowledgement> = [];
   const readTranscript = (query: TranscriptQuery) =>
@@ -825,6 +830,7 @@ const testLayer = (
     workerStatus,
     Layer.succeed(UnconfirmedStops)({ list: unconfirmedStops }),
     idleCiMonitor,
+    merging,
   );
   return Operator.layer.pipe(
     Layer.provide(memoryWalkthroughReviewStoreLayer),
@@ -4418,6 +4424,7 @@ describe("Operator write access", () => {
     call: Option.none(),
   });
   const editBody = { task: snapshot.task, agent: agentFile.name };
+  const mergeHead = CommitSha.make("c".repeat(40));
   const outcome = OutcomeName.make("passed");
   const needBody = { id: "need-1", revision: "1" };
   type Samples = { readonly [K in WriteOperation]: Sample<WriteInputs[K]> };
@@ -4459,6 +4466,21 @@ describe("Operator write access", () => {
       scope: alpha,
       permission: "operate",
       call: Option.some((operator, input) => operator.moveBoardItem(input)),
+    },
+    mergePullRequest: {
+      raw: {
+        params: { owner: "basaltbytes", repository: "usine", item: "31" },
+        body: { head: mergeHead },
+      },
+      input: PullRequestMerge.make({
+        repository,
+        pullRequest: ItemNumber.make(31),
+        head: mergeHead,
+      }),
+      target: `${repository}#31 at ${mergeHead.slice(0, 7)}`,
+      scope: alpha,
+      permission: "maintain",
+      call: Option.some((operator, input) => operator.mergePullRequest(input)),
     },
     pause: {
       raw: { params: { loop: "deploy" }, body: undefined },
@@ -4619,7 +4641,7 @@ describe("Operator write access", () => {
         const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
         const loaded = yield* projectLoopsInstance;
         const operations = Object.keys(writeDeclarations).filter(isWriteOperation);
-        assert.lengthOf(operations, 26);
+        assert.lengthOf(operations, 27);
         const unknownField = yield* decodeWriteRequest("resolveFailure", {
           params: { runId },
           body: { attemptId, note: "extra" },

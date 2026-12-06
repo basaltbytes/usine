@@ -1,0 +1,454 @@
+import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
+import { administratorPermissions, type PermissionGrant } from "@usine/core/access";
+import { ItemNumber } from "@usine/core/item";
+import { LoopName } from "@usine/core/loop";
+import type { MergeRefusal } from "@usine/core/merge";
+import { CommitSha } from "@usine/core/repository";
+import { RunId } from "@usine/core/run";
+import { ChangedFile, FileChanges } from "@usine/github/file-changes";
+import {
+  AttemptView,
+  FactoryOverview,
+  ItemEntryView,
+  ItemView,
+  ProjectView,
+  PullRequestMergeCheckView,
+  PullRequestMergedView,
+  RunDetailView,
+  RunTextPageView,
+  RunView,
+  TaskAttemptChangesView,
+  TaskItemView,
+  TaskPullRequestState,
+  TaskView,
+} from "@usine/orchestrator/operator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { Array as EffectArray, Schema } from "effect";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach } from "vitest";
+import { page } from "vitest/browser";
+import { PermissionsContext, sessionQuery } from "~/lib/permissions";
+import { overviewQuery } from "~/lib/overview";
+import { fullTask, quietTask, taskOverview, taskRepository } from "~/lib/tasks/fixture";
+import { routeTree } from "~/route-tree.gen";
+import "~/index.css";
+
+interface Sent {
+  readonly method: string;
+  readonly path: string;
+}
+
+/** What the fake operator server answers, and the requests that it records. */
+interface FakeServer {
+  sent: Array<Sent>;
+  tasks: Map<string, TaskView>;
+  taskUnavailable: boolean;
+  /** Holds every task read until it resolves. */
+  taskDelay: Promise<void> | undefined;
+  taskRequests: Array<string>;
+  overview: FactoryOverview;
+  fileRequests: Array<string>;
+  fileFailure: boolean;
+  emptyFiles: boolean;
+  /** The head whose file read answers that the pull request changed. */
+  staleHead: CommitSha | undefined;
+  changedPath: string;
+  /** The result message of each Run that has one, by Run ID. */
+  results: Map<string, string>;
+  /** Why the merge check refuses, or null when usine would merge; `"failure"` answers an error. */
+  mergeRefusal: MergeRefusal | null | "failure";
+  /** Holds every merge check until it resolves. */
+  mergeCheckDelay: Promise<void> | undefined;
+  mergeChecks: Array<string>;
+  merges: Array<{ readonly path: string; readonly head: string }>;
+  /** The message of the error that the merge answers, if it fails. */
+  mergeRejection: string | undefined;
+}
+
+const initialServer = (): FakeServer => ({
+  sent: [],
+  tasks: new Map([
+    ["40", fullTask()],
+    ["12", quietTask()],
+  ]),
+  taskUnavailable: false,
+  taskDelay: undefined,
+  taskRequests: [],
+  overview: taskOverview(),
+  fileRequests: [],
+  fileFailure: false,
+  emptyFiles: false,
+  staleHead: undefined,
+  changedPath: "src/reader.ts",
+  results: new Map(),
+  mergeRefusal: null,
+  mergeCheckDelay: undefined,
+  mergeChecks: [],
+  merges: [],
+  mergeRejection: undefined,
+});
+
+/** The fake operator server of the task page tests; each test starts from its initial answers. */
+export const fake: FakeServer = initialServer();
+
+let host: HTMLDivElement;
+let root: Root;
+let queryClient: QueryClient;
+let router: ReturnType<typeof createRouter<typeof routeTree>>;
+
+/** The rendered page of the current test. */
+export const app = {
+  get root() {
+    return root;
+  },
+  get queryClient() {
+    return queryClient;
+  },
+  get router() {
+    return router;
+  },
+};
+
+export const prHead = CommitSha.make("a".repeat(40));
+const attemptHead = CommitSha.make("c".repeat(40));
+export const attemptId = AttemptId.make("attempt-changes");
+const changesOf = (head: CommitSha) =>
+  FileChanges.make({
+    base: CommitSha.make("b".repeat(40)),
+    head,
+    filesTruncated: head === attemptHead,
+    files: fake.emptyFiles
+      ? []
+      : [
+          ChangedFile.make({
+            path: fake.changedPath,
+            oldPath: "src/old-reader.ts",
+            status: "renamed",
+            additions: 1,
+            deletions: 1,
+            patch: {
+              kind: "text",
+              text:
+                head === attemptHead
+                  ? "@@ -1 +1 @@\n-before\n+attempt change"
+                  : "@@ -1 +1 @@\n-before\n+whole PR change",
+              truncated: head === attemptHead,
+            },
+            test: false,
+            generated: false,
+          }),
+          ChangedFile.make({
+            path: "test/reader.test.ts",
+            oldPath: null,
+            status: "added",
+            additions: 1,
+            deletions: 0,
+            patch: { kind: "text", text: "@@ -0,0 +1 @@\n+test", truncated: false },
+            test: true,
+            generated: false,
+          }),
+          ChangedFile.make({
+            path: "pnpm-lock.yaml",
+            oldPath: null,
+            status: "modified",
+            additions: 0,
+            deletions: 0,
+            patch: { kind: "omitted" },
+            test: false,
+            generated: true,
+          }),
+        ],
+  });
+export const taskWithChanges = () => {
+  const task = fullTask();
+  return TaskView.make({
+    ...task,
+    items: EffectArray.map(task.items, (item) =>
+      TaskItemView.make({
+        ...item,
+        pullRequest:
+          item.kind === "pr"
+            ? TaskPullRequestState.make({
+                base: CommitSha.make("b".repeat(40)),
+                head: prHead,
+                checks: "SUCCESS",
+                review: "APPROVED",
+              })
+            : null,
+      }),
+    ),
+    attemptChanges: [
+      TaskAttemptChangesView.make({
+        runId: RunId.make("run-dev"),
+        attemptId,
+        number: AttemptNumber.make(1),
+        loop: LoopName.make("start-dev"),
+        pullRequest: ItemNumber.make(42),
+        base: CommitSha.make("d".repeat(40)),
+        head: attemptHead,
+      }),
+    ],
+  });
+};
+
+const json = (body: string, status = 200) =>
+  new Response(body, { status, headers: { "content-type": "application/json" } });
+
+const serve = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = new URL(
+    input instanceof Request ? input.url : String(input),
+    globalThis.location.href,
+  );
+  const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+  if (url.pathname.endsWith("/files")) {
+    fake.fileRequests.push(url.toString());
+    if (fake.fileFailure)
+      return json(
+        JSON.stringify({ error: "GitHubApiError", message: "GitHub is unavailable" }),
+        502,
+      );
+    const head = CommitSha.make(url.searchParams.get("head") ?? prHead);
+    if (head === fake.staleHead)
+      return json(
+        JSON.stringify({
+          error: "PullRequestFilesChangedError",
+          message:
+            "The pull request base or head changed. Refresh the task to load the latest changes.",
+        }),
+        409,
+      );
+    return json(JSON.stringify(Schema.encodeSync(FileChanges)(changesOf(head))));
+  }
+  const merged = /\/pulls\/(\d+)\/merge$/u.exec(url.pathname)?.[1];
+  if (merged !== undefined && method === "GET") {
+    fake.mergeChecks.push(url.toString());
+    await fake.mergeCheckDelay;
+    const refusal = fake.mergeRefusal;
+    if (refusal === "failure")
+      return json(
+        JSON.stringify({ error: "GitHubApiError", message: "GitHub is unavailable" }),
+        502,
+      );
+    return json(
+      JSON.stringify(
+        Schema.encodeSync(PullRequestMergeCheckView)(
+          PullRequestMergeCheckView.make({
+            pullRequest: ItemNumber.make(Number(merged)),
+            head: prHead,
+            method: refusal?._tag === "MergeMethodNotAllowed" ? null : "squash",
+            refusal,
+            reason: refusal === null ? null : `Refused: ${refusal._tag}`,
+          }),
+        ),
+      ),
+    );
+  }
+  if (merged !== undefined && method === "POST") {
+    const body =
+      input instanceof Request ? await input.text() : await new Response(init?.body).text();
+    const { head } = Schema.decodeUnknownSync(Schema.Struct({ head: CommitSha }))(JSON.parse(body));
+    fake.merges.push({ path: url.pathname, head });
+    if (fake.mergeRejection !== undefined)
+      return json(
+        JSON.stringify({ error: "MergeRefusedError", message: fake.mergeRejection }),
+        409,
+      );
+    return json(
+      JSON.stringify(
+        Schema.encodeSync(PullRequestMergedView)(
+          PullRequestMergedView.make({
+            pullRequest: ItemNumber.make(Number(merged)),
+            method: "squash",
+            head,
+            commit: CommitSha.make("f".repeat(40)),
+            branchDeleted: true,
+          }),
+        ),
+      ),
+    );
+  }
+  if (url.pathname === "/api/overview")
+    return json(JSON.stringify(Schema.encodeSync(FactoryOverview)(fake.overview)));
+  if (/^\/api\/projects\/[^/]+$/u.test(url.pathname)) {
+    const project = fake.overview.projects[0];
+    if (project !== undefined) return json(JSON.stringify(Schema.encodeSync(ProjectView)(project)));
+    return json("{}", 404);
+  }
+  if (url.pathname === "/api/agents") return json('["developer","reviewer"]');
+  const described = /\/items\/(\d+)$/u.exec(url.pathname)?.[1];
+  const item = [...fake.tasks.values()]
+    .flatMap(({ items }) => items)
+    .find(({ number }) => String(number) === described);
+  if (method === "GET" && item !== undefined) {
+    const text = `Description of #${item.number}`;
+    return json(
+      JSON.stringify(
+        Schema.encodeSync(ItemView)(
+          ItemView.make({
+            itemKey: item.itemKey,
+            repository: taskRepository,
+            kind: item.kind,
+            number: item.number,
+            title: item.title,
+            url: item.url,
+            state: item.state,
+            labels: item.labels,
+            author: null,
+            entries: [
+              ItemEntryView.make({
+                entry: 0,
+                kind: "body",
+                author: null,
+                at: null,
+                text,
+                offset: 0,
+                length: text.length,
+              }),
+            ],
+            entriesTotal: 1,
+            omitted: 0,
+            next: null,
+          }),
+        ),
+      ),
+    );
+  }
+  const resultOf = /^\/api\/runs\/([^/]+)\/text\/result$/u.exec(url.pathname)?.[1];
+  if (method === "GET" && resultOf !== undefined) {
+    const text = fake.results.get(resultOf) ?? "";
+    return json(
+      JSON.stringify(
+        Schema.encodeSync(RunTextPageView)(
+          RunTextPageView.make({
+            runId: RunId.make(resultOf),
+            part: "result",
+            attemptId: null,
+            text,
+            offset: 0,
+            length: text.length,
+            nextOffset: null,
+          }),
+        ),
+      ),
+    );
+  }
+  const detailOf = /^\/api\/runs\/([^/]+)$/u.exec(url.pathname)?.[1];
+  const summary = [...fake.tasks.values()]
+    .flatMap(({ runs }) => runs)
+    .find(({ id }) => id === detailOf);
+  if (method === "GET" && summary !== undefined)
+    return json(
+      JSON.stringify(
+        Schema.encodeSync(RunDetailView)(
+          RunDetailView.make({
+            run: RunView.make({
+              ...summary,
+              task: `Saved task of ${summary.loop}`,
+              resultMessage: null,
+              attempts: summary.attempts.map((attempt) =>
+                AttemptView.make({ ...attempt, task: AttemptTask.make("Do the work.") }),
+              ),
+            }),
+            agentDefinitionChanged: false,
+            eventDedupKey: summary.id,
+            eventPayload: {},
+            transcript: [],
+            sessionState: [],
+            earlierTranscript: [],
+          }),
+        ),
+      ),
+    );
+  const runHistory = /\/tasks\/(\d+)\/runs$/u.exec(url.pathname)?.[1];
+  if (runHistory !== undefined) {
+    const task = fake.tasks.get(runHistory);
+    return json(
+      JSON.stringify({
+        runs: task === undefined ? [] : Schema.encodeSync(TaskView)(task).runs,
+        total: task?.runs.length ?? 0,
+        nextOffset: null,
+      }),
+    );
+  }
+  const number = /\/tasks\/(\d+)$/u.exec(url.pathname)?.[1];
+  if (number !== undefined) {
+    fake.taskRequests.push(number);
+    await fake.taskDelay;
+    if (fake.taskUnavailable)
+      return json(
+        JSON.stringify({ error: "BackendUnavailableError", message: "GitHub is unavailable" }),
+        503,
+      );
+    const task = fake.tasks.get(number);
+    return task === undefined
+      ? json(
+          JSON.stringify({
+            error: "BoardItemNotFoundError",
+            message: `Item ${taskRepository}#${number} was not found on the Board.`,
+          }),
+          404,
+        )
+      : json(JSON.stringify(Schema.encodeSync(TaskView)(task)));
+  }
+  fake.sent.push({ method, path: url.pathname });
+  return json('{"ok":true}');
+};
+
+/** Renders the page of the task `number`, for a member with `permissions`. */
+export const mount = async (
+  number: number | string,
+  width = 1280,
+  repository = taskRepository,
+  permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
+) => {
+  await page.viewport(width, 900);
+  queryClient.setQueryData(sessionQuery().queryKey, { permissions });
+  router = createRouter({
+    routeTree,
+    history: createMemoryHistory({
+      initialEntries: [`/projects/${repository}/tasks/${number}`],
+    }),
+    context: { queryClient },
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
+  });
+  const loaded = router.load();
+  flushSync(() =>
+    root.render(
+      <PermissionsContext.Provider value={permissions}>
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </PermissionsContext.Provider>,
+    ),
+  );
+  await loaded;
+};
+
+export const history = () => page.getByRole("region", { name: /^History/u });
+
+/**
+ * Serves the task page's requests from `fake`, which each test resets, and renders each test's
+ * page into a new root.
+ */
+export const setupTaskPage = () => {
+  // The operator client uses `globalThis.fetch`, so this fake server answers the page's requests.
+  globalThis.fetch = serve;
+  beforeEach(() => {
+    document.documentElement.classList.add("dark");
+    Object.assign(fake, initialServer());
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(overviewQuery().queryKey, fake.overview);
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  });
+  afterEach(() => {
+    document.documentElement.classList.remove("dark");
+    flushSync(() => root.unmount());
+    queryClient.clear();
+    host.remove();
+  });
+};

@@ -79,6 +79,10 @@
       "types": "./dist/loop.d.ts",
       "default": "./dist/loop.js"
     },
+    "./merge": {
+      "types": "./dist/merge.d.ts",
+      "default": "./dist/merge.js"
+    },
     "./operator": {
       "types": "./dist/operator.d.ts",
       "default": "./dist/operator.js"

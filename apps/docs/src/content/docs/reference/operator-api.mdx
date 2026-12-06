@@ -86,7 +86,7 @@ A supervisor turn has tools for operator actions within the posting token's ceil
 `GET /api/conversations/:conversation` returns pending and completed `requests`. `POST /api/conversations/:conversation/requests/:request/answer` accepts `{"answer": "once" | "always" | "deny"}`:
 
 - `once` executes the call as the answering member.
-- `always` executes the call and stores a project standing grant so later calls to that operation in the same project run automatically (disallowed for instance-wide operations, configuration writes, and operations sending free text to agents such as `intervene`, `editAndRetry`, and `runAgain`).
+- `always` executes the call and stores a project standing grant so later calls to that operation in the same project run automatically (disallowed for instance-wide operations, configuration writes, operations sending free text to agents such as `intervene`, `editAndRetry`, and `runAgain`, and `mergePullRequest`, so that a member reads each pull request before it merges). A disallowed `always` returns `400` with `NotGrantable`, and `grantable` is false for these requests.
 - `deny` skips execution.
 
 Once every request in a turn has an answer, usine posts the outcomes as a `usine` message and queues a follow-up supervisor turn. Manage standing grants with `GET /api/supervisor/grants`, `DELETE /api/supervisor/grants/:grant`, and `GET /api/supervisor/actions`.

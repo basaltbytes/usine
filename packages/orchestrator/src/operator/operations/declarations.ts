@@ -7,11 +7,12 @@ import type { WorkerName } from "@usine/core/worker";
 import type { AttentionKey } from "@usine/engine/attention";
 import { Effect } from "effect";
 import type { BoardMove } from "../board.ts";
+import type { PullRequestMerge } from "../merge/merge.ts";
 
 /**
  * The input that decides the target of each write operation: the operations of the operator group
- * that need `operate` or `admin`. The configuration editor states the rule of the operations that
- * need `maintain`.
+ * that need `operate` or `admin`, and the merge, which needs `maintain`. The configuration editor
+ * states the rule of the configuration writes, which need `maintain`.
  */
 export interface WriteInputs {
   readonly approve: RunId;
@@ -26,6 +27,7 @@ export interface WriteInputs {
   readonly intervene: RunId;
   readonly moveProjectItem: BoardMove;
   readonly moveBoardItem: BoardMove;
+  readonly mergePullRequest: PullRequestMerge;
   /** Project-qualified, or a short name while it is unique. */
   readonly pause: LoopName;
   readonly unpause: LoopName;
@@ -90,6 +92,7 @@ export interface WriteLookups {
   readonly intervene: "run";
   readonly moveProjectItem: "repository";
   readonly moveBoardItem: "repository";
+  readonly mergePullRequest: "repository";
   readonly pause: "loop";
   readonly unpause: "loop";
   readonly pauseProjectLoop: "loop";
@@ -132,7 +135,7 @@ export interface GrantStatement {
  * `Lookup` of `WriteTargets`, and whether a standing grant can cover its calls.
  */
 interface WriteDeclaration<Input, Lookup extends keyof TargetErrors> extends GrantStatement {
-  readonly permission: "operate" | "admin";
+  readonly permission: "operate" | "maintain" | "admin";
   readonly resolve: <E extends TargetErrors>(
     input: Input,
     targets: WriteTargets<E>,
@@ -160,6 +163,16 @@ const boardMove: WriteResolver<BoardMove, "repository"> = {
       target: `${move.repository}#${move.item}`,
       scope,
       input: move,
+    })),
+};
+
+const pullRequestMerge: WriteResolver<PullRequestMerge, "repository"> = {
+  permission: "maintain",
+  resolve: (merge, targets) =>
+    Effect.map(targets.repository(merge.repository), (scope) => ({
+      target: `${merge.repository}#${merge.pullRequest} at ${merge.head.slice(0, 7)}`,
+      scope,
+      input: merge,
     })),
 };
 
@@ -206,6 +219,8 @@ export const writeDeclarations: WriteDeclarations = {
   intervene: { ...run, grantable: false },
   moveProjectItem: { ...boardMove, grantable: true },
   moveBoardItem: { ...boardMove, grantable: true },
+  // A merge changes the default branch; a member reads the diff before each one.
+  mergePullRequest: { ...pullRequestMerge, grantable: false },
   pause: { ...loop, grantable: true },
   unpause: { ...loop, grantable: true },
   pauseProjectLoop: { ...loop, grantable: true },

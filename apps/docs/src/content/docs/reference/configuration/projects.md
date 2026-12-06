@@ -14,6 +14,7 @@ Create a project with **New project** in the sidebar and edit it on `<Project> >
 | `repositories` | list of repository names | required | Non-empty ordered list of unique registered repositories. |
 | `lanes` | list of lanes | `[]` | Board lanes in display and queue-ranking order. |
 | `labels` | list of [label declarations](#label-declaration) | `[]` | Labels usine creates in the project's repositories (`usine.yaml` only; stored individually as `project/label` entities). |
+| `release_branches` | list of branch patterns | `[]` | Head branches of release pull requests, which usine never [merges](/guides/merge-a-pull-request/). In a pattern, `*` matches any characters except `/`, and `**` matches any characters. |
 
 Edit a project from the CLI with `usine config edit project widgets`:
 
@@ -28,6 +29,7 @@ lanes:
     sources: [{ label: ready-for-review }]
   - name: Done
     sources: [{ state: pr-merged }, { state: issue-closed }]
+release_branches: ["changeset-release/*"]
 ```
 
 ## Lane
@@ -53,10 +55,12 @@ Register a repository in **Instance > Settings** (**Repositories without a proje
 | --- | --- | --- | --- |
 | `name` | `owner/name` | required | GitHub repository name (unique, case-insensitive). |
 | `tags` | list of non-blank strings | `[]` | Unique selector tags available to loops. |
+| `merge_method` | `merge`, `squash`, or `rebase` | omitted | The method that usine [merges](/guides/merge-a-pull-request/) the repository's pull requests with. Without it, usine uses squash when the repository allows it, else merge, else rebase. usine refuses a merge when the repository doesn't allow the method. |
 
 ```yaml
 name: acme/widgets
 tags: [web, backend]
+merge_method: rebase
 ```
 
 The GitHub App installation must include every managed repository. Loop selectors only narrow repositories already in the loop's project.

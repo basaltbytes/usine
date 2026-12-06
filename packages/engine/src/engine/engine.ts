@@ -59,6 +59,7 @@ import { CursorStore } from "../cursor/cursor.ts";
 import { LoopControl } from "../loop-control/loop-control.ts";
 import { CycleBudgets } from "../cycle-budget/cycle-budget.ts";
 import { BoardMoves } from "../board-moves/board-moves.ts";
+import { PullRequestMerges } from "../pull-request-merges/pull-request-merges.ts";
 import { LoopLabelRecords, LoopLabelWriter } from "../loop-labels/loop-labels.ts";
 import { loopLabelsFor } from "./loop-labels.ts";
 import { pickableAttempt } from "./lifecycle.ts";
@@ -547,6 +548,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
 ): Layer.Layer<
   | AttentionAcknowledgements
   | BoardMoves
+  | PullRequestMerges
   | CursorStore
   | CycleBudgets
   | ItemProjectionReader
@@ -595,6 +597,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
     Layer.effect(StepOutputStore, StepOutputStore).pipe(Layer.provide(database)),
     AttentionAcknowledgements.layer.pipe(Layer.provide(database)),
     BoardMoves.layer.pipe(Layer.provide(database)),
+    PullRequestMerges.layer.pipe(Layer.provide(database)),
     CycleBudgets.layer.pipe(Layer.provide(database)),
     RunReader.layer.pipe(Layer.provide(database)),
     CursorStore.layer.pipe(Layer.provide(database)),

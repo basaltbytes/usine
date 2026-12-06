@@ -91,6 +91,10 @@
     "./step-outputs/sqlite": {
       "types": "./dist/step-outputs/sqlite.d.ts",
       "default": "./dist/step-outputs/sqlite.js"
+    },
+    "./pull-request-merges": {
+      "types": "./dist/pull-request-merges/pull-request-merges.d.ts",
+      "default": "./dist/pull-request-merges/pull-request-merges.js"
     }
   },
   "publishConfig": {

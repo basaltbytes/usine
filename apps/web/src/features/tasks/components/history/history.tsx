@@ -5,6 +5,7 @@ import { Option } from "effect";
 import { useEffect, useRef } from "react";
 import { pullRequestAt } from "~/components/item/identity";
 import { Button } from "~/components/ui/button";
+import { TaskMerges } from "~/features/tasks/components/history/merges";
 import { Step } from "~/features/tasks/components/history/step";
 import { SectionEmpty, SectionHeading } from "~/features/tasks/components/section";
 import { taskRunsQuery } from "~/features/tasks/queries";
@@ -23,7 +24,9 @@ type TaskHistoryProps = {
   readonly openRun: (runId: RunId) => void;
 };
 
-/** The Task's Runs, newest first, grouped by the Board lane they were triggered from. */
+/**
+ * The Task's merges, then its Runs, newest first, grouped by the Board lane they were triggered from.
+ */
 export const TaskHistory = ({ task, openRun }: TaskHistoryProps) => {
   const history = useInfiniteQuery(taskRunsQuery(task));
   const runs = history.data.pages.flatMap((page) => page.runs);
@@ -55,6 +58,7 @@ export const TaskHistory = ({ task, openRun }: TaskHistoryProps) => {
         title={historyTitle}
         count={task.runsTotal ?? task.runs.length}
       />
+      <TaskMerges task={task} />
       {runs.length === 0 ? (
         <SectionEmpty title={noRuns}>{noRunsHint}</SectionEmpty>
       ) : (

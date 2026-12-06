@@ -19,6 +19,7 @@ import {
 } from "../configuration/model.ts";
 import { repositoryPart } from "../reads.ts";
 import { EditAndRetry, SessionIntervention } from "../run.ts";
+import { PullRequestMerge, PullRequestMergePayload } from "../merge/merge.ts";
 import { UpgradeRequest } from "../upgrade.ts";
 import {
   isWriteOperation,
@@ -81,6 +82,18 @@ export const repositoryItemMove = ({ params, payload }: RepositoryItemRequest) =
     BoardMove.make({ repository, item: params.item, toLane: payload.toLane }),
   );
 
+/** The merge of the pull request that the path names by `owner`, `repository`, and `item`. */
+export const pullRequestMergeOf = ({
+  params,
+  payload,
+}: {
+  readonly params: Schema.Struct<typeof repositoryItemParams>["Type"];
+  readonly payload: typeof PullRequestMergePayload.Type;
+}) =>
+  Effect.map(repositoryOf(params), (repository) =>
+    PullRequestMerge.make({ repository, pullRequest: params.item, head: payload.head }),
+  );
+
 /** A tool call or HTTP request of a write operation: its path parameters and its JSON body. */
 export interface RawWriteRequest {
   readonly params: Readonly<Record<string, string>>;
@@ -120,6 +133,7 @@ const projectItemMovePayloadOf = decodePayload(projectItemMovePayload);
 const repositoryItemParamsOf = decodeParams(repositoryItemParams);
 const laneMovePayloadOf = decodePayload(laneMovePayload);
 const cycleBudgetResetPayloadOf = decodePayload(cycleBudgetResetPayload);
+const mergePayloadOf = decodePayload(PullRequestMergePayload);
 const upgradeRequestOf = decodePayload(UpgradeRequest);
 const nothing: Decode<void> = () => Effect.void;
 const loopDraftOf = decodePayload(LoopDraft);
@@ -160,6 +174,11 @@ const writeInputs: WriteInputDecoders = {
     Effect.flatMap(
       Effect.all({ params: repositoryItemParamsOf(raw), payload: laneMovePayloadOf(raw) }),
       repositoryItemMove,
+    ),
+  mergePullRequest: (raw) =>
+    Effect.flatMap(
+      Effect.all({ params: repositoryItemParamsOf(raw), payload: mergePayloadOf(raw) }),
+      pullRequestMergeOf,
     ),
   pause: loopName,
   unpause: loopName,

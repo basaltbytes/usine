@@ -136,6 +136,10 @@ Enable the App webhook to record deliveries. A delivery with a failed HTTP statu
 
 `ItemLabelMutation.add` and `remove` can each be empty. Removal-only actions send no additions request, and repeated removals ignore missing labels.
 
+## Merges
+
+`GitHubMerges` from `/merge` merges pull requests with the installation token, which needs **Contents** and **Pull requests: read and write**. `candidate(repository, pullRequest)` reads, in one GraphQL request, the pull request's state, draft flag, head branch and commit, whether the head is in another repository, its mergeability, its combined check state without the App's own check runs (`none` before any other check reports), computed as for the CI wait, the merge methods that the repository allows, and whether GitHub deletes a merged branch. `merge(repository, pullRequest, head, method)` merges only while the head is `head` and returns the merge commit; GitHub's refusal, such as a moved head or a branch protection rule, fails with `GitHubMergeRefusedError` and GitHub's reason. `deleteBranch(repository, branch, head)` deletes the branch only while its tip is `head`, and returns `false`, keeping the branch, when it no longer exists, moved, is the default branch, is protected, or is the base of an open pull request.
+
 ## Schema contracts
 
 GitHub response records and errors use nominal Schema brands. Use their schema constructors for typed values, and decode external responses with `Schema.decodeUnknownEffect`.

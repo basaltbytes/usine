@@ -387,6 +387,10 @@ interface FullReads {
 const NOT_CALLED = new Map([
   ["githubChanges", "It reads the GitHub timeline of the run's item; this fixture has no GitHub."],
   ["configurationLabels", "It reads live GitHub labels; this fixture has no GitHub."],
+  [
+    "mergeCheck",
+    "It reads the merge state of a pull request on GitHub; this fixture has no GitHub.",
+  ],
   ["previewLoop", "It needs the configuration editor, which this fixture doesn't run."],
   ["configurationHead", "It needs the configuration editor; it returns one revision number."],
   [

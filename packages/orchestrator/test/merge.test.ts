@@ -1,0 +1,473 @@
+import { assert, describe, it } from "@effect/vitest";
+import { UsineConfig } from "@usine/config/factory";
+import { LoadedInstance } from "@usine/config/instance";
+import { PermissionGrant, ProjectScope, RequestPermissions } from "@usine/core/access";
+import { ActingMember, OperatorLogin } from "@usine/core/operator";
+import { ItemNumber } from "@usine/core/item";
+import {
+  AttemptRunning,
+  BranchPattern,
+  type MergeMethod,
+  MergeMethodNotAllowed,
+  ReleasePullRequest,
+} from "@usine/core/merge";
+import { ProjectId } from "@usine/core/project";
+import { CommitSha } from "@usine/core/repository";
+import { RunId } from "@usine/core/run";
+import * as RunState from "@usine/core/run/state";
+import type { PullRequestMergeRecord } from "@usine/engine/pull-request-merges";
+import { GitHubMergeRefusedError, GitHubMerges, MergeCandidate } from "@usine/github/merge";
+import type { ChangedItem } from "@usine/github/polling";
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Result, Schema } from "effect";
+import { mergeDecision, mergeMethod, PullRequestMerge } from "../src/operator/merge/merge.ts";
+import { PullRequestMerger } from "../src/operator/merge/merger.ts";
+import { TaskReader } from "../src/operator/task/task.ts";
+import { PollingTriggers } from "../src/polling-triggers.ts";
+import { memoryMergeRecords } from "./support/merges.ts";
+import { noStepOutputs } from "./support/step-outputs.ts";
+import {
+  attempt,
+  instance,
+  readTask,
+  repository,
+  runs,
+  summary,
+  taskReads,
+} from "./support/task.ts";
+
+const head = CommitSha.make("a".repeat(40));
+const merged = CommitSha.make("b".repeat(40));
+const pullRequest = ItemNumber.make(42);
+
+const candidate = (fields: Partial<MergeCandidate> = {}) =>
+  MergeCandidate.make({
+    state: "open",
+    draft: false,
+    headBranch: "fix/42",
+    head,
+    branchHead: head,
+    crossRepository: false,
+    mergeable: "mergeable",
+    checks: "success",
+    methods: ["merge", "squash", "rebase"],
+    deleteBranchOnMerge: false,
+    ...fields,
+  });
+
+/** The fixture's Runs, none of which runs or is about to. */
+const settled = runs.filter(
+  ({ run }) => run.state._tag !== "Running" && run.state._tag !== "Queued",
+);
+
+const context = {
+  expected: Option.some(head),
+  releaseBranches: [],
+  active: [],
+  configured: Option.none<MergeMethod>(),
+};
+
+const refusalOf = (decision: ReturnType<typeof mergeDecision>) =>
+  Result.getFailure(decision).pipe(Option.getOrUndefined);
+
+describe("mergeDecision", () => {
+  it.each([
+    [{ state: "merged" as const }, "PullRequestNotOpen"],
+    [{ state: "closed" as const }, "PullRequestNotOpen"],
+    [
+      { head: CommitSha.make("c".repeat(40)), branchHead: CommitSha.make("c".repeat(40)) },
+      "HeadMoved",
+    ],
+    [{ branchHead: CommitSha.make("c".repeat(40)) }, "HeadMoved"],
+    [{ headBranch: "changeset-release/main" }, "ReleasePullRequest"],
+    [{ draft: true }, "DraftPullRequest"],
+    [{ mergeable: "conflicting" as const }, "MergeConflict"],
+    [{ mergeable: "unknown" as const }, "MergeabilityUnknown"],
+    [{ checks: "none" as const }, "ChecksMissing"],
+    [{ checks: "pending" as const }, "ChecksPending"],
+    [{ checks: "failure" as const }, "ChecksFailed"],
+  ])("refuses %o with %s", (fields, tag) => {
+    const decision = mergeDecision(candidate(fields), {
+      ...context,
+      releaseBranches: [BranchPattern.make("changeset-release/*")],
+    });
+    assert.strictEqual(refusalOf(decision)?._tag, tag);
+  });
+
+  it.each(["Queued", "Running"] as const)("refuses while a run of the task is %s", (state) => {
+    const decision = mergeDecision(candidate(), {
+      ...context,
+      active: [{ id: RunId.make("run-1"), state }],
+    });
+    assert.deepStrictEqual(
+      refusalOf(decision),
+      AttemptRunning.make({ runId: RunId.make("run-1"), state }),
+    );
+  });
+
+  it("merges with the configured method, else squash when allowed, else merge, else rebase", () => {
+    assert.deepStrictEqual(mergeDecision(candidate(), context), Result.succeed("squash"));
+    assert.deepStrictEqual(
+      mergeMethod(candidate({ methods: ["squash"] }), Option.none()),
+      Option.some("squash"),
+    );
+    assert.deepStrictEqual(
+      mergeMethod(candidate({ methods: ["merge", "rebase"] }), Option.none()),
+      Option.some("merge"),
+    );
+    assert.deepStrictEqual(
+      mergeMethod(candidate({ methods: ["rebase"] }), Option.none()),
+      Option.some("rebase"),
+    );
+    assert.deepStrictEqual(
+      mergeDecision(candidate(), { ...context, configured: Option.some("rebase") }),
+      Result.succeed("rebase"),
+    );
+    const refusal = refusalOf(
+      mergeDecision(candidate({ methods: ["squash"] }), {
+        ...context,
+        configured: Option.some("merge"),
+      }),
+    );
+    assert.deepStrictEqual(refusal, MergeMethodNotAllowed.make({ method: "merge" }));
+  });
+});
+
+interface Fixture {
+  readonly candidate: MergeCandidate;
+  readonly refuse?: boolean;
+  /** Runs while GitHub merges, before it answers. */
+  readonly merging?: Effect.Effect<void>;
+  readonly runs?: typeof runs;
+  readonly instance?: LoadedInstance;
+}
+
+/** Runs `use` with a merger over the Task fixture, a GitHub fake, and in-memory merge records. */
+const withMerger = <A, E>(
+  fixture: Fixture,
+  use: (merger: PullRequestMerger["Service"], instance: LoadedInstance) => Effect.Effect<A, E>,
+) =>
+  Effect.gen(function* () {
+    const loaded = fixture.instance ?? (yield* instance);
+    const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+    const records: Array<PullRequestMergeRecord> = [];
+    const merges: Array<{ readonly head: CommitSha; readonly method: MergeMethod }> = [];
+    const deleted: Array<{ readonly branch: string; readonly head: CommitSha }> = [];
+    const hints: Array<ChangedItem> = [];
+    const github = Layer.succeed(GitHubMerges)({
+      candidate: () => Effect.succeed(fixture.candidate),
+      merge: (_repository, _number, mergedHead, method) =>
+        fixture.refuse === true
+          ? Effect.fail(
+              GitHubMergeRefusedError.make({
+                status: 405,
+                message: "Required status check is expected.",
+              }),
+            )
+          : (fixture.merging ?? Effect.void).pipe(
+              Effect.andThen(Effect.sync(() => merges.push({ head: mergedHead, method }))),
+              Effect.as(merged),
+            ),
+      deleteBranch: (_repository, branch, tip) =>
+        Effect.sync(() => deleted.push({ branch, head: tip })).pipe(Effect.as(true)),
+    });
+    const polling = Layer.succeed(PollingTriggers)({
+      lastHint: Effect.succeedNone,
+      hint: (_repository, item) =>
+        Effect.sync(() => {
+          if (item !== undefined) hints.push(item);
+        }),
+      poll: () => Effect.die("unused"),
+      run: () => Effect.never,
+      latest: Effect.succeedNone,
+    });
+    const reads = taskReads(
+      requested,
+      [],
+      undefined,
+      fixture.runs ?? settled,
+      memoryMergeRecords(records),
+    );
+    const result = yield* Effect.gen(function* () {
+      const merger = yield* PullRequestMerger;
+      return yield* use(merger, loaded);
+    }).pipe(
+      Effect.provide(
+        PullRequestMerger.layer.pipe(
+          Layer.provide(TaskReader.layer),
+          Layer.provide(Layer.mergeAll(github, polling)),
+          Layer.provideMerge(reads),
+          Layer.provide(noStepOutputs),
+        ),
+      ),
+      Effect.provideService(ActingMember, Option.some(OperatorLogin.make("octocat"))),
+    );
+    return { result, records, merges, deleted, hints, loaded } as const;
+  });
+
+const request = PullRequestMerge.make({ repository, pullRequest, head });
+
+describe("PullRequestMerger", () => {
+  it.effect(
+    "merges at the read head, records the merge, deletes the branch, and hints a refresh",
+    () =>
+      Effect.gen(function* () {
+        const { result, records, merges, deleted, hints } = yield* withMerger(
+          { candidate: candidate() },
+          (merger, loaded) => merger.merge(loaded, request),
+        );
+        assert.deepInclude(result, {
+          pullRequest,
+          method: "squash",
+          head,
+          commit: merged,
+          branchDeleted: true,
+        });
+        assert.deepStrictEqual(merges, [{ head, method: "squash" }]);
+        assert.deepStrictEqual(deleted, [{ branch: "fix/42", head }]);
+        assert.deepStrictEqual(
+          records.map(({ pullRequest, mergedBy, commit }) => ({ pullRequest, mergedBy, commit })),
+          [{ pullRequest, mergedBy: "octocat", commit: merged }],
+        );
+        assert.deepStrictEqual(
+          hints.map(({ number }) => number),
+          [pullRequest],
+        );
+      }),
+  );
+
+  it.effect(
+    "keeps a fork's branch, and leaves the deletion to GitHub when the repository sets it",
+    () =>
+      Effect.gen(function* () {
+        const fork = yield* withMerger(
+          { candidate: candidate({ crossRepository: true }) },
+          (merger, loaded) => merger.merge(loaded, request),
+        );
+        assert.isFalse(fork.result.branchDeleted);
+        assert.deepStrictEqual(fork.deleted, []);
+        const forkOfDeleting = yield* withMerger(
+          { candidate: candidate({ crossRepository: true, deleteBranchOnMerge: true }) },
+          (merger, loaded) => merger.merge(loaded, request),
+        );
+        assert.isFalse(forkOfDeleting.result.branchDeleted);
+        assert.deepStrictEqual(forkOfDeleting.deleted, []);
+        const own = yield* withMerger(
+          { candidate: candidate({ deleteBranchOnMerge: true }) },
+          (merger, loaded) => merger.merge(loaded, request),
+        );
+        assert.isTrue(own.result.branchDeleted);
+        assert.deepStrictEqual(own.deleted, []);
+      }),
+  );
+
+  it.effect("refuses a head that moved without merging, and names the reason", () =>
+    Effect.gen(function* () {
+      const moved = CommitSha.make("c".repeat(40));
+      const { result, merges, records } = yield* withMerger(
+        { candidate: candidate({ head: moved, branchHead: moved }) },
+        (merger, loaded) => Effect.flip(merger.merge(loaded, request)),
+      );
+      assert.strictEqual(result._tag, "MergeRefusedError");
+      assert.include(result.message, "The head moved from aaaaaaa to ccccccc.");
+      assert.deepStrictEqual(merges, []);
+      assert.deepStrictEqual(records, []);
+    }),
+  );
+
+  it.effect("refuses a branch that runs ahead of the pull request head, and keeps it", () =>
+    Effect.gen(function* () {
+      const pushed = CommitSha.make("c".repeat(40));
+      const { result, merges, deleted } = yield* withMerger(
+        { candidate: candidate({ branchHead: pushed }) },
+        (merger, loaded) => Effect.flip(merger.merge(loaded, request)),
+      );
+      assert.strictEqual(result._tag, "MergeRefusedError");
+      assert.include(result.message, "The head moved from aaaaaaa to ccccccc.");
+      assert.deepStrictEqual(merges, []);
+      assert.deepStrictEqual(deleted, []);
+    }),
+  );
+
+  it.effect.each([
+    { state: RunState.Running.make(), refusal: "Running" as const },
+    { state: RunState.Queued.make(), refusal: "Queued" as const },
+  ])("refuses while a run of the pull request's task is $refusal", ({ state, refusal }) =>
+    Effect.gen(function* () {
+      const active = summary(
+        "run-implement",
+        40,
+        "implement",
+        state,
+        "2026-10-04T09:00:00.000Z",
+        (runId) => [attempt(runId, 1, "2026-10-04T09:00:00.000Z", Option.none(), Option.none())],
+      );
+      const { result } = yield* withMerger(
+        { candidate: candidate(), runs: [...settled, active] },
+        (merger, loaded) => merger.check(loaded, repository, pullRequest, Option.some(head)),
+      );
+      assert.deepStrictEqual(
+        result.refusal,
+        AttemptRunning.make({ runId: RunId.make("run-implement"), state: refusal }),
+      );
+      assert.strictEqual(
+        result.reason,
+        refusal === "Running"
+          ? "An attempt is running on the task, in run run-implement."
+          : "An attempt is about to start on the task, in run run-implement.",
+      );
+    }),
+  );
+
+  it.effect("records a merge that GitHub made when the request is interrupted", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const answer = yield* Deferred.make<void>();
+      const { result, records, merges } = yield* withMerger(
+        {
+          candidate: candidate(),
+          merging: Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(answer)),
+          ),
+        },
+        (merger, loaded) =>
+          Effect.gen(function* () {
+            const fiber = yield* Effect.forkChild(merger.merge(loaded, request));
+            yield* Deferred.await(started);
+            const interrupted = yield* fiber.pipe(Fiber.interrupt, Effect.forkChild);
+            yield* Effect.yieldNow;
+            yield* Deferred.succeed(answer, undefined);
+            yield* Fiber.join(interrupted);
+            return yield* Fiber.await(fiber);
+          }),
+      );
+      assert.isTrue(Exit.hasInterrupts(result));
+      assert.deepStrictEqual(merges, [{ head, method: "squash" }]);
+      assert.deepStrictEqual(
+        records.map(({ commit, mergedBy }) => ({ commit, mergedBy })),
+        [{ commit: merged, mergedBy: "octocat" }],
+      );
+    }),
+  );
+
+  it.effect(
+    "uses the merge method and release branches of the pull request's own repository and project",
+    () =>
+      Effect.gen(function* () {
+        const base = yield* instance;
+        const other = "basaltbytes/other";
+        const lanes = [
+          { name: "In review", sources: [{ label: "ready-for-review" }, { state: "pr-open" }] },
+          { name: "Done", sources: [{ state: "issue-closed" }, { state: "pr-merged" }] },
+        ] as const;
+        const config = yield* Schema.decodeEffect(UsineConfig)({
+          version: 2,
+          repos: [
+            { name: other, merge_method: "merge" },
+            { name: repository, merge_method: "rebase" },
+          ],
+          projects: [
+            {
+              id: "other",
+              name: "Other",
+              repositories: [other],
+              lanes,
+              release_branches: ["fix/*"],
+            },
+            {
+              id: "reader",
+              name: "Reader",
+              repositories: [repository],
+              lanes,
+              release_branches: ["changeset-release/*"],
+            },
+          ],
+        });
+        const loaded = LoadedInstance.make({ ...base, config });
+        const merging = yield* withMerger(
+          { candidate: candidate(), instance: loaded },
+          (merger, current) => merger.merge(current, request),
+        );
+        assert.strictEqual(merging.result.method, "rebase");
+        assert.deepStrictEqual(merging.merges, [{ head, method: "rebase" }]);
+        const release = yield* withMerger(
+          { candidate: candidate({ headBranch: "changeset-release/main" }), instance: loaded },
+          (merger, current) => Effect.flip(merger.merge(current, request)),
+        );
+        assert.deepStrictEqual(
+          release.result._tag === "MergeRefusedError" ? release.result.refusal : undefined,
+          ReleasePullRequest.make({
+            branch: "changeset-release/main",
+            pattern: BranchPattern.make("changeset-release/*"),
+          }),
+        );
+        assert.deepStrictEqual(release.merges, []);
+      }),
+  );
+
+  it.effect("returns GitHub's refusal, such as a branch protection rule", () =>
+    Effect.gen(function* () {
+      const { result, records } = yield* withMerger(
+        { candidate: candidate(), refuse: true },
+        (merger, loaded) => Effect.flip(merger.merge(loaded, request)),
+      );
+      assert.strictEqual(result._tag, "GitHubMergeRefusedError");
+      assert.deepStrictEqual(records, []);
+    }),
+  );
+
+  it.effect("reads the pull request only for a member who can read its repository", () =>
+    Effect.gen(function* () {
+      const { result } = yield* withMerger({ candidate: candidate() }, (merger, loaded) =>
+        merger.check(loaded, repository, pullRequest, Option.none()).pipe(
+          Effect.provideService(RequestPermissions, [
+            PermissionGrant.make({
+              permission: "read",
+              scope: ProjectScope.make({ project: ProjectId.make("elsewhere") }),
+            }),
+          ]),
+          Effect.flip,
+        ),
+      );
+      assert.strictEqual(result._tag, "AccessDenied");
+    }),
+  );
+});
+
+describe("Task merges", () => {
+  it.effect("lists the merges that members made and shows their pull requests as merged", () =>
+    Effect.gen(function* () {
+      const { records } = yield* withMerger({ candidate: candidate() }, (merger, loaded) =>
+        merger.merge(loaded, request),
+      );
+      const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+      const loaded = yield* instance;
+      const task = yield* Effect.gen(function* () {
+        const tasks = yield* TaskReader;
+        return yield* tasks.read(loaded, repository, ItemNumber.make(40), "summary");
+      }).pipe(
+        Effect.provide(
+          TaskReader.layer.pipe(
+            Layer.provide(
+              taskReads(requested, [], undefined, settled, memoryMergeRecords(records)),
+            ),
+            Layer.provide(noStepOutputs),
+          ),
+        ),
+      );
+      assert.deepStrictEqual(
+        task.merges.map(({ pullRequest, mergedBy, method }) => ({ pullRequest, mergedBy, method })),
+        [{ pullRequest, mergedBy: "octocat", method: "squash" }],
+      );
+      assert.strictEqual(
+        task.items.find(({ number }) => number === pullRequest)?.state,
+        "pr-merged",
+      );
+      const unmerged = yield* readTask(40, repository, [], undefined, "summary");
+      assert.strictEqual(
+        unmerged.task.items.find(({ number }) => number === pullRequest)?.state,
+        "pr-open",
+      );
+      assert.deepStrictEqual(unmerged.task.merges, []);
+    }),
+  );
+});

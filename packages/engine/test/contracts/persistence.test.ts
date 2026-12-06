@@ -1,6 +1,7 @@
 import { attemptRecordsContract } from "./attempt-records.ts";
 import { attentionContract } from "./attention.ts";
 import { boardMovesContract } from "./board-moves.ts";
+import { pullRequestMergesContract } from "./pull-request-merges.ts";
 import { cursorContract } from "./cursor.ts";
 import { cycleBudgetContract } from "./cycle-budget.ts";
 import { itemProjectionContract } from "./item-projection.ts";
@@ -16,6 +17,7 @@ for (const adapter of [sqliteAdapter]) {
   attentionContract(adapter);
   attemptRecordsContract(adapter);
   boardMovesContract(adapter);
+  pullRequestMergesContract(adapter);
   cycleBudgetContract(adapter);
   cursorContract(adapter);
   itemProjectionContract(adapter);

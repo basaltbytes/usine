@@ -22,6 +22,11 @@ import {
 import { cardLabels, type LabelCatalog } from "~/lib/projects/card";
 import { useBoardMoves } from "~/hooks/projects/moves";
 import { moveProgressMessage } from "~/lib/projects/strings";
+import { projectId } from "~/lib/overview";
+import { useCan } from "~/lib/permissions";
+import { MergeButton } from "~/features/tasks/components/merge";
+import { useMergePullRequest } from "~/features/tasks/hooks/merge";
+import { mergeFailed } from "~/features/tasks/strings";
 
 type TaskHeaderProps = {
   readonly task: TaskView;
@@ -30,9 +35,18 @@ type TaskHeaderProps = {
   readonly disabled: boolean;
 };
 
-/** Shows Move to only if another writable lane exists and no move of this Task is pending. */
+/**
+ * Shows Move to only if another writable lane exists and no move of this Task is pending, and Merge
+ * for each open pull request to a member who can maintain the project.
+ */
 export const TaskHeader = ({ task, project, disabled }: TaskHeaderProps) => {
   const moves = useBoardMoves(project);
+  const merge = useMergePullRequest(task);
+  const maintainer = useCan("maintain", projectId(project));
+  const open =
+    disabled || !maintainer
+      ? []
+      : task.items.filter(({ kind, state }) => kind === "pr" && state === "pr-open");
   const [first] = task.items;
   const current = task.items.find(({ itemKey }) => itemKey === task.current) ?? first;
   const placed = project.board.lanes
@@ -97,35 +111,51 @@ export const TaskHeader = ({ task, project, disabled }: TaskHeaderProps) => {
             {task.needsYou && <NeedsYouBadge />}
           </>
         }
-        {...(placed !== undefined && movable
+        {...(open.length > 0 || (placed !== undefined && movable)
           ? {
               actions: (
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={<Button variant="outline" />}
-                    aria-label={`Move ${itemName(current)} to another lane`}
-                  >
-                    Move to
-                    <CaretDownIcon data-icon="inline-end" aria-hidden="true" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-auto min-w-40">
-                    <DropdownMenuGroup>
-                      {targets.map((lane) => (
-                        <DropdownMenuItem
-                          key={lane.id}
-                          onClick={() => moves.moveItem(placed.card, lane)}
-                        >
-                          {lane.name}
-                        </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+                  {open.map((item) => (
+                    <MergeButton
+                      key={item.itemKey}
+                      task={task}
+                      item={item}
+                      several={open.length > 1}
+                      merge={merge}
+                    />
+                  ))}
+                  {placed !== undefined && movable && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={<Button variant="outline" />}
+                        aria-label={`Move ${itemName(current)} to another lane`}
+                      >
+                        Move to
+                        <CaretDownIcon data-icon="inline-end" aria-hidden="true" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-auto min-w-40">
+                        <DropdownMenuGroup>
+                          {targets.map((lane) => (
+                            <DropdownMenuItem
+                              key={lane.id}
+                              onClick={() => moves.moveItem(placed.card, lane)}
+                            >
+                              {lane.name}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </div>
               ),
             }
           : {})}
       />
       {moves.error !== null && <ErrorAlert className="max-w-3xl" message={moves.error.message} />}
+      {merge.error !== null && (
+        <ErrorAlert className="max-w-3xl" title={mergeFailed} message={merge.error.message} />
+      )}
     </div>
   );
 };

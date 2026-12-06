@@ -41,7 +41,7 @@ Pending permission requests appear inline with the operation, target, scope (**I
 1. Review the operation and exact arguments.
 2. Choose an action:
    - **Allow once**: runs the operation once as you.
-   - **Allow always for `<project>`**: runs the operation and creates a standing grant so future calls to that operation in the same project run without prompting. (Instance-level operations, agent messages, configuration writes, and all requests under `web_pages: essential` offer **Allow once** and **Deny** only.)
+   - **Allow always for `<project>`**: runs the operation and creates a standing grant so future calls to that operation in the same project run without prompting. (Instance-level operations, agent messages, pull request merges, configuration writes, and all requests under `web_pages: essential` offer **Allow once** and **Deny** only.)
    - **Deny**: cancels the operation.
 3. Check the recorded outcome beneath the request (**Ran**, **Failed**, or **Interrupted by a restart, outcome unknown**). Once every request in the turn has an answer, the supervisor resumes with the outcomes.
 

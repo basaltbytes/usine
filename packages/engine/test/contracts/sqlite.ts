@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { AttentionAcknowledgements } from "../../src/attention/attention.ts";
 import { BoardMoves } from "../../src/board-moves/board-moves.ts";
+import { PullRequestMerges } from "../../src/pull-request-merges/pull-request-merges.ts";
 import { CursorStore } from "../../src/cursor/cursor.ts";
 import { CycleBudgets } from "../../src/cycle-budget/cycle-budget.ts";
 import { localSqliteLayer } from "../../src/database/local-sqlite.ts";
@@ -64,6 +65,7 @@ export const sqliteAdapter: PersistenceAdapter = {
         Layer.mergeAll(
           AttentionAcknowledgements.layer,
           BoardMoves.layer,
+          PullRequestMerges.layer,
           CursorStore.layer,
           CycleBudgets.layer,
           ItemProjectionReader.layer,

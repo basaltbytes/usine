@@ -115,3 +115,30 @@ it.effect(
       );
     }),
 );
+
+it.effect("reads and writes the merge settings of a project and a repository in snake_case", () =>
+  Effect.gen(function* () {
+    const encoded = {
+      version: 2,
+      repos: [{ name: "acme/one", merge_method: "rebase" }, { name: "acme/two" }],
+      projects: [
+        {
+          id: "workspace",
+          name: "Workspace",
+          repositories: ["acme/one", "acme/two"],
+          release_branches: ["changeset-release/*"],
+        },
+      ],
+    };
+    const config = yield* Schema.decodeUnknownEffect(UsineConfig)(encoded);
+    expect(config.repos.map(({ mergeMethod }) => mergeMethod)).toEqual([
+      Option.some("rebase"),
+      Option.none(),
+    ]);
+    expect(config.projects[0]?.releaseBranches).toEqual(["changeset-release/*"]);
+    const written = yield* Schema.encodeEffect(UsineConfig)(config);
+    expect(written.repos[0]).toMatchObject({ merge_method: "rebase" });
+    expect(written.repos[1]).not.toHaveProperty("merge_method");
+    expect(written.projects?.[0]).toMatchObject({ release_branches: ["changeset-release/*"] });
+  }),
+);

@@ -1,4 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
+import { GitHubMerges } from "@usine/github/merge";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { WorkerStatus } from "@usine/orchestrator/worker-status";
@@ -180,6 +181,7 @@ it.live(
               current,
               Layer.mock(ConfigurationStore)({}),
               Layer.mock(GitHubItemWriter)({}),
+              Layer.mock(GitHubMerges)({}),
               Layer.mock(GitHubItemHistory)({}),
               app,
             ),

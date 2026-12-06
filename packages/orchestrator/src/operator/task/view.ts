@@ -8,7 +8,7 @@ import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { StepOutputName, StepOutputType } from "@usine/core/step/output";
 import { RunId } from "@usine/core/run";
 import { CommentKind } from "@usine/core/step/result";
-import type { RunStoreError } from "@usine/engine/engine";
+import type { EnginePersistenceError, RunStoreError } from "@usine/engine/engine";
 import { type Brand, Effect, Schema } from "effect";
 import {
   BoardItemLink,
@@ -17,6 +17,7 @@ import {
   BoardProjectNotFoundError,
 } from "../board.ts";
 import { RunSummaryView } from "../run.ts";
+import { TaskMergeView } from "../merge/merge.ts";
 
 /**
  * One issue or pull request of a Task, with its GitHub state as the Board card shows it.
@@ -207,6 +208,11 @@ export class TaskView extends Schema.Class<
    * their content. Absent from a summary read.
    */
   outputs: TaskOutputView.pipe(Schema.Array, Schema.optionalKey),
+  /** The Task's pull requests that members merged through usine, oldest first. */
+  merges: Schema.Array(TaskMergeView).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
 }) {}
 
 /**
@@ -220,4 +226,8 @@ export type TaskReadDepth = "summary" | "results";
  * A task lookup failure caused by storage, an unknown repository, or an item outside the projected
  * board.
  */
-export type TaskReadError = RunStoreError | BoardProjectNotFoundError | BoardItemNotFoundError;
+export type TaskReadError =
+  | RunStoreError
+  | EnginePersistenceError
+  | BoardProjectNotFoundError
+  | BoardItemNotFoundError;

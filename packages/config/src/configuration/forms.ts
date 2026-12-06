@@ -2,7 +2,7 @@ import { RoleBinding } from "@usine/core/access";
 import { RepositoryName } from "@usine/core/repository";
 import { Project } from "../project/project.ts";
 import { Effect, Option, Record, Schema } from "effect";
-import { ManagedRepo, UsineConfig, WorkerFromYaml } from "../factory.ts";
+import { ManagedRepoFromYaml, UsineConfig, WorkerFromYaml } from "../factory.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import { parseAgentFile, parseLoopDraft } from "../parser.ts";
 import { parseYamlDocument } from "../yaml/document.ts";
@@ -19,18 +19,19 @@ const {
 const SettingsEntity = Schema.Struct(settings);
 // A project's labels are `label` entities, so the `project` entity has none.
 const { labels: _projectLabels, ...projectFields } = Project.fields;
-const ProjectEntity = Schema.Struct(projectFields);
+const projectKeys = { releaseBranches: "release_branches" } as const;
+const ProjectEntity = Schema.Struct(projectFields).pipe(Schema.encodeKeys(projectKeys));
 const ProjectDraft = Schema.Struct({
   ...projectFields,
   repositories: Schema.Array(RepositoryName),
-});
+}).pipe(Schema.encodeKeys(projectKeys));
 const formSchemas = {
   binding: RoleBinding,
   project: ProjectEntity,
   agent: AgentJson,
   loop: LoopJson,
   worker: WorkerFromYaml,
-  repository: ManagedRepo,
+  repository: ManagedRepoFromYaml,
   settings: SettingsEntity,
 };
 /** The entity kinds supported by configuration forms; labels use the text editor. */

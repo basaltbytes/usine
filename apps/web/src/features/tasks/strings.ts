@@ -1,4 +1,5 @@
-import type { RepositoryName } from "@usine/core/repository";
+import type { MergeMethod, MergeRefusal } from "@usine/core/merge";
+import type { CommitSha, RepositoryName } from "@usine/core/repository";
 import { timestampLabel } from "~/lib/strings";
 
 export const taskNotFound = "Task not found";
@@ -81,3 +82,71 @@ export const outputSize = (bytes: number) =>
 export const downloadOutput = "Download JSON";
 export const downloadOutputLabel = (name: string) => `Download ${name} as JSON`;
 export const outputRemoved = (prunedAt: string) => `Removed ${timestampLabel(prunedAt)}`;
+
+export const mergeLabel = (number: number, several: boolean) =>
+  several ? `Merge #${number}` : "Merge";
+export const mergeChecking = "Checking the pull request…";
+export const mergeCheckFailed = "Could not check the pull request";
+export const mergeNoHead = "Head not recorded yet";
+export const mergeNoMethod = "No merge method allowed";
+export const merging = (number: number) => `Merging #${number}…`;
+export const mergeFailed = "Could not merge the pull request";
+export const mergeCommand = (number: number) => `Merge pull request #${number}`;
+export const mergeConfirmTitle = (number: number) => `${mergeCommand(number)}?`;
+const mergeMethodPhrase = {
+  merge: "with a merge commit",
+  squash: "squashed into one commit",
+  rebase: "rebased onto the base branch",
+} as const satisfies Record<MergeMethod, string>;
+export const mergeConfirmDescription = (
+  number: number,
+  title: string,
+  method: MergeMethod,
+  head: CommitSha,
+) => `#${number} ${title} at ${head.slice(0, 7)}, ${mergeMethodPhrase[method]}.`;
+export const mergeBranchDeleted =
+  "usine deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, or the base of an open pull request.";
+export const mergeConfirm = "Merge";
+/** Why the confirmation closed: the head moved while it was open. */
+export const mergeHeadMovedWhileConfirming = (head: CommitSha) =>
+  `Head moved to ${head.slice(0, 7)} while you confirmed`;
+export const mergeHeadMovedDetail =
+  "The pull request's head moved while the confirmation was open. Read the new commits before you merge.";
+export const mergeCancel = "Cancel";
+/** Why the Merge button is off, as a fragment; the view's `reason` is the full sentence. */
+export const mergeRefusalLabel = (refusal: MergeRefusal): string => {
+  switch (refusal._tag) {
+    case "HeadMoved":
+      return `Head moved to ${refusal.actual.slice(0, 7)}`;
+    case "PullRequestNotOpen":
+      return `Pull request ${refusal.state}`;
+    case "DraftPullRequest":
+      return "Draft pull request";
+    case "ReleasePullRequest":
+      return "Release pull request";
+    case "MergeConflict":
+      return "Conflicts with the base";
+    case "MergeabilityUnknown":
+      return "Conflict check not finished";
+    case "ChecksMissing":
+      return "No checks reported";
+    case "ChecksPending":
+      return "Checks pending";
+    case "ChecksFailed":
+      return "Checks failed";
+    case "AttemptRunning":
+      return refusal.state === "Queued" ? "Attempt queued" : "Attempt running";
+    case "MergeMethodNotAllowed":
+      return `Merge method ${refusal.method} not allowed`;
+  }
+};
+const mergeMethodWord = {
+  merge: "a merge commit",
+  squash: "squash",
+  rebase: "rebase",
+} as const satisfies Record<MergeMethod, string>;
+export const mergedTitle = "Merged";
+/** The words between the pull request and the head in a merge's history line. */
+export const mergedWith = (method: MergeMethod) => `with ${mergeMethodWord[method]} at`;
+export const mergedBy = (actor: string) => `by ${actor}`;
+export const mergedHead = "Merged head";

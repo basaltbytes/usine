@@ -1855,6 +1855,48 @@ it.live("checks the declared permission for every operator route and each role",
   }),
 );
 
+it.live("refuses a merge to a member who can only operate the pull request's project", () =>
+  Effect.gen(function* () {
+    const statuses: Array<number> = [];
+    for (const role of ["operator", "maintainer"] as const) {
+      const binding = RoleBinding.make({
+        name: role,
+        member: GitHubUserId.make(1),
+        role,
+        scope: ProjectScope.make({ project: ProjectId.make("alpha") }),
+      });
+      const secured = HttpRouter.toWebHandler(
+        operatorRoutes.pipe(
+          HttpRouter.provideRequest(
+            Layer.merge(backend, Layer.succeed(RequestPermissions, binding.permissions)),
+          ),
+        ),
+        { disableLogger: true },
+      );
+      try {
+        const response = yield* Effect.promise(() =>
+          secured.handler(
+            new Request(`http://localhost/api/projects/${repositoryName}/pulls/42/merge`, {
+              method: "POST",
+              body: jsonKey({ head: "c".repeat(40) }),
+              headers: { "content-type": "application/json" },
+            }),
+          ),
+        );
+        statuses.push(response.status);
+        if (role === "operator") {
+          const body = yield* Effect.promise(() => response.text());
+          assert.include(body, '"error":"AccessDenied"');
+        } else yield* Effect.promise(() => response.body?.cancel() ?? Promise.resolve());
+      } finally {
+        yield* Effect.promise(() => secured.dispose());
+      }
+    }
+    assert.strictEqual(statuses[0], 403);
+    assert.notStrictEqual(statuses[1], 403);
+  }),
+);
+
 it.live("refuses a supervisor turn every operator route that needs more than read", () =>
   Effect.gen(function* () {
     // An instance admin's grants pass the route's permission check, so only the turn rule refuses.

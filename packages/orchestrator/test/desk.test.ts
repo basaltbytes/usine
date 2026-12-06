@@ -1,4 +1,5 @@
 import { noStepOutputs } from "./support/step-outputs.ts";
+import { noMergeRecords } from "./support/merges.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { noLoopLabelRecords } from "./support/loop-labels.ts";
 import { AttemptSummary } from "@usine/engine/run-reader";
@@ -660,6 +661,7 @@ const deskLayer = (
         Layer.succeed(CycleBudgets)({ ...emptyCycleBudgets, asks: Effect.succeed([ask]) }),
         noLoopLabelRecords,
         noStepOutputs,
+        noMergeRecords,
         Layer.succeed(ItemProjectionReader)({
           get: () => Effect.die("the desk reads no single Item"),
           list: () => Effect.succeed(items),

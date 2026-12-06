@@ -52,7 +52,8 @@ import {
 } from "effect";
 import { IpNetwork } from "effect/net";
 import { nonBlankString, uniqueRepositoryNames } from "./checks.ts";
-import { Lanes, Project } from "./project/project.ts";
+import { Lanes, ProjectFromYaml } from "./project/project.ts";
+import { MergeMethod } from "@usine/core/merge";
 
 /** A repository tag that loop selectors match. */
 export const RegistryTag = nonBlankString("Expected a non-blank registry tag").pipe(
@@ -83,7 +84,19 @@ export class ManagedRepo extends Schema.Class<
    * Repository lanes for version 1 and board views; version 2 persistence requires an empty list.
    */
   lanes: Lanes.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /**
+   * The method that usine merges the repository's pull requests with, or `None` for squash when the
+   * repository allows it, else merge, else rebase.
+   */
+  mergeMethod: Schema.OptionFromOptionalKey(MergeMethod).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
 }) {}
+
+/** A registry entry as the configuration files and the configuration store write it. */
+export const ManagedRepoFromYaml = ManagedRepo.pipe(
+  Schema.encodeKeys({ mergeMethod: "merge_method" }),
+);
 
 const MaxConcurrentAttempts = PositiveInt.pipe(Schema.withDecodingDefaultKey(Effect.succeed(1)));
 
@@ -817,7 +830,7 @@ export const WorkerFromYaml = Schema.Union([
   ),
 ]);
 
-const ManagedRepos = Schema.Array(ManagedRepo).check(
+const ManagedRepos = Schema.Array(ManagedRepoFromYaml).check(
   uniqueRepositoryNames((repo: ManagedRepo) => repo.name),
 );
 
@@ -842,7 +855,7 @@ export class UsineConfig extends Schema.Class<
      * Projects with disjoint registered repository membership; decoding defaults to none and
      * version 1 requires none.
      */
-    projects: Schema.Array(Project).pipe(
+    projects: Schema.Array(ProjectFromYaml).pipe(
       Schema.withDecodingDefaultKey(Effect.succeed([])),
       Schema.withConstructorDefault(Effect.succeed([])),
     ),

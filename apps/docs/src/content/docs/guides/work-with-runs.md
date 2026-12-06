@@ -23,7 +23,8 @@ Follow runs from approval through their attempts and outcomes. Use these guides 
 
 1. [Export a run](/guides/export-a-run/)
 2. [Move a task on the board](/guides/move-a-task/)
-3. [Read instance statistics](/guides/read-statistics/)
+3. [Merge a pull request](/guides/merge-a-pull-request/)
+4. [Read instance statistics](/guides/read-statistics/)
 
 ## Pick an outcome
 
