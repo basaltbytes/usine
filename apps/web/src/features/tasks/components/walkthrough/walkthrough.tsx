@@ -1,8 +1,7 @@
 import { ArchiveIcon, WarningIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { TaskOutputView, TaskView } from "@usine/orchestrator/operator";
-import type { Array } from "effect";
-import { type ComponentProps, lazy, Suspense, useId, useState } from "react";
+import { type ComponentProps, lazy, Suspense, useMemo, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -11,8 +10,10 @@ import { Skeleton } from "~/components/ui/skeleton";
 import {
   headDistance,
   pullRequestHead,
+  pullRequestState,
   runLoop,
   walkthroughPayload,
+  withPullRequestState,
 } from "~/features/tasks/lib/outputs";
 import { reviewMarks } from "~/features/tasks/lib/review-marks";
 import { stepOutputQuery } from "~/features/tasks/queries";
@@ -39,8 +40,6 @@ const LoadingWalkthrough = () => (
   </div>
 );
 
-const outputKey = ({ attemptId, name }: TaskOutputView) => `${attemptId}/${name}`;
-
 type SavedReviewViewerProps = Omit<ComponentProps<typeof WalkthroughViewer>, "reviewMarks"> & {
   readonly output: TaskOutputView;
 };
@@ -54,35 +53,74 @@ const SavedReviewViewer = ({ output, ...viewer }: SavedReviewViewerProps) => (
   <WalkthroughViewer {...viewer} reviewMarks={reviewMarks(output.runId, output.name)} />
 );
 
-type TaskWalkthroughProps = {
+/** Identifies a walkthrough among those of one task. */
+export const walkthroughKey = ({ attemptId, name }: TaskOutputView) => `${attemptId}/${name}`;
+
+type WalkthroughPickerProps = {
   readonly task: TaskView;
   /** The task's walkthroughs, newest first. */
-  readonly walkthroughs: Array.NonEmptyReadonlyArray<TaskOutputView>;
+  readonly walkthroughs: ReadonlyArray<TaskOutputView>;
+  /** The key of the walkthrough on screen. */
+  readonly value: string;
+  readonly onChange: (key: string) => void;
+};
+
+/** Picks one of the task's walkthroughs by its commit and loop, for a task that has several. */
+export const WalkthroughPicker = ({
+  task,
+  walkthroughs,
+  value,
+  onChange,
+}: WalkthroughPickerProps) => (
+  <NativeSelect
+    size="sm"
+    aria-label={walkthroughLabel}
+    value={value}
+    onChange={(event) => onChange(event.target.value)}
+    className="min-w-0 max-w-full"
+  >
+    {walkthroughs.map((candidate) => (
+      <NativeSelectOption key={walkthroughKey(candidate)} value={walkthroughKey(candidate)}>
+        {walkthroughOf(candidate.commit, runLoop(task, candidate.runId))}
+      </NativeSelectOption>
+    ))}
+  </NativeSelect>
+);
+
+type TaskWalkthroughProps = {
+  readonly task: TaskView;
+  /** The walkthrough to show. */
+  readonly output: TaskOutputView;
   readonly section: string | undefined;
   readonly onSectionChange: (section: string) => void;
 };
 
 /**
- * Shows the newest walkthrough of the task's pull request, or an older one that the reader picks,
- * and marks one whose commit isn't the pull request's head. The viewer saves the reader's review
+ * Shows one walkthrough of the task's pull request with the pull request's last polled state, and
+ * marks one whose commit isn't the pull request's head. The viewer saves the reader's review
  * marks. A removed walkthrough shows its removal time without fetching its content.
  */
 export const TaskWalkthrough = ({
   task,
-  walkthroughs,
+  output,
   section,
   onSectionChange,
 }: TaskWalkthroughProps) => {
-  const selectId = useId();
-  const [selected, setSelected] = useState<string | undefined>(undefined);
   const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
-  const output =
-    walkthroughs.find((candidate) => outputKey(candidate) === selected) ?? walkthroughs[0];
   const payload = useQuery({
     ...stepOutputQuery(output.runId, output.name),
     enabled: output.prunedAt === null,
   });
   const head = pullRequestHead(task, output);
+  const state = pullRequestState(task, output);
+  // One object per content and state: the viewer keeps a pending save only while its payload is the same.
+  const shown = useMemo(
+    () =>
+      payload.data === undefined
+        ? undefined
+        : withPullRequestState(walkthroughPayload(payload.data), state),
+    [payload.data, state],
+  );
   return (
     <div
       ref={(node) =>
@@ -90,23 +128,6 @@ export const TaskWalkthrough = ({
       }
       className="flex min-w-0 flex-col gap-3 pt-3"
     >
-      {walkthroughs.length > 1 && (
-        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-          <label htmlFor={selectId}>{walkthroughLabel}</label>
-          <NativeSelect
-            id={selectId}
-            value={outputKey(output)}
-            onChange={(event) => setSelected(event.target.value)}
-            className="min-w-0 max-w-full"
-          >
-            {walkthroughs.map((candidate) => (
-              <NativeSelectOption key={outputKey(candidate)} value={outputKey(candidate)}>
-                {walkthroughOf(candidate.commit, runLoop(task, candidate.runId))}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </div>
-      )}
       {output.stale && output.prunedAt === null && output.commit !== null && head !== undefined && (
         <Alert variant="warning" role="status">
           <WarningIcon weight="fill" className="text-needs-you" />
@@ -133,10 +154,10 @@ export const TaskWalkthrough = ({
         scrollRoot !== null && (
           <Suspense fallback={<LoadingWalkthrough />}>
             <SavedReviewViewer
-              key={outputKey(output)}
+              key={walkthroughKey(output)}
               output={output}
-              payload={walkthroughPayload(payload.data)}
-              headDistance={headDistance(head, walkthroughPayload(payload.data))}
+              payload={shown ?? null}
+              headDistance={headDistance(head, shown ?? null)}
               section={section}
               onSectionChange={onSectionChange}
               scrollRoot={scrollRoot}

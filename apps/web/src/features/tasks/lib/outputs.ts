@@ -37,6 +37,42 @@ export const walkthroughPayload = (content: Schema.Json): Schema.Json =>
     onSome: ({ payload }) => payload,
   });
 
+const isJsonObject = (value: Schema.Json): value is { readonly [key: string]: Schema.Json } =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Returns the pull request state that the viewer shows for the last polled state of `item`. */
+export const pullRequestState = (
+  task: TaskView,
+  output: TaskOutputView,
+): "open" | "closed" | "merged" | undefined => {
+  const item = task.items.find(
+    ({ kind, number }) => kind === "pr" && number === output.pullRequest,
+  );
+  switch (item?.state) {
+    case "pr-open":
+      return "open";
+    case "pr-closed":
+      return "closed";
+    case "pr-merged":
+      return "merged";
+    default:
+      return undefined;
+  }
+};
+
+/**
+ * Returns `payload` with its pull request state replaced by `state`. A walkthrough keeps the state
+ * that its pull request had when it was built, so one built before the merge would say "Open".
+ */
+export const withPullRequestState = (
+  payload: Schema.Json,
+  state: "open" | "closed" | "merged" | undefined,
+): Schema.Json => {
+  if (state === undefined || !isJsonObject(payload)) return payload;
+  const { pr } = payload;
+  return pr !== undefined && isJsonObject(pr) ? { ...payload, pr: { ...pr, state } } : payload;
+};
+
 // The fields of a compiled payload that tell how far its pin was from the head it compiled against.
 const CompiledHead = Schema.Struct({
   commit: Schema.String,
