@@ -248,8 +248,8 @@ importers:
   apps/web:
     dependencies:
       '@balade/viewer':
-        specifier: 0.20.2
-        version: 0.20.2(@types/react@19.3.3)(effect@4.1.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.21.0
+        version: 0.21.0(@types/react@19.3.3)(effect@4.1.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@base-ui/react':
         specifier: ^1.9.0
         version: 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1297,13 +1297,13 @@ packages:
     resolution: {integrity: sha512-/XKpKDakL//LZ66bq1XsZOswuqeI5MZqPLDu18o3XdkU1fNJ7bdPtzgnc4ZNS+bBGHV0FJG8jjb8SwcC3nNVQQ==}
     engines: {node: '>=6.9.0'}
 
-  '@balade/core@0.20.2':
-    resolution: {integrity: sha512-rhu8GXgk1+/ElgRLk5B82PluVrMNhC7NWGLyAZKyHy5859NFCs/YxaoBpllfA6TTVtBqKSeKUUROWRmlLBicvw==}
+  '@balade/core@0.21.0':
+    resolution: {integrity: sha512-38NQ3aZctY2RZGTIwmXHEeJn08gehVKNySgEJsfmUfmOLN07AqJaiSYBtUGQPoGh+zZq3qIQFWSOmsJoeXRQyQ==}
     peerDependencies:
       effect: ^4.0.0
 
-  '@balade/viewer@0.20.2':
-    resolution: {integrity: sha512-ZJCLSscC2brGS50Takn/iyvh3h+DQyHefngoubdfWvZLfksU3rhBiu3eXma8td9s5wCSZbqJ6zjXXYL8AcQ82Q==}
+  '@balade/viewer@0.21.0':
+    resolution: {integrity: sha512-Qqcv0Jb284uCvNIVHxaIEbdGxFycdmy8STKrN0UihCpdu9b6zPuWrjVOmQ91b+VWL61Ku4IzsrXjs5o84sSmoQ==}
     peerDependencies:
       effect: ^4.0.0
       react: ^19.0.0
@@ -8231,7 +8231,7 @@ snapshots:
       '@babel/helper-string-parser': 7.29.15
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@balade/core@0.20.2(@types/react@19.3.3)(effect@4.1.7)(react@19.3.1)':
+  '@balade/core@0.21.0(@types/react@19.3.3)(effect@4.1.7)(react@19.3.1)':
     dependencies:
       '@markdoc/markdoc': 0.5.8(@types/react@19.3.3)(react@19.3.1)
       effect: 4.1.7
@@ -8240,9 +8240,9 @@ snapshots:
       - '@types/react'
       - react
 
-  '@balade/viewer@0.20.2(@types/react@19.3.3)(effect@4.1.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@balade/viewer@0.21.0(@types/react@19.3.3)(effect@4.1.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@balade/core': 0.20.2(@types/react@19.3.3)(effect@4.1.7)(react@19.3.1)
+      '@balade/core': 0.21.0(@types/react@19.3.3)(effect@4.1.7)(react@19.3.1)
       '@primer/octicons-react': 19.43.0(react@19.3.1)
       '@shikijs/langs': 4.6.0
       '@shikijs/themes': 4.6.0
