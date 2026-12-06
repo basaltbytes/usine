@@ -65,6 +65,7 @@ import {
   projectLoopOf,
   repositoryItemMove,
   repositoryOf,
+  walkthroughPermissions,
 } from "@usine/orchestrator/operator/http";
 import type { Conversations } from "@usine/orchestrator/conversation";
 import type { Permissions } from "@usine/orchestrator/conversation/permissions";
@@ -136,6 +137,15 @@ const operatorFailure = (error: OperatorError) => {
         return `Runtime store error: could not ${error.operation}.`;
       case "AttemptCancellationError":
         return `Attempt ${error.attemptId} could not be canceled.`;
+      case "WalkthroughStampMismatchError":
+        return Option.match(error.commit, {
+          onNone: () =>
+            `Output "${error.output}" of run ${error.runId} names no commit, so review marks can't be saved on it.`,
+          onSome: (commit) =>
+            `These review marks are for commit ${error.stamp}, but output "${error.output}" of run ${error.runId} is pinned to ${commit}.`,
+        });
+      case "WalkthroughReviewStoreError":
+        return `Walkthrough review store error: could not ${error.operation}.`;
     }
   })();
   return OperatorHttpError.make({ error: error._tag, message });
@@ -159,7 +169,15 @@ const requireProjectRepository = (project: ProjectId, repository: RepositoryName
 const permissionsOf = (group: string) =>
   group === OperatorApi.groups.conversation.identifier
     ? conversationPermissions
-    : operatorPermissions;
+    : group === OperatorApi.groups.walkthrough.identifier
+      ? walkthroughPermissions
+      : operatorPermissions;
+
+/** The groups whose operations act for a member, which a supervisor turn can't call. */
+const memberGroups: ReadonlySet<string> = new Set([
+  OperatorApi.groups.conversation.identifier,
+  OperatorApi.groups.walkthrough.identifier,
+]);
 
 const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) =>
   Effect.gen(function* () {
@@ -187,11 +205,12 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
       }
     }
     const operation = `${group.identifier}.${endpoint.identifier}`;
-    // A supervisor turn is read-only, and must not start conversations or queue more turns.
+    // A supervisor turn is read-only, and must not start conversations, queue more turns, or
+    // change a member's review marks.
     const credential = yield* RequestCredentialKind;
     if (
       Option.contains(credential, "turn") &&
-      (group.identifier === OperatorApi.groups.conversation.identifier ||
+      (memberGroups.has(group.identifier) ||
         requirement === undefined ||
         needsMoreThanRead(requirement))
     ) {
@@ -694,6 +713,21 @@ const handlers = HttpApiBuilder.group(
   }),
 );
 
+/** The handlers of the operator API's `walkthrough` group. */
+const walkthroughHandlers = HttpApiBuilder.group(OperatorApi, "walkthrough", (routes) =>
+  routes
+    .handle("review", ({ params }) =>
+      fromOperator((operator) => operator.walkthroughReview(params.runId, params.name)).pipe(
+        Effect.map(Option.getOrNull),
+      ),
+    )
+    .handle("saveReview", ({ params, payload }) =>
+      fromOperator((operator) =>
+        operator.saveWalkthroughReview(params.runId, params.name, payload),
+      ).pipe(acknowledge),
+    ),
+);
+
 /**
  * Returns the operator API routes.
  */
@@ -708,6 +742,7 @@ export const apiRoutes = Layer.mergeAll(
   Layer.provide(conditionalReads.layer),
   Layer.provide(handlers),
   Layer.provide(conversationHandlers),
+  Layer.provide(walkthroughHandlers),
   Layer.provide(Changes.layer),
   Layer.provide(policy),
   Layer.provide(NodeHttpServer.layerHttpServices),

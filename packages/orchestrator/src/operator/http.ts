@@ -97,6 +97,7 @@ import { ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
+import { WalkthroughReviewState } from "../walkthrough-review/store.ts";
 import { WorkerName } from "@usine/core/worker";
 import { RunAgainResult } from "@usine/engine/engine";
 import { TranscriptSequence } from "@usine/engine/transcript";
@@ -237,6 +238,8 @@ const errorStatuses = {
   NotGrantable: 400,
   GrantNotFound: 404,
   PermissionStoreError: 500,
+  WalkthroughStampMismatchError: 409,
+  WalkthroughReviewStoreError: 500,
 } as const;
 
 /**
@@ -672,6 +675,36 @@ const conversationGroup = HttpApiGroup.make("conversation")
       .annotate(
         OpenApi.Description,
         "Lists up to 100 calls that members allowed or standing grants covered, in conversations that the caller can read, latest answer first, each with the member who allowed it, the grant if any, and its outcome.",
+      ),
+  )
+  .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
+  .middleware(OperatorHttpPolicy);
+
+const walkthroughGroup = HttpApiGroup.make("walkthrough")
+  .annotate(OpenApi.Title, "Walkthroughs")
+  .annotate(
+    OpenApi.Description,
+    "Each member's review marks on the walkthroughs that runs stored as step outputs. A member reads and saves only their own marks; nobody reads another member's. Each operation needs a member credential and read on the run's project. A supervisor turn can't call any of these operations.",
+  )
+  .add(
+    HttpApiEndpoint.get("review", "/api/runs/:runId/outputs/:name/review", {
+      params: { runId: RunId, name: StepOutputName },
+      success: Schema.NullOr(WalkthroughReviewState),
+    })
+      .annotate(OpenApi.Summary, "Read your review marks on a walkthrough")
+      .annotate(
+        OpenApi.Description,
+        "Returns the calling member's review marks on output `name` of the run, in the balade viewer's review state format, or null when they saved none. Returns 404 `StepOutputNotFoundError` for an output that no succeeded attempt of the run stored and for a run of a project you can't read.",
+      ),
+    HttpApiEndpoint.put("saveReview", "/api/runs/:runId/outputs/:name/review", {
+      params: { runId: RunId, name: StepOutputName },
+      payload: WalkthroughReviewState,
+      success: acknowledged,
+    })
+      .annotate(OpenApi.Summary, "Save your review marks on a walkthrough")
+      .annotate(
+        OpenApi.Description,
+        "Replaces the calling member's review marks on output `name` of the run. `stamp` must be the output's commit; marks of another commit, or on an output without a commit, return 409 `WalkthroughStampMismatchError`. Returns 404 `StepOutputNotFoundError` as the read does.",
       ),
   )
   .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
@@ -1315,6 +1348,7 @@ export const OperatorApi = operatorApi.add(
     .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
     .middleware(OperatorHttpPolicy),
   conversationGroup,
+  walkthroughGroup,
 );
 
 /** Minimum route permissions; the conversation's scope is checked when it is read. */
@@ -1335,3 +1369,9 @@ export const conversationPermissions = {
   keyof typeof OperatorApi.groups.conversation.endpoints,
   "read" | "operate"
 >;
+
+/** Minimum route permissions; the run's project is checked when its output is read. */
+export const walkthroughPermissions = {
+  review: "read",
+  saveReview: "read",
+} as const satisfies Record<keyof typeof OperatorApi.groups.walkthrough.endpoints, "read">;

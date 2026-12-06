@@ -39,7 +39,9 @@ const stateOf = (sections: ReadonlyArray<string>): WalkthroughReviewState => ({
   sections: Object.fromEntries(
     sections.map((id) => [id, { hash: `hash-${id}`, at: "2026-12-06T10:00:00.000Z" }]),
   ),
-  files: { [`${sections[0] ?? "intro"}//src/index.ts`]: { hash: "file", at: "2026-12-06T10:01:00Z" } },
+  files: {
+    [`${sections[0] ?? "intro"}//src/index.ts`]: { hash: "file", at: "2026-12-06T10:01:00Z" },
+  },
 });
 
 /** The behavior that every walkthrough review store adapter must have. */

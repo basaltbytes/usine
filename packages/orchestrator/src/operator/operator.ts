@@ -174,7 +174,9 @@ export type OperatorError =
   | CycleBudgetResetRejectedError
   | RunGitHubChangesError
   | ConfigurationStoreError
-  | BackendUnavailableError;
+  | BackendUnavailableError
+  | WalkthroughReviewStoreError
+  | WalkthroughStampMismatchError;
 /** What each lookup of a write member's target fails with. */
 interface ExecutingTargetErrors {
   readonly run: RunStoreError;
@@ -303,14 +305,8 @@ const makeOperatorObservation = Effect.gen(function* () {
     runOutput: (runId: RunId, name: StepOutputName) =>
       Effect.flatMap(instances.get, (instance) => pages.output(instance, runId, name)),
     walkthroughReview: (runId: RunId, name: StepOutputName) =>
-      Effect.flatMap(instances.get, (instance) =>
-        reviews.walkthroughReview(instance, runId, name),
-      ),
-    saveWalkthroughReview: (
-      runId: RunId,
-      name: StepOutputName,
-      state: WalkthroughReviewState,
-    ) =>
+      Effect.flatMap(instances.get, (instance) => reviews.walkthroughReview(instance, runId, name)),
+    saveWalkthroughReview: (runId: RunId, name: StepOutputName, state: WalkthroughReviewState) =>
       Effect.flatMap(instances.get, (instance) =>
         reviews.saveWalkthroughReview(instance, runId, name, state),
       ),
