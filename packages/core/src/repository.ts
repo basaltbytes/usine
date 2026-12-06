@@ -25,6 +25,14 @@ export const CommitSha = Schema.String.check(
 ).pipe(Schema.brand("CommitSha"));
 export type CommitSha = typeof CommitSha.Type;
 
+/** A full SHA-1 or SHA-256 blob ID in lowercase hex: the ID of one version of a file. */
+export const BlobSha = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u, {
+    message: "Expected a 40- or 64-character lowercase Git object ID",
+  }),
+).pipe(Schema.brand("BlobSha"));
+export type BlobSha = typeof BlobSha.Type;
+
 /** Returns `value` with every character outside `[A-Za-z0-9_.-]` replaced by `_`, for a path or ref segment. */
 export const safeSegment = (value: string): string => value.replaceAll(/[^A-Za-z0-9_.-]/gu, "_");
 
