@@ -53,6 +53,10 @@ _Avoid_: run, item
 **Current item**:
 The item of a task that the board places in a lane: the item with the newest open run, or else the latest open PR, the latest closed PR, or the originating issue.
 
+**Release pull request**:
+A pull request whose head branch matches one of its project's release branch patterns, such as `changeset-release/*`. usine never merges one.
+_Avoid_: version pull request
+
 **Lane**:
 A board column that maps to one or more GitHub labels or item states.
 _Avoid_: column, status, stage
