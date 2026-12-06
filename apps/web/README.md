@@ -147,6 +147,8 @@ At `/projects/<project>/tasks/<number>?repository=<owner>/<name>`, where the num
 
 The header has the task's name; below it, the task's other pull requests, the lane, labels besides the lane's own, and **Needs attention** if it applies. **Move to** is at the right while another writable lane exists and no move is saving.
 
+A member who can maintain the project also sees **Merge** at the right for each open pull request of the task, labeled **Merge #N** when there are several. The button asks the operator API whether usine would merge at the head that the page shows. When usine refuses, the button is off and names the reason, such as pending or failed checks, a conflict, a running attempt, or a release pull request; the full sentence is its tooltip. **Merge** opens a confirmation that names the pull request, the merge method, and the head's short SHA, then merges at that head. The pull request shows as merged at once, and **History** lists each merge that members made through usine, with method, head, member, and time.
+
 Sections:
 
 - **Runs**: every run on the task's items, newest first: state, loop, item (if several), agent, attempts, attempt duration, open time, and the resulting pull request. Under the loop: a failed run's typed reason and message, who ran it again, and who approved it. Below 1280px, the other facts fold under the loop; below 640px, the state does too. A row opens its run page and shows **Approve** for a waiting run or **Retry** for a failed run that still needs the operator. The row menu has the other actions that apply, with **Cancel run** confirmed; **Edit and retry** and **Edit and run again** open the editor under the row.

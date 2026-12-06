@@ -1,5 +1,5 @@
 import type { ItemNumber } from "@usine/core/item";
-import type { RepositoryName } from "@usine/core/repository";
+import type { CommitSha, RepositoryName } from "@usine/core/repository";
 import type { FileChangesQuery } from "@usine/github/file-changes";
 import { changes } from "~/lib/query-changes";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
@@ -75,3 +75,23 @@ export const pullRequestFilesQuery = (
     staleTime: "static",
     gcTime: Infinity,
   });
+
+/** The key prefix of every merge check. */
+export const mergeCheckKey = ["merge-check"] as const;
+
+/**
+ * Asks GitHub whether usine would merge the pull request now at `head`, the head the page shows;
+ * a head that moved since is a refusal. Refetches with the task.
+ */
+export const mergeCheckQuery = (repository: RepositoryName, item: ItemNumber, head: CommitSha) => {
+  const { owner, name } = splitRepositoryName(repository);
+  return queryOptions({
+    queryKey: [...mergeCheckKey, repository, item, head] as const,
+    queryFn: () =>
+      api((client) =>
+        client.mergeCheck({ params: { owner, repository: name, item }, query: { head } }),
+      ),
+    staleTime: 30_000,
+    meta: { refreshLabel: "Merge check", changes: changes.repository(repository) },
+  });
+};

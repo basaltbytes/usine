@@ -2,6 +2,22 @@ import { LaneName } from "@usine/config/board";
 import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
+import {
+  AttemptRunning,
+  BranchPattern,
+  ChecksFailed,
+  ChecksMissing,
+  ChecksPending,
+  DraftPullRequest,
+  HeadMoved,
+  MergeabilityUnknown,
+  MergeConflict,
+  MergeMethodNotAllowed,
+  type MergeRefusal,
+  PullRequestNotOpen,
+  ReleasePullRequest,
+} from "@usine/core/merge";
+import { OperatorLogin } from "@usine/core/operator";
 import { CommitSha } from "@usine/core/repository";
 import { ChangedFile, FileChanges } from "@usine/github/file-changes";
 import {
@@ -9,7 +25,8 @@ import {
   TaskItemView,
   TaskPullRequestState,
 } from "@usine/orchestrator/operator";
-import { administratorPermissions } from "@usine/core/access";
+import { administratorPermissions, PermissionGrant, ProjectScope } from "@usine/core/access";
+import { ProjectId } from "@usine/core/project";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
@@ -25,6 +42,9 @@ import {
   RunDetailView,
   RunTextPageView,
   RunView,
+  PullRequestMergeCheckView,
+  PullRequestMergedView,
+  TaskMergeView,
   TaskRunLaneView,
   TaskView,
 } from "@usine/orchestrator/operator";
@@ -61,6 +81,14 @@ let staleHead: CommitSha | undefined;
 let changedPath: string;
 /** The result message of each Run that has one, by Run ID. */
 let results: Map<string, string>;
+/** Why the merge check refuses, or null when usine would merge; `"failure"` answers an error. */
+let mergeRefusal: MergeRefusal | null | "failure";
+/** Holds every merge check until it resolves. */
+let mergeCheckDelay: Promise<void> | undefined;
+let mergeChecks: Array<string>;
+let merges: Array<{ readonly path: string; readonly head: string }>;
+/** The message of the error that the merge answers, if it fails. */
+let mergeRejection: string | undefined;
 const prHead = CommitSha.make("a".repeat(40));
 const attemptHead = CommitSha.make("c".repeat(40));
 const attemptId = AttemptId.make("attempt-changes");
@@ -171,6 +199,50 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
         409,
       );
     return json(JSON.stringify(Schema.encodeSync(FileChanges)(changesOf(head))));
+  }
+  const merged = /\/pulls\/(\d+)\/merge$/u.exec(url.pathname)?.[1];
+  if (merged !== undefined && method === "GET") {
+    mergeChecks.push(url.toString());
+    await mergeCheckDelay;
+    if (mergeRefusal === "failure")
+      return json(
+        JSON.stringify({ error: "GitHubApiError", message: "GitHub is unavailable" }),
+        502,
+      );
+    return json(
+      JSON.stringify(
+        Schema.encodeSync(PullRequestMergeCheckView)(
+          PullRequestMergeCheckView.make({
+            pullRequest: ItemNumber.make(Number(merged)),
+            head: prHead,
+            method: mergeRefusal?._tag === "MergeMethodNotAllowed" ? null : "squash",
+            refusal: mergeRefusal,
+            reason: mergeRefusal === null ? null : `Refused: ${mergeRefusal._tag}`,
+          }),
+        ),
+      ),
+    );
+  }
+  if (merged !== undefined && method === "POST") {
+    const body =
+      input instanceof Request ? await input.text() : await new Response(init?.body).text();
+    const { head } = Schema.decodeUnknownSync(Schema.Struct({ head: CommitSha }))(JSON.parse(body));
+    merges.push({ path: url.pathname, head });
+    if (mergeRejection !== undefined)
+      return json(JSON.stringify({ error: "MergeRefusedError", message: mergeRejection }), 409);
+    return json(
+      JSON.stringify(
+        Schema.encodeSync(PullRequestMergedView)(
+          PullRequestMergedView.make({
+            pullRequest: ItemNumber.make(Number(merged)),
+            method: "squash",
+            head,
+            commit: CommitSha.make("f".repeat(40)),
+            branchDeleted: true,
+          }),
+        ),
+      ),
+    );
   }
   if (url.pathname === "/api/overview")
     return json(JSON.stringify(Schema.encodeSync(FactoryOverview)(overview)));
@@ -297,9 +369,14 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   return json('{"ok":true}');
 };
 
-const mount = async (number: number | string, width = 1280, repository = taskRepository) => {
+const mount = async (
+  number: number | string,
+  width = 1280,
+  repository = taskRepository,
+  permissions: ReadonlyArray<PermissionGrant> = administratorPermissions,
+) => {
   await page.viewport(width, 900);
-  queryClient.setQueryData(sessionQuery().queryKey, { permissions: administratorPermissions });
+  queryClient.setQueryData(sessionQuery().queryKey, { permissions });
   router = createRouter({
     routeTree,
     history: createMemoryHistory({
@@ -312,7 +389,7 @@ const mount = async (number: number | string, width = 1280, repository = taskRep
   const loaded = router.load();
   flushSync(() =>
     root.render(
-      <PermissionsContext.Provider value={administratorPermissions}>
+      <PermissionsContext.Provider value={permissions}>
         <QueryClientProvider client={queryClient}>
           <RouterProvider router={router} />
         </QueryClientProvider>
@@ -362,6 +439,11 @@ beforeEach(() => {
   staleHead = undefined;
   changedPath = "src/reader.ts";
   results = new Map();
+  mergeRefusal = null;
+  mergeCheckDelay = undefined;
+  mergeChecks = [];
+  merges = [];
+  mergeRejection = undefined;
   taskUnavailable = false;
   taskDelay = undefined;
   taskRequests = [];
@@ -500,7 +582,7 @@ it("offers only the actions that apply to each Run, and never a disabled button"
     .getByRole("button", { name: /^Actions for/u })
     .click();
   expect(await menuItems()).toEqual(["Run again", "Edit and run again"]);
-  expect(document.querySelectorAll("button:disabled")).toHaveLength(0);
+  expect(history().element().querySelectorAll("button:disabled")).toHaveLength(0);
   await page.getByRole("menuitem", { name: "Edit and run again" }).click();
   const form = page.getByRole("form", { name: "Edit and run again" });
   await expect.element(form).toBeVisible();
@@ -820,4 +902,180 @@ it("refreshes the task when Retry follows a pull request whose head changed", as
   await expect.element(changes.getByText("src/reader.ts", { exact: true })).toBeVisible();
   expect(taskRequests.length).toBeGreaterThan(requests);
   expect(fileRequests.at(-1)).toContain("head=" + pushed);
+});
+
+/** `taskWithChanges`, with each pull request in `open` open and the rest as they are. */
+const taskWithOpen = (...open: ReadonlyArray<number>) => {
+  const task = taskWithChanges();
+  return TaskView.make({
+    ...task,
+    items: EffectArray.map(task.items, (item) =>
+      open.includes(item.number) ? TaskItemView.make({ ...item, state: "pr-open" }) : item,
+    ),
+  });
+};
+const mergeButton = (name = "Merge") => page.getByRole("button", { name, exact: true });
+const taskHeader = () =>
+  page.elementLocator(
+    page.getByRole("heading", { level: 1 }).element().closest("header") ?? document.body,
+  );
+
+it("merges an open pull request at the head the page shows, after a confirmation that names it", async () => {
+  tasks.set("40", taskWithChanges());
+  await mount(40);
+  await expect.element(mergeButton()).toBeEnabled();
+  expect(mergeChecks).toEqual([
+    `${globalThis.location.origin}/api/projects/${taskRepository}/pulls/42/merge?head=${prHead}`,
+  ]);
+
+  await mergeButton().click();
+  const dialog = page.getByRole("alertdialog");
+  await expect.element(dialog).toMatchTextContent("Merge pull request #42?");
+  await expect
+    .element(dialog)
+    .toMatchTextContent("#42 Fix the flaky reader test at aaaaaaa, squashed into one commit.");
+
+  // The task refetch answers only later, so the merged state shows before it.
+  let release = () => {};
+  taskDelay = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const merged = taskWithChanges();
+  tasks.set(
+    "40",
+    TaskView.make({
+      ...merged,
+      items: EffectArray.map(merged.items, (item) =>
+        item.number === 42 ? TaskItemView.make({ ...item, state: "pr-merged" }) : item,
+      ),
+      merges: [
+        TaskMergeView.make({
+          pullRequest: ItemNumber.make(42),
+          method: "squash",
+          head: prHead,
+          commit: CommitSha.make("f".repeat(40)),
+          mergedBy: OperatorLogin.make("octocat"),
+          mergedAt: "2026-10-07T09:00:00.000Z",
+        }),
+      ],
+    }),
+  );
+  try {
+    await dialog.getByRole("button", { name: "Merge", exact: true }).click();
+    await expect
+      .poll(() => merges)
+      .toEqual([{ path: `/api/projects/${taskRepository}/pulls/42/merge`, head: prHead }]);
+    await expect
+      .element(taskHeader().getByRole("link", { name: "Pull request #42, merged", exact: true }))
+      .toBeVisible();
+    await expect.element(mergeButton()).not.toBeInTheDocument();
+  } finally {
+    release();
+  }
+  const line = history().getByRole("listitem").first();
+  await expect
+    .element(line)
+    .toMatchTextContent(/^Merged\s*#42\s*with squash at\s*aaaaaaa\s*by octocat/u);
+  await expect
+    .element(line.getByRole("link", { name: "aaaaaaa" }))
+    .toHaveAttribute("href", `https://github.com/${taskRepository}/commit/${prHead}`);
+  expect(line.element().querySelector("time")?.dateTime).toBe("2026-10-07T09:00:00.000Z");
+});
+
+it("shows why a merge failed", async () => {
+  tasks.set("40", taskWithChanges());
+  mergeRejection = "usine can't merge basaltbytes/usine#42: A check on the head failed.";
+  await mount(40);
+  await mergeButton().click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Merge", exact: true }).click();
+  await expect.element(page.getByText("Could not merge the pull request")).toBeVisible();
+  await expect.element(page.getByText(mergeRejection)).toBeVisible();
+  await expect.element(mergeButton()).toBeVisible();
+});
+
+it.each<{ readonly refusal: MergeRefusal; readonly label: string }>([
+  {
+    refusal: HeadMoved.make({ expected: prHead, actual: CommitSha.make("e".repeat(40)) }),
+    label: "Head moved to eeeeeee",
+  },
+  { refusal: PullRequestNotOpen.make({ state: "closed" }), label: "Pull request closed" },
+  { refusal: DraftPullRequest.make({}), label: "Draft pull request" },
+  {
+    refusal: ReleasePullRequest.make({
+      branch: "changeset-release/main",
+      pattern: BranchPattern.make("changeset-release/*"),
+    }),
+    label: "Release pull request",
+  },
+  { refusal: MergeConflict.make({}), label: "Conflicts with the base" },
+  { refusal: MergeabilityUnknown.make({}), label: "Conflict check not finished" },
+  { refusal: ChecksMissing.make({}), label: "No checks reported" },
+  { refusal: ChecksPending.make({}), label: "Checks pending" },
+  { refusal: ChecksFailed.make({}), label: "Checks failed" },
+  { refusal: AttemptRunning.make({ runId: RunId.make("run-again") }), label: "Attempt running" },
+  {
+    refusal: MergeMethodNotAllowed.make({ method: "rebase" }),
+    label: "Merge method rebase not allowed",
+  },
+])("turns Merge off and names why: $label", async ({ refusal, label }) => {
+  tasks.set("40", taskWithChanges());
+  mergeRefusal = refusal;
+  await mount(40);
+  await expect.element(mergeButton()).toHaveAccessibleDescription(label);
+  await expect.element(mergeButton()).toBeDisabled();
+  await expect
+    .element(taskHeader().getByText(label, { exact: true }))
+    .toHaveAttribute("aria-description", `Refused: ${refusal._tag}`);
+});
+
+it("turns Merge off while the check loads, when it fails, and without a recorded head", async () => {
+  tasks.set("40", taskWithChanges());
+  mergeRefusal = "failure";
+  let release = () => {};
+  mergeCheckDelay = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await mount(40);
+    await expect.element(mergeButton()).toHaveAccessibleDescription("Checking the pull request…");
+    await expect.element(mergeButton()).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect
+    .element(mergeButton())
+    .toHaveAccessibleDescription("Could not check the pull request");
+  await expect.element(mergeButton()).toBeDisabled();
+
+  flushSync(() => root.render(null));
+  queryClient.clear();
+  queryClient.setQueryData(overviewQuery().queryKey, overview);
+  mergeChecks = [];
+  tasks.set("40", fullTask());
+  await mount(40);
+  await expect.element(mergeButton()).toHaveAccessibleDescription("Head not recorded yet");
+  await expect.element(mergeButton()).toBeDisabled();
+  expect(mergeChecks).toEqual([]);
+});
+
+it("names each open pull request on its Merge button when the task has several", async () => {
+  tasks.set("40", taskWithOpen(41));
+  await mount(40);
+  await expect.element(mergeButton("Merge #41")).toBeEnabled();
+  await expect.element(mergeButton("Merge #42")).toBeEnabled();
+  await expect.element(mergeButton()).not.toBeInTheDocument();
+});
+
+it("offers no Merge to a member who can't maintain the project", async () => {
+  tasks.set("40", taskWithChanges());
+  const project = ProjectScope.make({ project: ProjectId.make("basaltbytes-usine") });
+  await mount(40, 1280, taskRepository, [
+    PermissionGrant.make({ permission: "read", scope: project }),
+    PermissionGrant.make({ permission: "operate", scope: project }),
+  ]);
+  await expect
+    .element(page.getByRole("button", { name: "Move pull request #42 to another lane" }))
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^Merge/u })).not.toBeInTheDocument();
+  expect(mergeChecks).toEqual([]);
 });
