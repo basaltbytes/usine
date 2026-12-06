@@ -45,14 +45,14 @@
     "@usine/core": "workspace:*"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261128.1",
+    "@cloudflare/workers-types": "5.20261201.1",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "@usine/tsconfig": "workspace:*",
     "effect": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
-    "wrangler": "4.169.0"
+    "wrangler": "4.170.0"
   },
   "peerDependencies": {
     "effect": "catalog:"
