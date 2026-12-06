@@ -45,6 +45,30 @@ const mergesWith = (sent: Array<Sent>, respond: (request: Sent) => Response) =>
 
 const pullRequest = ItemNumber.make(42);
 
+/** Answers the merge state query with `pullRequest` fields over an open, mergeable pull request. */
+const mergeState = (fields: Record<string, Schema.Json> = {}) =>
+  json({
+    data: {
+      repository: {
+        mergeCommitAllowed: false,
+        squashMergeAllowed: true,
+        rebaseMergeAllowed: true,
+        deleteBranchOnMerge: true,
+        pullRequest: {
+          state: "OPEN",
+          isDraft: false,
+          headRefName: "changeset-release/main",
+          headRefOid: head,
+          headRef: { target: { oid: head } },
+          isCrossRepository: false,
+          mergeable: "MERGEABLE",
+          statusCheckRollup: { state: "SUCCESS" },
+          ...fields,
+        },
+      },
+    },
+  });
+
 it.effect("reads the merge state of a pull request and the methods its repository allows", () =>
   Effect.gen(function* () {
     const merges = yield* GitHubMerges;
@@ -54,37 +78,38 @@ it.effect("reads the merge state of a pull request and the methods its repositor
       draft: false,
       headBranch: "changeset-release/main",
       head,
+      branchHead: head,
       crossRepository: false,
-      mergeable: "conflicting",
-      checks: "failure",
+      mergeable: "mergeable",
+      checks: "success",
       deleteBranchOnMerge: true,
     });
     assert.deepStrictEqual(candidate.methods, ["squash", "rebase"]);
-  }).pipe(
-    Effect.provide(
-      mergesWith([], () =>
-        json({
-          data: {
-            repository: {
-              mergeCommitAllowed: false,
-              squashMergeAllowed: true,
-              rebaseMergeAllowed: true,
-              deleteBranchOnMerge: true,
-              pullRequest: {
-                state: "OPEN",
-                isDraft: false,
-                headRefName: "changeset-release/main",
-                headRefOid: head,
-                isCrossRepository: false,
-                mergeable: "CONFLICTING",
-                statusCheckRollup: { state: "ERROR" },
-              },
-            },
-          },
-        }),
-      ),
-    ),
-  ),
+  }).pipe(Effect.provide(mergesWith([], () => mergeState()))),
+);
+
+const moved = CommitSha.make("c".repeat(40));
+
+it.effect.each([
+  { fields: { statusCheckRollup: null }, read: { checks: "none" } },
+  { fields: { statusCheckRollup: { state: "PENDING" } }, read: { checks: "pending" } },
+  { fields: { statusCheckRollup: { state: "EXPECTED" } }, read: { checks: "pending" } },
+  { fields: { statusCheckRollup: { state: "FAILURE" } }, read: { checks: "failure" } },
+  { fields: { statusCheckRollup: { state: "ERROR" } }, read: { checks: "failure" } },
+  { fields: { mergeable: "CONFLICTING" }, read: { mergeable: "conflicting" } },
+  { fields: { mergeable: "UNKNOWN" }, read: { mergeable: "unknown" } },
+  { fields: { state: "MERGED" }, read: { state: "merged" } },
+  { fields: { state: "CLOSED" }, read: { state: "closed" } },
+  { fields: { isDraft: true }, read: { draft: true } },
+  { fields: { isCrossRepository: true }, read: { crossRepository: true } },
+  { fields: { headRef: { target: { oid: moved } } }, read: { head, branchHead: moved } },
+  { fields: { headRef: null }, read: { head, branchHead: head } },
+] as const)("reads $fields as $read", ({ fields, read }) =>
+  Effect.gen(function* () {
+    const merges = yield* GitHubMerges;
+    const candidate = yield* merges.candidate(repository, pullRequest);
+    assert.deepInclude(candidate, read);
+  }).pipe(Effect.provide(mergesWith([], () => mergeState(fields)))),
 );
 
 it.effect("merges at the head that the caller read and returns the merge commit", () => {
@@ -119,26 +144,51 @@ it.effect("fails with GitHub's reason when GitHub refuses the merge", () =>
   ),
 );
 
-it.effect("deletes a branch, and reports a branch that no longer exists", () => {
+it.effect("deletes a branch at the merged head, and reports a branch that no longer exists", () => {
   const sent: Array<Sent> = [];
   return Effect.gen(function* () {
     const merges = yield* GitHubMerges;
-    const deleted = yield* merges.deleteBranch(repository, "usine/issue-1353");
-    const gone = yield* merges.deleteBranch(repository, "gone");
+    const deleted = yield* merges.deleteBranch(repository, "usine/issue-1353", head);
+    const gone = yield* merges.deleteBranch(repository, "gone", head);
     assert.isTrue(deleted);
     assert.isFalse(gone);
-    assert.strictEqual(
-      sent[0]?.url,
-      "https://api.github.com/repos/basaltbytes/usine/git/refs/heads/usine/issue-1353",
+    assert.deepStrictEqual(
+      sent.map(({ method, url }) => [method, url]),
+      [
+        ["GET", "https://api.github.com/repos/basaltbytes/usine/git/ref/heads/usine/issue-1353"],
+        [
+          "DELETE",
+          "https://api.github.com/repos/basaltbytes/usine/git/refs/heads/usine/issue-1353",
+        ],
+        ["GET", "https://api.github.com/repos/basaltbytes/usine/git/ref/heads/gone"],
+      ],
     );
-    assert.strictEqual(sent[0]?.method, "DELETE");
   }).pipe(
     Effect.provide(
-      mergesWith(sent, ({ url }) =>
+      mergesWith(sent, ({ method, url }) =>
         url.endsWith("/gone")
-          ? refusal("Reference does not exist", 422)
-          : new Response(null, { status: 204 }),
+          ? refusal("Not Found", 404)
+          : method === "GET"
+            ? json({ ref: "refs/heads/usine/issue-1353", object: { sha: head } })
+            : new Response(null, { status: 204 }),
       ),
+    ),
+  );
+});
+
+it.effect("keeps a branch that moved past the merged head", () => {
+  const sent: Array<Sent> = [];
+  return Effect.gen(function* () {
+    const merges = yield* GitHubMerges;
+    const deleted = yield* merges.deleteBranch(repository, "usine/issue-1353", head);
+    assert.isFalse(deleted);
+    assert.deepStrictEqual(
+      sent.map(({ method }) => method),
+      ["GET"],
+    );
+  }).pipe(
+    Effect.provide(
+      mergesWith(sent, () => json({ ref: "refs/heads/usine/issue-1353", object: { sha: moved } })),
     ),
   );
 });

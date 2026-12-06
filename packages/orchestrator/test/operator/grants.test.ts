@@ -57,6 +57,10 @@ describe("standing grants", () => {
       assert.isFalse(isGrantable(call(operation)), operation);
   });
 
+  it("refuses a grant of a merge, so a member reads each pull request before it merges", () => {
+    assert.isFalse(isGrantable(call("mergePullRequest")));
+  });
+
   it("refuses a grant of an operation that no declaration states", () => {
     assert.isFalse(isGrantable(call("removedOperation")));
   });

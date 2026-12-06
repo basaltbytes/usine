@@ -1080,7 +1080,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(OpenApi.Summary, "Merge a pull request")
         .annotate(
           OpenApi.Description,
-          "Merges a pull request of a project repository at the head that you read, with the method that the repository allows: squash when it allows several, unless the repository setting `merge_method` names another. Refuses with 409 when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head hasn't passed, or an attempt runs on its task; mergeCheck tells the same without merging. Deletes the head branch when it belongs to the repository. Needs maintain on the project.",
+          "Merges a pull request of a project repository at the head that you read, with the method that the repository setting `merge_method` names, else squash when the repository allows it, else merge, else rebase. Refuses with 409 when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head hasn't passed, or an attempt runs on its task; mergeCheck tells the same without merging. Deletes the head branch when it belongs to the repository. Needs maintain on the project.",
         ),
       HttpApiEndpoint.post("runWorkerPreflight", "/api/workers/:worker/preflight", {
         params: workerParams,

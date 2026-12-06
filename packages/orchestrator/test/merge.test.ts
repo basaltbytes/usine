@@ -45,6 +45,7 @@ const candidate = (fields: Partial<MergeCandidate> = {}) =>
     draft: false,
     headBranch: "fix/42",
     head,
+    branchHead: head,
     crossRepository: false,
     mergeable: "mergeable",
     checks: "success",
@@ -69,7 +70,11 @@ const refusalOf = (decision: ReturnType<typeof mergeDecision>) =>
 describe("mergeDecision", () => {
   it.each([
     [{ state: "merged" as const }, "PullRequestNotOpen"],
-    [{ head: CommitSha.make("c".repeat(40)) }, "HeadMoved"],
+    [
+      { head: CommitSha.make("c".repeat(40)), branchHead: CommitSha.make("c".repeat(40)) },
+      "HeadMoved",
+    ],
+    [{ branchHead: CommitSha.make("c".repeat(40)) }, "HeadMoved"],
     [{ headBranch: "changeset-release/main" }, "ReleasePullRequest"],
     [{ draft: true }, "DraftPullRequest"],
     [{ mergeable: "conflicting" as const }, "MergeConflict"],
@@ -93,8 +98,16 @@ describe("mergeDecision", () => {
     );
   });
 
-  it("merges with squash when the repository allows several methods, else the configured or only one", () => {
+  it("merges with the configured method, else squash when allowed, else merge, else rebase", () => {
     assert.deepStrictEqual(mergeDecision(candidate(), context), Result.succeed("squash"));
+    assert.deepStrictEqual(
+      mergeMethod(candidate({ methods: ["squash"] }), Option.none()),
+      Option.some("squash"),
+    );
+    assert.deepStrictEqual(
+      mergeMethod(candidate({ methods: ["merge", "rebase"] }), Option.none()),
+      Option.some("merge"),
+    );
     assert.deepStrictEqual(
       mergeMethod(candidate({ methods: ["rebase"] }), Option.none()),
       Option.some("rebase"),
@@ -130,7 +143,7 @@ const withMerger = <A, E>(
     const requested = yield* Ref.make<ReadonlyArray<string>>([]);
     const records: Array<PullRequestMergeRecord> = [];
     const merges: Array<{ readonly head: CommitSha; readonly method: MergeMethod }> = [];
-    const deleted: Array<string> = [];
+    const deleted: Array<{ readonly branch: string; readonly head: CommitSha }> = [];
     const hints: Array<ChangedItem> = [];
     const github = Layer.succeed(GitHubMerges)({
       candidate: () => Effect.succeed(fixture.candidate),
@@ -143,8 +156,8 @@ const withMerger = <A, E>(
               }),
             )
           : Effect.sync(() => merges.push({ head: mergedHead, method })).pipe(Effect.as(merged)),
-      deleteBranch: (_repository, branch) =>
-        Effect.sync(() => deleted.push(branch)).pipe(Effect.as(true)),
+      deleteBranch: (_repository, branch, tip) =>
+        Effect.sync(() => deleted.push({ branch, head: tip })).pipe(Effect.as(true)),
     });
     const polling = Layer.succeed(PollingTriggers)({
       lastHint: Effect.succeedNone,
@@ -199,7 +212,7 @@ describe("PullRequestMerger", () => {
           branchDeleted: true,
         });
         assert.deepStrictEqual(merges, [{ head, method: "squash" }]);
-        assert.deepStrictEqual(deleted, ["fix/42"]);
+        assert.deepStrictEqual(deleted, [{ branch: "fix/42", head }]);
         assert.deepStrictEqual(
           records.map(({ pullRequest, mergedBy, commit }) => ({ pullRequest, mergedBy, commit })),
           [{ pullRequest, mergedBy: "octocat", commit: merged }],
@@ -234,13 +247,27 @@ describe("PullRequestMerger", () => {
     Effect.gen(function* () {
       const moved = CommitSha.make("c".repeat(40));
       const { result, merges, records } = yield* withMerger(
-        { candidate: candidate({ head: moved }) },
+        { candidate: candidate({ head: moved, branchHead: moved }) },
         (merger, loaded) => Effect.flip(merger.merge(loaded, request)),
       );
       assert.strictEqual(result._tag, "MergeRefusedError");
       assert.include(result.message, "The head moved from aaaaaaa to ccccccc.");
       assert.deepStrictEqual(merges, []);
       assert.deepStrictEqual(records, []);
+    }),
+  );
+
+  it.effect("refuses a branch that runs ahead of the pull request head, and keeps it", () =>
+    Effect.gen(function* () {
+      const pushed = CommitSha.make("c".repeat(40));
+      const { result, merges, deleted } = yield* withMerger(
+        { candidate: candidate({ branchHead: pushed }) },
+        (merger, loaded) => Effect.flip(merger.merge(loaded, request)),
+      );
+      assert.strictEqual(result._tag, "MergeRefusedError");
+      assert.include(result.message, "The head moved from aaaaaaa to ccccccc.");
+      assert.deepStrictEqual(merges, []);
+      assert.deepStrictEqual(deleted, []);
     }),
   );
 
@@ -266,39 +293,59 @@ describe("PullRequestMerger", () => {
     }),
   );
 
-  it.effect("refuses a release pull request of the project", () =>
-    Effect.gen(function* () {
-      const base = yield* instance;
-      const config = yield* Schema.decodeEffect(UsineConfig)({
-        version: 2,
-        repos: [{ name: repository }],
-        projects: [
-          {
-            id: "reader",
-            name: "Reader",
-            repositories: [repository],
-            lanes: [
-              { name: "In review", sources: [{ label: "ready-for-review" }, { state: "pr-open" }] },
-              { name: "Done", sources: [{ state: "issue-closed" }, { state: "pr-merged" }] },
-            ],
-            release_branches: ["changeset-release/*"],
-          },
-        ],
-      });
-      const loaded = LoadedInstance.make({ ...base, config });
-      const { result } = yield* withMerger(
-        { candidate: candidate({ headBranch: "changeset-release/main" }), instance: loaded },
-        (merger, current) => Effect.flip(merger.merge(current, request)),
-      );
-      assert.strictEqual(result._tag, "MergeRefusedError");
-      assert.deepStrictEqual(
-        result._tag === "MergeRefusedError" ? result.refusal : undefined,
-        ReleasePullRequest.make({
-          branch: "changeset-release/main",
-          pattern: BranchPattern.make("changeset-release/*"),
-        }),
-      );
-    }),
+  it.effect(
+    "uses the merge method and release branches of the pull request's own repository and project",
+    () =>
+      Effect.gen(function* () {
+        const base = yield* instance;
+        const other = "basaltbytes/other";
+        const lanes = [
+          { name: "In review", sources: [{ label: "ready-for-review" }, { state: "pr-open" }] },
+          { name: "Done", sources: [{ state: "issue-closed" }, { state: "pr-merged" }] },
+        ] as const;
+        const config = yield* Schema.decodeEffect(UsineConfig)({
+          version: 2,
+          repos: [
+            { name: other, merge_method: "merge" },
+            { name: repository, merge_method: "rebase" },
+          ],
+          projects: [
+            {
+              id: "other",
+              name: "Other",
+              repositories: [other],
+              lanes,
+              release_branches: ["fix/*"],
+            },
+            {
+              id: "reader",
+              name: "Reader",
+              repositories: [repository],
+              lanes,
+              release_branches: ["changeset-release/*"],
+            },
+          ],
+        });
+        const loaded = LoadedInstance.make({ ...base, config });
+        const merging = yield* withMerger(
+          { candidate: candidate(), instance: loaded },
+          (merger, current) => merger.merge(current, request),
+        );
+        assert.strictEqual(merging.result.method, "rebase");
+        assert.deepStrictEqual(merging.merges, [{ head, method: "rebase" }]);
+        const release = yield* withMerger(
+          { candidate: candidate({ headBranch: "changeset-release/main" }), instance: loaded },
+          (merger, current) => Effect.flip(merger.merge(current, request)),
+        );
+        assert.deepStrictEqual(
+          release.result._tag === "MergeRefusedError" ? release.result.refusal : undefined,
+          ReleasePullRequest.make({
+            branch: "changeset-release/main",
+            pattern: BranchPattern.make("changeset-release/*"),
+          }),
+        );
+        assert.deepStrictEqual(release.merges, []);
+      }),
   );
 
   it.effect("returns GitHub's refusal, such as a branch protection rule", () =>

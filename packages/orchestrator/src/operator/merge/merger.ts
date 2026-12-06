@@ -147,11 +147,11 @@ const makeMerger = Effect.gen(function* () {
         ),
       );
     // GitHub deletes the branch itself when the repository sets it, and a fork's branch isn't the
-    // repository's to delete.
+    // repository's to delete. A branch that moved past the merged head keeps its new commits.
     const branchDeleted =
       candidate.deleteBranchOnMerge ||
       (!candidate.crossRepository &&
-        (yield* github.deleteBranch(repository, candidate.headBranch).pipe(
+        (yield* github.deleteBranch(repository, candidate.headBranch, head).pipe(
           Effect.catch((error) =>
             Effect.logWarning("Could not delete the merged branch; it stays on GitHub", {
               repository,

@@ -34,7 +34,7 @@ GitHub still applies the repository's branch protection rules. When GitHub refus
 
 The task shows the pull request as merged, and its **History** lists the merge with the method, the head, and the member who merged. usine deletes the head branch when it belongs to the repository, unless GitHub deletes it after a merge itself. A branch from a fork stays.
 
-usine merges with the method that the repository allows. When it allows several, usine uses squash, or the method that the repository's [`merge_method`](/reference/configuration/projects/#registry-entry) names.
+usine merges with the method that the repository's [`merge_method`](/reference/configuration/projects/#registry-entry) names. Without the setting, usine uses squash when the repository allows it, else merge, else rebase.
 
 ## Merge from the supervisor or the CLI
 

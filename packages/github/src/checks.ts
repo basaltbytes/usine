@@ -20,6 +20,13 @@ import type { InstallationToken } from "./installation.ts";
 import { retryTransientRequest } from "./retry.ts";
 import { API_ROOT, authorized, invalidResponse, statusError, transportError } from "./http.ts";
 import { ActionsJob, FAILED_CONCLUSIONS, failedStepsExcerpt } from "./actions-log.ts";
+import {
+  branchHead,
+  checksState,
+  PULL_REQUEST_HEAD_FIELDS,
+  PullRequestHeadFields,
+  pullRequestState as pullRequestStateOf,
+} from "./pull-request-head.ts";
 
 /**
  * The current PR head, whether the PR is open, and its CI state, including conflicts that prevent
@@ -225,12 +232,7 @@ const Head = Schema.Struct({
     Schema.Struct({
       pullRequest: Schema.NullOr(
         Schema.Struct({
-          state: Schema.Literals(["OPEN", "CLOSED", "MERGED"]),
-          headRefOid: CommitSha,
-          headRef: Schema.NullOr(
-            Schema.Struct({ target: Schema.NullOr(Schema.Struct({ oid: CommitSha })) }),
-          ),
-          mergeable: Schema.Literals(["MERGEABLE", "CONFLICTING", "UNKNOWN"]),
+          ...PullRequestHeadFields,
           statusCheckRollup: Schema.NullOr(StatusCheckRollup),
         }),
       ),
@@ -240,7 +242,7 @@ const Head = Schema.Struct({
 const HEAD_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      state headRefOid headRef { target { oid } } mergeable
+      ${PULL_REQUEST_HEAD_FIELDS}
       statusCheckRollup {
         state
         contexts(first: ${ROLLUP_CONTEXT_LIMIT}) {
@@ -900,30 +902,27 @@ export class GitHubChecks extends Context.Service<
             pr.headRefOid,
             pr.statusCheckRollup,
           );
-          const pullRequestState =
-            pr.state === "OPEN" ? "open" : pr.state === "MERGED" ? "merged" : "closed";
-          // GitHub's schema makes both `headRef` and its `target` nullable.
-          const branchHead = pr.headRef?.target?.oid ?? pr.headRefOid;
-          if (branchHead !== pr.headRefOid) {
+          const pullRequestState = pullRequestStateOf(pr);
+          const tip = branchHead(pr);
+          if (tip !== pr.headRefOid) {
             yield* Effect.logInfo("Pull request head lags its branch; CI remains pending", {
               repository,
               item,
-              branchHead,
+              branchHead: tip,
               pullRequestHead: pr.headRefOid,
             });
-            return CheckSnapshot.make({ head: branchHead, pullRequestState, state: "pending" });
+            return CheckSnapshot.make({ head: tip, pullRequestState, state: "pending" });
           }
+          const checks = checksState(state);
           return CheckSnapshot.make({
             head: pr.headRefOid,
             pullRequestState,
             state:
-              state === "SUCCESS"
-                ? "success"
-                : state === "FAILURE" || state === "ERROR"
-                  ? "failure"
-                  : state === undefined && pr.mergeable === "CONFLICTING"
-                    ? "conflict"
-                    : "pending",
+              checks === "success" || checks === "failure"
+                ? checks
+                : checks === "none" && pr.mergeable === "CONFLICTING"
+                  ? "conflict"
+                  : "pending",
           });
         }),
         failures: Effect.fn("GitHubChecks.failures")(function* (

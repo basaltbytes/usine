@@ -88,6 +88,20 @@ const intervene = OperationCall.make({
   permission: "operate",
 });
 
+const merge = OperationCall.make({
+  operation: OperationName.make("mergePullRequest"),
+  summary: "Merge pull request #42",
+  arguments: {
+    owner: "basaltbytes",
+    repository: "usine",
+    item: 42,
+    body: { head: "a".repeat(40) },
+  },
+  target: CallTarget.make("pull request basaltbytes/usine#42"),
+  scope: factory,
+  permission: "maintain",
+});
+
 const loopWrite = OperationCall.make({
   operation: OperationName.make("replaceConfigurationEntity"),
   summary: "Replace a configuration entity",
@@ -285,6 +299,25 @@ describe("supervisor permissions", () => {
         const remaining = yield* permissions.grants(Option.none());
         assert.isEmpty(remaining);
         assert.lengthOf(ran, 1, "only the answered call ran");
+      }).pipe(Effect.provide(open));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("answers a merge only once, because no standing grant covers it", () =>
+    Effect.gen(function* () {
+      const { ran, open } = yield* fixture();
+      yield* Effect.gen(function* () {
+        const permissions = yield* Permissions;
+        const { conversation, turn } = yield* running("c1", factory);
+        const request = yield* permissions.gate(conversation, turn, merge, Option.none());
+        assert.strictEqual(request.state._tag, "Waiting");
+        const always = yield* permissions
+          .answer(conversation.id, request.id, "always", as(ada), noWake)
+          .pipe(Effect.flip);
+        assert.strictEqual(always._tag, "NotGrantable");
+        assert.isEmpty(ran);
+        const grants = yield* permissions.grants(Option.none());
+        assert.isEmpty(grants);
       }).pipe(Effect.provide(open));
     }).pipe(Effect.scoped),
   );

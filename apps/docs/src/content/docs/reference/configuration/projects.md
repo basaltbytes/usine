@@ -55,7 +55,7 @@ Register a repository with **New repository** in **Instance > Settings**, under 
 | --- | --- | --- | --- |
 | `name` | `owner/name` | required | GitHub repository name, unique without case sensitivity. |
 | `tags` | list of non-blank strings | `[]` | Unique tags available to loop selectors. |
-| `merge_method` | `merge`, `squash`, or `rebase` | omitted | The method that usine [merges](/guides/merge-a-pull-request/) the repository's pull requests with when the repository allows several. Without it, usine uses squash. usine refuses a merge when the repository doesn't allow the method. |
+| `merge_method` | `merge`, `squash`, or `rebase` | omitted | The method that usine [merges](/guides/merge-a-pull-request/) the repository's pull requests with. Without it, usine uses squash when the repository allows it, else merge, else rebase. usine refuses a merge when the repository doesn't allow the method. |
 
 ```yaml
 name: acme/widgets

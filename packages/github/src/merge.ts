@@ -6,6 +6,14 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GitHubApp } from "./github-app.ts";
 import type { GitHubAppError } from "./error.ts";
 import { queryGraphql } from "./graphql.ts";
+import {
+  branchHead,
+  checksState,
+  mergeability,
+  PULL_REQUEST_HEAD_FIELDS,
+  PullRequestHeadFields,
+  pullRequestState,
+} from "./pull-request-head.ts";
 import { API_ROOT, authorized, invalidResponse, statusError, transportError } from "./http.ts";
 
 /** What usine reads of a pull request and its repository before it merges the pull request. */
@@ -18,6 +26,11 @@ export class MergeCandidate extends Schema.Class<
   /** The name of the head branch, such as `changeset-release/main`. */
   headBranch: Schema.String,
   head: CommitSha,
+  /**
+   * The commit at the tip of the head branch. It differs from `head` while GitHub hasn't caught up
+   * with a push to the branch.
+   */
+  branchHead: CommitSha,
   /** Whether the head branch is in another repository, such as a fork. */
   crossRepository: Schema.Boolean,
   /** Whether GitHub can merge the head into the base: `unknown` while GitHub computes it. */
@@ -52,23 +65,23 @@ const MergeState = Schema.Struct({
       deleteBranchOnMerge: Schema.Boolean,
       pullRequest: Schema.NullOr(
         Schema.Struct({
-          state: Schema.Literals(["OPEN", "CLOSED", "MERGED"]),
+          ...PullRequestHeadFields,
           isDraft: Schema.Boolean,
           headRefName: Schema.String,
-          headRefOid: CommitSha,
           isCrossRepository: Schema.Boolean,
-          mergeable: Schema.Literals(["MERGEABLE", "CONFLICTING", "UNKNOWN"]),
           statusCheckRollup: Schema.NullOr(Schema.Struct({ state: Schema.String })),
         }),
       ),
     }),
   ),
 });
+// Unlike the CI wait, a merge counts the check runs that usine posted, so the rollup state stands.
 const MERGE_STATE_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge
     pullRequest(number: $number) {
-      state isDraft headRefName headRefOid isCrossRepository mergeable
+      ${PULL_REQUEST_HEAD_FIELDS}
+      isDraft headRefName isCrossRepository
       statusCheckRollup { state }
     }
   }
@@ -76,20 +89,7 @@ const MERGE_STATE_QUERY = `query($owner: String!, $name: String!, $number: Int!)
 
 const Merged = Schema.Struct({ sha: CommitSha });
 const ErrorBody = Schema.Struct({ message: Schema.NonEmptyString });
-
-/** Returns GitHub's rollup state in usine's terms. */
-const checksOf = (rollup: { readonly state: string } | null) => {
-  if (rollup === null) return "none";
-  switch (rollup.state) {
-    case "SUCCESS":
-      return "success";
-    case "FAILURE":
-    case "ERROR":
-      return "failure";
-    default:
-      return "pending";
-  }
-};
+const BranchRef = Schema.Struct({ object: Schema.Struct({ sha: CommitSha }) });
 
 const repositoryPath = (repository: RepositoryName) => {
   const { owner, name } = splitRepositoryName(repository);
@@ -119,10 +119,14 @@ export class GitHubMerges extends Context.Service<
       head: CommitSha,
       method: MergeMethod,
     ) => Effect.Effect<CommitSha, GitHubAppError | GitHubMergeRefusedError>;
-    /** Deletes the branch `branch`. Returns `false` when it no longer exists. */
+    /**
+     * Deletes the branch `branch` while its tip is `head`. Returns `false`, and keeps the branch,
+     * when it no longer exists or points at another commit.
+     */
     readonly deleteBranch: (
       repository: RepositoryName,
       branch: string,
+      head: CommitSha,
     ) => Effect.Effect<boolean, GitHubAppError>;
   }
 >()("@usine/github/merge/GitHubMerges") {
@@ -161,18 +165,14 @@ export class GitHubMerges extends Context.Service<
             if (found.squashMergeAllowed) methods.push("squash");
             if (found.rebaseMergeAllowed) methods.push("rebase");
             return MergeCandidate.make({
-              state: pr.state === "OPEN" ? "open" : pr.state === "MERGED" ? "merged" : "closed",
+              state: pullRequestState(pr),
               draft: pr.isDraft,
               headBranch: pr.headRefName,
               head: pr.headRefOid,
+              branchHead: branchHead(pr),
               crossRepository: pr.isCrossRepository,
-              mergeable:
-                pr.mergeable === "MERGEABLE"
-                  ? "mergeable"
-                  : pr.mergeable === "CONFLICTING"
-                    ? "conflicting"
-                    : "unknown",
-              checks: checksOf(pr.statusCheckRollup),
+              mergeable: mergeability(pr),
+              checks: checksState(pr.statusCheckRollup?.state),
               methods,
               deleteBranchOnMerge: found.deleteBranchOnMerge,
             });
@@ -234,10 +234,41 @@ export class GitHubMerges extends Context.Service<
           deleteBranch: Effect.fn("GitHubMerges.deleteBranch")(function* (
             repository: RepositoryName,
             branch: string,
+            head: CommitSha,
           ) {
-            yield* Effect.annotateCurrentSpan({ repository, branch });
+            yield* Effect.annotateCurrentSpan({ repository, branch, head });
             const token = yield* app.installationToken;
             const ref = branch.split("/").map(encodeURIComponent).join("/");
+            const read = yield* http
+              .execute(
+                HttpClientRequest.get(`${repositoryPath(repository)}/git/ref/heads/${ref}`).pipe(
+                  authorized(token.value),
+                ),
+              )
+              .pipe(Effect.mapError((error) => transportError("delete-branch", error)));
+            if (read.status === 404) {
+              yield* Effect.logInfo("The branch was already deleted", { repository, branch });
+              return false;
+            }
+            if (read.status !== 200) {
+              const now = yield* Clock.currentTimeMillis;
+              return yield* statusError("delete-branch", read, now);
+            }
+            const tip = yield* HttpClientResponse.schemaBodyJson(BranchRef)(read).pipe(
+              Effect.mapBoth({
+                onSuccess: ({ object }) => object.sha,
+                onFailure: (error) => invalidResponse("delete-branch", error.message),
+              }),
+            );
+            if (tip !== head) {
+              yield* Effect.logInfo("The branch moved past the merged head; it stays", {
+                repository,
+                branch,
+                head,
+                tip,
+              });
+              return false;
+            }
             const response = yield* http
               .execute(
                 HttpClientRequest.delete(

@@ -113,9 +113,9 @@ export interface MergeContext {
 }
 
 /**
- * Returns the method that usine merges `candidate` with: the configured one, else the only method
- * that the repository allows, else squash, else the first allowed method. `None` when the
- * repository doesn't allow the configured method, or allows none.
+ * Returns the method that usine merges `candidate` with: the configured one, else squash when the
+ * repository allows it, else merge, else rebase. `None` when the repository doesn't allow the
+ * configured method, or allows none.
  */
 export const mergeMethod = (
   candidate: MergeCandidate,
@@ -123,8 +123,7 @@ export const mergeMethod = (
 ): Option.Option<MergeMethod> => {
   if (Option.isSome(configured))
     return candidate.methods.includes(configured.value) ? configured : Option.none();
-  if (candidate.methods.includes("squash") && candidate.methods.length > 1)
-    return Option.some("squash");
+  if (candidate.methods.includes("squash")) return Option.some("squash");
   return Option.fromUndefinedOr(candidate.methods[0]);
 };
 
@@ -138,6 +137,9 @@ export const mergeDecision = (
 ): Result.Result<MergeMethod, MergeRefusal> => {
   if (candidate.state !== "open")
     return Result.fail(PullRequestNotOpen.make({ state: candidate.state }));
+  // GitHub merges at its pull request head, which lags a push to the branch.
+  if (candidate.branchHead !== candidate.head)
+    return Result.fail(HeadMoved.make({ expected: candidate.head, actual: candidate.branchHead }));
   if (Option.isSome(context.expected) && context.expected.value !== candidate.head)
     return Result.fail(
       HeadMoved.make({ expected: context.expected.value, actual: candidate.head }),

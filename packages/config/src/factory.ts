@@ -85,8 +85,8 @@ export class ManagedRepo extends Schema.Class<
    */
   lanes: Lanes.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   /**
-   * The method that usine merges the repository's pull requests with when the repository allows
-   * several, or `None` for squash.
+   * The method that usine merges the repository's pull requests with, or `None` for squash when the
+   * repository allows it, else merge, else rebase.
    */
   mergeMethod: Schema.OptionFromOptionalKey(MergeMethod).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
