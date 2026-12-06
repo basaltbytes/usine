@@ -55,6 +55,10 @@ let saveGate: Promise<void>;
 let blobRequests: Array<string>;
 /** Returns the answer of the fake server to a blob read, when it doesn't return the blob. */
 let blobFailure: (() => Response) | undefined;
+/** Resolves when the fake server may answer the blob reads that it holds. */
+let blobGate: Promise<void>;
+/** The number of blob reads whose request the page aborted. */
+let abortedBlobs: number;
 /** The JSON content of each stored output, by `<run>/<name>`. */
 const outputs = new Map<string, Schema.Json>([
   ["run-review/walkthrough", walkthroughContent("Walk through the reader", staleCommit)],
@@ -103,6 +107,10 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (/^\/api\/projects\/[^/]+\/[^/]+\/blobs\/[^/]+$/u.test(url.pathname)) {
     blobRequests.push(url.pathname);
+    request.signal.addEventListener("abort", () => {
+      abortedBlobs += 1;
+    });
+    await blobGate;
     return (
       blobFailure?.() ??
       new Response(readerText, { headers: { "content-type": "text/plain; charset=utf-8" } })
@@ -203,6 +211,8 @@ beforeEach(() => {
   outputRequests = [];
   blobRequests = [];
   blobFailure = undefined;
+  blobGate = Promise.resolve();
+  abortedBlobs = 0;
   reviews = new Map();
   reviewSaves = [];
   reviewLoads = 0;
@@ -481,4 +491,20 @@ it("keeps a file's hunks and says why when the file can't be loaded", async () =
   await expect.element(page.getByText("@@ -13,5 +13,5 @@")).toBeVisible();
   expect(page.getByRole("button", { name: /^Expand/u }).elements()).toHaveLength(0);
   expect(blobRequests).toHaveLength(1);
+});
+
+it("aborts the read of a file when the reader leaves the walkthrough before it loads", async () => {
+  let release = () => {};
+  blobGate = new Promise((resolve) => {
+    release = resolve;
+  });
+  task = walkthroughTask([referenced]);
+  await mount();
+  await readerRow().click();
+  await expect.poll(() => blobRequests).toHaveLength(1);
+  expect(abortedBlobs).toBe(0);
+
+  await page.getByRole("tab", { name: "Result" }).click();
+  await expect.poll(() => abortedBlobs).toBe(1);
+  release();
 });

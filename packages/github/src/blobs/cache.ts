@@ -1,5 +1,5 @@
 import { BlobSha, type RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
-import { Clock, Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
+import { Context, DateTime, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 
 /** One blob file and its size in bytes. */
 interface Entry {
@@ -59,7 +59,7 @@ const make = Effect.fn("BlobCache.make")(function* (directory: string, budget: n
     for (const file of evicted) forget(file);
     yield* Effect.forEach(evicted, remove, { discard: true });
     if (evicted.length > 0)
-      yield* Effect.logDebug("Evicted the least recently read blobs from the cache", {
+      yield* Effect.logInfo("Evicted the least recently read blobs from the cache", {
         evicted: evicted.length,
         usedBytes: used,
         budgetBytes: budget,
@@ -136,17 +136,19 @@ const make = Effect.fn("BlobCache.make")(function* (directory: string, budget: n
       ),
     );
     if (Option.isNone(data)) return Option.none<string>();
-    const now = yield* Clock.currentTimeMillis;
+    // A number would read as seconds.
+    const now = yield* DateTime.now.pipe(Effect.map(DateTime.toDateUtc));
     yield* fs.utimes(file, now, now).pipe(
       Effect.catch((error) =>
-        Effect.logDebug("Could not record the read time of a cached blob", {
+        Effect.logWarning("Could not record the read time of a cached blob", {
           repository,
           sha,
           message: error.message,
         }),
       ),
     );
-    return Option.some(new TextDecoder().decode(data.value));
+    // Keeps a byte order mark, as `GitHubBlobs` does when it decodes the blob from GitHub.
+    return Option.some(new TextDecoder("utf-8", { ignoreBOM: true }).decode(data.value));
   });
 
   const put = Effect.fn("BlobCache.put")(function* (
