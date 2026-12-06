@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { ReleaseVersion } from "@usine/core/upgrade";
-import { Console, Effect, FileSystem, Layer, Path, Schema } from "effect";
+import { Console, Effect, FileSystem, Layer, Match, Path, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { detectInstaller, scaffold, Template } from "./scaffold.ts";
 
@@ -37,10 +37,18 @@ const main = Effect.scoped(
               Effect.scoped,
             );
             const next = installer === "npm" ? "npm run usine -- up" : "pnpm usine up";
-            const message =
-              template === "essential"
-                ? `\nOpen ${directory} in your terminal, replace YOUR_ORG/YOUR_REPO in usine.yaml, then start setup:\n\n  ${next}\n`
-                : `\nOpen ${directory} in your terminal, then start setup:\n\n  ${next}\n`;
+            const message = Match.value(template).pipe(
+              Match.when(
+                "essential",
+                () =>
+                  `\nOpen ${directory} in your terminal, replace YOUR_ORG/YOUR_REPO in usine.yaml, then start setup:\n\n  ${next}\n`,
+              ),
+              Match.when(
+                "empty",
+                () => `\nOpen ${directory} in your terminal, then start setup:\n\n  ${next}\n`,
+              ),
+              Match.exhaustive,
+            );
             yield* Console.log(message);
           }),
       ).pipe(

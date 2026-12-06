@@ -1,7 +1,6 @@
-import { fileURLToPath } from "node:url";
 import { InstanceDirectory } from "@usine/core/instance";
 import { ReleaseVersion } from "@usine/core/upgrade";
-import { type Brand, Config, Effect, FileSystem, Path, Schema } from "effect";
+import { type Brand, Config, Effect, FileSystem, Match, Path, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { environmentTemplate } from "./environment.ts";
 
@@ -10,12 +9,6 @@ type Installer = typeof Installer.Type;
 
 export const Template = Schema.Literals(["empty", "essential"]);
 export type Template = typeof Template.Type;
-
-const essentialFiles = [
-  "usine.yaml",
-  "agents/developer.md",
-  "projects/main/loops/implement-issue.md",
-] as const;
 
 const PackageManifest = Schema.Struct({
   private: Schema.Boolean,
@@ -53,11 +46,15 @@ const copyEssentialTemplate = Effect.fn("Scaffold.copyEssentialTemplate")(functi
   yield* Effect.annotateCurrentSpan({ directory, template: "essential" });
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const sourceRoot = fileURLToPath(new URL("./templates/essential", import.meta.url));
-  for (const relative of essentialFiles) {
+  const sourceRoot = yield* path.fromFileUrl(new URL("./templates/essential", import.meta.url));
+  const entries = yield* fs.readDirectory(sourceRoot, { recursive: true });
+  for (const relative of entries) {
+    const source = path.join(sourceRoot, relative);
+    const info = yield* fs.stat(source);
+    if (info.type !== "File") continue;
     const target = path.join(directory, relative);
     yield* fs.makeDirectory(path.dirname(target), { recursive: true });
-    const content = yield* fs.readFileString(path.join(sourceRoot, relative));
+    const content = yield* fs.readFileString(source);
     yield* fs.writeFileString(target, content, { flag: "wx" });
   }
   yield* Effect.logInfo("Applied starter template", { directory, template: "essential" });
@@ -67,7 +64,7 @@ export const scaffold = Effect.fn("Scaffold.create")(function* (
   directory: InstanceDirectory,
   serverVersion: ReleaseVersion,
   installer: Installer,
-  template: Template = "empty",
+  template: Template,
 ) {
   yield* Effect.annotateCurrentSpan({ directory, serverVersion, installer, template });
   const fs = yield* FileSystem.FileSystem;
@@ -99,9 +96,11 @@ export const scaffold = Effect.fn("Scaffold.create")(function* (
     flag: "wx",
     mode: 0o600,
   });
-  if (template === "essential") {
-    yield* copyEssentialTemplate(directory);
-  }
+  yield* Match.value(template).pipe(
+    Match.when("empty", () => Effect.void),
+    Match.when("essential", () => copyEssentialTemplate(directory)),
+    Match.exhaustive,
+  );
   yield* Effect.logInfo("Installing the pinned usine server", {
     directory,
     serverVersion,

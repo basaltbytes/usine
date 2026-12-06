@@ -12,41 +12,49 @@ import {
 } from "../../../quickstart/bootstrap.ts";
 import { quickstartRoutes } from "../../../quickstart/routes.ts";
 
-Start a local usine instance in **essential mode** (`settings.web_pages: essential`) using Claude Code (or Codex or Pi) already signed in on your machine. You connect a GitHub repository, label an open issue, approve the run, and review the pull request the agent opens.
+Start a local usine instance in **essential mode** (`settings.web_pages: essential`) using a coding agent already signed in on your machine. You connect a GitHub repository, label an open issue, approve the run, and review the pull request the agent opens.
 
 ## Prerequisites
 
 - macOS, Linux, or [Windows with WSL2](/guides/run-usine-on-windows/)
 - Node.js 22.22 or later, npm, and Git
 - A GitHub account with a repository where you can install a GitHub App
-- **Claude Code** already installed and signed in as your Unix user (or **Codex** or **Pi**)
+- **Claude Code**, **Codex**, or **Pi** already installed and signed in as your Unix user
 
 OpenCode runs on SSH workers rather than the local worker; see [OpenCode children](/reference/configuration/agents/#opencode-children) to add an SSH worker after starting your instance.
 
 Keep your computer awake while runs are active.
 
-## 1. Create the instance folder
+## 1. Install usine
 
-The fastest way is to scaffold a folder with `create-usine` using the `essential` template, which installs a pinned `@usine/server` and writes the starter files:
+Install the CLI and web UI globally:
+
+```sh
+npm install --global @usine/server
+usine --version
+```
+
+Confirm that `usine --version` prints a release number.
+
+## 2. Create the instance folder
+
+The fastest way is to copy the [`examples/essential`](https://github.com/basaltbytes/usine/tree/main/examples/essential) starter folder to persistent storage:
+
+```sh
+npx degit basaltbytes/usine/examples/essential ~/usine-instance
+cd ~/usine-instance
+```
+
+To pin `@usine/server` inside the folder instead of installing globally, scaffold with `create-usine`:
 
 ```sh
 npm create usine@latest ~/usine-instance -- --template essential
 cd ~/usine-instance
 ```
 
-Or, if you prefer a global CLI installation, install `@usine/server` and copy [`examples/essential`](https://github.com/basaltbytes/usine/tree/main/examples/essential):
-
-```sh
-npm install --global @usine/server
-npx degit basaltbytes/usine/examples/essential ~/usine-instance
-cd ~/usine-instance
-```
-
 Open `usine.yaml` and replace `YOUR_ORG/YOUR_REPO` with your GitHub repository. If you use Codex or Pi instead of Claude Code, update `agents/developer.md` as shown below.
 
-## 2. Review or create the starter files
-
-Whether you scaffolded the folder above or prefer to create `~/usine-instance` by hand on persistent storage, here is every file in the starter setup:
+Prefer to create the files step by step, or want to inspect what the starter folder contains? Create `~/usine-instance` with these four files:
 
 ### Instance configuration
 
@@ -58,7 +66,7 @@ This enables **essential mode** (`settings.web_pages: essential`), registers you
 
 ### Developer agent
 
-Create `agents/developer.md`. The starter folder defaults to **Claude Code**; switch tabs if you use **Codex** or **Pi**:
+Create `agents/developer.md`. The starter folder starts with **Claude Code**; switch tabs for **Codex** or **Pi**:
 
 <Tabs syncKey="harness">
   {quickstartRoutes.map((route) => (
@@ -92,14 +100,14 @@ The first start imports these files into `.usine/runtime.sqlite`. Later starts r
 
 ## 3. Start usine and connect GitHub
 
-From `~/usine-instance`, start the orchestrator (run `npm run usine -- up` if you scaffolded with `create-usine`, or `usine up` if you installed globally):
+From `~/usine-instance`, start the orchestrator (use `npm run usine -- up` if you scaffolded with `create-usine`):
 
 ```sh
 cd ~/usine-instance
-npm run usine -- up
+usine up
 ```
 
-The terminal prints `usine is running in setup mode at http://127.0.0.1:7331` along with a one-time sign-in link and opens setup in your browser. Open the printed link to start the setup session, and keep this terminal open. If the link expires, run `npm run usine -- sign-in-link` (or `usine sign-in-link`) from `~/usine-instance` in another terminal.
+The terminal prints `usine is running in setup mode at http://127.0.0.1:7331` along with a one-time sign-in link and opens setup in your browser. Open the printed link to start the setup session, and keep this terminal open. If the link expires, run `usine sign-in-link` (or `npm run usine -- sign-in-link`) from `~/usine-instance` in another terminal.
 
 In the setup screen:
 
@@ -157,4 +165,4 @@ Essential mode keeps the sidebar focused on **Overview**, **Board**, **Tasks**, 
 usine config edit settings instance
 ```
 
-Change `web_pages: essential` to `web_pages: all` and save; open browser tabs update immediately. From there, [write a loop](/guides/write-a-loop/), [follow a run](/guides/follow-a-run/), [write an agent](/guides/write-an-agent/), or [add a worker](/guides/add-a-worker/).
+If you scaffolded with `create-usine`, run `npm run usine -- config edit settings instance`. Change `web_pages: essential` to `web_pages: all` and save; open browser tabs update immediately. From there, [write a loop](/guides/write-a-loop/), [follow a run](/guides/follow-a-run/), [write an agent](/guides/write-an-agent/), or [add a worker](/guides/add-a-worker/).

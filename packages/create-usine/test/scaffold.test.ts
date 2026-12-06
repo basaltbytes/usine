@@ -458,3 +458,32 @@ it.live(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   60_000,
 );
+
+it.live("accepts -t essential with pnpm and --template empty explicitly", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture("pnpm");
+    yield* Effect.addFinalizer(() =>
+      Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+        fileSystem.remove(f.root, { recursive: true, force: true }),
+      ).pipe(Effect.orDie),
+    );
+    const fs = yield* FileSystem.FileSystem;
+
+    const { stdout: essentialOut } = yield* Effect.promise(() =>
+      f.create(f.folder, "-t", "essential"),
+    );
+    assert.include(essentialOut, "pnpm usine up");
+    assert.include(essentialOut, "replace YOUR_ORG/YOUR_REPO in usine.yaml");
+    const hasUsineYaml = yield* fs.exists(join(f.folder, "usine.yaml"));
+    assert.isTrue(hasUsineYaml);
+
+    const emptyFolder = join(f.root, "empty-instance");
+    const { stdout: emptyOut } = yield* Effect.promise(() =>
+      f.create(emptyFolder, "--template", "empty"),
+    );
+    assert.include(emptyOut, "pnpm usine up");
+    assert.notInclude(emptyOut, "YOUR_ORG/YOUR_REPO");
+    const hasEmptyUsineYaml = yield* fs.exists(join(emptyFolder, "usine.yaml"));
+    assert.isFalse(hasEmptyUsineYaml);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);

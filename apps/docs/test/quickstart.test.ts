@@ -50,11 +50,14 @@ const loadsQuickstart = (root: InstanceDirectory, route: QuickstartRoute) =>
     expect(instance.warnings).toEqual([]);
   });
 
-it.effect("loads the committed examples/essential folder with Claude Code as default", () =>
-  loadsQuickstart(example, quickstartRoutes[0]).pipe(
-    Effect.scoped,
-    Effect.provide(folderLayer.pipe(Layer.provideMerge(NodeServices.layer))),
-  ),
+it.effect("loads the committed examples/essential folder with its Claude Code starter agent", () =>
+  Effect.gen(function* () {
+    const claudeRoute = quickstartRoutes.find((route) => route.harness === "claude");
+    if (claudeRoute === undefined) {
+      throw new Error("Expected a Claude Code entry in quickstartRoutes.");
+    }
+    yield* loadsQuickstart(example, claudeRoute);
+  }).pipe(Effect.scoped, Effect.provide(folderLayer.pipe(Layer.provideMerge(NodeServices.layer)))),
 );
 
 for (const route of quickstartRoutes) {

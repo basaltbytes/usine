@@ -93,6 +93,17 @@ const serverRelease = JSON.parse(
 );
 const scaffoldPinned = scaffoldRelease.serverVersion === serverRelease.version;
 if (!scaffoldPinned) console.error("The scaffold does not pin the packed server version.");
+const essentialTemplateFiles = [
+  "usine.yaml",
+  "agents/developer.md",
+  "projects/main/loops/implement-issue.md",
+];
+const scaffoldTemplates = essentialTemplateFiles.every((file) =>
+  existsSync(join(project, "node_modules", "create-usine", "dist", "templates", "essential", file)),
+);
+if (!scaffoldTemplates) {
+  console.error("The packed create-usine package is missing dist/templates/essential files.");
+}
 
 const lockfile = readFileSync(join(repository, "pnpm-lock.yaml"), "utf8");
 const lockedPackages = lockfile.slice(
@@ -150,7 +161,14 @@ if (drift.length === 0) {
   console.log(`ok      ${installed.length} @earendil-works packages match pnpm-lock.yaml`);
 }
 
-if (!imported || !started || !scaffoldStarted || !scaffoldPinned || drift.length > 0) {
+if (
+  !imported ||
+  !started ||
+  !scaffoldStarted ||
+  !scaffoldPinned ||
+  !scaffoldTemplates ||
+  drift.length > 0
+) {
   console.error("A plain npm install of the packed packages is broken.");
   process.exit(1);
 }
