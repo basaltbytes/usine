@@ -18,6 +18,7 @@ Fields in this table belong to `settings`.
 | `max_background_wait_minutes` | integer ≥ 1 | unlimited | Minutes a child that answered waits for its background work to end or start a turn. When the limit passes, the child returns its answer and its background work stops. See [Background work](#background-work). |
 | `allow_usage_credits` | boolean | `false` | Whether a Claude Code child keeps working on usage credits after its Claude subscription plan reaches its usage limit. Other harnesses ignore it. See [Usage credits](#usage-credits). |
 | `supervisor` | object | not configured | The harness, model, and effort of the supervisor. See [Supervisor](#supervisor). |
+| `output_retention_days` | integer ≥ 1 | keep all | Days after an issue or pull request closes or merges before usine deletes the content of its [step outputs](/reference/configuration/agents/#step-outputs). See [Output retention](#output-retention). |
 | `upgrade_channel` | `latest` or `next` | `latest` | npm channel checked for global installations managed by systemd or launchd. |
 | `upgrade_mode` | `off`, `propose`, or `automatic` | `propose` | Disable upgrade checks, offer upgrades, or upgrade after admitted attempts finish. |
 | `web_pages` | `all` or `essential` | `all` | The pages that the web UI shows: every page, or only Overview, boards, tasks, runs, and loops. See [Web pages](#web-pages). |
@@ -50,6 +51,17 @@ When a Claude subscription reaches its plan's usage limit and the account has us
 Set `allow_usage_credits: true` to let Claude Code children keep working on usage credits. An attempt applies the value that it started with. The setting covers attempts only: the supervisor keeps working on usage credits. Other harnesses ignore the setting.
 
 Effort values are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. The selected model and harness must support the value. See [Agents](/reference/configuration/agents/#agent).
+
+### Output retention
+
+A step output can hold source code: a walkthrough carries the old and new contents of every changed file. Without `output_retention_days`, usine keeps the content of every output. With it, usine deletes, at startup and every hour, the content of each output whose issue or pull request closed or merged more than that many days ago, whatever the outcome of the attempt that stored it. The close time is the time of the merge, or of the close. For a pull request closed without merging, it is the time of the pull request's last change that polling stored, which is the close or later. usine never deletes the content of an output of an open item, of an item that polling never stored, or of a schedule run.
+
+The output's name, type, commit, size, and SHA-256 stay. The task page shows it as removed, with the time it was removed, and `GET /api/runs/:runId/outputs/:name` answers `410`; see [Step outputs](/reference/operator-api/#step-outputs). A change to the setting applies at the next hourly pass. Raising it later doesn't restore deleted content.
+
+```yaml
+settings:
+  output_retention_days: 30
+```
 
 ## Supervisor
 
