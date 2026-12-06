@@ -69,7 +69,7 @@ import {
 import type { Conversations } from "@usine/orchestrator/conversation";
 import type { Permissions } from "@usine/orchestrator/conversation/permissions";
 import { conversationHandlers } from "./supervisor/conversations-http.ts";
-import { ByteSize, Effect, Layer, Option, Path, Schema, type Types } from "effect";
+import { ByteSize, DateTime, Effect, Layer, Option, Path, Schema, type Types } from "effect";
 import {
   Headers,
   HttpPlatform,
@@ -102,6 +102,8 @@ const operatorFailure = (error: OperatorError) => {
         return `Attempt ${error.attemptId} does not belong to run ${error.runId}.`;
       case "StepOutputNotFoundError":
         return `Run ${error.runId} has no output named "${error.output}".`;
+      case "StepOutputPrunedError":
+        return `The content of output "${error.output}" was removed on ${DateTime.formatIsoDate(error.prunedAt)}, after its item closed, by settings.output_retention_days.`;
       case "LeftoversDiscardRejectedError":
         // No running Attempt: the Worker is back in usine.yaml, or its last Attempt is ending.
         if (error.running === 0)
