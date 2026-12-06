@@ -470,6 +470,7 @@ export const configurationJson = {
     maxAttemptTokens: 20_000_000,
     maxBackgroundWaitMinutes: null,
     allowUsageCredits: false,
+    outputRetentionDays: null,
     webPages: "all",
     supervisorPlacement: "container",
     supervisor: null,

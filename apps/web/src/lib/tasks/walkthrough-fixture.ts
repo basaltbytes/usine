@@ -160,12 +160,16 @@ export const hostileWalkthroughPayload = (): Schema.Json => ({
   ],
 });
 
-/** The view of a stored walkthrough of pull request #42 that `run` wrote at `commit`. */
+/**
+ * The view of a stored walkthrough of pull request #42 that `run` wrote at `commit`, whose content
+ * output retention removed at `prunedAt` when it isn't null.
+ */
 export const walkthroughOutput = (
   run: string,
   commit: CommitSha,
   createdAt: string,
   stale: boolean,
+  prunedAt: string | null = null,
 ) =>
   TaskOutputView.make({
     runId: RunId.make(run),
@@ -175,6 +179,7 @@ export const walkthroughOutput = (
     commit,
     size: 2048,
     createdAt,
+    prunedAt,
     item: ItemNumber.make(42),
     pullRequest: ItemNumber.make(42),
     stale,

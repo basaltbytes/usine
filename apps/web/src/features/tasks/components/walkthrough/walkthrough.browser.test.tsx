@@ -18,6 +18,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { overviewQuery } from "~/lib/overview";
+import { timestampLabel } from "~/lib/strings";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { taskOverview, taskRepository } from "~/lib/tasks/fixture";
 import {
@@ -121,6 +122,7 @@ const coverage = TaskOutputView.make({
   commit: CommitSha.make("d".repeat(40)),
   size: 1536,
   createdAt: "2026-10-05T10:00:00.000Z",
+  prunedAt: null,
   item: ItemNumber.make(40),
   pullRequest: ItemNumber.make(42),
   stale: true,
@@ -244,5 +246,28 @@ it("shows no Walkthrough tab and opens on Result for a task without one", async 
   await expect
     .element(outputsSection.getByRole("link", { name: "Download coverage as JSON" }))
     .toHaveAttribute("href", "/api/runs/run-dev/outputs/coverage");
+  expect(outputRequests).toEqual([]);
+});
+
+it("shows when output retention removed a walkthrough, and doesn't read it", async () => {
+  const prunedAt = "2026-11-20T08:00:00.000Z";
+  task = walkthroughTask([
+    walkthroughOutput("run-review", staleCommit, "2026-10-06T10:00:00.000Z", true, prunedAt),
+    TaskOutputView.make({ ...coverage, prunedAt }),
+  ]);
+  await mount();
+  const removed = page.getByRole("status").filter({ hasText: "This walkthrough was removed" });
+  await expect.element(removed).toMatchTextContent(timestampLabel(prunedAt));
+  await expect
+    .element(page.getByRole("status").filter({ hasText: "behind the pull request" }))
+    .not.toBeInTheDocument();
+  expect(outputRequests).toEqual([]);
+
+  await page.getByRole("tab", { name: "Result" }).click();
+  const outputsSection = page.getByRole("region", { name: /^Outputs/u });
+  await expect.element(outputsSection).toMatchTextContent(`Removed ${timestampLabel(prunedAt)}`);
+  await expect
+    .element(outputsSection.getByRole("link", { name: "Download coverage as JSON" }))
+    .not.toBeInTheDocument();
   expect(outputRequests).toEqual([]);
 });
