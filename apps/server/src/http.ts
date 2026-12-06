@@ -24,7 +24,7 @@ import { encodedFile, responseCompression } from "./compression.ts";
 import { stepOutputResponse } from "./step-output.ts";
 import type { StartupListener } from "./listener.ts";
 import { RequestPermissions, InstanceScope, ProjectScope, permits } from "@usine/core/access";
-import { DocumentationApi, operatorOpenApi } from "./openapi.ts";
+import { DocumentationApi, operationPermissions, operatorOpenApi } from "./openapi.ts";
 import { setupRoutes } from "./setup/http.ts";
 import type { Setup } from "./setup/control.ts";
 import { securityMiddleware } from "./security.ts";
@@ -57,15 +57,13 @@ import {
   OperatorApi,
   OperatorHttpError,
   OperatorHttpPolicy,
-  conversationPermissions,
+  MinimumPermission,
   needsMoreThanRead,
-  operatorPermissions,
   permitsSomewhere,
   projectItemMove,
   projectLoopOf,
   repositoryItemMove,
   repositoryOf,
-  walkthroughPermissions,
 } from "@usine/orchestrator/operator/http";
 import type { Conversations } from "@usine/orchestrator/conversation";
 import type { Permissions } from "@usine/orchestrator/conversation/permissions";
@@ -140,9 +138,9 @@ const operatorFailure = (error: OperatorError) => {
       case "WalkthroughStampMismatchError":
         return Option.match(error.commit, {
           onNone: () =>
-            `Output "${error.output}" of run ${error.runId} names no commit, so review marks can't be saved on it.`,
+            `The content of output "${error.output}" of run ${error.runId} names no commit, so review marks can't be saved on it.`,
           onSome: (commit) =>
-            `These review marks are for commit ${error.stamp}, but output "${error.output}" of run ${error.runId} is pinned to ${commit}.`,
+            `These review marks are for commit ${error.stamp}, but the walkthrough in output "${error.output}" of run ${error.runId} is pinned to ${commit}.`,
         });
       case "WalkthroughReviewStoreError":
         return `Walkthrough review store error: could not ${error.operation}.`;
@@ -166,13 +164,6 @@ const requireProjectRepository = (project: ProjectId, repository: RepositoryName
     }),
   );
 
-const permissionsOf = (group: string) =>
-  group === OperatorApi.groups.conversation.identifier
-    ? conversationPermissions
-    : group === OperatorApi.groups.walkthrough.identifier
-      ? walkthroughPermissions
-      : operatorPermissions;
-
 /** The groups whose operations act for a member, which a supervisor turn can't call. */
 const memberGroups: ReadonlySet<string> = new Set([
   OperatorApi.groups.conversation.identifier,
@@ -181,9 +172,13 @@ const memberGroups: ReadonlySet<string> = new Set([
 
 const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) =>
   Effect.gen(function* () {
-    const requirement = Object.entries(permissionsOf(group.identifier)).find(
-      ([name]) => name === endpoint.identifier,
-    )?.[1];
+    const operation = `${group.identifier}.${endpoint.identifier}`;
+    const requirement = Option.getOrUndefined(
+      Option.filter(
+        Option.fromUndefinedOr(operationPermissions.get(operation)),
+        Schema.is(MinimumPermission),
+      ),
+    );
     if (requirement !== "public") {
       const grants = yield* RequestPermissions;
       const params = yield* HttpRouter.params;
@@ -204,7 +199,6 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
         });
       }
     }
-    const operation = `${group.identifier}.${endpoint.identifier}`;
     // A supervisor turn is read-only, and must not start conversations, queue more turns, or
     // change a member's review marks.
     const credential = yield* RequestCredentialKind;

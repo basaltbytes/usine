@@ -704,7 +704,7 @@ const walkthroughGroup = HttpApiGroup.make("walkthrough")
       .annotate(OpenApi.Summary, "Save your review marks on a walkthrough")
       .annotate(
         OpenApi.Description,
-        "Replaces the calling member's review marks on output `name` of the run. `stamp` must be the output's commit; marks of another commit, or on an output without a commit, return 409 `WalkthroughStampMismatchError`. Returns 404 `StepOutputNotFoundError` as the read does.",
+        "Replaces the calling member's review marks on output `name` of the run. `stamp` must be the `commit` of the walkthrough in the output's content; marks of another commit, or on an output whose content names no commit, return 409 `WalkthroughStampMismatchError`. Returns 404 `StepOutputNotFoundError` as the read does.",
       ),
   )
   .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })

@@ -7,7 +7,7 @@ type ReviewMarks = NonNullable<WalkthroughHost["reviewState"]>;
 
 /**
  * Loads and saves the signed-in member's review marks on output `name` of run `runId`. The server
- * refuses marks whose stamp isn't the output's commit, so use it only for an output with a commit.
+ * refuses marks whose stamp isn't the walkthrough's commit.
  */
 export const reviewMarks = (runId: RunId, name: StepOutputName): ReviewMarks => ({
   load: (signal) => walkthroughApi((client) => client.review({ params: { runId, name } }), signal),

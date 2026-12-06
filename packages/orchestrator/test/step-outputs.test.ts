@@ -17,7 +17,7 @@ import { StepOutputContext, StepOutputStore } from "@usine/engine/step-outputs";
 import { Effect, flow, Layer, Option, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { gunzipSync } from "node:zlib";
-import { OperatorObservation } from "../src/operator/operator.ts";
+import { OperatorObservation, WalkthroughStampMismatchError } from "../src/operator/operator.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { succeededStepOutputs } from "./support/step-outputs.ts";
 import {
@@ -224,7 +224,7 @@ describe("Step outputs", () => {
   );
 
   it.effect(
-    "saves each member's walkthrough review marks apart, and refuses a stamp of another commit",
+    "saves each member's walkthrough review marks apart, and refuses a stamp of another commit than the walkthrough's",
     () =>
       Effect.gen(function* () {
         const loaded = yield* projectsInstance;
@@ -246,6 +246,7 @@ describe("Step outputs", () => {
           );
         yield* Effect.gen(function* () {
           const operator = yield* OperatorObservation;
+          yield* storeOutput("run-review", 41, reviewWalkthrough);
           const adas = marks("a".repeat(40), "intro");
           yield* operator.saveWalkthroughReview(runId, name, adas).pipe(as("ada"));
           const graces = marks("a".repeat(40), "design");
@@ -285,6 +286,37 @@ describe("Step outputs", () => {
           ]);
           const kept = yield* operator.walkthroughReview(runId, name).pipe(as("ada"));
           assert.deepStrictEqual(kept, Option.some(adas));
+
+          // Compiled again at the output's commit, the walkthrough keeps the commit that its
+          // source was written at, and the viewer stamps the marks with that one.
+          yield* storeOutput("run-review", 41, walkthrough("a", "Review", "f"));
+          const recompiled = marks("f".repeat(40), "intro");
+          yield* operator.saveWalkthroughReview(runId, name, recompiled).pipe(as("ada"));
+          const ofOutput = yield* operator
+            .saveWalkthroughReview(runId, name, adas)
+            .pipe(as("ada"), Effect.flip);
+          assert.instanceOf(ofOutput, WalkthroughStampMismatchError);
+          assert.deepStrictEqual(
+            [ofOutput.stamp, ofOutput.commit],
+            ["a".repeat(40), Option.some("f".repeat(40))],
+          );
+
+          // Content that names no commit takes no marks, and the stored ones stay.
+          yield* storeOutput(
+            "run-review",
+            41,
+            StepOutput.make({ ...reviewWalkthrough, content: { format: 1, title: "Review" } }),
+          );
+          const unpinned = yield* operator
+            .saveWalkthroughReview(runId, name, recompiled)
+            .pipe(as("ada"), Effect.flip);
+          assert.instanceOf(unpinned, WalkthroughStampMismatchError);
+          assert.deepStrictEqual(
+            [unpinned.stamp, unpinned.commit],
+            ["f".repeat(40), Option.none()],
+          );
+          const unchanged = yield* operator.walkthroughReview(runId, name).pipe(as("ada"));
+          assert.deepStrictEqual(unchanged, Option.some(recompiled));
         }).pipe(
           Effect.provide(
             observation(requested, [], undefined, succeededStepOutputs).pipe(

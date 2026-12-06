@@ -1,7 +1,6 @@
 import { AccessDenied } from "@usine/core/access";
 import type { LoadedInstance } from "@usine/config/instance";
 import { ActingMember } from "@usine/core/operator";
-import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
 import { type Brand, Context, Effect, Layer, Option, Schema } from "effect";
@@ -15,7 +14,7 @@ import {
 import { RunPages } from "../run-pages/run-pages.ts";
 import type { StepOutputNotFoundError } from "../run-pages/view.ts";
 
-/** The review marks name another commit than the one the step output was pinned to. */
+/** The review marks name another commit than the one the walkthrough was pinned to. */
 export class WalkthroughStampMismatchError extends Schema.TaggedError<
   WalkthroughStampMismatchError,
   Brand.Brand<"@usine/orchestrator/operator/walkthrough-review/WalkthroughStampMismatchError">
@@ -24,9 +23,15 @@ export class WalkthroughStampMismatchError extends Schema.TaggedError<
   output: StepOutputName,
   /** The commit that the review marks name. */
   stamp: Schema.String,
-  /** The output's commit, or `None` when the output names none. */
-  commit: Schema.Option(CommitSha),
+  /** The `commit` of the output's walkthrough content, or `None` when its content names none. */
+  commit: Schema.Option(Schema.String),
 }) {}
+
+// The viewer stamps marks with the walkthrough's `commit`: the commit its source was written at,
+// which differs from the output's commit when the walkthrough was compiled again at a later head.
+const WalkthroughPin = Schema.Struct({ commit: Schema.String });
+const walkthroughCommit = (content: Schema.Json) =>
+  Option.map(Schema.decodeUnknownOption(WalkthroughPin)(content), ({ commit }) => commit);
 
 const makeWalkthroughReviews = Effect.gen(function* () {
   const pages = yield* RunPages;
@@ -69,19 +74,23 @@ const makeWalkthroughReviews = Effect.gen(function* () {
     state: WalkthroughReviewState,
   ) {
     yield* Effect.annotateCurrentSpan({ runId, output });
-    const ref = yield* pages.outputRef(instance, runId, output);
-    if (!Option.exists(ref.commit, (commit) => commit === state.stamp)) {
-      yield* Effect.logInfo("Walkthrough review refused; its stamp isn't the output's commit", {
-        runId,
-        output,
-        stamp: state.stamp,
-        commit: Option.getOrNull(ref.commit),
-      });
+    const stored = yield* pages.outputContent(instance, runId, output);
+    const commit = walkthroughCommit(stored.content);
+    if (!Option.contains(commit, state.stamp)) {
+      yield* Effect.logInfo(
+        "Walkthrough review refused; its stamp isn't the walkthrough's commit",
+        {
+          runId,
+          output,
+          stamp: state.stamp,
+          commit: Option.getOrNull(commit),
+        },
+      );
       return yield* WalkthroughStampMismatchError.make({
         runId,
         output,
         stamp: state.stamp,
-        commit: ref.commit,
+        commit,
       });
     }
     const key = yield* keyOf(runId, output);
@@ -118,7 +127,8 @@ export class WalkthroughReviews extends Context.Service<
     >;
     /**
      * Replaces the calling member's marks on output `output` of the Run with `state`. Fails with
-     * `WalkthroughStampMismatchError` when `state.stamp` isn't the output's commit.
+     * `WalkthroughStampMismatchError` when `state.stamp` isn't the `commit` of the output's
+     * walkthrough content.
      */
     readonly saveWalkthroughReview: (
       instance: LoadedInstance,

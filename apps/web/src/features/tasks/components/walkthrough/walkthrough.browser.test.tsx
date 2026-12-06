@@ -12,7 +12,7 @@ import {
   TaskView,
 } from "@usine/orchestrator/operator";
 import { AttemptId } from "@usine/core/attempt";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -37,14 +37,25 @@ let task: TaskView;
 let outputRequests: Array<string>;
 /** The signed-in member's review marks, by `<run>/<name>`. */
 let reviews: Map<string, unknown>;
-/** The bodies of the review saves the page sent, oldest first. */
+/** The bodies of the review saves that the fake server stored, oldest first. */
 let reviewSaves: Array<unknown>;
+/** The number of review loads that the page sent. */
+let reviewLoads: number;
+/** The number of review saves that the page sent, stored or not. */
+let reviewSavesSent: number;
+/** The number of review saves whose request the page aborted before the server answered. */
+let abortedSaves: number;
+/** Resolves when the fake server may answer the review saves that it holds. */
+let saveGate: Promise<void>;
 /** The JSON content of each stored output, by `<run>/<name>`. */
 const outputs = new Map<string, Schema.Json>([
   ["run-review/walkthrough", walkthroughPayload("Walk through the reader", staleCommit)],
   ["run-dev/walkthrough", walkthroughPayload("First walk through the reader", walkthroughHead)],
   ["run-dev/coverage", { lines: 0.9 }],
 ]);
+
+const decodePin = Schema.decodeUnknownOption(Schema.Struct({ commit: Schema.String }));
+const decodeStamp = Schema.decodeUnknownOption(Schema.Struct({ stamp: Schema.String }));
 
 const json = (body: string, status = 200) =>
   new Response(body, { status, headers: { "content-type": "application/json" } });
@@ -56,8 +67,22 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const review = /^\/api\/runs\/([^/]+)\/outputs\/([^/]+)\/review$/u.exec(url.pathname);
   if (review !== null) {
     const key = `${review[1]}/${review[2]}`;
-    if (request.method === "GET") return json(JSON.stringify(reviews.get(key) ?? null));
+    if (request.method === "GET") {
+      reviewLoads += 1;
+      return json(JSON.stringify(reviews.get(key) ?? null));
+    }
+    reviewSavesSent += 1;
     const saved: unknown = await request.json();
+    await saveGate;
+    if (request.signal.aborted) abortedSaves += 1;
+    // As the server does, refuse marks that aren't stamped with the walkthrough's commit.
+    const pin = Option.map(decodePin(outputs.get(key)), ({ commit }) => commit);
+    const stamp = Option.map(decodeStamp(saved), ({ stamp }) => stamp);
+    if (Option.isNone(pin) || !Option.contains(stamp, pin.value))
+      return json(
+        JSON.stringify({ error: "WalkthroughStampMismatchError", message: "Another commit" }),
+        409,
+      );
     reviewSaves.push(saved);
     reviews.set(key, saved);
     return json(JSON.stringify({ ok: true }));
@@ -137,10 +162,29 @@ const coverage = TaskOutputView.make({
   stale: true,
 });
 
+// A section's own mark button is the only one in it that says whether it is pressed.
+const markOf = (section: string) =>
+  document.querySelector<HTMLButtonElement>(
+    `[data-balade-section="${section}"] button[aria-pressed]`,
+  );
+
+/** Scrolls the page until section `id` of the walkthrough is at its top. */
+const scrollTo = (id: string) => {
+  const scroller = document.querySelector("[data-scroll-root]");
+  const section = document.querySelector(`[data-balade-section="${id}"]`);
+  if (scroller === null || section === null) throw new Error("The walkthrough isn't rendered");
+  scroller.scrollTop +=
+    section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 24;
+};
+
 beforeEach(() => {
   outputRequests = [];
   reviews = new Map();
   reviewSaves = [];
+  reviewLoads = 0;
+  reviewSavesSent = 0;
+  abortedSaves = 0;
+  saveGate = Promise.resolve();
   task = walkthroughTask([newest, older, coverage]);
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(overviewQuery().queryKey, taskOverview());
@@ -212,11 +256,6 @@ it("loads the reader's saved review marks and saves the marks they change", asyn
   await expect
     .element(page.getByRole("heading", { name: /^Walk through the reader/u }))
     .toBeVisible();
-  // A section's own mark button is the only one in it that says whether it is pressed.
-  const markOf = (section: string) =>
-    document.querySelector<HTMLButtonElement>(
-      `[data-balade-section="${section}"] button[aria-pressed]`,
-    );
   await expect.poll(() => markOf("overview")?.getAttribute("aria-pressed")).toBe("true");
   expect(markOf("details")?.getAttribute("aria-pressed")).toBe("false");
   expect(reviewSaves).toEqual([]);
@@ -246,6 +285,37 @@ it("shows the viewer's head distance for a walkthrough whose source predates the
   await expect
     .element(page.getByRole("status").filter({ hasText: "behind the pull request" }))
     .not.toBeInTheDocument();
+
+  // The marks carry the commit that the walkthrough's source was written at, not the output's.
+  // The viewer enables the marks once it has loaded the saved ones.
+  await expect.poll(() => markOf("overview")?.disabled).toBe(false);
+  markOf("overview")?.click();
+  await expect.poll(() => reviewSavesSent).toBe(1);
+  await expect.poll(() => reviewSaves).toHaveLength(1);
+  expect(reviewSaves[0]).toMatchObject({ stamp: "f".repeat(40) });
+});
+
+it("keeps a pending save and the reader's marks while they scroll on", async () => {
+  let release = () => {};
+  saveGate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const router = await mount("?tab=walkthrough");
+  await expect
+    .element(page.getByRole("heading", { name: /^Walk through the reader/u }))
+    .toBeVisible();
+  // The viewer enables the marks once it has loaded the saved ones.
+  await expect.poll(() => markOf("overview")?.disabled).toBe(false);
+  markOf("overview")?.click();
+  await expect.poll(() => reviewSavesSent).toBe(1);
+
+  scrollTo("details");
+  await expect.poll(() => router.state.location.search.section).toBe("details");
+  release();
+  await expect.poll(() => reviewSaves).toHaveLength(1);
+  expect(abortedSaves).toBe(0);
+  expect(reviewLoads).toBe(1);
+  expect(markOf("overview")?.getAttribute("aria-pressed")).toBe("true");
 });
 
 it("keeps the section that the reader scrolls to in the URL", async () => {
@@ -253,13 +323,8 @@ it("keeps the section that the reader scrolls to in the URL", async () => {
   await expect
     .element(page.getByRole("heading", { name: /^Walk through the reader/u }))
     .toBeVisible();
-  const section = () => router.state.location.search.section;
-  const scroller = document.querySelector("[data-scroll-root]");
-  const details = document.querySelector('[data-balade-section="details"]');
-  if (scroller === null || details === null) throw new Error("The walkthrough isn't rendered");
-  scroller.scrollTop +=
-    details.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 24;
-  await expect.poll(section).toBe("details");
+  scrollTo("details");
+  await expect.poll(() => router.state.location.search.section).toBe("details");
 });
 
 it("opens the walkthrough at the section in the URL", async () => {

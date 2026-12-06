@@ -4,7 +4,7 @@ import { sameAgent } from "@usine/core/agent";
 import { type AttemptId } from "@usine/core/attempt";
 import type { LoadedInstance } from "@usine/config/instance";
 import { type RunId } from "@usine/core/run";
-import type { StepOutputName, StepOutputRef } from "@usine/core/step/output";
+import type { StepOutput, StepOutputName, StepOutputRef } from "@usine/core/step/output";
 import { type CompressedStepOutput, StepOutputStore } from "@usine/engine/step-outputs";
 import * as RunState from "@usine/core/run/state";
 import {
@@ -439,7 +439,20 @@ const makeRunPages = Effect.gen(function* () {
     return ref;
   });
 
-  return { detail, brief, runText, transcriptPage, output, outputRef } as const;
+  const outputContent = Effect.fn("Operator.runOutputContent")(function* (
+    instance: LoadedInstance,
+    runId: RunId,
+    name: StepOutputName,
+  ) {
+    yield* Effect.annotateCurrentSpan({ runId, name });
+    const { attemptId } = yield* findOutput(instance, runId, name);
+    const stored = yield* outputStore.read(attemptId, name);
+    if (Option.isNone(stored))
+      return yield* outputNotFound(runId, name, "the store has no body for it");
+    return stored.value;
+  });
+
+  return { detail, brief, runText, transcriptPage, output, outputRef, outputContent } as const;
 });
 
 /** A failure to read a Run page: a refused read, a store failure, or a missing Attempt. */
@@ -506,6 +519,15 @@ export class RunPages extends Context.Service<
       runId: RunId,
       name: StepOutputName,
     ) => Effect.Effect<StepOutputRef, StepOutputNotFoundError | RunStoreError>;
+    /**
+     * Reads output `name` of the newest succeeded Attempt of the Run that stored one, with its
+     * decoded content. Fails with `StepOutputNotFoundError` too when the caller can't read the Run.
+     */
+    readonly outputContent: (
+      instance: LoadedInstance,
+      runId: RunId,
+      name: StepOutputName,
+    ) => Effect.Effect<StepOutput, StepOutputNotFoundError | RunStoreError>;
   }
 >()("@usine/orchestrator/operator/run-pages/run-pages/RunPages") {
   static readonly layer = Layer.effect(RunPages, makeRunPages);

@@ -255,8 +255,12 @@ export const summary = (
 
 export const succeeded = Option.some(AttemptSucceeded.make());
 
-export const walkthrough = (commit: string, title: string) => {
-  const content = { format: 1, title };
+/**
+ * Returns output `walkthrough` of commit `commit` repeated, whose content was written at commit
+ * `pin` repeated.
+ */
+export const walkthrough = (commit: string, title: string, pin = commit) => {
+  const content = { format: 1, title, commit: pin.repeat(40) };
   const text = jsonKey(content);
   return StepOutput.make({
     name: StepOutputName.make("walkthrough"),

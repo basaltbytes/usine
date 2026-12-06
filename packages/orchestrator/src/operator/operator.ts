@@ -399,8 +399,8 @@ export class OperatorObservation extends Context.Service<
     ) => Effect.Effect<Option.Option<WalkthroughReviewState>, WalkthroughReviewError>;
     /**
      * Replaces the calling member's review marks on output `name` of the Run with `state`. Fails
-     * with `WalkthroughStampMismatchError` when `state.stamp` isn't the output's commit, and
-     * otherwise as `walkthroughReview` does.
+     * with `WalkthroughStampMismatchError` when `state.stamp` isn't the `commit` of the output's
+     * walkthrough content, and otherwise as `walkthroughReview` does.
      */
     readonly saveWalkthroughReview: (
       runId: RunId,

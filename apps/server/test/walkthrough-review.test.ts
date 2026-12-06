@@ -1,6 +1,11 @@
 import { assert, it } from "@effect/vitest";
+import { AttemptId } from "@usine/core/attempt";
+import { ItemNumber } from "@usine/core/item";
 import { jsonKey } from "@usine/core/json-key";
 import { ActingMember, OperatorLogin } from "@usine/core/operator";
+import { RunId } from "@usine/core/run";
+import { StepName } from "@usine/core/step";
+import { StepOutputContext, StepOutputStore } from "@usine/engine/step-outputs";
 import { Operator, OperatorObservation } from "@usine/orchestrator/operator";
 import { Context, Effect, Layer, Option, Ref, type Schema } from "effect";
 import { HttpRouter } from "effect/http";
@@ -9,9 +14,14 @@ import { apiRoutes } from "../src/http.ts";
 import { fixedInstanceLayer } from "../../../packages/orchestrator/test/support/current-instance.ts";
 import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
 import { succeededStepOutputs } from "../../../packages/orchestrator/test/support/step-outputs.ts";
-import { instance, observation } from "../../../packages/orchestrator/test/support/task.ts";
+import {
+  instance,
+  observation,
+  repository,
+  reviewWalkthrough,
+} from "../../../packages/orchestrator/test/support/task.ts";
 
-// The fixture's review Run stored output `walkthrough` of commit aaa….
+// The fixture's review Run stored output `walkthrough`, written at commit aaa….
 const path = "/api/runs/run-review/outputs/walkthrough/review";
 const marks = (stamp: string, section: string) => ({
   version: 1,
@@ -36,9 +46,22 @@ it.live("keeps each member's review marks to them, and refuses another commit's 
   Effect.gen(function* () {
     const fixtureInstance = yield* instance;
     const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+    const outputs = yield* Layer.build(succeededStepOutputs);
+    yield* Effect.flatMap(StepOutputStore, (store) =>
+      store.write(
+        StepOutputContext.make({
+          attemptId: AttemptId.make("run-review/1"),
+          runId: RunId.make("run-review"),
+          stepName: StepName.make("run"),
+          repository,
+          itemNumber: Option.some(ItemNumber.make(41)),
+        }),
+        [reviewWalkthrough],
+      ),
+    ).pipe(Effect.provide(outputs));
     // One observation, and so one review store, serves every member's requests.
     const services = yield* Layer.build(
-      observation(requested, [], undefined, succeededStepOutputs).pipe(
+      observation(requested, [], undefined, Layer.succeedContext(outputs)).pipe(
         Layer.provide(fixedInstanceLayer(fixtureInstance)),
       ),
     );
