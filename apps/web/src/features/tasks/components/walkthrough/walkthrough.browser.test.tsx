@@ -22,10 +22,13 @@ import { timestampLabel } from "~/lib/strings";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { taskOverview, taskRepository } from "~/lib/tasks/fixture";
 import {
+  readerBlob,
+  readerText,
+  referencedWalkthroughContent,
   staleCommit,
   walkthroughHead,
   walkthroughOutput,
-  walkthroughPayload,
+  walkthroughContent,
   walkthroughTask,
 } from "~/lib/tasks/walkthrough-fixture";
 import { routeTree } from "~/route-tree.gen";
@@ -48,14 +51,28 @@ let reviewSavesSent: number;
 let abortedSaves: number;
 /** Resolves when the fake server may answer the review saves that it holds. */
 let saveGate: Promise<void>;
+/** The path of each blob read that the page sent, oldest first. */
+let blobRequests: Array<string>;
+/** Returns the answer of the fake server to a blob read, when it doesn't return the blob. */
+let blobFailure: (() => Response) | undefined;
+/** Resolves when the fake server may answer the blob reads that it holds. */
+let blobGate: Promise<void>;
+/** The number of blob reads whose request the page aborted. */
+let abortedBlobs: number;
 /** The JSON content of each stored output, by `<run>/<name>`. */
 const outputs = new Map<string, Schema.Json>([
-  ["run-review/walkthrough", walkthroughPayload("Walk through the reader", staleCommit)],
-  ["run-dev/walkthrough", walkthroughPayload("First walk through the reader", walkthroughHead)],
+  ["run-review/walkthrough", walkthroughContent("Walk through the reader", staleCommit)],
+  ["run-dev/walkthrough", walkthroughContent("First walk through the reader", walkthroughHead)],
   ["run-dev/coverage", { lines: 0.9 }],
+  [
+    "run-referenced/walkthrough",
+    referencedWalkthroughContent("Walk through the reader by reference", walkthroughHead),
+  ],
 ]);
 
-const decodePin = Schema.decodeUnknownOption(Schema.Struct({ commit: Schema.String }));
+const decodePin = Schema.decodeUnknownOption(
+  Schema.Struct({ payload: Schema.Struct({ commit: Schema.String }) }),
+);
 const decodeStamp = Schema.decodeUnknownOption(Schema.Struct({ stamp: Schema.String }));
 
 const json = (body: string, status = 200) =>
@@ -77,7 +94,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     await saveGate;
     if (request.signal.aborted) abortedSaves += 1;
     // As the server does, refuse marks that aren't stamped with the walkthrough's commit.
-    const pin = Option.map(decodePin(outputs.get(key)), ({ commit }) => commit);
+    const pin = Option.map(decodePin(outputs.get(key)), ({ payload }) => payload.commit);
     const stamp = Option.map(decodeStamp(saved), ({ stamp }) => stamp);
     if (Option.isNone(pin) || !Option.contains(stamp, pin.value))
       return json(
@@ -87,6 +104,17 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     reviewSaves.push(saved);
     reviews.set(key, saved);
     return json(JSON.stringify({ ok: true }));
+  }
+  if (/^\/api\/projects\/[^/]+\/[^/]+\/blobs\/[^/]+$/u.test(url.pathname)) {
+    blobRequests.push(url.pathname);
+    request.signal.addEventListener("abort", () => {
+      abortedBlobs += 1;
+    });
+    await blobGate;
+    return (
+      blobFailure?.() ??
+      new Response(readerText, { headers: { "content-type": "text/plain; charset=utf-8" } })
+    );
   }
   if (url.pathname === "/api/overview")
     return json(JSON.stringify(Schema.encodeSync(FactoryOverview)(taskOverview())));
@@ -181,6 +209,10 @@ const scrollTo = (id: string) => {
 
 beforeEach(() => {
   outputRequests = [];
+  blobRequests = [];
+  blobFailure = undefined;
+  blobGate = Promise.resolve();
+  abortedBlobs = 0;
   reviews = new Map();
   reviewSaves = [];
   reviewLoads = 0;
@@ -244,6 +276,27 @@ it("opens on the newest walkthrough, marks it stale, and keeps older heads' walk
   await expect.element(stale).not.toBeInTheDocument();
 });
 
+it("leaves the viewer's header out, shows the diff size beside the tabs, and puts the section list on the right", async () => {
+  await mount();
+  await expect
+    .element(page.getByRole("heading", { name: /^Walk through the reader/u }))
+    .toBeVisible();
+  // The page's own header has the title and the state of the pull request.
+  expect(document.querySelector(".task-balade h1")).toBeNull();
+  await expect.element(page.getByText("wants to merge")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByLabelText("1 file changed, 3 lines added, 1 lines deleted"))
+    .toBeVisible();
+  const layout = document.querySelector(".task-balade aside")?.parentElement;
+  expect(layout).toBeInstanceOf(HTMLElement);
+  if (layout instanceof HTMLElement) {
+    const style = getComputedStyle(layout);
+    expect(style.flexDirection).toBe("row-reverse");
+    expect(style.paddingLeft).toBe("0px");
+    expect(style.paddingRight).toBe("0px");
+  }
+});
+
 it("loads the reader's saved review marks and saves the marks they change", async () => {
   const intro = { hash: "1", at: "2026-10-06T11:00:00.000Z" };
   reviews.set("run-review/walkthrough", {
@@ -270,11 +323,11 @@ it("loads the reader's saved review marks and saves the marks they change", asyn
   });
 });
 
-it("shows the viewer's head distance for a walkthrough whose source predates the head", async () => {
+it("saves the marks of a walkthrough whose source predates the head under the source's commit", async () => {
   // Compiled again at the head, from a source written two commits before it.
   outputs.set(
     "run-recompiled/walkthrough",
-    walkthroughPayload("Walk through the moved reader", walkthroughHead, "f".repeat(40), 2),
+    walkthroughContent("Walk through the moved reader", walkthroughHead, "f".repeat(40), 2),
   );
   task = walkthroughTask([
     walkthroughOutput("run-recompiled", walkthroughHead, "2026-10-07T10:00:00.000Z", false),
@@ -283,7 +336,6 @@ it("shows the viewer's head distance for a walkthrough whose source predates the
   await expect
     .element(page.getByRole("heading", { name: /^Walk through the moved reader/u }))
     .toBeVisible();
-  await expect.element(page.getByText("head moved by 2 commits")).toBeVisible();
   await expect
     .element(page.getByRole("status").filter({ hasText: "behind the pull request" }))
     .not.toBeInTheDocument();
@@ -410,4 +462,95 @@ it("shows when output retention removed a walkthrough, and doesn't read it", asy
     .element(outputsSection.getByRole("link", { name: "Download coverage as JSON" }))
     .not.toBeInTheDocument();
   expect(outputRequests).toEqual([]);
+});
+
+const referenced = walkthroughOutput(
+  "run-referenced",
+  walkthroughHead,
+  "2026-10-07T10:00:00.000Z",
+  false,
+);
+
+/** The row of `src/reader.ts`, which opens and closes the file's diff. */
+const readerRow = () => page.getByRole("button", { name: "src/reader.ts" });
+
+it("shows the hunks of a file the walkthrough references, and loads the file once when its row opens", async () => {
+  task = walkthroughTask([referenced]);
+  await mount();
+  await expect.element(readerRow()).toBeVisible();
+  expect(blobRequests).toEqual([]);
+
+  await readerRow().click();
+  await expect.element(page.getByText("@@ -13,5 +13,5 @@")).toBeVisible();
+  await expect
+    .poll(() => blobRequests)
+    .toEqual([`/api/projects/basaltbytes-usine/basaltbytes%2Fusine/blobs/${readerBlob}`]);
+  await page.getByRole("button", { name: "Expand Up" }).click();
+  await expect.element(page.getByText("export const line12 = 12;")).toBeVisible();
+
+  // The reopened row offers the expansion again from the file it already loaded.
+  await readerRow().click();
+  await readerRow().click();
+  await expect.element(page.getByRole("button", { name: "Expand Up" })).toBeVisible();
+  expect(blobRequests).toHaveLength(1);
+});
+
+it("keeps a file's hunks and says why when the file can't be loaded", async () => {
+  blobFailure = () =>
+    json(JSON.stringify({ error: "BlobTooLargeError", message: "The file is too large." }), 413);
+  task = walkthroughTask([referenced]);
+  await mount();
+  await readerRow().click();
+  await expect
+    .element(
+      page.getByText(
+        "The whole file could not be loaded, so the lines around the changes cannot be expanded.",
+      ),
+    )
+    .toBeVisible();
+  await expect.element(page.getByText("@@ -13,5 +13,5 @@")).toBeVisible();
+  expect(page.getByRole("button", { name: /^Expand/u }).elements()).toHaveLength(0);
+  expect(blobRequests).toHaveLength(1);
+});
+
+it("aborts the read of a file when the reader leaves the walkthrough before it loads", async () => {
+  let release = () => {};
+  blobGate = new Promise((resolve) => {
+    release = resolve;
+  });
+  task = walkthroughTask([referenced]);
+  await mount();
+  await readerRow().click();
+  await expect.poll(() => blobRequests).toHaveLength(1);
+  expect(abortedBlobs).toBe(0);
+
+  await page.getByRole("tab", { name: "Result" }).click();
+  await expect.poll(() => abortedBlobs).toBe(1);
+  release();
+});
+
+it("keeps loading a file when the task changes while the file loads", async () => {
+  let release = () => {};
+  blobGate = new Promise((resolve) => {
+    release = resolve;
+  });
+  task = walkthroughTask([referenced]);
+  await mount();
+  await readerRow().click();
+  await expect.poll(() => blobRequests).toHaveLength(1);
+
+  // A task update in the repository refetches the task with a changed field.
+  task = TaskView.make({ ...task, title: `${task.title} (updated)` });
+  await queryClient.refetchQueries({ queryKey: ["task"] });
+  expect(
+    queryClient.getQueriesData<TaskView>({ queryKey: ["task"] }).map(([, data]) => data?.title),
+  ).toContain(task.title);
+
+  release();
+  await expect.element(page.getByRole("button", { name: "Expand Up" })).toBeVisible();
+  await readerRow().click();
+  await readerRow().click();
+  await expect.element(page.getByRole("button", { name: "Expand Up" })).toBeVisible();
+  expect(abortedBlobs).toBe(0);
+  expect(blobRequests).toHaveLength(1);
 });

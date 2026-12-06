@@ -49,11 +49,19 @@ const run = <A, E>(
     signal === undefined ? undefined : { signal },
   );
 
-/** Runs an operator API request and returns a Promise that rejects with the decoded API error. */
+/**
+ * Runs an operator API request, until `signal` aborts, and returns a Promise that rejects with the
+ * decoded API error.
+ */
 export const api = <A, E>(
   request: (client: Client) => Effect.Effect<A, E>,
   view?: View,
-): Promise<A> => run(Effect.flatMap(makeClient(view), (client) => request(client.operator)));
+  signal?: AbortSignal,
+): Promise<A> =>
+  run(
+    Effect.flatMap(makeClient(view), (client) => request(client.operator)),
+    signal,
+  );
 
 /** Runs a request of the operator API's conversation group, as `api` does. */
 export const conversationApi = <A, E>(

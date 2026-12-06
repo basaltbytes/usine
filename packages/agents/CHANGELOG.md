@@ -1,5 +1,14 @@
 # @usine/agents
 
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies [6676181]
+- Updated dependencies [15641bd]
+- Updated dependencies [105f5eb]
+  - @usine/core@0.9.0
+
 ## 0.8.0
 
 ### Minor Changes

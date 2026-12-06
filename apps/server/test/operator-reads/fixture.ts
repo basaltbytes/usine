@@ -391,6 +391,7 @@ const NOT_CALLED = new Map([
     "mergeCheck",
     "It reads the merge state of a pull request on GitHub; this fixture has no GitHub.",
   ],
+  ["projectBlob", "It reads a file version from GitHub by blob SHA; this fixture has no GitHub."],
   ["previewLoop", "It needs the configuration editor, which this fixture doesn't run."],
   ["configurationHead", "It needs the configuration editor; it returns one revision number."],
   [

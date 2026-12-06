@@ -1,5 +1,20 @@
 # @usine/github
 
+## 0.7.0
+
+### Minor Changes
+
+- 6676181: A project maintainer can merge a task's pull request from its task page with **Merge**, which sends the head that the page shows and confirms the pull request, the merge method, and the head's short SHA. usine refuses the merge, and the button says why, when the head moved, the pull request is closed, a draft, or a release pull request, it conflicts, a check on the head hasn't passed (usine's own check runs, such as a walkthrough, don't count), or a run of the task is queued or running. A project's `release_branches` lists the head branch patterns that usine never merges, and a repository's `merge_method` names the method, else usine uses squash when the repository allows it, else merge, else rebase. The task's history lists each merge, and usine deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, or the base of an open pull request. The operator API adds `mergePullRequest` and `mergeCheck` at `/api/projects/:owner/:repository/pulls/:item/merge`, which `usine mcp` serves as tools; a supervisor turn's merge is a permission request that only **Allow once** answers. `@usine/core` adds `@usine/core/merge`, `@usine/github` adds `GitHubMerges` at `@usine/github/merge`, `@usine/engine` stores merges in `usine_pull_request_merges` through `PullRequestMerges` at `@usine/engine/pull-request-merges`, and `@usine/orchestrator` adds `PullRequestMerger` and `TaskView.merges`.
+- 15641bd: A pull request loop can set `check`, the name of a GitHub check run, such as `usine/walkthrough`, that usine posts on the head of the pull request that started each run: in progress once an attempt starts, success when the head has a stored output of the loop from this run or an earlier one, failure when the run closes without one, and cancelled when you cancel it. Each run has one check run, whose **Details** link opens the pull request's task page, and the loop form and the Flow drawer edit the name. The GitHub App now requests **Checks: read and write**, which an installation may withhold: runs then succeed without a check run, and **Needs attention** shows **Check run not posted** for each loop that sets `check`. CI waits leave out the check runs that the App posts, so they never hold or fail a wait. `@usine/core` adds `@usine/core/check-run`. In `@usine/engine`, `Submission` and `RunSnapshot` add `check`, `usine_trigger_events` adds the nullable `check_name` column, and `@usine/engine/run-checks` stores each run's check run in `usine_run_check_runs`. `@usine/github` adds `GitHubCheckWriter` at `@usine/github/check-writer`, `Installation` adds `checks`, and `tokenPermissions` takes the installation's grants. `@usine/orchestrator` adds `RunChecks` and `InstanceOrigin` at `@usine/orchestrator/run-checks`.
+- 105f5eb: The **Walkthrough** tab loads a changed file when the reader opens its row, so a walkthrough built with `balade build --file-content none` can hold each file's hunks and blob SHAs instead of its content, and still offers context expansion. The operator API adds `projectBlob` at `GET /api/projects/:project/:repository/blobs/:sha`, which returns a blob's text to a member who can read the project. usine caches blobs under `.usine/blobs` in the instance directory, up to 256 MB, and answers 413 for a blob over 8 MiB, 415 for one that isn't UTF-8, and 503 with `Retry-After` when GitHub limits the request rate. `@usine/core` adds `BlobSha` to `@usine/core/repository`, `@usine/github` adds `GitHubBlobs` at `@usine/github/blobs`, and `@usine/orchestrator` adds the endpoint and its error statuses.
+
+### Patch Changes
+
+- Updated dependencies [6676181]
+- Updated dependencies [15641bd]
+- Updated dependencies [105f5eb]
+  - @usine/core@0.9.0
+
 ## 0.6.0
 
 ### Minor Changes

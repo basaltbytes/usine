@@ -1,5 +1,6 @@
 import { loopLabelWriterLayer } from "./loop-labels.ts";
 import { GitHubFiles } from "@usine/github/files";
+import { GitHubBlobs } from "@usine/github/blobs";
 import type { StepOutputStore } from "@usine/engine/step-outputs";
 import type { LoopLabelWriter } from "@usine/engine/loop-labels";
 import type { TriggerCondition } from "@usine/engine/trigger-condition";
@@ -156,6 +157,12 @@ export const runtimeLayer = (
     Layer.provide(MarcbachmannCelLayer),
   );
   const files = GitHubFiles.layer.pipe(Layer.provide(app), Layer.provide(externalHttpClientLayer));
+  // Walkthroughs read file versions by blob SHA; the cache keeps them across restarts.
+  const blobs = GitHubBlobs.layer({ directory: `${instanceDirectory}/.usine/blobs` }).pipe(
+    Layer.provide(app),
+    Layer.provide(externalHttpClientLayer),
+    Layer.provide(NodeServices.layer),
+  );
   const labelWriter = GitHubLabelWriter.layer.pipe(
     Layer.provide(app),
     Layer.provide(externalHttpClientLayer),
@@ -233,6 +240,7 @@ export const runtimeLayer = (
     outputRetention,
     app,
     files,
+    blobs,
     WebhookHealth.layer,
     supervisorPlacement,
     supervisorSources,

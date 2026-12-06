@@ -1,17 +1,27 @@
 import { ArchiveIcon, WarningIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import type { ProjectId } from "@usine/core/project";
+import type { RepositoryName } from "@usine/core/repository";
 import type { TaskOutputView, TaskView } from "@usine/orchestrator/operator";
-import type { Array } from "effect";
-import { type ComponentProps, lazy, Suspense, useId, useState } from "react";
+import { type ComponentProps, lazy, Suspense, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "~/components/ui/native-select";
 import { Skeleton } from "~/components/ui/skeleton";
-import { headDistance, pullRequestHead, runLoop } from "~/features/tasks/lib/outputs";
+import {
+  diffSize,
+  headDistance,
+  pullRequestHead,
+  runLoop,
+  walkthroughPayload,
+} from "~/features/tasks/lib/outputs";
+import { fileLoader } from "~/features/tasks/lib/file-loader";
 import { reviewMarks } from "~/features/tasks/lib/review-marks";
 import { stepOutputQuery } from "~/features/tasks/queries";
 import {
+  diffSizeLabel,
+  filesChanged,
   loadingWalkthrough,
   retryWalkthrough,
   staleWalkthrough,
@@ -34,48 +44,114 @@ const LoadingWalkthrough = () => (
   </div>
 );
 
-const outputKey = ({ attemptId, name }: TaskOutputView) => `${attemptId}/${name}`;
-
-type SavedReviewViewerProps = Omit<ComponentProps<typeof WalkthroughViewer>, "reviewMarks"> & {
+type SavedReviewViewerProps = Omit<
+  ComponentProps<typeof WalkthroughViewer>,
+  "reviewMarks" | "loadFile"
+> & {
   readonly output: TaskOutputView;
+  readonly repository: RepositoryName;
+  readonly project: ProjectId | undefined;
 };
 
 /**
- * Shows the walkthrough of `output` with the reader's saved review marks. The viewer reloads the
- * marks, and aborts a pending save, whenever its host changes, so the host changes only with the
- * output.
+ * Shows the walkthrough of `output` with the reader's saved review marks, and loads the files it
+ * references from `repository`. The viewer reloads the marks, and aborts a pending save or file
+ * load, whenever its host changes, so the host changes only with the output. The props are the
+ * output and strings, not the task, which a task update in the repository replaces.
  */
-const SavedReviewViewer = ({ output, ...viewer }: SavedReviewViewerProps) => (
-  <WalkthroughViewer {...viewer} reviewMarks={reviewMarks(output.runId, output.name)} />
+const SavedReviewViewer = ({ output, repository, project, ...viewer }: SavedReviewViewerProps) => (
+  <WalkthroughViewer
+    {...viewer}
+    reviewMarks={reviewMarks(output.runId, output.name)}
+    loadFile={project === undefined ? undefined : fileLoader(project, repository)}
+  />
 );
+
+/** Identifies a walkthrough among those of one task. */
+export const walkthroughKey = ({ attemptId, name }: TaskOutputView) => `${attemptId}/${name}`;
+
+type WalkthroughPickerProps = {
+  readonly task: TaskView;
+  /** The task's walkthroughs, newest first. */
+  readonly walkthroughs: ReadonlyArray<TaskOutputView>;
+  /** The key of the walkthrough on screen. */
+  readonly value: string;
+  readonly onChange: (key: string) => void;
+};
+
+/** Picks one of the task's walkthroughs by its commit and loop, for a task that has several. */
+export const WalkthroughPicker = ({
+  task,
+  walkthroughs,
+  value,
+  onChange,
+}: WalkthroughPickerProps) => (
+  <NativeSelect
+    size="sm"
+    aria-label={walkthroughLabel}
+    value={value}
+    onChange={(event) => onChange(event.target.value)}
+    className="min-w-0 max-w-full"
+  >
+    {walkthroughs.map((candidate) => (
+      <NativeSelectOption key={walkthroughKey(candidate)} value={walkthroughKey(candidate)}>
+        {walkthroughOf(candidate.commit, runLoop(task, candidate.runId))}
+      </NativeSelectOption>
+    ))}
+  </NativeSelect>
+);
+
+type WalkthroughDiffSizeProps = { readonly output: TaskOutputView };
+
+/**
+ * Shows how many files the walkthrough's diff changes and how many lines it adds and deletes.
+ * Shows nothing while the walkthrough loads, and for one whose body was removed.
+ */
+export const WalkthroughDiffSize = ({ output }: WalkthroughDiffSizeProps) => {
+  const size = useQuery({
+    ...stepOutputQuery(output.runId, output.name),
+    enabled: output.prunedAt === null,
+    select: (content) => diffSize(walkthroughPayload(content)),
+  }).data;
+  if (size === undefined) return null;
+  return (
+    <p
+      aria-label={diffSizeLabel(size.files, size.additions, size.deletions)}
+      className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+    >
+      <span>{filesChanged(size.files)}</span>
+      <span className="text-run-succeeded">+{size.additions}</span>
+      <span className="text-destructive">−{size.deletions}</span>
+    </p>
+  );
+};
 
 type TaskWalkthroughProps = {
   readonly task: TaskView;
-  /** The task's walkthroughs, newest first. */
-  readonly walkthroughs: Array.NonEmptyReadonlyArray<TaskOutputView>;
+  /** The project of the task's repository; without it, referenced files show their changed lines only. */
+  readonly project: ProjectId | undefined;
+  /** The walkthrough to show. */
+  readonly output: TaskOutputView;
   readonly section: string | undefined;
   readonly onSectionChange: (section: string) => void;
 };
 
 /**
- * Shows the newest walkthrough of the task's pull request, or an older one that the reader picks,
- * and marks one whose commit isn't the pull request's head. The viewer saves the reader's review
+ * Shows one walkthrough of the task's pull request, and marks one whose commit isn't the pull request's head. The viewer saves the reader's review
  * marks. A removed walkthrough shows its removal time without fetching its content.
  */
 export const TaskWalkthrough = ({
   task,
-  walkthroughs,
+  project,
+  output,
   section,
   onSectionChange,
 }: TaskWalkthroughProps) => {
-  const selectId = useId();
-  const [selected, setSelected] = useState<string | undefined>(undefined);
   const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
-  const output =
-    walkthroughs.find((candidate) => outputKey(candidate) === selected) ?? walkthroughs[0];
   const payload = useQuery({
     ...stepOutputQuery(output.runId, output.name),
     enabled: output.prunedAt === null,
+    select: walkthroughPayload,
   });
   const head = pullRequestHead(task, output);
   return (
@@ -85,23 +161,6 @@ export const TaskWalkthrough = ({
       }
       className="flex min-w-0 flex-col gap-3 pt-3"
     >
-      {walkthroughs.length > 1 && (
-        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-          <label htmlFor={selectId}>{walkthroughLabel}</label>
-          <NativeSelect
-            id={selectId}
-            value={outputKey(output)}
-            onChange={(event) => setSelected(event.target.value)}
-            className="min-w-0 max-w-full"
-          >
-            {walkthroughs.map((candidate) => (
-              <NativeSelectOption key={outputKey(candidate)} value={outputKey(candidate)}>
-                {walkthroughOf(candidate.commit, runLoop(task, candidate.runId))}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </div>
-      )}
       {output.stale && output.prunedAt === null && output.commit !== null && head !== undefined && (
         <Alert variant="warning" role="status">
           <WarningIcon weight="fill" className="text-needs-you" />
@@ -128,8 +187,10 @@ export const TaskWalkthrough = ({
         scrollRoot !== null && (
           <Suspense fallback={<LoadingWalkthrough />}>
             <SavedReviewViewer
-              key={outputKey(output)}
+              key={walkthroughKey(output)}
               output={output}
+              repository={task.repository}
+              project={project}
               payload={payload.data}
               headDistance={headDistance(head, payload.data)}
               section={section}

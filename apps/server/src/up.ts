@@ -1,3 +1,4 @@
+import { GitHubBlobs } from "@usine/github/blobs";
 import { GitHubFiles } from "@usine/github/files";
 import { ProviderTargets } from "./providers/targets.ts";
 import { ProviderLogins } from "./providers/control.ts";
@@ -86,7 +87,7 @@ const serve = Effect.fnUntraced(function* (options: {
   readonly openSetupPage: boolean;
   readonly upgrades: ServerUpgrades["Service"];
   readonly configurationEditor: ConfigurationEditor["Service"];
-  readonly catalog?: Layer.Layer<GitHubApp | GitHubPolling | GitHubFiles>;
+  readonly catalog?: Layer.Layer<GitHubApp | GitHubPolling | GitHubFiles | GitHubBlobs>;
   readonly webhooks?: Layer.Layer<never, never, HttpRouter.HttpRouter>;
   readonly conversations?: Layer.Layer<Conversations | Permissions, never, HttpRouter.HttpRouter>;
   readonly listener: StartupListener;
@@ -280,6 +281,7 @@ const start = Effect.fnUntraced(function* (
             Layer.succeed(GitHubApp, Context.get(context, GitHubApp)),
             Layer.succeed(GitHubPolling, Context.get(context, GitHubPolling)),
             Layer.succeed(GitHubFiles, Context.get(context, GitHubFiles)),
+            Layer.succeed(GitHubBlobs, Context.get(context, GitHubBlobs)),
           ),
           webRoot,
           url,

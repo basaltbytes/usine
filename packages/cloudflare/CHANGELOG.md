@@ -1,5 +1,16 @@
 # @usine/cloudflare
 
+## 0.3.1
+
+### Patch Changes
+
+- 15641bd: The attempt image of SSH workers and the Cloudflare sandbox image install the balade CLI at 0.22.0 and write its authoring skills to `~/.agents/skills` and `~/.claude/skills`, so a walkthrough loop's agent can author, check, and build a walkthrough without an install step.
+- Updated dependencies [6676181]
+- Updated dependencies [15641bd]
+- Updated dependencies [105f5eb]
+  - @usine/core@0.9.0
+  - @usine/agents@0.8.1
+
 ## 0.3.0
 
 ### Minor Changes

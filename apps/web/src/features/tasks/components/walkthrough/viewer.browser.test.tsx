@@ -2,6 +2,9 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
+import { ProjectId } from "@usine/core/project";
+import { fileLoader } from "~/features/tasks/lib/file-loader";
+import { taskRepository } from "~/lib/tasks/fixture";
 import { hostileWalkthroughPayload } from "~/lib/tasks/walkthrough-fixture";
 import { WalkthroughViewer } from "./viewer";
 import "~/index.css";
@@ -22,7 +25,7 @@ declare global {
   }
 }
 
-it("renders a hostile walkthrough under the production CSP without running script or sending a request", async () => {
+it("renders a hostile walkthrough under the production CSP without running script or sending a request elsewhere", async () => {
   // A policy that a meta element sets applies to everything the document loads and runs after it.
   const policy = document.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
@@ -58,10 +61,11 @@ it("renders a hostile walkthrough under the production CSP without running scrip
         onSectionChange={() => undefined}
         scrollRoot={document.documentElement}
         reviewMarks={undefined}
+        loadFile={fileLoader(ProjectId.make("workspace"), taskRepository)}
       />,
     ),
   );
-  await expect.element(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect.element(page.getByRole("heading", { level: 2 }).first()).toBeVisible();
   const diagrams = () =>
     [...host.querySelectorAll("[data-mermaid]")].map((diagram) =>
       diagram.getAttribute("data-mermaid"),
@@ -69,6 +73,16 @@ it("renders a hostile walkthrough under the production CSP without running scrip
   // The viewer draws both diagrams: HTML in a label draws as text, and a click callback or link
   // draws as its node's label only. The assertions below hold for what it drew.
   await expect.poll(diagrams, { timeout: 20_000 }).toEqual(["drawn", "drawn"]);
+  // Opening a file row loads the file that the payload references, from this instance.
+  for (const row of host.querySelectorAll<HTMLButtonElement>("button[aria-expanded=false]"))
+    row.click();
+  await expect
+    .element(
+      page.getByText(
+        "The whole file could not be loaded, so the lines around the changes cannot be expanded.",
+      ),
+    )
+    .toBeVisible();
   for (const link of host.querySelectorAll("a")) link.click();
   for (const element of host.querySelectorAll("[onclick], g.clickable, .node")) {
     element.dispatchEvent(new MouseEvent("click", { bubbles: true }));

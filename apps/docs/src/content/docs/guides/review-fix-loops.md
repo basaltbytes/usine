@@ -124,7 +124,7 @@ A walkthrough loop generates a [balade](https://balade.dev) walkthrough for each
 
 5. In the prompt, instruct the agent to:
    - Exit early if an earlier `usine/walkthrough` check run on `{{ item.headRefOid }}` already concluded with `success` (list all runs with `gh api "repos/{{ repo.name }}/commits/{{ item.headRefOid }}/check-runs?check_name=usine/walkthrough&filter=all"` because the current run's check is in progress).
-   - Author the walkthrough with the balade authoring skill stamped at `{{ item.headRefOid }}`, validate it with `balade check --base <base> --head {{ item.headRefOid }}`, and build JSON with `balade build --format json --base <base> --head {{ item.headRefOid }}`.
+   - Author the walkthrough with the balade authoring skill stamped at `{{ item.headRefOid }}`, validate it with `balade check --base <base> --head {{ item.headRefOid }}`, and build JSON with `balade build --format json --file-content none --base <base> --head {{ item.headRefOid }}`. With `--file-content none`, the payload holds each changed file's hunks and blob SHAs instead of its content, and the **Walkthrough** tab loads a file from the repository when the reader opens its row.
    - Write `.usine/outputs/walkthrough.json` with `type: "balade.walkthrough"`, `commit: "{{ item.headRefOid }}"`, and `content: { payload, source }` (where `source` is the Markdoc text, allowing recompilation if the payload format changes later).
    - Leave Git history untouched (do not commit or push).
 

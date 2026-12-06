@@ -49,7 +49,7 @@ RUN --mount=type=bind,source=install-boxd.sh,target=/tmp/install-boxd.sh sh /tmp
 
 # The balade CLI, which a walkthrough loop's agent runs to author, check, and build a
 # walkthrough. The usine user's skills folders hold its authoring skills; see below.
-ARG BALADE_VERSION=0.20.2
+ARG BALADE_VERSION=0.22.0
 
 # The launcher prefix must hold the launchers and no platform package.
 RUN npm install -g "pnpm@${PNPM_VERSION}" ${HARNESS_PACKAGES} "balade@${BALADE_VERSION}" \

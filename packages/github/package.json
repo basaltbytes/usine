@@ -1,6 +1,6 @@
 {
   "name": "@usine/github",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "GitHub App authentication, installation discovery, project coverage, and scoped token minting for usine.",
   "license": "AGPL-3.0-only",
   "repository": {
@@ -58,6 +58,10 @@
     "./file-changes": {
       "types": "./dist/file-changes.d.ts",
       "default": "./dist/file-changes.js"
+    },
+    "./blobs": {
+      "types": "./dist/blobs/blobs.d.ts",
+      "default": "./dist/blobs/blobs.js"
     }
   },
   "publishConfig": {

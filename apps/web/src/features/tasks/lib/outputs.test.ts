@@ -1,6 +1,6 @@
 import { CommitSha } from "@usine/core/repository";
 import { describe, expect, it } from "vitest";
-import { headDistance } from "./outputs";
+import { diffSize, headDistance, walkthroughPayload } from "./outputs";
 
 const pin = CommitSha.make("a".repeat(40));
 const head = CommitSha.make("b".repeat(40));
@@ -23,5 +23,29 @@ describe("headDistance", () => {
     expect(headDistance(head, compiled(pin, "c".repeat(40), 2))).toBeUndefined();
     expect(headDistance(head, { format: 2 })).toBeUndefined();
     expect(headDistance(undefined, compiled(pin, head, 2))).toBeUndefined();
+  });
+});
+
+describe("walkthroughPayload", () => {
+  it("returns the compiled payload of a walkthrough output's content", () => {
+    const payload = compiled(pin, head, 0);
+    expect(walkthroughPayload({ payload, source: "# Title" })).toStrictEqual(payload);
+  });
+
+  it("returns content of another shape as it is", () => {
+    expect(walkthroughPayload({ lines: 0.9 })).toStrictEqual({ lines: 0.9 });
+    expect(walkthroughPayload("text")).toBe("text");
+  });
+});
+
+describe("diffSize", () => {
+  it("returns the size of the pull request's diff", () => {
+    const stats = { files: 2, additions: 13, deletions: 1 };
+    expect(diffSize({ title: "T", pr: { number: 42, stats } })).toStrictEqual(stats);
+  });
+
+  it("returns nothing for a payload without a pull request", () => {
+    expect(diffSize({ title: "T" })).toBeUndefined();
+    expect(diffSize("text")).toBeUndefined();
   });
 });
