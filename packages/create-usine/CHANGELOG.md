@@ -1,5 +1,11 @@
 # create-usine
 
+## 0.9.0
+
+### Minor Changes
+
+- ad92e59: Add a `--template` (`-t`) flag to `create-usine` supporting `empty` (default) and `essential`. Passing `--template essential` writes the starter `usine.yaml`, `agents/developer.md`, and `projects/main/loops/implement-issue.md` configuration files from `examples/essential/` alongside the pinned `@usine/server` setup.
+
 ## 0.8.0
 
 ### Patch Changes
