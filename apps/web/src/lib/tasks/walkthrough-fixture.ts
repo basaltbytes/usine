@@ -71,12 +71,10 @@ const payloadFields = (title: string, head: string, pin = head, distance = 0) =>
 });
 
 /**
- * Returns a walkthrough of pull request #42 with sections `overview`, `details`, and `notes`, compiled
- * against `head`. Its source was written at `pin`, `distance` commits before `head`.
- */
-/**
- * The content of a stored walkthrough output, as the walkthrough loop writes it: the compiled
- * payload beside its Markdoc source.
+ * Returns the content of a stored walkthrough output, as the walkthrough loop writes it: the
+ * compiled payload beside its Markdoc source. The walkthrough is of pull request #42 with sections
+ * `overview`, `details`, and `notes`, compiled against `head`. Its source was written at `pin`,
+ * `distance` commits before `head`.
  */
 export const walkthroughContent = (
   title: string,
