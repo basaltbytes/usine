@@ -1,0 +1,577 @@
+---
+const installCommand = "npm install --global @usine/server";
+---
+
+<div class="usine-home">
+  <section class="usine-hero">
+    <div class="usine-hero-copy">
+      <h1>Run coding agents on your GitHub repos, automatically.</h1>
+      <p class="usine-lead">
+        Define loops that watch GitHub issues and pull requests, run Claude Code, Codex, OpenCode,
+        or Pi on your machine or remote workers, and approve runs or review walkthroughs in one web
+        UI.
+      </p>
+
+      <div class="usine-actions">
+        <a class="usine-btn usine-btn-primary" href="/get-started/quickstart/">
+          Start locally in 2 minutes
+        </a>
+        <a class="usine-btn usine-btn-secondary" href="/get-started/">Read the overview</a>
+      </div>
+
+      <div class="usine-install">
+        <code class="usine-install-cmd">
+          <span class="usine-prompt" aria-hidden="true">$</span>
+          <span>{installCommand}</span>
+        </code>
+        <button
+          type="button"
+          class="usine-copy-btn"
+          data-copy={installCommand}
+          aria-label="Copy install command"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
+            <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+          </svg>
+          <span class="usine-copy-label">Copy</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="usine-flow-preview" aria-label="Example loop pipeline">
+      <div class="usine-flow-bar">
+        <span class="usine-flow-project">acme/widgets</span>
+        <span class="usine-flow-mode">essential mode</span>
+      </div>
+
+      <div class="usine-flow-track">
+        <div class="usine-flow-node">
+          <div class="usine-flow-row">
+            <span class="usine-label usine-label-green">ready-for-agent</span>
+            <span class="usine-meta">Issue #142</span>
+          </div>
+          <div class="usine-flow-loop">
+            <span class="usine-dot usine-dot-green" aria-hidden="true"></span>
+            <span class="usine-loop-name">implement-issue</span>
+            <span class="usine-brain">Codex · gpt-6-astra</span>
+          </div>
+          <div class="usine-flow-delta">
+            <span class="usine-delta-remove">- ready-for-agent</span>
+            <span class="usine-delta-add">+ ready-for-review</span>
+          </div>
+        </div>
+
+        <div class="usine-flow-connector" aria-hidden="true"></div>
+
+        <div class="usine-flow-node">
+          <div class="usine-flow-row">
+            <span class="usine-label usine-label-blue">ready-for-review</span>
+            <span class="usine-meta">PR #143 · CI passed</span>
+          </div>
+          <div class="usine-flow-loop">
+            <span class="usine-dot usine-dot-mauve" aria-hidden="true"></span>
+            <span class="usine-loop-name">review-pr</span>
+            <span class="usine-brain">Claude Code · sonnet</span>
+          </div>
+          <div class="usine-flow-delta">
+            <span class="usine-delta-remove">- ready-for-review</span>
+            <span class="usine-delta-add">+ ready-to-merge</span>
+            <span class="usine-delta-add">+ needs-walkthrough</span>
+          </div>
+        </div>
+
+        <div class="usine-flow-connector" aria-hidden="true"></div>
+
+        <div class="usine-flow-node usine-flow-node-final">
+          <div class="usine-flow-row">
+            <span class="usine-label usine-label-mauve">ready-to-merge</span>
+            <span class="usine-meta">Walkthrough ready</span>
+          </div>
+          <div class="usine-flow-loop">
+            <span class="usine-dot usine-dot-green" aria-hidden="true"></span>
+            <span class="usine-loop-name">walkthrough</span>
+            <span class="usine-brain">balade · check passed</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="usine-split">
+    <div class="usine-split-col">
+      <h2>Start locally in essential mode</h2>
+      <p>
+        Use the Claude Code, Codex, or Pi login you already have. Set
+        <code>web_pages: essential</code> to open a focused workspace with only <strong>Overview</strong>,
+        project <strong>Board</strong>, <strong>Tasks</strong>, <strong>Loops</strong>, and the
+        supervisor inbox when enabled.
+      </p>
+      <a class="usine-inline-link" href="/get-started/quickstart/">Run your first local loop</a>
+    </div>
+
+    <div class="usine-split-col">
+      <h2>Scale out when you need it</h2>
+      <p>
+        Switch to <code>web_pages: all</code> without restarting to manage multiple agents, remote
+        workers (SSH, Boat, boxd, Hetzner, or Cloudflare sandboxes), credential gateways, member
+        roles, MCP tools, and merge statistics.
+      </p>
+      <a class="usine-inline-link" href="/guides/workers/">Explore workers and hosting</a>
+    </div>
+  </section>
+
+  <section class="usine-directory" aria-label="Documentation directory">
+    <div class="usine-dir-col">
+      <h3>Get started</h3>
+      <ul>
+        <li><a href="/get-started/quickstart/">Quickstart</a><span>Local essential-mode setup</span></li>
+        <li><a href="/get-started/concepts/">Concepts</a><span>Projects, loops, runs, workers</span></li>
+        <li><a href="/guides/run-usine-locally/">Run usine locally</a><span>Foreground, pinned, or stopped</span></li>
+        <li><a href="/guides/run-usine-on-windows/">Run on Windows</a><span>Ubuntu WSL2 setup</span></li>
+      </ul>
+    </div>
+
+    <div class="usine-dir-col">
+      <h3>Operate</h3>
+      <ul>
+        <li><a href="/guides/loops-and-agents/">Loops and Flow view</a><span>Edit loops and labels visually</span></li>
+        <li><a href="/guides/review-fix-loops/">Review, fix, and walkthroughs</a><span>CI waits and balade checks</span></li>
+        <li><a href="/guides/follow-a-run/">Follow a run</a><span>Task tabs, drawer, transcripts</span></li>
+        <li><a href="/guides/ask-the-supervisor/">Ask the supervisor</a><span>Conversations and grants</span></li>
+      </ul>
+    </div>
+
+    <div class="usine-dir-col">
+      <h3>Deploy and reference</h3>
+      <ul>
+        <li><a href="/guides/host-usine-on-linux/">Host on Linux</a><span>systemd, HTTPS, upgrades</span></li>
+        <li><a href="/reference/cli/">CLI reference</a><span>Commands, flags, environment</span></li>
+        <li><a href="/reference/configuration/settings/">Configuration</a><span>Settings, loops, workers, CEL</span></li>
+        <li><a href="/reference/operator-api/">Operator HTTP API</a><span>OpenAPI 3.1 and MCP tools</span></li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>(".usine-copy-btn")) {
+    button.addEventListener("click", async () => {
+      const text = button.dataset.copy;
+      if (!text) return;
+      await navigator.clipboard.writeText(text);
+      const label = button.querySelector(".usine-copy-label");
+      if (!label) return;
+      label.textContent = "Copied";
+      window.setTimeout(() => {
+        label.textContent = "Copy";
+      }, 1800);
+    });
+  }
+</script>
+
+<style>
+  :global(main:has(.usine-home) .content-panel:first-child) {
+    display: none;
+  }
+
+  :global(main:has(.usine-home) .content-panel) {
+    padding-top: 2rem;
+    border-top: 0;
+  }
+
+  :global(main:has(.usine-home) .sl-container) {
+    max-width: 72rem;
+  }
+
+  .usine-home {
+    display: flex;
+    flex-direction: column;
+    gap: 4rem;
+    padding-block: 1rem 2rem;
+  }
+
+  .usine-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+    gap: 3rem;
+    align-items: center;
+  }
+
+  .usine-hero-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+
+  .usine-hero-copy h1 {
+    margin: 0;
+    font-size: clamp(2rem, 3.6vw, 3rem);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    font-weight: 650;
+    color: var(--sl-color-white);
+    text-wrap: balance;
+  }
+
+  .usine-lead {
+    margin: 0;
+    font-size: 1.0625rem;
+    line-height: 1.6;
+    color: var(--sl-color-gray-1);
+    max-width: 52ch;
+  }
+
+  .usine-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 0.25rem;
+  }
+
+  .usine-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.5rem;
+    padding: 0.55rem 1.05rem;
+    border-radius: 7px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .usine-btn-primary {
+    background: var(--usine-mauve);
+    color: var(--sl-color-black);
+    border: 1px solid transparent;
+  }
+
+  .usine-btn-primary:hover {
+    background: color-mix(in srgb, var(--usine-mauve) 88%, var(--sl-color-white));
+  }
+
+  .usine-btn-secondary {
+    background: var(--sl-color-gray-6);
+    color: var(--sl-color-white);
+    border: 1px solid var(--usine-hairline-strong);
+  }
+
+  .usine-btn-secondary:hover {
+    border-color: var(--sl-color-accent);
+  }
+
+  .usine-install {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0.65rem 0.5rem 0.95rem;
+    border-radius: 8px;
+    border: 1px solid var(--usine-hairline-strong);
+    background: var(--sl-color-gray-6);
+    max-width: 30rem;
+  }
+
+  .usine-install-cmd {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-family: var(--sl-font-mono);
+    font-size: 0.84375rem;
+    color: var(--sl-color-white);
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .usine-prompt {
+    color: var(--usine-mauve);
+    user-select: none;
+  }
+
+  .usine-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+    padding: 0.35rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid var(--usine-hairline-strong);
+    background: var(--sl-color-bg);
+    color: var(--sl-color-gray-1);
+    font-family: var(--sl-font);
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .usine-copy-btn:hover {
+    color: var(--sl-color-white);
+    border-color: var(--sl-color-accent);
+  }
+
+  /* Flow preview */
+  .usine-flow-preview {
+    border: 1px solid var(--usine-hairline-strong);
+    border-radius: 10px;
+    background: var(--sl-color-gray-6);
+    overflow: hidden;
+  }
+
+  .usine-flow-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.65rem 1rem;
+    border-bottom: 1px solid var(--usine-hairline);
+    font-family: var(--sl-font-mono);
+    font-size: 0.75rem;
+    color: var(--sl-color-gray-2);
+  }
+
+  .usine-flow-project {
+    color: var(--sl-color-white);
+    font-weight: 500;
+  }
+
+  .usine-flow-mode {
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--usine-hairline-strong);
+    color: var(--sl-color-text-accent);
+  }
+
+  .usine-flow-track {
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .usine-flow-node {
+    padding: 0.8rem 0.9rem;
+    border-radius: 8px;
+    border: 1px solid var(--usine-hairline);
+    background: var(--sl-color-bg);
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .usine-flow-node-final {
+    border-color: color-mix(in srgb, var(--usine-mauve) 38%, transparent);
+  }
+
+  .usine-flow-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .usine-label {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    font-family: var(--sl-font-mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
+
+  .usine-label-green {
+    background: color-mix(in srgb, var(--usine-green) 16%, transparent);
+    color: var(--usine-green);
+  }
+
+  .usine-label-blue {
+    background: color-mix(in srgb, var(--usine-blue) 16%, transparent);
+    color: var(--usine-blue);
+  }
+
+  .usine-label-mauve {
+    background: color-mix(in srgb, var(--usine-mauve) 18%, transparent);
+    color: var(--sl-color-text-accent);
+  }
+
+  .usine-meta {
+    font-size: 0.75rem;
+    color: var(--sl-color-gray-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .usine-flow-loop {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.84rem;
+  }
+
+  .usine-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  .usine-dot-green {
+    background: var(--usine-green);
+  }
+
+  .usine-dot-mauve {
+    background: var(--usine-mauve);
+  }
+
+  .usine-loop-name {
+    font-family: var(--sl-font-mono);
+    font-weight: 600;
+    color: var(--sl-color-white);
+  }
+
+  .usine-brain {
+    color: var(--sl-color-gray-2);
+    font-size: 0.78rem;
+  }
+
+  .usine-flow-delta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-family: var(--sl-font-mono);
+    font-size: 0.72rem;
+  }
+
+  .usine-delta-remove {
+    color: var(--sl-color-gray-3);
+  }
+
+  .usine-delta-add {
+    color: var(--usine-green);
+  }
+
+  .usine-flow-connector {
+    width: 1px;
+    height: 16px;
+    margin-inline: auto;
+    background: var(--usine-hairline-strong);
+  }
+
+  /* Two-column split */
+  .usine-split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2.5rem;
+    padding-top: 2.5rem;
+    border-top: 1px solid var(--usine-hairline);
+  }
+
+  .usine-split-col {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .usine-split-col h2 {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 1.2rem;
+    color: var(--sl-color-white);
+  }
+
+  .usine-split-col p {
+    margin: 0;
+    color: var(--sl-color-gray-1);
+    line-height: 1.6;
+  }
+
+  .usine-inline-link {
+    width: fit-content;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--sl-color-text-accent);
+    text-decoration: none;
+  }
+
+  .usine-inline-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* Directory */
+  .usine-directory {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2.5rem;
+    padding-top: 2.5rem;
+    border-top: 1px solid var(--usine-hairline);
+  }
+
+  .usine-dir-col h3 {
+    margin: 0 0 0.85rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--sl-color-gray-2);
+    letter-spacing: 0.01em;
+  }
+
+  .usine-dir-col ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+
+  .usine-dir-col li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+
+  .usine-dir-col a {
+    width: fit-content;
+    font-weight: 500;
+    color: var(--sl-color-white);
+    text-decoration: none;
+  }
+
+  .usine-dir-col a:hover {
+    color: var(--sl-color-text-accent);
+  }
+
+  .usine-dir-col span {
+    font-size: 0.8125rem;
+    color: var(--sl-color-gray-2);
+  }
+
+  @media (max-width: 58rem) {
+    .usine-hero {
+      grid-template-columns: 1fr;
+      gap: 2rem;
+    }
+
+    .usine-split,
+    .usine-directory {
+      grid-template-columns: 1fr;
+      gap: 2rem;
+    }
+  }
+</style>

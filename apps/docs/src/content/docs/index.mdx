@@ -5,45 +5,9 @@ head:
   - tag: title
     content: usine documentation
 template: splash
-hero:
-  layout: banner
-  tagline: usine runs coding agents on GitHub issues and pull requests in the repositories you register. You define loops that select the work, then approve and follow runs in a web UI.
-  actions:
-    - text: Start the quickstart
-      link: /get-started/quickstart/
-    - text: Read the concepts
-      link: /get-started/concepts/
-      variant: secondary
+tableOfContents: false
 ---
 
-import { CardGrid, LinkCard } from "@astrojs/starlight/components";
-import { ContainerSection } from "lucode-starlight/components";
+import Home from "../../components/home.astro";
 
-<ContainerSection>
-
-## Guides
-
-<CardGrid>
-  <LinkCard
-    title="Write a loop"
-    description="Select issues or pull requests and give an agent its task."
-    href="/guides/write-a-loop/"
-  />
-  <LinkCard
-    title="Write an agent"
-    description="Choose a harness, model, and standing instructions."
-    href="/guides/write-an-agent/"
-  />
-  <LinkCard
-    title="Operate runs"
-    description="Approve work, follow an attempt, or retry a failed run."
-    href="/guides/follow-a-run/"
-  />
-  <LinkCard
-    title="Add a worker"
-    description="Run child sessions on another machine."
-    href="/guides/add-a-worker/"
-  />
-</CardGrid>
-
-</ContainerSection>
+<Home />

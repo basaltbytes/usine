@@ -2,13 +2,12 @@
 import starlight from "@astrojs/starlight";
 import { unified } from "@astrojs/markdown-remark";
 import { defineConfig } from "astro/config";
-import lucode from "lucode-starlight";
 import starlightLinksValidator from "starlight-links-validator";
-import { guideGroups } from "./sidebar.mjs";
 import starlightLlmsTxt from "starlight-llms-txt";
-import { redirects } from "./redirects.mjs";
 import rehypePele from "./diagrams/rehype.mjs";
 import { llmsOutput, pageSeparator } from "./llms/output.mjs";
+import { redirects } from "./redirects.mjs";
+import { guideGroups } from "./sidebar.mjs";
 
 const site = "https://docs.usine.dev";
 
@@ -22,25 +21,33 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "usine",
-      logo: { dark: "./src/assets/logo-dark.svg", light: "./src/assets/logo-light.svg" },
-      customCss: ["./src/styles/diagrams.css", "./src/styles/sidebar.css"],
+      logo: {
+        dark: "./src/assets/logo-dark.svg",
+        light: "./src/assets/logo-light.svg",
+      },
       description:
-        "usine runs coding agents on the GitHub issues and pull requests of the repositories an operator registers.",
-      plugins: [
-        lucode({
-          navLinks: [
-            { label: "Get started", link: "/get-started/" },
-            { label: "Run usine", link: "/guides/run-usine/" },
-            { label: "Guides", link: "/guides/overview/" },
-            { label: "Reference", link: "/reference/" },
-            { label: "GitHub", link: "https://github.com/basaltbytes/usine" },
-          ],
-          footerText:
-            "usine is licensed under AGPL-3.0. The source is on [GitHub](https://github.com/basaltbytes/usine).",
-        }),
-        starlightLinksValidator(),
-        starlightLlmsTxt({ pageSeparator }),
-      ],
+        "usine runs coding agents on GitHub issues and pull requests in the repositories you register.",
+      social: [{ icon: "github", label: "GitHub", href: "https://github.com/basaltbytes/usine" }],
+      customCss: ["./src/styles/theme.css", "./src/styles/diagrams.css"],
+      expressiveCode: {
+        themes: ["catppuccin-mocha", "catppuccin-latte"],
+        styleOverrides: {
+          borderRadius: "8px",
+          borderWidth: "1px",
+          codeFontFamily: "var(--sl-font-mono)",
+          codeFontSize: "0.84375rem",
+          codeLineHeight: "1.6",
+          codePaddingBlock: "0.875rem",
+          codePaddingInline: "1.125rem",
+          frames: {
+            shadowColor: "transparent",
+          },
+        },
+      },
+      components: {
+        Footer: "./src/components/footer.astro",
+      },
+      plugins: [starlightLinksValidator(), starlightLlmsTxt({ pageSeparator })],
       sidebar: [
         {
           label: "Get started",

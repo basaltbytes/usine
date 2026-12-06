@@ -21,8 +21,9 @@ const loadsQuickstart = (root: InstanceDirectory, route: QuickstartRoute) =>
   Effect.gen(function* () {
     const folder = yield* ConfigurationFolder;
     const instance = yield* folder.load(root);
+    expect(instance.config.settings.webPages).toEqual("essential");
     expect(instance.config.projects.map(({ id, repositories }) => ({ id, repositories }))).toEqual([
-      { id: "scratch", repositories: ["octo-quickstart/usine-scratch"] },
+      { id: "main", repositories: ["YOUR_ORG/YOUR_REPO"] },
     ]);
     expect(instance.config.workers.map(({ name, kind }) => ({ name, kind }))).toEqual([
       { name: "local", kind: "local" },
@@ -38,7 +39,7 @@ const loadsQuickstart = (root: InstanceDirectory, route: QuickstartRoute) =>
       },
     ]);
     expect(instance.loops.map(({ name, agent, approval }) => ({ name, agent, approval }))).toEqual([
-      { name: "scratch/first-pr", agent: "developer", approval: "required" },
+      { name: "main/implement-issue", agent: "developer", approval: "required" },
     ]);
     expect(instance.warnings).toEqual([]);
   });
@@ -52,7 +53,7 @@ for (const route of quickstartRoutes) {
       const exitCode = yield* spawner.exitCode(
         ChildProcess.make("sh", ["-c", bootstrapCommand(route)], {
           cwd: home,
-          env: { HOME: home, GITHUB_LOGIN: "octo-quickstart" },
+          env: { HOME: home },
           extendEnv: true,
           stdin: "ignore",
           stdout: "ignore",
@@ -64,12 +65,10 @@ for (const route of quickstartRoutes) {
       const committed = (file: string) => fs.readFileString(`${bootstrap}/${file}`);
       const written = (file: string) => fs.readFileString(`${root}/${file}`);
       expect(yield* written(".gitignore")).toEqual(".usine/\n.env\n");
-      expect(yield* written("usine.yaml")).toEqual(
-        (yield* committed("usine.yaml")).replaceAll("YOUR_GITHUB_LOGIN", "octo-quickstart"),
-      );
+      expect(yield* written("usine.yaml")).toEqual(yield* committed("usine.yaml"));
       expect(yield* written("agents/developer.md")).toEqual(developerAgent(route));
-      expect(yield* written("projects/scratch/loops/first-pr.md")).toEqual(
-        yield* committed("projects/scratch/loops/first-pr.md"),
+      expect(yield* written("projects/main/loops/implement-issue.md")).toEqual(
+        yield* committed("projects/main/loops/implement-issue.md"),
       );
       yield* loadsQuickstart(root, route);
     }).pipe(
@@ -79,13 +78,13 @@ for (const route of quickstartRoutes) {
   );
 }
 
-it.effect("rejects an invalid quickstart file: projects/scratch/loops/first-pr.md", () =>
+it.effect("rejects an invalid quickstart file: projects/main/loops/implement-issue.md", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const folder = yield* ConfigurationFolder;
     const directory = yield* fs.makeTempDirectoryScoped();
     const root = InstanceDirectory.make(directory);
-    const file = "projects/scratch/loops/first-pr.md";
+    const file = "projects/main/loops/implement-issue.md";
     yield* fs.copy(bootstrap, root);
     yield* fs.writeFileString(`${root}/${file}`, "invalid: true\n");
     const failure = yield* folder.load(root).pipe(Effect.flip);

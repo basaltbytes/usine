@@ -14,6 +14,6 @@ agent: developer
 
 Complete issue #{{ item.number }}: {{ item.title }}.
 
-Create a branch, make the requested README change, commit it, and push it.
-Open a non-draft pull request whose body includes `Closes #{{ item.number }}`.
-Do not merge it. Return the pull request URL.
+Create a branch, implement the issue following the repository instructions,
+run local checks, and push your commits. Open a non-draft pull request whose
+body includes `Closes #{{ item.number }}`. Do not merge it.

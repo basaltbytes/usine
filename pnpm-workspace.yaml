@@ -64,6 +64,3 @@ minimumReleaseAgeExclude:
   - "@earendil-works/pi-mcp@1.2.0"
   - '@balade/core@0.22.0'
   - '@balade/viewer@0.22.0'
-
-patchedDependencies:
-  lucode-starlight@1.0.0: patches/lucode-starlight@1.0.0.patch

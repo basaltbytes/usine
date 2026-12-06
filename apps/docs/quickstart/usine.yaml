@@ -2,10 +2,10 @@ version: 2
 settings:
   web_pages: essential
 repos:
-  - name: YOUR_GITHUB_LOGIN/usine-scratch
+  - name: YOUR_ORG/YOUR_REPO
 projects:
-  - id: scratch
-    name: Scratch
-    repositories: [YOUR_GITHUB_LOGIN/usine-scratch]
+  - id: main
+    name: Main
+    repositories: [YOUR_ORG/YOUR_REPO]
     labels:
       - name: ready-for-agent
