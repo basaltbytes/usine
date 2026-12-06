@@ -65,8 +65,9 @@ it("renders a hostile walkthrough under the production CSP without running scrip
     [...host.querySelectorAll("[data-mermaid]")].map((diagram) =>
       diagram.getAttribute("data-mermaid"),
     );
-  // The viewer refuses a diagram with HTML labels, and draws the one with click callbacks.
-  await expect.poll(diagrams, { timeout: 20_000 }).toEqual(["unavailable", "drawn"]);
+  // The viewer draws both diagrams: HTML in a label draws as text, and a click callback or link
+  // draws as its node's label only. The assertions below hold for what it drew.
+  await expect.poll(diagrams, { timeout: 20_000 }).toEqual(["drawn", "drawn"]);
   for (const link of host.querySelectorAll("a")) link.click();
   for (const element of host.querySelectorAll("[onclick], g.clickable, .node")) {
     element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
