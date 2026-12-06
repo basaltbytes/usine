@@ -61,7 +61,7 @@ Confirm that none of the printed paths start with `/mnt/`. A `/mnt/` path runs a
 
 ## Prepare the instance
 
-Follow [quickstart](/get-started/quickstart/) steps 1 through 4 in the Ubuntu terminal to install the CLI and harness, sign in, create the scratch repository, and write the bootstrap files (including essential mode).
+Follow [quickstart](/get-started/quickstart/) steps 1 and 2 in the Ubuntu terminal to install usine and create the local instance files in essential mode. Make sure your coding agent (Claude Code, Codex, or Pi) is installed and signed in inside Ubuntu.
 
 Keep the instance folder in the Linux filesystem (such as `~/usine-instance`). `usine up` refuses folders on a Windows drive (`/mnt/c/...`), because Windows drives cannot enforce `0600` permissions on credential files or safe SQLite locking.
 
@@ -81,7 +81,7 @@ Always use `http://127.0.0.1:7331`, not `http://localhost:7331`, because the Git
 
 ## Finish setup and connect the credential
 
-Complete step 6 of the [quickstart](/get-started/quickstart/) in your Windows browser:
+Complete step 3 of the [quickstart](/get-started/quickstart/) in your Windows browser:
 
 - **Connect Claude**: open the displayed authorization URL in your Windows browser, sign in, and paste the code into usine.
 - **Connect ChatGPT**: open the sign-in URL in your Windows browser and enter the device code.

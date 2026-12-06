@@ -1,4 +1,4 @@
-/** A harness the quickstart's developer agent can run on, with an example model for it. */
+/** A local-worker harness the quickstart's developer agent can run on, with an example model. */
 export interface QuickstartRoute {
   /** The tab label and the harness name in prose. */
   readonly label: string;
@@ -8,9 +8,9 @@ export interface QuickstartRoute {
   readonly model: string;
 }
 
-/** One route per maintained harness, in the order the quickstart tabs show them. */
+/** One route per local harness, in the order the quickstart tabs show them. */
 export const quickstartRoutes: ReadonlyArray<QuickstartRoute> = [
-  { label: "Pi", harness: "pi", model: "openrouter/openai/gpt-6-astra" },
   { label: "Claude Code", harness: "claude", model: "sonnet" },
   { label: "Codex", harness: "codex", model: "gpt-6-astra" },
+  { label: "Pi", harness: "pi", model: "openrouter/openai/gpt-6-astra" },
 ];

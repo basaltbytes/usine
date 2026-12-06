@@ -1,5 +1,5 @@
 import developer from "../../quickstart/agents/developer.md?raw";
-import loop from "../../quickstart/projects/scratch/loops/first-pr.md?raw";
+import loop from "../../quickstart/projects/main/loops/implement-issue.md?raw";
 import settings from "../../quickstart/usine.yaml?raw";
 import type { QuickstartRoute } from "./routes.ts";
 
@@ -10,22 +10,24 @@ export const developerAgent = (route: QuickstartRoute): string =>
     .replace(/^model: .*$/mu, `model: ${route.model}`);
 
 /**
- * Returns the shell command that writes the bootstrap files for `route` to
- * `~/usine-instance`. The command reads the GitHub login from `$GITHUB_LOGIN`.
+ * Returns the shell command that writes the local essential-mode bootstrap files
+ * for `route` to `~/usine-instance`.
  */
 export const bootstrapCommand = (route: QuickstartRoute): string =>
   [
-    "mkdir -p ~/usine-instance/agents ~/usine-instance/projects/scratch/loops",
+    "mkdir -p ~/usine-instance/agents ~/usine-instance/projects/main/loops",
     "cd ~/usine-instance",
     "printf '.usine/\\n.env\\n' > .gitignore",
-    "cat > usine.yaml <<YAML",
-    settings.replaceAll("YOUR_GITHUB_LOGIN", "$GITHUB_LOGIN").trimEnd(),
+    "",
+    "cat > usine.yaml <<'YAML'",
+    settings.trimEnd(),
     "YAML",
+    "",
     "cat > agents/developer.md <<'AGENT'",
     developerAgent(route).trimEnd(),
     "AGENT",
-    "cat > projects/scratch/loops/first-pr.md <<'LOOP'",
+    "",
+    "cat > projects/main/loops/implement-issue.md <<'LOOP'",
     loop.trimEnd(),
     "LOOP",
-    "ls agents projects/scratch/loops",
   ].join("\n");

@@ -1,0 +1,399 @@
+/* usine docs theme — Catppuccin Mocha (dark) and Catppuccin Latte (light), matching apps/web/DESIGN.md */
+
+:root {
+  --sl-font: "Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --sl-font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --sl-content-width: 50rem;
+  --sl-sidebar-width: 17.5rem;
+  --sl-text-body: 0.96875rem;
+  --sl-line-height: 1.65;
+  --sl-line-height-headings: 1.25;
+
+  /* Catppuccin Mocha (dark default) */
+  --usine-crust: #11111b;
+  --usine-mantle: #181825;
+  --usine-base: #1e1e2e;
+  --usine-surface0: #313244;
+  --usine-surface1: #45475a;
+  --usine-surface2: #585b70;
+  --usine-overlay1: #7f849c;
+  --usine-subtext0: #a6adc8;
+  --usine-subtext1: #bac2de;
+  --usine-text: #cdd6f4;
+  --usine-mauve: #cba6f7;
+  --usine-blue: #89b4fa;
+  --usine-green: #a6e3a1;
+  --usine-peach: #fab387;
+  --usine-red: #f38ba8;
+  --usine-hairline: rgb(255 255 255 / 8%);
+  --usine-hairline-strong: rgb(255 255 255 / 14%);
+
+  --sl-color-white: var(--usine-text);
+  --sl-color-gray-1: var(--usine-subtext1);
+  --sl-color-gray-2: var(--usine-subtext0);
+  --sl-color-gray-3: var(--usine-overlay1);
+  --sl-color-gray-4: var(--usine-surface2);
+  --sl-color-gray-5: var(--usine-surface0);
+  --sl-color-gray-6: var(--usine-mantle);
+  --sl-color-black: var(--usine-crust);
+
+  --sl-color-bg: var(--usine-base);
+  --sl-color-bg-nav: var(--usine-mantle);
+  --sl-color-bg-sidebar: var(--usine-mantle);
+  --sl-color-bg-inline-code: var(--usine-surface0);
+  --sl-color-hairline: var(--usine-hairline);
+  --sl-color-hairline-light: var(--usine-hairline);
+  --sl-color-hairline-shade: var(--usine-hairline);
+
+  --sl-color-accent-low: #2a243d;
+  --sl-color-accent: var(--usine-mauve);
+  --sl-color-accent-high: #e6d4fc;
+  --sl-color-text-accent: var(--usine-mauve);
+
+  --sl-color-blue: var(--usine-blue);
+  --sl-color-green: var(--usine-green);
+  --sl-color-orange: var(--usine-peach);
+  --sl-color-purple: var(--usine-mauve);
+  --sl-color-red: var(--usine-red);
+}
+
+:root[data-theme="light"] {
+  /* Catppuccin Latte */
+  --usine-crust: #dce0e8;
+  --usine-mantle: #e6e9ef;
+  --usine-base: #eff1f5;
+  --usine-surface0: #ccd0da;
+  --usine-surface1: #bcc0cc;
+  --usine-surface2: #acb0be;
+  --usine-overlay1: #8c8fa1;
+  --usine-subtext0: #6c6f85;
+  --usine-subtext1: #5c5f77;
+  --usine-text: #4c4f69;
+  --usine-mauve: #8839ef;
+  --usine-blue: #1e66f5;
+  --usine-green: #40a02b;
+  --usine-peach: #fe640b;
+  --usine-red: #d20f39;
+  --usine-hairline: rgb(76 79 105 / 11%);
+  --usine-hairline-strong: rgb(76 79 105 / 20%);
+
+  --sl-color-white: var(--usine-text);
+  --sl-color-gray-1: var(--usine-subtext1);
+  --sl-color-gray-2: var(--usine-subtext0);
+  --sl-color-gray-3: var(--usine-overlay1);
+  --sl-color-gray-4: var(--usine-surface1);
+  --sl-color-gray-5: var(--usine-surface0);
+  --sl-color-gray-6: var(--usine-mantle);
+  --sl-color-black: #ffffff;
+
+  --sl-color-bg: #fafbfd;
+  --sl-color-bg-nav: #f4f6fa;
+  --sl-color-bg-sidebar: #f4f6fa;
+  --sl-color-bg-inline-code: #e8ecf3;
+  --sl-color-hairline: var(--usine-hairline);
+  --sl-color-hairline-light: var(--usine-hairline);
+  --sl-color-hairline-shade: var(--usine-hairline);
+
+  --sl-color-accent-low: #efe5fd;
+  --sl-color-accent: var(--usine-mauve);
+  --sl-color-accent-high: #5e1ec4;
+  --sl-color-text-accent: #7329d9;
+
+  --sl-color-blue: var(--usine-blue);
+  --sl-color-green: var(--usine-green);
+  --sl-color-orange: var(--usine-peach);
+  --sl-color-purple: var(--usine-mauve);
+  --sl-color-red: var(--usine-red);
+}
+
+/* Browser surfaces */
+::selection {
+  background: color-mix(in srgb, var(--usine-mauve) 26%, transparent);
+  color: var(--sl-color-white);
+}
+
+:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-color: var(--sl-color-gray-4) transparent;
+  scrollbar-width: thin;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Header and sidebar */
+header.header {
+  border-bottom: 1px solid var(--usine-hairline);
+}
+
+.site-title {
+  gap: 0.55rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--sl-color-white);
+}
+
+.sidebar-pane {
+  border-inline-end: 1px solid var(--usine-hairline);
+}
+
+.sidebar-content a {
+  border-radius: 6px;
+}
+
+.sidebar-content a[aria-current="page"] {
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-accent-high);
+  font-weight: 600;
+}
+
+@media (max-width: 50rem) {
+  .sidebar-content a,
+  .sidebar-content summary {
+    min-height: 2.75rem;
+    display: flex;
+    align-items: center;
+  }
+}
+
+/* Typography and reading rhythm */
+.sl-markdown-content h1,
+.sl-markdown-content h2,
+.sl-markdown-content h3,
+.sl-markdown-content h4,
+h1#_top {
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.sl-markdown-content h2 {
+  margin-top: 2.5rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--usine-hairline);
+}
+
+.sl-markdown-content h3 {
+  margin-top: 1.75rem;
+}
+
+.sl-markdown-content a:not([class]) {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--sl-color-text-accent) 45%, transparent);
+}
+
+.sl-markdown-content a:not([class]):hover {
+  text-decoration-color: var(--sl-color-text-accent);
+}
+
+.sl-markdown-content :not(pre) > code {
+  border-radius: 4px;
+  border: 1px solid var(--usine-hairline);
+  padding: 0.12rem 0.35rem;
+  font-size: 0.85em;
+}
+
+/* Tables */
+.sl-markdown-content table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-markdown-content th {
+  font-weight: 600;
+  text-align: left;
+  background: var(--sl-color-gray-6);
+  border-bottom: 1px solid var(--usine-hairline-strong);
+}
+
+.sl-markdown-content td,
+.sl-markdown-content th {
+  padding: 0.6rem 0.75rem;
+  border-color: var(--usine-hairline);
+}
+
+/* Expressive Code: clean surface, horizontal scroll, no clipping, always-visible copy button */
+.sl-markdown-content .expressive-code {
+  margin-block: 1.25rem;
+  max-width: 100%;
+}
+
+.expressive-code .frame {
+  box-shadow: none;
+  border: 1px solid var(--usine-hairline-strong);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* Remove decorative macOS traffic-light dots from terminal frames */
+.sl-markdown-content .expressive-code .frame.is-terminal .header::before {
+  display: none;
+}
+
+/* Hide empty terminal titlebars so untitled shell commands stay compact */
+.sl-markdown-content .expressive-code .frame.is-terminal:not(.has-title) {
+  --button-spacing: 0.45rem;
+}
+
+.sl-markdown-content .expressive-code .frame.is-terminal:not(.has-title) .header {
+  display: none;
+}
+
+.sl-markdown-content .expressive-code .frame.is-terminal.has-title .header {
+  justify-content: flex-start;
+  padding-inline: 1rem;
+  min-height: 2.25rem;
+  background: var(--sl-color-gray-6);
+  border: 0;
+}
+
+.sl-markdown-content .expressive-code .frame.is-terminal .title {
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+  color: var(--sl-color-gray-2);
+}
+
+.sl-markdown-content .expressive-code pre {
+  overflow-x: auto;
+  border: 0;
+}
+
+/* Keep the copy button always discoverable on desktop and touch devices */
+.sl-markdown-content .expressive-code .frame .copy button {
+  opacity: 0.8;
+  border-radius: 6px;
+}
+
+.sl-markdown-content .expressive-code .frame .copy button:hover,
+.sl-markdown-content .expressive-code .frame .copy button:focus-visible {
+  opacity: 1;
+}
+
+/* Clean Starlight Tabs — single hairline bar, no double borders, full code width */
+.sl-markdown-content starlight-tabs {
+  display: block;
+  margin-block: 1.5rem;
+}
+
+.sl-markdown-content starlight-tabs .tablist-wrapper {
+  overflow-x: auto;
+  border-bottom: 1px solid var(--usine-hairline-strong);
+}
+
+.sl-markdown-content starlight-tabs [role="tablist"] {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.sl-markdown-content starlight-tabs .tab {
+  margin: 0;
+}
+
+.sl-markdown-content starlight-tabs .tab > [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.5rem 0.9rem;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--sl-color-gray-2);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.sl-markdown-content starlight-tabs .tab > [role="tab"]:hover {
+  color: var(--sl-color-white);
+}
+
+.sl-markdown-content starlight-tabs .tab > [role="tab"][aria-selected="true"] {
+  color: var(--sl-color-white);
+  border-bottom-color: var(--sl-color-accent);
+  font-weight: 600;
+}
+
+.sl-markdown-content starlight-tabs [role="tabpanel"] {
+  margin-top: 1rem;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+/* Asides */
+.sl-markdown-content .starlight-aside {
+  border-radius: 8px;
+  border: 1px solid var(--usine-hairline-strong);
+  border-inline-start-width: 1px;
+}
+
+/* Pagination wrap on narrow viewports */
+.pagination-links {
+  gap: 0.75rem;
+}
+
+.pagination-links a {
+  border-radius: 8px;
+  border-color: var(--usine-hairline-strong);
+  min-width: 0;
+}
+
+.pagination-links .link-title {
+  overflow-wrap: anywhere;
+}
+
+/* Splash landing page container */
+[data-has-hero] .content-panel {
+  border-top: 0;
+}
+
+[data-has-hero] .sl-container {
+  max-width: 72rem;
+}
+
+.usine-footer-meta {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--usine-hairline);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  font-size: 0.8125rem;
+  color: var(--sl-color-gray-2);
+}
+
+.usine-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.usine-footer-meta a {
+  color: var(--sl-color-gray-1);
+  text-decoration: none;
+}
+
+.usine-footer-meta a:hover {
+  color: var(--sl-color-white);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

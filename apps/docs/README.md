@@ -1,6 +1,6 @@
 # @usine/docs
 
-The documentation site uses [Astro Starlight](https://starlight.astro.build) and the Lucode theme. Cloudflare serves the static build at <https://docs.usine.dev>.
+The documentation site uses [Astro Starlight](https://starlight.astro.build) with a custom Catppuccin Mocha/Latte theme matching `apps/web/DESIGN.md`. Cloudflare serves the static build at <https://docs.usine.dev>.
 
 Give coding agents [llms.txt](https://docs.usine.dev/llms.txt) for a page index and links to the full and abridged documentation.
 
@@ -28,7 +28,7 @@ Link to site routes, such as `/guides/follow-a-run/`. Update `astro.config.mjs` 
 
 `sidebar.mjs` lists guides in five task groups. Add each guide to its group and link it from that group's overview page. `node --test scripts/docs/sidebar.test.mjs` from the repository root compares the sidebar with every file under `guides/` and checks group overview links. The root `pnpm test` includes this check.
 
-The pnpm patch for `lucode-starlight` reuses its recursive sidebar renderer in the mobile menu so nested groups remain accessible. It gives menu links and disclosure controls a minimum height of 44 pixels and lets pagination links wrap on narrow screens. After generating the site, the build checks that both the desktop sidebar and mobile drawer render every group and its guide links. Keep this check when updating the theme.
+Custom styling lives in `src/styles/theme.css` (palette tokens, typography, clean tabs, Expressive Code copy controls, and 44-pixel mobile menu targets) and `src/components/home.astro` (landing page). After generating the site, `test/built-navigation.mjs` verifies that Starlight's `#starlight__sidebar` renders every guide group and its links.
 
 A fenced `mermaid` code block renders to SVG at build time with [Pele](https://pele.run/). The rehype plugin in `diagrams/rehype.mjs` runs for Markdown and MDX through Astro's unified processor. Invalid diagrams fail the build with the page path, fence position, and Pele error. Diagram colors use Starlight theme tokens through `--pele-*` variables in `src/styles/diagrams.css`, so switching themes updates the SVG through CSS.
 
@@ -36,7 +36,7 @@ Diagrams retain their measured label sizes. Wide diagrams scroll inside a keyboa
 
 `node scripts/docs/check.mjs` checks every Markdown and MDX page for issue references and historical wording. The root `pnpm check` runs it, and `pnpm test` tests rejection with fixture pages. Quickstart files in `quickstart/` are imported directly by the quickstart page; edit them instead of duplicating examples. Their parser tests run in the docs build.
 
-The quickstart shows one developer agent route per harness: Pi, Claude Code, and Codex. `src/quickstart/routes.ts` lists each route's harness and example model, and `src/quickstart/bootstrap.ts` builds each route's bootstrap command. The bootstrap test runs each command and loads the folder it writes, and `test/built-quickstart.mjs` checks that each tab of the built page shows its route's harness and model. Keep the login instructions, the routes, and the bootstrap files aligned.
+The quickstart shows one developer agent route per local harness: Claude Code, Codex, and Pi. `src/quickstart/routes.ts` lists each route's harness and example model, and `src/quickstart/bootstrap.ts` builds each route's bootstrap command. The bootstrap test runs each command and loads the folder it writes, and `test/built-quickstart.mjs` checks that each tab of the built page shows its route's harness and model. Keep the login instructions, the routes, and the bootstrap files aligned.
 
 ## OpenAPI
 

@@ -1,6 +1,6 @@
 ---
-harness: codex
-model: gpt-6-astra
+harness: claude
+model: sonnet
 effort: medium
 ---
 

@@ -68,7 +68,7 @@ For a single-developer local instance, **essential mode** (`settings.web_pages: 
 
 4. Open the printed sign-in link (if it expires, run `usine sign-in-link` in another terminal from the instance folder). In setup, create the GitHub App, install it on your repository, sign in with GitHub, connect your model provider under **Provider connections**, optionally save the **Supervisor** section, and select **Open usine**.
 
-5. Open `<Project> > Loops` to create your first loop in the Flow view, or follow the [quickstart](/get-started/quickstart/) for a guided end-to-end pull request in a scratch repository.
+5. Open `<Project> > Loops` to create your first loop in the Flow view, or follow the [quickstart](/get-started/quickstart/) to start with a ready-made `implement-issue` loop.
 
 To switch to the full web UI later (for editing agents, adding remote workers, managing members, or viewing statistics), run `usine config edit settings instance`, change `web_pages: essential` to `web_pages: all`, and save. Open browser tabs update without a reload. As an instance admin, you can also return to `/setup` in essential mode to update provider connections or configure the supervisor.
 
