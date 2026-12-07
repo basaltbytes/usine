@@ -10,7 +10,7 @@ import type {
 } from "@usine/core/attempt/salvage";
 import type { RepositoryName } from "@usine/core/repository";
 import { harvestFacts, harvestPostedComments } from "@usine/core/step/harvest";
-import type { BotAccount, GatewayCredentialKind, MachineId } from "@usine/core/worker";
+import type { WriterAccount, GatewayCredentialKind, MachineId } from "@usine/core/worker";
 import { Deferred, Effect, Exit, Option, Ref, Scope } from "effect";
 import { Digest } from "effect/crypto";
 import { childEnvironment } from "../child-environment.ts";
@@ -27,6 +27,7 @@ import {
 } from "../executor.ts";
 import { keyedLockFor } from "../keyed-lock.ts";
 import { prepareOutputs, readOutputs } from "../outputs.ts";
+import { scrubbedCompletion, scrubbedSink } from "./scrub.ts";
 import type { AcquiredAttempt } from "../prepared-attempt.ts";
 import {
   CheckoutDisposition,
@@ -112,8 +113,10 @@ export interface CheckoutAccess {
   readonly git: (
     operation: "prepare" | "cleanup",
     args: ReadonlyArray<string>,
-    author: BotAccount,
+    author: WriterAccount,
   ) => Effect.Effect<string, ExecutorError>;
+  /** Replaces every token issued for the access in `text`. */
+  readonly scrub: (text: string) => string;
 }
 
 /** The access that a preparation holds until the Attempt is released. */
@@ -122,7 +125,7 @@ export interface PreparationAccess extends CheckoutAccess {
    * Returns how this preparation creates, discards, and removes the checkout, with `author` as
    * the author and committer of its git commands.
    */
-  readonly checkout: (author: BotAccount) => CheckoutOps<ExecutorError>;
+  readonly checkout: (author: WriterAccount) => CheckoutOps<ExecutorError>;
   /**
    * Runs once the checkout exists, before the step outputs are prepared, such as a check of the
    * brain where the children run.
@@ -271,7 +274,7 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
       access.inCheckout(operation, command, args, Option.none()).pipe(Effect.map(lines));
 
   const accessGit =
-    (access: CheckoutAccess, author: BotAccount): CheckoutGit =>
+    (access: CheckoutAccess, author: WriterAccount): CheckoutGit =>
     (operation, args) =>
       access.git(operation, args, author);
 
@@ -325,7 +328,7 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
     attempt: AttemptRecovery,
     place: AttemptPlace,
     record: RecoverySink<E>["salvage"],
-    commitAuthor: Effect.Effect<BotAccount, A>,
+    commitAuthor: Effect.Effect<WriterAccount, A>,
   ) {
     const fields = fieldsOf(attempt, place);
     const { worktree } = fields;
@@ -399,7 +402,7 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
   const recover = Effect.fn(span("recover"))(function* <E, A>(
     attempt: AttemptRecovery,
     record: RecoverySink<E>,
-    commitAuthor: Effect.Effect<BotAccount, A>,
+    commitAuthor: Effect.Effect<WriterAccount, A>,
     locate: Effect.Effect<Option.Option<RecoveredPlace>, ExecutorError, Scope.Scope>,
   ) {
     yield* Effect.annotateCurrentSpan(recoveryFields(attempt));
@@ -650,12 +653,14 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
       });
       return {
         workspace,
-        launch: (io: AttemptChannel.Sink) =>
+        launch: (sink: AttemptChannel.Sink) =>
           Effect.scoped(
             Effect.gen(function* () {
+              // A token that a command printed never reaches the stored transcript or result.
+              const io = scrubbedSink(sink, access.scrub);
               // The RunSpec's brain, also on a reattachment.
               const children = yield* access.children(spec, io);
-              return yield* session.launch(workspace, io, {
+              const completion = yield* session.launch(workspace, io, {
                 host: children.host,
                 machine: children.machine,
                 environment: childEnvironment(
@@ -681,6 +686,7 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
                 keepUntilStopped: provisioned.keepUntilStopped,
                 reconcileKept: (record) => reconcileKept(request, place, record),
               });
+              return yield* scrubbedCompletion(completion, access.scrub);
             }),
           ),
         salvaged: Deferred.await(salvaged),

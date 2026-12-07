@@ -11,7 +11,7 @@ import { hostLoginLockLayer, CheckoutRequest, Executor } from "@usine/executor";
 import { layer as localExecutorLayer } from "@usine/executor/local";
 import { Config, ConfigProvider, Effect, FileSystem, Layer, Option } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { testBotAccount } from "../support/github-app.ts";
+import { testWriterAccount } from "../support/github-app.ts";
 import {
   aloneOnItem,
   credentialLayer,
@@ -106,7 +106,7 @@ fi
           maxAttemptTokens: Option.none(),
           salvageRef: SalvageRef.make("usine/salvage/provider-homes/1"),
           resume: Option.none(),
-          commitAuthor: testBotAccount,
+          commitAuthor: testWriterAccount,
         });
         yield* Effect.gen(function* () {
           const executor = yield* Executor;

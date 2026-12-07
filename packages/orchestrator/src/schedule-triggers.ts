@@ -47,6 +47,7 @@ import {
   submissionLogFields,
   triggerSubmission,
 } from "./trigger-submission.ts";
+import { GitHubIdentity } from "@usine/github/identity";
 
 /** The maximum concurrent submissions, kept small to avoid piling up SQLite write transactions. */
 const FANOUT_CONCURRENCY = 4;
@@ -261,6 +262,7 @@ export class ScheduleTriggers extends Context.Service<
       const bus = yield* ChangeBus;
       const config = yield* ConfigParser;
       const expressions = yield* ExpressionEngine;
+      const identity = yield* GitHubIdentity;
       const runs = yield* RunEngine;
       const loops = yield* LoopControl;
       const latestCycle = yield* Ref.make(Option.none<ScheduleCycle>());
@@ -310,7 +312,7 @@ export class ScheduleTriggers extends Context.Service<
 
         const dedupKey = eventKey(due.loop, due.repository, due.scheduledAt);
         const task = yield* config.renderPrompt(due.loop, context);
-        const submission = yield* triggerSubmission(expressions, {
+        const submission = yield* triggerSubmission(expressions, identity.kind, {
           cycleGeneration: CycleGeneration.make(0),
           agent: due.agent,
           dedupKey,

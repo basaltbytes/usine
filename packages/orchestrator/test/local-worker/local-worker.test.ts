@@ -18,7 +18,7 @@ import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
 import { Run, RunId } from "@usine/core/run";
 import { Step } from "@usine/core/step";
-import { WorkerName } from "@usine/core/worker";
+import { WorkerName, WriterAccount, WriterAccountId } from "@usine/core/worker";
 import {
   hostLoginLockLayer,
   CheckoutRequest,
@@ -67,9 +67,8 @@ import {
   worksFor,
 } from "@usine/durable/testing";
 import { fixedConfigLayer } from "../support/current-instance.ts";
-import { testAppLayer, testBotAccount, withAppIdentity } from "../support/github-app.ts";
+import { testAppLayer, testWriterAccount, withAppIdentity } from "../support/github-app.ts";
 import { GitHubIdentity, PersonalWriter } from "@usine/github/identity";
-import { GitHubUserId } from "@usine/core/access";
 import { OperatorLogin } from "@usine/core/operator";
 import { alwaysHoldsLayer } from "../support/polling.ts";
 import { declaredWorkers, runView } from "../../src/operator/projection.ts";
@@ -617,7 +616,7 @@ describe("local worker", () => {
                 maxAttemptTokens: Option.none(),
                 salvageRef: SalvageRef.make(`usine/salvage/prepare-${phase}/1`),
                 resume: Option.none(),
-                commitAuthor: testBotAccount,
+                commitAuthor: testWriterAccount,
               }),
             );
             if (phase === "diagnostic") {
@@ -703,7 +702,7 @@ describe("local worker", () => {
             maxAttemptTokens: Option.none(),
             salvageRef: SalvageRef.make("usine/salvage/unlaunched/1"),
             resume: Option.none(),
-            commitAuthor: testBotAccount,
+            commitAuthor: testWriterAccount,
           });
           const prepared = yield* Effect.scoped(
             Effect.gen(function* () {
@@ -912,6 +911,7 @@ describe("local worker", () => {
                 "GH_CONFIG_DIR",
                 "GH_PROMPT_DISABLED",
                 "USINE_GITHUB_TOKEN_FILE",
+                "USINE_GITHUB_USERNAME",
                 "GIT_CONFIG_COUNT",
                 "GIT_CONFIG_KEY_0",
                 "GIT_CONFIG_VALUE_0",
@@ -978,7 +978,7 @@ describe("local worker", () => {
   );
 
   it.effect(
-    "commits as the App's bot on every Worker kind, passes the Run's CI requirement and outcome labels, fails an Attempt whose bot can't be read before preparation, and acquires no checkout when preparation fails",
+    "commits as the App's bot on every Worker kind and as the operator with a personal identity, passes the Run's CI requirement and outcome labels, fails an Attempt whose bot can't be read before preparation, and acquires no checkout when preparation fails",
     () =>
       Effect.gen(function* () {
         const missing = InstallationDiscoveryError.make({
@@ -999,11 +999,14 @@ describe("local worker", () => {
             workerToken: () => Effect.die("unused"),
           }),
         );
-        // Attempts don't run with a personal identity until its commits have an author.
         const personal = Layer.mock(GitHubIdentity)({
+          kind: "personal",
           writer: Effect.succeed(
             PersonalWriter.make({
-              account: { login: OperatorLogin.make("octocat"), id: GitHubUserId.make(583231) },
+              account: WriterAccount.make({
+                login: OperatorLogin.make("octocat"),
+                id: WriterAccountId.make(583231),
+              }),
             }),
           ),
         });
@@ -1013,7 +1016,12 @@ describe("local worker", () => {
           ["exe.dev", testAppLayer, [["exe-dev-github-integration[bot]", author]], "InfraFailure"],
           ["local", testAppLayer, [["usine-test[bot]", author]], "InfraFailure"],
           ["local", unreadableApp, [], "AgentFailure"],
-          ["local", personal, [], "AgentFailure"],
+          [
+            "local",
+            personal,
+            [["octocat", "583231+octocat@users.noreply.github.com"]],
+            "InfraFailure",
+          ],
         ] as const;
         for (const [kind, app, expected, failure] of cases) {
           const requested: Array<CheckoutRequest> = [];
@@ -1107,16 +1115,14 @@ describe("local worker", () => {
             ),
           );
           const writers: ReadonlyArray<ReadonlyArray<string | null>> = requested.map(
-            ({ botLogin, commitAuthor }) => [
-              Option.getOrNull(Option.map(botLogin, (login): string => login)),
+            ({ writerLogin, commitAuthor }) => [
+              Option.getOrNull(Option.map(writerLogin, (login): string => login)),
               commitAuthor.noreplyEmail,
             ],
           );
           assert.deepStrictEqual(writers, expected);
           assert.isTrue(requested.every(({ requiresCi }) => requiresCi));
           assert.strictEqual(failed._tag, failure);
-          if (app === personal)
-            assert.strictEqual(failed.message, "Attempts don't run with a personal identity yet.");
           // The engine reconciles a checkout kept for a reattachment until preparation acquires it
           // (#180).
           assert.deepStrictEqual(acquired, []);

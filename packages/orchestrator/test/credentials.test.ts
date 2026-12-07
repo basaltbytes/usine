@@ -1,33 +1,26 @@
 import { assert, describe, it } from "@effect/vitest";
-import { GitHubUserId } from "@usine/core/access";
 import { AttemptId } from "@usine/core/attempt";
 import type { LoopPermissions } from "@usine/core/loop";
-import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
-import { CredentialProvider } from "@usine/executor";
-import { AppSlug, GitHubApiError } from "@usine/github/github-app";
+import { WorkerName, type WorkerKind } from "@usine/core/worker";
+import { CredentialProvider, type CredentialWorker } from "@usine/executor";
+import { GitHubApiError } from "@usine/github/github-app";
 import {
-  AppWriter,
   type GitHubError,
   GitHubIdentity,
-  PersonalWriter,
   RepositoryToken,
   RepositoryUnreachableError,
 } from "@usine/github/identity";
 import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { gitHubCredentialLayer } from "../src/credentials.ts";
-import { testBotAccount } from "./support/github-app.ts";
+import { PERSONAL_TOKEN, testPersonalIdentity } from "./support/github-app.ts";
 
 const repository = RepositoryName.make("acme/demo");
+const local: CredentialWorker = { name: WorkerName.make("local"), kind: "local" };
 
-const appWriter = AppWriter.make({ slug: AppSlug.make("usine-test"), account: testBotAccount });
-
-const provider = (
-  repositoryToken: GitHubIdentity["Service"]["repositoryToken"],
-  writer: GitHubIdentity["Service"]["writer"] = Effect.succeed(appWriter),
-) =>
+const provider = (repositoryToken: GitHubIdentity["Service"]["repositoryToken"]) =>
   gitHubCredentialLayer.pipe(
-    Layer.provide(Layer.mock(GitHubIdentity)({ repositoryToken, writer })),
+    Layer.provide(Layer.mock(GitHubIdentity)({ kind: "app", repositoryToken })),
   );
 
 describe("GitHub credential provider", () => {
@@ -36,11 +29,20 @@ describe("GitHub credential provider", () => {
       const requested: Array<LoopPermissions> = [];
       return yield* Effect.gen(function* () {
         const credentials = yield* CredentialProvider;
-        const read = yield* credentials.issue(repository, AttemptId.make("review/1"), "read");
-        const write = yield* credentials.issue(repository, AttemptId.make("implement/1"), "write");
+        const read = yield* credentials.issue(
+          repository,
+          AttemptId.make("review/1"),
+          "read",
+          local,
+        );
+        const write = yield* credentials.issue(repository, AttemptId.make("implement/1"), "write", {
+          name: WorkerName.make("eu-one"),
+          kind: "ssh",
+        });
         assert.deepStrictEqual(requested, ["read", "write"]);
         assert.strictEqual(Redacted.value(read.value), "ghs_read");
         assert.strictEqual(Redacted.value(write.value), "ghs_write");
+        assert.strictEqual(write.username, "x-access-token");
       }).pipe(
         Effect.provide(
           provider((_repository, permissions) =>
@@ -59,10 +61,82 @@ describe("GitHub credential provider", () => {
   );
 });
 
+describe("GitHub credential provider with a personal identity", () => {
+  it.effect(
+    "gives an Attempt on a local Worker the operator's token, with the operator's login as user name",
+    () => {
+      const personal = testPersonalIdentity();
+      return Effect.gen(function* () {
+        const credentials = yield* CredentialProvider;
+        const credential = yield* credentials.issue(
+          repository,
+          AttemptId.make("implement/1"),
+          "write",
+          local,
+        );
+        assert.strictEqual(Redacted.value(credential.value), PERSONAL_TOKEN);
+        assert.strictEqual(credential.username, "octocat");
+      }).pipe(Effect.provide(gitHubCredentialLayer.pipe(Layer.provide(personal.layer))));
+    },
+  );
+
+  it.effect(
+    "keeps the identity's token when the executor wipes an Attempt's credential, for the next Attempt and for usine's requests",
+    () => {
+      const personal = testPersonalIdentity();
+      return Effect.gen(function* () {
+        const credentials = yield* CredentialProvider;
+        const identity = yield* GitHubIdentity;
+        const first = yield* credentials.issue(
+          repository,
+          AttemptId.make("implement/1"),
+          "write",
+          local,
+        );
+        // The executor wipes each issued credential when its Attempt's scope closes.
+        Redacted.wipeUnsafe(first.value);
+        assert.throws(() => Redacted.value(first.value));
+        const next = yield* identity.repositoryToken(repository, "write");
+        assert.strictEqual(Redacted.value(next.value), PERSONAL_TOKEN);
+        const second = yield* credentials.issue(
+          repository,
+          AttemptId.make("implement/2"),
+          "write",
+          local,
+        );
+        assert.strictEqual(Redacted.value(second.value), PERSONAL_TOKEN);
+        assert.strictEqual(Redacted.value((yield* identity.token).value), PERSONAL_TOKEN);
+      }).pipe(Effect.provide(gitHubCredentialLayer.pipe(Layer.provideMerge(personal.layer))));
+    },
+  );
+
+  it.effect.each(["ssh", "cloudflare", "exe.dev"] satisfies ReadonlyArray<WorkerKind>)(
+    "refuses the operator's token to an Attempt on a %s Worker",
+    (kind) => {
+      const personal = testPersonalIdentity();
+      return Effect.gen(function* () {
+        const failure = yield* CredentialProvider.use((credentials) =>
+          credentials.issue(repository, AttemptId.make("implement/1"), "write", {
+            name: WorkerName.make("remote"),
+            kind,
+          }),
+        ).pipe(Effect.flip);
+        assert.strictEqual(failure.reason, "refused");
+        assert.strictEqual(
+          failure.message,
+          `No worker token for "acme/demo": a personal identity gives its GitHub token only to Attempts on local workers, and worker remote is ${kind}.`,
+        );
+        // Building the identity read the account; the refusal read no repository.
+        assert.deepStrictEqual(personal.requests, ["/user"]);
+      }).pipe(Effect.provide(gitHubCredentialLayer.pipe(Layer.provide(personal.layer))));
+    },
+  );
+});
+
 describe("GitHub credential provider failures", () => {
   const issue = (failure: GitHubError | RepositoryUnreachableError) =>
     CredentialProvider.use((credentials) =>
-      credentials.issue(repository, AttemptId.make("implement/1"), "write"),
+      credentials.issue(repository, AttemptId.make("implement/1"), "write", local),
     ).pipe(Effect.flip, Effect.provide(provider(() => Effect.fail(failure))));
 
   it.effect("reports a mint GitHub refuses as refused, with GitHub's reason", () =>
@@ -97,41 +171,6 @@ describe("GitHub credential provider failures", () => {
         failure.message,
         'Could not create a worker token for "acme/demo": Could not send the request to GitHub',
       );
-    }),
-  );
-
-  it.effect("refuses an Attempt the token of a personal identity", () =>
-    Effect.gen(function* () {
-      const requested: Array<RepositoryName> = [];
-      const failure = yield* CredentialProvider.use((credentials) =>
-        credentials.issue(repository, AttemptId.make("implement/1"), "write"),
-      ).pipe(
-        Effect.flip,
-        Effect.provide(
-          provider(
-            (requestedRepository) =>
-              Effect.sync(() => {
-                requested.push(requestedRepository);
-                return RepositoryToken.make({
-                  value: Redacted.make("gho_operator"),
-                  expiresAt: DateTime.makeUnsafe(900_000),
-                  username: "octocat",
-                });
-              }),
-            Effect.succeed(
-              PersonalWriter.make({
-                account: { login: OperatorLogin.make("octocat"), id: GitHubUserId.make(583231) },
-              }),
-            ),
-          ),
-        ),
-      );
-      assert.strictEqual(failure.reason, "refused");
-      assert.strictEqual(
-        failure.message,
-        `No worker token for "acme/demo": Attempts don't run with a personal identity yet.`,
-      );
-      assert.deepStrictEqual(requested, []);
     }),
   );
 

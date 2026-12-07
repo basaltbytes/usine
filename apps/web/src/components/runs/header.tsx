@@ -26,6 +26,7 @@ import { runStateLine } from "~/lib/runs/strings";
 import { type RunItem, runHeaderItems, runItem } from "~/lib/runs/item";
 import { cn } from "~/lib/utils";
 import { UsageFact } from "~/components/runs/usage";
+import { PersonalTokenLine } from "~/components/runs/personal-token";
 import { RunWho } from "~/components/runs/who";
 import { TextTooltip } from "~/components/text-tooltip";
 
@@ -174,6 +175,7 @@ export const RunHeader = ({
           {run.approvalReason !== null && (
             <span className="basis-full text-xs wrap-anywhere">{run.approvalReason}</span>
           )}
+          <PersonalTokenLine token={detail.personalToken} />
         </>
       }
       actions={actions}

@@ -551,6 +551,8 @@ describe("SSH Worker behind a Gateway", () => {
         const [attached] = yield* attachmentsInForce;
         assert(attached !== undefined);
         assert.deepStrictEqual(credentials.permissions, ["read"]);
+        // The attachment's token is for an SSH Worker, which a personal identity's token never reaches.
+        assert.deepStrictEqual(credentials.workers, [{ name: request.worker, kind: "ssh" }]);
         yield* prepared.launch(sink).pipe(Effect.flip);
         assert(given !== undefined);
         // The Gateway's own entries come first, and the token's header stays in entry 0.

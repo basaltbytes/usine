@@ -26,7 +26,7 @@ import { ReleaseVersion } from "@usine/core/upgrade";
 import { CapacityWait, UpgradeDrain, UpgradeWait } from "@usine/engine/engine";
 import { WebhookHealth } from "../src/webhooks.ts";
 import { testAppLayer, withAppIdentity } from "./support/github-app.ts";
-import type { GitHubIdentity } from "@usine/github/identity";
+import { GitHubIdentity, PersonalWriter } from "@usine/github/identity";
 import { pollingTestLayer } from "./support/polling.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import {
@@ -78,7 +78,13 @@ import { RunId, Run } from "@usine/core/run";
 import { ApprovalSource, RunApproval } from "@usine/core/run/approval";
 import { StepName, Step } from "@usine/core/step";
 import { StepResult } from "@usine/core/step/result";
-import { SshDestination, WorkerCredentialHolder, WorkerName } from "@usine/core/worker";
+import {
+  SshDestination,
+  WorkerCredentialHolder,
+  WorkerName,
+  WriterAccount,
+  WriterAccountId,
+} from "@usine/core/worker";
 import { AgentFile } from "@usine/config/agent";
 import { GitHubLabelName } from "@usine/core/label";
 import { IssueTrigger, PullRequestTrigger } from "@usine/config/trigger";
@@ -766,7 +772,7 @@ const testLayer = (
       ),
   });
   const history = Layer.succeed(GitHubItemHistory)({
-    appChanges: () => Effect.die("unused"),
+    writerChanges: () => Effect.die("unused"),
   });
   const boardMoves = Layer.succeed(BoardMoves)({
     record: (move) => Effect.sync(() => recordedMoves.push(move)),
@@ -972,6 +978,72 @@ describe("Operator", () => {
         );
         const granted = yield* withheldNeeds("granted");
         assert.deepStrictEqual(granted, []);
+      }),
+  );
+
+  it.effect(
+    "names the operator's token and the Run's access in a Run's detail with a personal identity only",
+    () =>
+      Effect.gen(function* () {
+        const app = yield* GitHubApp.pipe(Effect.provide(testAppLayer));
+        const personal = Layer.merge(
+          Layer.succeed(GitHubApp)(app),
+          Layer.mock(GitHubIdentity)({
+            kind: "personal",
+            writer: Effect.succeed(
+              PersonalWriter.make({
+                account: WriterAccount.make({
+                  login: OperatorLogin.make("octocat"),
+                  id: WriterAccountId.make(583231),
+                }),
+              }),
+            ),
+          }),
+        );
+        const readOnly = RunSnapshot.make({ ...snapshot, permissions: "read" });
+        const detailWith = (identity: Layer.Layer<GitHubApp | GitHubIdentity>) =>
+          Effect.gen(function* () {
+            const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+            const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+            const reads = yield* Ref.make(0);
+            const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+            return yield* Operator.use((operator) => operator.detail(runId)).pipe(
+              Effect.provide(
+                testLayer(
+                  approved,
+                  moved,
+                  reads,
+                  revision,
+                  readOnly,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  identity,
+                ).pipe(Layer.provide(fixtureCurrentInstance)),
+              ),
+            );
+          });
+        const withApp = yield* detailWith(testAppLayer);
+        assert.isNull(withApp.personalToken);
+        const withPersonal = yield* detailWith(personal);
+        assert.deepStrictEqual(
+          withPersonal.personalToken === null
+            ? null
+            : {
+                login: withPersonal.personalToken.login,
+                permissions: withPersonal.personalToken.permissions,
+              },
+          { login: "octocat", permissions: "read" },
+        );
       }),
   );
 

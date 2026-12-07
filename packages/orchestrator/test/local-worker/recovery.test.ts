@@ -1,20 +1,19 @@
 import { harnessesLive } from "@usine/agents/harness/node";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { GitHubUserId } from "@usine/core/access";
 import { AttemptId } from "@usine/core/attempt";
-import { AgentFailure } from "@usine/core/attempt/failure";
 import { SalvageRef } from "@usine/core/attempt/salvage";
 import { InstanceDirectory } from "@usine/core/instance";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
-import { WorkerName } from "@usine/core/worker";
-import { DateTime, Effect, Exit, FileSystem, Layer, Option, Redacted, Result } from "effect";
-import { hostLoginLockLayer, CredentialProvider, Executor } from "@usine/executor";
+import { WorkerName, WriterAccount, WriterAccountId } from "@usine/core/worker";
+import { Effect, FileSystem, Layer, Option, Result } from "effect";
+import { CheckoutRequest, CredentialProvider, Executor, hostLoginLockLayer } from "@usine/executor";
 import { layer } from "@usine/executor/local";
 import { stubAttemptRuntime, StubStorage } from "@usine/durable/testing";
-import { GitHubIdentity, PersonalWriter, RepositoryToken } from "@usine/github/identity";
 import {
+  COMMENT,
+  LATER_COMMENT,
   inProcess,
   located,
   parentFailed,
@@ -25,7 +24,16 @@ import {
   stopMidAttempt,
   withStand,
 } from "../../../executor/test/checkout/support.ts";
+import {
+  WORKER as SSH_WORKER,
+  aloneOnItem,
+  fakeMachine,
+  request as sshRequest,
+  runtime as sshRuntime,
+  writesCredential,
+} from "../../../executor/test/ssh/support.ts";
 import { gitHubCredentialLayer } from "../../src/credentials.ts";
+import { testPersonalIdentity } from "../support/github-app.ts";
 
 const attempt = (worker: string, number: number) => ({
   attemptId: AttemptId.make(`closed/run/${number}`),
@@ -58,6 +66,25 @@ const executorLayer = (root: string, fileSystem: FileSystem.FileSystem) =>
     Layer.provide(hostLoginLockLayer),
     Layer.provide(Layer.succeed(FileSystem.FileSystem)(fileSystem)),
   );
+
+describe("local credential sweep", () => {
+  it.live("removes the Attempt credentials that an earlier process left when it starts", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-credential-sweep-" });
+      const credentials = `${root}/.usine/credentials`;
+      // A crashed process left an Attempt's credential folder, with a token that may not expire.
+      yield* fs.makeDirectory(`${credentials}/attempt-left`, { recursive: true });
+      yield* fs.writeFileString(`${credentials}/attempt-left/token`, "gho_left-by-a-crash");
+      yield* fs.makeDirectory(`${root}/.usine/workers`, { recursive: true });
+      yield* Executor.pipe(Effect.provide(executorLayer(root, fs)));
+      const left = yield* fs.readDirectory(credentials);
+      assert.deepStrictEqual(left, []);
+      const workers = yield* fs.exists(`${root}/.usine/workers`);
+      assert.isTrue(workers);
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+  );
+});
 
 describe("local checkout reconciliation", () => {
   it.live("lists a Worker's attempts once without probing its historical checkouts", () =>
@@ -150,54 +177,97 @@ describe("local checkout reconciliation", () => {
 });
 
 describe("recovery with a personal identity", () => {
+  const operator = WriterAccount.make({
+    login: OperatorLogin.make("octocat"),
+    id: WriterAccountId.make(583231),
+  });
+  const operatorRequest = CheckoutRequest.make({
+    ...request,
+    writerLogin: Option.some(operator.login),
+    commitAuthor: operator,
+  });
+
   it.live(
-    "gives no token to the comment harvest of an open Attempt whose parent failed before the restart",
+    "gives the operator's token to the comment harvest of an open Attempt on a local Worker whose parent failed",
     () =>
       withStand((stand) =>
         Effect.gen(function* () {
           const storage = new StubStorage();
-          yield* stopMidAttempt(stand, storage);
-          yield* postSignedComments(stand);
-          const requested: Array<RepositoryName> = [];
-          const personal = Layer.mock(GitHubIdentity)({
-            writer: Effect.succeed(
-              PersonalWriter.make({
-                account: { login: OperatorLogin.make("octocat"), id: GitHubUserId.make(583231) },
-              }),
-            ),
-            repositoryToken: (repository) =>
-              Effect.sync(() => {
-                requested.push(repository);
-                return RepositoryToken.make({
-                  value: Redacted.make("gho_operator"),
-                  expiresAt: DateTime.makeUnsafe(900_000),
-                  username: "octocat",
-                });
-              }),
-          });
-          const refusal = AgentFailure.make({
-            message: "Attempts don't run with a personal identity yet.",
-          });
-          yield* inProcess(
+          yield* stopMidAttempt(stand, storage, operatorRequest);
+          // The operator's own comment has no Agent signature, so it stays out.
+          yield* postSignedComments(stand, "octocat");
+          const personal = testPersonalIdentity();
+          const harvested = yield* inProcess(
             stand,
             {
               storage,
               runtime: parentFailed,
-              credentials: gitHubCredentialLayer.pipe(Layer.provide(personal)),
+              credentials: gitHubCredentialLayer.pipe(Layer.provide(personal.layer)),
             },
             ({ lifecycle, placeFor }) =>
               Effect.gen(function* () {
-                const { comments, salvaged, sink } = recoverySink();
-                const exit = yield* lifecycle
-                  .recover(recovery(), sink, Effect.fail(refusal), located(placeFor(request)))
-                  .pipe(Effect.exit);
-                assert(Exit.isFailure(exit));
-                assert.deepStrictEqual(comments, []);
-                assert.deepStrictEqual(salvaged, []);
+                const { comments, sink } = recoverySink();
+                yield* lifecycle.recover(
+                  recovery(),
+                  sink,
+                  Effect.succeed(operator),
+                  located(placeFor(operatorRequest)),
+                );
+                return comments;
               }),
           );
-          assert.deepStrictEqual(requested, []);
+          assert.deepStrictEqual(harvested, [
+            `issue-comment ${COMMENT}`,
+            `issue-comment ${LATER_COMMENT}`,
+          ]);
+          assert.deepStrictEqual(personal.requests, ["/user", "/repos/acme/demo"]);
+          // gh and git in the harvest authenticate as the operator.
+          const listing = stand.spawned.filter(({ command }) => command === "gh").at(-1);
+          assert.strictEqual(listing?.environment["USINE_GITHUB_USERNAME"], "octocat");
         }),
       ),
+  );
+
+  it.effect(
+    "refuses the operator's token to the salvage of a crashed Attempt on an SSH Worker",
+    () => {
+      const machine = fakeMachine();
+      machine.state.cacheExists = true;
+      machine.state.salvage = "dirty";
+      const personal = testPersonalIdentity();
+      const credentials = {
+        minted: [],
+        permissions: [],
+        workers: [],
+        layer: gitHubCredentialLayer.pipe(Layer.provide(personal.layer)),
+      };
+      return Effect.gen(function* () {
+        const executor = yield* Executor;
+        const failure = yield* executor
+          .recover(
+            {
+              attemptId: sshRequest.attemptId,
+              repository: sshRequest.repository,
+              worker: SSH_WORKER,
+              ref: sshRequest.salvageRef,
+              permissions: "write",
+              succeeded: false,
+              open: false,
+              rejected: Option.none(),
+            },
+            { salvage: () => Effect.void, comments: () => Effect.void, windows: aloneOnItem() },
+            Effect.succeed(operator),
+          )
+          .pipe(Effect.flip);
+        assert.strictEqual(failure._tag, "CredentialUnavailableError");
+        if (failure._tag === "CredentialUnavailableError") {
+          assert.strictEqual(failure.reason, "refused");
+          assert.include(failure.message, `worker ${SSH_WORKER} is ssh`);
+        }
+        assert.isFalse(machine.state.calls.some(({ line }) => writesCredential(line)));
+        assert.strictEqual(machine.state.credentials.size, 0);
+        assert.deepStrictEqual(personal.requests, ["/user"]);
+      }).pipe(Effect.scoped, Effect.provide(sshRuntime(machine, credentials)));
+    },
   );
 });

@@ -19,6 +19,7 @@ import { BaseRefHead, type BaseRefName, EntityTag, GitHubPolling } from "@usine/
 import { Effect, Layer, Option, Schema } from "effect";
 import { LabelReconciler } from "../../src/label-reconciler.ts";
 import { PollingTriggers } from "../../src/polling-triggers.ts";
+import { appIdentityKind } from "./github-app.ts";
 
 const baseRefHeadAt = (baseRefName: BaseRefName, revision: number) =>
   BaseRefHead.make({
@@ -204,6 +205,7 @@ export const pollingTestLayer = (
     runs,
     loopControlLayer(states),
     Layer.succeed(GitHubPolling, github),
+    appIdentityKind,
   );
   return PollingTriggers.layer.pipe(Layer.provide(ciMonitor), Layer.provide(dependencies));
 };

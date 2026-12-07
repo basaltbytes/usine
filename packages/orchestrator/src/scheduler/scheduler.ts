@@ -16,7 +16,7 @@ import {
   CheckoutRequest,
   Executor,
   ExecutorError,
-  githubBotLogin,
+  writerLoginFor,
   type MachineHold,
   type WorkerMachines,
 } from "@usine/executor";
@@ -219,18 +219,13 @@ const validateWorkers = (
 
 const brainLabel = ({ harness, model, effort }: BrainSpec) => `${harness}/${model}/${effort}`;
 
-/** Returns the Attempt's failure for an unreadable bot account. A refusal isn't retried. */
-const botAccountFailure = (error: GitHubError) => {
-  const message = `Can't read the GitHub App's bot account, which authors the attempt's commits: ${error.message}`;
+/** Returns the Attempt's failure for an unreadable writer account. A refusal isn't retried. */
+const writerAccountFailure = (error: GitHubError) => {
+  const message = `Can't read the GitHub account that authors the attempt's commits: ${error.message}`;
   return isRefusal(error)
     ? AgentFailure.make({ message })
     : InfraFailure.make({ message, cause: error });
 };
-
-/** The failure of every Attempt while the instance acts on GitHub with a personal identity. */
-const personalIdentityFailure = AgentFailure.make({
-  message: "Attempts don't run with a personal identity yet.",
-});
 
 /**
  * Why the scheduler removes a Worker from its executor: `Removed` for a Worker that startup or an
@@ -928,16 +923,16 @@ export const stepExecutorLayer = (
       });
 
       /**
-       * Returns the App's bot account, which authors every Attempt's commits. Fails every Attempt
-       * with a personal identity.
+       * Returns the account that authors every Attempt's commits: the App's bot account, or the
+       * operator's account with a personal identity.
        */
       const commitAuthorFor = (attemptId: AttemptId) =>
         identity.writer.pipe(
           Effect.tapError((error) =>
             Effect.logWarning(
               isRefusal(error)
-                ? "Could not read the App's bot account, which authors the Attempt's commits; the Attempt fails without an automatic retry"
-                : "Could not read the App's bot account, which authors the Attempt's commits; the Attempt fails with an infrastructure failure, which is retried",
+                ? "Could not read the GitHub writer account, which authors the Attempt's commits; the Attempt fails without an automatic retry"
+                : "Could not read the GitHub writer account, which authors the Attempt's commits; the Attempt fails with an infrastructure failure, which is retried",
               {
                 attemptId,
                 errorTag: error._tag,
@@ -945,24 +940,16 @@ export const stepExecutorLayer = (
               },
             ),
           ),
-          Effect.mapError(botAccountFailure),
-          Effect.flatMap((writer) =>
-            writer._tag === "AppWriter"
-              ? Effect.succeed(writer.account)
-              : Effect.logWarning(
-                  "Refused the Attempt: Attempts don't run with a personal identity yet",
-                  { attemptId, login: writer.account.login },
-                ).pipe(Effect.andThen(Effect.fail(personalIdentityFailure))),
-          ),
+          Effect.mapBoth({ onFailure: writerAccountFailure, onSuccess: ({ account }) => account }),
         );
 
-      // Every Worker kind commits as the App's bot account; only exe.dev writes to GitHub through
-      // another bot.
+      // Every Worker kind commits as the identity's writer account; only exe.dev writes to GitHub
+      // through another bot.
       const writerFor = Effect.fn("WorkerScheduler.writer")(function* (attemptId: AttemptId) {
         yield* Effect.annotateCurrentSpan({ attemptId });
         const commitAuthor = yield* commitAuthorFor(attemptId);
-        const botLogin = githubBotLogin(executor.kind, commitAuthor.login);
-        return { commitAuthor, botLogin };
+        const writerLogin = writerLoginFor(executor.kind, commitAuthor.login);
+        return { commitAuthor, writerLogin };
       });
 
       const execute: StepExecutor["Service"]["execute"] = Effect.fn("WorkerScheduler.execute")(
@@ -976,7 +963,7 @@ export const stepExecutorLayer = (
             reattach: execution.reattach,
           });
           const { settings } = (yield* instances.get).config;
-          const { commitAuthor, botLogin } = yield* writerFor(execution.attempt.id);
+          const { commitAuthor, writerLogin } = yield* writerFor(execution.attempt.id);
           yield* machineForAttempt(execution);
           const prepared = yield* executor
             .prepare(
@@ -998,7 +985,7 @@ export const stepExecutorLayer = (
                 salvageRef: salvageRefFor(execution.run.id, execution.attempt.number),
                 resume: execution.resume,
                 reattach: execution.reattach,
-                botLogin: Option.some(botLogin),
+                writerLogin: Option.some(writerLogin),
                 requiresCi: execution.requiresCi,
                 commitAuthor,
               }),

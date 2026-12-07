@@ -7,7 +7,8 @@ import { TokenCount } from "@usine/core/agent/session";
 import { AttemptId, AttemptNumber, AttemptTask, ProviderRetry } from "@usine/core/attempt";
 import { OperatorAction, SessionTarget } from "@usine/core/attempt/channel";
 import { ItemKey } from "@usine/core/item";
-import { LoopName, OutcomeName } from "@usine/core/loop";
+import { LoopName, LoopPermissions, OutcomeName } from "@usine/core/loop";
+import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
@@ -238,6 +239,23 @@ export class UnconfirmedStopView extends Schema.Class<
   worker: WorkerName,
 }) {}
 
+/**
+ * The operator's own GitHub token, which a personal identity gives every Attempt on a local
+ * Worker. Unlike an App token, it reaches every repository of the account and doesn't expire.
+ */
+export class PersonalTokenView extends Schema.Class<
+  PersonalTokenView,
+  Brand.Brand<"@usine/orchestrator/operator/run/PersonalTokenView">
+>("@usine/orchestrator/PersonalTokenView")({
+  /** The login of the account whose token the Attempts use. */
+  login: OperatorLogin,
+  /**
+   * The Run's repository access. GitHub doesn't enforce `read` on this token: only the checkout's
+   * pre-push hook refuses pushes, and nothing refuses writes through the GitHub API.
+   */
+  permissions: LoopPermissions,
+}) {}
+
 /** A Run with its triggering Event payload, a page of its transcript, and its usage. */
 export class RunDetailView extends Schema.Class<
   RunDetailView,
@@ -290,4 +308,8 @@ export class RunDetailView extends Schema.Class<
    * null.
    */
   machine: Schema.NullOr(MachineView).pipe(Schema.withConstructorDefault(Effect.succeed(null))),
+  /** The token of the Run's Attempts when usine acts on GitHub as a personal identity, or null. */
+  personalToken: Schema.NullOr(PersonalTokenView).pipe(
+    Schema.withConstructorDefault(Effect.succeed(null)),
+  ),
 }) {}

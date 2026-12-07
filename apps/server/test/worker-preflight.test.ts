@@ -18,7 +18,7 @@ import { LoopName } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
-import { BotAccount, BotLogin, BotUserId, WorkerName } from "@usine/core/worker";
+import { WriterAccount, BotLogin, WriterAccountId, WorkerName } from "@usine/core/worker";
 import { RunEngine, Submission } from "@usine/engine/engine";
 import { layer as engineLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
@@ -153,12 +153,13 @@ it.live(
           registerWorkers: () => Effect.void,
         });
         const app = Layer.mock(GitHubIdentity)({
+          kind: "app",
           writer: Effect.succeed(
             AppWriter.make({
               slug: AppSlug.make("usine-test"),
-              account: BotAccount.make({
+              account: WriterAccount.make({
                 login: BotLogin.make("usine-test[bot]"),
-                id: BotUserId.make(4242),
+                id: WriterAccountId.make(4242),
               }),
             }),
           ),

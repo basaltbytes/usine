@@ -92,7 +92,7 @@ import type {
 } from "./merge/merge.ts";
 import { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 export { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
-import type { GitHubError } from "@usine/github/identity";
+import { type GitHubError, GitHubIdentity } from "@usine/github/identity";
 import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result } from "effect";
 import { readBoardItems } from "../board/selection.ts";
@@ -540,6 +540,7 @@ const makeDismissals = <E extends TargetErrors>(
 
 const makeOperator = Effect.gen(function* () {
   const expressions = yield* ExpressionEngine;
+  const identity = yield* GitHubIdentity;
   const workerStatus = yield* WorkerStatus;
   const budgets = yield* CycleBudgets;
   const observation = yield* OperatorObservation;
@@ -783,6 +784,7 @@ const makeOperator = Effect.gen(function* () {
         step: loop.step,
         ...(yield* approvalFor(
           expressions,
+          identity.kind,
           loop,
           { name: current.repository },
           current.event.payload,
@@ -1397,6 +1399,7 @@ export {
   RunSummaryView,
   RunDurationView,
   RunDetailView,
+  PersonalTokenView,
   UnconfirmedStopView,
   EditAndRetry,
   LoopNotFoundError,

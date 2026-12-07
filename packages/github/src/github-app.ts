@@ -1,6 +1,6 @@
 import type { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
-import { BotAccount, BotLogin, BotUserId } from "@usine/core/worker";
+import { WriterAccount, BotLogin, WriterAccountId } from "@usine/core/worker";
 import {
   Clock,
   Context,
@@ -78,7 +78,7 @@ const InstallationResponse = Schema.Struct({
 
 const InstallationsResponse = Schema.Array(InstallationResponse);
 
-const UserResponse = Schema.Struct({ login: BotLogin, id: BotUserId });
+const UserResponse = Schema.Struct({ login: BotLogin, id: WriterAccountId });
 
 const RepositoryResponse = Schema.Struct({
   id: RepositoryId,
@@ -142,7 +142,7 @@ export class GitHubApp extends Context.Service<
      * Returns the App's bot account, `<slug>[bot]`, read from GitHub's users API once per App
      * slug.
      */
-    readonly botAccount: Effect.Effect<BotAccount, GitHubAppError>;
+    readonly botAccount: Effect.Effect<WriterAccount, GitHubAppError>;
     /**
      * Returns the shared installation-wide token for orchestrator operations. Renews it when
      * five minutes or less remain, sharing one discovery and mint across concurrent callers.
@@ -429,7 +429,7 @@ export class GitHubApp extends Context.Service<
       );
 
       const botAccountRef = yield* SynchronizedRef.make(
-        Option.none<{ readonly appSlug: AppSlug; readonly account: BotAccount }>(),
+        Option.none<{ readonly appSlug: AppSlug; readonly account: WriterAccount }>(),
       );
 
       const botAccount = Effect.suspend(() =>
@@ -439,7 +439,7 @@ export class GitHubApp extends Context.Service<
             const { appSlug } = installation;
             yield* Effect.annotateCurrentSpan({ appSlug });
             if (Option.isSome(current) && current.value.appSlug === appSlug) {
-              const kept: [BotAccount, typeof current] = [current.value.account, current];
+              const kept: [WriterAccount, typeof current] = [current.value.account, current];
               return kept;
             }
             const user = yield* fetchJson(
@@ -449,13 +449,13 @@ export class GitHubApp extends Context.Service<
               ).pipe(authorized(token.value)),
               UserResponse,
             );
-            const account = BotAccount.make(user);
+            const account = WriterAccount.make(user);
             yield* Effect.logInfo("Read the App's bot account", {
               appSlug,
               login: account.login,
               id: account.id,
             });
-            const stored: [BotAccount, typeof current] = [
+            const stored: [WriterAccount, typeof current] = [
               account,
               Option.some({ appSlug, account }),
             ];

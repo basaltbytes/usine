@@ -104639,6 +104639,16 @@
                 "type": "null"
               }
             ]
+          },
+          "personalToken": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/_usine_orchestrator_PersonalTokenViewEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -104654,7 +104664,29 @@
           "duration",
           "usage",
           "unconfirmedStop",
-          "machine"
+          "machine",
+          "personalToken"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_orchestrator_PersonalTokenViewEncoded": {
+        "type": "object",
+        "properties": {
+          "login": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$"
+          },
+          "permissions": {
+            "type": "string",
+            "enum": [
+              "write",
+              "read"
+            ]
+          }
+        },
+        "required": [
+          "login",
+          "permissions"
         ],
         "additionalProperties": false
       },

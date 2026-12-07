@@ -14,6 +14,7 @@ import {
   harvestPostedComments,
 } from "../src/step/harvest.ts";
 import type { StepResultFact } from "../src/step/result.ts";
+import { OperatorLogin } from "../src/operator.ts";
 import { BotLogin } from "../src/worker.ts";
 
 const BASE = CommitSha.make("a".repeat(40));
@@ -841,6 +842,37 @@ describe("harvesting an Attempt's facts", () => {
         );
         assert.include(commands, VIEWER);
         assert.deepStrictEqual(comments(facts), [["issue-comment", comment]]);
+      }),
+  );
+
+  it.effect(
+    "keeps the signed comments of the operator's login with a personal identity, and leaves out the operator's own",
+    () =>
+      Effect.gen(function* () {
+        const signedComment = "https://github.com/acme/demo/issues/12#issuecomment-50";
+        const comment = (url: string, body: string) => ({
+          html_url: url,
+          body,
+          user: { login: "octocat" },
+          created_at: "2026-10-19T12:01:00Z",
+          updated_at: "2026-10-19T12:01:00Z",
+        });
+        const { facts, commands } = yield* harvest(
+          [],
+          NEVER_ASKED,
+          [
+            [
+              ISSUE_COMMENTS,
+              pages(
+                comment(signedComment, signed("Done.")),
+                comment("https://github.com/acme/demo/issues/12#issuecomment-51", "I'll check."),
+              ),
+            ],
+          ],
+          { ...itemRun("issues/12"), botLogin: Option.some(OperatorLogin.make("octocat")) },
+        );
+        assert.notInclude(commands, VIEWER);
+        assert.deepStrictEqual(comments(facts), [["issue-comment", signedComment]]);
       }),
   );
 

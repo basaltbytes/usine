@@ -20,7 +20,7 @@ import { LoadedInstance } from "@usine/config/instance";
 import { InstancePath } from "@usine/config/file";
 import { InstanceDirectory } from "@usine/core/instance";
 import { LoopName } from "@usine/core/loop";
-import { BotAccount, BotLogin, BotUserId } from "@usine/core/worker";
+import { WriterAccount, BotLogin, WriterAccountId } from "@usine/core/worker";
 import { LoopControl, LoopRuntimeState } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
@@ -194,12 +194,13 @@ export const harness = (
         ),
         Layer.provide(
           Layer.mock(GitHubIdentity)({
+            kind: "app",
             writer: Effect.succeed(
               AppWriter.make({
                 slug: AppSlug.make("test"),
-                account: BotAccount.make({
+                account: WriterAccount.make({
                   login: BotLogin.make("test[bot]"),
-                  id: BotUserId.make(1),
+                  id: WriterAccountId.make(1),
                 }),
               }),
             ),

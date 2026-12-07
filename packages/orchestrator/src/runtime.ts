@@ -100,7 +100,7 @@ export const operatorObservationLayer = (
  * and the label changes and outcomes that Loops declare. Requires `CurrentInstance`.
  */
 export const engineItemChecksLayer = <E, R>(
-  github: Layer.Layer<GitHubItemHistory | GitHubItemWriter | GitHubPolling, E, R>,
+  github: Layer.Layer<GitHubIdentity | GitHubItemHistory | GitHubItemWriter | GitHubPolling, E, R>,
 ): Layer.Layer<LoopLabelWriter | TriggerCondition, E, CurrentInstance | R> =>
   Layer.mergeAll(
     loopLabelWriterLayer,
@@ -182,7 +182,9 @@ export const runtimeLayer = (
     Layer.provide(github),
     Layer.provide(externalHttpClientLayer),
   );
-  const itemChecks = engineItemChecksLayer(Layer.mergeAll(itemHistory, itemWriter, polling));
+  const itemChecks = engineItemChecksLayer(
+    Layer.mergeAll(itemHistory, itemWriter, polling, github),
+  );
   // One Claude login lock per Worker, or per machine of a provisioned Worker, shared by the
   // executor's preflight and the Attempts' Claude children.
   const attemptRuntime = durableAttemptRuntimeLayer.pipe(
@@ -239,6 +241,7 @@ export const runtimeLayer = (
   );
   const ci = CiMonitor.layer.pipe(
     Layer.provide(dependencies),
+    Layer.provide(github),
     Layer.provide(
       GitHubChecks.layer.pipe(Layer.provide(github), Layer.provide(externalHttpClientLayer)),
     ),
@@ -257,6 +260,7 @@ export const runtimeLayer = (
   const triggers = Layer.mergeAll(PollingTriggers.layer, ScheduleTriggers.layer).pipe(
     Layer.provide(dependencies),
     Layer.provide(ci),
+    Layer.provide(github),
   );
   // The attempts' harness runtimes and login locks, which supervisor turns on this host share.
   const harnesses = harnessesLive.pipe(Layer.provide(hostLoginLockLayer));

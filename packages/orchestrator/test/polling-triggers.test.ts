@@ -105,6 +105,7 @@ import {
   unmovedBaseRefHead,
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
+import { appIdentityKind } from "./support/github-app.ts";
 
 const watchedRepository = RepositoryName.make("basaltbytes/usine");
 const emptyLabelCatalog = RepositoryLabelCatalog.make({
@@ -239,6 +240,7 @@ const runtimeLayer = (
   );
   const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
   const dependencies = Layer.mergeAll(
+    appIdentityKind,
     engine,
     MarcbachmannCelLayer,
     parser,
@@ -687,6 +689,7 @@ describe("PollingTriggers", () => {
           }),
       });
       const condition = triggerConditionLayer.pipe(
+        Layer.provide(appIdentityKind),
         Layer.provide(Layer.succeed(GitHubPolling, github)),
         Layer.provide(MarcbachmannCelLayer),
         Layer.provide(fixedInstanceLayer(instance)),
@@ -1515,6 +1518,7 @@ describe("PollingTriggers", () => {
         Layer.provide(idleCiMonitor),
         Layer.provide(
           Layer.mergeAll(
+            appIdentityKind,
             noCycleBudgets,
             cursors,
             itemProjectionWriterLayer,
@@ -1669,6 +1673,7 @@ describe("PollingTriggers", () => {
         Layer.provide(idleCiMonitor),
         Layer.provide(
           Layer.mergeAll(
+            appIdentityKind,
             noCycleBudgets,
             Layer.succeed(CursorStore)(cursors.store),
             Layer.succeed(ItemProjectionWriter)({
@@ -1832,6 +1837,7 @@ describe("PollingTriggers", () => {
         Layer.provide(idleCiMonitor),
         Layer.provide(
           Layer.mergeAll(
+            appIdentityKind,
             noCycleBudgets,
             cursors,
             itemProjectionWriterLayer,

@@ -231,7 +231,7 @@ describe("Board self-writes", () => {
             inertLabelReconcilerLayer,
             Layer.succeed(GitHubPolling, github),
             Layer.succeed(GitHubItemHistory)({
-              appChanges: () => Effect.die("Board moves read no Item history"),
+              writerChanges: () => Effect.die("Board moves read no Item history"),
             }),
             noGitHubMerges,
             Layer.succeed(ScheduleTriggers)({

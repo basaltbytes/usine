@@ -27,6 +27,7 @@ import {
 import { LoopEvaluationFailure } from "./evaluation-failures.ts";
 import { CiFixState, needsCiFix } from "./ci-fix-state.ts";
 import { InvalidItemLabelsError, payloadLabels } from "../item-labels.ts";
+import { GitHubIdentity } from "@usine/github/identity";
 
 const decodeCiFixState = Schema.decodeUnknownOption(CiFixState);
 
@@ -164,6 +165,7 @@ export const evaluateItem = Effect.fn("PollingTriggers.evaluateItem")(function* 
     item: item.number,
   });
   const expressions = yield* ExpressionEngine;
+  const identity = yield* GitHubIdentity;
   const config = yield* ConfigParser;
   const runs = yield* RunEngine;
   const loops = resolved.filter(({ loop }) => loop.trigger.on === item.source);
@@ -255,7 +257,7 @@ export const evaluateItem = Effect.fn("PollingTriggers.evaluateItem")(function* 
       );
       continue;
     }
-    const submission = yield* triggerSubmission(expressions, {
+    const submission = yield* triggerSubmission(expressions, identity.kind, {
       dedupKey,
       cycleGeneration,
       itemKey: item.itemKey,

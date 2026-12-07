@@ -20,6 +20,7 @@ const workspace = AttemptWorkspace.make({
     ...request,
     baseCommit: CommitSha.make("0123456789abcdef0123456789abcdef01234567"),
     preparedAt: Option.none(),
+    botLogin: request.writerLogin,
   }),
 });
 

@@ -293,7 +293,7 @@ const withFactory = <A, E>(
           }),
       }),
       Layer.succeed(GitHubItemHistory)({
-        appChanges: () => Effect.die("these tests read no Item history"),
+        writerChanges: () => Effect.die("these tests read no Item history"),
       }),
       noGitHubMerges,
       Layer.succeed(ScheduleTriggers)({

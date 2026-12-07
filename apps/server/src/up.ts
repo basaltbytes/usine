@@ -41,7 +41,12 @@ import { InstanceDirectory, type InstanceId } from "@usine/core/instance";
 import type { ReleaseVersion } from "@usine/core/upgrade";
 import { RunEngine, RunEngineShutdown } from "@usine/engine/engine";
 import { GitHubIdentity } from "@usine/github/identity";
-import { buildGitHub, type GitHubChoice, identityKind } from "./github-identity.ts";
+import {
+  buildGitHub,
+  type GitHubChoice,
+  identityKind,
+  reportPersonalLoops,
+} from "./github-identity.ts";
 import {
   type EnvironmentCredentialsError,
   loadLocalCredentials,
@@ -71,6 +76,7 @@ import {
   Path,
   References,
   Result,
+  Stream,
 } from "effect";
 import { UiOrigin } from "@usine/config/factory";
 import { type Port, type UpCommand, gatewayRelease, openBrowser, packageVersion } from "./cli.ts";
@@ -263,6 +269,13 @@ const start = Effect.fnUntraced(function* (
       app: gitHubAppLayer,
       personal: personalGitHubLayer,
     });
+    // With a personal identity, the loops that the operator's token makes riskier are logged at
+    // startup and after each reload.
+    if (Option.isNone(github.app))
+      yield* instances.changes.pipe(
+        Stream.runForEach(({ loops }) => reportPersonalLoops(loops)),
+        Effect.forkScoped,
+      );
     const runtime = runtimeLayer(directory, instanceId, github, database).pipe(
       Layer.provide(Layer.succeed(CurrentInstance, instances)),
     );

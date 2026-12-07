@@ -14,14 +14,14 @@ import { SalvagePushed, SalvageRef } from "@usine/core/attempt/salvage";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { RunId, type Run } from "@usine/core/run";
 import {
-  BotAccount,
-  BotLogin,
   ContainerImage,
   ContainerLimits,
   MachineId,
   MachineProvider,
   WorkerName,
   WorkerKind,
+  WriterAccount,
+  WriterLogin,
 } from "@usine/core/worker";
 import { StepCompletion } from "@usine/core/step/result";
 import {
@@ -37,13 +37,16 @@ import {
 } from "effect";
 import { EXE_DEV_BOT_LOGIN } from "./exe-dev/model.ts";
 
-/** Returns the GitHub writer for a worker kind; provisioned workers use the SSH kind. */
-export const githubBotLogin = (kind: WorkerKind, appLogin: BotLogin): BotLogin => {
+/**
+ * Returns the GitHub login that an Attempt on a worker kind writes as: the identity's own writer,
+ * except on exe.dev, whose integration bot writes. Provisioned workers use the SSH kind.
+ */
+export const writerLoginFor = (kind: WorkerKind, writer: WriterLogin): WriterLogin => {
   switch (kind) {
     case "local":
     case "ssh":
     case "cloudflare":
-      return appLogin;
+      return writer;
     case "exe.dev":
       return EXE_DEV_BOT_LOGIN;
   }
@@ -305,11 +308,11 @@ export class CheckoutRequest extends Schema.Class<
    */
   reattach: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
   /**
-   * The GitHub login the Attempt writes as, copied into the RunSpec; harvesting collects comments
-   * by this author. If `None`, harvesting asks GitHub for the credential's login.
+   * The GitHub login the Attempt writes as, copied into the RunSpec's `botLogin`; harvesting
+   * collects comments by this author. If `None`, harvesting asks GitHub for the credential's login.
    */
-  botLogin: Schema.Option(BotLogin).pipe(
-    Schema.withConstructorDefault(Effect.succeed(Option.none<BotLogin>())),
+  writerLogin: Schema.Option(WriterLogin).pipe(
+    Schema.withConstructorDefault(Effect.succeed(Option.none<WriterLogin>())),
   ),
   /**
    * Whether the Run's Loop has a CI policy, copied into the RunSpec. If true, harvesting a
@@ -320,7 +323,7 @@ export class CheckoutRequest extends Schema.Class<
    * The author and committer of every commit that the Attempt's parent and children make. Their
    * environment sets it, so no git config on the Worker's machine applies.
    */
-  commitAuthor: BotAccount,
+  commitAuthor: WriterAccount,
 }) {}
 
 export const WorktreePath = Schema.NonEmptyString.pipe(Schema.brand("WorktreePath"));
@@ -370,25 +373,42 @@ export class WorkerCredential extends Schema.Class<
 >("@usine/executor/WorkerCredential")({
   /**
    * The token for git and gh, never written inside the checkout. Wiped when the Attempt's scope
-   * closes; `Redacted.value` then throws.
+   * closes; `Redacted.value` then throws. Wiping revokes nothing on GitHub: an App token expires
+   * within the hour, and a personal identity's token, the operator's own, stays valid.
    */
   value: IssuedToken,
   /** A new credential is requested when five minutes or less remain. */
   expiresAt: Schema.DateTimeUtc,
+  /**
+   * The git HTTPS user name that goes with the token: `x-access-token` for a GitHub App token, the
+   * account's login for a user's token.
+   */
+  username: Schema.NonEmptyString.pipe(
+    Schema.withConstructorDefault(Effect.succeed("x-access-token")),
+  ),
 }) {}
+
+/** The Worker that an Attempt's credential is issued for. */
+export interface CredentialWorker {
+  readonly name: WorkerName;
+  /** The executor's kind; provisioned Workers have the `ssh` kind. */
+  readonly kind: WorkerKind;
+}
 
 export class CredentialProvider extends Context.Service<
   CredentialProvider,
   {
     /**
-     * Returns a credential for `repository` only, with `permissions` (`read` can't push). The local
-     * and SSH executors call it during `prepare` and again before each expiry until the Attempt's
-     * resources are released; a failed renewal is logged and retried after 30 seconds.
+     * Returns a credential for `repository` only, with `permissions` (`read` can't push), for an
+     * Attempt on `worker`. The local and SSH executors call it during `prepare` and again before
+     * each expiry until the Attempt's resources are released; a failed renewal is logged and
+     * retried after 30 seconds.
      */
     readonly issue: (
       repository: RepositoryName,
       attemptId: AttemptId,
       permissions: LoopPermissions,
+      worker: CredentialWorker,
     ) => Effect.Effect<WorkerCredential, CredentialUnavailableError>;
   }
 >()("@usine/executor/executor/CredentialProvider") {}
@@ -410,7 +430,7 @@ export class Executor extends Context.Service<
     readonly recover: <E, A>(
       attempt: AttemptRecovery,
       record: RecoverySink<E>,
-      commitAuthor: Effect.Effect<BotAccount, A>,
+      commitAuthor: Effect.Effect<WriterAccount, A>,
     ) => Effect.Effect<RecoveredLeftovers, E | A | ExecutorError>;
     /** The orchestrator doesn't start if a configured Worker has a different kind. */
     readonly kind: WorkerKind;

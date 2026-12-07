@@ -287,3 +287,10 @@ export const ciPassedLine = (head: string, pullRequest: number): string =>
 export const labelAdded = (label: string, item: number): string => `Added ${label} to #${item}`;
 export const labelRemoved = (label: string, item: number): string =>
   `Removed ${label} from #${item}`;
+
+/** The scope of the operator's token, which a personal identity gives every attempt. */
+export const personalTokenLine = (login: string): string =>
+  `Attempts use ${login}'s GitHub token: access to every repository ${login} can access, no expiry`;
+/** What stops a `permissions: read` run's writes with the operator's token. */
+export const readByHookLine =
+  "With permissions: read, only the pre-push hook stops pushes; nothing stops writes through the GitHub API";

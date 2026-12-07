@@ -14,6 +14,7 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { evaluateItem } from "../src/polling/loop-evaluation.ts";
 import { resolveTriggerLoop } from "../src/trigger-submission.ts";
 import { repositoryLabelProjectionReaderLayer } from "./support/polling.ts";
+import { appIdentityKind } from "./support/github-app.ts";
 
 it.effect.each(["issue", "pr"] as const)(
   "pins each %s Event to its worker revision, including a later push",
@@ -111,11 +112,10 @@ it.effect.each(["issue", "pr"] as const)(
         assert.strictEqual(submissions.length, 2);
       }
     }).pipe(
-      Effect.provide(
-        Layer.merge(
-          ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer)),
-          repositoryLabelProjectionReaderLayer,
-        ),
-      ),
+      Effect.provide([
+        ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer)),
+        repositoryLabelProjectionReaderLayer,
+        appIdentityKind,
+      ]),
     ),
 );

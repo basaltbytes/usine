@@ -35,6 +35,7 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { Base64 } from "effect/encoding";
 import { HttpServerRequest } from "effect/http";
 import { ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
 import { TestClock } from "effect/testing";
@@ -623,10 +624,10 @@ describe("the supervisor's source", () => {
         .pipe(Effect.andThen(git(directory, "commit", "--quiet", "-am", contents)));
     const origin: SourceOrigin = {
       url: () => `file://${directory}`,
-      token: (name) =>
+      credential: (name) =>
         Effect.sync(() => {
           tokens.push(name);
-          return Option.some(Redacted.make("ghs_unused"));
+          return Option.some({ token: Redacted.make("ghs_unused"), username: "octocat" });
         }),
     };
     return { directory, commit, origin };
@@ -647,9 +648,12 @@ describe("the supervisor's source", () => {
         yield* git(origin.directory, "add", ".");
         yield* git(origin.directory, "commit", "-qm", "links");
         const commands: Array<ReadonlyArray<string>> = [];
+        const headers: Array<string> = [];
         const audited = ChildProcessSpawner.make((command) => {
           assert(command._tag === "StandardCommand");
           commands.push(plainArgs(command));
+          if (plainArgs(command).includes("fetch"))
+            headers.push(String(command.options.env?.["GIT_CONFIG_VALUE_0"]));
           return native.spawn(command);
         });
         const sources = yield* makeSupervisorSources(root, origin.origin).pipe(
@@ -668,6 +672,11 @@ describe("the supervisor's source", () => {
         }
         const fetches = commands.filter((args) => args.includes("fetch"));
         assert.lengthOf(fetches, 2);
+        // git sends the credential's user name, which is the operator's login for a user's token.
+        assert.deepStrictEqual(
+          headers,
+          fetches.map(() => `Authorization: Basic ${Base64.encode("octocat:ghs_unused")}`),
+        );
         for (const args of fetches) {
           assert.includeMembers(
             [...args],
@@ -803,7 +812,7 @@ describe("the supervisor's source", () => {
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-supervisor-" });
       const sources = yield* makeSupervisorSources(root, {
         url: () => `file://${root}/missing`,
-        token: () => Effect.succeedNone,
+        credential: () => Effect.succeedNone,
       });
       const failure = yield* sources.prepare([RepositoryName.make("acme/gone")]).pipe(Effect.flip);
       assert.match(

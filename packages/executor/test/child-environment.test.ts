@@ -1,11 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import { BotAccount, BotLogin, BotUserId } from "@usine/core/worker";
+import { WriterAccount, BotLogin, WriterAccountId } from "@usine/core/worker";
 import { Option } from "effect";
 import { childEnvironment } from "../src/child-environment.ts";
 
-const author = BotAccount.make({
+const author = WriterAccount.make({
   login: BotLogin.make("usine-phildl[bot]"),
-  id: BotUserId.make(323694641),
+  id: WriterAccountId.make(323694641),
 });
 
 describe("childEnvironment", () => {
