@@ -160,7 +160,7 @@ const start = Effect.fnUntraced(function* (
   const setupContext = yield* Layer.build(
     Setup.layer(
       directory,
-      Effect.map(instances.get, ({ config }) => config.repos.length > 0),
+      Effect.map(instances.get, ({ config }) => config.repos.map(({ name }) => name)),
       auth,
       Result.isFailure(credentials) ? "setup" : "runtime",
     ).pipe(Layer.provide(NodeServices.layer), Layer.provide(FetchHttpClient.layer)),

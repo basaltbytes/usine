@@ -87226,10 +87226,25 @@
                           "enum": [
                             "NoApp"
                           ]
+                        },
+                        "owners": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+                          }
+                        },
+                        "repositories": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+                          }
                         }
                       },
                       "required": [
-                        "_tag"
+                        "_tag",
+                        "owners",
+                        "repositories"
                       ],
                       "additionalProperties": false
                     },
@@ -87244,11 +87259,26 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "owners": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+                          }
+                        },
+                        "repositories": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+                          }
                         }
                       },
                       "required": [
                         "_tag",
-                        "message"
+                        "message",
+                        "owners",
+                        "repositories"
                       ],
                       "additionalProperties": false
                     },
@@ -87557,7 +87587,7 @@
             }
           }
         },
-        "description": "Checks App credentials, installation, sign-in, and registry state.",
+        "description": "Checks App credentials, installation, sign-in, and registry state. Without App credentials, returns the registry repositories and whether GitHub knows each owner as a user or an organization.",
         "summary": "Read setup progress",
         "x-usine-permission": "setup"
       }
@@ -92280,6 +92310,29 @@
   },
   "components": {
     "schemas": {
+      "_usine_github_GitHubAccountEncoded": {
+        "type": "object",
+        "properties": {
+          "login": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "User",
+              "Organization",
+              "Missing",
+              "Unknown"
+            ]
+          }
+        },
+        "required": [
+          "login",
+          "type"
+        ],
+        "additionalProperties": false
+      },
       "PermissionGrantEncoded": {
         "type": "object",
         "properties": {

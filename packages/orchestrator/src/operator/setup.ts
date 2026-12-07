@@ -1,8 +1,17 @@
+import { RepositoryName } from "@usine/core/repository";
+import { GitHubAccount } from "@usine/github/account";
 import { type Brand, Schema } from "effect";
 
+/** The registry before the App exists: its repositories, and the account that owns each. */
+const RegistryOwners = {
+  /** The distinct owners of `repositories`, in registry order. */
+  owners: Schema.Array(GitHubAccount),
+  repositories: Schema.Array(RepositoryName),
+};
+
 export const SetupState = Schema.Union([
-  Schema.TaggedStruct("NoApp", {}),
-  Schema.TaggedStruct("MissingKey", { message: Schema.String }),
+  Schema.TaggedStruct("NoApp", RegistryOwners),
+  Schema.TaggedStruct("MissingKey", { message: Schema.String, ...RegistryOwners }),
   Schema.TaggedStruct("NeedsInstallation", {
     url: Schema.String,
     message: Schema.String,

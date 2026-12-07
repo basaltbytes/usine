@@ -111,7 +111,7 @@ The terminal prints `usine is running in setup mode at http://127.0.0.1:7331` al
 
 In the setup screen:
 
-1. Enter a unique GitHub App name, select **Create App on GitHub**, and confirm on GitHub. Setup requests read and write access to **Contents**, **Issues**, and **Pull requests**, read-only access to **Checks** and **Metadata**, and optional write access to **Workflows** (to push under `.github/workflows/`) and **Checks** (to post GitHub check runs).
+1. Enter a unique GitHub App name. Create the App on the account that owns your repository: when the repository in `usine.yaml` belongs to an organization, setup fills in **Organization** with its name, and only an owner of the organization or one of its GitHub App managers can create the App there. For a repository on your personal account, leave **Organization** blank. Select **Create App on GitHub** and confirm on GitHub. See [Fix GitHub access](/guides/fix-github-access/) if the App belongs to another account. Setup requests read and write access to **Contents**, **Issues**, and **Pull requests**, read-only access to **Checks** and **Metadata**, and optional write access to **Workflows** (to push under `.github/workflows/`) and **Checks** (to post GitHub check runs).
 2. Select **Install App on GitHub** and install the App on your repository.
 3. Return to setup, select **Check installation**, and then select **Sign in with GitHub** to become the instance admin.
 

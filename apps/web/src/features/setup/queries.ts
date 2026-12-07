@@ -15,6 +15,8 @@ export const setupQuery = () =>
     retry: 3,
     retryDelay: 1000,
   });
+/** The key of the mutation that prepares the App manifest. */
+export const manifestMutationKey = ["setup", "manifest"];
 export const prepareManifest = (name: string, organization: string) =>
   authRequest(
     "/api/setup/manifest",

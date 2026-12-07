@@ -42,7 +42,7 @@ For a single-developer local instance, **essential mode** (`settings.web_pages: 
 
    The first start imports your bootstrap files into `.usine/runtime.sqlite` and prints `usine is running in setup mode at http://127.0.0.1:7331` along with a one-time sign-in link. Keep this terminal open.
 
-4. Open the printed sign-in link (if it expires, run `usine sign-in-link` in another terminal from the instance folder). In setup, create the GitHub App, install it on your repository, sign in with GitHub, connect your model provider under **Provider connections**, optionally save the **Supervisor** section, and select **Open usine**.
+4. Open the printed sign-in link (if it expires, run `usine sign-in-link` in another terminal from the instance folder). In setup, create the GitHub App on the account that owns your repository (see [Fix GitHub access](/guides/fix-github-access/#who-can-create-and-install-the-app)), install it on your repository, sign in with GitHub, connect your model provider under **Provider connections**, optionally save the **Supervisor** section, and select **Open usine**.
 
 5. Open **Main > Loops** to confirm that `implement-issue` is active, or add more loops in the Flow view. See the [quickstart](/get-started/quickstart/) to trigger and approve your first run.
 

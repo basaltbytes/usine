@@ -17,7 +17,7 @@ export const SetupApi = HttpApiGroup.make("setup")
       .annotate(OpenApi.Summary, "Read setup progress")
       .annotate(
         OpenApi.Description,
-        "Checks App credentials, installation, sign-in, and registry state.",
+        "Checks App credentials, installation, sign-in, and registry state. Without App credentials, returns the registry repositories and whether GitHub knows each owner as a user or an organization.",
       ),
     HttpApiEndpoint.post("manifest", "/api/setup/manifest", {
       payload: ManifestRequest,

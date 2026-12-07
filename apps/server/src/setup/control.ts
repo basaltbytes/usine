@@ -1,5 +1,7 @@
 import type { SetupState } from "@usine/orchestrator/operator";
 import type { InstanceDirectory } from "@usine/core/instance";
+import type { RepositoryName } from "@usine/core/repository";
+import { type GitHubAccount, readAccount, repositoryOwners } from "@usine/github/account";
 import {
   AppCredentials,
   GitHubApp,
@@ -24,6 +26,7 @@ import {
   Option,
   Path,
   Redacted,
+  Ref,
   Result,
   Schema,
   Semaphore,
@@ -34,9 +37,12 @@ import { authFailure, type AuthError, type TokenHash } from "../auth/model.ts";
 import { randomSecret, secretHash } from "../auth/crypto.ts";
 import { AppManifest, ManifestRequest, ManifestResponse } from "./model.ts";
 
+/** How long setup keeps an owner lookup that found no user or organization. */
+const UNSETTLED_ACCOUNT_MILLIS = 10 * 60_000;
+
 const makeSetup = Effect.fn("Setup.make")(function* (
   directory: InstanceDirectory,
-  registered: Effect.Effect<boolean>,
+  registry: Effect.Effect<ReadonlyArray<RepositoryName>>,
   auth: AuthServices,
   mode: "setup" | "runtime",
 ) {
@@ -46,6 +52,38 @@ const makeSetup = Effect.fn("Setup.make")(function* (
   const changed = yield* Deferred.make<void>();
   const lock = yield* Semaphore.make(1);
   const pending = new Map<TokenHash, number>();
+  const accounts = yield* Ref.make<
+    ReadonlyMap<string, { readonly account: GitHubAccount; readonly readAt: number }>
+  >(new Map());
+  /** Reads `login` once per process, or again after 10 minutes if it was missing or unreadable. */
+  const ownerAccount = Effect.fn("Setup.ownerAccount")(function* (login: string) {
+    const key = login.toLowerCase();
+    const now = yield* Clock.currentTimeMillis;
+    const cached = (yield* Ref.get(accounts)).get(key);
+    if (
+      cached !== undefined &&
+      (cached.account.type === "User" ||
+        cached.account.type === "Organization" ||
+        now - cached.readAt < UNSETTLED_ACCOUNT_MILLIS)
+    )
+      return cached.account;
+    const account = yield* readAccount(login, Option.none()).pipe(
+      Effect.provideService(HttpClient.HttpClient, client),
+    );
+    yield* Ref.update(accounts, (current) => new Map(current).set(key, { account, readAt: now }));
+    return account;
+  });
+  const registryOwners = Effect.gen(function* () {
+    const repositories = yield* registry;
+    const owners = yield* Effect.forEach(repositoryOwners(repositories), ownerAccount, {
+      concurrency: 4,
+    });
+    yield* Effect.logInfo("GitHub App setup read the registry owners", {
+      logins: owners.map(({ login }) => login),
+      types: owners.map(({ type }) => type),
+    });
+    return { owners, repositories };
+  });
   const marker = path.join(directory, ".usine/github-app-setup");
   const origin = auth.authentication.origin;
   const fileServices = Context.make(FileSystem.FileSystem, fs).pipe(Context.add(Path.Path, path));
@@ -98,10 +136,11 @@ const makeSetup = Effect.fn("Setup.make")(function* (
       const appId = yield* Config.option(Config.String("USINE_GITHUB_APP_ID")).pipe(
         Effect.mapError(() => authFailure("Could not read the App ID setting.", 500)),
       );
+      const owners = yield* registryOwners;
       const state: SetupState =
         found.some(Boolean) || Option.isSome(appId)
-          ? { _tag: "MissingKey", message: loaded.failure.message }
-          : { _tag: "NoApp" };
+          ? { _tag: "MissingKey", message: loaded.failure.message, ...owners }
+          : { _tag: "NoApp", ...owners };
       yield* Effect.logInfo("GitHub App setup needs credentials", { state: state._tag });
       return state;
     }
@@ -124,8 +163,9 @@ const makeSetup = Effect.fn("Setup.make")(function* (
           };
         }
         const signIn = (yield* auth.store.members).length === 0;
+        const registered = (yield* registry).length > 0;
         const state: SetupState =
-          !signIn && (yield* registered)
+          !signIn && registered
             ? { _tag: "Ready" }
             : { _tag: "Repositories", signIn, github: yield* auth.github.available };
         yield* Effect.logInfo("GitHub App setup installation found", {
@@ -309,10 +349,14 @@ export class Setup extends Context.Service<
     readonly restore: (source: string) => Effect.Effect<void, AuthError>;
   }
 >()("@usine/server/setup/control/Setup") {
+  /**
+   * Provides setup for the instance in `directory`. Before the App exists, `status` looks up the
+   * owners of the `registry` repositories on GitHub without credentials.
+   */
   static readonly layer = (
     directory: InstanceDirectory,
-    registered: Effect.Effect<boolean>,
+    registry: Effect.Effect<ReadonlyArray<RepositoryName>>,
     auth: AuthServices,
     mode: "setup" | "runtime",
-  ) => Layer.effect(Setup, makeSetup(directory, registered, auth, mode));
+  ) => Layer.effect(Setup, makeSetup(directory, registry, auth, mode));
 }
