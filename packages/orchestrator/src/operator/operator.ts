@@ -1525,6 +1525,7 @@ export {
 export {
   GitHubAccessNeed,
   GitHubAccessCheckFailedNeed,
+  GitHubTokenNeed,
   ApprovalNeed,
   CycleBudgetNeed,
   CycleBudgetResetView,

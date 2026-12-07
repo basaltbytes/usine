@@ -1,4 +1,4 @@
-import { canonicalRepositoryName } from "@usine/core/repository";
+import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import {
   AccessProblem,
   type AccessReport,
@@ -12,7 +12,7 @@ import {
   type RefusalFacts,
 } from "../github-access/github-access.ts";
 import type { LabelPreflightFinding } from "../label-reconciler.ts";
-import type { RepositoryPollFailure } from "../polling/cycle.ts";
+import { isTokenUnavailable, type RepositoryPollFailure } from "../polling/cycle.ts";
 import { GitHubAccessCheckFailedNeed, GitHubAccessNeed, type NeedView } from "./need.ts";
 import { ReadyOverview } from "./overview/view.ts";
 
@@ -66,6 +66,82 @@ export const accessNeeds = (report: Option.Option<AccessReport>): ReadonlyArray<
         GitHubAccessNeed.make({ id: `github-access:${accessProblemKey(problem)}`, problem }),
       ),
   });
+
+/** The part of a GitHub access entry's revision that every problem has. */
+const AccessNeedRevision = Schema.TaggedStruct("GitHubAccessNeed", {
+  id: Schema.String,
+  problem: Schema.String,
+  /** The registry repositories that the problem names, in lowercase and sorted. */
+  repositories: Schema.Array(RepositoryName),
+});
+
+const lower = (login: string) => login.toLowerCase();
+const sorted = <A extends string>(values: ReadonlyArray<A>): ReadonlyArray<A> => [...values].sort();
+
+/**
+ * Returns what identifies the problem of `need`: its kind, the App, and the accounts,
+ * repositories, and permissions that it names. GitHub's message, times, people, and settings links
+ * are left out, so a dismissal holds while later checks find the same problem and ends when it
+ * names another account, repository, or permission.
+ */
+export const accessNeedRevision = ({ id, problem }: GitHubAccessNeed) => {
+  const common: typeof AccessNeedRevision.Type = {
+    _tag: "GitHubAccessNeed",
+    id,
+    problem: problem._tag,
+    repositories: sorted(
+      problemRepositories(problem).map((repository) =>
+        RepositoryName.make(canonicalRepositoryName(repository)),
+      ),
+    ),
+  };
+  const subject = Match.valueTags(problem, {
+    AppCredentialsRejected: ({ appId }) => ({ appId }),
+    AppNotInstalled: ({ app, account }) => ({ app: app.slug, account: lower(account.login) }),
+    AppOwnedByOtherAccount: ({ app, account }) => ({
+      app: app.slug,
+      owner: lower(app.owner.login),
+      account: lower(account.login),
+    }),
+    AppInstallationRequested: ({ app, account }) => ({
+      app: app.slug,
+      account: lower(account.login),
+    }),
+    AppInstalledMoreThanOnce: ({ app, installations }) => ({
+      app: app.slug,
+      accounts: sorted(installations.map(({ account }) => lower(account.login))),
+    }),
+    AppInstallationSuspended: ({ app, account }) => ({
+      app: app.slug,
+      account: lower(account.login),
+    }),
+    AppPermissionsMissing: ({ app, missing }) => ({ app: app.slug, missing: sorted(missing) }),
+    AppPermissionsNotAccepted: ({ app, account, missing }) => ({
+      app: app.slug,
+      account: lower(account.login),
+      missing: sorted(missing),
+    }),
+    AppRepositoryNotSelected: ({ app, account }) => ({
+      app: app.slug,
+      account: lower(account.login),
+    }),
+    RepositoryRenamed: ({ current }) => ({ current: canonicalRepositoryName(current) }),
+    RepositoryNotFound: ({ ownerMissing }) => ({ ownerMissing }),
+  });
+  return { ...common, ...subject };
+};
+
+/**
+ * Returns the repositories that a GitHub access entry's revision names, or `None` for the
+ * revision of another entry.
+ */
+export const accessRevisionRepositories = (
+  revision: string,
+): Option.Option<ReadonlyArray<RepositoryName>> =>
+  Option.map(
+    Schema.decodeOption(Schema.fromJsonString(AccessNeedRevision))(revision),
+    ({ repositories }) => repositories,
+  );
 
 /** Returns the need that says that checks fail, once 3 or more failed in a row. */
 export const accessCheckNeeds = (
@@ -125,32 +201,48 @@ const explainsRefusal = (
       ),
   );
 
-const explainedBy = (problems: ReadonlyArray<AccessProblem>) => (need: NeedView) =>
-  (need._tag === "PollFailureNeed" && explainsRefusal(problems, need.failure)) ||
-  (need._tag === "PreflightFindingNeed" && explainsRefusal(problems, need.finding));
-
 /**
- * Leaves out of `view` the poll failures and label findings that a GitHub access entry of `view`
- * explains, shown or dismissed. Run it on a member's view, so that a member who can't see the
- * entry still sees the failures.
+ * Returns whether an entry among `needs` explains a poll failure or label finding: a GitHub access
+ * problem explains the refusals that it names, and the GitHub token entry explains every failure
+ * of the token. `None` when no entry explains anything.
  */
-export const withoutExplainedRefusals = (view: ReadyOverview): ReadyOverview => {
-  const problems = [...view.needsYou, ...view.dismissedNeeds].flatMap((need) =>
-    need._tag === "GitHubAccessNeed" ? [need.problem] : [],
-  );
-  if (problems.length === 0) return view;
-  const explained = explainedBy(problems);
-  return ReadyOverview.make({
-    ...view,
-    needsYou: view.needsYou.filter((need) => !explained(need)),
-    dismissedNeeds: view.dismissedNeeds.filter((need) => !explained(need)),
-  });
-};
-
-/** Counts the needs among `needs` that the problems among them explain. */
-export const explainedRefusals = (needs: ReadonlyArray<NeedView>): number => {
+const explainedBy = (
+  needs: ReadonlyArray<NeedView>,
+): Option.Option<(need: NeedView) => boolean> => {
   const problems = needs.flatMap((need) =>
     need._tag === "GitHubAccessNeed" ? [need.problem] : [],
   );
-  return problems.length === 0 ? 0 : needs.filter(explainedBy(problems)).length;
+  const token = needs.some(({ _tag }) => _tag === "GitHubTokenNeed");
+  if (problems.length === 0 && !token) return Option.none();
+  const explains = (
+    failure: RefusalFacts & Pick<RepositoryPollFailure | LabelPreflightFinding, "repository">,
+  ) => (token && isTokenUnavailable(failure)) || explainsRefusal(problems, failure);
+  return Option.some(
+    (need) =>
+      (need._tag === "PollFailureNeed" && explains(need.failure)) ||
+      (need._tag === "PreflightFindingNeed" && explains(need.finding)),
+  );
 };
+
+/**
+ * Leaves out of `view` the poll failures and label findings that a GitHub access or GitHub token
+ * entry of `view` explains, shown or dismissed. Run it on a member's view, so that a member who
+ * can't see the entry still sees the failures.
+ */
+export const withoutExplainedRefusals = (view: ReadyOverview): ReadyOverview =>
+  Option.match(explainedBy([...view.needsYou, ...view.dismissedNeeds]), {
+    onNone: () => view,
+    onSome: (explained) =>
+      ReadyOverview.make({
+        ...view,
+        needsYou: view.needsYou.filter((need) => !explained(need)),
+        dismissedNeeds: view.dismissedNeeds.filter((need) => !explained(need)),
+      }),
+  });
+
+/** Counts the needs among `needs` that the GitHub access and token entries among them explain. */
+export const explainedRefusals = (needs: ReadonlyArray<NeedView>): number =>
+  Option.match(explainedBy(needs), {
+    onNone: () => 0,
+    onSome: (explained) => needs.filter(explained).length,
+  });

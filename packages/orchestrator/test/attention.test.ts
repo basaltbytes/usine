@@ -19,8 +19,24 @@ import { CapacityGroup } from "@usine/core/attempt";
 import { CapacityWait } from "@usine/engine/engine";
 import { LabelPreflightFinding } from "../src/label-reconciler.ts";
 import { capacityNeeds } from "../src/operator/capacity.ts";
-import { PoolLimitNeed, PreflightFindingNeed } from "../src/operator/need.ts";
-import { attentionKey, partitionNeeds, poolLimitNeeds } from "../src/operator/attention.ts";
+import { GitHubAccessNeed, PoolLimitNeed, PreflightFindingNeed } from "../src/operator/need.ts";
+import {
+  attentionAudiences,
+  attentionKey,
+  partitionNeeds,
+  poolLimitNeeds,
+} from "../src/operator/attention.ts";
+import { accessNeeds } from "../src/operator/github-access.ts";
+import { InstanceScope } from "@usine/core/access";
+import { GitHubAccount } from "@usine/github/account";
+import {
+  type AccessProblem,
+  AppCredentialsRejected,
+  AppInstallationRequested,
+  AppPermissionsMissing,
+} from "@usine/github/diagnosis";
+import { AppId } from "@usine/github/github-app";
+import { accessReport, ownedByOtherAccount, personalApp } from "./support/github-access.ts";
 
 it("shows a changed preflight finding again and ignores acknowledgements of a different entry", () => {
   const original = PreflightFindingNeed.make({
@@ -50,6 +66,99 @@ it("shows a changed preflight finding again and ignores acknowledgements of a di
   const other = PreflightFindingNeed.make({ ...original, id: "another-finding" });
   assert.deepStrictEqual(partitionNeeds([other], acknowledged).needsYou, [other]);
   assert.deepStrictEqual(partitionNeeds([original], []).needsYou, [original]);
+});
+
+it("keeps a GitHub access dismissal through GitHub's wording and times, until the problem names something else", () => {
+  const entry = (problem: AccessProblem): GitHubAccessNeed => {
+    const [found] = accessNeeds(Option.some(accessReport([problem])));
+    assert(found !== undefined);
+    return found;
+  };
+  const dismissed = (before: AccessProblem, after: AccessProblem) =>
+    partitionNeeds([entry(after)], [attentionKey(entry(before))]).dismissedNeeds.length === 1;
+  const rejected = AppCredentialsRejected.make({
+    appId: AppId.make(42),
+    status: 401,
+    reason: "A JSON web token could not be decoded",
+  });
+  const organization = GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" });
+  const odoo = RepositoryName.make("Humans-Connexion/OSports_Odoo");
+  const requested = AppInstallationRequested.make({
+    app: personalApp,
+    account: organization,
+    requester: "andril-huco",
+    requestedAt: DateTime.makeUnsafe("2026-12-06T16:00:00Z"),
+    repositories: [odoo],
+  });
+  const missing = AppPermissionsMissing.make({ app: personalApp, missing: ["checks:write"] });
+
+  // An identical check, and checks where only GitHub's message, a time, or a person differs.
+  assert.isTrue(dismissed(rejected, rejected));
+  assert.isTrue(
+    dismissed(
+      rejected,
+      AppCredentialsRejected.make({
+        ...rejected,
+        status: 404,
+        reason: "'Expiration time' claim ('exp') is too far in the future",
+      }),
+    ),
+  );
+  assert.isTrue(
+    dismissed(
+      requested,
+      AppInstallationRequested.make({
+        ...requested,
+        requester: "another-member",
+        requestedAt: DateTime.makeUnsafe("2026-12-07T09:00:00Z"),
+      }),
+    ),
+  );
+  assert.isTrue(
+    dismissed(
+      requested,
+      AppInstallationRequested.make({
+        ...requested,
+        account: GitHubAccount.make({ login: "humans-connexion", type: "Organization" }),
+      }),
+    ),
+  );
+  // Another App, repository, or permission is another problem.
+  assert.isFalse(
+    dismissed(rejected, AppCredentialsRejected.make({ ...rejected, appId: AppId.make(43) })),
+  );
+  assert.isFalse(
+    dismissed(
+      requested,
+      AppInstallationRequested.make({
+        ...requested,
+        repositories: [odoo, RepositoryName.make("Humans-Connexion/website")],
+      }),
+    ),
+  );
+  assert.isFalse(
+    dismissed(
+      missing,
+      AppPermissionsMissing.make({ ...missing, missing: ["checks:write", "contents:write"] }),
+    ),
+  );
+});
+
+it("sends a GitHub access dismissal to the members of the repositories that the problem names", () => {
+  const [repositoryEntry] = accessNeeds(
+    Option.some(accessReport([ownedByOtherAccount(RepositoryName.make("Acme/Widgets"))])),
+  );
+  assert(repositoryEntry !== undefined);
+  assert.deepStrictEqual(attentionAudiences(attentionKey(repositoryEntry)), [
+    { _tag: "Repository", repository: RepositoryName.make("acme/widgets") },
+  ]);
+  const [instanceEntry] = accessNeeds(
+    Option.some(
+      accessReport([AppPermissionsMissing.make({ app: personalApp, missing: ["checks:write"] })]),
+    ),
+  );
+  assert(instanceEntry !== undefined);
+  assert.deepStrictEqual(attentionAudiences(attentionKey(instanceEntry)), [InstanceScope.make()]);
 });
 
 it("warns at 80 percent for either window under its pool's label and skips expired or undated windows", () => {

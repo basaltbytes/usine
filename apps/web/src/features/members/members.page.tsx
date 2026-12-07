@@ -10,7 +10,7 @@ import {
 } from "~/components/ui/table";
 import { CommandButton } from "~/components/command-palette/button";
 import { PageHeading } from "~/components/page";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ButtonLink } from "~/components/button-link";
 import { Button } from "~/components/ui/button";
@@ -20,11 +20,13 @@ import { ErrorAlert } from "~/components/error-alert";
 import { Acknowledged, authRequest, type AuthRequestOptions } from "~/lib/auth";
 import { rejectionMessage } from "~/lib/api";
 import { membersQuery } from "~/lib/members/queries";
+import { gitHubIdentityQuery } from "./queries";
 import {
   title,
   adminAccess,
   loginLabel,
   addMember,
+  personalIdentityMembers,
   addBinding,
   adding,
   removeMember,
@@ -42,6 +44,8 @@ export const MembersPage = () => {
   const queryClient = useQueryClient();
   const { data } = useSuspenseQuery(membersQuery());
   const { data: configuration } = useSuspenseQuery(configurationQuery());
+  // Without the identity, the form stays: the server refuses new members by itself.
+  const { data: github } = useQuery(gitHubIdentityQuery());
   const [login, setLogin] = useState("");
   const [removing, setRemoving] = useState<number>();
   const [pending, setPending] = useState(false);
@@ -68,28 +72,36 @@ export const MembersPage = () => {
         <p className="mt-2 text-sm text-muted-foreground">{adminAccess}</p>
       </div>
       {error !== undefined && <ErrorAlert message={error} />}
-      <form
-        className="flex max-w-lg flex-wrap items-end gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save("/api/members", "POST", { login });
-        }}
-      >
-        <div className="min-w-48 flex-1 space-y-2">
-          <Label htmlFor="member-login">{loginLabel}</Label>
-          <Input
-            id="member-login"
-            value={login}
-            onChange={(event) => setLogin(event.target.value)}
-            autoComplete="off"
-            required
-            maxLength={39}
-          />
-        </div>
-        <CommandButton type="submit" command={addMember} disabled={pending || login.trim() === ""}>
-          {pending ? adding : addMember}
-        </CommandButton>
-      </form>
+      {github?.kind === "personal" ? (
+        <p className="max-w-lg text-sm">{personalIdentityMembers(github.login)}</p>
+      ) : (
+        <form
+          className="flex max-w-lg flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save("/api/members", "POST", { login });
+          }}
+        >
+          <div className="min-w-48 flex-1 space-y-2">
+            <Label htmlFor="member-login">{loginLabel}</Label>
+            <Input
+              id="member-login"
+              value={login}
+              onChange={(event) => setLogin(event.target.value)}
+              autoComplete="off"
+              required
+              maxLength={39}
+            />
+          </div>
+          <CommandButton
+            type="submit"
+            command={addMember}
+            disabled={pending || login.trim() === ""}
+          >
+            {pending ? adding : addMember}
+          </CommandButton>
+        </form>
+      )}
       <Table>
         <TableHeader>
           <TableRow>

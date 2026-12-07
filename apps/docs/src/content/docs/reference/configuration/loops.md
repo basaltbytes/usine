@@ -225,7 +225,7 @@ usine creates the check run once the first attempt starts and updates it as the 
 
 Retrying a run returns its check run to **In progress**. The check run's **Details** link opens the task page at `USINE_ORIGIN` / `--origin` (or `http://127.0.0.1:<port>`).
 
-Posting check runs requires **Checks: read and write** on the GitHub App installation; with **Checks: read-only**, runs still succeed without a check run while **Needs attention** shows **Check run not posted** (checked again on the next hourly token renewal). CI waits ignore check runs posted by the App so they never block or fail CI waits. With a [personal identity](/guides/use-your-github-login/), usine posts no check run, because GitHub lets only GitHub Apps create them; runs still succeed.
+Posting check runs requires **Checks: read and write** on the GitHub App installation; with **Checks: read-only**, runs still succeed without a check run while **Needs attention** shows **Check run not posted** (checked again on the next hourly token renewal). CI waits ignore check runs posted by the App so they never block or fail CI waits. With a [personal identity](/guides/use-your-github-login/), usine posts no check run, because GitHub lets only GitHub Apps create them; runs still succeed, and **Needs attention** shows **Check run not posted** with that reason.
 
 ## CI policy
 
