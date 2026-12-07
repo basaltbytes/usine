@@ -1,6 +1,20 @@
-import type { SetupState } from "@usine/orchestrator/operator";
+import {
+  ConfigurationEditor,
+  type ConfigurationEditorError,
+  type PersonalOption,
+  type SetupIdentityOutcome,
+  type SetupState,
+} from "@usine/orchestrator/operator";
+import { ConfigurationEntityRequest } from "@usine/orchestrator/operator/http";
+import { ConfigurationEntityId } from "@usine/config/configuration";
+import { type Webhooks, personalIdentityRefusal } from "@usine/config/factory";
+import { administratorPermissions, RequestPermissions } from "@usine/core/access";
+import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import type { InstanceDirectory } from "@usine/core/instance";
+import { ActingMember, localActor, type OperatorActor, requestActor } from "@usine/core/operator";
 import type { RepositoryName } from "@usine/core/repository";
+import type { WorkerKind, WorkerName } from "@usine/core/worker";
+import { type GitHubError, GitHubIdentity } from "@usine/github/identity";
 import { type GitHubAccount, readAccount, repositoryOwners } from "@usine/github/account";
 import {
   type AccessReport,
@@ -39,10 +53,61 @@ import {
   Semaphore,
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import type { IssuedToken } from "../auth/authentication.ts";
 import type { AuthServices } from "../auth/http.ts";
 import { authFailure, type AuthError, type TokenHash } from "../auth/model.ts";
 import { randomSecret, secretHash } from "../auth/crypto.ts";
+import { personalAccount, personalFailure } from "../github-identity.ts";
 import { AppManifest, ManifestRequest, ManifestResponse } from "./model.ts";
+
+/** What setup reads from the instance configuration. */
+export interface SetupConfiguration {
+  readonly repos: ReadonlyArray<{ readonly name: RepositoryName }>;
+  readonly workers: ReadonlyArray<{ readonly name: WorkerName; readonly kind: WorkerKind }>;
+  readonly webhooks: { readonly mode: Webhooks["mode"] };
+  readonly github: { readonly identity: GitHubIdentityKind };
+}
+
+/** The outcome of choosing the GitHub identity, and the session of a personal identity's account. */
+export interface IdentityChoice {
+  readonly outcome: SetupIdentityOutcome;
+  /** The browser session that signs the account of a saved personal identity in. */
+  readonly session: Option.Option<IssuedToken>;
+}
+
+/** The settings entity, which holds the `github` block. */
+const SETTINGS = ConfigurationEntityRequest.make({
+  kind: "settings",
+  identifier: ConfigurationEntityId.make("instance"),
+});
+
+/** The longest that setup waits for the token and the account of a personal identity. */
+const PERSONAL_TIMEOUT = "30 seconds";
+
+type PersonalReady = Extract<PersonalOption, { readonly _tag: "PersonalReady" }>;
+type PersonalUnavailable = Extract<PersonalOption, { readonly _tag: "PersonalUnavailable" }>;
+
+/** Returns `value` as a JSON object, or an empty object for anything else. */
+const jsonObject = (value: Schema.Json | undefined): Schema.JsonObject =>
+  Option.getOrElse(Schema.decodeUnknownOption(Schema.JsonObject)(value), () => ({}));
+
+/** Returns what to tell the operator when the configuration editor refuses the identity. */
+const editorFailure = (error: ConfigurationEditorError): AuthError => {
+  switch (error._tag) {
+    case "ConfigurationInvalid":
+      return authFailure(error.problems.map(({ message }) => message).join(" "), 409);
+    case "StaleRevision":
+      return authFailure(
+        "The configuration changed while setup saved your choice. Try again.",
+        409,
+      );
+    default:
+      return authFailure(
+        "Could not save how usine acts on GitHub. Check the server log, then try again.",
+        500,
+      );
+  }
+};
 
 /** How long setup keeps an owner lookup that found no user or organization. */
 const UNSETTLED_ACCOUNT_MILLIS = 10 * 60_000;
@@ -57,13 +122,16 @@ const stopsSetup = (report: AccessReport, registry: ReadonlyArray<RepositoryName
 
 const makeSetup = Effect.fn("Setup.make")(function* (
   directory: InstanceDirectory,
-  registry: Effect.Effect<ReadonlyArray<RepositoryName>>,
+  configuration: Effect.Effect<SetupConfiguration>,
   auth: AuthServices,
   mode: "setup" | "runtime",
+  personal: Layer.Layer<GitHubIdentity, GitHubError>,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const client = yield* HttpClient.HttpClient;
+  const editor = yield* ConfigurationEditor;
+  const registry = Effect.map(configuration, ({ repos }) => repos.map(({ name }) => name));
   const changed = yield* Deferred.make<void>();
   const lock = yield* Semaphore.make(1);
   const pending = new Map<TokenHash, number>();
@@ -139,7 +207,180 @@ const makeSetup = Effect.fn("Setup.make")(function* (
         Effect.mapError((error) => authFailure(error.message, 500)),
       );
     });
+  /**
+   * Builds the personal identity from the operator's token in the current scope, and reads its
+   * account. Fails with what to tell the operator when usine can't use the token.
+   */
+  const buildPersonal = Effect.gen(function* () {
+    const identity = yield* Layer.build(personal).pipe(
+      Effect.map((context) => Context.get(context, GitHubIdentity)),
+      Effect.timeout(PERSONAL_TIMEOUT),
+      Effect.mapError((error) =>
+        error._tag === "TimeoutError"
+          ? `GitHub didn't answer within ${PERSONAL_TIMEOUT}. Check the network connection.`
+          : personalFailure(error),
+      ),
+    );
+    const writer = yield* identity.writer.pipe(Effect.mapError(personalFailure));
+    if (writer._tag !== "PersonalWriter")
+      return yield* Effect.die(new Error("A personal identity wrote as a GitHub App"));
+    const user = yield* personalAccount(identity).pipe(Effect.mapError(({ message }) => message));
+    const ready: PersonalReady = {
+      _tag: "PersonalReady",
+      login: writer.account.login,
+      source: writer.source,
+      workflows: writer.workflows,
+    };
+    return { identity, user, ready };
+  }).pipe(
+    Effect.tapError((message) =>
+      Effect.logInfo("Setup can't act on GitHub with a personal identity", { message }),
+    ),
+    Effect.mapError((message): PersonalUnavailable => ({ _tag: "PersonalUnavailable", message })),
+  );
+  /** Returns whether the instance can act on GitHub as the account of the operator's token. */
+  const personalOption = Effect.fn("Setup.personalOption")(function* (
+    workers: SetupConfiguration["workers"],
+  ) {
+    const remote = workers.find(({ kind }) => kind !== "local");
+    if (remote !== undefined) {
+      yield* Effect.logInfo("Setup offers no personal identity: a worker isn't local", {
+        worker: remote.name,
+        kind: remote.kind,
+      });
+      const notLocal: PersonalOption = {
+        _tag: "PersonalNotLocal",
+        worker: remote.name,
+        kind: remote.kind,
+      };
+      return notLocal;
+    }
+    return yield* Effect.scoped(buildPersonal).pipe(
+      Effect.map(({ ready }): PersonalOption => ready),
+      Effect.catch((unavailable) => Effect.succeed<PersonalOption>(unavailable)),
+    );
+  });
+  /**
+   * Returns the setup state of a personal identity: why usine can't use the token, the account to
+   * sign in, or, once that account is signed in, the state of the registry.
+   */
+  const personalStatus = Effect.fn("Setup.personalStatus")(function* () {
+    const read = yield* Effect.scoped(buildPersonal).pipe(Effect.result);
+    if (Result.isFailure(read)) return read.failure satisfies SetupState;
+    const { user, ready } = read.success;
+    yield* Effect.annotateCurrentSpan({ login: user.login });
+    const sole = yield* auth.authentication.soleMember;
+    if (!Option.exists(sole, ({ id }) => id === user.id)) {
+      yield* Effect.logInfo("Setup waits for the account of the personal identity to sign in", {
+        login: user.login,
+      });
+      return ready satisfies SetupState;
+    }
+    const repositories = yield* registry;
+    const state: SetupState =
+      repositories.length > 0
+        ? { _tag: "Ready", problems: [] }
+        : {
+            _tag: "Repositories",
+            signIn: false,
+            github: yield* auth.authentication.githubAvailable,
+            problems: [],
+          };
+    yield* Effect.logInfo("Setup read the personal identity", {
+      login: user.login,
+      state: state._tag,
+    });
+    return state;
+  });
+  /** Saves `identity` as `github.identity` in the settings entity, as `actor`. */
+  const saveIdentity = Effect.fn("Setup.saveIdentity")(
+    function* (identity: GitHubIdentityKind, actor: OperatorActor) {
+      const entity = yield* editor.entity(SETTINGS);
+      const value = jsonObject(entity.value);
+      const github = jsonObject(value["github"]);
+      if (github["identity"] === identity) {
+        yield* Effect.logInfo("Setup kept the GitHub identity", { identity });
+        return;
+      }
+      yield* editor.replace(SETTINGS, {
+        value: { ...value, github: { ...github, identity } },
+        expected: entity.number,
+        message:
+          identity === "personal"
+            ? `Act on GitHub as ${actor} in setup`
+            : "Act on GitHub as a GitHub App in setup",
+      });
+      yield* Effect.logInfo("Setup saved the GitHub identity", { identity, actor });
+    },
+    (effect, identity, actor) =>
+      effect.pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("Setup could not save the GitHub identity", {
+            identity,
+            errorTag: error._tag,
+          }),
+        ),
+        Effect.mapError(editorFailure),
+        // The auth guard already admitted the request as setup.
+        Effect.provideService(RequestPermissions, administratorPermissions),
+        Effect.provideService(ActingMember, Option.some(actor)),
+      ),
+  );
+  /**
+   * Checks every registry repository with the personal identity. When the account can use them
+   * all, saves the identity, makes the account the only member who can sign in, and opens a
+   * session for it.
+   */
+  const choosePersonal = Effect.fn("Setup.choosePersonal")(function* (config: SetupConfiguration) {
+    const refusal = personalIdentityRefusal({ ...config, github: { identity: "personal" } });
+    if (Option.isSome(refusal)) {
+      yield* Effect.logInfo("Setup refused a personal identity", { reason: refusal.value });
+      return yield* authFailure(refusal.value, 409);
+    }
+    const { identity, user } = yield* buildPersonal.pipe(
+      Effect.mapError(({ message }) => authFailure(message, 409)),
+    );
+    yield* Effect.annotateCurrentSpan({ login: user.login });
+    const access = yield* identity.repositoryAccess(config.repos.map(({ name }) => name)).pipe(
+      Effect.tapError((error) =>
+        Effect.logWarning("Setup could not check the access of the personal identity", {
+          login: user.login,
+          errorTag: error._tag,
+          message: error.message,
+        }),
+      ),
+      Effect.mapError((error) =>
+        authFailure(
+          `Could not check the access to the registry repositories: ${error.message}`,
+          502,
+        ),
+      ),
+    );
+    const refused = access.flatMap((result) =>
+      result._tag === "RepositoryUnreachableError"
+        ? [{ repository: result.repository, message: result.message }]
+        : [],
+    );
+    if (Arr.isReadonlyArrayNonEmpty(refused)) {
+      yield* Effect.logInfo("Setup kept the GitHub identity: the account can't use repositories", {
+        login: user.login,
+        repositories: refused.map(({ repository }) => repository),
+      });
+      const choice: IdentityChoice = {
+        outcome: { _tag: "AccessRefused", repositories: refused },
+        session: Option.none(),
+      };
+      return choice;
+    }
+    yield* saveIdentity("personal", user.login);
+    yield* auth.authentication.setSoleMember(Option.some(user));
+    const session = yield* auth.authentication.soleMemberSession;
+    const choice: IdentityChoice = { outcome: { _tag: "Saved" }, session: Option.some(session) };
+    return choice;
+  }, Effect.scoped);
   const status = Effect.fn("Setup.status")(function* () {
+    const config = yield* configuration;
+    if (config.github.identity === "personal") return yield* personalStatus();
     const loaded = yield* credentials.pipe(Effect.result);
     if (Result.isFailure(loaded)) {
       const found = yield* Effect.all([
@@ -157,12 +398,22 @@ const makeSetup = Effect.fn("Setup.make")(function* (
         Effect.mapError(() => authFailure("Could not read the App ID setting.", 500)),
       );
       const owners = yield* registryOwners;
-      const state: SetupState =
-        found.some(Boolean) || Option.isSome(appId)
-          ? { _tag: "MissingKey", message: loaded.failure.message, ...owners }
-          : { _tag: "NoApp", ...owners };
-      yield* Effect.logInfo("GitHub App setup needs credentials", { state: state._tag });
-      return state;
+      if (found.some(Boolean) || Option.isSome(appId)) {
+        yield* Effect.logInfo("GitHub App setup needs credentials", { state: "MissingKey" });
+        const missing: SetupState = {
+          _tag: "MissingKey",
+          message: loaded.failure.message,
+          ...owners,
+        };
+        return missing;
+      }
+      const personal = yield* personalOption(config.workers);
+      yield* Effect.logInfo("Setup offers a personal identity or a new GitHub App", {
+        state: "NoApp",
+        personal: personal._tag,
+      });
+      const choice: SetupState = { _tag: "NoApp", ...owners, personal };
+      return choice;
     }
     return yield* Effect.scoped(
       Effect.gen(function* () {
@@ -205,15 +456,49 @@ const makeSetup = Effect.fn("Setup.make")(function* (
     running: mode === "runtime",
     activate: Effect.gen(function* () {
       if (mode === "runtime") {
-        yield* Effect.logInfo("GitHub App runtime is already active");
+        yield* Effect.logInfo("The runtime is already active");
         return;
       }
-      yield* credentials.pipe(Effect.mapError((error) => authFailure(error.message, 409)));
-      yield* Effect.logInfo("GitHub App runtime activation requested");
+      const { identity } = (yield* configuration).github;
+      yield* Effect.annotateCurrentSpan({ identity });
+      if (identity === "personal")
+        yield* Effect.scoped(buildPersonal).pipe(
+          Effect.mapError(({ message }) => authFailure(message, 409)),
+        );
+      else yield* credentials.pipe(Effect.mapError((error) => authFailure(error.message, 409)));
+      yield* Effect.logInfo("Runtime activation requested", { identity });
       yield* Deferred.succeed(changed, undefined);
     }).pipe(Effect.withSpan("Setup.activate")),
     changed: Deferred.await(changed),
     status: status(),
+    chooseIdentity: Effect.fn("Setup.chooseIdentity")((identity: GitHubIdentityKind) =>
+      lock.withPermit(
+        Effect.gen(function* () {
+          yield* Effect.annotateCurrentSpan({ identity });
+          if (mode === "runtime") {
+            yield* Effect.logInfo("Setup refused to change the GitHub identity of the runtime", {
+              identity,
+            });
+            return yield* authFailure(
+              "usine is running, so setup can't change how it acts on GitHub. Set github.identity with usine config edit settings instance, then run usine restart.",
+              409,
+            );
+          }
+          const config = yield* configuration;
+          if (identity === "personal") return yield* choosePersonal(config);
+          const actor = yield* requestActor(Option.some(localActor));
+          yield* saveIdentity(
+            "app",
+            Option.getOrElse(actor, () => localActor),
+          );
+          // A personal identity chosen earlier made its account the only one that can sign in.
+          const sole = yield* auth.authentication.soleMember;
+          if (Option.isSome(sole)) yield* auth.authentication.setSoleMember(Option.none());
+          const choice: IdentityChoice = { outcome: { _tag: "Saved" }, session: Option.none() };
+          return choice;
+        }),
+      ),
+    ),
     begin: Effect.fn("Setup.begin")((request: typeof ManifestRequest.Type) =>
       lock.withPermit(
         Effect.gen(function* () {
@@ -347,9 +632,22 @@ export class Setup extends Context.Service<
   Setup,
   {
     readonly running: boolean;
+    /**
+     * Starts the runtime, once the App credentials load or, for a personal identity, once usine
+     * can use the operator's token.
+     */
     readonly activate: Effect.Effect<void, AuthError>;
     readonly changed: Effect.Effect<void>;
     readonly status: Effect.Effect<SetupState, AuthError>;
+    /**
+     * Saves how the instance acts on GitHub, before the runtime starts. For a personal identity,
+     * first checks that the account of the operator's token can use every registry repository, and
+     * saves nothing when it can't; then makes that account the only member who can sign in, and
+     * returns its session. Fails with 409 while the runtime runs.
+     */
+    readonly chooseIdentity: (
+      identity: GitHubIdentityKind,
+    ) => Effect.Effect<IdentityChoice, AuthError>;
     readonly begin: (
       request: typeof ManifestRequest.Type,
     ) => Effect.Effect<
@@ -361,13 +659,15 @@ export class Setup extends Context.Service<
   }
 >()("@usine/server/setup/control/Setup") {
   /**
-   * Provides setup for the instance in `directory`. Before the App exists, `status` looks up the
-   * owners of the `registry` repositories on GitHub without credentials.
+   * Provides setup for the instance in `directory`, whose configuration `configuration` reads.
+   * Before the App exists, `status` looks up the owners of the registry repositories on GitHub
+   * without credentials, and builds `personal` to offer the operator's own account.
    */
   static readonly layer = (
     directory: InstanceDirectory,
-    registry: Effect.Effect<ReadonlyArray<RepositoryName>>,
+    configuration: Effect.Effect<SetupConfiguration>,
     auth: AuthServices,
     mode: "setup" | "runtime",
-  ) => Layer.effect(Setup, makeSetup(directory, registry, auth, mode));
+    personal: Layer.Layer<GitHubIdentity, GitHubError>,
+  ) => Layer.effect(Setup, makeSetup(directory, configuration, auth, mode, personal));
 }

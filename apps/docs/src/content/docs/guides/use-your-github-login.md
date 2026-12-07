@@ -13,7 +13,14 @@ A local instance can act on GitHub as your own account instead of a GitHub App. 
 
 ## Turn on a personal identity
 
-For a new instance, add the setting to `usine.yaml` before the first `usine up`:
+For a new instance, run `usine up`, open the sign-in link, and keep **Use my GitHub login** selected under **Connect GitHub**. Setup selects it when every worker is local and usine can use your token; it shows `usine acts as octocat, with the token from gh.` followed by the trade-offs. Select **Continue as octocat**. Setup then checks that your account can read and push to each repository in the registry:
+
+- If it can't use one, setup lists each such repository under **usine can't use these repositories** with the reason and the fix, such as `octocat can read acme/site but can't push to it. usine needs write access to push branches and change labels.`, and saves nothing. Fix the access, then select **Continue as octocat** again.
+- Otherwise, setup saves `github.identity: personal` in the settings document, makes your account the instance admin, and signs your browser in as that account. Setup moves on to **Provider connections** and the **Supervisor** section; select **Open usine** to start the runtime.
+
+When a worker isn't local, the option is turned off with `Only for instances whose workers are all local. Worker build is ssh.` When usine can't use your token, the option shows the reason, such as `gh isn't signed in to github.com. Run gh auth login as the user that runs usine.`; fix it, then select **Check again**.
+
+To set the identity without setup, add the setting to `usine.yaml` before the first `usine up`:
 
 ```yaml
 github:
@@ -37,12 +44,14 @@ usine reads `USINE_GITHUB_TOKEN` from the environment or the instance `.env` fil
 
 usine keeps the token in memory and checks it with GitHub every minute. If the token now belongs to another account, GitHub requests fail with a message such as `The gh login changed from octocat to hubot while usine was running. Restart usine to act as hubot, or switch gh back to octocat.`
 
-`usine up` stops with the reason, such as `usine up stopped: gh isn't signed in to github.com. Run gh auth login as the user that runs usine.`, when:
+usine can't use the token when:
 
 - gh isn't installed, isn't signed in, or can't refresh its token
 - GitHub rejects the token
 - the token is a fine-grained personal access token (prefix `github_pat_`), which can't read the check runs that CI waits read
 - the token lacks the `repo` scope
+
+When that happens at startup, `usine up` serves setup mode instead of the runtime and logs the reason. Setup shows **Use my GitHub login** with the reason, such as `gh isn't signed in to github.com. Run gh auth login as the user that runs usine.`, and **Check again**. Once the token works, select **Continue as** followed by your login, then **Open usine**. To act as a GitHub App instead, select **Create a GitHub App instead**, which saves `github.identity: app` and offers the choice again.
 
 A token without the `workflow` scope works, but GitHub refuses pushes that change files in `.github/workflows`, and startup logs a warning. For gh, add the scope with `gh auth refresh --scopes workflow`.
 

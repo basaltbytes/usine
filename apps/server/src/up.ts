@@ -41,18 +41,8 @@ import { InstanceDirectory, type InstanceId } from "@usine/core/instance";
 import type { ReleaseVersion } from "@usine/core/upgrade";
 import { RunEngine, RunEngineShutdown } from "@usine/engine/engine";
 import { GitHubIdentity } from "@usine/github/identity";
-import {
-  admitSoleMember,
-  buildGitHub,
-  type GitHubChoice,
-  reportPersonalLoops,
-} from "./github-identity.ts";
-import {
-  type EnvironmentCredentialsError,
-  loadLocalCredentials,
-  loadLocalSecrets,
-  type SecretsFileError,
-} from "@usine/github/local-secrets";
+import { admitSoleMember, prepareGitHub, reportPersonalLoops } from "./github-identity.ts";
+import { loadLocalCredentials, loadLocalSecrets } from "@usine/github/local-secrets";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import { Orchestrator } from "@usine/orchestrator/orchestrator";
@@ -158,8 +148,9 @@ const serve = Effect.fnUntraced(function* (options: {
 });
 
 /**
- * Serves setup mode if the GitHub App credentials are absent, unless `github.identity` is
- * `personal`; otherwise runs the factory. With a personal identity, only its account can sign in.
+ * Serves setup mode if the GitHub App credentials are absent or, when `github.identity` is
+ * `personal`, if usine can't use the operator's token; otherwise runs the factory. With a personal
+ * identity, only its account can sign in.
  */
 const start = Effect.fnUntraced(function* (
   directory: InstanceDirectory,
@@ -176,20 +167,27 @@ const start = Effect.fnUntraced(function* (
   listener: StartupListener,
 ) {
   yield* reloadOnHangup(instances);
-  const identity = (yield* instances.get).config.github.identity;
+  const { config: initial } = yield* instances.get;
+  const identity = initial.github.identity;
   const credentials = yield* loadLocalCredentials(directory).pipe(Effect.result);
-  // The App identity needs its credentials; until setup saves them, there is no choice to run.
-  const choice: Result.Result<GitHubChoice, EnvironmentCredentialsError | SecretsFileError> =
-    identity === "personal"
-      ? Result.succeed({ _tag: "Personal", former: Result.getSuccess(credentials) })
-      : Result.map(credentials, (value) => ({ _tag: "App", credentials: value }));
+  // The App identity needs its credentials, and a personal identity a token that usine can use;
+  // until then, setup mode serves.
+  const prepared = yield* prepareGitHub(identity, credentials, initial, {
+    app: gitHubAppLayer,
+    personal: personalGitHubLayer,
+  });
   const setupContext = yield* Layer.build(
     Setup.layer(
       directory,
-      Effect.map(instances.get, ({ config }) => config.repos.map(({ name }) => name)),
+      Effect.map(instances.get, ({ config }) => config),
       auth,
-      Result.isFailure(choice) ? "setup" : "runtime",
-    ).pipe(Layer.provide(NodeServices.layer), Layer.provide(FetchHttpClient.layer)),
+      Result.isFailure(prepared) ? "setup" : "runtime",
+      personalGitHubLayer([]),
+    ).pipe(
+      Layer.provide(Layer.succeed(ConfigurationEditor, configurationEditor)),
+      Layer.provide(NodeServices.layer),
+      Layer.provide(FetchHttpClient.layer),
+    ),
   );
   const setup = Context.get(setupContext, Setup);
   const release = yield* gatewayRelease().pipe(
@@ -217,13 +215,14 @@ const start = Effect.fnUntraced(function* (
   const webRoot = path.resolve(path.dirname(modulePath), "web");
   const url = `http://127.0.0.1:${port}`;
 
-  if (Result.isFailure(choice)) {
-    const error = choice.failure;
-    yield* Effect.logWarning("GitHub App credentials are absent; pollers are idle", {
-      errorTag: error._tag,
-      message: error.message,
-      instanceDirectory: directory,
-    });
+  if (Result.isFailure(prepared)) {
+    const error = prepared.failure;
+    yield* Effect.logWarning(
+      identity === "personal"
+        ? "usine can't use the token of the personal identity; setup mode serves and pollers are idle"
+        : "GitHub App credentials are absent; pollers are idle",
+      { errorTag: error._tag, message: error.message, instanceDirectory: directory },
+    );
     const operatorContext = yield* Layer.build(
       Operator.setup(error._tag).pipe(
         Layer.provide(operatorObservationLayer(directory, database)),
@@ -256,19 +255,15 @@ const start = Effect.fnUntraced(function* (
       upgrades: Context.get(upgradeContext, ServerUpgrades),
     }).pipe(
       Effect.raceFirst(setup.changed),
-      Effect.tap(() => Effect.logInfo("Activating saved GitHub App credentials")),
+      Effect.tap(() => Effect.logInfo("Activating the runtime that setup prepared")),
     );
   }
 
-  const ready = choice.success;
   const shutdown = yield* Deferred.make<void>();
   const startup = Effect.gen(function* () {
     yield* listener.started;
     const { config } = yield* instances.get;
-    const github = yield* buildGitHub(ready, config, {
-      app: gitHubAppLayer,
-      personal: personalGitHubLayer,
-    });
+    const github = yield* prepared.success;
     // With a personal identity, the loops that the operator's token makes riskier are logged at
     // startup and after each reload.
     if (Option.isNone(github.app))

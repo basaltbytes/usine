@@ -2,7 +2,7 @@ import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import type { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { WriterAccount } from "@usine/core/worker";
-import { type Brand, Context, type Effect, type Redacted, Schema } from "effect";
+import { type Brand, Context, Effect, type Redacted, Schema } from "effect";
 import { type GitHubError, TokenSource } from "../error.ts";
 import { AppSlug, RepositoryId } from "../installation.ts";
 
@@ -44,6 +44,13 @@ export class AppWriter extends Schema.TaggedClass<
 }) {}
 
 /**
+ * Whether a token can push changes to files in `.github/workflows`: `withheld` when its scopes lack
+ * `workflow`, and `unknown` when GitHub didn't list its scopes.
+ */
+export const WorkflowAccess = Schema.Literals(["granted", "withheld", "unknown"]);
+export type WorkflowAccess = typeof WorkflowAccess.Type;
+
+/**
  * The operator's account, which usine's writes and Attempt commits appear under with a personal
  * identity.
  */
@@ -54,6 +61,8 @@ export class PersonalWriter extends Schema.TaggedClass<
   account: WriterAccount,
   /** Where usine reads the operator's token: gh, or `USINE_GITHUB_TOKEN`. */
   source: TokenSource,
+  /** Whether the token, as read when the identity was built, can push workflow changes. */
+  workflows: WorkflowAccess.pipe(Schema.withConstructorDefault(Effect.succeed("unknown" as const))),
 }) {}
 
 /** The account that usine's writes and Attempt commits appear under. */

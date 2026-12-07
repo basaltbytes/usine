@@ -202,7 +202,7 @@ With `identity: personal`, every worker must have `kind: local` and `webhooks.mo
 - `github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker build is ssh.`
 - `github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.`
 
-A change to `github` applies at the next start, so the web UI rejects it while the runtime runs. Run `usine config edit settings instance`, then `usine restart`. See [Use your GitHub login](/guides/use-your-github-login/) for the token, sign-in, and what attempts can access.
+Before the runtime starts, setup saves this field when you choose **Use my GitHub login** or **Create a GitHub App**. A change to `github` applies at the next start, so the web UI rejects it while the runtime runs. Run `usine config edit settings instance`, then `usine restart`. See [Use your GitHub login](/guides/use-your-github-login/) for the token, sign-in, and what attempts can access.
 
 ## Webhook hints
 

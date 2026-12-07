@@ -1,9 +1,10 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { withSession } from "../auth/http.ts";
 import { authFailure, type AuthError } from "../auth/model.ts";
 import type { Setup } from "./control.ts";
 import { SetupApi } from "./api.ts";
-import { ManifestRequest, RestoreRequest } from "./model.ts";
+import { IdentityRequest, ManifestRequest, RestoreRequest } from "./model.ts";
 
 const COOKIE = "usine_app_state";
 const json = HttpServerResponse.jsonUnsafe;
@@ -28,6 +29,19 @@ export const setupRoutes = (setup: Setup["Service"], origin: string) => ({
       SetupApi.endpoints.status.method,
       SetupApi.endpoints.status.path,
       Effect.map(setup.status, json),
+    ),
+    HttpRouter.route(
+      SetupApi.endpoints.identity.method,
+      SetupApi.endpoints.identity.path,
+      Effect.gen(function* () {
+        const { identity } = yield* body(IdentityRequest);
+        const { outcome, session } = yield* setup.chooseIdentity(identity);
+        const response = json(outcome);
+        return Option.match(session, {
+          onNone: () => response,
+          onSome: (issued) => withSession(issued, origin, response),
+        });
+      }),
     ),
     HttpRouter.route(
       SetupApi.endpoints.manifest.method,

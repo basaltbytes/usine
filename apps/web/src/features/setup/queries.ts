@@ -1,5 +1,6 @@
 import { activationFailed, supervisorCopy } from "./strings";
-import { SetupState } from "@usine/orchestrator/operator";
+import { SetupIdentityOutcome, SetupState } from "@usine/orchestrator/operator";
+import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { queryOptions } from "@tanstack/react-query";
 import { ConfigurationEntityId } from "@usine/config/configuration";
 import { Schema } from "effect";
@@ -17,6 +18,16 @@ export const setupQuery = () =>
   });
 /** The key of the mutation that prepares the App manifest. */
 export const manifestMutationKey = ["setup", "manifest"];
+
+/**
+ * Saves how usine acts on GitHub. A saved personal identity also signs the browser in as its
+ * account; one that can't use a registry repository saves nothing and lists the repositories.
+ */
+export const chooseIdentity = (identity: GitHubIdentityKind) =>
+  authRequest("/api/setup/identity", SetupIdentityOutcome, {
+    method: "POST",
+    body: { identity },
+  });
 export const prepareManifest = (name: string, organization: string) =>
   authRequest(
     "/api/setup/manifest",

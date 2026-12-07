@@ -507,6 +507,7 @@ it.live(
           status: Effect.die("unused"),
           activate: Effect.die("unused"),
           changed: Effect.never,
+          chooseIdentity: () => Effect.die("unused"),
           begin: () => Effect.die("unused"),
           exchange: () => Effect.die("unused"),
           restore: () => Effect.die("unused"),

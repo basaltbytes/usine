@@ -1,6 +1,7 @@
 import type { UsineConfig } from "@usine/config/factory";
 import type { LoopFile } from "@usine/config/loop";
 import { GitHubUserId } from "@usine/core/access";
+import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import type { OperatorLogin } from "@usine/core/operator";
 import { isBotLogin } from "@usine/core/worker";
 import {
@@ -11,8 +12,9 @@ import {
 } from "@usine/github/github-app";
 import { GitHubAccessInspector } from "@usine/github/diagnosis";
 import { type GitHubError, GitHubIdentity, readsActors } from "@usine/github/identity";
+import type { EnvironmentCredentialsError, SecretsFileError } from "@usine/github/local-secrets";
 import { appRuntimeGitHub, type RuntimeGitHub } from "@usine/orchestrator/runtime";
-import { type Brand, Context, Effect, Layer, Option, Schema } from "effect";
+import { type Brand, Context, Effect, Layer, Option, Result, Schema, type Scope } from "effect";
 import { Authentication } from "./auth/authentication.ts";
 import { GitHubUser } from "./auth/model.ts";
 
@@ -43,6 +45,15 @@ export interface GitHubLayers {
     formerApps: ReadonlyArray<AppSlug>,
   ) => Layer.Layer<GitHubIdentity, GitHubError>;
 }
+
+/**
+ * Returns what to tell the operator when usine can't act on GitHub with a personal identity: the
+ * message of a token that it can't use, or why it couldn't read the token's account.
+ */
+export const personalFailure = (error: GitHubError): string =>
+  error._tag === "GitHubTokenUnavailableError"
+    ? error.message
+    : `Could not read the account of the personal GitHub token: ${error.message}`;
 
 /**
  * Returns the Apps whose check runs stay usine's own with a personal identity: the App of
@@ -156,20 +167,35 @@ export const reportPersonalLoops = Effect.fn("Up.reportPersonalLoops")(function*
  * Configuration validation already refuses a personal identity with a worker that isn't local or
  * with webhook hints.
  */
-export const buildGitHub = Effect.fn("Up.buildGitHub")(function* (
+export const buildGitHub = (
   choice: GitHubChoice,
   config: Pick<UsineConfig, "repos">,
   layers: GitHubLayers,
+): Effect.Effect<RuntimeGitHub, AppAuthenticationError | GitHubIdentityError, Scope.Scope> =>
+  choice._tag === "App"
+    ? buildApp(choice.credentials, layers)
+    : buildPersonal(choice.former, config, layers);
+
+/** Builds the App of `credentials`. */
+const buildApp = Effect.fn("Up.buildApp")(function* (
+  credentials: AppCredentials,
+  layers: GitHubLayers,
 ) {
-  if (choice._tag === "App") {
-    const built = yield* Layer.build(layers.app(choice.credentials));
-    return appRuntimeGitHub({
-      app: Context.get(built, GitHubApp),
-      id: choice.credentials.appId,
-      inspector: Context.get(built, GitHubAccessInspector),
-    });
-  }
-  const owned = yield* formerApps(choice.former, layers);
+  const built = yield* Layer.build(layers.app(credentials));
+  return appRuntimeGitHub({
+    app: Context.get(built, GitHubApp),
+    id: credentials.appId,
+    inspector: Context.get(built, GitHubAccessInspector),
+  });
+});
+
+/** Builds a personal identity, with the App of `former` credentials as its former App. */
+const buildPersonal = Effect.fn("Up.buildPersonal")(function* (
+  former: Option.Option<AppCredentials>,
+  config: Pick<UsineConfig, "repos">,
+  layers: GitHubLayers,
+) {
+  const owned = yield* formerApps(former, layers);
   const built = yield* Layer.build(layers.personal(owned)).pipe(
     Effect.tapError((error) =>
       Effect.logError("Could not act on GitHub with a personal identity", {
@@ -177,14 +203,7 @@ export const buildGitHub = Effect.fn("Up.buildGitHub")(function* (
         message: error.message,
       }),
     ),
-    Effect.mapError((error) =>
-      GitHubIdentityError.make({
-        message:
-          error._tag === "GitHubTokenUnavailableError"
-            ? error.message
-            : `Could not read the account of the personal GitHub token: ${error.message}`,
-      }),
-    ),
+    Effect.mapError((error) => GitHubIdentityError.make({ message: personalFailure(error) })),
   );
   const identity = Context.get(built, GitHubIdentity);
   yield* reportRepositoryAccess(identity, config);
@@ -193,16 +212,46 @@ export const buildGitHub = Effect.fn("Up.buildGitHub")(function* (
   return github;
 });
 
+/** Why `usine up` serves setup mode instead of the runtime. */
+type SetupCause = EnvironmentCredentialsError | SecretsFileError | GitHubIdentityError;
+
 /**
- * Returns the account of a personal `identity`, the only member who can sign in, or `None` for the
- * App identity. Warns when `operator` names another login, since the account becomes the instance
- * admin instead.
+ * Prepares how the runtime acts on GitHub as `identity`, or returns why setup mode serves instead:
+ * the App has no `credentials`, or usine can't use the token of a personal identity. Builds a
+ * personal identity now, with the App of `credentials` as its former App; the returned effect
+ * builds the App when the runtime starts.
  */
-const soleMemberOf = Effect.fn("Up.soleMemberOf")(function* (
-  identity: GitHubIdentity["Service"],
-  operator: Option.Option<OperatorLogin>,
+export const prepareGitHub = Effect.fn("Up.prepareGitHub")(function* (
+  identity: GitHubIdentityKind,
+  credentials: Result.Result<AppCredentials, EnvironmentCredentialsError | SecretsFileError>,
+  config: Pick<UsineConfig, "repos">,
+  layers: GitHubLayers,
 ) {
-  if (identity.kind !== "personal") return Option.none<GitHubUser>();
+  yield* Effect.annotateCurrentSpan({ identity });
+  if (identity === "app") {
+    const app: PreparedGitHub = Result.map(credentials, (value) => buildApp(value, layers));
+    return app;
+  }
+  const built = yield* buildPersonal(Result.getSuccess(credentials), config, layers).pipe(
+    Effect.result,
+  );
+  const personal: PreparedGitHub = Result.map(built, Effect.succeed);
+  return personal;
+});
+
+/** How the runtime acts on GitHub, built when the runtime starts, or why setup mode serves. */
+type PreparedGitHub = Result.Result<
+  Effect.Effect<RuntimeGitHub, AppAuthenticationError, Scope.Scope>,
+  SetupCause
+>;
+
+/**
+ * Returns the account of a personal `identity`, which becomes the only member who can sign in.
+ * Fails with `GitHubIdentityError` when the token belongs to a bot.
+ */
+export const personalAccount = Effect.fn("Up.personalAccount")(function* (
+  identity: GitHubIdentity["Service"],
+) {
   const writer = yield* identity.writer.pipe(
     Effect.mapError((error) =>
       GitHubIdentityError.make({
@@ -216,12 +265,27 @@ const soleMemberOf = Effect.fn("Up.soleMemberOf")(function* (
     return yield* GitHubIdentityError.make({
       message: `The personal GitHub token belongs to the bot ${login}; use the token of your own account.`,
     });
+  return GitHubUser.make({ login, id: GitHubUserId.make(id) });
+});
+
+/**
+ * Returns the account of a personal `identity`, the only member who can sign in, or `None` for the
+ * App identity. Warns when `operator` names another login, since the account becomes the instance
+ * admin instead.
+ */
+const soleMemberOf = Effect.fn("Up.soleMemberOf")(function* (
+  identity: GitHubIdentity["Service"],
+  operator: Option.Option<OperatorLogin>,
+) {
+  if (identity.kind !== "personal") return Option.none<GitHubUser>();
+  const account = yield* personalAccount(identity);
+  const { login } = account;
   if (Option.exists(operator, (named) => named.toLowerCase() !== login.toLowerCase()))
     yield* Effect.logWarning(
       "usine.yaml names another operator, but only the account of the personal identity can sign in and is the instance admin",
       { operator: Option.getOrUndefined(operator), login },
     );
-  return Option.some(GitHubUser.make({ login, id: GitHubUserId.make(id) }));
+  return Option.some(account);
 });
 
 /**

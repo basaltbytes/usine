@@ -1660,7 +1660,13 @@ export {
   KeptAdministrator,
 } from "./configuration/editor.ts";
 
-export { BackendUnavailableError, SetupState } from "./setup.ts";
+export {
+  BackendUnavailableError,
+  PersonalOption,
+  RefusedRepository,
+  SetupIdentityOutcome,
+  SetupState,
+} from "./setup.ts";
 
 export { TaskIdentityView } from "./overview/view.ts";
 

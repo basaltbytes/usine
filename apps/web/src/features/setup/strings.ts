@@ -1,10 +1,16 @@
 export const title = "Set up usine";
+/** The step heading while the configuration sets a personal identity. */
+const personalStep = {
+  title: "Connect GitHub",
+  description: "github.identity is personal: usine acts on GitHub with your GitHub login.",
+};
 export const steps = {
   NoApp: {
-    title: "Create your GitHub App",
-    description:
-      "No App credentials were found. Create an App for this instance so usine can work on your repositories.",
+    title: "Connect GitHub",
+    description: "Choose how usine acts on GitHub. You can switch later.",
   },
+  PersonalReady: personalStep,
+  PersonalUnavailable: personalStep,
   MissingKey: {
     title: "Recover your GitHub App",
     description:
@@ -17,13 +23,37 @@ export const steps = {
   },
   Repositories: {
     title: "Choose your repositories",
-    description:
-      "The App installation is connected. Add repositories from its installation to the registry, then create a project.",
+    description: "GitHub is connected. Add repositories to the registry, then create a project.",
   },
   Ready: {
     title: "Your instance is connected",
-    description: "Your GitHub App, sign-in, and registry are ready.",
+    description: "GitHub, sign-in, and the registry are ready.",
   },
+};
+
+/** The choice between a personal identity and a GitHub App. */
+export const identityChoice = {
+  label: "How usine acts on GitHub",
+  personal: "Use my GitHub login",
+  /** What a personal identity means, for the account `login` and the token's `source`. */
+  personalDetail: (login: string, source: "gh" | "environment") =>
+    `usine acts as ${login}, with ${source === "gh" ? "the token from gh" : "USINE_GITHUB_TOKEN"}. Agents can reach every repository you can, and their commits, comments, and pull requests show your name. Only for instances whose attempts run on this machine.`,
+  notLocal: (worker: string, kind: string) =>
+    `Only for instances whose workers are all local. Worker ${worker} is ${kind}.`,
+  app: "Create a GitHub App",
+  appDetail:
+    "usine acts as its own bot account, and each attempt gets a token for one repository that expires within an hour. You create the App on GitHub and install it; an organization can require an owner to approve it.",
+  /** Saves the personal identity of `login` and signs in as that account. */
+  continueAs: (login: string) => `Continue as ${login}`,
+  checkingAccess: "Checking repository access…",
+  refused: "usine can't use these repositories",
+  /** Why pushes that change workflows fail, for a token from `source` without the workflow scope. */
+  workflowsWithheld: (source: "gh" | "environment") =>
+    source === "gh"
+      ? "The token from gh lacks the workflow scope, so GitHub refuses pushes that change files in .github/workflows. To add it, run gh auth refresh --scopes workflow."
+      : "USINE_GITHUB_TOKEN lacks the workflow scope, so GitHub refuses pushes that change files in .github/workflows.",
+  checkAgain: "Check again",
+  useApp: "Create a GitHub App instead",
 };
 /** The step heading when setup stops on a problem that installing the App doesn't fix. */
 export const accessStep = {

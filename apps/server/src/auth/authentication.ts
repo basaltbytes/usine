@@ -119,6 +119,12 @@ export class Authentication extends Context.Service<
      * again.
      */
     readonly setSoleMember: (user: Option.Option<GitHubUser>) => Effect.Effect<void, AuthError>;
+    /**
+     * Opens a browser session for the only account that can sign in, which setup signs in once it
+     * has checked the token of the personal identity. Fails with 409 while every member can sign
+     * in.
+     */
+    readonly soleMemberSession: Effect.Effect<IssuedToken, AuthError>;
     readonly origin: UiOrigin;
     readonly origins: ReadonlyArray<UiOrigin>;
     readonly githubAvailable: Effect.Effect<boolean>;
@@ -683,6 +689,24 @@ export const authenticationLayer = (options: {
           } else yield* Effect.logDebug("Every member can sign in");
           yield* Ref.set(sole, user);
         }),
+        soleMemberSession: Effect.gen(function* () {
+          const only = yield* Ref.get(sole);
+          if (Option.isNone(only))
+            return yield* authFailure(
+              "Every member can sign in, so no account gets a session from setup.",
+              409,
+            );
+          const { id, login } = only.value;
+          yield* Effect.annotateCurrentSpan({ memberId: id, login });
+          const member = (yield* store.members).find((entry) => entry.id === id);
+          if (member === undefined)
+            return yield* authFailure(`${login} isn't a member of this instance.`, 409);
+          yield* Effect.logInfo("Opened a session for the account of the personal identity", {
+            memberId: id,
+            login,
+          });
+          return yield* issue(member, "session", TokenName.make("Browser"));
+        }).pipe(Effect.withSpan("Authentication.soleMemberSession")),
         origin: options.origin,
         origins: [options.origin, ...options.origins],
         githubAvailable: Effect.flatMap(Ref.get(sole), (only) =>

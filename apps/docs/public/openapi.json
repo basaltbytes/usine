@@ -90209,7 +90209,7 @@
     "/api/setup": {
       "get": {
         "tags": [
-          "GitHub App setup"
+          "Setup"
         ],
         "operationId": "setup.status",
         "parameters": [],
@@ -90249,12 +90249,175 @@
                             "type": "string",
                             "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
                           }
+                        },
+                        "personal": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "_tag": {
+                                  "type": "string",
+                                  "enum": [
+                                    "PersonalReady"
+                                  ]
+                                },
+                                "login": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\\[bot\\]$"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$"
+                                    }
+                                  ]
+                                },
+                                "source": {
+                                  "type": "string",
+                                  "enum": [
+                                    "gh",
+                                    "environment"
+                                  ]
+                                },
+                                "workflows": {
+                                  "type": "string",
+                                  "enum": [
+                                    "granted",
+                                    "withheld",
+                                    "unknown"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "_tag",
+                                "login",
+                                "source",
+                                "workflows"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "_tag": {
+                                  "type": "string",
+                                  "enum": [
+                                    "PersonalUnavailable"
+                                  ]
+                                },
+                                "message": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "_tag",
+                                "message"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "_tag": {
+                                  "type": "string",
+                                  "enum": [
+                                    "PersonalNotLocal"
+                                  ]
+                                },
+                                "worker": {
+                                  "type": "string",
+                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "local",
+                                    "exe.dev",
+                                    "ssh",
+                                    "cloudflare"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "_tag",
+                                "worker",
+                                "kind"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "_tag",
                         "owners",
-                        "repositories"
+                        "repositories",
+                        "personal"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "_tag": {
+                          "type": "string",
+                          "enum": [
+                            "PersonalReady"
+                          ]
+                        },
+                        "login": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\\[bot\\]$"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$"
+                            }
+                          ]
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "gh",
+                            "environment"
+                          ]
+                        },
+                        "workflows": {
+                          "type": "string",
+                          "enum": [
+                            "granted",
+                            "withheld",
+                            "unknown"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "_tag",
+                        "login",
+                        "source",
+                        "workflows"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "_tag": {
+                          "type": "string",
+                          "enum": [
+                            "PersonalUnavailable"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "_tag",
+                        "message"
                       ],
                       "additionalProperties": false
                     },
@@ -90752,15 +90915,403 @@
             }
           }
         },
-        "description": "Checks App credentials, the installation, each repository in the registry, sign-in, and registry state, and returns each access problem with its cause. Without App credentials, returns the registry repositories and whether GitHub knows each owner as a user or an organization.",
+        "description": "Checks App credentials, the installation, each repository in the registry, sign-in, and registry state, and returns each access problem with its cause. Without App credentials, returns the registry repositories, whether GitHub knows each owner as a user or an organization, and whether usine can act as the account of the operator's token instead. With a personal identity, returns why usine can't use the token, or the account to sign in.",
         "summary": "Read setup progress",
+        "x-usine-permission": "setup"
+      }
+    },
+    "/api/setup/identity": {
+      "post": {
+        "tags": [
+          "Setup"
+        ],
+        "operationId": "setup.identity",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "_tag": {
+                          "type": "string",
+                          "enum": [
+                            "Saved"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "_tag"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "_tag": {
+                          "type": "string",
+                          "enum": [
+                            "AccessRefused"
+                          ]
+                        },
+                        "repositories": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "repository": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+                                },
+                                "message": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "repository",
+                                "message"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ],
+                          "minItems": 1,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "repository": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "repository",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "_tag",
+                        "repositories"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Setup operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AuthenticationError"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Setup operation failed."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid instance token or browser session is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AuthenticationError"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Setup operation failed. Requests with an Origin header require an allowed origin. Unknown origins receive no CORS headers. Browser session writes require a valid X-Usine-CSRF header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string",
+                              "enum": [
+                                "AuthenticationError"
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "message"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Setup operation failed."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string",
+                              "enum": [
+                                "CrossSiteRequestError"
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "message"
+                          ],
+                          "additionalProperties": true
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "AuthenticationError"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": true
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Setup operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AuthenticationError"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Setup operation failed."
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Setup operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AuthenticationError"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Setup operation failed."
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Setup operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AuthenticationError"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Setup operation failed."
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Setup operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AuthenticationError"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Setup operation failed."
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Setup operation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AuthenticationError"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Setup operation failed."
+                }
+              }
+            }
+          }
+        },
+        "description": "Saves github.identity before the runtime starts. For personal, first checks that the account of the operator's token, from USINE_GITHUB_TOKEN or gh, can read and push to every registry repository; if it can't, returns AccessRefused with each repository and saves nothing. Otherwise makes the account the instance admin and the only member who can sign in, and sets its session cookie. Refused with 409 while the runtime runs.",
+        "summary": "Choose how usine acts on GitHub",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "identity": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "personal"
+                    ]
+                  }
+                },
+                "required": [
+                  "identity"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
         "x-usine-permission": "setup"
       }
     },
     "/api/setup/manifest": {
       "post": {
         "tags": [
-          "GitHub App setup"
+          "Setup"
         ],
         "operationId": "setup.manifest",
         "parameters": [],
@@ -91091,7 +91642,7 @@
     "/api/setup/callback": {
       "get": {
         "tags": [
-          "GitHub App setup"
+          "Setup"
         ],
         "operationId": "setup.callback",
         "parameters": [
@@ -91152,7 +91703,7 @@
     "/api/setup/restore": {
       "post": {
         "tags": [
-          "GitHub App setup"
+          "Setup"
         ],
         "operationId": "setup.restore",
         "parameters": [],
@@ -91477,7 +92028,7 @@
     "/api/setup/activate": {
       "post": {
         "tags": [
-          "GitHub App setup"
+          "Setup"
         ],
         "operationId": "setup.activate",
         "parameters": [],
@@ -91782,7 +92333,7 @@
     "/api/setup/runtime": {
       "get": {
         "tags": [
-          "GitHub App setup"
+          "Setup"
         ],
         "operationId": "setup.runtime",
         "parameters": [],
@@ -111667,7 +112218,7 @@
       "description": "GitHub sign-in, browser sessions, instance tokens, and membership."
     },
     {
-      "name": "GitHub App setup"
+      "name": "Setup"
     },
     {
       "name": "providers"

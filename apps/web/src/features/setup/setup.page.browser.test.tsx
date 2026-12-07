@@ -9,7 +9,9 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { Harness } from "@usine/core/agent/brain";
+import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
+import { WorkerName } from "@usine/core/worker";
 import { GitHubAccount } from "@usine/github/account";
 import {
   AppIdentity,
@@ -72,6 +74,21 @@ const helper = {
 const roster = [helper, ...configurationJson.agents];
 
 const developer: Brain = { harness: "codex", model: "gpt-5.6-sol", effort: "high" };
+
+/** The personal option while gh isn't signed in. */
+const signedOut = {
+  _tag: "PersonalUnavailable",
+  message: "gh isn't signed in to github.com. Run gh auth login as the user that runs usine.",
+} as const;
+
+/** The personal option of andril-huco, whose gh token has the workflow scope or lacks it. */
+const andril = (workflows: "granted" | "withheld" = "granted") =>
+  ({
+    _tag: "PersonalReady",
+    login: OperatorLogin.make("andril-huco"),
+    source: "gh",
+    workflows,
+  }) as const;
 
 /** An App on the personal account andril-huco. */
 const personalApp = AppIdentity.make({
@@ -218,7 +235,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       await commands.configurationEditorScreenshot(`779-${state}-${device}-${theme}`);
     };
     instance = {
-      state: { _tag: "NoApp", owners: [], repositories: [] },
+      state: { _tag: "NoApp", owners: [], repositories: [], personal: signedOut },
       runtime: false,
       supervisor: null,
       number: 1,
@@ -280,9 +297,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
     };
     try {
       const client = mount();
-      await expect
-        .element(page.getByRole("heading", { name: "Create your GitHub App" }))
-        .toBeVisible();
+      await expect.element(page.getByRole("heading", { name: "Connect GitHub" })).toBeVisible();
       await capture("no-app");
       await page.getByLabelText("App name").fill("usine-test");
       await page.getByLabelText("Organization (optional)").fill("acme");
@@ -326,6 +341,150 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
   },
 );
 
+describe("the GitHub identity choice", () => {
+  const personalOption = () => page.getByRole("radio", { name: /Use my GitHub login/u });
+  const appOption = () => page.getByRole("radio", { name: /Create a GitHub App/u });
+
+  /**
+   * Opens setup in `state`, and answers each choice that the page posts with `answer`, which can
+   * move the instance to its next state.
+   */
+  const open = (state: SetupState, answer: (identity: string) => Response) => {
+    const chosen: Array<string> = [];
+    instance = {
+      state,
+      runtime: false,
+      supervisor: null,
+      number: 1,
+      status: { state: "setup-required", reason: "Not in this test" },
+      placement: "container",
+      refusal: undefined,
+      agents: roster,
+      requests: [],
+      writes: [],
+    };
+    respond = async (request) => {
+      if (!request.url.endsWith("/api/setup/identity")) return instanceServer(request);
+      const { identity } = Schema.decodeUnknownSync(Schema.Struct({ identity: Schema.String }))(
+        await request.json(),
+      );
+      chosen.push(identity);
+      return answer(identity);
+    };
+    return chosen;
+  };
+
+  it("selects my GitHub login, and continues as that account into the next step", async () => {
+    await page.viewport(1280, 900);
+    const chosen = open(
+      { _tag: "NoApp", owners: [], repositories: [], personal: andril("withheld") },
+      () => {
+        instance.state = { _tag: "Ready", problems: [] };
+        return Response.json({ _tag: "Saved" });
+      },
+    );
+    mount();
+    await expect.element(page.getByRole("heading", { name: "Connect GitHub" })).toBeVisible();
+    await expect.element(personalOption()).toBeChecked();
+    await expect
+      .element(personalOption())
+      .toHaveAccessibleDescription(
+        "usine acts as andril-huco, with the token from gh. Agents can reach every repository you can, and their commits, comments, and pull requests show your name. Only for instances whose attempts run on this machine.",
+      );
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent(
+        "The token from gh lacks the workflow scope, so GitHub refuses pushes that change files in .github/workflows. To add it, run gh auth refresh --scopes workflow.",
+      );
+    // The App form appears only once the App is chosen.
+    expect(page.getByLabelText("App name").elements()).toHaveLength(0);
+    await appOption().click();
+    await expect.element(page.getByLabelText("App name")).toBeVisible();
+    await personalOption().click();
+    await page.getByRole("button", { name: "Continue as andril-huco" }).click();
+    await expect.element(page.getByRole("button", { name: "Open usine" })).toBeVisible();
+    expect(chosen).toEqual(["personal"]);
+  });
+
+  it("lists the repositories that the account can't use, and stays on the choice", async () => {
+    await page.viewport(390, 844);
+    const message =
+      "andril-huco can read acme/site but can't push to it. usine needs write access to push branches and change labels.";
+    const chosen = open({ _tag: "NoApp", owners: [], repositories: [], personal: andril() }, () =>
+      Response.json({
+        _tag: "AccessRefused",
+        repositories: [{ repository: "acme/site", message }],
+      }),
+    );
+    mount();
+    await page.getByRole("button", { name: "Continue as andril-huco" }).click();
+    const refusal = page.getByRole("region", { name: "usine can't use these repositories" });
+    await expect.element(refusal).toBeVisible();
+    await expect.element(refusal.getByRole("listitem")).toHaveTextContent(`acme/site${message}`);
+    await expect.element(personalOption()).toBeChecked();
+    await expect
+      .element(page.getByRole("button", { name: "Continue as andril-huco" }))
+      .toBeEnabled();
+    expect(chosen).toEqual(["personal"]);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+  });
+
+  it("disables my GitHub login with the reason while a worker isn't local", async () => {
+    await page.viewport(1280, 900);
+    open(
+      {
+        _tag: "NoApp",
+        owners: [],
+        repositories: [],
+        personal: { _tag: "PersonalNotLocal", worker: WorkerName.make("build"), kind: "ssh" },
+      },
+      () => Response.json({ message: "Not in this test" }, { status: 404 }),
+    );
+    mount();
+    await expect.element(personalOption()).toBeDisabled();
+    await expect
+      .element(personalOption())
+      .toHaveAccessibleDescription(
+        "Only for instances whose workers are all local. Worker build is ssh.",
+      );
+    await expect.element(appOption()).toBeChecked();
+    await expect.element(page.getByLabelText("App name")).toBeVisible();
+  });
+
+  it("shows why usine can't use the token, and checks again", async () => {
+    await page.viewport(1280, 900);
+    open({ _tag: "NoApp", owners: [], repositories: [], personal: signedOut }, () =>
+      Response.json({ message: "Not in this test" }, { status: 404 }),
+    );
+    mount();
+    await expect.element(appOption()).toBeChecked();
+    await expect.element(personalOption()).toHaveAccessibleDescription(signedOut.message);
+    await personalOption().click();
+    // The operator signs gh in, then checks again.
+    instance.state = { _tag: "NoApp", owners: [], repositories: [], personal: andril() };
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Continue as andril-huco" }))
+      .toBeVisible();
+  });
+
+  it("serves the personal card when the configuration sets my login, and turns to an App", async () => {
+    await page.viewport(390, 844);
+    const chosen = open(signedOut, (identity) => {
+      instance.state = { _tag: "NoApp", owners: [], repositories: [], personal: signedOut };
+      return Response.json(identity === "app" ? { _tag: "Saved" } : { message: "Unexpected" });
+    });
+    mount();
+    await expect.element(page.getByRole("heading", { name: "Connect GitHub" })).toBeVisible();
+    await expect.element(page.getByText(signedOut.message)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Check again" })).toBeVisible();
+    await page.getByRole("button", { name: "Create a GitHub App instead" }).click();
+    await expect.element(appOption()).toBeChecked();
+    expect(chosen).toEqual(["app"]);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+  });
+});
+
 describe("the App form", () => {
   const organization = () => page.getByLabelText("Organization (optional)");
   const humans = GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" });
@@ -337,6 +496,7 @@ describe("the App form", () => {
         _tag: "NoApp",
         owners,
         repositories: repositories.map((name) => RepositoryName.make(name)),
+        personal: signedOut,
       },
       runtime: false,
       supervisor: null,

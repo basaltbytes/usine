@@ -20,6 +20,19 @@ import {
   REQUIRED_REPOSITORY_PERMISSIONS,
 } from "@usine/github/github-app";
 import { GITHUB_APP_SECRETS_PATH, loadLocalSecrets } from "@usine/github/local-secrets";
+import { GitHubTokenUnavailableError } from "@usine/github/identity";
+import { PersonalToken, personalIdentityLayer } from "@usine/github/identity/personal";
+import {
+  ConfigurationEntityId,
+  ConfigurationEntityKey,
+  ConfigurationRevision,
+  ConfigurationRevisionNumber,
+} from "@usine/config/configuration";
+import { InstanceScope, permits, RequestPermissions } from "@usine/core/access";
+import { ActingMember, localActor, OperatorLogin, type OperatorActor } from "@usine/core/operator";
+import { WorkerName } from "@usine/core/worker";
+import { ConfigurationEditor } from "@usine/orchestrator/operator";
+import { ConfigurationEntityView } from "@usine/orchestrator/operator/http";
 import {
   ConfigProvider,
   Context,
@@ -30,6 +43,7 @@ import {
   Layer,
   Option,
   Redacted,
+  Result,
   Schema,
   DateTime,
 } from "effect";
@@ -37,7 +51,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse, HttpRouter } from "e
 import { assert, it } from "vitest";
 import { GitHubSignIn, githubSignInLayer } from "../../src/auth/github.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
-import { Setup } from "../../src/setup/control.ts";
+import { Setup, type SetupConfiguration } from "../../src/setup/control.ts";
 import { securityMiddleware } from "../../src/security.ts";
 import { setupRoutes } from "../../src/setup/http.ts";
 import { alice, authFixture, localSecret } from "../auth/fixture.ts";
@@ -70,6 +84,28 @@ type FakeInstallation = {
 
 const accountJson = (login: string) => accounts.get(login.toLowerCase()) ?? { login, type: "User" };
 
+/** The operator's token in the fake GitHub, which belongs to alice. */
+const personalToken = "gho_alice";
+const signedOut = GitHubTokenUnavailableError.make({
+  source: "gh",
+  reason: "gh-signed-out",
+  message: "gh isn't signed in to github.com. Run gh auth login as the user that runs usine.",
+});
+const local = { name: WorkerName.make("local"), kind: "local" as const };
+/** The personal option while gh is signed out. */
+const signedOutOption = { _tag: "PersonalUnavailable", message: signedOut.message } as const;
+
+/** The settings entity of the fake configuration editor, at its revision. */
+type SettingsEntity = { readonly value: Schema.Json; readonly number: number };
+
+/** A revision of the settings entity that the fake configuration editor saved. */
+type SavedSettings = {
+  readonly value: Schema.Json;
+  readonly actor: Option.Option<OperatorActor>;
+  /** Whether the write had instance admin permission. */
+  readonly admin: boolean;
+};
+
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const currentDirectory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-setup-" });
@@ -78,12 +114,41 @@ const fixture = Effect.gen(function* () {
   let installation: FakeInstallation | undefined;
   let appOwner = "alice";
   let appStatus = 200;
-  let registry: ReadonlyArray<RepositoryName> = [];
+  let configuration: SetupConfiguration = {
+    repos: [],
+    workers: [local],
+    webhooks: { mode: "off" },
+    github: { identity: "app" },
+  };
   let exchangeStatus = 201;
+  /** What gh prints: the operator's token, or why it prints none. */
+  let token: Result.Result<string, GitHubTokenUnavailableError> = Result.fail(signedOut);
+  let scopes = "gist, read:org, repo, workflow";
+  /** The repositories that the operator's account can push to, or only read. */
+  const personalAccess = new Map<string, "push" | "read">();
+  let settings: SettingsEntity = {
+    value: { version: 2, github: { identity: "app" } },
+    number: 1,
+  };
+  const saved: Array<SavedSettings> = [];
   const requests: string[] = [];
+  /** Answers a request of the operator's token as GitHub would. */
+  const personalRoute = (path: string): Response => {
+    if (path === "/user")
+      return Response.json(
+        { login: "alice", id: 1 },
+        { headers: { "x-oauth-scopes": scopes, etag: '"alice"' } },
+      );
+    const repository = /^\/repos\/(?<name>[^/]+\/[^/]+)$/u.exec(path)?.groups?.["name"];
+    const access = repository === undefined ? undefined : personalAccess.get(repository);
+    return access === undefined
+      ? Response.json({ message: "Not Found" }, { status: 404 })
+      : Response.json({ id: 9, permissions: { push: access === "push" } });
+  };
   /** Answers `method` on the path of `url` as GitHub would. */
-  const route = (method: string, url: URL): Response => {
+  const route = (method: string, url: URL, authorization: string | undefined): Response => {
     const path = url.pathname;
+    if (authorization === `Bearer ${personalToken}`) return personalRoute(path);
     const user = /^\/users\/(?<login>[^/]+)$/u.exec(path)?.groups?.["login"];
     if (user !== undefined) {
       const account = accounts.get(decodeURIComponent(user).toLowerCase());
@@ -142,33 +207,85 @@ const fixture = Effect.gen(function* () {
   const client = HttpClient.make((request) => {
     requests.push(request.url);
     return Effect.succeed(
-      HttpClientResponse.fromWeb(request, route(request.method, new URL(request.url))),
+      HttpClientResponse.fromWeb(
+        request,
+        route(request.method, new URL(request.url), request.headers.authorization),
+      ),
     );
   });
+  const httpLayer = Layer.succeed(HttpClient.HttpClient, client);
   const source = loadLocalSecrets(directory).pipe(Effect.provide(NodeServices.layer));
   const githubContext = yield* source.pipe(
     githubSignInLayer,
-    Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+    Layer.provide(httpLayer),
     Layer.build,
   );
   const github = Context.get(githubContext, GitHubSignIn);
-  const setupContext = yield* Layer.build(
-    Setup.layer(
-      directory,
-      Effect.sync(() => registry),
-      { ...auth, github },
-      "setup",
-    ).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, client))),
+  const personal = personalIdentityLayer({ formerApps: [] }).pipe(
+    Layer.provide(
+      Layer.succeed(PersonalToken)({
+        source: "gh",
+        ghVariable: Option.none(),
+        read: Effect.suspend(() =>
+          Result.match(token, {
+            onSuccess: (value) => Effect.succeed(Redacted.make(value)),
+            onFailure: Effect.fail,
+          }),
+        ),
+      }),
+    ),
+    Layer.provide(httpLayer),
   );
-  const setup = Context.get(setupContext, Setup);
-  const resume = Layer.build(
+  /** The settings entity of a configuration editor that saves each write in `saved`. */
+  const editor = Layer.mock(ConfigurationEditor)({
+    entity: () =>
+      Effect.sync(() =>
+        ConfigurationEntityView.make({
+          key: ConfigurationEntityKey.make({
+            kind: "settings",
+            identifier: ConfigurationEntityId.make("instance"),
+          }),
+          value: settings.value,
+          text: "version: 2\n",
+          number: ConfigurationRevisionNumber.make(settings.number),
+        }),
+      ),
+    replace: (_request, input) =>
+      Effect.gen(function* () {
+        assert.equal(input.expected, settings.number);
+        const value = input.value ?? null;
+        const identity = yield* Schema.decodeUnknownEffect(
+          Schema.Struct({
+            github: Schema.Struct({ identity: Schema.Literals(["app", "personal"]) }),
+          }),
+        )(value).pipe(Effect.orDie);
+        const actor = yield* ActingMember;
+        const grants = yield* RequestPermissions;
+        saved.push({ value, actor, admin: permits(grants, "admin", InstanceScope.make()) });
+        settings = { value, number: settings.number + 1 };
+        configuration = { ...configuration, github: identity.github };
+        return ConfigurationRevision.make({
+          number: ConfigurationRevisionNumber.make(settings.number),
+          actor,
+          time: DateTime.makeUnsafe(0),
+          message: Option.fromUndefinedOr(input.message),
+          changes: [],
+        });
+      }),
+  });
+  const setupLayer = (mode: "setup" | "runtime") =>
     Setup.layer(
       directory,
-      Effect.sync(() => registry),
+      Effect.sync(() => configuration),
       { ...auth, github },
-      "setup",
-    ).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, client))),
-  ).pipe(Effect.map((context) => Context.get(context, Setup)));
+      mode,
+      personal,
+    ).pipe(Layer.provide(httpLayer), Layer.provide(editor));
+  const setupContext = yield* Layer.build(setupLayer("setup"));
+  const setup = Context.get(setupContext, Setup);
+  const resume = Layer.build(setupLayer("setup")).pipe(
+    Effect.map((context) => Context.get(context, Setup)),
+  );
   const routes = setupRoutes(setup, auth.authentication.origin);
   const secured = authenticatedRoutes(auth);
   const transportRoutes = Layer.mergeAll(
@@ -237,11 +354,36 @@ const fixture = Effect.gen(function* () {
       appStatus = status;
     },
     register: (...names: ReadonlyArray<string>) => {
-      registry = names.map((name) => RepositoryName.make(name));
+      configuration = {
+        ...configuration,
+        repos: names.map((name) => ({ name: RepositoryName.make(name) })),
+      };
     },
     failExchange: () => {
       exchangeStatus = 503;
     },
+    /** Signs gh in as alice, whose token has `granted` scopes. */
+    signInToGh: (granted = "gist, read:org, repo, workflow") => {
+      token = Result.succeed(personalToken);
+      scopes = granted;
+    },
+    /** Lets alice push to `repository`, or only read it. */
+    grant: (repository: string, access: "push" | "read" = "push") => {
+      personalAccess.set(repository, access);
+    },
+    /** Sets the identity in the configuration, as `usine.yaml` does. */
+    configure: (fields: Partial<SetupConfiguration>) => {
+      configuration = { ...configuration, ...fields };
+      settings = {
+        value: { version: 2, github: { identity: configuration.github.identity } },
+        number: settings.number,
+      };
+    },
+    saved,
+    /** Builds setup as the runtime serves it. */
+    runtime: Layer.build(setupLayer("runtime")).pipe(
+      Effect.map((context) => Context.get(context, Setup)),
+    ),
   };
 });
 const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -264,7 +406,12 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
   Effect.gen(function* () {
     const f = yield* fixture;
     const currentStatus = yield* f.setup.status;
-    assert.deepEqual(currentStatus, { _tag: "NoApp", owners: [], repositories: [] });
+    assert.deepEqual(currentStatus, {
+      _tag: "NoApp",
+      owners: [],
+      repositories: [],
+      personal: signedOutOption,
+    });
     assert.equal((yield* f.request("/api/setup/activate", {})).status, 409);
     const currentAvailable = yield* f.github.available;
     assert.equal(currentAvailable, false);
@@ -372,6 +519,7 @@ it("reads each registry owner's account type from GitHub once while the App is m
         RepositoryName.make("YOUR_ORG/YOUR_REPO"),
         RepositoryName.make("Humans-Connexion/website"),
       ],
+      personal: signedOutOption,
     });
     assert.deepEqual(f.requests, [
       "https://api.github.com/users/humans-connexion",
@@ -460,7 +608,12 @@ it("keeps failed exchange recoverable, rejects unsafe requests, and restores leg
     assert.equal(crossSite.status, 403);
     assert.isNull(crossSite.headers.get("access-control-allow-origin"));
     const currentStatus = yield* f.setup.status;
-    assert.deepEqual(currentStatus, { _tag: "NoApp", owners: [], repositories: [] });
+    assert.deepEqual(currentStatus, {
+      _tag: "NoApp",
+      owners: [],
+      repositories: [],
+      personal: signedOutOption,
+    });
     const currentLink = yield* f.auth.authentication.link;
     const session = yield* f.auth.authentication.consumeLink(
       new URLSearchParams(new URL(currentLink).hash.slice(1)).get("link") ?? "",
@@ -532,4 +685,228 @@ it("drains the activation response before closing setup HTTP and preserves its a
     const access = yield* f.auth.authentication.authenticate(Redacted.value(session.secret));
     assert.equal(access.credential, "bootstrap");
     assert.equal((yield* (yield* f.resume).status)._tag, "NeedsInstallation");
+  }).pipe(run, Effect.runPromise));
+
+/** Opens a setup session with the one-time link, as the browser does before any member exists. */
+const setupSession = (f: Effect.Success<typeof fixture>) =>
+  Effect.gen(function* () {
+    const link = yield* f.auth.authentication.link;
+    return yield* f.auth.authentication.consumeLink(
+      new URLSearchParams(new URL(link).hash.slice(1)).get("link") ?? "",
+    );
+  });
+
+/** The headers of a browser request with the session `issued`. */
+const browser = (issued: {
+  readonly secret: Redacted.Redacted<string>;
+  readonly csrf: string;
+}) => ({
+  cookie: `usine_session=${Redacted.value(issued.secret)}`,
+  "x-usine-csrf": issued.csrf,
+  origin: "https://usine.example",
+});
+
+/** Reads the JSON body of `response`. */
+const bodyOf = (response: Response) => Effect.promise((): Promise<Schema.Json> => response.json());
+
+const SetCookie = /^usine_session=(?<secret>[^;]+);.*HttpOnly.*Secure/u;
+
+/** The personal option of alice, whose gh token has the `workflow` scope or lacks it. */
+const aliceReady = (workflows: "granted" | "withheld") =>
+  ({
+    _tag: "PersonalReady",
+    login: OperatorLogin.make("alice"),
+    source: "gh",
+    workflows,
+  }) as const;
+
+it("offers the gh login of the operator next to a new App, unless a worker isn't local", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.signInToGh("gist, read:org, repo");
+    const offered = yield* f.setup.status;
+    assert.deepEqual(offered, {
+      _tag: "NoApp",
+      owners: [],
+      repositories: [],
+      personal: aliceReady("withheld"),
+    });
+    const build = WorkerName.make("build");
+    f.configure({ workers: [local, { name: build, kind: "ssh" }] });
+    const before = f.requests.length;
+    const notLocal = yield* f.setup.status;
+    assert.deepEqual(notLocal, {
+      _tag: "NoApp",
+      owners: [],
+      repositories: [],
+      personal: { _tag: "PersonalNotLocal", worker: build, kind: "ssh" },
+    });
+    // A worker rules the option out before usine reads the token.
+    assert.equal(f.requests.length, before);
+    const refused = yield* f.request("/api/setup/identity", { identity: "personal" });
+    assert.equal(refused.status, 409);
+    const body = yield* bodyOf(refused);
+    assert.deepEqual(body, {
+      error: "AuthenticationError",
+      message:
+        "github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker build is ssh.",
+    });
+    assert.deepEqual(f.saved, []);
+  }).pipe(run, Effect.runPromise));
+
+it("lists the registry repositories that the account can't use, and saves nothing", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.signInToGh();
+    f.register("acme/app", "acme/site", "acme/gone");
+    f.grant("acme/app");
+    f.grant("acme/site", "read");
+    const session = yield* setupSession(f);
+    const response = yield* f.request(
+      "/api/setup/identity",
+      { identity: "personal" },
+      browser(session),
+    );
+    assert.equal(response.status, 200);
+    const body = yield* bodyOf(response);
+    assert.deepEqual(body, {
+      _tag: "AccessRefused",
+      repositories: [
+        {
+          repository: "acme/site",
+          message:
+            "alice can read acme/site but can't push to it. usine needs write access to push branches and change labels.",
+        },
+        {
+          repository: "acme/gone",
+          message:
+            "alice can't read acme/gone: GitHub returned 404. Check the name, and that alice has access to it. If acme uses SAML single sign-on, sign in to acme on github.com, then run gh auth login again.",
+        },
+      ],
+    });
+    assert.isNull(response.headers.get("set-cookie"));
+    assert.deepEqual(f.saved, []);
+    const members = yield* f.auth.store.members;
+    assert.deepEqual(members, []);
+    const sole = yield* f.auth.authentication.soleMember;
+    assert.isTrue(Option.isNone(sole));
+    // The setup session still works, and setup still offers the choice.
+    const access = yield* f.auth.authentication.authenticate(Redacted.value(session.secret));
+    assert.equal(access.credential, "bootstrap");
+    assert.equal((yield* f.setup.status)._tag, "NoApp");
+  }).pipe(run, Effect.runPromise));
+
+it("saves a personal identity, signs its account in, and ends the setup sessions", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.signInToGh();
+    f.register("acme/app");
+    f.grant("acme/app");
+    const session = yield* setupSession(f);
+    const response = yield* f.request(
+      "/api/setup/identity",
+      { identity: "personal" },
+      browser(session),
+    );
+    assert.equal(response.status, 200);
+    const body = yield* bodyOf(response);
+    assert.deepEqual(body, { _tag: "Saved" });
+    assert.deepEqual(f.saved, [
+      {
+        value: { version: 2, github: { identity: "personal" } },
+        actor: Option.some(alice.login),
+        admin: true,
+      },
+    ]);
+    const members = yield* f.auth.store.members;
+    assert.deepEqual(
+      members.map(({ login, personalIdentity }) => ({ login, personalIdentity })),
+      [{ login: alice.login, personalIdentity: true }],
+    );
+    const sole = yield* f.auth.authentication.soleMember;
+    assert.equal(Option.getOrUndefined(sole)?.login, alice.login);
+    // The response signs the browser in as alice; the setup session ends.
+    const cookie = response.headers
+      .getSetCookie()
+      .map((header) => SetCookie.exec(header)?.groups?.["secret"])
+      .find((secret) => secret !== undefined);
+    assert.ok(cookie);
+    const signedIn = yield* f.auth.authentication.authenticate(cookie);
+    assert.equal(signedIn.credential, "member");
+    assert.equal(Option.getOrUndefined(signedIn.member)?.login, alice.login);
+    const ended = yield* f.auth.authentication
+      .authenticate(Redacted.value(session.secret))
+      .pipe(Effect.flip);
+    assert.equal(ended._tag, "AuthError");
+    const status = yield* f.setup.status;
+    assert.deepEqual(status, { _tag: "Ready", problems: [] });
+  }).pipe(run, Effect.runPromise));
+
+it("serves the personal card while usine can't use the token, then the account to sign in", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.configure({ github: { identity: "personal" } });
+    f.register("acme/app");
+    f.grant("acme/app");
+    const unavailable = yield* f.setup.status;
+    assert.deepEqual(unavailable, signedOutOption);
+    const activation = yield* f.request("/api/setup/activate", {});
+    assert.equal(activation.status, 409);
+    const refusal = yield* bodyOf(activation);
+    assert.deepEqual(refusal, { error: "AuthenticationError", message: signedOut.message });
+    // The operator runs gh auth login, then checks again.
+    f.signInToGh();
+    const ready = yield* f.setup.status;
+    assert.deepEqual(ready, aliceReady("granted"));
+    const choice = yield* f.setup.chooseIdentity("personal");
+    assert.deepEqual(choice.outcome, { _tag: "Saved" });
+    assert.isTrue(Option.isSome(choice.session));
+    // usine.yaml already chose the personal identity.
+    assert.deepEqual(f.saved, []);
+    const signedIn = yield* f.setup.status;
+    assert.deepEqual(signedIn, { _tag: "Ready", problems: [] });
+    yield* f.setup.activate;
+    yield* f.setup.changed;
+  }).pipe(run, Effect.runPromise));
+
+it("switches back to a GitHub App, and lets every member sign in again", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.signInToGh();
+    yield* f.setup.chooseIdentity("personal");
+    const personal = yield* f.setup.status;
+    assert.deepEqual(personal, {
+      _tag: "Repositories",
+      signIn: false,
+      github: false,
+      problems: [],
+    });
+    const response = yield* f.request("/api/setup/identity", { identity: "app" });
+    assert.equal(response.status, 200);
+    const body = yield* bodyOf(response);
+    assert.deepEqual(body, { _tag: "Saved" });
+    assert.deepEqual(
+      f.saved.map(({ value, actor }) => ({ value, actor })),
+      [
+        {
+          value: { version: 2, github: { identity: "personal" } },
+          actor: Option.some(alice.login),
+        },
+        { value: { version: 2, github: { identity: "app" } }, actor: Option.some(localActor) },
+      ],
+    );
+    const sole = yield* f.auth.authentication.soleMember;
+    assert.isTrue(Option.isNone(sole));
+    assert.equal((yield* f.setup.status)._tag, "NoApp");
+  }).pipe(run, Effect.runPromise));
+
+it("refuses to change how usine acts on GitHub while the runtime runs", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.signInToGh();
+    const runtime = yield* f.runtime;
+    const error = yield* runtime.chooseIdentity("personal").pipe(Effect.flip);
+    assert.equal(error.status, 409);
+    assert.match(error.message, /usine restart/u);
+    assert.deepEqual(f.saved, []);
   }).pipe(run, Effect.runPromise));
