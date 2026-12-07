@@ -11,6 +11,7 @@ import {
   SshDestination,
   WorkerCredentialHolder,
   WorkerName,
+  WriterLogin,
 } from "@usine/core/worker";
 import { AgentName } from "@usine/core/agent";
 import { GitHubAccount } from "@usine/github/account";
@@ -21,9 +22,11 @@ import {
 } from "@usine/github/diagnosis";
 import { AppSlug } from "@usine/github/github-app";
 import {
+  CheckRunsWithheldNeed,
   ConfigurationFailureView,
   GitHubAccessCheckFailedNeed,
   GitHubAccessNeed,
+  GitHubTokenNeed,
   LabelChangeFailureView,
   MissingLabelsFailureView,
   PoolLimitNeed,
@@ -34,7 +37,8 @@ import {
   UnresponsiveWorkerNeed,
   UnconfirmedStopNeed,
 } from "@usine/orchestrator/operator";
-import { DateTime, Option } from "effect";
+import { DateTime, Option, Schema } from "effect";
+import { CheckRunName } from "@usine/core/check-run";
 import { assert, describe, it } from "vitest";
 import { needsYouByProject } from "~/lib/overview";
 import { CiFixRun } from "@usine/engine/run-reader";
@@ -324,6 +328,61 @@ describe("GitHub access copy in Needs attention", () => {
         ["two", 1],
       ],
     );
+  });
+
+  it("shows one GitHub token entry with the token's problem, counted for every project", () => {
+    const message =
+      "gh isn't signed in to github.com. Run gh auth login as the user that runs usine.";
+    const need = GitHubTokenNeed.make({
+      id: "github-token",
+      message,
+      since: "2026-12-07T10:00:00.000Z",
+    });
+    assert.deepStrictEqual(needCopy(need, harnessLabel), {
+      title: "GitHub token unavailable",
+      detail: message,
+      repository: null,
+      runId: null,
+    });
+    const [template] = boardOverview().projects;
+    if (template === undefined) throw new Error("Missing project fixture");
+    const projects = ["one", "two"].map((name) =>
+      ProjectView.make({
+        ...template,
+        id: ProjectId.make(name),
+        repository: RepositoryName.make(`test/${name}`),
+        repositories: [RepositoryName.make(`test/${name}`)],
+      }),
+    );
+    assert.deepStrictEqual(
+      [...needsYouByProject([need], projects)],
+      [
+        ["one", 1],
+        ["two", 1],
+      ],
+    );
+  });
+
+  it("says why a loop's check run isn't posted, for the App and for a personal identity", () => {
+    const need = (reason: "withheld" | "personal-identity", login: string) =>
+      CheckRunsWithheldNeed.make({
+        id: "check-runs-withheld:widgets/walkthrough",
+        loop: LoopName.make("widgets/walkthrough"),
+        check: CheckRunName.make("usine/walkthrough"),
+        reason,
+        login: Schema.decodeSync(WriterLogin)(login),
+      });
+    const app = needCopy(need("withheld", "usine-acme[bot]"), harnessLabel);
+    assert.strictEqual(app.title, "Loop widgets/walkthrough can't post its check run");
+    assert.include(app.detail, "The GitHub App installation withholds checks: write");
+    const personal = needCopy(need("personal-identity", "octocat"), harnessLabel);
+    assert.deepStrictEqual(personal, {
+      title: "Loop widgets/walkthrough can't post its check run",
+      detail:
+        "GitHub lets only GitHub Apps create check runs, so usine posts no usine/walkthrough check run while it acts as octocat. Runs of this loop still succeed.",
+      repository: null,
+      runId: null,
+    });
   });
 
   it("says that the checks fail, since when, and why", () => {

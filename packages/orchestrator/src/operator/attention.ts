@@ -18,6 +18,7 @@ import {
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
 } from "./board.ts";
+import { accessNeedRevision, accessRevisionRepositories } from "./github-access.ts";
 import { NeedView, PoolLimitNeed, POOL_LIMIT_WARNING_PERCENT, RunFailureNeed } from "./need.ts";
 import type { RunSummaryView } from "./run.ts";
 import { ProjectView, ReadyOverview } from "./overview/view.ts";
@@ -49,6 +50,10 @@ export const attentionKey = (need: NeedView): AttentionKey => {
     Match.tag("ProviderCapacityNeed", ({ id, since }) => ({ id, since })),
     // A dismissal holds while the checks keep failing, through each new failure.
     Match.tag("GitHubAccessCheckFailedNeed", ({ id, since }) => ({ id, since })),
+    // A dismissal holds while polls keep failing for the token, whatever the reason.
+    Match.tag("GitHubTokenNeed", ({ id, since }) => ({ id, since })),
+    // A dismissal holds while later checks find the same problem, whatever GitHub's wording.
+    Match.tag("GitHubAccessNeed", accessNeedRevision),
     Match.orElse(encodeNeed),
   );
   return AttentionKey.make({
@@ -61,6 +66,7 @@ export const needRepositories = (need: NeedView) =>
   Match.valueTags(need, {
     GitHubAccessNeed: ({ problem }) => problemRepositories(problem),
     GitHubAccessCheckFailedNeed: () => [],
+    GitHubTokenNeed: () => [],
     ApprovalNeed: ({ repository }) => [repository],
     RunFailureNeed: ({ repository }) => [repository],
     UnconfirmedStopNeed: ({ repository }) => [repository],
@@ -210,9 +216,16 @@ export const poolAttentionFor = (
 
 /** Uses the validated attention revision to scope dismissal notices like the displayed entry. */
 export const attentionAudiences = (key: AttentionKey): ReadonlyArray<ChangeAudience> => {
-  const need = Schema.decodeOption(Schema.fromJsonString(NeedView))(key.revision);
-  if (Option.isNone(need)) return [InstanceScope.make()];
-  const repositories = needRepositories(need.value);
+  const repositories = Option.getOrElse(
+    Option.orElse(
+      Option.map(
+        Schema.decodeOption(Schema.fromJsonString(NeedView))(key.revision),
+        needRepositories,
+      ),
+      () => accessRevisionRepositories(key.revision),
+    ),
+    () => [],
+  );
   return repositories.length === 0
     ? [InstanceScope.make()]
     : repositories.map((repository) => ({ _tag: "Repository", repository }));

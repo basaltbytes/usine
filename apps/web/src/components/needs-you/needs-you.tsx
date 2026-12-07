@@ -149,6 +149,7 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
     case "GitHubAccessCheckFailedNeed":
       return <GitHubAccessAsk need={need} dismiss={dismiss} />;
     case "PollFailureNeed":
+    case "GitHubTokenNeed":
       return <PollFailureAsk need={need} dismiss={dismiss} />;
     case "WebhookSilenceNeed":
     case "CheckRunsWithheldNeed":
