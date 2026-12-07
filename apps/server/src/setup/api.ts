@@ -27,7 +27,7 @@ export const SetupApi = HttpApiGroup.make("setup")
       .annotate(OpenApi.Summary, "Choose how usine acts on GitHub")
       .annotate(
         OpenApi.Description,
-        "Saves github.identity before the runtime starts. For personal, first checks that the account of the operator's token, from USINE_GITHUB_TOKEN or gh, can read and push to every registry repository; if it can't, returns AccessRefused with each repository and saves nothing. Otherwise makes the account the instance admin and the only member who can sign in, and sets its session cookie. Refused with 409 while the runtime runs.",
+        "Saves github.identity before the runtime starts. Only the setup session of the one-time sign-in link in its browser, the local admin token, or the account of the operator's token can choose personal; any other caller gets HTTP 403 and nothing is saved. For personal, first checks that the account of the operator's token, from USINE_GITHUB_TOKEN or gh, can read and push to every registry repository; if it can't, returns AccessRefused with each repository and saves nothing. Otherwise makes the account the instance admin and the only member who can sign in, and gives the browser of the setup session a session cookie as that account. Refused with 409 while the runtime runs.",
       ),
     HttpApiEndpoint.post("manifest", "/api/setup/manifest", {
       payload: ManifestRequest,

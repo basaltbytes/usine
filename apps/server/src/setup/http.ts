@@ -1,6 +1,6 @@
 import { Effect, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { withSession } from "../auth/http.ts";
+import { RequestCredentialKind, RequestMember, withSession } from "../auth/http.ts";
 import { authFailure, type AuthError } from "../auth/model.ts";
 import type { Setup } from "./control.ts";
 import { SetupApi } from "./api.ts";
@@ -35,7 +35,14 @@ export const setupRoutes = (setup: Setup["Service"], origin: string) => ({
       SetupApi.endpoints.identity.path,
       Effect.gen(function* () {
         const { identity } = yield* body(IdentityRequest);
-        const { outcome, session } = yield* setup.chooseIdentity(identity);
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const credential = yield* RequestCredentialKind;
+        const member = yield* RequestMember;
+        const { outcome, session } = yield* setup.chooseIdentity(identity, {
+          credential,
+          member: Option.map(member, ({ id }) => id),
+          bearer: request.headers.authorization?.startsWith("Bearer ") === true,
+        });
         const response = json(outcome);
         return Option.match(session, {
           onNone: () => response,

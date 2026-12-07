@@ -51,10 +51,10 @@ import { HttpClient, HttpClientRequest, HttpClientResponse, HttpRouter } from "e
 import { assert, it } from "vitest";
 import { GitHubSignIn, githubSignInLayer } from "../../src/auth/github.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
-import { Setup, type SetupConfiguration } from "../../src/setup/control.ts";
+import { Setup, type SetupCaller, type SetupConfiguration } from "../../src/setup/control.ts";
 import { securityMiddleware } from "../../src/security.ts";
 import { setupRoutes } from "../../src/setup/http.ts";
-import { alice, authFixture, localSecret } from "../auth/fixture.ts";
+import { alice, authFixture, bob, localSecret } from "../auth/fixture.ts";
 
 const pem = generateKeyPairSync("rsa", { modulusLength: 2048 })
   .privateKey.export({ type: "pkcs1", format: "pem" })
@@ -711,6 +711,13 @@ const bodyOf = (response: Response) => Effect.promise((): Promise<Schema.Json> =
 
 const SetCookie = /^usine_session=(?<secret>[^;]+);.*HttpOnly.*Secure/u;
 
+/** The setup session of the one-time link, in the browser that opened it. */
+const setupBrowser: SetupCaller = {
+  credential: Option.some("bootstrap"),
+  member: Option.none(),
+  bearer: false,
+};
+
 /** The personal option of alice, whose gh token has the `workflow` scope or lacks it. */
 const aliceReady = (workflows: "granted" | "withheld") =>
   ({
@@ -858,7 +865,7 @@ it("serves the personal card while usine can't use the token, then the account t
     f.signInToGh();
     const ready = yield* f.setup.status;
     assert.deepEqual(ready, aliceReady("granted"));
-    const choice = yield* f.setup.chooseIdentity("personal");
+    const choice = yield* f.setup.chooseIdentity("personal", setupBrowser);
     assert.deepEqual(choice.outcome, { _tag: "Saved" });
     assert.isTrue(Option.isSome(choice.session));
     // usine.yaml already chose the personal identity.
@@ -873,7 +880,7 @@ it("switches back to a GitHub App, and lets every member sign in again", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
     f.signInToGh();
-    yield* f.setup.chooseIdentity("personal");
+    yield* f.setup.chooseIdentity("personal", setupBrowser);
     const personal = yield* f.setup.status;
     assert.deepEqual(personal, {
       _tag: "Repositories",
@@ -905,8 +912,76 @@ it("refuses to change how usine acts on GitHub while the runtime runs", () =>
     const f = yield* fixture;
     f.signInToGh();
     const runtime = yield* f.runtime;
-    const error = yield* runtime.chooseIdentity("personal").pipe(Effect.flip);
+    const error = yield* runtime.chooseIdentity("personal", setupBrowser).pipe(Effect.flip);
     assert.equal(error.status, 409);
     assert.match(error.message, /usine restart/u);
     assert.deepEqual(f.saved, []);
+  }).pipe(run, Effect.runPromise));
+
+const onlyAlice =
+  "Only alice can choose to act on GitHub as alice. In the instance folder, set github.identity with usine config edit settings instance, then run usine restart.";
+
+it("refuses another member's session the personal identity of alice, and saves nothing", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.signInToGh();
+    // bob, an instance admin, opens setup while the App credentials are missing.
+    yield* f.auth.store.add(bob, false);
+    const session = yield* setupSession(f);
+    const response = yield* f.request(
+      "/api/setup/identity",
+      { identity: "personal" },
+      browser(session),
+    );
+    assert.equal(response.status, 403);
+    const body = yield* bodyOf(response);
+    assert.deepEqual(body, { error: "AuthenticationError", message: onlyAlice });
+    assert.isNull(response.headers.get("set-cookie"));
+    assert.deepEqual(f.saved, []);
+    const sole = yield* f.auth.authentication.soleMember;
+    assert.isTrue(Option.isNone(sole));
+    const members = yield* f.auth.store.members;
+    assert.deepEqual(
+      members.map(({ login }) => login),
+      [bob.login],
+    );
+    // bob's session still signs in as bob.
+    const access = yield* f.auth.authentication.authenticate(Redacted.value(session.secret));
+    assert.equal(Option.getOrUndefined(access.member)?.login, bob.login);
+  }).pipe(run, Effect.runPromise));
+
+it("refuses a setup session sent as a bearer token, which would get a session cookie", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.signInToGh();
+    const session = yield* setupSession(f);
+    const response = yield* f.request(
+      "/api/setup/identity",
+      { identity: "personal" },
+      { authorization: `Bearer ${Redacted.value(session.secret)}` },
+    );
+    assert.equal(response.status, 403);
+    assert.isNull(response.headers.get("set-cookie"));
+    assert.deepEqual(f.saved, []);
+    const members = yield* f.auth.store.members;
+    assert.deepEqual(members, []);
+  }).pipe(run, Effect.runPromise));
+
+it("saves the personal identity for the local admin token and for its own account, without a new session", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.signInToGh();
+    const local = yield* f.request("/api/setup/identity", { identity: "personal" });
+    assert.equal(local.status, 200);
+    const saved = yield* bodyOf(local);
+    assert.deepEqual(saved, { _tag: "Saved" });
+    assert.isNull(local.headers.get("set-cookie"));
+    assert.equal(f.saved.length, 1);
+    // alice, now a member, opens setup again and continues as herself.
+    const session = yield* setupSession(f);
+    const own = yield* f.request("/api/setup/identity", { identity: "personal" }, browser(session));
+    assert.equal(own.status, 200);
+    assert.isNull(own.headers.get("set-cookie"));
+    const access = yield* f.auth.authentication.authenticate(Redacted.value(session.secret));
+    assert.equal(Option.getOrUndefined(access.member)?.login, alice.login);
   }).pipe(run, Effect.runPromise));
