@@ -10,7 +10,7 @@ import {
   transportError,
 } from "./http.ts";
 import { GraphqlServerError, retryTransientRequest } from "./retry.ts";
-import type { InstallationToken } from "./installation.ts";
+import type { GitHubToken } from "./identity/identity.ts";
 
 /** The wait for a GraphQL rate limit without reset headers, in milliseconds. */
 const GRAPHQL_RATE_LIMIT_FALLBACK_MS = 60_000;
@@ -32,7 +32,7 @@ const GraphqlEnvelope = Schema.Struct({
 export const queryGraphql = Effect.fn("GitHub.queryGraphql")(
   function* <S extends Schema.Codec<unknown, unknown, never, unknown>>(
     http: HttpClient.HttpClient,
-    token: InstallationToken,
+    token: GitHubToken,
     operation: GitHubOperation,
     query: string,
     variables: Readonly<Record<string, Schema.Json>>,

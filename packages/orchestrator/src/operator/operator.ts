@@ -92,7 +92,7 @@ import type {
 } from "./merge/merge.ts";
 import { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 export { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
-import type { GitHubAppError } from "@usine/github/github-app";
+import type { GitHubError } from "@usine/github/identity";
 import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result } from "effect";
 import { readBoardItems } from "../board/selection.ts";
@@ -166,7 +166,7 @@ export type BoardMoveError =
   | BackendUnavailableError
   | EnginePersistenceError
   | RunStoreError
-  | GitHubAppError;
+  | GitHubError;
 /** A failure to observe or change runs, tasks, loop state, or operator acknowledgements. */
 export type OperatorError =
   | AccessDenied

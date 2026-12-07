@@ -24,6 +24,7 @@ import { TranscriptAllQuery } from "@usine/engine/transcript";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Source } from "@usine/expression/expression-engine";
 import { GitHubApp } from "@usine/github/github-app";
+import { withAppIdentity } from "../support/github-app.ts";
 import { GitHubLabelWriter } from "@usine/github/label-writer";
 import { IssuePayload, GitHubPolling } from "@usine/github/polling";
 import { localSecretsLayer } from "@usine/github/local-secrets";
@@ -196,9 +197,11 @@ const runtimeLayer = (
   instance: LoadedInstance,
 ) => {
   const platform = Layer.merge(NodeFileSystem.layer, NodePath.layer);
-  const app = GitHubApp.layer.pipe(
-    Layer.provide(localSecretsLayer(credentialsDirectory).pipe(Layer.provide(platform))),
-    Layer.provide(FetchHttpClient.layer),
+  const app = withAppIdentity(
+    GitHubApp.layer.pipe(
+      Layer.provide(localSecretsLayer(credentialsDirectory).pipe(Layer.provide(platform))),
+      Layer.provide(FetchHttpClient.layer),
+    ),
   );
   const current = fixedInstanceLayer(instance);
   const credentials = gitHubCredentialLayer.pipe(Layer.provide(app), Layer.provide(current));

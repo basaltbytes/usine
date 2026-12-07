@@ -1,0 +1,149 @@
+import { GitHubUserId } from "@usine/core/access";
+import type { LoopPermissions } from "@usine/core/loop";
+import { OperatorLogin } from "@usine/core/operator";
+import { RepositoryName } from "@usine/core/repository";
+import { BotAccount } from "@usine/core/worker";
+import { type Brand, Context, type Effect, type Redacted, Schema } from "effect";
+import { type GitHubError, TokenSource } from "../error.ts";
+import { AppSlug, RepositoryId } from "../installation.ts";
+
+/** How an instance acts on GitHub: as its GitHub App, or as the operator's own account. */
+export const IdentityKind = Schema.Literals(["app", "personal"]);
+export type IdentityKind = typeof IdentityKind.Type;
+
+/** A bearer token for GitHub requests. `InstallationToken` is one. */
+export interface GitHubToken {
+  readonly value: Redacted.Redacted<string>;
+}
+
+/** A token that opens one Attempt's repository, to renew before `expiresAt`. */
+export class RepositoryToken extends Schema.Class<
+  RepositoryToken,
+  Brand.Brand<"@usine/github/identity/RepositoryToken">
+>("@usine/github/RepositoryToken")({
+  /** The bearer token, redacted in diagnostics and excluded from JSON encoding. */
+  value: Schema.Redacted(Schema.NonEmptyString, { disallowJsonEncode: true }),
+  expiresAt: Schema.DateTimeUtc,
+  /** The git HTTPS user name: `x-access-token` for an App token, the operator's login otherwise. */
+  username: Schema.NonEmptyString,
+}) {}
+
+/** The App's bot account, which usine's writes and Attempt commits appear under. */
+export class AppWriter extends Schema.TaggedClass<
+  AppWriter,
+  Brand.Brand<"@usine/github/identity/AppWriter">
+>("@usine/github/GitHubWriter/AppWriter")("AppWriter", {
+  slug: AppSlug,
+  account: BotAccount,
+}) {}
+
+/** The operator's account, which usine's writes appear under with a personal identity. */
+export class PersonalWriter extends Schema.TaggedClass<
+  PersonalWriter,
+  Brand.Brand<"@usine/github/identity/PersonalWriter">
+>("@usine/github/GitHubWriter/PersonalWriter")("PersonalWriter", {
+  account: Schema.Struct({ login: OperatorLogin, id: GitHubUserId }),
+  /** Where the token was read. */
+  source: TokenSource,
+}) {}
+
+/** The account that usine's writes and Attempt commits appear under. */
+export const GitHubWriter = Schema.Union([AppWriter, PersonalWriter]);
+export type GitHubWriter = typeof GitHubWriter.Type;
+
+/** Whether usine can post check runs, and the Apps whose check runs are usine's own. */
+export class CheckRunAccess extends Schema.Class<
+  CheckRunAccess,
+  Brand.Brand<"@usine/github/identity/CheckRunAccess">
+>("@usine/github/CheckRunAccess")({
+  /**
+   * `granted` when the App installation grants `checks: write`, `withheld` when it doesn't, and
+   * `unavailable` for a personal identity, since GitHub lets only Apps create check runs.
+   */
+  post: Schema.Literals(["granted", "withheld", "unavailable"]),
+  /** CI states leave out the check runs that these Apps posted (ADR 0011). */
+  ownApps: Schema.Array(AppSlug),
+}) {}
+
+/** A registry repository that the identity can read and push to. */
+export class ReachableRepository extends Schema.TaggedClass<
+  ReachableRepository,
+  Brand.Brand<"@usine/github/identity/ReachableRepository">
+>("@usine/github/RepositoryAccess/ReachableRepository")("ReachableRepository", {
+  /** The repository name as the registry spells it. */
+  repository: RepositoryName,
+  repositoryId: RepositoryId,
+}) {}
+
+/** Why the identity can't use a registry repository. */
+export const UnreachableReason = Schema.Literals([
+  "not-installed",
+  "not-found",
+  "read-only",
+  "sso-required",
+  "refused",
+]);
+export type UnreachableReason = typeof UnreachableReason.Type;
+
+/**
+ * The error for a registry repository that the identity can't use. Returned per repository, so the
+ * other repositories still run.
+ */
+export class RepositoryUnreachableError extends Schema.TaggedError<
+  RepositoryUnreachableError,
+  Brand.Brand<"@usine/github/identity/RepositoryUnreachableError">
+>("@usine/github/RepositoryUnreachableError")("RepositoryUnreachableError", {
+  /** The repository name as the registry spells it. */
+  repository: RepositoryName,
+  reason: UnreachableReason,
+  /** An operator-facing explanation of the access to grant. */
+  message: Schema.NonEmptyString,
+}) {}
+
+/** The access of the identity to one registry repository. */
+export type RepositoryAccess = ReachableRepository | RepositoryUnreachableError;
+
+/**
+ * The GitHub account that the instance acts as: its GitHub App, or a personal identity. It signs
+ * every orchestrator request and gives each Attempt a token for its repository.
+ */
+export class GitHubIdentity extends Context.Service<
+  GitHubIdentity,
+  {
+    /**
+     * Returns the token for orchestrator requests: the App's installation-wide token, or the
+     * operator's token.
+     */
+    readonly token: Effect.Effect<GitHubToken, GitHubError>;
+    /** Returns the account that usine's writes and Attempt commits appear under. */
+    readonly writer: Effect.Effect<GitHubWriter, GitHubError>;
+    /** Lists the repositories that the identity can push to, for the registry picker. */
+    readonly repositories: Effect.Effect<ReadonlyArray<RepositoryName>, GitHubError>;
+    /**
+     * Checks each repository of `registry`. Returns one result per entry, in input order; a
+     * repository that the identity can't use is a `RepositoryUnreachableError` value, not a failed
+     * effect.
+     */
+    readonly repositoryAccess: (
+      registry: ReadonlyArray<RepositoryName>,
+    ) => Effect.Effect<ReadonlyArray<RepositoryAccess>, GitHubError>;
+    /**
+     * Returns a token for an Attempt in `repository`. The App mints a new token for that repository
+     * alone at `permissions`; a personal identity returns its own token.
+     */
+    readonly repositoryToken: (
+      repository: RepositoryName,
+      permissions: LoopPermissions,
+    ) => Effect.Effect<RepositoryToken, GitHubError | RepositoryUnreachableError>;
+    /** Returns whether usine can post check runs, and which check runs are its own. */
+    readonly checkRuns: Effect.Effect<CheckRunAccess, GitHubError>;
+  }
+>()("@usine/github/identity/identity/GitHubIdentity") {}
+
+export {
+  GitHubError,
+  GitHubTokenUnavailableError,
+  TokenSource,
+  TokenUnavailableReason,
+  isRefusal,
+} from "../error.ts";

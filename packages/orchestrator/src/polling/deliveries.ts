@@ -8,16 +8,20 @@ import { PollingTriggers } from "./polling.ts";
 const INTERVAL_MS = 10_000;
 
 const make = Effect.gen(function* () {
-  const app = yield* GitHubApp;
+  const app = yield* Effect.serviceOption(GitHubApp);
   const cursors = yield* CursorStore;
   const polling = yield* PollingTriggers;
 
   const poll = Effect.fn("WebhookDeliveries.poll")(function* (instance: LoadedInstance) {
-    const installation = yield* app.installation;
+    if (Option.isNone(app)) {
+      yield* Effect.logDebug("Read no webhook deliveries: the instance has no GitHub App");
+      return;
+    }
+    const installation = yield* app.value.installation;
     yield* Effect.annotateCurrentSpan({ installationId: installation.id });
     const key = CursorKey.make(`github-deliveries:${installation.id}`);
     const after = yield* cursors.read(key, WebhookDeliveryId);
-    const deliveries = yield* app.deliveries(after);
+    const deliveries = yield* app.value.deliveries(after);
     if (deliveries.length === 0) {
       yield* Effect.logDebug("No new webhook deliveries", { installationId: installation.id });
       return;
@@ -28,7 +32,7 @@ const make = Effect.gen(function* () {
     const access =
       relevant.length === 0
         ? []
-        : yield* app.projectAccess(instance.config.repos.map(({ name }) => name));
+        : yield* app.value.projectAccess(instance.config.repos.map(({ name }) => name));
     const registered = new Map(
       access.flatMap((project) =>
         project._tag === "CoveredProject"
@@ -68,6 +72,13 @@ const make = Effect.gen(function* () {
         yield* Effect.logInfo("Webhook delivery polling disabled", {
           mode: startup.config.webhooks.mode,
         });
+        return yield* Effect.never;
+      }
+      if (Option.isNone(app)) {
+        yield* Effect.logWarning(
+          "Webhook delivery polling needs a GitHub App; normal polling remains active",
+          { mode: startup.config.webhooks.mode },
+        );
         return yield* Effect.never;
       }
       yield* Effect.logInfo("Webhook delivery polling started", { intervalMs: INTERVAL_MS });

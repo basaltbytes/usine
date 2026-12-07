@@ -13,12 +13,27 @@ import { UnsupportedWorkerError } from "./scheduler/scheduler.ts";
 import { layer as sshLayer, sshWorkerRecordsDirectory, sshWorkersOf } from "./ssh.ts";
 
 /**
+ * Returns the label of the instance that owns SSH containers and Cloudflare sandboxes: the GitHub
+ * App, the instance's identity (ADR 0011). The server refuses these Workers without the App's
+ * credentials, so their absence here is a defect.
+ */
+const appInstance = Effect.gen(function* () {
+  const credentials = yield* Effect.serviceOption(GitHubCredentials);
+  if (Option.isNone(credentials))
+    return yield* Effect.die(
+      "SSH and Cloudflare Workers need the GitHub App's credentials, which are absent",
+    );
+  return `github-app-${String(credentials.value.appId)}`;
+});
+
+/**
  * Provides the engine for the Workers in `config`: the SSH executor if every Worker is `ssh`, the
  * Cloudflare executor if every Worker is `cloudflare`, otherwise the local one. Fails at startup
  * with `UnsupportedWorkerError` naming the first `exe.dev` Worker, which no executor runs, and
- * otherwise the first Worker whose kind differs from the selected executor's. The SSH executor
- * labels its Attempt containers with `instanceId`, so that instances that share the GitHub App
- * and a machine keep each other's.
+ * otherwise the first Worker whose kind differs from the selected executor's. The SSH and
+ * Cloudflare executors read `GitHubCredentials` from the context. The SSH executor labels its
+ * Attempt containers with `instanceId`, so that instances that share the GitHub App and a machine
+ * keep each other's.
  */
 export const workerEngineLayer = (
   instanceDirectory: InstanceDirectory,
@@ -43,9 +58,7 @@ export const workerEngineLayer = (
       }
       const ssh = sshWorkersOf(config);
       if (ssh.length === config.workers.length) {
-        // The GitHub App is the instance's identity (ADR 0011).
-        const { appId } = yield* GitHubCredentials;
-        const instance = `github-app-${String(appId)}`;
+        const instance = yield* appInstance;
         yield* Effect.logInfo("Running Attempts on SSH Workers", {
           workers,
           instance,
@@ -74,9 +87,7 @@ export const workerEngineLayer = (
         );
       }
       if (cloudflareWorkersOf(config).length === config.workers.length) {
-        // The GitHub App is the instance's identity (ADR 0011).
-        const { appId } = yield* GitHubCredentials;
-        const instance = `github-app-${String(appId)}`;
+        const instance = yield* appInstance;
         yield* Effect.logInfo("Running Attempts in Cloudflare sandboxes", {
           workers,
           instance,

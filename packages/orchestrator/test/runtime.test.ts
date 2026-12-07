@@ -36,7 +36,7 @@ import { expectTypeOf, vi } from "vitest";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { OutputRetention } from "../src/output-retention.ts";
 import { OperatorObservation } from "../src/operator/operator.ts";
-import { operatorObservationLayer, runtimeLayer } from "../src/runtime.ts";
+import { appGitHubLayer, operatorObservationLayer, runtimeLayer } from "../src/runtime.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { submission, waitFor } from "./local-worker/support.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
@@ -91,8 +91,8 @@ it.live("installs the HTTP dispatcher before it reads the instance for the paren
       runtimeLayer(
         InstanceDirectory.make(directory),
         InstanceId.make("6f0d2a8e-3b9c-4f1e-9a7d-2c5b8e1f4a3d"),
+        appGitHubLayer.pipe(Layer.provideMerge(credentials)),
       ).pipe(
-        Layer.provide(credentials),
         Layer.provide(Layer.succeed(CurrentInstance, instance)),
         Layer.provide(Layer.succeed(BillingPools)([])),
         Layer.provide(

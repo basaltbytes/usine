@@ -5,7 +5,7 @@ import { capacityAttentionFor } from "../capacity.ts";
 import { WebhookHealth } from "../../webhooks.ts";
 import { webhookAttentionFor } from "../webhooks.ts";
 import { checkRunAttentionFor } from "../check-runs.ts";
-import { GitHubApp } from "@usine/github/github-app";
+import { GitHubIdentity } from "@usine/github/identity";
 import { groupProjectViews } from "../projects.ts";
 import { readApprovalItems } from "../approval.ts";
 import { boardRepositories } from "@usine/config/project";
@@ -176,8 +176,8 @@ const makeOverviewReader = Effect.gen(function* () {
   const poolAttention = poolAttentionFor(reader, acknowledgements, pools);
   const webhookHealth = yield* WebhookHealth;
   const webhookAttention = webhookAttentionFor(webhookHealth, acknowledgements);
-  const app = yield* Effect.serviceOption(GitHubApp);
-  const checkRunAttention = checkRunAttentionFor(app, acknowledgements);
+  const identity = yield* Effect.serviceOption(GitHubIdentity);
+  const checkRunAttention = checkRunAttentionFor(identity, acknowledgements);
 
   const projectOverview = Effect.fn("Operator.projectOverview")(function* (
     instance: LoadedInstance,

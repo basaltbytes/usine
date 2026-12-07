@@ -3,6 +3,7 @@ import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { DateTime, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { GitHubApp } from "../../src/github-app.ts";
+import { appIdentityLayer } from "../../src/identity/app.ts";
 import { GitHubChecks } from "../../src/checks.ts";
 import {
   AppSlug,
@@ -19,7 +20,7 @@ const token = InstallationToken.make({
   scope: InstallationWide.make(),
 });
 
-export const appLayer = Layer.succeed(GitHubApp)({
+const appLayer = Layer.succeed(GitHubApp)({
   installation: Effect.succeed(
     Installation.make({
       id: InstallationId.make(77),
@@ -39,10 +40,13 @@ export const appLayer = Layer.succeed(GitHubApp)({
   workerToken: () => Effect.die("unused"),
 });
 
+/** The App identity of the App `usine-basaltbytes`, which posts the check runs left out of CI. */
+export const identityLayer = appIdentityLayer.pipe(Layer.provide(appLayer));
+
 export const head = CommitSha.make("a".repeat(40));
 export const withClient = (respond: (url: string) => Response) =>
   GitHubChecks.layer.pipe(
-    Layer.provide(appLayer),
+    Layer.provide(identityLayer),
     Layer.provide(
       Layer.succeed(
         HttpClient.HttpClient,
@@ -58,7 +62,7 @@ const decodeGraphqlRequest = Schema.decodeEffect(Schema.fromJsonString(GraphqlRe
 /** Provides `GitHubChecks` with a client that answers each GraphQL request from its body. */
 export const withClientRequest = (respond: (body: typeof GraphqlRequest.Type) => Response) =>
   GitHubChecks.layer.pipe(
-    Layer.provide(appLayer),
+    Layer.provide(identityLayer),
     Layer.provide(
       Layer.succeed(
         HttpClient.HttpClient,

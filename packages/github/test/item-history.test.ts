@@ -6,6 +6,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GitHubApp } from "../src/github-app.ts";
+import { appIdentityLayer } from "../src/identity/app.ts";
 import { InstallationToken, InstallationWide } from "../src/installation.ts";
 import { GitHubItemHistory } from "../src/item-history.ts";
 
@@ -30,7 +31,7 @@ const appLayer = Layer.succeed(GitHubApp)({
 
 const historyLayer = (client: HttpClient.HttpClient) =>
   GitHubItemHistory.layer.pipe(
-    Layer.provide(appLayer),
+    Layer.provide(appIdentityLayer.pipe(Layer.provide(appLayer))),
     Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
   );
 

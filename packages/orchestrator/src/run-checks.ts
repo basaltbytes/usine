@@ -9,7 +9,7 @@ import type { RunState } from "@usine/core/run/state";
 import { RunCheckRun, RunCheckRuns, type RunCheckTarget } from "@usine/engine/run-checks";
 import { StepOutputStore } from "@usine/engine/step-outputs";
 import { CheckRunReport, GitHubCheckWriter } from "@usine/github/check-writer";
-import { GitHubApp } from "@usine/github/github-app";
+import { GitHubIdentity } from "@usine/github/identity";
 import {
   Context,
   DateTime,
@@ -131,13 +131,13 @@ export class RunChecks extends Context.Service<
   static readonly layer: Layer.Layer<
     RunChecks,
     never,
-    GitHubApp | GitHubCheckWriter | RunCheckRuns | StepOutputStore
+    GitHubIdentity | GitHubCheckWriter | RunCheckRuns | StepOutputStore
   > = Layer.effect(
     RunChecks,
     Effect.gen(function* () {
       const records = yield* RunCheckRuns;
       const outputs = yield* StepOutputStore;
-      const app = yield* GitHubApp;
+      const identity = yield* GitHubIdentity;
       const writer = yield* GitHubCheckWriter;
       const origin = yield* InstanceOrigin;
 
@@ -239,11 +239,13 @@ export class RunChecks extends Context.Service<
           );
           return;
         }
-        const installation = yield* app.installation;
-        if (installation.checks === "withheld") {
+        const access = yield* identity.checkRuns;
+        if (access.post !== "granted") {
           if (!(loggedWithheld && state === "in_progress"))
             yield* Effect.logInfo(
-              "Posted no check run: the GitHub App installation withholds checks: write",
+              access.post === "withheld"
+                ? "Posted no check run: the GitHub App installation withholds checks: write"
+                : "Posted no check run: GitHub lets only GitHub Apps post check runs, and usine acts on GitHub as a personal account",
               { ...fields, desired: state },
             );
           if (state === "in_progress") withheldInProgress.add(runId);

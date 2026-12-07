@@ -25,7 +25,8 @@ import { StepExecutor } from "@usine/engine/step-executor";
 import { savedSettings, TriggerCondition, TriggerRecheck } from "@usine/engine/trigger-condition";
 import { Executor, ExecutorOperationError, fullPreflight } from "@usine/executor";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { GitHubApp } from "@usine/github/github-app";
+import { AppSlug } from "@usine/github/github-app";
+import { AppWriter, GitHubIdentity } from "@usine/github/identity";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { idleTriggersLayer } from "@usine/orchestrator/idle-triggers";
 import {
@@ -151,11 +152,14 @@ it.live(
           writes: Effect.succeed([]),
           registerWorkers: () => Effect.void,
         });
-        const app = Layer.mock(GitHubApp)({
-          botAccount: Effect.succeed(
-            BotAccount.make({
-              login: BotLogin.make("usine-test[bot]"),
-              id: BotUserId.make(4242),
+        const app = Layer.mock(GitHubIdentity)({
+          writer: Effect.succeed(
+            AppWriter.make({
+              slug: AppSlug.make("usine-test"),
+              account: BotAccount.make({
+                login: BotLogin.make("usine-test[bot]"),
+                id: BotUserId.make(4242),
+              }),
             }),
           ),
         });

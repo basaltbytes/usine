@@ -3,7 +3,7 @@ import { DateTime, Deferred, Effect, Fiber, Layer, Option, Result, Schema } from
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { GitHubChecks, PendingCheck, PendingCheckReport } from "../../src/checks.ts";
-import { appLayer, head, json, repository, withClient } from "./support.ts";
+import { head, identityLayer, json, repository, withClient } from "./support.ts";
 
 const timeoutAt = DateTime.makeUnsafe("2026-11-05T20:25:00Z");
 const historyDeadline = DateTime.makeUnsafe("2026-11-05T20:25:07Z");
@@ -207,7 +207,7 @@ it.effect("keeps the duration history read before its deadline when a later read
     const report = yield* pendingDetails.pipe(
       Effect.provide(
         GitHubChecks.layer.pipe(
-          Layer.provide(appLayer),
+          Layer.provide(identityLayer),
           Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
         ),
       ),

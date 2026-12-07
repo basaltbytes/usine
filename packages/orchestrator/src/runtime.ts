@@ -27,7 +27,13 @@ import {
 } from "@usine/engine/local-sqlite";
 import { hostLoginLockLayer } from "@usine/executor";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { GitHubApp } from "@usine/github/github-app";
+import {
+  type AppAuthenticationError,
+  GitHubApp,
+  type GitHubCredentials,
+} from "@usine/github/github-app";
+import type { GitHubIdentity } from "@usine/github/identity";
+import { appIdentityLayer } from "@usine/github/identity/app";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { GitHubMerges } from "@usine/github/merge";
@@ -88,7 +94,7 @@ export const operatorObservationLayer = (
  * and the label changes and outcomes that Loops declare. Requires `CurrentInstance`.
  */
 export const engineItemChecksLayer = <E, R>(
-  github: Layer.Layer<GitHubApp | GitHubItemHistory | GitHubItemWriter | GitHubPolling, E, R>,
+  github: Layer.Layer<GitHubItemHistory | GitHubItemWriter | GitHubPolling, E, R>,
 ): Layer.Layer<LoopLabelWriter | TriggerCondition, E, CurrentInstance | R> =>
   Layer.mergeAll(
     loopLabelWriterLayer,
@@ -96,37 +102,50 @@ export const engineItemChecksLayer = <E, R>(
   ).pipe(Layer.provide(github));
 
 /**
- * Provides the full Node composition for one factory: trigger streams, the durable engine, Worker
- * execution, and the operator surface. Requires the GitHub credentials and `CurrentInstance`.
- * Installs the process-wide HTTP dispatcher before it builds anything else.
+ * Provides the App identity from the App's credentials: `GitHubApp`, and the `GitHubIdentity` that
+ * acts as it. Imports the signing key when built, which can fail with `AppAuthenticationError`.
  */
-export const runtimeLayer = (
+export const appGitHubLayer: Layer.Layer<
+  GitHubApp | GitHubIdentity,
+  AppAuthenticationError,
+  GitHubCredentials
+> = appIdentityLayer.pipe(
+  Layer.provideMerge(
+    GitHubApp.layer.pipe(Layer.provide(externalHttpClientLayer), Layer.provide(NodeServices.layer)),
+  ),
+);
+
+/**
+ * Provides the full Node composition for one factory: trigger streams, the durable engine, Worker
+ * execution, and the operator surface. `github` provides the instance's `GitHubIdentity`; with the
+ * App identity, it also provides `GitHubApp`, for webhook delivery hints, and `GitHubCredentials`,
+ * which SSH and Cloudflare Workers need. Requires `CurrentInstance`. Installs the process-wide HTTP
+ * dispatcher before it builds anything else.
+ */
+export const runtimeLayer = <E>(
   instanceDirectory: InstanceDirectory,
   instanceId: InstanceId,
+  github: Layer.Layer<GitHubIdentity, E>,
   database: Layer.Layer<
     RunDatabase | StepOutputStore | TranscriptCodec | SqlClient.SqlClient,
     EnginePersistenceError
   > = localSqliteLayer(instanceDirectory),
 ) => {
-  const app = GitHubApp.layer.pipe(
-    Layer.provide(externalHttpClientLayer),
-    Layer.provide(NodeServices.layer),
-  );
-  const credentials = gitHubCredentialLayer.pipe(Layer.provide(app));
+  const credentials = gitHubCredentialLayer.pipe(Layer.provide(github));
   const polling = GitHubPolling.layer.pipe(
-    Layer.provide(app),
+    Layer.provide(github),
     Layer.provide(externalHttpClientLayer),
     Layer.provide(NodeServices.layer),
   );
   const itemHistory = GitHubItemHistory.layer.pipe(
-    Layer.provide(app),
+    Layer.provide(github),
     Layer.provide(externalHttpClientLayer),
   );
   const itemWriter = GitHubItemWriter.layer.pipe(
-    Layer.provide(app),
+    Layer.provide(github),
     Layer.provide(externalHttpClientLayer),
   );
-  const itemChecks = engineItemChecksLayer(Layer.mergeAll(app, itemHistory, itemWriter, polling));
+  const itemChecks = engineItemChecksLayer(Layer.mergeAll(itemHistory, itemWriter, polling));
   // One Claude login lock per Worker, or per machine of a provisioned Worker, shared by the
   // executor's preflight and the Attempts' Claude children.
   const attemptRuntime = durableAttemptRuntimeLayer.pipe(
@@ -151,20 +170,23 @@ export const runtimeLayer = (
     }),
   ).pipe(
     Layer.provide(credentials),
-    Layer.provide(app),
+    Layer.provide(github),
     Layer.provide(itemChecks),
     Layer.provide(attemptRuntime),
     Layer.provide(MarcbachmannCelLayer),
   );
-  const files = GitHubFiles.layer.pipe(Layer.provide(app), Layer.provide(externalHttpClientLayer));
+  const files = GitHubFiles.layer.pipe(
+    Layer.provide(github),
+    Layer.provide(externalHttpClientLayer),
+  );
   // Walkthroughs read file versions by blob SHA; the cache keeps them across restarts.
   const blobs = GitHubBlobs.layer({ directory: `${instanceDirectory}/.usine/blobs` }).pipe(
-    Layer.provide(app),
+    Layer.provide(github),
     Layer.provide(externalHttpClientLayer),
     Layer.provide(NodeServices.layer),
   );
   const labelWriter = GitHubLabelWriter.layer.pipe(
-    Layer.provide(app),
+    Layer.provide(github),
     Layer.provide(externalHttpClientLayer),
   );
   const labelReconciler = LabelReconciler.layer.pipe(Layer.provide(labelWriter));
@@ -180,17 +202,17 @@ export const runtimeLayer = (
   const ci = CiMonitor.layer.pipe(
     Layer.provide(dependencies),
     Layer.provide(
-      GitHubChecks.layer.pipe(Layer.provide(app), Layer.provide(externalHttpClientLayer)),
+      GitHubChecks.layer.pipe(Layer.provide(github), Layer.provide(externalHttpClientLayer)),
     ),
   );
-  // Check runs of Loops that name one, posted with the shared token as each Run changes.
+  // Check runs of Loops that name one, posted with the App's shared token as each Run changes.
   const runChecks = RunChecks.layer.pipe(
     Layer.provide(dependencies),
     Layer.provide(RunCheckRuns.layer.pipe(Layer.provide(database))),
     Layer.provide(
-      GitHubCheckWriter.layer.pipe(Layer.provide(app), Layer.provide(externalHttpClientLayer)),
+      GitHubCheckWriter.layer.pipe(Layer.provide(github), Layer.provide(externalHttpClientLayer)),
     ),
-    Layer.provide(app),
+    Layer.provide(github),
   );
   // Deletes the step output bodies of closed Items after `settings.output_retention_days`.
   const outputRetention = OutputRetention.layer.pipe(Layer.provide(dependencies));
@@ -206,7 +228,7 @@ export const runtimeLayer = (
     Layer.provide(NodeServices.layer),
   );
   const merges = GitHubMerges.layer.pipe(
-    Layer.provide(app),
+    Layer.provide(github),
     Layer.provide(externalHttpClientLayer),
   );
   const services = Layer.mergeAll(
@@ -220,16 +242,16 @@ export const runtimeLayer = (
         triggers,
         ci,
         itemHistory,
-        app,
+        github,
         merges,
         supervisorPlacement,
         sqliteWalkthroughReviewStoreLayer.pipe(Layer.provide(database)),
       ),
     ),
   );
-  // Supervisor turns read the source with tokens that the GitHub App mints.
+  // Supervisor turns read the source with tokens from the GitHub identity.
   const supervisorSources = supervisorSourcesLayer(instanceDirectory).pipe(
-    Layer.provide(app),
+    Layer.provide(github),
     Layer.provide(NodeServices.layer),
   );
   return Layer.mergeAll(
@@ -238,7 +260,7 @@ export const runtimeLayer = (
     services,
     runChecks,
     outputRetention,
-    app,
+    github,
     files,
     blobs,
     WebhookHealth.layer,

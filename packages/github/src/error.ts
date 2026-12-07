@@ -19,6 +19,7 @@ export const GitHubOperation = Schema.Literals([
   "list-installation-requests",
   "list-installations",
   "list-repository-labels",
+  "list-user-repositories",
   "merge-pull-request",
   "mint-installation-token",
   "mint-worker-token",
@@ -32,6 +33,7 @@ export const GitHubOperation = Schema.Literals([
   "read-blob",
   "read-pull-request-files",
   "read-repository",
+  "read-user",
   "update-check-run",
   "update-item-labels",
 ]);
@@ -102,16 +104,65 @@ export const GitHubAppError = Schema.Union([
 ]);
 export type GitHubAppError = typeof GitHubAppError.Type;
 
+/** Where a personal identity reads its token: the `gh` login, or `USINE_GITHUB_TOKEN`. */
+export const TokenSource = Schema.Literals(["gh", "environment"]);
+export type TokenSource = typeof TokenSource.Type;
+
+/** Why a personal identity has no token that it can use. */
+export const TokenUnavailableReason = Schema.Literals([
+  "gh-missing",
+  "gh-signed-out",
+  "gh-expired",
+  "gh-failed",
+  "empty",
+  "rejected",
+  "fine-grained",
+  "missing-repo-scope",
+  "account-changed",
+]);
+export type TokenUnavailableReason = typeof TokenUnavailableReason.Type;
+
+/**
+ * The error when a personal identity can't read its token, or GitHub refuses the token. The
+ * message never contains the token.
+ */
+export class GitHubTokenUnavailableError extends Schema.TaggedError<
+  GitHubTokenUnavailableError,
+  Brand.Brand<"@usine/github/error/GitHubTokenUnavailableError">
+>("@usine/github/GitHubTokenUnavailableError")("GitHubTokenUnavailableError", {
+  /** Where the token was read. */
+  source: TokenSource,
+  reason: TokenUnavailableReason,
+  /** An operator-facing explanation of what to fix. */
+  message: Schema.NonEmptyString,
+}) {}
+
+/**
+ * The errors of a GitHub request made as the instance's GitHub identity: `GitHubAppError`, and a
+ * personal identity's unusable token.
+ */
+export const GitHubError = Schema.Union([
+  InstallationDiscoveryError,
+  AppPermissionError,
+  GitHubApiError,
+  GitHubRateLimitError,
+  InvalidGitHubResponseError,
+  GitHubTokenUnavailableError,
+]);
+export type GitHubError = typeof GitHubError.Type;
+
 /**
  * Returns whether GitHub gave a definite response that a retry won't change: no usable
- * installation, a missing permission, or a 4xx status other than 408 and 429 (for example, 422
- * for an ungranted permission or 403 for a suspended installation). Send failures, server
- * errors, rate limits, and responses that break GitHub's API contract aren't refusals.
+ * installation, a missing permission, a token that the operator must replace, or a 4xx status
+ * other than 408 and 429 (for example, 422 for an ungranted permission or 403 for a suspended
+ * installation). Send failures, server errors, rate limits, and responses that break GitHub's API
+ * contract aren't refusals.
  */
-export const isRefusal = (error: GitHubAppError): boolean =>
+export const isRefusal = (error: GitHubError): boolean =>
   Match.valueTags(error, {
     InstallationDiscoveryError: () => true,
     AppPermissionError: () => true,
+    GitHubTokenUnavailableError: () => true,
     GitHubApiError: ({ status }) =>
       Option.exists(status, (code) => code >= 400 && code < 500 && code !== 408 && code !== 429),
     GitHubRateLimitError: () => false,

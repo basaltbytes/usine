@@ -1,6 +1,6 @@
 import { retryTransient } from "@usine/core/retry";
 import { type Brand, Duration, Effect, Match, Option, Schema } from "effect";
-import { type GitHubApiError, type GitHubAppError, InvalidGitHubResponseError } from "./error.ts";
+import { type GitHubApiError, type GitHubError, InvalidGitHubResponseError } from "./error.ts";
 
 export class GraphqlServerError extends Schema.TaggedError<
   GraphqlServerError,
@@ -12,7 +12,7 @@ export class GraphqlServerError extends Schema.TaggedError<
 export const isTransientStatus = (status: number): boolean =>
   status === 502 || status === 503 || status === 504;
 
-type RequestFailure = GitHubAppError | GraphqlServerError;
+type RequestFailure = GitHubError | GraphqlServerError;
 
 const isTransientFailure = (error: RequestFailure): error is GraphqlServerError | GitHubApiError =>
   error._tag === "GraphqlServerError" ||

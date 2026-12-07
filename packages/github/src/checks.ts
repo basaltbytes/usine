@@ -13,8 +13,8 @@ import {
   Schema,
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { GitHubApp } from "./github-app.ts";
-import { type GitHubAppError, isRefusal } from "./error.ts";
+import { GitHubIdentity } from "./identity/identity.ts";
+import { type GitHubError, isRefusal } from "./error.ts";
 import { queryGraphql } from "./graphql.ts";
 import { retryTransientRequest } from "./retry.ts";
 import { API_ROOT, authorized, invalidResponse, statusError, transportError } from "./http.ts";
@@ -299,7 +299,7 @@ export class GitHubChecks extends Context.Service<
     readonly snapshot: (
       repository: RepositoryName,
       item: ItemNumber,
-    ) => Effect.Effect<CheckSnapshot, GitHubAppError>;
+    ) => Effect.Effect<CheckSnapshot, GitHubError>;
     /**
      * Reads the failed check runs on `head`, or its failed commit statuses when no check run
      * failed, with a bounded excerpt of their logs.
@@ -307,12 +307,12 @@ export class GitHubChecks extends Context.Service<
     readonly failures: (
       repository: RepositoryName,
       head: CommitSha,
-    ) => Effect.Effect<CheckFailureEvidence, GitHubAppError>;
+    ) => Effect.Effect<CheckFailureEvidence, GitHubError>;
     /** Reads the failed commit statuses on `head`, whether or not a check run failed. */
     readonly failedStatuses: (
       repository: RepositoryName,
       head: CommitSha,
-    ) => Effect.Effect<CheckFailureEvidence, GitHubAppError>;
+    ) => Effect.Effect<CheckFailureEvidence, GitHubError>;
     /**
      * Reads the check runs on `head` that have not completed, or its pending commit statuses
      * when it has no such check run. The report lists running jobs first. For each running
@@ -324,7 +324,7 @@ export class GitHubChecks extends Context.Service<
       repository: RepositoryName,
       head: CommitSha,
       historyDeadline: DateTime.Utc,
-    ) => Effect.Effect<PendingCheckReport, GitHubAppError>;
+    ) => Effect.Effect<PendingCheckReport, GitHubError>;
     /**
      * Reads every check run on `head` that hasn't completed and every pending commit status on
      * it, without duration history. When GitHub refuses the commit-status read, for example
@@ -333,7 +333,7 @@ export class GitHubChecks extends Context.Service<
     readonly unfinishedChecks: (
       repository: RepositoryName,
       head: CommitSha,
-    ) => Effect.Effect<ReadonlyArray<UnfinishedCheck>, GitHubAppError>;
+    ) => Effect.Effect<ReadonlyArray<UnfinishedCheck>, GitHubError>;
     /**
      * Reads the latest run of each workflow and event on `head`, with the jobs of its latest
      * attempt. `failed` holds runs that concluded `failure` or `cancelled`. `running` holds runs
@@ -343,16 +343,16 @@ export class GitHubChecks extends Context.Service<
     readonly workflowRuns: (
       repository: RepositoryName,
       head: CommitSha,
-    ) => Effect.Effect<HeadWorkflowRunState, GitHubAppError>;
+    ) => Effect.Effect<HeadWorkflowRunState, GitHubError>;
   }
 >()("@usine/github/checks/GitHubChecks") {
   static readonly layer = Layer.effect(
     GitHubChecks,
     Effect.gen(function* () {
-      const app = yield* GitHubApp;
+      const identity = yield* GitHubIdentity;
       const http = yield* HttpClient.HttpClient;
       const get = Effect.fn("GitHubChecks.get")(function* (path: string) {
-        const token = yield* app.installationToken;
+        const token = yield* identity.token;
         const response = yield* http
           .execute(HttpClientRequest.get(`${API_ROOT}/${path}`).pipe(authorized(token.value)))
           .pipe(Effect.mapError((error) => transportError("read-ci-checks", error)));
@@ -450,7 +450,7 @@ export class GitHubChecks extends Context.Service<
         }
         return all;
       });
-      /** Reads the latest check runs on `head`, without those that the App itself posted. */
+      /** Reads the latest check runs on `head`, without those that usine's own Apps posted. */
       const checkRuns = Effect.fn("GitHubChecks.checkRuns")(function* <
         C extends { readonly app?: { readonly slug: string } | null },
       >(
@@ -463,19 +463,20 @@ export class GitHubChecks extends Context.Service<
           unknown
         >,
       ) {
-        const { appSlug } = yield* app.installation;
+        const { ownApps } = yield* identity.checkRuns;
         const all = yield* paginate(
           `${prefix}/commits/${head}/check-runs?filter=latest`,
           schema,
           ({ check_runs }) => check_runs,
         );
-        const own = all.filter((run) => run.app?.slug === appSlug);
+        const isOwn = (run: C) => ownApps.some((slug) => run.app?.slug === slug);
+        const own = all.filter(isOwn);
         if (own.length > 0)
           yield* Effect.logInfo("Left out the check runs that usine posted on the head", {
             head,
             checkRuns: own.length,
           });
-        return all.filter((run) => run.app?.slug !== appSlug);
+        return all.filter((run) => !isOwn(run));
       });
       const runJobs = (prefix: string, run: number) =>
         paginate(
@@ -724,10 +725,10 @@ export class GitHubChecks extends Context.Service<
         ) {
           yield* Effect.annotateCurrentSpan({ repository, item });
           const { owner, name } = splitRepositoryName(repository);
-          const installationToken = yield* app.installationToken;
+          const token = yield* identity.token;
           const result = yield* queryGraphql(
             http,
-            installationToken,
+            token,
             "read-ci-checks",
             HEAD_QUERY,
             { owner, name, number: item },
@@ -740,8 +741,8 @@ export class GitHubChecks extends Context.Service<
               "The pull request awaiting CI is unavailable",
             );
           const state = yield* ciRollupState(
-            { http, app },
-            installationToken,
+            { http, identity },
+            token,
             { owner, name },
             pr.headRefOid,
             pr.statusCheckRollup,
@@ -783,7 +784,7 @@ export class GitHubChecks extends Context.Service<
           const archives = new Map<string, Uint8Array>();
           for (const check of failed.slice(0, 4)) {
             const log = Option.match(actionsJobRef(check.details_url), {
-              onNone: (): Effect.Effect<string, GitHubAppError> =>
+              onNone: (): Effect.Effect<string, GitHubError> =>
                 Effect.succeed(check.output.text ?? check.output.summary ?? ""),
               onSome: ({ jobId }) => jobFailure(prefix, String(jobId), archives),
             });

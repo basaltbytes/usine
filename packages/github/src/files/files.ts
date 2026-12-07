@@ -2,9 +2,8 @@ import { ItemNumber } from "@usine/core/item";
 import { CommitSha, RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import { Cache, Clock, Context, Effect, Layer, Match, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { GitHubApp } from "../github-app.ts";
-import type { ProjectNotInstalledError } from "../access.ts";
-import type { GitHubApiError, GitHubAppError } from "../error.ts";
+import { GitHubIdentity, type RepositoryUnreachableError } from "../identity/identity.ts";
+import type { GitHubApiError, GitHubError } from "../error.ts";
 import { API_ROOT, authorized, invalidResponse, statusError, transportError } from "../http.ts";
 import { retryTransientRequest } from "../retry.ts";
 import {
@@ -30,9 +29,9 @@ const Comparison = Schema.Struct({
 });
 
 /**
- * Reads commit-pinned patches with installation authentication and a shared immutable cache. When
- * GitHub answers 404 and the installation doesn't cover the repository, fails with
- * `ProjectNotInstalledError` instead of the 404.
+ * Reads commit-pinned patches with the GitHub identity's token and a shared immutable cache. When
+ * GitHub answers 404 and the identity can't use the repository, fails with
+ * `RepositoryUnreachableError` instead of the 404.
  */
 export class GitHubFiles extends Context.Service<
   GitHubFiles,
@@ -43,20 +42,20 @@ export class GitHubFiles extends Context.Service<
       selection: FileChangesQuery,
     ) => Effect.Effect<
       FileChanges,
-      GitHubAppError | PullRequestFilesChangedError | ProjectNotInstalledError
+      GitHubError | PullRequestFilesChangedError | RepositoryUnreachableError
     >;
   }
 >()("@usine/github/files/files/GitHubFiles") {
   static readonly layer = Layer.effect(
     GitHubFiles,
     Effect.gen(function* () {
-      const app = yield* GitHubApp;
+      const identity = yield* GitHubIdentity;
       const http = yield* HttpClient.HttpClient;
       const get = Effect.fn("GitHubFiles.get")(function* <S extends Schema.Top>(
         path: string,
         schema: S,
       ) {
-        const token = yield* app.installationToken;
+        const token = yield* identity.token;
         const response = yield* http
           .execute(HttpClientRequest.get(`${API_ROOT}/${path}`).pipe(authorized(token.value)))
           .pipe(Effect.mapError((error) => transportError("read-pull-request-files", error)));
@@ -147,17 +146,17 @@ export class GitHubFiles extends Context.Service<
         });
         return changes;
       });
-      // GitHub answers 404 for a repository the App can't read, so a 404 checks whether the
-      // installation still covers the repository before it's reported as missing changes.
+      // GitHub answers 404 for a repository the identity can't read, so a 404 checks whether the
+      // identity can still use the repository before it's reported as missing changes.
       const explainNotFound = Effect.fn("GitHubFiles.explainNotFound")(function* (
         repository: RepositoryName,
         error: GitHubApiError,
       ) {
         if (!Option.exists(error.status, (status) => status === 404)) return yield* error;
         yield* Effect.annotateCurrentSpan({ repository });
-        const access = yield* app.projectAccess([repository]).pipe(
+        const access = yield* identity.repositoryAccess([repository]).pipe(
           Effect.tapError((probe) =>
-            Effect.logWarning("Could not check GitHub App access after a missing file read", {
+            Effect.logWarning("Could not check GitHub access after a missing file read", {
               repository,
               errorTag: probe._tag,
             }),
@@ -165,9 +164,10 @@ export class GitHubFiles extends Context.Service<
           Effect.option,
         );
         const [coverage] = Option.getOrElse(access, () => []);
-        if (coverage?._tag !== "ProjectNotInstalledError") return yield* error;
-        yield* Effect.logWarning("The GitHub App installation lost access to the repository", {
+        if (coverage?._tag !== "RepositoryUnreachableError") return yield* error;
+        yield* Effect.logWarning("The GitHub identity lost access to the repository", {
           repository,
+          reason: coverage.reason,
         });
         return yield* coverage;
       });

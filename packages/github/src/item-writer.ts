@@ -2,9 +2,9 @@ import { RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import { ItemNumber } from "@usine/core/item";
 import { type Brand, Clock, Context, Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { GitHubApp } from "./github-app.ts";
+import { GitHubIdentity } from "./identity/identity.ts";
 import { API_ROOT, authorized, invalidResponse, statusError, transportError } from "./http.ts";
-import type { GitHubAppError } from "./error.ts";
+import type { GitHubError } from "./error.ts";
 
 const LabelResponse = Schema.Array(Schema.Struct({ name: Schema.NonEmptyString }));
 const LabelNames = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique());
@@ -42,82 +42,85 @@ export class GitHubItemWriter extends Context.Service<
       repository: RepositoryName,
       item: ItemNumber,
       mutation: ItemLabelMutation,
-    ) => Effect.Effect<ReadonlyArray<string>, GitHubAppError>;
+    ) => Effect.Effect<ReadonlyArray<string>, GitHubError>;
   }
 >()("@usine/github/item-writer/GitHubItemWriter") {
-  /** Provides item label writes through the HTTP client with the App's installation-wide token. */
-  static readonly layer: Layer.Layer<GitHubItemWriter, never, GitHubApp | HttpClient.HttpClient> =
-    Layer.effect(
-      GitHubItemWriter,
-      Effect.gen(function* () {
-        const app = yield* GitHubApp;
-        const http = yield* HttpClient.HttpClient;
+  /** Provides item label writes through the HTTP client with the GitHub identity's token. */
+  static readonly layer: Layer.Layer<
+    GitHubItemWriter,
+    never,
+    GitHubIdentity | HttpClient.HttpClient
+  > = Layer.effect(
+    GitHubItemWriter,
+    Effect.gen(function* () {
+      const identity = yield* GitHubIdentity;
+      const http = yield* HttpClient.HttpClient;
 
-        const send = Effect.fn("GitHubItemWriter.sendLabelUpdate")(function* (
-          request: HttpClientRequest.HttpClientRequest,
+      const send = Effect.fn("GitHubItemWriter.sendLabelUpdate")(function* (
+        request: HttpClientRequest.HttpClientRequest,
+      ) {
+        return yield* http
+          .execute(request)
+          .pipe(Effect.mapError((error) => transportError("update-item-labels", error)));
+      });
+
+      const decode = (response: HttpClientResponse.HttpClientResponse) =>
+        HttpClientResponse.schemaBodyJson(LabelResponse)(response).pipe(
+          Effect.mapError((error) => invalidResponse("update-item-labels", error.message)),
+        );
+
+      return {
+        updateLabels: Effect.fn("GitHubItemWriter.updateLabels")(function* (
+          repository: RepositoryName,
+          item: ItemNumber,
+          mutation: ItemLabelMutation,
         ) {
-          return yield* http
-            .execute(request)
-            .pipe(Effect.mapError((error) => transportError("update-item-labels", error)));
-        });
-
-        const decode = (response: HttpClientResponse.HttpClientResponse) =>
-          HttpClientResponse.schemaBodyJson(LabelResponse)(response).pipe(
-            Effect.mapError((error) => invalidResponse("update-item-labels", error.message)),
-          );
-
-        return {
-          updateLabels: Effect.fn("GitHubItemWriter.updateLabels")(function* (
-            repository: RepositoryName,
-            item: ItemNumber,
-            mutation: ItemLabelMutation,
-          ) {
-            yield* Effect.annotateCurrentSpan({ repository, item });
-            const token = yield* app.installationToken;
-            let applied: typeof LabelResponse.Type = [];
-            if (mutation.add.length > 0) {
-              const addResponse = yield* send(
-                HttpClientRequest.post(labelsUrl(repository, item)).pipe(
-                  HttpClientRequest.bodyJsonUnsafe({ labels: mutation.add }),
-                  authorized(token.value),
-                ),
-              );
-              if (addResponse.status < 200 || addResponse.status >= 300) {
-                const now = yield* Clock.currentTimeMillis;
-                return yield* statusError("update-item-labels", addResponse, now);
-              }
-              applied = yield* decode(addResponse);
+          yield* Effect.annotateCurrentSpan({ repository, item });
+          const token = yield* identity.token;
+          let applied: typeof LabelResponse.Type = [];
+          if (mutation.add.length > 0) {
+            const addResponse = yield* send(
+              HttpClientRequest.post(labelsUrl(repository, item)).pipe(
+                HttpClientRequest.bodyJsonUnsafe({ labels: mutation.add }),
+                authorized(token.value),
+              ),
+            );
+            if (addResponse.status < 200 || addResponse.status >= 300) {
+              const now = yield* Clock.currentTimeMillis;
+              return yield* statusError("update-item-labels", addResponse, now);
             }
-            for (const label of mutation.remove) {
-              const removeResponse = yield* send(
-                HttpClientRequest.delete(labelUrl(repository, item, label)).pipe(
-                  authorized(token.value),
-                ),
-              );
-              if (removeResponse.status === 404) {
-                yield* Effect.logDebug("Item label was already absent", {
-                  repository,
-                  item,
-                  label,
-                });
-                continue;
-              }
-              if (removeResponse.status < 200 || removeResponse.status >= 300) {
-                const observedAt = yield* Clock.currentTimeMillis;
-                return yield* statusError("update-item-labels", removeResponse, observedAt);
-              }
-              applied = yield* decode(removeResponse);
+            applied = yield* decode(addResponse);
+          }
+          for (const label of mutation.remove) {
+            const removeResponse = yield* send(
+              HttpClientRequest.delete(labelUrl(repository, item, label)).pipe(
+                authorized(token.value),
+              ),
+            );
+            if (removeResponse.status === 404) {
+              yield* Effect.logDebug("Item label was already absent", {
+                repository,
+                item,
+                label,
+              });
+              continue;
             }
-            yield* Effect.logInfo("GitHub item labels updated", {
-              repository,
-              item,
-              addedLabels: mutation.add.join(", "),
-              removedLabels: mutation.remove.join(", "),
-              labels: applied.map(({ name }) => name).join(", "),
-            });
-            return applied.map(({ name }) => name);
-          }),
-        };
-      }),
-    );
+            if (removeResponse.status < 200 || removeResponse.status >= 300) {
+              const observedAt = yield* Clock.currentTimeMillis;
+              return yield* statusError("update-item-labels", removeResponse, observedAt);
+            }
+            applied = yield* decode(removeResponse);
+          }
+          yield* Effect.logInfo("GitHub item labels updated", {
+            repository,
+            item,
+            addedLabels: mutation.add.join(", "),
+            removedLabels: mutation.remove.join(", "),
+            labels: applied.map(({ name }) => name).join(", "),
+          });
+          return applied.map(({ name }) => name);
+        }),
+      };
+    }),
+  );
 }

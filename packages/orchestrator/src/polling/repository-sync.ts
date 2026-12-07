@@ -15,7 +15,7 @@ import {
   RepositoryLabelProjectionReader,
   RepositoryLabelProjectionWriter,
 } from "@usine/engine/repository-label-projection";
-import type { GitHubAppError } from "@usine/github/github-app";
+import type { GitHubError } from "@usine/github/identity";
 import {
   type ChangedItem,
   EntityTag,
@@ -77,7 +77,7 @@ const DEFERRED_RECONCILIATION: LabelReconciliation = {
 const applyLabelCatalog = Effect.fn("PollingTriggers.applyLabelCatalog")(function* (
   repository: RepositoryName,
   labelEntityTag: Option.Option<EntityTag>,
-  result: Result.Result<RepositoryLabelDetection, GitHubAppError>,
+  result: Result.Result<RepositoryLabelDetection, GitHubError>,
 ) {
   yield* Effect.annotateCurrentSpan({ repository });
   const repositoryLabelReader = yield* RepositoryLabelProjectionReader;

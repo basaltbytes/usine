@@ -6,6 +6,7 @@ import { Clock, DateTime, Effect, Fiber, Layer, Logger, Option, Redacted, Schema
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { GitHubApp } from "../src/github-app.ts";
+import { appIdentityLayer } from "../src/identity/app.ts";
 import { queryGraphql } from "../src/graphql.ts";
 import { InstallationToken, InstallationWide } from "../src/installation.ts";
 import { PollCursor } from "../src/polling/detection.ts";
@@ -54,7 +55,7 @@ for (const mode of ["rest", "graphql"] as const) {
           }),
         );
         const polling = GitHubPolling.layer.pipe(
-          Layer.provide(app),
+          Layer.provide(appIdentityLayer.pipe(Layer.provide(app))),
           Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
           Layer.provide([NodeServices.layer, NodeCrypto.layer]),
         );

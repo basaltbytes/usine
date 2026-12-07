@@ -25,7 +25,8 @@ import { ProjectId } from "@usine/core/project";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { CapacityWait, UpgradeDrain, UpgradeWait } from "@usine/engine/engine";
 import { WebhookHealth } from "../src/webhooks.ts";
-import { testAppLayer } from "./support/github-app.ts";
+import { testAppLayer, withAppIdentity } from "./support/github-app.ts";
+import type { GitHubIdentity } from "@usine/github/identity";
 import { pollingTestLayer } from "./support/polling.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import {
@@ -543,7 +544,7 @@ const testLayer = (
   capacityWaits: Effect.Effect<ReadonlyArray<CapacityWait>> = Effect.succeed([]),
   /** The label changes that the Loops' `labels` applied, or failed to apply. */
   loopLabelRecords: Layer.Layer<LoopLabelRecords> = noLoopLabelRecords,
-  app: Layer.Layer<GitHubApp> = testAppLayer,
+  app: Layer.Layer<GitHubApp | GitHubIdentity> = testAppLayer,
   merging: Layer.Layer<GitHubMerges | PullRequestMerges> = noMerging,
 ) => {
   const acknowledged: Array<AttentionAcknowledgement> = [];
@@ -911,18 +912,20 @@ describe("Operator", () => {
         const loaded = LoadedInstance.make({ ...fixtureInstance, loops: [loop, walkthrough] });
         const app = yield* GitHubApp.pipe(Effect.provide(testAppLayer));
         const installation = (checks: "granted" | "withheld") =>
-          Layer.succeed(GitHubApp)({
-            ...app,
-            installation: Effect.succeed(
-              Installation.make({
-                id: InstallationId.make(1),
-                accountLogin: "acme",
-                appSlug: AppSlug.make("usine-test"),
-                workflows: "granted",
-                checks,
-              }),
-            ),
-          });
+          withAppIdentity(
+            Layer.succeed(GitHubApp)({
+              ...app,
+              installation: Effect.succeed(
+                Installation.make({
+                  id: InstallationId.make(1),
+                  accountLogin: "acme",
+                  appSlug: AppSlug.make("usine-test"),
+                  workflows: "granted",
+                  checks,
+                }),
+              ),
+            }),
+          );
         const withheldNeeds = (checks: "granted" | "withheld") =>
           Effect.gen(function* () {
             const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
@@ -1415,16 +1418,18 @@ describe("Operator", () => {
           Effect.provide(
             GitHubPolling.layer.pipe(
               Layer.provide(
-                Layer.succeed(GitHubApp)({
-                  ...app,
-                  installationToken: Effect.succeed(
-                    InstallationToken.make({
-                      value: Redacted.make("polling-test-token"),
-                      expiresAt: DateTime.add(now, { hours: 1 }),
-                      scope: InstallationWide.make(),
-                    }),
-                  ),
-                }),
+                withAppIdentity(
+                  Layer.succeed(GitHubApp)({
+                    ...app,
+                    installationToken: Effect.succeed(
+                      InstallationToken.make({
+                        value: Redacted.make("polling-test-token"),
+                        expiresAt: DateTime.add(now, { hours: 1 }),
+                        scope: InstallationWide.make(),
+                      }),
+                    ),
+                  }),
+                ),
               ),
               Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
               Layer.provide([NodeServices.layer, NodeCrypto.layer]),

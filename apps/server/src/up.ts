@@ -41,11 +41,16 @@ import { InstanceDirectory, type InstanceId } from "@usine/core/instance";
 import type { ReleaseVersion } from "@usine/core/upgrade";
 import { RunEngine, RunEngineShutdown } from "@usine/engine/engine";
 import { GitHubApp, GitHubCredentials } from "@usine/github/github-app";
+import { GitHubIdentity } from "@usine/github/identity";
 import { loadLocalCredentials, loadLocalSecrets } from "@usine/github/local-secrets";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import { Orchestrator } from "@usine/orchestrator/orchestrator";
-import { operatorObservationLayer, runtimeLayer } from "@usine/orchestrator/runtime";
+import {
+  appGitHubLayer,
+  operatorObservationLayer,
+  runtimeLayer,
+} from "@usine/orchestrator/runtime";
 import { InstanceOrigin } from "@usine/orchestrator/run-checks";
 import {
   Cause,
@@ -87,7 +92,7 @@ const serve = Effect.fnUntraced(function* (options: {
   readonly openSetupPage: boolean;
   readonly upgrades: ServerUpgrades["Service"];
   readonly configurationEditor: ConfigurationEditor["Service"];
-  readonly catalog?: Layer.Layer<GitHubApp | GitHubPolling | GitHubFiles | GitHubBlobs>;
+  readonly catalog?: Layer.Layer<GitHubIdentity | GitHubPolling | GitHubFiles | GitHubBlobs>;
   readonly webhooks?: Layer.Layer<never, never, HttpRouter.HttpRouter>;
   readonly conversations?: Layer.Layer<Conversations | Permissions, never, HttpRouter.HttpRouter>;
   readonly listener: StartupListener;
@@ -236,11 +241,18 @@ const start = Effect.fnUntraced(function* (
 
   const shutdown = yield* Deferred.make<void>();
   const startup = Effect.gen(function* () {
-    const runtime = runtimeLayer(directory, instanceId, database).pipe(
-      Layer.provide(Layer.succeed(GitHubCredentials, credentials.success)),
-      Layer.provide(Layer.succeed(CurrentInstance, instances)),
-    );
     yield* listener.started;
+    const github = yield* Layer.build(
+      appGitHubLayer.pipe(
+        Layer.provideMerge(Layer.succeed(GitHubCredentials, credentials.success)),
+      ),
+    );
+    const runtime = runtimeLayer(
+      directory,
+      instanceId,
+      Layer.succeedContext(github),
+      database,
+    ).pipe(Layer.provide(Layer.succeed(CurrentInstance, instances)));
     const context = yield* Layer.build(runtime).pipe(
       Effect.provideService(RunEngineShutdown, shutdown),
     );
@@ -248,7 +260,7 @@ const start = Effect.fnUntraced(function* (
       instances,
       Context.get(context, PollingTriggers),
       Context.get(context, WebhookHealth),
-      Context.get(context, GitHubApp),
+      Context.get(github, GitHubApp),
     );
     const operator = Context.get(context, Operator);
     const orchestrator = Context.get(context, Orchestrator);
@@ -278,7 +290,7 @@ const start = Effect.fnUntraced(function* (
           operator,
           configurationEditor,
           catalog: Layer.mergeAll(
-            Layer.succeed(GitHubApp, Context.get(context, GitHubApp)),
+            Layer.succeed(GitHubIdentity, Context.get(github, GitHubIdentity)),
             Layer.succeed(GitHubPolling, Context.get(context, GitHubPolling)),
             Layer.succeed(GitHubFiles, Context.get(context, GitHubFiles)),
             Layer.succeed(GitHubBlobs, Context.get(context, GitHubBlobs)),

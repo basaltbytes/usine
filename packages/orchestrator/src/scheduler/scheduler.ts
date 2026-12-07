@@ -22,7 +22,7 @@ import {
 } from "@usine/executor";
 import { CredentialHolders } from "@usine/engine/engine";
 import { StepExecutor, type WorkerLease } from "@usine/engine/step-executor";
-import { GitHubApp, type GitHubAppError, isRefusal } from "@usine/github/github-app";
+import { GitHubIdentity, type GitHubError, isRefusal } from "@usine/github/identity";
 import {
   type Brand,
   Array as EffectArray,
@@ -220,12 +220,17 @@ const validateWorkers = (
 const brainLabel = ({ harness, model, effort }: BrainSpec) => `${harness}/${model}/${effort}`;
 
 /** Returns the Attempt's failure for an unreadable bot account. A refusal isn't retried. */
-const botAccountFailure = (error: GitHubAppError) => {
+const botAccountFailure = (error: GitHubError) => {
   const message = `Can't read the GitHub App's bot account, which authors the attempt's commits: ${error.message}`;
   return isRefusal(error)
     ? AgentFailure.make({ message })
     : InfraFailure.make({ message, cause: error });
 };
+
+/** The failure of every Attempt while the instance acts on GitHub with a personal identity. */
+const personalIdentityFailure = AgentFailure.make({
+  message: "Attempts don't run with a personal identity yet.",
+});
 
 /**
  * Why the scheduler removes a Worker from its executor: `Removed` for a Worker that startup or an
@@ -297,7 +302,7 @@ export const stepExecutorLayer = (
 ): Layer.Layer<
   StepExecutor | WorkerStatus,
   ExecutorError | UnsupportedWorkerError,
-  CurrentInstance | Executor | GitHubApp | ExpressionEngine
+  CurrentInstance | Executor | GitHubIdentity | ExpressionEngine
 > =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -305,7 +310,7 @@ export const stepExecutorLayer = (
       const instances = yield* CurrentInstance;
       const expressions = yield* ExpressionEngine;
       const positionOf = positionFor(instances, expressions);
-      const app = yield* GitHubApp;
+      const identity = yield* GitHubIdentity;
       const workers = yield* validateWorkers(executor.kind, config.workers);
       const bus = yield* ChangeBus;
       const changedWorker = (worker: WorkerName) =>
@@ -922,28 +927,43 @@ export const stepExecutorLayer = (
         }
       });
 
+      /**
+       * Returns the App's bot account, which authors every Attempt's commits. Fails every Attempt
+       * with a personal identity.
+       */
+      const commitAuthorFor = (attemptId: AttemptId) =>
+        identity.writer.pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning(
+              isRefusal(error)
+                ? "Could not read the App's bot account, which authors the Attempt's commits; the Attempt fails without an automatic retry"
+                : "Could not read the App's bot account, which authors the Attempt's commits; the Attempt fails with an infrastructure failure, which is retried",
+              {
+                attemptId,
+                errorTag: error._tag,
+                message: error.message,
+              },
+            ),
+          ),
+          Effect.mapError(botAccountFailure),
+          Effect.flatMap((writer) =>
+            writer._tag === "AppWriter"
+              ? Effect.succeed(writer.account)
+              : Effect.logWarning(
+                  "Refused the Attempt: Attempts don't run with a personal identity yet",
+                  { attemptId, login: writer.account.login },
+                ).pipe(Effect.andThen(Effect.fail(personalIdentityFailure))),
+          ),
+        );
+
       // Every Worker kind commits as the App's bot account; only exe.dev writes to GitHub through
       // another bot.
-      const writerFor = Effect.fn("WorkerScheduler.writer")(
-        function* (attemptId: AttemptId) {
-          yield* Effect.annotateCurrentSpan({ attemptId });
-          const commitAuthor = yield* app.botAccount;
-          const botLogin = githubBotLogin(executor.kind, commitAuthor.login);
-          return { commitAuthor, botLogin };
-        },
-        (effect, attemptId) =>
-          effect.pipe(
-            Effect.tapError((error) =>
-              Effect.logWarning(
-                isRefusal(error)
-                  ? "Could not read the App's bot account, which authors the Attempt's commits; the Attempt fails without an automatic retry"
-                  : "Could not read the App's bot account, which authors the Attempt's commits; the Attempt fails with an infrastructure failure, which is retried",
-                { attemptId, errorTag: error._tag, message: error.message },
-              ),
-            ),
-            Effect.mapError(botAccountFailure),
-          ),
-      );
+      const writerFor = Effect.fn("WorkerScheduler.writer")(function* (attemptId: AttemptId) {
+        yield* Effect.annotateCurrentSpan({ attemptId });
+        const commitAuthor = yield* commitAuthorFor(attemptId);
+        const botLogin = githubBotLogin(executor.kind, commitAuthor.login);
+        return { commitAuthor, botLogin };
+      });
 
       const execute: StepExecutor["Service"]["execute"] = Effect.fn("WorkerScheduler.execute")(
         function* (execution, io) {
@@ -1080,7 +1100,7 @@ export const stepExecutorLayer = (
         intervene: executor.intervene,
         recover: (attempt, record) =>
           executor
-            .recover(attempt, record, app.botAccount.pipe(Effect.mapError(botAccountFailure)))
+            .recover(attempt, record, commitAuthorFor(attempt.attemptId))
             .pipe(
               Effect.catchIf(Schema.is(ExecutorError), (error) =>
                 error.pipe(asAttemptFailure, Effect.fail),

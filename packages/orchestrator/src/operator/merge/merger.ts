@@ -9,7 +9,7 @@ import {
   type RepositoryName,
 } from "@usine/core/repository";
 import { PullRequestMergeRecord, PullRequestMerges } from "@usine/engine/pull-request-merges";
-import type { GitHubAppError } from "@usine/github/github-app";
+import type { GitHubError } from "@usine/github/identity";
 import {
   type GitHubMergeRefusedError,
   GitHubMerges,
@@ -32,7 +32,7 @@ import {
 } from "./merge.ts";
 
 /** A failure to read a pull request's merge state on GitHub or its Task. */
-export type MergeCheckError = AccessDenied | TaskReadError | GitHubAppError;
+export type MergeCheckError = AccessDenied | TaskReadError | GitHubError;
 /** A refused or failed merge. */
 export type MergeError = MergeCheckError | MergeRefusedError | GitHubMergeRefusedError;
 

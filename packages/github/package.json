@@ -51,6 +51,14 @@
       "types": "./dist/github-app.d.ts",
       "default": "./dist/github-app.js"
     },
+    "./identity": {
+      "types": "./dist/identity/identity.d.ts",
+      "default": "./dist/identity/identity.js"
+    },
+    "./identity/app": {
+      "types": "./dist/identity/app.d.ts",
+      "default": "./dist/identity/app.js"
+    },
     "./check-writer": {
       "types": "./dist/check-writer.d.ts",
       "default": "./dist/check-writer.js"

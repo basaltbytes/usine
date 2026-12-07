@@ -2,8 +2,8 @@ import { CheckRunId, type CheckRunName, CheckRunState } from "@usine/core/check-
 import { CommitSha, RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import { type Brand, Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { GitHubApp } from "./github-app.ts";
-import type { GitHubAppError, GitHubOperation } from "./error.ts";
+import { GitHubIdentity } from "./identity/identity.ts";
+import type { GitHubError, GitHubOperation } from "./error.ts";
 import { API_ROOT, authorized, invalidResponse, statusError, transportError } from "./http.ts";
 
 /** The state, text, and link that a check run shows on GitHub. */
@@ -57,88 +57,91 @@ export class GitHubCheckWriter extends Context.Service<
       head: CommitSha,
       name: CheckRunName,
       report: CheckRunReport,
-    ) => Effect.Effect<CheckRunId, GitHubAppError>;
+    ) => Effect.Effect<CheckRunId, GitHubError>;
     /** Sets the check run `checkRunId` to the state of `report`. */
     readonly update: (
       repository: RepositoryName,
       checkRunId: CheckRunId,
       report: CheckRunReport,
-    ) => Effect.Effect<void, GitHubAppError>;
+    ) => Effect.Effect<void, GitHubError>;
   }
 >()("@usine/github/check-writer/GitHubCheckWriter") {
-  /** Posts check runs through the HTTP client with the App's shared token. */
-  static readonly layer: Layer.Layer<GitHubCheckWriter, never, GitHubApp | HttpClient.HttpClient> =
-    Layer.effect(
-      GitHubCheckWriter,
-      Effect.gen(function* () {
-        const app = yield* GitHubApp;
-        const http = yield* HttpClient.HttpClient;
-        const send = Effect.fn("GitHubCheckWriter.send")(function* (
-          operation: GitHubOperation,
-          request: HttpClientRequest.HttpClientRequest,
+  /** Posts check runs through the HTTP client with the GitHub identity's token. */
+  static readonly layer: Layer.Layer<
+    GitHubCheckWriter,
+    never,
+    GitHubIdentity | HttpClient.HttpClient
+  > = Layer.effect(
+    GitHubCheckWriter,
+    Effect.gen(function* () {
+      const identity = yield* GitHubIdentity;
+      const http = yield* HttpClient.HttpClient;
+      const send = Effect.fn("GitHubCheckWriter.send")(function* (
+        operation: GitHubOperation,
+        request: HttpClientRequest.HttpClientRequest,
+      ) {
+        const token = yield* identity.token;
+        const response = yield* http
+          .execute(request.pipe(authorized(token.value)))
+          .pipe(Effect.mapError((error) => transportError(operation, error)));
+        if (response.status < 200 || response.status >= 300) {
+          const now = yield* Clock.currentTimeMillis;
+          return yield* statusError(operation, response, now);
+        }
+        return response;
+      });
+      return {
+        create: Effect.fn("GitHubCheckWriter.create")(function* (
+          repository: RepositoryName,
+          head: CommitSha,
+          name: CheckRunName,
+          report: CheckRunReport,
         ) {
-          const token = yield* app.installationToken;
-          const response = yield* http
-            .execute(request.pipe(authorized(token.value)))
-            .pipe(Effect.mapError((error) => transportError(operation, error)));
-          if (response.status < 200 || response.status >= 300) {
-            const now = yield* Clock.currentTimeMillis;
-            return yield* statusError(operation, response, now);
-          }
-          return response;
-        });
-        return {
-          create: Effect.fn("GitHubCheckWriter.create")(function* (
-            repository: RepositoryName,
-            head: CommitSha,
-            name: CheckRunName,
-            report: CheckRunReport,
-          ) {
-            yield* Effect.annotateCurrentSpan({ repository, head, name, state: report.state });
-            const now = yield* DateTime.now;
-            const response = yield* send(
-              "create-check-run",
-              HttpClientRequest.post(checkRunsUrl(repository)).pipe(
-                HttpClientRequest.bodyJsonUnsafe({
-                  name,
-                  head_sha: head,
-                  started_at: DateTime.formatIso(now),
-                  ...reportBody(report, now),
-                }),
-              ),
-            );
-            const { id } = yield* HttpClientResponse.schemaBodyJson(CreatedCheckRun)(response).pipe(
-              Effect.mapError((error) => invalidResponse("create-check-run", error.message)),
-            );
-            yield* Effect.logInfo("Created a check run", {
-              repository,
-              head,
-              name,
-              checkRunId: id,
-              state: report.state,
-            });
-            return id;
-          }),
-          update: Effect.fn("GitHubCheckWriter.update")(function* (
-            repository: RepositoryName,
-            checkRunId: CheckRunId,
-            report: CheckRunReport,
-          ) {
-            yield* Effect.annotateCurrentSpan({ repository, checkRunId, state: report.state });
-            const now = yield* DateTime.now;
-            yield* send(
-              "update-check-run",
-              HttpClientRequest.patch(`${checkRunsUrl(repository)}/${checkRunId}`).pipe(
-                HttpClientRequest.bodyJsonUnsafe(reportBody(report, now)),
-              ),
-            );
-            yield* Effect.logInfo("Updated a check run", {
-              repository,
-              checkRunId,
-              state: report.state,
-            });
-          }),
-        };
-      }),
-    );
+          yield* Effect.annotateCurrentSpan({ repository, head, name, state: report.state });
+          const now = yield* DateTime.now;
+          const response = yield* send(
+            "create-check-run",
+            HttpClientRequest.post(checkRunsUrl(repository)).pipe(
+              HttpClientRequest.bodyJsonUnsafe({
+                name,
+                head_sha: head,
+                started_at: DateTime.formatIso(now),
+                ...reportBody(report, now),
+              }),
+            ),
+          );
+          const { id } = yield* HttpClientResponse.schemaBodyJson(CreatedCheckRun)(response).pipe(
+            Effect.mapError((error) => invalidResponse("create-check-run", error.message)),
+          );
+          yield* Effect.logInfo("Created a check run", {
+            repository,
+            head,
+            name,
+            checkRunId: id,
+            state: report.state,
+          });
+          return id;
+        }),
+        update: Effect.fn("GitHubCheckWriter.update")(function* (
+          repository: RepositoryName,
+          checkRunId: CheckRunId,
+          report: CheckRunReport,
+        ) {
+          yield* Effect.annotateCurrentSpan({ repository, checkRunId, state: report.state });
+          const now = yield* DateTime.now;
+          yield* send(
+            "update-check-run",
+            HttpClientRequest.patch(`${checkRunsUrl(repository)}/${checkRunId}`).pipe(
+              HttpClientRequest.bodyJsonUnsafe(reportBody(report, now)),
+            ),
+          );
+          yield* Effect.logInfo("Updated a check run", {
+            repository,
+            checkRunId,
+            state: report.state,
+          });
+        }),
+      };
+    }),
+  );
 }
