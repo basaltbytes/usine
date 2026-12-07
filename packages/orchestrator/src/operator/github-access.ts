@@ -11,16 +11,11 @@ import {
   isAccessRefusal,
   type RefusalFacts,
 } from "../github-access/github-access.ts";
+export { currentReport } from "../github-access/github-access.ts";
 import type { LabelPreflightFinding } from "../label-reconciler.ts";
 import type { RepositoryPollFailure } from "../polling/cycle.ts";
 import { GitHubAccessCheckFailedNeed, GitHubAccessNeed, type NeedView } from "./need.ts";
 import { ReadyOverview } from "./overview/view.ts";
-
-/**
- * The age after which a report with problems no longer explains anything, in milliseconds. While
- * a problem lasts, a check runs every 60 seconds, so only failing checks leave a report this old.
- */
-const STALE_AFTER_MS = 5 * 60 * 1_000;
 
 /** The failed checks in a row after which Needs attention says that checks fail. */
 const FAILING_AFTER = 3;
@@ -42,20 +37,6 @@ export const gitHubAccessView = (report: AccessReport): GitHubAccessView =>
     checkedAt: DateTime.formatIso(report.checkedAt),
     problems: report.problems,
   });
-
-/**
- * Returns `report` while it can explain refusals: a report without problems, or one whose
- * problems a check found less than 5 minutes before `now`, in epoch milliseconds.
- */
-export const currentReport = (
-  report: Option.Option<AccessReport>,
-  now: number,
-): Option.Option<AccessReport> =>
-  Option.filter(
-    report,
-    ({ problems, checkedAt }) =>
-      problems.length === 0 || now - DateTime.toEpochMillis(checkedAt) <= STALE_AFTER_MS,
-  );
 
 /** Returns one need for each problem of `report`, in the report's order. */
 export const accessNeeds = (report: Option.Option<AccessReport>): ReadonlyArray<GitHubAccessNeed> =>

@@ -4,6 +4,7 @@ import type { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName, type WorkerKind } from "@usine/core/worker";
 import { CredentialProvider, type CredentialWorker } from "@usine/executor";
+import { accessProblemText } from "@usine/github/diagnosis";
 import { GitHubApiError } from "@usine/github/github-app";
 import {
   type GitHubError,
@@ -14,6 +15,13 @@ import {
 import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { gitHubCredentialLayer } from "../src/credentials.ts";
 import { PERSONAL_TOKEN, testPersonalIdentity } from "./support/github-app.ts";
+import {
+  accessReport,
+  fixedGitHubAccess,
+  inspectedGitHubAccess,
+  ownedByOtherAccount,
+  ownedByOtherAccountWithSibling,
+} from "./support/github-access.ts";
 
 const repository = RepositoryName.make("acme/demo");
 const local: CredentialWorker = { name: WorkerName.make("local"), kind: "local" };
@@ -134,10 +142,21 @@ describe("GitHub credential provider with a personal identity", () => {
 });
 
 describe("GitHub credential provider failures", () => {
-  const issue = (failure: GitHubError | RepositoryUnreachableError) =>
+  const issue = (
+    failure: GitHubError | RepositoryUnreachableError,
+    access: Layer.Layer<never> = Layer.empty,
+  ) =>
     CredentialProvider.use((credentials) =>
       credentials.issue(repository, AttemptId.make("implement/1"), "write", local),
-    ).pipe(Effect.flip, Effect.provide(provider(() => Effect.fail(failure))));
+    ).pipe(
+      Effect.flip,
+      Effect.provide(provider(() => Effect.fail(failure)).pipe(Layer.provide(access))),
+    );
+  const notInstalled = RepositoryUnreachableError.make({
+    repository,
+    reason: "not-installed",
+    message: 'The GitHub App installation has no access to "acme/demo"',
+  });
 
   it.effect("reports a mint GitHub refuses as refused, with GitHub's reason", () =>
     Effect.gen(function* () {
@@ -176,14 +195,52 @@ describe("GitHub credential provider failures", () => {
 
   it.effect("reports a repository the identity can't use as refused, with its reason", () =>
     Effect.gen(function* () {
-      const failure = yield* issue(
-        RepositoryUnreachableError.make({
-          repository,
-          reason: "not-installed",
-          message: 'The GitHub App installation has no access to "acme/demo"',
-        }),
-      );
+      const failure = yield* issue(notInstalled);
       assert.strictEqual(failure.reason, "refused");
+      assert.strictEqual(
+        failure.message,
+        'The GitHub App installation has no access to "acme/demo"',
+      );
+    }),
+  );
+
+  it.effect(
+    "explains a repository that the App can't use with the access problem that names it",
+    () =>
+      Effect.gen(function* () {
+        const problem = ownedByOtherAccount(repository);
+        const failure = yield* issue(
+          notInstalled,
+          fixedGitHubAccess(Option.some(accessReport([problem]))),
+        );
+        assert.strictEqual(failure.reason, "refused");
+        assert.strictEqual(failure.message, accessProblemText(problem));
+        assert.include(
+          failure.message,
+          "GitHub App can't be installed on acme. andril-huco owns the App, and acme owns acme/demo.",
+        );
+      }),
+  );
+
+  it.effect("names no other repository of the access problem in the message", () =>
+    Effect.gen(function* () {
+      const failure = yield* issue(
+        notInstalled,
+        inspectedGitHubAccess([ownedByOtherAccountWithSibling(repository)]),
+      );
+      assert.strictEqual(failure.message, accessProblemText(ownedByOtherAccount(repository)));
+      assert.notInclude(failure.message, "acme/demo-roadmap");
+    }),
+  );
+
+  it.effect("keeps the identity's reason when no access problem names the repository", () =>
+    Effect.gen(function* () {
+      const failure = yield* issue(
+        notInstalled,
+        fixedGitHubAccess(
+          Option.some(accessReport([ownedByOtherAccount(RepositoryName.make("acme/other"))])),
+        ),
+      );
       assert.strictEqual(
         failure.message,
         'The GitHub App installation has no access to "acme/demo"',

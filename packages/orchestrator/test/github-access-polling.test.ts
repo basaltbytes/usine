@@ -33,6 +33,7 @@ it.effect("polling finds the access check and hints it when GitHub refuses a req
       failure: Effect.succeedNone,
       check: Effect.die("polling never checks"),
       hint: Ref.update(hints, (count) => count + 1),
+      explain: () => Effect.die("polling never explains"),
     });
     const fixtureInstance = yield* instance;
     for (const [status, expected] of [

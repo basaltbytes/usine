@@ -372,6 +372,7 @@ const handlers = HttpApiBuilder.group(
         fromUpgrades((upgrades) => upgrades.request(payload)).pipe(acknowledge),
       )
       .handle("github", () => gitHubIdentityRead())
+      .handle("githubAccess", () => fromOperator((operator) => operator.githubAccess))
       .handle("workers", () =>
         fromOperator((operator) => operator.configuration).pipe(
           Effect.map(({ workers, removedWorkers }) => ({ workers, removedWorkers })),

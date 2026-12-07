@@ -11,6 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
+import { RepositoryName } from "@usine/core/repository";
+import { GitHubAccount } from "@usine/github/account";
+import { AccessProblem, AppIdentity, AppOwnedByOtherAccount } from "@usine/github/diagnosis";
+import { AppSlug } from "@usine/github/github-app";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { afterEach, assert, describe, it } from "@effect/vitest";
@@ -54,28 +58,45 @@ const instanceFolder = () => {
 
 const PortAddress = Schema.Struct({ port: Port });
 
-/** A response of `GET /api/github`. */
-interface GitHubAnswer {
+/** A response of `GET /api/github` or `GET /api/github/access`. */
+interface Answer {
   readonly status: number;
   readonly body: Schema.Json;
 }
 
+const appIdentity: Answer = {
+  status: 200,
+  body: { kind: "app", login: "usine-acme[bot]", app: "usine-acme" },
+};
+
+const checkedNow: Answer = {
+  status: 200,
+  body: { checkedAt: "2026-10-25T16:00:00.000Z", problems: [] },
+};
+
 /**
- * Serves `GET /api/overview` with `runs`, and `GET /api/github` with `github`, on a free port, as a
- * running instance would.
+ * Serves `GET /api/overview` with `runs`, `GET /api/github` with `github`, and
+ * `GET /api/github/access` with `access` on a free port, as a running instance would, and records
+ * each requested path in `requested`.
  */
 const fakeOperatorApi = (
   runs: ReadonlyArray<{ id: string; state: string }>,
-  github: GitHubAnswer = {
-    status: 200,
-    body: { kind: "app", login: "usine-acme[bot]", app: "usine-acme" },
-  },
+  github: Answer = appIdentity,
+  access: Answer = checkedNow,
+  requested: Array<string> = [],
 ) =>
   Effect.gen(function* () {
     const server = createServer((request, response) => {
-      if (request.url === "/api/github") {
-        response.writeHead(github.status, { "content-type": "application/json" });
-        response.end(jsonKey(github.body));
+      requested.push(request.url ?? "");
+      const answer =
+        request.url === "/api/github"
+          ? github
+          : request.url === "/api/github/access"
+            ? access
+            : undefined;
+      if (answer !== undefined) {
+        response.writeHead(answer.status, { "content-type": "application/json" });
+        response.end(jsonKey(answer.body));
         return;
       }
       if (request.url !== "/api/overview") {
@@ -129,6 +150,39 @@ const recordFor = (port: Port) =>
 
 const services = Layer.merge(NodeServices.layer, FetchHttpClient.layer);
 
+/** The incident: the App of the personal account `andril-huco`, and a registry repository of an organization. */
+const incident = AppOwnedByOtherAccount.make({
+  app: AppIdentity.make({
+    slug: AppSlug.make("usine-andril"),
+    owner: GitHubAccount.make({ login: "andril-huco", type: "User" }),
+    settingsUrl: "https://github.com/settings/apps/usine-andril",
+    installUrl: "https://github.com/apps/usine-andril/installations/new",
+  }),
+  account: GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" }),
+  repositories: [RepositoryName.make("Humans-Connexion/OSports_Odoo")],
+});
+
+// The incident is a valid problem; the test encodes it synchronously.
+// @effect-diagnostics-next-line schemaSync:off
+const encodedIncident = Schema.encodeSync(AccessProblem)(incident);
+
+/** Returns an access check that ended `minutes` ago, with `problems`. */
+const checkedAgo = (minutes: number, problems: ReadonlyArray<Schema.Json>) =>
+  Effect.map(DateTime.now, (now): Answer => ({
+    status: 200,
+    body: {
+      checkedAt: DateTime.formatIso(DateTime.subtract(now, { minutes })),
+      problems,
+    },
+  }));
+
+/** Returns the lines that follow the `github` line. */
+const afterGitHub = (lines: ReadonlyArray<string>) => {
+  const github = lines.findIndex((entry) => entry.startsWith("  github "));
+  const started = lines.findIndex((entry) => entry.startsWith("  started "));
+  return lines.slice(github + 1, started);
+};
+
 const statusWhileHeld = (directory: InstanceDirectory, port: Port) =>
   Effect.gen(function* () {
     yield* holdInstance(directory, recordFor(port));
@@ -173,6 +227,95 @@ describe("usine status", () => {
       const report = yield* statusWhileHeld(directory, port);
       const engine = report.lines.findIndex((entry) => entry.startsWith("  engine "));
       assert.strictEqual(report.lines[engine + 1], line);
+    }),
+  );
+
+  it.live("prints the GitHub App's access under its identity, with each problem and its link", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const clearAccess = yield* checkedAgo(3, []);
+      const clear = yield* fakeOperatorApi([], appIdentity, clearAccess);
+      const clearLines = afterGitHub((yield* statusWhileHeld(directory, clear)).lines);
+      assert.lengthOf(clearLines, 1);
+      assert.match(clearLines[0] ?? "", /^ {12}access ok, checked 3m( \d+s)? ago$/u);
+
+      const incidentAccess = yield* checkedAgo(1, [encodedIncident]);
+      const incidentPort = yield* fakeOperatorApi([], appIdentity, incidentAccess);
+      const [count, ...problem] = afterGitHub(
+        (yield* statusWhileHeld(directory, incidentPort)).lines,
+      );
+      assert.match(count ?? "", /^ {12}1 access problem, checked 1m( \d+s)? ago$/u);
+      assert.deepStrictEqual(problem, [
+        "            GitHub App can't be installed on Humans-Connexion. andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it.",
+        "            Open advanced settings: https://github.com/settings/apps/usine-andril/advanced",
+      ]);
+    }),
+  );
+
+  it.live.each([
+    {
+      case: "before the first check",
+      access: { status: 200, body: { checkedAt: null, problems: [] } },
+      lines: ["            access not checked yet"],
+    },
+    {
+      case: "when the access can't be read",
+      access: {
+        status: 403,
+        body: { error: "AccessDenied", message: "Reading GitHub access needs admin." },
+      },
+      lines: ["            access unavailable: Reading GitHub access needs admin."],
+    },
+  ])("says so $case", ({ access, lines }) =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const port = yield* fakeOperatorApi([], appIdentity, access);
+      const report = yield* statusWhileHeld(directory, port);
+      assert.deepStrictEqual(afterGitHub(report.lines), lines);
+    }),
+  );
+
+  it.live("counts the problems that this version can't describe and prints the others", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const future = { _tag: "AppFromTheFuture", account: "acme" };
+      const access = yield* checkedAgo(1, [future, encodedIncident, future]);
+      const port = yield* fakeOperatorApi([], appIdentity, access);
+      const lines = afterGitHub((yield* statusWhileHeld(directory, port)).lines);
+      assert.match(lines[0] ?? "", /^ {12}3 access problems, checked 1m( \d+s)? ago$/u);
+      assert.lengthOf(lines, 4);
+      assert.include(lines[1], "GitHub App can't be installed on Humans-Connexion.");
+      assert.strictEqual(
+        lines[3],
+        "            2 problems that this usine version can't describe; see Needs attention in the web UI.",
+      );
+    }),
+  );
+
+  it.live("reads no access for a personal identity, and only the identity in setup mode", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const requested: Array<string> = [];
+      const personal = yield* fakeOperatorApi(
+        [],
+        { status: 200, body: { kind: "personal", login: "octocat", source: "gh" } },
+        checkedNow,
+        requested,
+      );
+      const personalLines = afterGitHub((yield* statusWhileHeld(directory, personal)).lines);
+      assert.deepStrictEqual(personalLines, []);
+      assert.notInclude(requested, "/api/github/access");
+
+      const setupMode = {
+        status: 503,
+        body: {
+          error: "BackendUnavailableError",
+          message: "The GitHub App is not set up. Set it up to use operator actions.",
+        },
+      };
+      const setup = yield* fakeOperatorApi([], setupMode, setupMode);
+      const setupLines = afterGitHub((yield* statusWhileHeld(directory, setup)).lines);
+      assert.deepStrictEqual(setupLines, []);
     }),
   );
 

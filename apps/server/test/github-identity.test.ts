@@ -6,8 +6,15 @@ import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { BotLogin, WriterAccount, WriterAccountId } from "@usine/core/worker";
-import { administratorPermissions, GitHubUserId, RequestPermissions } from "@usine/core/access";
-import { Operator } from "@usine/orchestrator/operator";
+import {
+  administratorPermissions,
+  GitHubUserId,
+  PermissionGrant,
+  ProjectScope,
+  RequestPermissions,
+} from "@usine/core/access";
+import { ProjectId } from "@usine/core/project";
+import { GitHubAccessView, Operator } from "@usine/orchestrator/operator";
 import {
   AppCredentials,
   AppId,
@@ -386,6 +393,50 @@ describe("GET /api/github", () => {
           message: "The GitHub identity is unavailable until setup connects GitHub.",
         },
       });
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("GET /api/github/access", () => {
+  const view = GitHubAccessView.make({ checkedAt: "2026-12-07T16:00:00.000Z", problems: [] });
+
+  /** Requests the access check with `permissions`; the Operator answers with `view`. */
+  const read = (permissions: ReadonlyArray<PermissionGrant>) =>
+    Effect.gen(function* () {
+      const app = HttpRouter.toWebHandler(
+        apiRoutes.pipe(
+          Layer.provide(catalogPools),
+          HttpRouter.provideRequest(
+            Layer.mergeAll(
+              Layer.mock(Operator)({ githubAccess: Effect.succeed(view) }),
+              Layer.succeed(RequestPermissions, permissions),
+            ),
+          ),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
+      const response = yield* Effect.promise(() =>
+        app.handler(new Request("http://localhost/api/github/access")),
+      );
+      const body = yield* Effect.promise(() => response.json());
+      return { status: response.status, body };
+    });
+
+  it.live("returns the latest check to an instance admin, and refuses other members", () =>
+    Effect.gen(function* () {
+      const admin = yield* read(administratorPermissions);
+      assert.deepStrictEqual(admin, {
+        status: 200,
+        body: { checkedAt: "2026-12-07T16:00:00.000Z", problems: [] },
+      });
+      const operator = yield* read([
+        PermissionGrant.make({
+          permission: "operate",
+          scope: ProjectScope.make({ project: ProjectId.make("acme") }),
+        }),
+      ]);
+      assert.strictEqual(operator.status, 403);
     }).pipe(Effect.scoped),
   );
 });

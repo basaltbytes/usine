@@ -40,7 +40,7 @@ import { WorkerPreflightView, workerPreflightView } from "./preflight.ts";
 export { WorkerPreflightView } from "./preflight.ts";
 import type { AccessInspectionError } from "@usine/github/diagnosis";
 import { GitHubAccess } from "../github-access/github-access.ts";
-import { type GitHubAccessView, gitHubAccessView } from "./github-access.ts";
+import { GitHubAccessView, gitHubAccessView } from "./github-access.ts";
 export { GitHubAccessView } from "./github-access.ts";
 import { WebhookHealth } from "../webhooks.ts";
 import { CiMonitor, type CiNotPassedError } from "../ci.ts";
@@ -1020,6 +1020,20 @@ const makeOperator = Effect.gen(function* () {
     return gitHubAccessView(report);
   }).pipe(Effect.withSpan("Operator.checkGitHubAccess"));
 
+  const githubAccess = Effect.gen(function* () {
+    const instance = yield* instances.get;
+    yield* authorize(instance, "githubAccess", undefined);
+    if (Option.isNone(access)) {
+      yield* Effect.logDebug("GitHub access read: usine acts on GitHub without an App");
+      return GitHubAccessView.make({ checkedAt: null, problems: [] });
+    }
+    const latest = yield* access.value.latest;
+    return Option.match(latest, {
+      onNone: () => GitHubAccessView.make({ checkedAt: null, problems: [] }),
+      onSome: gitHubAccessView,
+    });
+  }).pipe(Effect.withSpan("Operator.githubAccess"));
+
   const resolveWrite = Effect.fn("Operator.resolveWrite")(function* <K extends WriteOperation>(
     request: WriteRequest<K>,
   ) {
@@ -1058,6 +1072,7 @@ const makeOperator = Effect.gen(function* () {
         authorize(instance, "discardLeftovers", worker),
       ).pipe(Effect.andThen(runs.discardLeftovers(worker)), Effect.asVoid),
     checkGitHubAccess,
+    githubAccess,
     moveBoardItem,
     mergeCheck,
     mergePullRequest,
@@ -1176,6 +1191,7 @@ const makeSetupOperator = (errorTag: string) =>
       runWorkerPreflight: refuse("runWorkerPreflight", worker),
       discardLeftovers: refuse("discardLeftovers", worker),
       checkGitHubAccess: refuse("checkGitHubAccess", () => ({}))(),
+      githubAccess: refuse("githubAccess", () => ({}))(),
       moveBoardItem: refuse("moveBoardItem", (move: BoardMove) => ({
         repository: move.repository,
         item: move.item,
@@ -1311,6 +1327,12 @@ export class Operator extends Context.Service<
       GitHubAccessView,
       AccessInspectionError | AccessDenied | BackendUnavailableError
     >;
+    /**
+     * Returns the latest GitHub access check without checking again: when it ended, and the
+     * problems found. `checkedAt` is null before the first check ends, and when usine acts on
+     * GitHub without an App, which has no App access to check.
+     */
+    readonly githubAccess: Effect.Effect<GitHubAccessView, AccessDenied | BackendUnavailableError>;
     /**
      * Records the move, swaps lane labels on GitHub, and hints a refresh of the Item's Board
      * position and Loop matches. If the move can't be recorded, nothing is sent to GitHub.

@@ -175,7 +175,19 @@ export const runtimeLayer = (
     EnginePersistenceError
   > = localSqliteLayer(instanceDirectory),
 ) => {
-  const credentials = gitHubCredentialLayer.pipe(Layer.provide(github));
+  // Checks the App's access for Needs attention, once per runtime: polling hints it, the Operator
+  // reads and runs it, and Attempt credentials and supervisor turns explain a repository that the
+  // App can't use with it. A personal identity has no App to check, so its readers find it with
+  // `Effect.serviceOption`, and nothing requires it.
+  const githubAccess: Layer.Layer<never, never, CurrentInstance> = Option.match(app, {
+    onNone: () => Layer.empty,
+    onSome: ({ inspector }) =>
+      GitHubAccess.layer.pipe(Layer.provide(Layer.succeed(GitHubAccessInspector, inspector))),
+  });
+  const credentials = gitHubCredentialLayer.pipe(
+    Layer.provide(github),
+    Layer.provide(githubAccess),
+  );
   const polling = GitHubPolling.layer.pipe(
     Layer.provide(github),
     Layer.provide(externalHttpClientLayer),
@@ -192,14 +204,6 @@ export const runtimeLayer = (
   const itemChecks = engineItemChecksLayer(
     Layer.mergeAll(itemHistory, itemWriter, polling, github),
   );
-  // Checks the App's access for Needs attention, once per runtime: polling hints it, and the
-  // Operator reads and runs it. A personal identity has no App to check, so its readers find it
-  // with `Effect.serviceOption`, and nothing requires it.
-  const githubAccess: Layer.Layer<never, never, CurrentInstance> = Option.match(app, {
-    onNone: () => Layer.empty,
-    onSome: ({ inspector }) =>
-      GitHubAccess.layer.pipe(Layer.provide(Layer.succeed(GitHubAccessInspector, inspector))),
-  });
   // One Claude login lock per Worker, or per machine of a provisioned Worker, shared by the
   // executor's preflight and the Attempts' Claude children.
   const attemptRuntime = durableAttemptRuntimeLayer.pipe(
@@ -316,6 +320,7 @@ export const runtimeLayer = (
   // Supervisor turns read the source with tokens from the GitHub identity.
   const supervisorSources = supervisorSourcesLayer(instanceDirectory).pipe(
     Layer.provide(github),
+    Layer.provide(githubAccess),
     Layer.provide(NodeServices.layer),
   );
   return Layer.mergeAll(

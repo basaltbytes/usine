@@ -1,7 +1,8 @@
 import { InstanceDirectory } from "@usine/core/instance";
 import { readAdminToken } from "../auth/local.ts";
 import { RunId } from "@usine/core/run";
-import { type Brand, Effect, Option, Redacted, Schema } from "effect";
+import { AccessProblem } from "@usine/github/diagnosis";
+import { type Brand, type DateTime, Effect, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { type Port, SERVER_HOST } from "../cli.ts";
 
@@ -33,6 +34,26 @@ const ListedGitHubIdentity = Schema.Union([
   }),
 ]);
 export type ListedGitHubIdentity = typeof ListedGitHubIdentity.Type;
+
+/**
+ * The latest GitHub access check, as `GET /api/github/access` returns it. Each problem decodes on
+ * its own, so that a problem of another engine version doesn't fail the whole answer.
+ */
+const GitHubAccessAnswer = Schema.Struct({
+  checkedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  problems: Schema.Array(Schema.Unknown),
+});
+
+const decodeProblem = Schema.decodeUnknownOption(AccessProblem);
+
+/** The latest GitHub access check of a running instance. */
+export interface ListedGitHubAccess {
+  /** When the check ended, or `None` before the first check ends and without a GitHub App. */
+  readonly checkedAt: Option.Option<DateTime.Utc>;
+  readonly problems: ReadonlyArray<AccessProblem>;
+  /** The number of problems that this usine version can't decode. */
+  readonly undecoded: number;
+}
 
 const decodeFailure = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }));
 
@@ -116,6 +137,25 @@ export const readGitHubIdentity = Effect.fn("Instance.readGitHubIdentity")(funct
   directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
 ) {
   return yield* getJson(port, "/api/github", ListedGitHubIdentity, directory);
+});
+
+/**
+ * Reads the latest GitHub access check of the instance that listens on `port`, with one
+ * `GET /api/github/access`, which needs the instance admin role.
+ */
+export const readGitHubAccess = Effect.fn("Instance.readGitHubAccess")(function* (
+  port: Port,
+  directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
+) {
+  const answer = yield* getJson(port, "/api/github/access", GitHubAccessAnswer, directory);
+  const decoded = answer.problems.map((problem) => decodeProblem(problem));
+  const problems = decoded.flatMap(Option.toArray);
+  const access: ListedGitHubAccess = {
+    checkedAt: Option.fromNullOr(answer.checkedAt),
+    problems,
+    undecoded: decoded.length - problems.length,
+  };
+  return access;
 });
 
 /**
