@@ -26,6 +26,7 @@ import {
   API_ROOT,
   authorized,
   invalidResponse,
+  ssoRefusal,
   statusError,
   transportError,
   withGitHubReason,
@@ -143,9 +144,6 @@ const gitHubMessage = (response: HttpClientResponse.HttpClientResponse) =>
 /** Returns `: <GitHub's message>`, or an empty string without one. */
 const because = (message: Option.Option<string>) =>
   Option.match(message, { onNone: () => "", onSome: (text) => `: ${text}` });
-
-/** Returns the authorization link of an `X-GitHub-SSO` header, as gh reads it. */
-const ssoUrl = (header: string) => Option.fromNullishOr(/\burl=([^;]+)/u.exec(header)?.[1]);
 
 /** The token that orchestrator requests use, and when a token read checks it again. */
 interface TokenState {
@@ -425,13 +423,13 @@ export const personalIdentityLayer = (options: {
           const now = yield* Clock.currentTimeMillis;
           const limited = statusError("read-repository", response, now);
           if (limited._tag === "GitHubRateLimitError") return yield* limited;
-          const sso = Option.fromUndefinedOr(response.headers["x-github-sso"]);
+          const sso = ssoRefusal(response);
           if (Option.isSome(sso)) {
             const authorize = wording.authorizeSso(owner);
             return yield* unreachable(
               repository,
               "sso-required",
-              Option.match(ssoUrl(sso.value), {
+              Option.match(sso.value.authorizeUrl, {
                 onSome: (url) =>
                   `${owner} requires SAML single sign-on, and the token isn't authorized for it. Open ${url} to authorize it; the link expires after one hour.`,
                 onNone: () =>

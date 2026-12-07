@@ -334,6 +334,11 @@ describe("personal identity", () => {
                 "required; url=https://github.com/orgs/acme/sso?authorization_request=x",
             },
           ),
+          "/repos/acme/unlinked": json(
+            { message: "Resource protected by organization SAML enforcement." },
+            403,
+            { "x-github-sso": "required" },
+          ),
           "/repos/acme/policy": json(
             { message: "acme forbids access via a personal access token (classic)." },
             403,
@@ -348,9 +353,14 @@ describe("personal identity", () => {
       });
       const access = yield* GitHubIdentity.use((identity) =>
         identity.repositoryAccess(
-          ["octocat/hello", "octocat/readonly", "octocat/missing", "acme/sso", "acme/policy"].map(
-            (name) => RepositoryName.make(name),
-          ),
+          [
+            "octocat/hello",
+            "octocat/readonly",
+            "octocat/missing",
+            "acme/sso",
+            "acme/unlinked",
+            "acme/policy",
+          ].map((name) => RepositoryName.make(name)),
         ),
       ).pipe(provide);
       assert.deepStrictEqual(
@@ -375,6 +385,11 @@ describe("personal identity", () => {
             "acme/sso",
             "sso-required",
             "acme requires SAML single sign-on, and the token isn't authorized for it. Open https://github.com/orgs/acme/sso?authorization_request=x to authorize it; the link expires after one hour.",
+          ],
+          [
+            "acme/unlinked",
+            "sso-required",
+            "acme requires SAML single sign-on, and the token isn't authorized for it. To fix it, sign in to acme on github.com, then run gh auth login again.",
           ],
           [
             "acme/policy",
