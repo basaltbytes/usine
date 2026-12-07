@@ -12,11 +12,8 @@ import { type LoopLabelRecord, LoopLabelRecords } from "@usine/engine/loop-label
 import type { RunStoreError } from "@usine/engine/engine";
 import { RunReader } from "@usine/engine/run-reader";
 import { TranscriptPageQuery } from "@usine/engine/transcript";
-import {
-  GitHubApp,
-  type GitHubAppError,
-  InvalidGitHubResponseError,
-} from "@usine/github/github-app";
+import { InvalidGitHubResponseError } from "@usine/github/github-app";
+import { GitHubIdentity, type GitHubError } from "@usine/github/identity";
 import {
   GitHubItemHistory,
   type GitHubItemNotFoundError,
@@ -40,7 +37,7 @@ import {
   RunGitHubChangesView,
 } from "./view.ts";
 
-export type RunGitHubChangesError = RunStoreError | GitHubAppError | GitHubItemNotFoundError;
+export type RunGitHubChangesError = RunStoreError | GitHubError | GitHubItemNotFoundError;
 
 /** The maximum number of ended Attempts whose changes are cached; the oldest are evicted first. */
 const CACHE_CAPACITY = 1_000;
@@ -171,7 +168,7 @@ const moveView = (move: BoardMoveRecord) =>
 const makeRunGitHubChanges = Effect.gen(function* () {
   const reader = yield* RunReader;
   const history = yield* GitHubItemHistory;
-  const app = yield* GitHubApp;
+  const identity = yield* GitHubIdentity;
   const boardMoves = yield* BoardMoves;
   const loopLabels = yield* LoopLabelRecords;
   const cache = yield* Ref.make(new Map<string, ReadonlyArray<GitHubChangeView>>());
@@ -223,8 +220,15 @@ const makeRunGitHubChanges = Effect.gen(function* () {
         ),
       });
     if (snapshot.attempts.length === 0) return view(new Map());
-    const { appSlug } = yield* app.installation;
-    const appActor = BotLogin.make(`${appSlug}[bot]`);
+    const writer = yield* identity.writer;
+    if (writer._tag === "PersonalWriter") {
+      yield* Effect.logInfo(
+        "Listed no GitHub changes of the Run: changes by a personal identity can't be told from the operator's yet",
+        { runId, login: writer.account.login },
+      );
+      return view(new Map());
+    }
+    const appActor = BotLogin.make(`${writer.slug}[bot]`);
     const workerActors = new Map(
       workers.map(({ name, kind }) => [name, githubBotLogin(kind, appActor)]),
     );

@@ -67,7 +67,10 @@ import {
   worksFor,
 } from "@usine/durable/testing";
 import { fixedConfigLayer } from "../support/current-instance.ts";
-import { testAppLayer, testBotAccount } from "../support/github-app.ts";
+import { testAppLayer, testBotAccount, withAppIdentity } from "../support/github-app.ts";
+import { GitHubIdentity, PersonalWriter } from "@usine/github/identity";
+import { GitHubUserId } from "@usine/core/access";
+import { OperatorLogin } from "@usine/core/operator";
 import { alwaysHoldsLayer } from "../support/polling.ts";
 import { declaredWorkers, runView } from "../../src/operator/projection.ts";
 import {
@@ -983,16 +986,26 @@ describe("local worker", () => {
           message:
             "The GitHub App is not installed on any account. Install it on the account that owns the repositories.",
         });
-        const unreadableApp = Layer.succeed(GitHubApp)({
-          installation: Effect.fail(missing),
-          botAccount: Effect.fail(missing),
-          repositories: Effect.die("unused installation repositories"),
-          installationToken: Effect.die("unused"),
-          projectAccess: () => Effect.die("unused"),
-          installationUrl: Effect.die("unused installation URL"),
-          configureWebhook: () => Effect.die("unused webhook configuration"),
-          deliveries: () => Effect.die("unused webhook deliveries"),
-          workerToken: () => Effect.die("unused"),
+        const unreadableApp = withAppIdentity(
+          Layer.succeed(GitHubApp)({
+            installation: Effect.fail(missing),
+            botAccount: Effect.fail(missing),
+            repositories: Effect.die("unused installation repositories"),
+            installationToken: Effect.die("unused"),
+            projectAccess: () => Effect.die("unused"),
+            installationUrl: Effect.die("unused installation URL"),
+            configureWebhook: () => Effect.die("unused webhook configuration"),
+            deliveries: () => Effect.die("unused webhook deliveries"),
+            workerToken: () => Effect.die("unused"),
+          }),
+        );
+        // Attempts don't run with a personal identity until its commits have an author.
+        const personal = Layer.mock(GitHubIdentity)({
+          writer: Effect.succeed(
+            PersonalWriter.make({
+              account: { login: OperatorLogin.make("octocat"), id: GitHubUserId.make(583231) },
+            }),
+          ),
         });
         const author = "4242+usine-test[bot]@users.noreply.github.com";
         // A missing installation is a refusal, which no retry fixes.
@@ -1000,6 +1013,7 @@ describe("local worker", () => {
           ["exe.dev", testAppLayer, [["exe-dev-github-integration[bot]", author]], "InfraFailure"],
           ["local", testAppLayer, [["usine-test[bot]", author]], "InfraFailure"],
           ["local", unreadableApp, [], "AgentFailure"],
+          ["local", personal, [], "AgentFailure"],
         ] as const;
         for (const [kind, app, expected, failure] of cases) {
           const requested: Array<CheckoutRequest> = [];
@@ -1101,6 +1115,8 @@ describe("local worker", () => {
           assert.deepStrictEqual(writers, expected);
           assert.isTrue(requested.every(({ requiresCi }) => requiresCi));
           assert.strictEqual(failed._tag, failure);
+          if (app === personal)
+            assert.strictEqual(failed.message, "Attempts don't run with a personal identity yet.");
           // The engine reconciles a checkout kept for a reattachment until preparation acquires it
           // (#180).
           assert.deepStrictEqual(acquired, []);

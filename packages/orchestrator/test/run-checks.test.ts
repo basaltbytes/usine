@@ -25,7 +25,8 @@ import { TestClock } from "effect/testing";
 import { checkRunAttentionFor } from "../src/operator/check-runs.ts";
 import { ReadyOverview } from "../src/operator/overview/view.ts";
 import { InstanceOrigin, RunChecks, taskPageUrl } from "../src/run-checks.ts";
-import { testAppLayer } from "./support/github-app.ts";
+import { testAppLayer, withAppIdentity } from "./support/github-app.ts";
+import { GitHubIdentity } from "@usine/github/identity";
 
 const repository = RepositoryName.make("acme/widgets");
 const head = CommitSha.make("a".repeat(40));
@@ -94,24 +95,26 @@ const writerLayer = (posted: Array<Posted>, answer: Effect.Effect<void>) =>
       }),
   });
 
-const withheldAppLayer = Layer.effect(
-  GitHubApp,
-  Effect.gen(function* () {
-    const app = yield* GitHubApp;
-    return GitHubApp.of({
-      ...app,
-      installation: Effect.succeed(
-        Installation.make({
-          id: InstallationId.make(1),
-          accountLogin: "acme",
-          appSlug: AppSlug.make("usine-test"),
-          workflows: "granted",
-          checks: "withheld",
-        }),
-      ),
-    });
-  }),
-).pipe(Layer.provide(testAppLayer));
+const withheldAppLayer = withAppIdentity(
+  Layer.effect(
+    GitHubApp,
+    Effect.gen(function* () {
+      const app = yield* GitHubApp;
+      return GitHubApp.of({
+        ...app,
+        installation: Effect.succeed(
+          Installation.make({
+            id: InstallationId.make(1),
+            accountLogin: "acme",
+            appSlug: AppSlug.make("usine-test"),
+            workflows: "granted",
+            checks: "withheld",
+          }),
+        ),
+      });
+    }),
+  ).pipe(Layer.provide(testAppLayer)),
+);
 
 const target = (runId: RunId, state: RunState.RunState, runLoop = loop) =>
   RunCheckTarget.make({
@@ -125,7 +128,7 @@ const target = (runId: RunId, state: RunState.RunState, runLoop = loop) =>
   });
 
 const harness = (
-  app: Layer.Layer<GitHubApp> = testAppLayer,
+  app: Layer.Layer<GitHubApp | GitHubIdentity> = testAppLayer,
   createAnswers: Effect.Effect<void> = Effect.yieldNow,
 ) => {
   const targets = new Map<RunId, RunCheckTarget>();
@@ -429,8 +432,8 @@ describe("run check runs", () => {
           { name: LoopName.make("widgets/review"), check: Option.none() },
         ];
         const acknowledgements = { list: Effect.succeed([]) };
-        const withheld = yield* Effect.provide(Effect.service(GitHubApp), withheldAppLayer);
-        const granted = yield* Effect.provide(Effect.service(GitHubApp), testAppLayer);
+        const withheld = yield* Effect.provide(Effect.service(GitHubIdentity), withheldAppLayer);
+        const granted = yield* Effect.provide(Effect.service(GitHubIdentity), testAppLayer);
 
         const asked = yield* checkRunAttentionFor(Option.some(withheld), acknowledgements)(
           overview,

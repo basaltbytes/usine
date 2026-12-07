@@ -41,7 +41,7 @@ import { ceilingAdmits } from "./auth/model.ts";
 import { mcpRoutes } from "./mcp/http.ts";
 import { EFFORTS } from "@usine/core/agent/brain";
 import { BillingPools } from "@usine/core/agent/pool";
-import { GitHubApp } from "@usine/github/github-app";
+import { GitHubIdentity } from "@usine/github/identity";
 import { GitHubPolling } from "@usine/github/polling";
 import { configurationRepositories, configurationLabels } from "./configuration/catalog.ts";
 import { fromConfiguration, fromConfigurationRevision } from "./configuration/http.ts";
@@ -132,6 +132,7 @@ const operatorFailure = (error: OperatorError) => {
         return error.message;
       case "InstallationDiscoveryError":
       case "AppPermissionError":
+      case "GitHubTokenUnavailableError":
         return error.message;
       case "GitHubApiError":
       case "InvalidGitHubResponseError":
@@ -440,10 +441,14 @@ const handlers = HttpApiBuilder.group(
                 Effect.mapError((error) => {
                   if (error._tag === "PullRequestFilesChangedError")
                     return OperatorHttpError.make({ error: error._tag, message: error.message });
-                  if (error._tag === "ProjectNotInstalledError")
+                  // The envelope keeps the tag that the operator API documents.
+                  if (error._tag === "RepositoryUnreachableError")
                     return OperatorHttpError.make({
-                      error: error._tag,
-                      message: `The GitHub App has lost access to ${error.repository}. Grant the App installation access to the repository, then retry.`,
+                      error: "ProjectNotInstalledError",
+                      message:
+                        error.reason === "not-installed"
+                          ? `The GitHub App has lost access to ${error.repository}. Grant the App installation access to the repository, then retry.`
+                          : error.message,
                     });
                   if (
                     error._tag === "GitHubApiError" &&
@@ -860,7 +865,7 @@ export const serverLayer = (
     | Layer.Layer<
         | ServerUpgrades
         | ConfigurationEditor
-        | GitHubApp
+        | GitHubIdentity
         | GitHubPolling
         | GitHubFiles
         | GitHubBlobs

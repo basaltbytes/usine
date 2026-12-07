@@ -10,6 +10,7 @@ import {
 import { ProjectId } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { GitHubApp } from "@usine/github/github-app";
+import { appIdentityLayer } from "@usine/github/identity/app";
 import {
   CommitRangeFilesQuery,
   FileChanges,
@@ -86,31 +87,35 @@ const fixture = Effect.fn(function* (
   const access = { checks: 0, installed: true };
   const github = GitHubFiles.layer.pipe(
     Layer.provide(
-      Layer.mock(GitHubApp)({
-        installationToken: Effect.succeed(
-          InstallationToken.make({
-            value: Redacted.make("files-token"),
-            expiresAt: DateTime.makeUnsafe("2026-12-01T00:00:00Z"),
-            scope: InstallationWide.make(),
+      appIdentityLayer.pipe(
+        Layer.provide(
+          Layer.mock(GitHubApp)({
+            installationToken: Effect.succeed(
+              InstallationToken.make({
+                value: Redacted.make("files-token"),
+                expiresAt: DateTime.makeUnsafe("2026-12-01T00:00:00Z"),
+                scope: InstallationWide.make(),
+              }),
+            ),
+            projectAccess: (registry) =>
+              Effect.sync(() => {
+                access.checks += 1;
+                return registry.map((repository) =>
+                  access.installed
+                    ? CoveredProject.make({
+                        installationId: InstallationId.make(77),
+                        repository,
+                        repositoryId: RepositoryId.make(99),
+                      })
+                    : ProjectNotInstalledError.make({
+                        repository,
+                        message: `The GitHub App installation has no access to "${repository}"`,
+                      }),
+                );
+              }),
           }),
         ),
-        projectAccess: (registry) =>
-          Effect.sync(() => {
-            access.checks += 1;
-            return registry.map((repository) =>
-              access.installed
-                ? CoveredProject.make({
-                    installationId: InstallationId.make(77),
-                    repository,
-                    repositoryId: RepositoryId.make(99),
-                  })
-                : ProjectNotInstalledError.make({
-                    repository,
-                    message: `The GitHub App installation has no access to "${repository}"`,
-                  }),
-            );
-          }),
-      }),
+      ),
     ),
     Layer.provide(
       Layer.succeed(

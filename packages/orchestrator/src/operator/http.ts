@@ -237,6 +237,7 @@ const errorStatuses = {
   BackendUnavailableError: 503,
   InstallationDiscoveryError: 503,
   AppPermissionError: 503,
+  GitHubTokenUnavailableError: 503,
   ProjectNotInstalledError: 503,
   GitHubRateLimitError: 503,
   ConversationNotFound: 404,

@@ -15,7 +15,8 @@ import { LoopName } from "@usine/core/loop";
 import { RETIRED_OUTCOME_LABELS_MESSAGE } from "@usine/config/parser";
 import { WorkerName } from "@usine/core/worker";
 
-import { GitHubApp, InvalidGitHubResponseError } from "@usine/github/github-app";
+import { InvalidGitHubResponseError } from "@usine/github/github-app";
+import { GitHubIdentity } from "@usine/github/identity";
 
 import { Effect, Layer, Option, Ref, Schema } from "effect";
 
@@ -752,15 +753,7 @@ it("serves installation repositories, live labels and supported harnesses, and r
   Effect.runPromise(
     Effect.gen(function* () {
       const repository = RepositoryName.make("acme/repo");
-      const github = Layer.succeed(GitHubApp)({
-        installation: unused,
-        installationToken: unused,
-        botAccount: unused,
-        projectAccess: () => unused,
-        installationUrl: Effect.die("unused installation URL"),
-        configureWebhook: () => Effect.die("unused webhook configuration"),
-        deliveries: () => Effect.die("unused webhook deliveries"),
-        workerToken: () => unused,
+      const github = Layer.mock(GitHubIdentity)({
         repositories: Effect.succeed([repository]),
       });
       const labelCatalog = yield* Schema.decodeEffect(RepositoryLabelCatalog)({

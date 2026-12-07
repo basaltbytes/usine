@@ -3,8 +3,8 @@ import { ItemNumber } from "@usine/core/item";
 import { RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import { type Brand, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient } from "effect/http";
-import { GitHubItemNotFoundError, type GitHubAppError } from "./error.ts";
-import { GitHubApp } from "./github-app.ts";
+import { GitHubItemNotFoundError, type GitHubError } from "./error.ts";
+import { GitHubIdentity } from "./identity/identity.ts";
 import { queryGraphql } from "./graphql.ts";
 import { invalidResponse } from "./http.ts";
 import { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "./polling/labels.ts";
@@ -222,98 +222,101 @@ export class GitHubItemHistory extends Context.Service<
       actor: BotLogin,
     ) => Effect.Effect<
       ReadonlyArray<ItemChange>,
-      GitHubAppError | GitHubItemNotFoundError | GitHubTimelineTooLongError
+      GitHubError | GitHubItemNotFoundError | GitHubTimelineTooLongError
     >;
   }
 >()("@usine/github/item-history/GitHubItemHistory") {
-  /** Provides bot timeline reads through GraphQL with the App's shared token and HTTP client. */
-  static readonly layer: Layer.Layer<GitHubItemHistory, never, GitHubApp | HttpClient.HttpClient> =
-    Layer.effect(
-      GitHubItemHistory,
-      Effect.gen(function* () {
-        const app = yield* GitHubApp;
-        const http = yield* HttpClient.HttpClient;
+  /** Provides bot timeline reads through GraphQL with the GitHub identity's token and HTTP client. */
+  static readonly layer: Layer.Layer<
+    GitHubItemHistory,
+    never,
+    GitHubIdentity | HttpClient.HttpClient
+  > = Layer.effect(
+    GitHubItemHistory,
+    Effect.gen(function* () {
+      const identity = yield* GitHubIdentity;
+      const http = yield* HttpClient.HttpClient;
 
-        const timelinePage = Effect.fn("GitHubItemHistory.timelinePage")(function* (
-          repository: RepositoryName,
-          item: ItemNumber,
-          since: string,
-          after: string | null,
-        ) {
-          yield* Effect.annotateCurrentSpan({ repository, item });
-          const token = yield* app.installationToken;
-          const { name, owner } = splitRepositoryName(repository);
-          const data = yield* queryGraphql(
-            http,
-            token,
+      const timelinePage = Effect.fn("GitHubItemHistory.timelinePage")(function* (
+        repository: RepositoryName,
+        item: ItemNumber,
+        since: string,
+        after: string | null,
+      ) {
+        yield* Effect.annotateCurrentSpan({ repository, item });
+        const token = yield* identity.token;
+        const { name, owner } = splitRepositoryName(repository);
+        const data = yield* queryGraphql(
+          http,
+          token,
+          "fetch-item-timeline",
+          ITEM_TIMELINE_QUERY,
+          { owner, name, number: item, since, after },
+          TimelineData,
+        );
+        if (Option.isNone(data.repository))
+          return yield* invalidResponse(
             "fetch-item-timeline",
-            ITEM_TIMELINE_QUERY,
-            { owner, name, number: item, since, after },
-            TimelineData,
+            `repository "${repository}" is null: deleted, renamed, or no longer accessible`,
           );
-          if (Option.isNone(data.repository))
-            return yield* invalidResponse(
-              "fetch-item-timeline",
-              `repository "${repository}" is null: deleted, renamed, or no longer accessible`,
-            );
-          const found = data.repository.value.issueOrPullRequest;
-          if (Option.isNone(found))
-            return yield* GitHubItemNotFoundError.make({
-              operation: "fetch-item-timeline",
-              item,
-              message: `Issue or pull request ${repository}#${item} was not found on GitHub. It was deleted or transferred, or the GitHub App can no longer read it.`,
-            });
-          const { pageInfo, nodes } = found.value.timelineItems;
-          if (!pageInfo.hasNextPage) return { nodes, next: Option.none<string>() };
-          if (pageInfo.endCursor === null)
-            return yield* invalidResponse(
-              "fetch-item-timeline",
-              "GitHub returned hasNextPage for the timeline without an endCursor",
-            );
-          return { nodes, next: Option.some(pageInfo.endCursor) };
-        });
+        const found = data.repository.value.issueOrPullRequest;
+        if (Option.isNone(found))
+          return yield* GitHubItemNotFoundError.make({
+            operation: "fetch-item-timeline",
+            item,
+            message: `Issue or pull request ${repository}#${item} was not found on GitHub. It was deleted or transferred, or the GitHub App can no longer read it.`,
+          });
+        const { pageInfo, nodes } = found.value.timelineItems;
+        if (!pageInfo.hasNextPage) return { nodes, next: Option.none<string>() };
+        if (pageInfo.endCursor === null)
+          return yield* invalidResponse(
+            "fetch-item-timeline",
+            "GitHub returned hasNextPage for the timeline without an endCursor",
+          );
+        return { nodes, next: Option.some(pageInfo.endCursor) };
+      });
 
-        const appChanges = Effect.fn("GitHubItemHistory.appChanges")(function* (
-          repository: RepositoryName,
-          item: ItemNumber,
-          since: DateTime.Utc,
-          actor: BotLogin,
-        ) {
-          yield* Effect.annotateCurrentSpan({ repository, item, actor });
-          const sinceIso = DateTime.formatIso(since);
-          const nodes: Array<TimelineNode | null> = [];
-          let next = Option.none<string>();
-          let pages = 0;
-          do {
-            const page = yield* timelinePage(repository, item, sinceIso, Option.getOrNull(next));
-            nodes.push(...page.nodes);
-            next = page.next;
-            pages += 1;
-          } while (Option.isSome(next) && pages < MAX_TIMELINE_PAGES);
-          if (Option.isSome(next))
-            return yield* GitHubTimelineTooLongError.make({
-              repository,
-              item,
-              since: sinceIso,
-              pages,
-              message: `The timeline of ${repository}#${item} since ${sinceIso} has more than ${MAX_TIMELINE_PAGES} pages`,
-            });
-          const changes = nodes.flatMap((node) => (node === null ? [] : appChange(actor, node)));
-          yield* Effect.logDebug("Read the bot's changes from an Item timeline", {
+      const appChanges = Effect.fn("GitHubItemHistory.appChanges")(function* (
+        repository: RepositoryName,
+        item: ItemNumber,
+        since: DateTime.Utc,
+        actor: BotLogin,
+      ) {
+        yield* Effect.annotateCurrentSpan({ repository, item, actor });
+        const sinceIso = DateTime.formatIso(since);
+        const nodes: Array<TimelineNode | null> = [];
+        let next = Option.none<string>();
+        let pages = 0;
+        do {
+          const page = yield* timelinePage(repository, item, sinceIso, Option.getOrNull(next));
+          nodes.push(...page.nodes);
+          next = page.next;
+          pages += 1;
+        } while (Option.isSome(next) && pages < MAX_TIMELINE_PAGES);
+        if (Option.isSome(next))
+          return yield* GitHubTimelineTooLongError.make({
             repository,
             item,
-            actor,
             since: sinceIso,
             pages,
-            timelineItems: nodes.length,
-            appChanges: changes.length,
+            message: `The timeline of ${repository}#${item} since ${sinceIso} has more than ${MAX_TIMELINE_PAGES} pages`,
           });
-          return changes;
+        const changes = nodes.flatMap((node) => (node === null ? [] : appChange(actor, node)));
+        yield* Effect.logDebug("Read the bot's changes from an Item timeline", {
+          repository,
+          item,
+          actor,
+          since: sinceIso,
+          pages,
+          timelineItems: nodes.length,
+          appChanges: changes.length,
         });
+        return changes;
+      });
 
-        return { appChanges };
-      }),
-    );
+      return { appChanges };
+    }),
+  );
 }
 
 export { GitHubItemNotFoundError } from "./error.ts";

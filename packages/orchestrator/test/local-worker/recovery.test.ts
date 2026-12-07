@@ -1,15 +1,31 @@
 import { harnessesLive } from "@usine/agents/harness/node";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
+import { GitHubUserId } from "@usine/core/access";
 import { AttemptId } from "@usine/core/attempt";
+import { AgentFailure } from "@usine/core/attempt/failure";
 import { SalvageRef } from "@usine/core/attempt/salvage";
 import { InstanceDirectory } from "@usine/core/instance";
+import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
-import { Effect, FileSystem, Layer, Option, Result } from "effect";
+import { DateTime, Effect, Exit, FileSystem, Layer, Option, Redacted, Result } from "effect";
 import { hostLoginLockLayer, CredentialProvider, Executor } from "@usine/executor";
 import { layer } from "@usine/executor/local";
 import { stubAttemptRuntime, StubStorage } from "@usine/durable/testing";
+import { GitHubIdentity, PersonalWriter, RepositoryToken } from "@usine/github/identity";
+import {
+  inProcess,
+  located,
+  parentFailed,
+  postSignedComments,
+  recovery,
+  recoverySink,
+  request,
+  stopMidAttempt,
+  withStand,
+} from "../../../executor/test/checkout/support.ts";
+import { gitHubCredentialLayer } from "../../src/credentials.ts";
 
 const attempt = (worker: string, number: number) => ({
   attemptId: AttemptId.make(`closed/run/${number}`),
@@ -130,5 +146,58 @@ describe("local checkout reconciliation", () => {
       }).pipe(Effect.provide(executorLayer(root, observed)));
       assert.strictEqual(reads, 2);
     }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+  );
+});
+
+describe("recovery with a personal identity", () => {
+  it.live(
+    "gives no token to the comment harvest of an open Attempt whose parent failed before the restart",
+    () =>
+      withStand((stand) =>
+        Effect.gen(function* () {
+          const storage = new StubStorage();
+          yield* stopMidAttempt(stand, storage);
+          yield* postSignedComments(stand);
+          const requested: Array<RepositoryName> = [];
+          const personal = Layer.mock(GitHubIdentity)({
+            writer: Effect.succeed(
+              PersonalWriter.make({
+                account: { login: OperatorLogin.make("octocat"), id: GitHubUserId.make(583231) },
+              }),
+            ),
+            repositoryToken: (repository) =>
+              Effect.sync(() => {
+                requested.push(repository);
+                return RepositoryToken.make({
+                  value: Redacted.make("gho_operator"),
+                  expiresAt: DateTime.makeUnsafe(900_000),
+                  username: "octocat",
+                });
+              }),
+          });
+          const refusal = AgentFailure.make({
+            message: "Attempts don't run with a personal identity yet.",
+          });
+          yield* inProcess(
+            stand,
+            {
+              storage,
+              runtime: parentFailed,
+              credentials: gitHubCredentialLayer.pipe(Layer.provide(personal)),
+            },
+            ({ lifecycle, placeFor }) =>
+              Effect.gen(function* () {
+                const { comments, salvaged, sink } = recoverySink();
+                const exit = yield* lifecycle
+                  .recover(recovery(), sink, Effect.fail(refusal), located(placeFor(request)))
+                  .pipe(Effect.exit);
+                assert(Exit.isFailure(exit));
+                assert.deepStrictEqual(comments, []);
+                assert.deepStrictEqual(salvaged, []);
+              }),
+          );
+          assert.deepStrictEqual(requested, []);
+        }),
+      ),
   );
 });

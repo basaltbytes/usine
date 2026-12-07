@@ -1,75 +1,57 @@
 import { assert, describe, it } from "@effect/vitest";
-import { UsineConfig } from "@usine/config/factory";
+import { GitHubUserId } from "@usine/core/access";
 import { AttemptId } from "@usine/core/attempt";
 import type { LoopPermissions } from "@usine/core/loop";
+import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { CredentialProvider } from "@usine/executor";
+import { AppSlug, GitHubApiError } from "@usine/github/github-app";
 import {
-  CoveredProject,
-  GitHubApiError,
-  GitHubApp,
-  type GitHubAppError,
-  InstallationId,
-  InstallationToken,
-  RepositoryId,
-  SingleRepository,
-} from "@usine/github/github-app";
-import { DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
+  AppWriter,
+  type GitHubError,
+  GitHubIdentity,
+  PersonalWriter,
+  RepositoryToken,
+  RepositoryUnreachableError,
+} from "@usine/github/identity";
+import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { gitHubCredentialLayer } from "../src/credentials.ts";
-import { fixedConfigLayer } from "./support/current-instance.ts";
+import { testBotAccount } from "./support/github-app.ts";
 
 const repository = RepositoryName.make("acme/demo");
-const config = Schema.decodeEffect(UsineConfig)({
-  version: 1,
-  repos: [{ name: repository }],
-  workers: [{ name: "local", kind: "local" }],
-});
+
+const appWriter = AppWriter.make({ slug: AppSlug.make("usine-test"), account: testBotAccount });
+
+const provider = (
+  repositoryToken: GitHubIdentity["Service"]["repositoryToken"],
+  writer: GitHubIdentity["Service"]["writer"] = Effect.succeed(appWriter),
+) =>
+  gitHubCredentialLayer.pipe(
+    Layer.provide(Layer.mock(GitHubIdentity)({ repositoryToken, writer })),
+  );
 
 describe("GitHub credential provider", () => {
-  it.effect("mints each Attempt's token at its Loop's permission level", () =>
+  it.effect("issues each Attempt's token at its Loop's permission level", () =>
     Effect.gen(function* () {
       const requested: Array<LoopPermissions> = [];
-      const project = CoveredProject.make({
-        installationId: InstallationId.make(77),
-        repository,
-        repositoryId: RepositoryId.make(99),
-      });
-      const app = Layer.succeed(GitHubApp)({
-        installation: Effect.die("unused"),
-        repositories: Effect.die("unused installation repositories"),
-        installationToken: Effect.die("unused"),
-        botAccount: Effect.die("unused"),
-        projectAccess: () => Effect.succeed([project]),
-        installationUrl: Effect.die("unused installation URL"),
-        configureWebhook: () => Effect.die("unused webhook configuration"),
-        deliveries: () => Effect.die("unused webhook deliveries"),
-        workerToken: (_project, permissions) =>
-          Effect.sync(() => {
-            requested.push(permissions);
-            return InstallationToken.make({
-              value: Redacted.make(`ghs_${permissions}`),
-              expiresAt: DateTime.makeUnsafe(3600000),
-              scope: SingleRepository.make({
-                repository,
-                repositoryId: project.repositoryId,
-                permissions,
-              }),
-            });
-          }),
-      });
-      const decodedValue5 = yield* config;
       return yield* Effect.gen(function* () {
-        const provider = yield* CredentialProvider;
-        const read = yield* provider.issue(repository, AttemptId.make("review/1"), "read");
-        const write = yield* provider.issue(repository, AttemptId.make("implement/1"), "write");
+        const credentials = yield* CredentialProvider;
+        const read = yield* credentials.issue(repository, AttemptId.make("review/1"), "read");
+        const write = yield* credentials.issue(repository, AttemptId.make("implement/1"), "write");
         assert.deepStrictEqual(requested, ["read", "write"]);
         assert.strictEqual(Redacted.value(read.value), "ghs_read");
         assert.strictEqual(Redacted.value(write.value), "ghs_write");
       }).pipe(
         Effect.provide(
-          gitHubCredentialLayer.pipe(
-            Layer.provide(app),
-            Layer.provide(fixedConfigLayer(decodedValue5)),
+          provider((_repository, permissions) =>
+            Effect.sync(() => {
+              requested.push(permissions);
+              return RepositoryToken.make({
+                value: Redacted.make(`ghs_${permissions}`),
+                expiresAt: DateTime.makeUnsafe(3600000),
+                username: "x-access-token",
+              });
+            }),
           ),
         ),
       );
@@ -78,39 +60,14 @@ describe("GitHub credential provider", () => {
 });
 
 describe("GitHub credential provider failures", () => {
-  const project = CoveredProject.make({
-    installationId: InstallationId.make(77),
-    repository,
-    repositoryId: RepositoryId.make(99),
-  });
-  const provider = (projects: ReadonlyArray<CoveredProject>, mint: GitHubAppError) =>
-    Effect.gen(function* () {
-      const decodedValue4 = yield* config;
-      return gitHubCredentialLayer.pipe(
-        Layer.provide(
-          Layer.succeed(GitHubApp)({
-            installation: Effect.die("unused"),
-            repositories: Effect.die("unused installation repositories"),
-            installationToken: Effect.die("unused"),
-            botAccount: Effect.die("unused"),
-            projectAccess: () => Effect.succeed(projects),
-            installationUrl: Effect.die("unused installation URL"),
-            configureWebhook: () => Effect.die("unused webhook configuration"),
-            deliveries: () => Effect.die("unused webhook deliveries"),
-            workerToken: () => Effect.fail(mint),
-          }),
-        ),
-        Layer.provide(fixedConfigLayer(decodedValue4)),
-      );
-    });
-  const issue = CredentialProvider.use((credentials) =>
-    credentials.issue(repository, AttemptId.make("implement/1"), "write"),
-  ).pipe(Effect.flip);
+  const issue = (failure: GitHubError | RepositoryUnreachableError) =>
+    CredentialProvider.use((credentials) =>
+      credentials.issue(repository, AttemptId.make("implement/1"), "write"),
+    ).pipe(Effect.flip, Effect.provide(provider(() => Effect.fail(failure))));
 
   it.effect("reports a mint GitHub refuses as refused, with GitHub's reason", () =>
     Effect.gen(function* () {
-      const decodedValue3 = yield* provider(
-        [project],
+      const failure = yield* issue(
         GitHubApiError.make({
           operation: "mint-worker-token",
           status: Option.some(422),
@@ -118,35 +75,80 @@ describe("GitHub credential provider failures", () => {
             "GitHub returned HTTP status 422: The permissions requested are not granted to this installation.",
         }),
       );
-      return yield* Effect.gen(function* () {
-        const failure = yield* issue;
-        assert.strictEqual(failure.reason, "refused");
-        assert.strictEqual(
-          failure.message,
-          'Could not create a worker token for "acme/demo": GitHub returned HTTP status 422: The permissions requested are not granted to this installation.',
-        );
-      }).pipe(Effect.provide(decodedValue3));
+      assert.strictEqual(failure.reason, "refused");
+      assert.strictEqual(
+        failure.message,
+        'Could not create a worker token for "acme/demo": GitHub returned HTTP status 422: The permissions requested are not granted to this installation.',
+      );
     }),
   );
 
   it.effect("reports a mint GitHub could not answer as unreachable", () =>
     Effect.gen(function* () {
-      const decodedValue1 = yield* provider(
-        [project],
+      const failure = yield* issue(
         GitHubApiError.make({
           operation: "mint-worker-token",
           status: Option.none(),
           message: "Could not send the request to GitHub",
         }),
       );
-      return yield* Effect.gen(function* () {
-        const failure = yield* issue;
-        assert.strictEqual(failure.reason, "unreachable");
-        assert.strictEqual(
-          failure.message,
-          'Could not create a worker token for "acme/demo": Could not send the request to GitHub',
-        );
-      }).pipe(Effect.provide(decodedValue1));
+      assert.strictEqual(failure.reason, "unreachable");
+      assert.strictEqual(
+        failure.message,
+        'Could not create a worker token for "acme/demo": Could not send the request to GitHub',
+      );
+    }),
+  );
+
+  it.effect("refuses an Attempt the token of a personal identity", () =>
+    Effect.gen(function* () {
+      const requested: Array<RepositoryName> = [];
+      const failure = yield* CredentialProvider.use((credentials) =>
+        credentials.issue(repository, AttemptId.make("implement/1"), "write"),
+      ).pipe(
+        Effect.flip,
+        Effect.provide(
+          provider(
+            (requestedRepository) =>
+              Effect.sync(() => {
+                requested.push(requestedRepository);
+                return RepositoryToken.make({
+                  value: Redacted.make("gho_operator"),
+                  expiresAt: DateTime.makeUnsafe(900_000),
+                  username: "octocat",
+                });
+              }),
+            Effect.succeed(
+              PersonalWriter.make({
+                account: { login: OperatorLogin.make("octocat"), id: GitHubUserId.make(583231) },
+              }),
+            ),
+          ),
+        ),
+      );
+      assert.strictEqual(failure.reason, "refused");
+      assert.strictEqual(
+        failure.message,
+        `No worker token for "acme/demo": Attempts don't run with a personal identity yet.`,
+      );
+      assert.deepStrictEqual(requested, []);
+    }),
+  );
+
+  it.effect("reports a repository the identity can't use as refused, with its reason", () =>
+    Effect.gen(function* () {
+      const failure = yield* issue(
+        RepositoryUnreachableError.make({
+          repository,
+          reason: "not-installed",
+          message: 'The GitHub App installation has no access to "acme/demo"',
+        }),
+      );
+      assert.strictEqual(failure.reason, "refused");
+      assert.strictEqual(
+        failure.message,
+        'The GitHub App installation has no access to "acme/demo"',
+      );
     }),
   );
 });

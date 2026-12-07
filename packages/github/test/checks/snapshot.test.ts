@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { ItemNumber } from "@usine/core/item";
 import { Effect } from "effect";
 import { GitHubChecks } from "../../src/checks.ts";
+import { testIdentityLayer } from "../support/identity.ts";
 import { head, json, repository, withClient, withClientRequest } from "./support.ts";
 
 it.effect.each([
@@ -321,6 +322,50 @@ it.effect.each<{
             },
           });
         }),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "keeps every check run in the CI state, and reads only the first page, without an App of usine's own",
+  () => {
+    let requests = 0;
+    return Effect.gen(function* () {
+      const snapshot = yield* (yield* GitHubChecks).snapshot(repository, ItemNumber.make(815));
+      // Without own Apps, a check run of the slug `usine-basaltbytes` is someone else's.
+      assert.strictEqual(snapshot.state, "pending");
+      assert.strictEqual(requests, 1);
+    }).pipe(
+      Effect.provide(
+        withClientRequest(
+          () => {
+            requests += 1;
+            return json({
+              data: {
+                repository: {
+                  pullRequest: {
+                    state: "OPEN",
+                    headRefOid: head,
+                    headRef: { target: { oid: head } },
+                    mergeable: "MERGEABLE",
+                    statusCheckRollup: {
+                      state: "PENDING",
+                      contexts: {
+                        pageInfo: { hasNextPage: true, endCursor: "page-1" },
+                        nodes: [
+                          checkRun("github-actions", "COMPLETED", "SUCCESS"),
+                          checkRun("usine-basaltbytes", "IN_PROGRESS", null),
+                        ],
+                      },
+                    },
+                  },
+                },
+              },
+            });
+          },
+          testIdentityLayer({ post: "unavailable", ownApps: [] }),
+        ),
       ),
     );
   },

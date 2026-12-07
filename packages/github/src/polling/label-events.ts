@@ -2,7 +2,7 @@ import { type RepositoryName, splitRepositoryName } from "@usine/core/repository
 import { Effect, Option, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { GitHubItemNotFoundError } from "../error.ts";
-import type { GitHubApp } from "../github-app.ts";
+import type { GitHubIdentity } from "../identity/identity.ts";
 import { queryGraphql } from "../graphql.ts";
 import { invalidResponse } from "../http.ts";
 import { LabelEvent } from "./payload.ts";
@@ -32,7 +32,7 @@ const LabelTimelineData = Schema.Struct({
 export const readLabelEvents = Effect.fn("GitHubPolling.labelEvents")(function* (
   services: {
     readonly http: HttpClient.HttpClient;
-    readonly app: Pick<GitHubApp["Service"], "installationToken">;
+    readonly identity: Pick<GitHubIdentity["Service"], "token">;
   },
   repository: RepositoryName,
   number: number,
@@ -73,7 +73,7 @@ export const readLabelEvents = Effect.fn("GitHubPolling.labelEvents")(function* 
       pages,
       missingLabels: [...missing],
     });
-    const token = yield* services.app.installationToken;
+    const token = yield* services.identity.token;
     const { owner, name } = splitRepositoryName(repository);
     const data = yield* queryGraphql(
       services.http,

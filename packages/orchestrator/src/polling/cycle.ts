@@ -2,7 +2,7 @@ import type { ConfigFileError } from "@usine/config/file";
 import { RepositoryName } from "@usine/core/repository";
 import { type RunEngineError, SubmissionResult } from "@usine/engine/engine";
 import type { ExpressionError } from "@usine/expression/expression-engine";
-import type { GitHubAppError } from "@usine/github/github-app";
+import type { GitHubError } from "@usine/github/identity";
 import type { GitHubItemNotFoundError } from "@usine/github/polling";
 import { type Brand, DateTime, Effect, Option, Schema } from "effect";
 import { LabelPreflightFinding } from "../label-reconciler.ts";
@@ -67,7 +67,7 @@ export class PollCycle extends Schema.Class<
 export type RepositoryPollError =
   | ConfigFileError
   | ExpressionError
-  | GitHubAppError
+  | GitHubError
   | GitHubItemNotFoundError
   | RunEngineError;
 

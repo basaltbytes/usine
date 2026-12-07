@@ -2,9 +2,8 @@ import type { CommitSha } from "@usine/core/repository";
 import { Effect, Option, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { FAILED_CONCLUSIONS } from "./actions-log.ts";
-import type { AppSlug, GitHubApp } from "./github-app.ts";
 import { queryGraphql } from "./graphql.ts";
-import type { InstallationToken } from "./installation.ts";
+import type { CheckRunAccess, GitHubIdentity, GitHubToken } from "./identity/identity.ts";
 
 const ROLLUP_CONTEXT_LIMIT = 100;
 const RollupContext = Schema.Union([
@@ -20,9 +19,9 @@ const RollupContext = Schema.Union([
 ]);
 type RollupContext = typeof RollupContext.Type;
 
-/** Returns whether `context` is a check run that the App `slug` posted. */
-const postedBy = (slug: AppSlug) => (context: RollupContext | null) =>
-  context?.__typename === "CheckRun" && context.checkSuite?.app?.slug === slug;
+/** Returns whether `context` is a check run that one of usine's own Apps posted. */
+const postedBy = (access: CheckRunAccess) => (context: RollupContext | null) =>
+  context?.__typename === "CheckRun" && access.owns(context.checkSuite?.app?.slug);
 
 /**
  * Returns the rollup state of `contexts` in GitHub's terms: `FAILURE` when one failed, else
@@ -103,10 +102,10 @@ const ROLLUP_CONTEXTS_QUERY = `query($owner: String!, $name: String!, $head: Git
   }
 }`;
 
-/** The HTTP client and the App that read a rollup. */
+/** The HTTP client and the GitHub identity that read a rollup. */
 interface RollupReader {
   readonly http: HttpClient.HttpClient;
-  readonly app: GitHubApp["Service"];
+  readonly identity: GitHubIdentity["Service"];
 }
 
 /**
@@ -115,7 +114,7 @@ interface RollupReader {
  */
 const remainingContexts = Effect.fn("CiRollup.remainingContexts")(function* (
   { http }: RollupReader,
-  token: InstallationToken,
+  token: GitHubToken,
   repository: { readonly owner: string; readonly name: string },
   head: CommitSha,
   contexts: RollupContexts,
@@ -140,21 +139,22 @@ const remainingContexts = Effect.fn("CiRollup.remainingContexts")(function* (
 });
 
 /**
- * Returns the rollup state of the checks of `head` without the check runs that the App posted, so
+ * Returns the rollup state of the checks of `head` without the check runs of usine's own Apps, so
  * that a check run of usine's own never holds or fails a CI wait or a merge. Reads every page of a
- * rollup that hasn't succeeded.
+ * rollup that hasn't succeeded, unless usine has no App of its own.
  */
 export const ciRollupState = Effect.fn("CiRollup.state")(function* (
   reader: RollupReader,
-  token: InstallationToken,
+  token: GitHubToken,
   repository: { readonly owner: string; readonly name: string },
   head: CommitSha,
   rollup: typeof StatusCheckRollup.Type | null,
 ) {
   if (rollup === null) return undefined;
-  const { appSlug } = yield* reader.app.installation;
+  const access = yield* reader.identity.checkRuns;
   const contexts = rollup.contexts;
-  if (contexts === undefined || rollup.state === "SUCCESS") return rollup.state;
+  if (contexts === undefined || rollup.state === "SUCCESS" || access.ownApps.length === 0)
+    return rollup.state;
   const remaining = yield* remainingContexts(reader, token, repository, head, contexts);
   if (Option.isNone(remaining)) {
     yield* Effect.logWarning(
@@ -164,9 +164,9 @@ export const ciRollupState = Effect.fn("CiRollup.state")(function* (
     return rollup.state;
   }
   const nodes = [...contexts.nodes, ...remaining.value];
-  if (!nodes.some(postedBy(appSlug))) return rollup.state;
+  if (!nodes.some(postedBy(access))) return rollup.state;
   const others = nodes.filter(
-    (node): node is RollupContext => node !== null && !postedBy(appSlug)(node),
+    (node): node is RollupContext => node !== null && !postedBy(access)(node),
   );
   const state = rollupState(others);
   yield* Effect.logInfo("Left out the check runs that usine posted from the CI state", {

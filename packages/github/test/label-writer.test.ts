@@ -4,6 +4,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GitHubApp } from "../src/github-app.ts";
+import { appIdentityLayer } from "../src/identity/app.ts";
 import { GitHubLabelWriter, NewRepositoryLabel } from "../src/label-writer.ts";
 import {
   AppSlug,
@@ -66,7 +67,7 @@ describe("GitHubLabelWriter", () => {
       );
     });
     const layer = GitHubLabelWriter.layer.pipe(
-      Layer.provide(appLayer),
+      Layer.provide(appIdentityLayer.pipe(Layer.provide(appLayer))),
       Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
     );
 

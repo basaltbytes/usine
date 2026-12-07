@@ -1,6 +1,6 @@
 import type { LoopFile } from "@usine/config/loop";
 import type { AttentionAcknowledgements } from "@usine/engine/attention";
-import type { GitHubApp } from "@usine/github/github-app";
+import type { GitHubIdentity } from "@usine/github/identity";
 import { Effect, Option } from "effect";
 import { partitionNeeds } from "./attention.ts";
 import { CheckRunsWithheldNeed } from "./need.ts";
@@ -8,11 +8,11 @@ import { ReadyOverview } from "./overview/view.ts";
 
 /**
  * Returns the overview with an entry for each Loop that names a check run while the GitHub App
- * installation withholds `checks: write`. Adds none without the App, or when its installation
- * can't be read.
+ * installation withholds `checks: write`. Adds none without a GitHub identity, with a personal
+ * identity, or when the installation can't be read.
  */
 export const checkRunAttentionFor = (
-  app: Option.Option<GitHubApp["Service"]>,
+  identity: Option.Option<GitHubIdentity["Service"]>,
   acknowledgements: Pick<AttentionAcknowledgements["Service"], "list">,
 ) =>
   Effect.fn("Operator.checkRunAttention")(function* (
@@ -22,8 +22,8 @@ export const checkRunAttentionFor = (
     const checked = loops.flatMap(({ name, check }) =>
       Option.match(check, { onNone: () => [], onSome: (value) => [{ loop: name, check: value }] }),
     );
-    if (checked.length === 0 || Option.isNone(app)) return overview;
-    const installation = yield* app.value.installation.pipe(
+    if (checked.length === 0 || Option.isNone(identity)) return overview;
+    const access = yield* identity.value.checkRuns.pipe(
       Effect.tapError((error) =>
         Effect.logWarning(
           "Added no check run attention: the GitHub App installation can't be read",
@@ -32,8 +32,8 @@ export const checkRunAttentionFor = (
       ),
       Effect.option,
     );
-    if (Option.isNone(installation)) return overview;
-    if (installation.value.checks === "granted") return overview;
+    if (Option.isNone(access)) return overview;
+    if (access.value.post !== "withheld") return overview;
     yield* Effect.logDebug("The installation withholds checks: write; loops name a check run", {
       loops: checked.map(({ loop }) => loop),
     });

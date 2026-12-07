@@ -1,21 +1,11 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { BlobSha, RepositoryName } from "@usine/core/repository";
-import {
-  DateTime,
-  Deferred,
-  Effect,
-  Fiber,
-  FileSystem,
-  Layer,
-  Option,
-  Path,
-  Redacted,
-} from "effect";
+import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Redacted } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GitHubBlobs } from "../src/blobs/blobs.ts";
 import { BlobCache } from "../src/blobs/cache.ts";
-import { GitHubApp, InstallationToken, InstallationWide } from "../src/github-app.ts";
+import { GitHubIdentity } from "../src/identity/identity.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const blob = (digit: string) => BlobSha.make(digit.repeat(40));
@@ -29,14 +19,8 @@ const githubBlobs = (
     Effect.provide(
       GitHubBlobs.layer({ directory }).pipe(
         Layer.provide(
-          Layer.mock(GitHubApp)({
-            installationToken: Effect.succeed(
-              InstallationToken.make({
-                value: Redacted.make("blobs-token"),
-                expiresAt: DateTime.makeUnsafe("2026-12-31T00:00:00Z"),
-                scope: InstallationWide.make(),
-              }),
-            ),
+          Layer.mock(GitHubIdentity)({
+            token: Effect.succeed({ value: Redacted.make("blobs-token") }),
           }),
         ),
         Layer.provide(

@@ -333,6 +333,8 @@ export interface ProcessOptions {
   readonly storage?: StubStorage;
   /** Wraps the stub runtime, for tests that change one of its durable operations. */
   readonly runtime?: (stub: Layer.Layer<AttemptRuntime>) => Layer.Layer<AttemptRuntime>;
+  /** Issues the Attempts' credentials instead of the test token. */
+  readonly credentials?: Layer.Layer<CredentialProvider>;
 }
 
 /**
@@ -368,16 +370,17 @@ export const inProcess = <A, E, R>(
       (options.runtime ?? ((stub) => stub))(
         stubAttemptRuntime(options.storage ?? new StubStorage(), options.parent ?? completes),
       ),
-      Layer.succeed(CredentialProvider)({
-        issue: (_repository, attemptId) =>
-          Effect.map(DateTime.now, (now) => {
-            stand.issued.push(attemptId);
-            return WorkerCredential.make({
-              value: Redacted.make("checkout-test-token"),
-              expiresAt: DateTime.add(now, { hours: 1 }),
-            });
-          }),
-      }),
+      options.credentials ??
+        Layer.succeed(CredentialProvider)({
+          issue: (_repository, attemptId) =>
+            Effect.map(DateTime.now, (now) => {
+              stand.issued.push(attemptId);
+              return WorkerCredential.make({
+                value: Redacted.make("checkout-test-token"),
+                expiresAt: DateTime.add(now, { hours: 1 }),
+              });
+            }),
+        }),
     ]),
   );
 

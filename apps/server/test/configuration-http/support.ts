@@ -25,7 +25,8 @@ import { LoopControl, LoopRuntimeState } from "@usine/engine/loop-control";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Executor, fullPreflight, WorkerCapabilityError } from "@usine/executor";
-import { GitHubApp } from "@usine/github/github-app";
+import { AppSlug } from "@usine/github/github-app";
+import { AppWriter, GitHubIdentity } from "@usine/github/identity";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { ConfigurationEditor, Operator, OperatorConfiguration } from "@usine/orchestrator/operator";
 import { idleTriggersLayer } from "@usine/orchestrator/idle-triggers";
@@ -50,7 +51,7 @@ export const loopText =
  * database, which `sql` reaches.
  */
 export const harness = (
-  catalog: Layer.Layer<GitHubApp | GitHubPolling> | Layer.Layer<never> = Layer.empty,
+  catalog: Layer.Layer<GitHubIdentity | GitHubPolling> | Layer.Layer<never> = Layer.empty,
   pools: Layer.Layer<BillingPools> = catalogPools,
   storage: "memory" | "sqlite" = "memory",
 ) =>
@@ -192,18 +193,16 @@ export const harness = (
           }),
         ),
         Layer.provide(
-          Layer.succeed(GitHubApp, {
-            installation: unused,
-            botAccount: Effect.succeed(
-              BotAccount.make({ login: BotLogin.make("test[bot]"), id: BotUserId.make(1) }),
+          Layer.mock(GitHubIdentity)({
+            writer: Effect.succeed(
+              AppWriter.make({
+                slug: AppSlug.make("test"),
+                account: BotAccount.make({
+                  login: BotLogin.make("test[bot]"),
+                  id: BotUserId.make(1),
+                }),
+              }),
             ),
-            repositories: Effect.die("unused installation repositories"),
-            installationToken: unused,
-            projectAccess: () => unused,
-            installationUrl: Effect.die("unused installation URL"),
-            configureWebhook: () => Effect.die("unused webhook configuration"),
-            deliveries: () => Effect.die("unused webhook deliveries"),
-            workerToken: () => unused,
           }),
         ),
       ),

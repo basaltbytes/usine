@@ -51,7 +51,7 @@ import {
 import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
 import { ItemProjectionWriter } from "@usine/engine/item-projection";
 import { ChangedPullRequest, GitHubPolling } from "@usine/github/polling";
-import { type GitHubAppError, isRefusal } from "@usine/github/github-app";
+import { type GitHubError, isRefusal } from "@usine/github/identity";
 import {
   type Brand,
   Context,
@@ -310,7 +310,7 @@ export class CiMonitor extends Context.Service<
       runId: RunId,
       attemptId: AttemptId,
       operator: Option.Option<OperatorActor>,
-    ) => Effect.Effect<void, CiNotPassedError | RunEngineError | GitHubAppError>;
+    ) => Effect.Effect<void, CiNotPassedError | RunEngineError | GitHubError>;
   }
 >()("@usine/orchestrator/ci/CiMonitor") {
   static readonly layer = Layer.effect(

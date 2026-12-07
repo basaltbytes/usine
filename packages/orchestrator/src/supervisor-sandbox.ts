@@ -12,8 +12,7 @@ import {
   makeSupervisorSources,
   type SupervisorSources,
 } from "@usine/executor/supervisor";
-import { GitHubApp } from "@usine/github/github-app";
-import type { RepositoryName } from "@usine/core/repository";
+import { GitHubIdentity } from "@usine/github/identity";
 import { Context, Duration, Effect, Layer, Option } from "effect";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 import { instanceModelRoute } from "./model-route.ts";
@@ -82,31 +81,27 @@ export class SupervisorSourceTrees extends Context.Service<
 
 /**
  * The supervisor's source under the instance's `.usine/supervisor/sources`, fetched from GitHub
- * with a read-only token for each repository that the GitHub App mints. The token stays on the
+ * with a read-only token for each repository from the GitHub identity. The token stays on the
  * orchestrator.
  */
 export const supervisorSourcesLayer = (instanceDirectory: InstanceDirectory) =>
   Layer.effect(
     SupervisorSourceTrees,
     Effect.gen(function* () {
-      const app = yield* GitHubApp;
-      const unavailable = (repository: RepositoryName) => (error: { readonly message: string }) =>
-        SupervisorUnavailable.make({
-          message: `Can't get a token to read ${repository}: ${error.message}`,
-        });
+      const identity = yield* GitHubIdentity;
       return yield* makeSupervisorSources(`${instanceDirectory}/.usine/supervisor/sources`, {
         url: (repository) => `https://github.com/${repository}.git`,
         token: Effect.fn("SupervisorSources.token")(function* (repository) {
-          const [access] = yield* app
-            .projectAccess([repository])
-            .pipe(Effect.mapError(unavailable(repository)));
-          if (access?._tag !== "CoveredProject")
-            return yield* SupervisorUnavailable.make({
-              message: `The GitHub App installation can't read ${repository}`,
-            });
-          const token = yield* app
-            .workerToken(access, "read")
-            .pipe(Effect.mapError(unavailable(repository)));
+          const token = yield* identity.repositoryToken(repository, "read").pipe(
+            Effect.mapError((error) =>
+              SupervisorUnavailable.make({
+                message:
+                  error._tag === "RepositoryUnreachableError"
+                    ? error.message
+                    : `Can't get a token to read ${repository}: ${error.message}`,
+              }),
+            ),
+          );
           return Option.some(token.value);
         }),
       });

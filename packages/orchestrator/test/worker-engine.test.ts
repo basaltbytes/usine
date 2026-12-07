@@ -23,7 +23,8 @@ import { workerEngineLayer } from "../src/worker-engine.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
 import { credentialLayer, submission } from "./local-worker/support.ts";
 import { fixedConfigLayer } from "./support/current-instance.ts";
-import { testAppLayer, testCredentialsLayer } from "./support/github-app.ts";
+import { testAppLayer } from "./support/github-app.ts";
+import { AppId } from "@usine/github/github-app";
 import { alwaysHoldsLayer } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 
@@ -46,7 +47,10 @@ const unreachableCloudflare = {
   image: "usine",
 } as const;
 
-const startupFailure = (workers: NonNullable<(typeof UsineConfig.Encoded)["workers"]>) =>
+const startupFailure = (
+  workers: NonNullable<(typeof UsineConfig.Encoded)["workers"]>,
+  app: Option.Option<AppId> = Option.some(AppId.make(4242)),
+) =>
   Effect.gen(function* () {
     const currentDirectory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
       prefix: "usine-engine-",
@@ -59,6 +63,7 @@ const startupFailure = (workers: NonNullable<(typeof UsineConfig.Encoded)["worke
         InstanceId.make("0b4e7f3c-5a2d-4c1e-9f6b-8d7a2e1c3b4f"),
         config,
         [],
+        app,
       ).pipe(
         Layer.provide(catalogPools),
         Layer.provide(harnessesLive),
@@ -70,7 +75,6 @@ const startupFailure = (workers: NonNullable<(typeof UsineConfig.Encoded)["worke
         Layer.provide(LoopLabelWriter.none),
         Layer.provide(fixedConfigLayer(config)),
         Layer.provide(testAppLayer),
-        Layer.provide(testCredentialsLayer),
       ),
     ).pipe(Effect.flip);
   }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]));
@@ -99,6 +103,19 @@ describe("Worker engine selection", () => {
         'The orchestrator\'s environment has no USINE_TEST_UNSET_ACCESS_SECRET, which cloudflare worker "cf-one" names in usine.yaml. Set it and restart usine up.',
       );
     }),
+  );
+
+  it.live.each([
+    { kind: "ssh", workers: [unreachable] },
+    { kind: "cloudflare", workers: [unreachableCloudflare] },
+  ] as const)(
+    "refuses $kind Workers without a GitHub App to label their machines",
+    ({ kind, workers }) =>
+      Effect.gen(function* () {
+        const failure = yield* startupFailure(workers, Option.none());
+        assert(failure._tag === "GitHubAppRequiredError", failure._tag);
+        assert.strictEqual(failure.kind, kind);
+      }),
   );
 
   it.live("refuses a mix of SSH and Cloudflare Workers at startup", () =>
@@ -140,7 +157,13 @@ const productionObservation = (
   config: UsineConfig,
   environment: Record<string, string>,
 ) => {
-  const engine = workerEngineLayer(directory, instanceId, config, []).pipe(
+  const engine = workerEngineLayer(
+    directory,
+    instanceId,
+    config,
+    [],
+    Option.some(AppId.make(4242)),
+  ).pipe(
     Layer.provide(catalogPools),
     Layer.provide(harnessesLive),
     Layer.provide(MarcbachmannCelLayer),
@@ -150,7 +173,6 @@ const productionObservation = (
     Layer.provide(alwaysHoldsLayer),
     Layer.provide(LoopLabelWriter.none),
     Layer.provide(testAppLayer),
-    Layer.provide(testCredentialsLayer),
     Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: environment }))),
   );
   return OperatorObservation.layer.pipe(
