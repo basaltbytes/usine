@@ -11,12 +11,19 @@ import {
 export const API_ROOT = "https://api.github.com";
 const API_VERSION = "2026-03-10";
 
+const GITHUB_HEADERS = {
+  accept: "application/vnd.github+json",
+  "user-agent": "usine",
+  "x-github-api-version": API_VERSION,
+};
+
+/** Sets GitHub's media type, API version, and user agent, with no credential. */
+export const anonymous = HttpClientRequest.setHeaders(GITHUB_HEADERS);
+
 export const authorized = (credential: Redacted.Redacted<string>) =>
   HttpClientRequest.setHeaders({
-    accept: "application/vnd.github+json",
+    ...GITHUB_HEADERS,
     authorization: `Bearer ${Redacted.value(credential)}`,
-    "user-agent": "usine",
-    "x-github-api-version": API_VERSION,
   });
 
 export const transportError = (
