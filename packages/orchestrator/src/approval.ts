@@ -3,7 +3,8 @@ import type { LoopFile } from "@usine/config/loop";
 import { environmentFor, repositoryContext } from "@usine/config/payload-slices";
 import { ApprovalRequirement } from "@usine/core/loop";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
-import { type IdentityKind, readsActors } from "@usine/github/identity";
+import type { GitHubIdentityKind } from "@usine/core/github-identity";
+import { readsActors } from "@usine/github/identity";
 import { IssuePayload } from "@usine/github/polling";
 import { Effect, Option, Result, Schema } from "effect";
 
@@ -17,7 +18,7 @@ const LabelHistory = Schema.Struct({ labelEvents: IssuePayload.fields.labelEvent
  */
 export const approvalFor = Effect.fn("Loop.approvalFor")(function* (
   expressions: ExpressionEngine["Service"],
-  identity: IdentityKind,
+  identity: GitHubIdentityKind,
   loop: LoopFile,
   repository: Pick<ManagedRepo, "name">,
   payload: Schema.Json,

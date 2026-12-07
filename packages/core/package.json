@@ -87,6 +87,10 @@
       "types": "./dist/operator.d.ts",
       "default": "./dist/operator.js"
     },
+    "./github-identity": {
+      "types": "./dist/github-identity.d.ts",
+      "default": "./dist/github-identity.js"
+    },
     "./repository": {
       "types": "./dist/repository.d.ts",
       "default": "./dist/repository.js"

@@ -6,7 +6,7 @@ import {
   permits,
   type PermissionGrant,
 } from "@usine/core/access";
-import { type UiOrigin } from "@usine/config/factory";
+import type { UiOrigin, UsineConfig } from "@usine/config/factory";
 import { OperatorLogin } from "@usine/core/operator";
 import { Clock, Context, Effect, Layer, Option, Redacted, Ref, type Scope } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -41,6 +41,11 @@ export interface Access {
   readonly permissions: ReadonlyArray<PermissionGrant>;
   /** The operations a device token may call; `None` when the credential has no operation ceiling. */
   readonly operations: Option.Option<ReadonlyArray<OperationId>>;
+  /**
+   * Why a personal identity keeps this member from signing in. Such a credential has no
+   * permissions; it can only read its session and sign out.
+   */
+  readonly refusal: Option.Option<string>;
 }
 /** The expiry of a device token that has one; `None` for other credentials. */
 const deviceExpiry = (caller: Access): Option.Option<number> =>
@@ -108,15 +113,23 @@ export class Authentication extends Context.Service<
     readonly soleMember: Effect.Effect<Option.Option<GitHubUser>>;
     /**
      * Makes `user`, the account of a personal identity, the only member who can sign in: makes it
-     * an instance admin member, and refuses the sessions, device tokens, and supervisor turns of
-     * every other member, GitHub sign-in, new members, and the removal of `user`. Other members
-     * keep their records and role bindings. `None` lets every member sign in again.
+     * an instance admin member, ends the setup sessions, and refuses the sessions, device tokens,
+     * and supervisor turns of every other member, GitHub sign-in, new members, and the removal of
+     * `user`. Other members keep their records and role bindings. `None` lets every member sign in
+     * again.
      */
     readonly setSoleMember: (user: Option.Option<GitHubUser>) => Effect.Effect<void, AuthError>;
     readonly origin: UiOrigin;
     readonly origins: ReadonlyArray<UiOrigin>;
     readonly githubAvailable: Effect.Effect<boolean>;
+    /** Fails with 403 for a member whom a personal identity keeps from signing in. */
     readonly authenticate: (secret: string) => Effect.Effect<Access, AuthError>;
+    /**
+     * Like `authenticate`, but returns the access of a member whom a personal identity keeps from
+     * signing in, with no permissions and its `refusal`, so that the member can read why and sign
+     * out.
+     */
+    readonly identify: (secret: string) => Effect.Effect<Access, AuthError>;
     readonly link: Effect.Effect<string, AuthError>;
     readonly consumeLink: (secret: string) => Effect.Effect<IssuedToken, AuthError>;
     readonly startWeb: (
@@ -276,57 +289,56 @@ export const authenticationLayer = (options: {
         return { secret, csrf: secret.pipe(Redacted.value, csrf) };
       });
       const memberFor = Effect.fn("Authentication.memberFor")(function* (
-        identity: GitHubUser,
+        user: GitHubUser,
         bootstrap: boolean,
       ) {
-        yield* Effect.annotateCurrentSpan({ githubUserId: identity.id, bootstrap });
+        yield* Effect.annotateCurrentSpan({ githubUserId: user.id, bootstrap });
         const members = yield* store.members;
-        const member = members.find((entry) => entry.id === identity.id);
-        if (member !== undefined) return yield* store.rename(identity);
+        const member = members.find((entry) => entry.id === user.id);
+        if (member !== undefined) return yield* store.rename(user);
         if (bootstrap && members.length === 0) {
           const first = Member.make({
-            ...identity,
+            ...user,
             addedAt: yield* Clock.currentTimeMillis,
-            addedBy: identity.login,
+            addedBy: user.login,
           });
           yield* access.enroll(first);
           bootstrapSessions.clear();
           return first;
         }
         yield* Effect.logWarning("GitHub sign-in refused for a non-member", {
-          githubUserId: identity.id,
+          githubUserId: user.id,
         });
         return yield* authFailure(
           "This GitHub login is not a member. Ask an instance admin to add you.",
           403,
         );
       });
-      /** Refuses `member` while another account is the only one that can sign in. */
-      const refuseOthers = Effect.fn("Authentication.refuseOthers")(function* (
-        member: GitHubUserId,
-      ) {
+      /**
+       * Returns why `member` can't sign in while another account is the only one that can, or
+       * `None`.
+       */
+      const refusalOf = Effect.fn("Authentication.refusalOf")(function* (member: GitHubUserId) {
+        yield* Effect.annotateCurrentSpan({ memberId: member });
         const only = yield* Ref.get(sole);
-        if (Option.isNone(only) || only.value.id === member) return;
+        if (Option.isNone(only) || only.value.id === member) return Option.none<string>();
         const { login } = only.value;
-        yield* Effect.logInfo("Refused a member other than the account of the personal identity", {
+        // A refused browser keeps polling its session, so each refusal logs at debug.
+        yield* Effect.logDebug("Refused a member other than the account of the personal identity", {
           memberId: member,
           login,
         });
-        return yield* authFailure(
-          `This instance acts on GitHub as ${login}, so only ${login} can sign in.`,
-          403,
-        );
+        return Option.some(`This instance acts on GitHub as ${login}, so only ${login} can sign in.`);
       });
       /** Refuses GitHub web and device sign-in while an account is the only one that can sign in. */
-      const refuseGitHubSignIn = Effect.gen(function* () {
+      const refuseGitHubSignIn = Effect.fn("Authentication.refuseGitHubSignIn")(function* () {
         const only = yield* Ref.get(sole);
         if (Option.isNone(only)) return;
-        const { login } = only.value;
-        yield* Effect.logInfo(
+        const { id, login } = only.value;
+        yield* Effect.annotateCurrentSpan({ memberId: id, login });
+        yield* Effect.logDebug(
           "Refused GitHub sign-in while the instance acts as a personal identity",
-          {
-            login,
-          },
+          { login },
         );
         return yield* authFailure(
           `GitHub sign-in is off because this instance acts on GitHub as ${login}. Run usine sign-in-link in the instance folder.`,
@@ -338,7 +350,8 @@ export const authenticationLayer = (options: {
         credential: PostingCredential,
       ) {
         yield* Effect.annotateCurrentSpan({ memberId, credential: credential._tag });
-        yield* refuseOthers(memberId);
+        const refusal = yield* refusalOf(memberId);
+        if (Option.isSome(refusal)) return yield* authFailure(refusal.value, 403);
         const member = (yield* store.members).find(({ id }) => id === memberId);
         if (member === undefined) {
           yield* Effect.logWarning("Posting access refused: the member was removed", { memberId });
@@ -367,7 +380,7 @@ export const authenticationLayer = (options: {
           operations: token.operations,
         };
       });
-      const authenticate = Effect.fn("Authentication.authenticate")(function* (secret: string) {
+      const identify = Effect.fn("Authentication.identify")(function* (secret: string) {
         const now = yield* Clock.currentTimeMillis;
         prune(now);
         const hash = secretHash(secret);
@@ -380,6 +393,7 @@ export const authenticationLayer = (options: {
             csrf: csrf(secret),
             permissions: hash === localHash ? administratorPermissions : [],
             operations: Option.none(),
+            refusal: Option.none(),
           };
         }
         const turn = turnCredentials.get(hash);
@@ -392,6 +406,7 @@ export const authenticationLayer = (options: {
             csrf: csrf(secret),
             permissions: turnGrants(turn.scope, posting.permissions),
             operations: posting.operations,
+            refusal: Option.none(),
           };
         }
         const call = callCredentials.get(hash);
@@ -406,6 +421,7 @@ export const authenticationLayer = (options: {
             operations: Option.some(
               ceilingAdmits(posting.operations, call.operation) ? [call.operation] : [],
             ),
+            refusal: Option.none(),
           };
         }
         const found = yield* store.authenticate(hash, now);
@@ -416,7 +432,17 @@ export const authenticationLayer = (options: {
           tokenId: token.id,
           kind: token.kind,
         });
-        yield* refuseOthers(member.id);
+        const refusal = yield* refusalOf(member.id);
+        if (Option.isSome(refusal))
+          return {
+            credential: "member" as const,
+            member: Option.some(member),
+            token: Option.some(token),
+            csrf: csrf(secret),
+            permissions: [],
+            operations: Option.some([]),
+            refusal,
+          };
         const grants = yield* access.permissions(member.id);
         const permissions =
           token.kind === "session" ? grants : intersectPermissions(grants, token.scopes);
@@ -433,7 +459,13 @@ export const authenticationLayer = (options: {
           csrf: csrf(secret),
           permissions,
           operations: token.kind === "device" ? token.operations : Option.none(),
+          refusal: Option.none<string>(),
         };
+      });
+      const authenticate = Effect.fn("Authentication.authenticate")(function* (secret: string) {
+        const access = yield* identify(secret);
+        if (Option.isSome(access.refusal)) return yield* authFailure(access.refusal.value, 403);
+        return access;
       });
       // A caller with an operation ceiling cannot issue or widen a ceiling beyond its own.
       const narrowCeiling = Effect.fn("Authentication.narrowCeiling")(function* (
@@ -619,6 +651,7 @@ export const authenticationLayer = (options: {
           yield* store.setScopes(caller.member.value.id, id, scopes, change);
         }),
         removeMember: Effect.fn("Authentication.removeMember")(function* (id) {
+          yield* Effect.annotateCurrentSpan({ memberId: id });
           const only = yield* Ref.get(sole);
           if (Option.isSome(only) && only.value.id === id) {
             const { login } = only.value;
@@ -638,7 +671,9 @@ export const authenticationLayer = (options: {
           if (Option.isSome(user)) {
             const { id, login } = user.value;
             yield* Effect.annotateCurrentSpan({ memberId: id, login });
-            yield* access.admitAdministrator(user.value);
+            yield* access.admitPersonalIdentity(user.value);
+            // A setup session has no member, so it would outlive the rule.
+            bootstrapSessions.clear();
             yield* Effect.logInfo(
               "Only the GitHub account of the personal identity can sign in, with the one-time link",
               { memberId: id, login },
@@ -652,6 +687,7 @@ export const authenticationLayer = (options: {
           Option.isSome(only) ? Effect.succeed(false) : github.available,
         ),
         authenticate,
+        identify,
         limit,
         link: Effect.gen(function* () {
           yield* limit("link");
@@ -695,7 +731,7 @@ export const authenticationLayer = (options: {
         }),
         startWeb: Effect.fn("Authentication.startWeb")(function* (bootstrap) {
           yield* limit("web");
-          yield* refuseGitHubSignIn;
+          yield* refuseGitHubSignIn();
           const state = randomSecret();
           const url = yield* github.authorizeUrl(Redacted.value(state), callback);
           states.set(state.pipe(Redacted.value, secretHash), {
@@ -713,14 +749,14 @@ export const authenticationLayer = (options: {
           }
           yield* limit("callback");
           states.delete(hash);
-          yield* refuseGitHubSignIn;
-          const githubIdentity = yield* github.web(code, callback);
-          const member = yield* memberFor(githubIdentity, pending.bootstrap);
+          yield* refuseGitHubSignIn();
+          const user = yield* github.web(code, callback);
+          const member = yield* memberFor(user, pending.bootstrap);
           return yield* issue(member, "session", TokenName.make("Browser"));
         }),
         startDevice: Effect.fn("Authentication.startDevice")(function* (name) {
           yield* limit("device");
-          yield* refuseGitHubSignIn;
+          yield* refuseGitHubSignIn();
           const response = yield* github.device;
           const id = randomSecret();
           const now = yield* Clock.currentTimeMillis;
@@ -750,10 +786,10 @@ export const authenticationLayer = (options: {
             return yield* authFailure("Wait before checking device sign-in again.", 429);
           yield* limit("device-poll");
           devices.delete(hash);
-          yield* refuseGitHubSignIn.pipe(
+          yield* refuseGitHubSignIn().pipe(
             Effect.tapError(() => Effect.sync(() => Redacted.wipeUnsafe(state.code))),
           );
-          const identity = yield* github.poll(state.code).pipe(
+          const user = yield* github.poll(state.code).pipe(
             Effect.catchTag("AuthError", (error) => {
               if (error.status === 429)
                 devices.set(hash, {
@@ -765,12 +801,12 @@ export const authenticationLayer = (options: {
               return Effect.fail(error);
             }),
           );
-          if (Option.isNone(identity)) {
+          if (Option.isNone(user)) {
             devices.set(hash, { ...state, nextPoll: now + state.interval * 1000 });
             return Option.none();
           }
           Redacted.wipeUnsafe(state.code);
-          const member = yield* memberFor(identity.value, false);
+          const member = yield* memberFor(user.value, false);
           const token = yield* issue(member, "device", state.name);
           return Option.some(token);
         }),
@@ -811,7 +847,8 @@ export const authenticationLayer = (options: {
               }),
           ),
         signOut: Effect.fn("Authentication.signOut")(function* (secret) {
-          const access = yield* authenticate(secret);
+          // A member whom a personal identity refuses can still sign out.
+          const access = yield* identify(secret);
           bootstrapSessions.delete(secretHash(secret));
           if (Option.isSome(access.token))
             yield* store.revoke(access.token.value.memberId, access.token.value.id);
@@ -833,7 +870,7 @@ export const seedOperator = Effect.fn("Authentication.seedOperator")(function* (
   }
   yield* Effect.annotateCurrentSpan({ login: login.value });
   const github = yield* GitHubSignIn;
-  const identity = yield* github.lookup(login.value).pipe(
+  const user = yield* github.lookup(login.value).pipe(
     Effect.asSome,
     Effect.catchTag("AuthError", (error) =>
       Effect.logWarning("Operator enrollment deferred until the next start", {
@@ -842,12 +879,31 @@ export const seedOperator = Effect.fn("Authentication.seedOperator")(function* (
       }).pipe(Effect.as(Option.none())),
     ),
   );
-  if (Option.isNone(identity)) return;
+  if (Option.isNone(user)) return;
   yield* (yield* MemberAccess).enroll(
     Member.make({
-      ...identity.value,
-      addedBy: identity.value.login,
+      ...user.value,
+      addedBy: user.value.login,
       addedAt: yield* Clock.currentTimeMillis,
     }),
   );
+});
+
+/**
+ * Enrolls the members of a start. With the GitHub App, it removes what a personal identity added
+ * before, then enrolls the configured `operator` when there are no members. With a personal
+ * identity, it enrolls nobody: the runtime admits the token's account once the identity builds.
+ */
+export const enrollAtStart = Effect.fn("Authentication.enrollAtStart")(function* (
+  config: Pick<UsineConfig, "github" | "operator">,
+) {
+  yield* Effect.annotateCurrentSpan({ identity: config.github.identity });
+  if (config.github.identity === "personal") {
+    yield* Effect.logDebug(
+      "Operator enrollment skipped: the account of the personal identity is enrolled once the identity builds",
+    );
+    return;
+  }
+  yield* (yield* MemberAccess).releasePersonalIdentity;
+  yield* seedOperator(config.operator);
 });

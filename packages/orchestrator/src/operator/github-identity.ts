@@ -8,7 +8,6 @@ const AppIdentityView = Schema.Struct({
   kind: Schema.Literal("app"),
   /** The App's bot account, which usine's writes appear under. */
   login: WriterLogin,
-  /** The App's slug. */
   app: AppSlug,
 });
 

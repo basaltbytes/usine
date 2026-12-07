@@ -1623,7 +1623,11 @@ export {
 
 export { attentionKey, attentionAudiences, projectAttention } from "./attention.ts";
 
-export { ConfigurationEditor, type ConfigurationEditorError } from "./configuration/editor.ts";
+export {
+  ConfigurationEditor,
+  type ConfigurationEditorError,
+  KeptAdministrator,
+} from "./configuration/editor.ts";
 
 export { BackendUnavailableError, SetupState } from "./setup.ts";
 

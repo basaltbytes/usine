@@ -18,6 +18,8 @@ export class AuthStore extends Context.Service<
     readonly add: (member: Member, onlyIfEmpty: boolean) => Effect.Effect<void, AuthError>;
     readonly rename: (identity: GitHubUser) => Effect.Effect<Member, AuthError>;
     readonly remove: (id: GitHubUserId) => Effect.Effect<void, AuthError>;
+    /** Removes the member `id` and its tokens, even when it is the last member. */
+    readonly release: (id: GitHubUserId) => Effect.Effect<void, AuthError>;
     readonly issue: (token: InstanceToken) => Effect.Effect<void, AuthError>;
     readonly authenticate: (
       hash: TokenHash,

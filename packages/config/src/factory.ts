@@ -3,6 +3,7 @@ import { RoleBinding } from "@usine/core/access";
 import { UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
 import { BrainSpec } from "@usine/core/agent/brain";
 import { ChildSessionBudget } from "@usine/core/agent/session";
+import { GitHubIdentityKind } from "@usine/core/github-identity";
 import { OperatorLogin } from "@usine/core/operator";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import {
@@ -761,13 +762,6 @@ export const Webhooks = Schema.Union([
 ]);
 
 export type Webhooks = typeof Webhooks.Type;
-
-/**
- * How the instance acts on GitHub: `app` as its GitHub App, or `personal` as the operator's own
- * GitHub account, with the token from `USINE_GITHUB_TOKEN` or `gh auth token`.
- */
-export const GitHubIdentityKind = Schema.Literals(["app", "personal"]);
-export type GitHubIdentityKind = typeof GitHubIdentityKind.Type;
 
 /**
  * Returns why `config` can't act on GitHub with a personal identity: a worker that isn't local,

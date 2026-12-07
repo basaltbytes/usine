@@ -13,7 +13,7 @@ import { Setup } from "./setup/control.ts";
 import { webhookEndpoint } from "./webhooks.ts";
 import { WebhookHealth } from "@usine/orchestrator/webhooks";
 import { PollingTriggers } from "@usine/orchestrator/polling-triggers";
-import { Authentication, authenticationLayer, seedOperator } from "./auth/authentication.ts";
+import { Authentication, authenticationLayer, enrollAtStart } from "./auth/authentication.ts";
 import { GitHubSignIn, githubSignInLayer } from "./auth/github.ts";
 import { AuthStore } from "./auth/store.ts";
 import { sqliteAuthLayer } from "./auth/sqlite.ts";
@@ -42,10 +42,9 @@ import type { ReleaseVersion } from "@usine/core/upgrade";
 import { RunEngine, RunEngineShutdown } from "@usine/engine/engine";
 import { GitHubIdentity } from "@usine/github/identity";
 import {
+  admitSoleMember,
   buildGitHub,
   type GitHubChoice,
-  GitHubIdentityError,
-  personalAccount,
   reportPersonalLoops,
 } from "./github-identity.ts";
 import {
@@ -294,13 +293,9 @@ const start = Effect.fnUntraced(function* (
           app,
         ),
     });
-    const account = yield* personalAccount(Context.get(context, GitHubIdentity), config.operator);
-    yield* auth.authentication.setSoleMember(account).pipe(
-      Effect.mapError((error) =>
-        GitHubIdentityError.make({
-          message: `Could not make the account of the personal GitHub identity the instance admin: ${error.message}`,
-        }),
-      ),
+    // Sign-in follows the identity before `serve` installs any route.
+    yield* admitSoleMember(Context.get(context, GitHubIdentity), config.operator).pipe(
+      Effect.provideService(Authentication, auth.authentication),
     );
     const operator = Context.get(context, Operator);
     const orchestrator = Context.get(context, Orchestrator);
@@ -466,17 +461,11 @@ export const up = (command: UpCommand) =>
             Layer.provide(database),
           ),
         );
-        // With a personal identity, startup enrolls the account of its token instead.
-        if (config.github.identity === "app")
-          yield* seedOperator(config.operator).pipe(
-            Effect.provideContext(
-              Context.merge(Context.merge(authStoreContext, githubContext), accessContext),
-            ),
-          );
-        else
-          yield* Effect.logDebug(
-            "Operator enrollment skipped: the account of the personal identity is enrolled at startup",
-          );
+        yield* enrollAtStart(config).pipe(
+          Effect.provideContext(
+            Context.merge(Context.merge(authStoreContext, githubContext), accessContext),
+          ),
+        );
         const localToken = yield* writeAdminToken(directory);
         const authContext = yield* Layer.build(
           authenticationLayer({

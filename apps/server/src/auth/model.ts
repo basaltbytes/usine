@@ -23,6 +23,11 @@ export class Member extends Schema.Class<Member, Brand.Brand<"@usine/server/auth
   ...GitHubUser.fields,
   addedAt: Schema.Finite,
   addedBy: OperatorActor,
+  /**
+   * `true` when a personal identity enrolled the member, which a switch back to the GitHub App
+   * removes.
+   */
+  personalIdentity: Schema.optionalKey(Schema.Literal(true)),
 }) {}
 /** Identifies the credential of a request: its token ID, or a hash of an instance credential's secret. */
 export const CredentialId = Schema.NonEmptyString.pipe(Schema.brand("CredentialId"));

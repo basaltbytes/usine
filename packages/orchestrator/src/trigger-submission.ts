@@ -1,5 +1,5 @@
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
-import type { IdentityKind } from "@usine/github/identity";
+import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { approvalFor } from "./approval.ts";
 import { payloadLane } from "./board/projection.ts";
 import type { ConfigFileError } from "@usine/config/file";
@@ -150,7 +150,7 @@ export const cycleLimitOf = (loop: LoopFile): Option.Option<CycleLimit> =>
  */
 export const loopSettings = Effect.fn("TriggerRouting.loopSettings")(function* (
   expressions: ExpressionEngine["Service"],
-  identity: IdentityKind,
+  identity: GitHubIdentityKind,
   { agent, loop }: ResolvedLoop,
   repository: Pick<ManagedRepo, "name">,
   payload: Schema.Json,
@@ -328,7 +328,7 @@ const eventLane = Effect.fn("TriggerRouting.eventLane")(function* (
  */
 export const triggerSubmission = Effect.fn("TriggerRouting.submission")(function* (
   expressions: ExpressionEngine["Service"],
-  identity: IdentityKind,
+  identity: GitHubIdentityKind,
   options: TriggerSubmissionOptions,
 ) {
   yield* Effect.annotateCurrentSpan({ eventId: options.dedupKey, itemKey: options.itemKey });

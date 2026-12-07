@@ -12,6 +12,11 @@ import { AuthStore } from "./store.ts";
 export const memoryAuthLayer = Layer.sync(AuthStore, () => {
   const members = new Map<GitHubUserId, Member>();
   const tokens = new Map<TokenId, InstanceToken>();
+  const release = Effect.fn("AuthStore.release")(function* (id: GitHubUserId) {
+    members.delete(id);
+    for (const [key, token] of tokens) if (token.memberId === id) tokens.delete(key);
+    yield* Effect.logInfo("Member removed", { memberId: id });
+  });
   return AuthStore.of({
     members: Effect.sync(() =>
       [...members.values()].sort((a, b) => a.addedAt - b.addedAt || a.id - b.id),
@@ -52,10 +57,9 @@ export const memoryAuthLayer = Layer.sync(AuthStore, () => {
     remove: Effect.fn("AuthStore.remove")(function* (id) {
       if (members.has(id) && members.size === 1)
         return yield* authFailure("Add another member before removing the last admin.", 409);
-      members.delete(id);
-      for (const [key, token] of tokens) if (token.memberId === id) tokens.delete(key);
-      yield* Effect.logInfo("Member removed", { memberId: id });
+      yield* release(id);
     }),
+    release,
     issue: Effect.fn("AuthStore.issue")(function* (token) {
       if (!members.has(token.memberId))
         return yield* authFailure("This GitHub login is not a member.", 403);

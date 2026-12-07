@@ -22,7 +22,7 @@ import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { DateTime, Effect, FileSystem, Layer, Logger, Option, Schema, Schedule } from "effect";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
-import type { IdentityKind } from "@usine/github/identity";
+import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { triggerSubmission } from "../src/trigger-submission.ts";
 import { declaredWorkers, runView } from "../src/operator/projection.ts";
 import { alwaysHoldsLayer } from "./support/polling.ts";
@@ -130,7 +130,7 @@ for (const scenario of [
   readonly approval: string;
   readonly state: string;
   readonly warning: boolean;
-  readonly identity?: IdentityKind;
+  readonly identity?: GitHubIdentityKind;
 }>) {
   it.live(scenario.name, () => {
     const warnings: Array<string> = [];

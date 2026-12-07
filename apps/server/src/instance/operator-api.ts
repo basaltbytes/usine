@@ -81,13 +81,14 @@ const getJson = <A, I>(
       }),
     });
   });
+  const unanswered = (error: { readonly message: string }) =>
+    Effect.fail(OperatorApiError.make({ url, reason: error.message }));
   return read.pipe(
     Effect.timeout(OPERATOR_API_TIMEOUT),
     Effect.catchTags({
-      HttpClientError: (error) =>
-        Effect.fail(OperatorApiError.make({ url, reason: error.message })),
-      SchemaError: (error) => Effect.fail(OperatorApiError.make({ url, reason: error.message })),
-      TimeoutError: (error) => Effect.fail(OperatorApiError.make({ url, reason: error.message })),
+      HttpClientError: unanswered,
+      SchemaError: unanswered,
+      TimeoutError: unanswered,
     }),
   );
 };

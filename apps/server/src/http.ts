@@ -44,7 +44,6 @@ import { BillingPools } from "@usine/core/agent/pool";
 import { GitHubIdentity } from "@usine/github/identity";
 import { GitHubPolling } from "@usine/github/polling";
 import { configurationRepositories, configurationLabels } from "./configuration/catalog.ts";
-import { gitHubIdentityRead } from "./github-identity.ts";
 import { fromConfiguration, fromConfigurationRevision } from "./configuration/http.ts";
 import { type UpgradeError, ServerUpgrades } from "./upgrade/control.ts";
 import { NodeHttpServer } from "@effect/platform-node";
@@ -57,6 +56,7 @@ import {
 import {
   ConfigurationEntityRequest,
   ConfigurationRevisionQuery,
+  gitHubIdentityView,
   OperatorApi,
   OperatorHttpError,
   OperatorHttpPolicy,
@@ -327,6 +327,28 @@ const fromUpgrades = <A>(
       ),
     );
   });
+
+/** Serves `GET /api/github`: how the instance acts on GitHub, from the runtime's identity. */
+const gitHubIdentityRead = Effect.fn("Http.gitHubIdentity")(function* () {
+  const unavailable = (message: string) =>
+    OperatorHttpError.make({ error: "BackendUnavailableError", message });
+  const identity = yield* Effect.serviceOption(GitHubIdentity);
+  if (Option.isNone(identity)) {
+    yield* Effect.logInfo("The GitHub identity is unavailable in setup mode");
+    return yield* unavailable("The GitHub identity is unavailable until setup connects GitHub.");
+  }
+  return yield* gitHubIdentityView(identity.value).pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning("Could not read the GitHub identity", {
+        errorTag: error._tag,
+        message: error.message,
+      }),
+    ),
+    Effect.mapError((error) =>
+      unavailable(`Could not read the GitHub identity: ${error.message}`),
+    ),
+  );
+});
 
 const handlers = HttpApiBuilder.group(
   OperatorApi,

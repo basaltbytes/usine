@@ -10,9 +10,9 @@ import {
   GitHubApp,
 } from "@usine/github/github-app";
 import { type GitHubError, GitHubIdentity, readsActors } from "@usine/github/identity";
-import { gitHubIdentityView, OperatorHttpError } from "@usine/orchestrator/operator/http";
 import { appRuntimeGitHub, type RuntimeGitHub } from "@usine/orchestrator/runtime";
 import { type Brand, Context, Effect, Layer, Option, Schema } from "effect";
+import { Authentication } from "./auth/authentication.ts";
 import { GitHubUser } from "./auth/model.ts";
 
 /** The error when `usine up` can't act on GitHub with a personal identity. */
@@ -190,7 +190,7 @@ export const buildGitHub = Effect.fn("Up.buildGitHub")(function* (
  * App identity. Warns when `operator` names another login, since the account becomes the instance
  * admin instead.
  */
-export const personalAccount = Effect.fn("Up.personalAccount")(function* (
+const soleMemberOf = Effect.fn("Up.soleMemberOf")(function* (
   identity: GitHubIdentity["Service"],
   operator: Option.Option<OperatorLogin>,
 ) {
@@ -203,6 +203,7 @@ export const personalAccount = Effect.fn("Up.personalAccount")(function* (
     ),
   );
   const { login, id } = writer.account;
+  yield* Effect.annotateCurrentSpan({ memberId: id, login });
   if (isBotLogin(login))
     return yield* GitHubIdentityError.make({
       message: `The personal GitHub token belongs to the bot ${login}; use the token of your own account.`,
@@ -215,27 +216,23 @@ export const personalAccount = Effect.fn("Up.personalAccount")(function* (
   return Option.some(GitHubUser.make({ login, id: GitHubUserId.make(id) }));
 });
 
-const identityUnavailable = (message: string) =>
-  OperatorHttpError.make({ error: "BackendUnavailableError", message });
-
-/** Serves `GET /api/github`: how the instance acts on GitHub, from the runtime's identity. */
-export const gitHubIdentityRead = Effect.fn("Http.gitHubIdentity")(function* () {
-  const identity = yield* Effect.serviceOption(GitHubIdentity);
-  if (Option.isNone(identity)) {
-    yield* Effect.logInfo("The GitHub identity is unavailable in setup mode");
-    return yield* identityUnavailable(
-      "The GitHub identity is unavailable until setup connects GitHub.",
-    );
-  }
-  return yield* gitHubIdentityView(identity.value).pipe(
-    Effect.tapError((error) =>
-      Effect.logWarning("Could not read the GitHub identity", {
-        errorTag: error._tag,
-        message: error.message,
-      }),
-    ),
+/**
+ * Makes the account of a personal `identity` the instance admin and the only member who can sign
+ * in, or lets every member sign in with the App identity. Fails with `GitHubIdentityError` for the
+ * token of a bot, or when the account can't be made a member. `usine up` runs it before it serves
+ * any route.
+ */
+export const admitSoleMember = Effect.fn("Up.admitSoleMember")(function* (
+  identity: GitHubIdentity["Service"],
+  operator: Option.Option<OperatorLogin>,
+) {
+  const authentication = yield* Authentication;
+  const sole = yield* soleMemberOf(identity, operator);
+  yield* authentication.setSoleMember(sole).pipe(
     Effect.mapError((error) =>
-      identityUnavailable(`Could not read the GitHub identity: ${error.message}`),
+      GitHubIdentityError.make({
+        message: `Could not make the account of the personal GitHub identity the instance admin: ${error.message}`,
+      }),
     ),
   );
 });
