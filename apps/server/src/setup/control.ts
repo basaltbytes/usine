@@ -278,6 +278,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
       Effect.logInfo("Setup can't act on GitHub with a personal identity", { message }),
     ),
     Effect.mapError((message): PersonalUnavailable => ({ _tag: "PersonalUnavailable", message })),
+    Effect.withSpan("Setup.buildPersonal"),
   );
   /** Returns whether the instance can act on GitHub as the account of the operator's token. */
   const personalOption = Effect.fn("Setup.personalOption")(function* (
