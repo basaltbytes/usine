@@ -588,6 +588,7 @@ const handlers = HttpApiBuilder.group(
       .handle("runWorkerPreflight", ({ params }) =>
         fromOperator((operator) => operator.runWorkerPreflight(params.worker)),
       )
+      .handle("checkGitHubAccess", () => fromOperator((operator) => operator.checkGitHubAccess))
       .handle("discardLeftovers", ({ params }) =>
         fromOperator((operator) => operator.discardLeftovers(params.worker)).pipe(acknowledge),
       )

@@ -38,6 +38,7 @@ import {
 import type { GitHubError, GitHubIdentity } from "@usine/github/identity";
 import { appIdentityLayer } from "@usine/github/identity/app";
 import { personalIdentityLayer, personalTokenLayer } from "@usine/github/identity/personal";
+import { GitHubAccessInspector } from "@usine/github/diagnosis";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { GitHubMerges } from "@usine/github/merge";
@@ -47,6 +48,7 @@ import { Effect, Layer, Option } from "effect";
 import type { SqlClient } from "effect/sql";
 import { gitHubCredentialLayer } from "./credentials.ts";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
+import { GitHubAccess } from "./github-access/github-access.ts";
 import { externalHttpClientLayer } from "./http-client.ts";
 import {
   supervisorPlacementBeforeStartLayer,
@@ -108,13 +110,13 @@ export const engineItemChecksLayer = <E, R>(
   ).pipe(Layer.provide(github));
 
 /**
- * Provides the instance's GitHub App from its credentials. Imports the signing key when built,
- * which can fail with `AppAuthenticationError`.
+ * Provides the instance's GitHub App and the inspector of its access from its credentials. Imports
+ * the signing key when built, which can fail with `AppAuthenticationError`.
  */
 export const gitHubAppLayer = (
   credentials: AppCredentials,
-): Layer.Layer<GitHubApp, AppAuthenticationError> =>
-  GitHubApp.layer.pipe(
+): Layer.Layer<GitHubApp | GitHubAccessInspector, AppAuthenticationError> =>
+  Layer.mergeAll(GitHubApp.layer, GitHubAccessInspector.appLayer).pipe(
     Layer.provide(Layer.succeed(GitHubCredentials, credentials)),
     Layer.provide(externalHttpClientLayer),
     Layer.provide(NodeServices.layer),
@@ -139,19 +141,24 @@ export interface RuntimeApp {
   readonly app: GitHubApp["Service"];
   /** The App's ID, which labels the instance's SSH containers and Cloudflare sandboxes. */
   readonly id: AppId;
+  /** Checks what the App can reach, for the GitHub access entries of Needs attention. */
+  readonly inspector: GitHubAccessInspector["Service"];
 }
 
 /** How a runtime acts on GitHub: its identity, and the App when the identity is the App. */
 export interface RuntimeGitHub {
   readonly identity: Layer.Layer<GitHubIdentity>;
-  /** The App, for webhook delivery hints and the labels of SSH and Cloudflare Workers. */
+  /**
+   * The App, for webhook delivery hints, the labels of SSH and Cloudflare Workers, and the access
+   * check.
+   */
   readonly app: Option.Option<RuntimeApp>;
 }
 
-/** Returns the GitHub of a runtime that acts as `app`, the GitHub App with the ID `id`. */
-export const appRuntimeGitHub = (app: GitHubApp["Service"], id: AppId): RuntimeGitHub => ({
-  identity: appIdentityLayer.pipe(Layer.provide(Layer.succeed(GitHubApp, app))),
-  app: Option.some({ app, id }),
+/** Returns the GitHub of a runtime that acts as `runtimeApp.app`. */
+export const appRuntimeGitHub = (runtimeApp: RuntimeApp): RuntimeGitHub => ({
+  identity: appIdentityLayer.pipe(Layer.provide(Layer.succeed(GitHubApp, runtimeApp.app))),
+  app: Option.some(runtimeApp),
 });
 
 /**
@@ -185,6 +192,14 @@ export const runtimeLayer = (
   const itemChecks = engineItemChecksLayer(
     Layer.mergeAll(itemHistory, itemWriter, polling, github),
   );
+  // Checks the App's access for Needs attention, once per runtime: polling hints it, and the
+  // Operator reads and runs it. A personal identity has no App to check, so its readers find it
+  // with `Effect.serviceOption`, and nothing requires it.
+  const githubAccess: Layer.Layer<never, never, CurrentInstance> = Option.match(app, {
+    onNone: () => Layer.empty,
+    onSome: ({ inspector }) =>
+      GitHubAccess.layer.pipe(Layer.provide(Layer.succeed(GitHubAccessInspector, inspector))),
+  });
   // One Claude login lock per Worker, or per machine of a provisioned Worker, shared by the
   // executor's preflight and the Attempts' Claude children.
   const attemptRuntime = durableAttemptRuntimeLayer.pipe(
@@ -261,6 +276,7 @@ export const runtimeLayer = (
     Layer.provide(dependencies),
     Layer.provide(ci),
     Layer.provide(github),
+    Layer.provide(githubAccess),
   );
   // The attempts' harness runtimes and login locks, which supervisor turns on this host share.
   const harnesses = harnessesLive.pipe(Layer.provide(hostLoginLockLayer));
@@ -287,6 +303,7 @@ export const runtimeLayer = (
         github,
         merges,
         supervisorPlacement,
+        githubAccess,
         sqliteWalkthroughReviewStoreLayer.pipe(Layer.provide(database)),
         // Webhook delivery hints read the App; without one, their source logs why it's idle.
         Option.match(app, {
@@ -311,6 +328,7 @@ export const runtimeLayer = (
     files,
     blobs,
     WebhookHealth.layer,
+    githubAccess,
     supervisorPlacement,
     supervisorSources,
     harnesses,

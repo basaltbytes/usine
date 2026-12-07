@@ -155,6 +155,10 @@ Within the next polling cycle (60 seconds by default), a run appears waiting for
 3. Follow live progress in the **Transcript** tab, or select **Open run page** for the full view.
 4. When the run finishes, inspect the pull request summary under **Result** and the diff under **Files**. Review the changes before merging; the loop does not merge pull requests automatically.
 
+## Troubleshooting
+
+If no run appears, open **Overview** and look under **Needs attention**. When the GitHub App can't reach your repository, a **GitHub access** entry names the problem, such as an App created on your personal account for a repository of an organization, and links to the page where you fix it. See [Fix GitHub access](/guides/fix-github-access/).
+
 ## Next steps
 
 Press Ctrl+C in the terminal running `usine up` to stop the instance cleanly.

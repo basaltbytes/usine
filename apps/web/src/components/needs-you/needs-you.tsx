@@ -34,6 +34,8 @@ import { CycleBudgetAsk } from "~/components/needs-you/cycle-budget-ask";
 import { RunFailureAsk } from "~/components/needs-you/run-failure-ask";
 import { NeedItem } from "~/components/needs-you/need-item";
 import { UnconfiguredWorkerAsk } from "~/components/needs-you/unconfigured-worker-ask";
+import { GitHubAccessAsk } from "~/components/needs-you/github-access-ask";
+import { PollFailureAsk } from "~/components/needs-you/poll-failure-ask";
 import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type ApprovalAskProps = {
@@ -143,6 +145,11 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
   const configuration = useShowsView("configuration");
   const dismiss = <DismissNeed need={need} action="dismissNeed" />;
   switch (need._tag) {
+    case "GitHubAccessNeed":
+    case "GitHubAccessCheckFailedNeed":
+      return <GitHubAccessAsk need={need} dismiss={dismiss} />;
+    case "PollFailureNeed":
+      return <PollFailureAsk need={need} dismiss={dismiss} />;
     case "WebhookSilenceNeed":
     case "CheckRunsWithheldNeed":
     case "ProviderCapacityNeed":
