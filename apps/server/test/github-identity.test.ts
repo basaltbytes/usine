@@ -1,10 +1,157 @@
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
-import { ConfigProvider, Effect, Option, Schema } from "effect";
-import { identityKind, personalIdentityRefusal } from "../src/github-identity.ts";
+import { RepositoryName } from "@usine/core/repository";
+import {
+  AppCredentials,
+  AppId,
+  AppSlug,
+  GitHubApp,
+  Installation,
+  InstallationId,
+  PrivateKey,
+} from "@usine/github/github-app";
+import {
+  GitHubIdentity,
+  GitHubTokenUnavailableError,
+  RepositoryUnreachableError,
+} from "@usine/github/identity";
+import { ConfigProvider, Context, Effect, Layer, Logger, Option, Redacted, Schema } from "effect";
+import {
+  buildGitHub,
+  type GitHubLayers,
+  identityKind,
+  personalIdentityRefusal,
+} from "../src/github-identity.ts";
 
 const config = (fields: Record<string, Schema.Json>) =>
   Schema.decodeEffect(UsineConfig)({ version: 1, repos: [{ name: "acme/demo" }], ...fields });
+
+const credentials = AppCredentials.make({
+  appId: AppId.make(4242),
+  privateKey: Redacted.make(
+    PrivateKey.make("-----BEGIN PRIVATE KEY-----\nunused\n-----END PRIVATE KEY-----\n"),
+  ),
+});
+
+/**
+ * Layers whose App is `usine-acme`, and whose personal identity can't use `acme/demo`, or fails
+ * with `personalFailure`. Records the former Apps that each personal identity got.
+ */
+const fakeLayers = (
+  personalFailure: Option.Option<GitHubTokenUnavailableError> = Option.none(),
+) => {
+  const personal: Array<ReadonlyArray<string>> = [];
+  const layers: GitHubLayers = {
+    app: () =>
+      Layer.mock(GitHubApp)({
+        installation: Effect.succeed(
+          Installation.make({
+            id: InstallationId.make(1),
+            accountLogin: "acme",
+            appSlug: AppSlug.make("usine-acme"),
+            workflows: "granted",
+            checks: "granted",
+          }),
+        ),
+      }),
+    personal: (formerApps) => {
+      personal.push(formerApps);
+      return Option.match(personalFailure, {
+        onSome: (error) => Layer.effect(GitHubIdentity, Effect.fail(error)),
+        onNone: () =>
+          Layer.mock(GitHubIdentity)({
+            repositoryAccess: (registry) =>
+              Effect.succeed(
+                registry.map((repository) =>
+                  RepositoryUnreachableError.make({
+                    repository,
+                    reason: "not-found",
+                    message: `octocat can't read ${repository}: GitHub returned 404.`,
+                  }),
+                ),
+              ),
+          }),
+      });
+    },
+  };
+  return { layers, personal };
+};
+
+describe("buildGitHub", () => {
+  it.effect("acts as the App from its credentials, and builds no personal identity", () =>
+    Effect.gen(function* () {
+      const { layers, personal } = fakeLayers();
+      const decoded = yield* config({});
+      const github = yield* buildGitHub({ _tag: "App", credentials }, decoded, layers);
+      assert.isTrue(Option.isSome(github.app));
+      if (Option.isSome(github.app)) assert.strictEqual(github.app.value.id, 4242);
+      assert.deepStrictEqual(personal, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "selects the personal identity with no App, keeps a former App's check runs, and warns about each repository it can't use",
+    () =>
+      Effect.gen(function* () {
+        const { layers, personal } = fakeLayers();
+        const warnings: Array<string> = [];
+        const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+          if (logLevel === "Warn")
+            warnings.push(String(Array.isArray(message) ? message[0] : message));
+        });
+        const decoded = yield* config({});
+        const github = yield* buildGitHub(
+          { _tag: "Personal", former: Option.some(credentials) },
+          decoded,
+          layers,
+        ).pipe(Effect.provide(Logger.layer([logger])));
+        assert.isTrue(Option.isNone(github.app));
+        assert.deepStrictEqual(personal, [["usine-acme"]]);
+        const built = yield* Layer.build(github.identity);
+        const identity = Context.get(built, GitHubIdentity);
+        const [access] = yield* identity.repositoryAccess([RepositoryName.make("acme/demo")]);
+        assert.strictEqual(access?._tag, "RepositoryUnreachableError");
+        assert.include(warnings, "The personal GitHub identity can't use a registry repository");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses a worker that isn't local before it reads the operator's token", () =>
+    Effect.gen(function* () {
+      const { layers, personal } = fakeLayers();
+      const decoded = yield* config({
+        workers: [{ name: "build", kind: "ssh", destination: "usine@203.0.113.7", root: "/work" }],
+      });
+      const error = yield* buildGitHub(
+        { _tag: "Personal", former: Option.none() },
+        decoded,
+        layers,
+      ).pipe(Effect.flip);
+      assert.strictEqual(error._tag, "GitHubIdentityError");
+      assert.deepStrictEqual(personal, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("stops with the reason when the token can't be used", () =>
+    Effect.gen(function* () {
+      const message =
+        "gh isn't signed in to github.com. Run gh auth login as the user that runs usine.";
+      const signedOut = GitHubTokenUnavailableError.make({
+        source: "gh",
+        reason: "gh-signed-out",
+        message,
+      });
+      const { layers } = fakeLayers(signedOut.pipe(Option.some));
+      const decoded = yield* config({});
+      const error = yield* buildGitHub(
+        { _tag: "Personal", former: Option.none() },
+        decoded,
+        layers,
+      ).pipe(Effect.flip);
+      assert.strictEqual(error._tag, "GitHubIdentityError");
+      assert.strictEqual(error.message, message);
+    }).pipe(Effect.scoped),
+  );
+});
 
 describe("identityKind", () => {
   it.effect.each([

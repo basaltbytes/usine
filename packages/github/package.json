@@ -91,7 +91,8 @@
     "build": "tsc -b",
     "check": "effect-tsgo tsc -p tsconfig.check.json",
     "test": "vitest run --exclude 'test/integration/**'",
-    "test:integration": "vitest run test/integration/github-app.test.ts"
+    "test:integration": "vitest run test/integration/github-app.test.ts",
+    "test:integration:personal": "vitest run test/integration/personal-identity.test.ts"
   },
   "dependencies": {
     "@usine/core": "workspace:*",

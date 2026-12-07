@@ -207,6 +207,8 @@ export const failureMessage = (failure: CliFailure): string =>
       `usine up did not start: ${variable} is invalid: ${clause(message)}. Set it to comma-separated key=value pairs with percent-encoded keys and values, or unset it.`,
     WebhookConfigurationError: ({ message }) => message,
     GitHubIdentityError: ({ message }) => `usine up stopped: ${message}`,
+    GitHubAppRequiredError: ({ kind }) =>
+      `usine up did not start: ${kind} workers need the GitHub App, whose ID labels their machines. Set up the App, or use local workers.`,
     AuthError: ({ message }) => message,
     McpStartError: ({ message }) => message,
     ConfigCommandError: ({ message }) => message,

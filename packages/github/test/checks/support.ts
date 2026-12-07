@@ -4,6 +4,7 @@ import { DateTime, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { GitHubApp } from "../../src/github-app.ts";
 import { appIdentityLayer } from "../../src/identity/app.ts";
+import type { GitHubIdentity } from "../../src/identity/identity.ts";
 import { GitHubChecks } from "../../src/checks.ts";
 import {
   AppSlug,
@@ -44,9 +45,12 @@ const appLayer = Layer.succeed(GitHubApp)({
 export const identityLayer = appIdentityLayer.pipe(Layer.provide(appLayer));
 
 export const head = CommitSha.make("a".repeat(40));
-export const withClient = (respond: (url: string) => Response) =>
+export const withClient = (
+  respond: (url: string) => Response,
+  identity: Layer.Layer<GitHubIdentity> = identityLayer,
+) =>
   GitHubChecks.layer.pipe(
-    Layer.provide(identityLayer),
+    Layer.provide(identity),
     Layer.provide(
       Layer.succeed(
         HttpClient.HttpClient,
@@ -60,9 +64,12 @@ const GraphqlRequest = Schema.Struct({ query: Schema.String, variables: Schema.U
 const decodeGraphqlRequest = Schema.decodeEffect(Schema.fromJsonString(GraphqlRequest));
 
 /** Provides `GitHubChecks` with a client that answers each GraphQL request from its body. */
-export const withClientRequest = (respond: (body: typeof GraphqlRequest.Type) => Response) =>
+export const withClientRequest = (
+  respond: (body: typeof GraphqlRequest.Type) => Response,
+  identity: Layer.Layer<GitHubIdentity> = identityLayer,
+) =>
   GitHubChecks.layer.pipe(
-    Layer.provide(identityLayer),
+    Layer.provide(identity),
     Layer.provide(
       Layer.succeed(
         HttpClient.HttpClient,

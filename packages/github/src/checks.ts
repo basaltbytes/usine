@@ -463,13 +463,13 @@ export class GitHubChecks extends Context.Service<
           unknown
         >,
       ) {
-        const { ownApps } = yield* identity.checkRuns;
+        const access = yield* identity.checkRuns;
         const all = yield* paginate(
           `${prefix}/commits/${head}/check-runs?filter=latest`,
           schema,
           ({ check_runs }) => check_runs,
         );
-        const isOwn = (run: C) => ownApps.some((slug) => run.app?.slug === slug);
+        const isOwn = (run: C) => access.owns(run.app?.slug);
         const own = all.filter(isOwn);
         if (own.length > 0)
           yield* Effect.logInfo("Left out the check runs that usine posted on the head", {

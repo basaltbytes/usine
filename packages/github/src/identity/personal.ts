@@ -10,11 +10,17 @@ import {
   Option,
   Redacted,
   Ref,
+  Result,
   Schema,
   SynchronizedRef,
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { type GitHubError, type GitHubOperation, GitHubTokenUnavailableError } from "../error.ts";
+import {
+  type GitHubError,
+  type GitHubOperation,
+  GitHubTokenUnavailableError,
+  isRefusal,
+} from "../error.ts";
 import {
   API_ROOT,
   authorized,
@@ -36,10 +42,12 @@ import {
 } from "./identity.ts";
 import { PersonalToken } from "./token.ts";
 
-export { PersonalToken, personalTokenLayer } from "./token.ts";
+export { GhTokenVariable, PersonalToken, personalTokenLayer } from "./token.ts";
 
 /** The time after which a token read checks the token again, in milliseconds. */
 const RECHECK_MILLIS = 60_000;
+/** The time before a failed check is tried again, in milliseconds. */
+const RETRY_MILLIS = 15_000;
 /** The lifetime of an Attempt's token, which the executor renews five minutes before it ends. */
 const REPOSITORY_TOKEN_MILLIS = 15 * 60_000;
 /** The pages of 100 repositories that the registry picker reads, most recently pushed first. */
@@ -53,6 +61,63 @@ const UserRepositories = Schema.Array(
   Schema.Struct({ full_name: RepositoryName, permissions: Permissions }),
 );
 const decodeErrorBody = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }));
+
+/** How messages name the token and tell the operator to fix it, by where it comes from. */
+interface TokenWording {
+  /** The token at the start of a sentence. */
+  readonly subject: string;
+  /** The token inside a sentence. */
+  readonly name: string;
+  /** How to replace a token that GitHub rejects. */
+  readonly replace: string;
+  /** How to get a token that isn't fine-grained. */
+  readonly classic: string;
+  /** How to get a token with `scope`. */
+  readonly addScope: (scope: string) => string;
+  /** What to do to authorize the token for the SAML single sign-on of `owner`. */
+  readonly authorizeSso: (owner: string) => string;
+  /** What to do when the `owner` organization refuses the token. */
+  readonly policy: (owner: string) => string;
+}
+
+const wordingOf = ({ source, ghVariable }: PersonalToken["Service"]): TokenWording => {
+  if (source === "environment")
+    return {
+      subject: "USINE_GITHUB_TOKEN",
+      name: "USINE_GITHUB_TOKEN",
+      replace: "Replace it in the instance .env file and restart usine.",
+      classic: "Use your gh login, or a classic token with the repo and workflow scopes.",
+      addScope: () => "Use a classic token with the repo and workflow scopes.",
+      authorizeSso: (owner) =>
+        `authorize the token for ${owner} in your token settings on github.com`,
+      policy: (owner) =>
+        `The ${owner} organization may not allow this kind of token; use your gh login, or ask an owner of ${owner}.`,
+    };
+  return Option.match(ghVariable, {
+    onNone: () => ({
+      subject: "The token from gh",
+      name: "the token from gh",
+      replace: "Run gh auth login.",
+      classic: "Run gh auth login to sign in with GitHub CLI's own token.",
+      addScope: (scope: string) => `Run gh auth refresh --scopes ${scope}.`,
+      authorizeSso: (owner: string) =>
+        `sign in to ${owner} on github.com, then run gh auth login again`,
+      policy: (owner: string) => `Ask an owner of ${owner} whether the organization allows it.`,
+    }),
+    onSome: (variable) => ({
+      subject: `${variable}, which gh reads,`,
+      name: `${variable}, which gh reads`,
+      replace: `Replace ${variable}, or unset it to use your gh login, and restart usine.`,
+      classic: `Unset ${variable} to use your gh login, or set it to a classic token with the repo and workflow scopes.`,
+      addScope: () =>
+        `Set ${variable} to a classic token with the repo and workflow scopes, or unset it to use your gh login.`,
+      authorizeSso: (owner: string) =>
+        `authorize ${variable} for ${owner} in your token settings on github.com`,
+      policy: (owner: string) =>
+        `The ${owner} organization may not allow this kind of token; unset ${variable} to use your gh login, or ask an owner of ${owner}.`,
+    }),
+  });
+};
 
 /** The kind of token, from its prefix, for logs. */
 const tokenKind = (token: Redacted.Redacted<string>) => {
@@ -81,12 +146,25 @@ const because = (message: Option.Option<string>) =>
 /** Returns the authorization link of an `X-GitHub-SSO` header, as gh reads it. */
 const ssoUrl = (header: string) => Option.fromNullishOr(/\burl=([^;]+)/u.exec(header)?.[1]);
 
+/** The token that orchestrator requests use, and when a token read checks it again. */
+interface TokenState {
+  readonly token: Redacted.Redacted<string>;
+  /** The epoch milliseconds at which a token read checks the token again. */
+  readonly checkAt: number;
+  /** The ETag of the account that the token was last read for. */
+  readonly etag: Option.Option<string>;
+  /** The refusal of the last check, which token reads return until `checkAt`. */
+  readonly refusal: Option.Option<GitHubError>;
+}
+
 /**
  * Provides a personal identity: usine acts on GitHub as the account of `PersonalToken`. Building it
  * reads the token and `GET /user`, and fails if GitHub rejects the token, if it's a fine-grained
  * token, which can't read check runs, or if it lacks the `repo` scope. A token read after 60
- * seconds reads the token again and checks that its account didn't change. Check runs are
- * `unavailable`; `formerApps` are the Apps whose check runs are still usine's own.
+ * seconds reads the token again and checks that its account didn't change. When the check can't
+ * reach GitHub or gh, token reads keep the token they have; when GitHub or gh refuses, token reads
+ * fail. Either way, the next check is 15 seconds later. Check runs are `unavailable`;
+ * `formerApps` are the Apps whose check runs are still usine's own.
  */
 export const personalIdentityLayer = (options: {
   readonly formerApps: ReadonlyArray<AppSlug>;
@@ -97,6 +175,7 @@ export const personalIdentityLayer = (options: {
       const tokens = yield* PersonalToken;
       const http = yield* HttpClient.HttpClient;
       const { source } = tokens;
+      const wording = wordingOf(tokens);
       const unavailable = (reason: GitHubTokenUnavailableError["reason"], message: string) =>
         GitHubTokenUnavailableError.make({ source, reason, message });
 
@@ -105,9 +184,7 @@ export const personalIdentityLayer = (options: {
           Effect.fail(
             unavailable(
               "rejected",
-              source === "gh"
-                ? `GitHub rejected the token from gh${because(message)}. Run gh auth login.`
-                : `GitHub rejected USINE_GITHUB_TOKEN${because(message)}. Replace it in the instance .env file and restart usine.`,
+              `GitHub rejected ${wording.name}${because(message)}. ${wording.replace}`,
             ),
           ),
         );
@@ -137,9 +214,7 @@ export const personalIdentityLayer = (options: {
         if (Redacted.value(token).startsWith("github_pat_"))
           return yield* unavailable(
             "fine-grained",
-            source === "gh"
-              ? "The token from gh is a fine-grained personal access token, which can't read check runs. Run gh auth login to sign in with GitHub CLI's own token."
-              : "USINE_GITHUB_TOKEN is a fine-grained personal access token, which can't read check runs. Use your gh login, or a classic token with the repo and workflow scopes.",
+            `${wording.subject} is a fine-grained personal access token, which can't read check runs. ${wording.classic}`,
           );
         const request = HttpClientRequest.get(`${API_ROOT}/user`).pipe(authorized(token));
         const response = yield* send(
@@ -163,9 +238,7 @@ export const personalIdentityLayer = (options: {
         if (Option.exists(scopes, (granted) => !granted.includes("repo")))
           return yield* unavailable(
             "missing-repo-scope",
-            source === "gh"
-              ? "The token from gh lacks the repo scope. Run gh auth refresh --scopes repo."
-              : "USINE_GITHUB_TOKEN lacks the repo scope. Use a classic token with the repo and workflow scopes.",
+            `${wording.subject} lacks the repo scope. ${wording.addScope("repo")}`,
           );
         return Option.some({
           user,
@@ -187,64 +260,117 @@ export const personalIdentityLayer = (options: {
       const { user, workflows } = inspected.value;
       if (workflows === "withheld")
         yield* Effect.logWarning(
-          source === "gh"
-            ? "The token from gh lacks the workflow scope, so GitHub refuses pushes that change files in .github/workflows. To add it, run gh auth refresh --scopes workflow."
-            : "USINE_GITHUB_TOKEN lacks the workflow scope, so GitHub refuses pushes that change files in .github/workflows.",
+          `${wording.subject} lacks the workflow scope, so GitHub refuses pushes that change files in .github/workflows. ${wording.addScope("workflow")}`,
           { login: user.login, source },
         );
       yield* Effect.logInfo("Acting on GitHub with a personal identity", {
         login: user.login,
         source,
+        ...Option.match(tokens.ghVariable, {
+          onNone: () => ({}),
+          onSome: (variable) => ({ variable }),
+        }),
         tokenKind: tokenKind(initial),
         workflows,
       });
 
-      const state = yield* SynchronizedRef.make({
+      /** Reads the token again and checks that it still belongs to the same account. */
+      const recheck = Effect.fn("GitHubIdentity.personal.recheck")(function* (current: TokenState) {
+        const next = yield* tokens.read;
+        // Only the same token gets a conditional request: a new token gets a full read, which
+        // checks its scopes, since an answer of 304 carries no scopes of its own.
+        const same = Redacted.value(next) === Redacted.value(current.token);
+        const read = yield* inspect(next, same ? current.etag : Option.none());
+        if (Option.isSome(read) && read.value.user.id !== user.id) {
+          const other = read.value.user.login;
+          yield* Effect.logError("The account of the personal GitHub token changed", {
+            login: user.login,
+            other,
+            source,
+          });
+          return yield* unavailable(
+            "account-changed",
+            source === "gh" && Option.isNone(tokens.ghVariable)
+              ? `The gh login changed from ${user.login} to ${other} while usine was running. Restart usine to act as ${other}, or switch gh back to ${user.login}.`
+              : `The account of ${wording.name} changed from ${user.login} to ${other} while usine was running. Restart usine to act as ${other}.`,
+          );
+        }
+        yield* Effect.logDebug("Checked the personal GitHub token again", {
+          login: user.login,
+          source,
+          unchanged: Option.isNone(read),
+        });
+        return {
+          token: next,
+          etag: Option.match(read, { onNone: () => current.etag, onSome: ({ etag }) => etag }),
+        };
+      });
+
+      const state = yield* SynchronizedRef.make<TokenState>({
         token: initial,
-        checkedAt: yield* Clock.currentTimeMillis,
+        checkAt: (yield* Clock.currentTimeMillis) + RECHECK_MILLIS,
         etag: inspected.value.etag,
+        refusal: Option.none(),
       });
 
       const token = SynchronizedRef.modifyEffect(state, (current) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
-          if (now - current.checkedAt < RECHECK_MILLIS) {
-            const kept: [Redacted.Redacted<string>, typeof current] = [current.token, current];
+          if (now < current.checkAt) {
+            const kept: [Result.Result<Redacted.Redacted<string>, GitHubError>, TokenState] = [
+              Option.match(current.refusal, {
+                onNone: () => Result.succeed(current.token),
+                onSome: Result.fail,
+              }),
+              current,
+            ];
             return kept;
           }
-          const next = yield* tokens.read;
-          const read = yield* inspect(next, current.etag);
-          if (Option.isSome(read) && read.value.user.id !== user.id) {
-            const other = read.value.user.login;
-            yield* Effect.logError("The account of the personal GitHub token changed", {
-              login: user.login,
-              other,
-              source,
-            });
-            return yield* unavailable(
-              "account-changed",
-              `The gh login changed from ${user.login} to ${other} while usine was running. Restart usine to act as ${other}, or switch gh back to ${user.login}.`,
-            );
+          const checked = yield* recheck(current).pipe(Effect.result);
+          if (Result.isSuccess(checked)) {
+            const renewed: [Result.Result<Redacted.Redacted<string>, GitHubError>, TokenState] = [
+              Result.succeed(checked.success.token),
+              {
+                token: checked.success.token,
+                checkAt: now + RECHECK_MILLIS,
+                etag: checked.success.etag,
+                refusal: Option.none(),
+              },
+            ];
+            return renewed;
           }
-          yield* Effect.logDebug("Checked the personal GitHub token again", {
-            login: user.login,
-            source,
-            unchanged: Option.isNone(read),
-          });
-          const rechecked: [Redacted.Redacted<string>, typeof current] = [
-            next,
+          const error = checked.failure;
+          const refused = isRefusal(error);
+          yield* refused
+            ? Effect.logError("GitHub or gh refused the personal GitHub token; token reads fail", {
+                login: user.login,
+                source,
+                errorTag: error._tag,
+                message: error.message,
+                retryMillis: RETRY_MILLIS,
+              })
+            : Effect.logWarning(
+                "Could not check the personal GitHub token again; token reads keep the token they have",
+                {
+                  login: user.login,
+                  source,
+                  errorTag: error._tag,
+                  message: error.message,
+                  retryMillis: RETRY_MILLIS,
+                },
+              );
+          const backedOff: [Result.Result<Redacted.Redacted<string>, GitHubError>, TokenState] = [
+            refused ? Result.fail(error) : Result.succeed(current.token),
             {
-              token: next,
-              checkedAt: now,
-              etag: Option.match(read, {
-                onNone: () => current.etag,
-                onSome: ({ etag }) => etag,
-              }),
+              ...current,
+              checkAt: now + RETRY_MILLIS,
+              refusal: refused ? Option.some(error) : Option.none(),
             },
           ];
-          return rechecked;
+          return backedOff;
         }),
       ).pipe(
+        Effect.flatMap(Effect.fromResult),
         Effect.map((value) => ({ value })),
         Effect.withSpan("GitHubIdentity.personal.token", {
           attributes: { login: user.login, source },
@@ -255,7 +381,12 @@ export const personalIdentityLayer = (options: {
         repository: RepositoryName,
         reason: UnreachableReason,
         message: string,
-      ) => RepositoryUnreachableError.make({ repository, reason, message });
+      ) =>
+        Effect.logInfo("The personal GitHub identity can't use the repository", {
+          repository,
+          login: user.login,
+          reason,
+        }).pipe(Effect.as(RepositoryUnreachableError.make({ repository, reason, message })));
 
       const accessOf = Effect.fn("GitHubIdentity.personal.repositoryAccess")(function* (
         repository: RepositoryName,
@@ -276,7 +407,7 @@ export const personalIdentityLayer = (options: {
           );
           if (found.permissions?.push === true)
             return ReachableRepository.make({ repository, repositoryId: found.id });
-          return unreachable(
+          return yield* unreachable(
             repository,
             "read-only",
             `${login} can read ${repository} but can't push to it. usine needs write access to push branches and change labels.`,
@@ -284,40 +415,34 @@ export const personalIdentityLayer = (options: {
         }
         if (response.status === 401) return yield* rejected(response);
         if (response.status === 404)
-          return unreachable(
+          return yield* unreachable(
             repository,
             "not-found",
-            `${login} can't read ${repository}: GitHub returned 404. Check the name, and that ${login} has access to it. ${
-              source === "gh"
-                ? `If ${owner} uses SAML single sign-on, sign in to ${owner} on github.com, then run gh auth login again.`
-                : `If ${owner} uses SAML single sign-on, authorize the token for ${owner} in your token settings on github.com.`
-            }`,
+            `${login} can't read ${repository}: GitHub returned 404. Check the name, and that ${login} has access to it. If ${owner} uses SAML single sign-on, ${wording.authorizeSso(owner)}.`,
           );
         if (response.status === 403) {
           const now = yield* Clock.currentTimeMillis;
           const limited = statusError("read-repository", response, now);
           if (limited._tag === "GitHubRateLimitError") return yield* limited;
           const sso = Option.fromUndefinedOr(response.headers["x-github-sso"]);
-          if (Option.isSome(sso))
-            return unreachable(
+          if (Option.isSome(sso)) {
+            const authorize = wording.authorizeSso(owner);
+            return yield* unreachable(
               repository,
               "sso-required",
               Option.match(ssoUrl(sso.value), {
                 onSome: (url) =>
                   `${owner} requires SAML single sign-on, and the token isn't authorized for it. Open ${url} to authorize it; the link expires after one hour.`,
                 onNone: () =>
-                  source === "gh"
-                    ? `${owner} requires SAML single sign-on, and the token isn't authorized for it. Sign in to ${owner} on github.com, then run gh auth login again.`
-                    : `${owner} requires SAML single sign-on, and the token isn't authorized for it. Sign in to ${owner} on github.com, then authorize the token for ${owner} in your token settings.`,
+                  `${owner} requires SAML single sign-on, and the token isn't authorized for it. To fix it, ${authorize}.`,
               }),
             );
+          }
           const message = yield* gitHubMessage(response).pipe(Effect.map(because));
-          return unreachable(
+          return yield* unreachable(
             repository,
             "refused",
-            source === "gh"
-              ? `GitHub refused access to ${repository} with the token from gh${message}. Ask an owner of ${owner} whether the organization allows it.`
-              : `GitHub refused access to ${repository} with USINE_GITHUB_TOKEN${message}. The ${owner} organization may not allow this kind of token; use your gh login, or ask an owner of ${owner}.`,
+            `GitHub refused access to ${repository} with ${wording.name}${message}. ${wording.policy(owner)}`,
           );
         }
         return yield* failed("read-repository", response);
@@ -331,7 +456,7 @@ export const personalIdentityLayer = (options: {
       return GitHubIdentity.of({
         token,
         writer: Effect.succeed(
-          PersonalWriter.make({ account: { login: user.login, id: user.id }, source }),
+          PersonalWriter.make({ account: { login: user.login, id: user.id } }),
         ),
         repositories: Effect.gen(function* () {
           const found: Array<RepositoryName> = [];
@@ -381,15 +506,24 @@ export const personalIdentityLayer = (options: {
           yield* Effect.annotateCurrentSpan({ repository, permissions, login: user.login });
           if (!(yield* Ref.get(reachable)).has(repository)) {
             const access = yield* accessOf(repository);
-            if (access._tag === "RepositoryUnreachableError") return yield* access;
+            if (access._tag === "RepositoryUnreachableError") {
+              yield* Effect.logInfo(
+                "Issued no token for a repository that the identity can't use",
+                {
+                  repository,
+                  login: user.login,
+                  reason: access.reason,
+                },
+              );
+              return yield* access;
+            }
             yield* Ref.update(reachable, (known) => new Set(known).add(repository));
           }
           const { value } = yield* token;
+          const now = yield* Clock.currentTimeMillis;
           return RepositoryToken.make({
             value,
-            expiresAt: DateTime.makeUnsafe(
-              (yield* Clock.currentTimeMillis) + REPOSITORY_TOKEN_MILLIS,
-            ),
+            expiresAt: DateTime.makeUnsafe(now + REPOSITORY_TOKEN_MILLIS),
             username: user.login,
           });
         }),

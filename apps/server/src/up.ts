@@ -40,20 +40,19 @@ import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory, type InstanceId } from "@usine/core/instance";
 import type { ReleaseVersion } from "@usine/core/upgrade";
 import { RunEngine, RunEngineShutdown } from "@usine/engine/engine";
+import { GitHubIdentity } from "@usine/github/identity";
+import { buildGitHub, type GitHubChoice, identityKind } from "./github-identity.ts";
 import {
-  type AppCredentials,
-  type AppSlug,
-  GitHubApp,
-  GitHubCredentials,
-} from "@usine/github/github-app";
-import { GitHubIdentity, type IdentityKind } from "@usine/github/identity";
-import { GitHubIdentityError, identityKind, personalIdentityRefusal } from "./github-identity.ts";
-import { loadLocalCredentials, loadLocalSecrets } from "@usine/github/local-secrets";
+  type EnvironmentCredentialsError,
+  loadLocalCredentials,
+  loadLocalSecrets,
+  type SecretsFileError,
+} from "@usine/github/local-secrets";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import { Orchestrator } from "@usine/orchestrator/orchestrator";
 import {
-  appGitHubLayer,
+  gitHubAppLayer,
   personalGitHubLayer,
   operatorObservationLayer,
   runtimeLayer,
@@ -153,79 +152,6 @@ const serve = Effect.fnUntraced(function* (options: {
 });
 
 /**
- * Returns the Apps whose check runs stay usine's own with a personal identity: the App of the
- * instance's credentials, when they're present and its installation answers within 20 seconds.
- */
-const formerApps = Effect.fnUntraced(function* (credentials: Option.Option<AppCredentials>) {
-  if (Option.isNone(credentials)) return [];
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const app = yield* Layer.build(
-        appGitHubLayer.pipe(Layer.provide(Layer.succeed(GitHubCredentials, credentials.value))),
-      );
-      const { ownApps } = yield* Context.get(app, GitHubIdentity).checkRuns;
-      return ownApps;
-    }),
-  ).pipe(
-    Effect.timeout("20 seconds"),
-    Effect.tapError((error) =>
-      Effect.logWarning(
-        "Could not read the former GitHub App; CI states include the check runs it posted",
-        { errorTag: error._tag, message: error.message },
-      ),
-    ),
-    Effect.orElseSucceed((): ReadonlyArray<AppSlug> => []),
-  );
-});
-
-/**
- * Builds the runtime's GitHub identity: the App's, from its credentials, or with
- * `USINE_GITHUB_IDENTITY=personal`, the operator's own account. A personal identity fails startup
- * for a worker that isn't local, for webhook hints, and for a token that it can't use.
- */
-const buildGitHub = Effect.fnUntraced(function* (
-  identity: IdentityKind,
-  credentials: Option.Option<AppCredentials>,
-  instances: CurrentInstance["Service"],
-) {
-  if (identity === "app") {
-    // `start` serves setup mode instead while the App's credentials are absent.
-    if (Option.isNone(credentials))
-      return yield* Effect.die("The App identity needs the App's credentials");
-    const app: Context.Context<GitHubIdentity> = yield* Layer.build(
-      appGitHubLayer.pipe(Layer.provideMerge(Layer.succeed(GitHubCredentials, credentials.value))),
-    );
-    return app;
-  }
-  const { config } = yield* instances.get;
-  const refusal = personalIdentityRefusal(config);
-  if (Option.isSome(refusal)) {
-    yield* Effect.logError("Refused the personal GitHub identity", { message: refusal.value });
-    return yield* GitHubIdentityError.make({ message: refusal.value });
-  }
-  const owned = yield* formerApps(credentials);
-  const personal: Context.Context<GitHubIdentity> = yield* Layer.build(
-    personalGitHubLayer(owned),
-  ).pipe(
-    Effect.tapError((error) =>
-      Effect.logError("Could not act on GitHub with a personal identity", {
-        errorTag: error._tag,
-        message: error.message,
-      }),
-    ),
-    Effect.mapError((error) =>
-      GitHubIdentityError.make({
-        message:
-          error._tag === "GitHubTokenUnavailableError"
-            ? error.message
-            : `Could not read the account of the personal GitHub token: ${error.message}`,
-      }),
-    ),
-  );
-  return personal;
-});
-
-/**
  * Serves setup mode if the GitHub App credentials are absent, unless the identity is personal;
  * otherwise runs the factory.
  */
@@ -246,13 +172,17 @@ const start = Effect.fnUntraced(function* (
   yield* reloadOnHangup(instances);
   const identity = yield* identityKind;
   const credentials = yield* loadLocalCredentials(directory).pipe(Effect.result);
-  const needsSetup = identity === "app" && Result.isFailure(credentials);
+  // The App identity needs its credentials; until setup saves them, there is no choice to run.
+  const choice: Result.Result<GitHubChoice, EnvironmentCredentialsError | SecretsFileError> =
+    identity === "personal"
+      ? Result.succeed({ _tag: "Personal", former: Result.getSuccess(credentials) })
+      : Result.map(credentials, (value) => ({ _tag: "App", credentials: value }));
   const setupContext = yield* Layer.build(
     Setup.layer(
       directory,
       Effect.map(instances.get, ({ config }) => config.repos.length > 0),
       auth,
-      needsSetup ? "setup" : "runtime",
+      Result.isFailure(choice) ? "setup" : "runtime",
     ).pipe(Layer.provide(NodeServices.layer), Layer.provide(FetchHttpClient.layer)),
   );
   const setup = Context.get(setupContext, Setup);
@@ -281,8 +211,8 @@ const start = Effect.fnUntraced(function* (
   const webRoot = path.resolve(path.dirname(modulePath), "web");
   const url = `http://127.0.0.1:${port}`;
 
-  if (needsSetup && Result.isFailure(credentials)) {
-    const error = credentials.failure;
+  if (Result.isFailure(choice)) {
+    const error = choice.failure;
     yield* Effect.logWarning("GitHub App credentials are absent; pollers are idle", {
       errorTag: error._tag,
       message: error.message,
@@ -324,23 +254,25 @@ const start = Effect.fnUntraced(function* (
     );
   }
 
+  const ready = choice.success;
   const shutdown = yield* Deferred.make<void>();
   const startup = Effect.gen(function* () {
     yield* listener.started;
-    const github = yield* buildGitHub(identity, Result.getSuccess(credentials), instances);
-    const runtime = runtimeLayer(
-      directory,
-      instanceId,
-      Layer.succeedContext(github),
-      database,
-    ).pipe(Layer.provide(Layer.succeed(CurrentInstance, instances)));
+    const { config } = yield* instances.get;
+    const github = yield* buildGitHub(ready, config, {
+      app: gitHubAppLayer,
+      personal: personalGitHubLayer,
+    });
+    const runtime = runtimeLayer(directory, instanceId, github, database).pipe(
+      Layer.provide(Layer.succeed(CurrentInstance, instances)),
+    );
     const context = yield* Layer.build(runtime).pipe(
       Effect.provideService(RunEngineShutdown, shutdown),
     );
     // A personal identity has no App to receive webhook deliveries; polling still runs.
-    const webhooks = yield* Option.match(Context.getOption(github, GitHubApp), {
+    const webhooks = yield* Option.match(github.app, {
       onNone: () => Effect.succeed(Layer.empty),
-      onSome: (app) =>
+      onSome: ({ app }) =>
         webhookEndpoint(
           instances,
           Context.get(context, PollingTriggers),
@@ -376,7 +308,7 @@ const start = Effect.fnUntraced(function* (
           operator,
           configurationEditor,
           catalog: Layer.mergeAll(
-            Layer.succeed(GitHubIdentity, Context.get(github, GitHubIdentity)),
+            Layer.succeed(GitHubIdentity, Context.get(context, GitHubIdentity)),
             Layer.succeed(GitHubPolling, Context.get(context, GitHubPolling)),
             Layer.succeed(GitHubFiles, Context.get(context, GitHubFiles)),
             Layer.succeed(GitHubBlobs, Context.get(context, GitHubBlobs)),

@@ -1,15 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
 import { jsonKey } from "@usine/core/json-key";
 import { RepositoryName } from "@usine/core/repository";
-import { DateTime, Effect, Fiber, Layer, Redacted, type Schema } from "effect";
+import { DateTime, Effect, Fiber, Layer, Logger, Option, Redacted, Schema } from "effect";
 import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
-import type { TokenSource } from "../../src/error.ts";
+import { GitHubTokenUnavailableError, type TokenSource } from "../../src/error.ts";
 import { GitHubIdentity } from "../../src/identity/identity.ts";
 import { personalIdentityLayer } from "../../src/identity/personal.ts";
-import { PersonalToken } from "../../src/identity/token.ts";
+import { type GhTokenVariable, PersonalToken } from "../../src/identity/token.ts";
 import { AppSlug } from "../../src/installation.ts";
 
+const isTokenError = Schema.is(GitHubTokenUnavailableError);
 const octocat = { login: "octocat", id: 583231, type: "User" };
 const scopes = { "x-oauth-scopes": "gist, read:org, repo, workflow", etag: '"user-1"' };
 
@@ -27,18 +28,23 @@ interface Sent {
 
 /**
  * Builds a personal identity whose token reads return `tokens` in turn, the last one again once
- * they run out, and whose GitHub answers with `respond`.
+ * they run out, and whose GitHub answers with `respond`. A token that is an error fails its read.
  */
 const personal = (
   respond: (request: HttpClientRequest.HttpClientRequest) => Response,
-  tokens: ReadonlyArray<string> = ["gho_first"],
+  tokens: ReadonlyArray<string | GitHubTokenUnavailableError> = ["gho_first"],
   source: TokenSource = "gh",
+  ghVariable: Option.Option<GhTokenVariable> = Option.none(),
 ) => {
   const sent: Array<Sent> = [];
   let reads = 0;
   const token = Layer.succeed(PersonalToken)({
     source,
-    read: Effect.sync(() => Redacted.make(tokens[Math.min(reads++, tokens.length - 1)] ?? "")),
+    ghVariable,
+    read: Effect.suspend(() => {
+      const next = tokens[Math.min(reads++, tokens.length - 1)] ?? "";
+      return isTokenError(next) ? Effect.fail(next) : Effect.succeed(Redacted.make(next));
+    }),
   });
   const http = Layer.succeed(
     HttpClient.HttpClient,
@@ -74,7 +80,6 @@ describe("personal identity", () => {
       assert.strictEqual(writer._tag, "PersonalWriter");
       if (writer._tag === "PersonalWriter") {
         assert.deepStrictEqual(writer.account, { login: "octocat", id: 583231 });
-        assert.strictEqual(writer.source, "gh");
       }
       assert.strictEqual(Redacted.value(token.value), "gho_first");
       assert.strictEqual(checkRuns.post, "unavailable");
@@ -140,12 +145,10 @@ describe("personal identity", () => {
 
   it.effect("reads the token again after 60 seconds and keeps an unchanged account", () =>
     Effect.gen(function* () {
-      const { sent, reads, provide } = personal(
-        (request) =>
-          request.headers["if-none-match"] === '"user-1"'
-            ? new Response(null, { status: 304 })
-            : json(octocat, 200, scopes),
-        ["gho_first", "gho_refreshed"],
+      const { sent, reads, provide } = personal((request) =>
+        request.headers["if-none-match"] === '"user-1"'
+          ? new Response(null, { status: 304 })
+          : json(octocat, 200, scopes),
       );
       const tokens = yield* Effect.gen(function* () {
         const identity = yield* GitHubIdentity;
@@ -156,14 +159,130 @@ describe("personal identity", () => {
         const rechecked = yield* identity.token;
         return [early, cached, rechecked].map(({ value }) => Redacted.value(value));
       }).pipe(provide);
-      assert.deepStrictEqual(tokens, ["gho_first", "gho_first", "gho_refreshed"]);
+      assert.deepStrictEqual(tokens, ["gho_first", "gho_first", "gho_first"]);
       assert.strictEqual(reads(), 2);
       assert.deepStrictEqual(
         sent.map(({ authorization, ifNoneMatch }) => [authorization, ifNoneMatch]),
         [
           ["Bearer gho_first", undefined],
-          ["Bearer gho_refreshed", '"user-1"'],
+          ["Bearer gho_first", '"user-1"'],
         ],
+      );
+    }),
+  );
+
+  it.effect("checks the scopes of a new token with a full read", () =>
+    Effect.gen(function* () {
+      const { sent, provide } = personal(
+        (request) =>
+          request.headers.authorization === "Bearer gho_first"
+            ? json(octocat, 200, scopes)
+            : json(octocat, 200, { "x-oauth-scopes": "gist, read:org", etag: '"user-1"' }),
+        ["gho_first", "gho_narrow"],
+      );
+      const error = yield* Effect.gen(function* () {
+        const identity = yield* GitHubIdentity;
+        yield* TestClock.adjust("61 seconds");
+        return yield* identity.token.pipe(Effect.flip);
+      }).pipe(provide);
+      assert.strictEqual(error._tag, "GitHubTokenUnavailableError");
+      if (error._tag === "GitHubTokenUnavailableError")
+        assert.strictEqual(error.reason, "missing-repo-scope");
+      assert.deepStrictEqual(
+        sent.map(({ ifNoneMatch }) => ifNoneMatch),
+        [undefined, undefined],
+      );
+    }),
+  );
+
+  it.effect("keeps the token it has while a check can't reach GitHub or gh", () =>
+    Effect.gen(function* () {
+      let down = false;
+      const timedOut = GitHubTokenUnavailableError.make({
+        source: "gh",
+        reason: "gh-failed",
+        message: "gh auth token didn't finish within 10 seconds.",
+      });
+      const { reads, provide } = personal(
+        (request) => (down ? json({ message: "Server Error" }, 502) : userOnly(request)),
+        ["gho_first", timedOut, "gho_first"],
+      );
+      const tokens = yield* Effect.gen(function* () {
+        const identity = yield* GitHubIdentity;
+        const kept: Array<string> = [];
+        // gh times out, then GitHub fails: each check keeps the token and waits 15 seconds.
+        yield* TestClock.adjust("61 seconds");
+        kept.push(Redacted.value((yield* identity.token).value));
+        kept.push(Redacted.value((yield* identity.token).value));
+        down = true;
+        yield* TestClock.adjust("15 seconds");
+        kept.push(Redacted.value((yield* identity.token).value));
+        return kept;
+      }).pipe(provide);
+      assert.deepStrictEqual(tokens, ["gho_first", "gho_first", "gho_first"]);
+      assert.strictEqual(reads(), 3);
+    }),
+  );
+
+  it.effect("fails token reads for 15 seconds after GitHub rejects the token", () =>
+    Effect.gen(function* () {
+      let revoked = false;
+      const { reads, provide } = personal((request) =>
+        revoked ? json({ message: "Bad credentials" }, 401) : userOnly(request),
+      );
+      const [first, second, retried] = yield* Effect.gen(function* () {
+        const identity = yield* GitHubIdentity;
+        revoked = true;
+        yield* TestClock.adjust("61 seconds");
+        const first = yield* identity.token.pipe(Effect.flip);
+        const second = yield* identity.token.pipe(Effect.flip);
+        yield* TestClock.adjust("15 seconds");
+        const retried = yield* identity.token.pipe(Effect.flip);
+        return [first, second, retried] as const;
+      }).pipe(provide);
+      for (const error of [first, second, retried]) {
+        assert.strictEqual(error._tag, "GitHubTokenUnavailableError");
+        if (error._tag === "GitHubTokenUnavailableError")
+          assert.strictEqual(error.reason, "rejected");
+      }
+      // The build, the check after 60 seconds, and the check 15 seconds later.
+      assert.strictEqual(reads(), 3);
+    }),
+  );
+
+  it.effect("warns at build about a token without the workflow scope", () =>
+    Effect.gen(function* () {
+      const warnings: Array<string> = [];
+      const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+        if (logLevel === "Warn")
+          warnings.push(String(Array.isArray(message) ? message[0] : message));
+      });
+      const { provide } = personal(() =>
+        json(octocat, 200, { "x-oauth-scopes": "gist, read:org, repo" }),
+      );
+      yield* Effect.service(GitHubIdentity).pipe(provide, Effect.provide(Logger.layer([logger])));
+      assert.isTrue(
+        warnings.some((warning) =>
+          warning.includes(
+            "The token from gh lacks the workflow scope, so GitHub refuses pushes that change files in .github/workflows. Run gh auth refresh --scopes workflow.",
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("tells the operator to replace GH_TOKEN, not to sign in to gh, when gh reads it", () =>
+    Effect.gen(function* () {
+      const { provide } = personal(
+        () => json({ message: "Bad credentials" }, 401),
+        ["ghp_variable"],
+        "gh",
+        Option.some("GH_TOKEN"),
+      );
+      const error = yield* Effect.service(GitHubIdentity).pipe(provide, Effect.flip);
+      assert.strictEqual(
+        error.message,
+        "GitHub rejected GH_TOKEN, which gh reads: Bad credentials. Replace GH_TOKEN, or unset it to use your gh login, and restart usine.",
       );
     }),
   );

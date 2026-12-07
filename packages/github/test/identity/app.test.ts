@@ -2,8 +2,9 @@ import { assert, describe, it } from "@effect/vitest";
 import type { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { BotAccount, BotLogin, BotUserId } from "@usine/core/worker";
-import { DateTime, Effect, Layer, Redacted } from "effect";
+import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { CoveredProject, ProjectNotInstalledError } from "../../src/access.ts";
+import { GitHubApiError } from "../../src/error.ts";
 import { GitHubApp } from "../../src/github-app.ts";
 import { appIdentityLayer } from "../../src/identity/app.ts";
 import { GitHubIdentity } from "../../src/identity/identity.ts";
@@ -66,17 +67,28 @@ const appIdentity = (
         );
       }),
     workerToken: (project, permissions) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         mints.push([project.repository, permissions]);
-        return InstallationToken.make({
-          value: Redacted.make(`ghs_${permissions}`),
-          expiresAt: DateTime.makeUnsafe(3_600_000),
-          scope: SingleRepository.make({
-            repository: project.repository,
-            repositoryId: project.repositoryId,
-            permissions,
+        if (!installed.has(project.repository))
+          return Effect.fail(
+            GitHubApiError.make({
+              operation: "mint-worker-token",
+              status: Option.some(422),
+              message:
+                "GitHub returned HTTP status 422: There is at least one repository that does not exist or is not accessible to the parent installation.",
+            }),
+          );
+        return Effect.succeed(
+          InstallationToken.make({
+            value: Redacted.make(`ghs_${permissions}`),
+            expiresAt: DateTime.makeUnsafe(3_600_000),
+            scope: SingleRepository.make({
+              repository: project.repository,
+              repositoryId: project.repositoryId,
+              permissions,
+            }),
           }),
-        });
+        );
       }),
     installationUrl: Effect.die("unused installation URL"),
     configureWebhook: () => Effect.die("unused webhook configuration"),
@@ -175,5 +187,24 @@ describe("App identity", () => {
           [added, "write"],
         ]);
       }),
+  );
+
+  it.effect("reads coverage again after GitHub refuses a token for a covered repository", () =>
+    Effect.gen(function* () {
+      const installed = new Set([covered]);
+      const { coverageReads, provide } = appIdentity(installed);
+      const [refused, missing] = yield* Effect.gen(function* () {
+        const identity = yield* GitHubIdentity;
+        yield* identity.repositoryToken(covered, "write");
+        // The repository leaves the installation while the coverage is cached.
+        installed.delete(covered);
+        const refused = yield* identity.repositoryToken(covered, "write").pipe(Effect.flip);
+        const missing = yield* identity.repositoryToken(covered, "write").pipe(Effect.flip);
+        return [refused, missing] as const;
+      }).pipe(provide);
+      assert.strictEqual(refused._tag, "GitHubApiError");
+      assert.strictEqual(missing._tag, "RepositoryUnreachableError");
+      assert.deepStrictEqual(coverageReads, [[covered], [covered]]);
+    }),
   );
 });

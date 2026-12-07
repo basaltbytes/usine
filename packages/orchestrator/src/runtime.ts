@@ -29,9 +29,11 @@ import { hostLoginLockLayer } from "@usine/executor";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import {
   type AppAuthenticationError,
+  type AppCredentials,
+  type AppId,
   type AppSlug,
   GitHubApp,
-  type GitHubCredentials,
+  GitHubCredentials,
 } from "@usine/github/github-app";
 import type { GitHubError, GitHubIdentity } from "@usine/github/identity";
 import { appIdentityLayer } from "@usine/github/identity/app";
@@ -41,7 +43,7 @@ import { GitHubItemWriter } from "@usine/github/item-writer";
 import { GitHubMerges } from "@usine/github/merge";
 import { GitHubLabelWriter } from "@usine/github/label-writer";
 import { GitHubPolling } from "@usine/github/polling";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import type { SqlClient } from "effect/sql";
 import { gitHubCredentialLayer } from "./credentials.ts";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
@@ -60,6 +62,8 @@ import { PollingTriggers } from "./polling-triggers.ts";
 import { ScheduleTriggers } from "./schedule-triggers.ts";
 import { triggerConditionLayer } from "./trigger-condition.ts";
 import { workerEngineLayer } from "./worker-engine.ts";
+
+export { GitHubAppRequiredError } from "./worker-engine.ts";
 import { sqliteWalkthroughReviewStoreLayer } from "./walkthrough-review/sqlite.ts";
 import { WorkerStatus } from "./worker-status.ts";
 
@@ -104,18 +108,17 @@ export const engineItemChecksLayer = <E, R>(
   ).pipe(Layer.provide(github));
 
 /**
- * Provides the App identity from the App's credentials: `GitHubApp`, and the `GitHubIdentity` that
- * acts as it. Imports the signing key when built, which can fail with `AppAuthenticationError`.
+ * Provides the instance's GitHub App from its credentials. Imports the signing key when built,
+ * which can fail with `AppAuthenticationError`.
  */
-export const appGitHubLayer: Layer.Layer<
-  GitHubApp | GitHubIdentity,
-  AppAuthenticationError,
-  GitHubCredentials
-> = appIdentityLayer.pipe(
-  Layer.provideMerge(
-    GitHubApp.layer.pipe(Layer.provide(externalHttpClientLayer), Layer.provide(NodeServices.layer)),
-  ),
-);
+export const gitHubAppLayer = (
+  credentials: AppCredentials,
+): Layer.Layer<GitHubApp, AppAuthenticationError> =>
+  GitHubApp.layer.pipe(
+    Layer.provide(Layer.succeed(GitHubCredentials, credentials)),
+    Layer.provide(externalHttpClientLayer),
+    Layer.provide(NodeServices.layer),
+  );
 
 /**
  * Provides a personal identity: usine acts on GitHub as the account of the operator's token, from
@@ -131,17 +134,35 @@ export const personalGitHubLayer = (
     Layer.provide(NodeServices.layer),
   );
 
+/** The instance's GitHub App, when the identity is the App. */
+export interface RuntimeApp {
+  readonly app: GitHubApp["Service"];
+  /** The App's ID, which labels the instance's SSH containers and Cloudflare sandboxes. */
+  readonly id: AppId;
+}
+
+/** How a runtime acts on GitHub: its identity, and the App when the identity is the App. */
+export interface RuntimeGitHub {
+  readonly identity: Layer.Layer<GitHubIdentity>;
+  /** The App, for webhook delivery hints and the labels of SSH and Cloudflare Workers. */
+  readonly app: Option.Option<RuntimeApp>;
+}
+
+/** Returns the GitHub of a runtime that acts as `app`, the GitHub App with the ID `id`. */
+export const appRuntimeGitHub = (app: GitHubApp["Service"], id: AppId): RuntimeGitHub => ({
+  identity: appIdentityLayer.pipe(Layer.provide(Layer.succeed(GitHubApp, app))),
+  app: Option.some({ app, id }),
+});
+
 /**
  * Provides the full Node composition for one factory: trigger streams, the durable engine, Worker
- * execution, and the operator surface. `github` provides the instance's `GitHubIdentity`; with the
- * App identity, it also provides `GitHubApp`, for webhook delivery hints, and `GitHubCredentials`,
- * which SSH and Cloudflare Workers need. Requires `CurrentInstance`. Installs the process-wide HTTP
- * dispatcher before it builds anything else.
+ * execution, and the operator surface, acting on GitHub as `github`. Requires `CurrentInstance`.
+ * Installs the process-wide HTTP dispatcher before it builds anything else.
  */
-export const runtimeLayer = <E>(
+export const runtimeLayer = (
   instanceDirectory: InstanceDirectory,
   instanceId: InstanceId,
-  github: Layer.Layer<GitHubIdentity, E>,
+  { identity: github, app }: RuntimeGitHub,
   database: Layer.Layer<
     RunDatabase | StepOutputStore | TranscriptCodec | SqlClient.SqlClient,
     EnginePersistenceError
@@ -181,6 +202,7 @@ export const runtimeLayer = <E>(
         startup.agents.map(({ harness, model, effort }) =>
           BrainSpec.make({ harness, model, effort }),
         ),
+        Option.map(app, ({ id }) => id),
         database,
       );
     }),
@@ -262,6 +284,11 @@ export const runtimeLayer = <E>(
         merges,
         supervisorPlacement,
         sqliteWalkthroughReviewStoreLayer.pipe(Layer.provide(database)),
+        // Webhook delivery hints read the App; without one, their source logs why it's idle.
+        Option.match(app, {
+          onNone: () => Layer.empty,
+          onSome: ({ app: service }) => Layer.succeed(GitHubApp, service),
+        }),
       ),
     ),
   );

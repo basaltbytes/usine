@@ -4,6 +4,7 @@ import {
   Effect,
   Fiber,
   Layer,
+  Option,
   PlatformError,
   Redacted,
   Sink,
@@ -91,6 +92,23 @@ describe("personal token", () => {
       assert.deepStrictEqual(tokens.map(Redacted.value), ["gho_fromgh", "gho_fromgh"]);
       const command = ["gh", "auth", "token", "--hostname", "github.com"];
       assert.deepStrictEqual(runs, [command, command]);
+    }),
+  );
+
+  it.effect("knows when gh reads GH_TOKEN or GITHUB_TOKEN instead of its stored login", () =>
+    Effect.gen(function* () {
+      const variables = yield* Effect.forEach(
+        [{}, { GITHUB_TOKEN: "ghp_second" }, { GITHUB_TOKEN: "ghp_second", GH_TOKEN: "ghp_first" }],
+        (env) =>
+          PersonalToken.use((token) => Effect.succeed(token.ghVariable)).pipe(
+            withToken(env, { stdout: "ghp_first\n", stderr: "", exitCode: 0 }).provide,
+          ),
+      );
+      assert.deepStrictEqual(variables, [
+        Option.none(),
+        Option.some("GITHUB_TOKEN"),
+        Option.some("GH_TOKEN"),
+      ]);
     }),
   );
 

@@ -4,7 +4,7 @@ import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { BotAccount } from "@usine/core/worker";
 import { type Brand, Context, type Effect, type Redacted, Schema } from "effect";
-import { type GitHubError, TokenSource } from "../error.ts";
+import type { GitHubError } from "../error.ts";
 import { AppSlug, RepositoryId } from "../installation.ts";
 
 /** How an instance acts on GitHub: as its GitHub App, or as the operator's own account. */
@@ -43,8 +43,6 @@ export class PersonalWriter extends Schema.TaggedClass<
   Brand.Brand<"@usine/github/identity/PersonalWriter">
 >("@usine/github/GitHubWriter/PersonalWriter")("PersonalWriter", {
   account: Schema.Struct({ login: OperatorLogin, id: GitHubUserId }),
-  /** Where the token was read. */
-  source: TokenSource,
 }) {}
 
 /** The account that usine's writes and Attempt commits appear under. */
@@ -63,7 +61,12 @@ export class CheckRunAccess extends Schema.Class<
   post: Schema.Literals(["granted", "withheld", "unavailable"]),
   /** CI states leave out the check runs that these Apps posted (ADR 0011). */
   ownApps: Schema.Array(AppSlug),
-}) {}
+}) {
+  /** Returns whether the App `slug`, the poster of a check run, is one of usine's own. */
+  owns(slug: string | undefined): boolean {
+    return this.ownApps.some((own) => own === slug);
+  }
+}
 
 /** A registry repository that the identity can read and push to. */
 export class ReachableRepository extends Schema.TaggedClass<

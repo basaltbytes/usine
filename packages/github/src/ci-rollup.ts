@@ -3,8 +3,7 @@ import { Effect, Option, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { FAILED_CONCLUSIONS } from "./actions-log.ts";
 import { queryGraphql } from "./graphql.ts";
-import type { GitHubIdentity, GitHubToken } from "./identity/identity.ts";
-import type { AppSlug } from "./installation.ts";
+import type { CheckRunAccess, GitHubIdentity, GitHubToken } from "./identity/identity.ts";
 
 const ROLLUP_CONTEXT_LIMIT = 100;
 const RollupContext = Schema.Union([
@@ -20,10 +19,9 @@ const RollupContext = Schema.Union([
 ]);
 type RollupContext = typeof RollupContext.Type;
 
-/** Returns whether `context` is a check run that one of the Apps `slugs` posted. */
-const postedBy = (slugs: ReadonlyArray<AppSlug>) => (context: RollupContext | null) =>
-  context?.__typename === "CheckRun" &&
-  slugs.some((slug) => context.checkSuite?.app?.slug === slug);
+/** Returns whether `context` is a check run that one of usine's own Apps posted. */
+const postedBy = (access: CheckRunAccess) => (context: RollupContext | null) =>
+  context?.__typename === "CheckRun" && access.owns(context.checkSuite?.app?.slug);
 
 /**
  * Returns the rollup state of `contexts` in GitHub's terms: `FAILURE` when one failed, else
@@ -153,9 +151,9 @@ export const ciRollupState = Effect.fn("CiRollup.state")(function* (
   rollup: typeof StatusCheckRollup.Type | null,
 ) {
   if (rollup === null) return undefined;
-  const { ownApps } = yield* reader.identity.checkRuns;
+  const access = yield* reader.identity.checkRuns;
   const contexts = rollup.contexts;
-  if (contexts === undefined || rollup.state === "SUCCESS" || ownApps.length === 0)
+  if (contexts === undefined || rollup.state === "SUCCESS" || access.ownApps.length === 0)
     return rollup.state;
   const remaining = yield* remainingContexts(reader, token, repository, head, contexts);
   if (Option.isNone(remaining)) {
@@ -166,9 +164,9 @@ export const ciRollupState = Effect.fn("CiRollup.state")(function* (
     return rollup.state;
   }
   const nodes = [...contexts.nodes, ...remaining.value];
-  if (!nodes.some(postedBy(ownApps))) return rollup.state;
+  if (!nodes.some(postedBy(access))) return rollup.state;
   const others = nodes.filter(
-    (node): node is RollupContext => node !== null && !postedBy(ownApps)(node),
+    (node): node is RollupContext => node !== null && !postedBy(access)(node),
   );
   const state = rollupState(others);
   yield* Effect.logInfo("Left out the check runs that usine posted from the CI state", {

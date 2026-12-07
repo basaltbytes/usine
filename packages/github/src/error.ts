@@ -155,14 +155,15 @@ export type GitHubError = typeof GitHubError.Type;
  * Returns whether GitHub gave a definite response that a retry won't change: no usable
  * installation, a missing permission, a token that the operator must replace, or a 4xx status
  * other than 408 and 429 (for example, 422 for an ungranted permission or 403 for a suspended
- * installation). Send failures, server errors, rate limits, and responses that break GitHub's API
+ * installation). Send failures, server errors, rate limits, a `gh auth token` run that failed
+ * without saying why (`gh-failed`, such as a timeout), and responses that break GitHub's API
  * contract aren't refusals.
  */
 export const isRefusal = (error: GitHubError): boolean =>
   Match.valueTags(error, {
     InstallationDiscoveryError: () => true,
     AppPermissionError: () => true,
-    GitHubTokenUnavailableError: () => true,
+    GitHubTokenUnavailableError: ({ reason }) => reason !== "gh-failed",
     GitHubApiError: ({ status }) =>
       Option.exists(status, (code) => code >= 400 && code < 500 && code !== 408 && code !== 429),
     GitHubRateLimitError: () => false,

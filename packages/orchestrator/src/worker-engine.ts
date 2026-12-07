@@ -5,41 +5,50 @@ import { localSqliteLayer } from "@usine/engine/local-sqlite";
 import type { UsineConfig } from "@usine/config/factory";
 import type { BrainSpec } from "@usine/core/agent/brain";
 import type { InstanceDirectory, InstanceId } from "@usine/core/instance";
-import { GitHubCredentials } from "@usine/github/github-app";
-import { Effect, Layer, Option } from "effect";
+import type { AppId } from "@usine/github/github-app";
+import { type Brand, Effect, Layer, Option, Schema } from "effect";
 import { cloudflareWorkersOf, layer as cloudflareLayer } from "./cloudflare.ts";
 import { layer as localLayer } from "./local.ts";
 import { UnsupportedWorkerError } from "./scheduler/scheduler.ts";
 import { layer as sshLayer, sshWorkerRecordsDirectory, sshWorkersOf } from "./ssh.ts";
 
+/** The error when SSH or Cloudflare Workers run without a GitHub App, whose ID labels them. */
+export class GitHubAppRequiredError extends Schema.TaggedError<
+  GitHubAppRequiredError,
+  Brand.Brand<"@usine/orchestrator/worker-engine/GitHubAppRequiredError">
+>("@usine/orchestrator/GitHubAppRequiredError")("GitHubAppRequiredError", {
+  /** The kind of every configured Worker. */
+  kind: Schema.Literals(["ssh", "cloudflare"]),
+}) {}
+
 /**
  * Returns the label of the instance that owns SSH containers and Cloudflare sandboxes: the GitHub
- * App, the instance's identity (ADR 0011). The server refuses these Workers without the App's
- * credentials, so their absence here is a defect.
+ * App, the instance's identity (ADR 0011).
  */
-const appInstance = Effect.gen(function* () {
-  const credentials = yield* Effect.serviceOption(GitHubCredentials);
-  if (Option.isNone(credentials))
-    return yield* Effect.die(
-      "SSH and Cloudflare Workers need the GitHub App's credentials, which are absent",
-    );
-  return `github-app-${String(credentials.value.appId)}`;
-});
+const appInstance = (app: Option.Option<AppId>, kind: "ssh" | "cloudflare") =>
+  Option.match(app, {
+    onNone: () =>
+      Effect.logError("Refused SSH or Cloudflare Workers without a GitHub App", { kind }).pipe(
+        Effect.andThen(GitHubAppRequiredError.make({ kind })),
+      ),
+    onSome: (id) => Effect.succeed(`github-app-${String(id)}`),
+  });
 
 /**
  * Provides the engine for the Workers in `config`: the SSH executor if every Worker is `ssh`, the
  * Cloudflare executor if every Worker is `cloudflare`, otherwise the local one. Fails at startup
  * with `UnsupportedWorkerError` naming the first `exe.dev` Worker, which no executor runs, and
  * otherwise the first Worker whose kind differs from the selected executor's. The SSH and
- * Cloudflare executors read `GitHubCredentials` from the context. The SSH executor labels its
- * Attempt containers with `instanceId`, so that instances that share the GitHub App and a machine
- * keep each other's.
+ * Cloudflare executors label their machines with `app`, the ID of the GitHub App, and fail with
+ * `GitHubAppRequiredError` without one. The SSH executor labels its Attempt containers with
+ * `instanceId` too, so that instances that share the GitHub App and a machine keep each other's.
  */
 export const workerEngineLayer = (
   instanceDirectory: InstanceDirectory,
   instanceId: InstanceId,
   config: UsineConfig,
   brains: ReadonlyArray<BrainSpec>,
+  app: Option.Option<AppId>,
   database: Layer.Layer<
     RunDatabase | StepOutputStore | TranscriptCodec,
     EnginePersistenceError
@@ -58,7 +67,7 @@ export const workerEngineLayer = (
       }
       const ssh = sshWorkersOf(config);
       if (ssh.length === config.workers.length) {
-        const instance = yield* appInstance;
+        const instance = yield* appInstance(app, "ssh");
         yield* Effect.logInfo("Running Attempts on SSH Workers", {
           workers,
           instance,
@@ -87,7 +96,7 @@ export const workerEngineLayer = (
         );
       }
       if (cloudflareWorkersOf(config).length === config.workers.length) {
-        const instance = yield* appInstance;
+        const instance = yield* appInstance(app, "cloudflare");
         yield* Effect.logInfo("Running Attempts in Cloudflare sandboxes", {
           workers,
           instance,

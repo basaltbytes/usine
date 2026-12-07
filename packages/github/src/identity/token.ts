@@ -1,4 +1,4 @@
-import { Config, Context, Effect, Layer, Option, Redacted, Stream } from "effect";
+import { Config, Context, Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   GitHubTokenUnavailableError,
@@ -11,11 +11,17 @@ const GH_TIMEOUT = "10 seconds";
 /** The longest part of gh's error output that a message quotes, in characters. */
 const GH_ERROR_EXCERPT = 200;
 
+/** A variable that gh reads instead of its stored login, in this order of precedence. */
+export const GhTokenVariable = Schema.Literals(["GH_TOKEN", "GITHUB_TOKEN"]);
+export type GhTokenVariable = typeof GhTokenVariable.Type;
+
 /** The operator's GitHub token, for a personal identity. */
 export class PersonalToken extends Context.Service<
   PersonalToken,
   {
     readonly source: TokenSource;
+    /** With `gh`, the variable that gh prints instead of its stored login, when one is set. */
+    readonly ghVariable: Option.Option<GhTokenVariable>;
     /**
      * Reads the current token: the variable's value, or `gh auth token` run again. Errors never
      * contain the token or gh's standard output.
@@ -87,6 +93,7 @@ export const personalTokenLayer: Layer.Layer<
       yield* Effect.logInfo("Reading the personal GitHub token from USINE_GITHUB_TOKEN");
       return PersonalToken.of({
         source: "environment",
+        ghVariable: Option.none(),
         read:
           token === ""
             ? Effect.fail(
@@ -143,7 +150,21 @@ export const personalTokenLayer: Layer.Layer<
       ),
       Effect.withSpan("PersonalToken.read", { attributes: { source: "gh" } }),
     );
-    yield* Effect.logInfo("Reading the personal GitHub token from gh");
-    return PersonalToken.of({ source: "gh", read: run });
+    // gh prints the first of these variables that the server's environment sets, if any.
+    const set = yield* Effect.forEach(GhTokenVariable.literals, (name) =>
+      Config.option(Config.Redacted(name)).pipe(
+        Effect.orDie,
+        Effect.map((value) => (Option.isSome(value) ? Option.some(name) : Option.none())),
+      ),
+    );
+    const ghVariable = Option.firstSomeOf(set);
+    yield* Option.match(ghVariable, {
+      onNone: () => Effect.logInfo("Reading the personal GitHub token from gh"),
+      onSome: (name) =>
+        Effect.logInfo(`Reading the personal GitHub token from gh, which uses ${name}`, {
+          variable: name,
+        }),
+    });
+    return PersonalToken.of({ source: "gh", ghVariable, read: run });
   }),
 );

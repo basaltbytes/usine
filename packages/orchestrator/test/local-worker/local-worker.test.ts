@@ -1004,7 +1004,6 @@ describe("local worker", () => {
           writer: Effect.succeed(
             PersonalWriter.make({
               account: { login: OperatorLogin.make("octocat"), id: GitHubUserId.make(583231) },
-              source: "gh",
             }),
           ),
         });

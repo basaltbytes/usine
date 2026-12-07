@@ -3,6 +3,7 @@ import { DateTime, Deferred, Effect, Fiber, Layer, Option, Result, Schema } from
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { GitHubChecks, PendingCheck, PendingCheckReport } from "../../src/checks.ts";
+import { testIdentityLayer } from "../support/identity.ts";
 import { head, identityLayer, json, repository, withClient } from "./support.ts";
 
 const timeoutAt = DateTime.makeUnsafe("2026-11-05T20:25:00Z");
@@ -259,6 +260,28 @@ it.effect("reads unfinished check runs and pending commit statuses with their Ac
                 { context: "docs", state: "success", description: null },
               ],
             }),
+      ),
+    ),
+  ),
+);
+
+it.effect("keeps every unfinished check run without an App of usine's own", () =>
+  Effect.gen(function* () {
+    const checks = yield* (yield* GitHubChecks).unfinishedChecks(repository, head);
+    assert.deepStrictEqual(
+      checks.map(({ name }) => name),
+      ["usine/walkthrough"],
+    );
+  }).pipe(
+    Effect.provide(
+      withClient(
+        (url) =>
+          url.includes("check-runs")
+            ? pendingRuns([
+                { ...runningCheck("usine/walkthrough"), app: { slug: "usine-basaltbytes" } },
+              ])
+            : json({ statuses: [] }),
+        testIdentityLayer({ post: "unavailable", ownApps: [] }),
       ),
     ),
   ),
