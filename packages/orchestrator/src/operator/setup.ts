@@ -1,5 +1,6 @@
 import { RepositoryName } from "@usine/core/repository";
 import { GitHubAccount } from "@usine/github/account";
+import { AccessProblem } from "@usine/github/diagnosis";
 import { type Brand, Schema } from "effect";
 
 /** The registry before the App exists: its repositories, and the account that owns each. */
@@ -9,18 +10,23 @@ const RegistryOwners = {
   repositories: Schema.Array(RepositoryName),
 };
 
+/** The access problems of registry repositories that don't stop setup. */
+const Warnings = { problems: Schema.Array(AccessProblem) };
+
 export const SetupState = Schema.Union([
   Schema.TaggedStruct("NoApp", RegistryOwners),
   Schema.TaggedStruct("MissingKey", { message: Schema.String, ...RegistryOwners }),
-  Schema.TaggedStruct("NeedsInstallation", {
-    url: Schema.String,
-    message: Schema.String,
-  }),
+  /**
+   * The App can't work on any registry repository: a problem affects every repository, or no
+   * registry repository is covered.
+   */
+  Schema.TaggedStruct("NeedsInstallation", { problems: Schema.NonEmptyArray(AccessProblem) }),
   Schema.TaggedStruct("Repositories", {
     signIn: Schema.Boolean,
     github: Schema.Boolean,
+    ...Warnings,
   }),
-  Schema.TaggedStruct("Ready", {}),
+  Schema.TaggedStruct("Ready", Warnings),
 ]);
 export type SetupState = typeof SetupState.Type;
 
