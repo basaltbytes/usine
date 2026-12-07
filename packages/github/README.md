@@ -64,6 +64,14 @@ Call `GitHubApp.projectAccess(registry)` before scheduling. Each result is a `Co
 
 Pass a `CoveredProject` and the attempt's loop permission level to `GitHubApp.workerToken`. If GitHub's response doesn't confirm that the token covers exactly that repo ID, it fails with `InvalidGitHubResponseError`. `WORKER_TOKEN_PERMISSIONS` lists each level's permissions: a `write` token includes `contents: write` and, when the installation grants it, `workflows: write`, so it can push code and workflow files. For a `write` token, `workerToken` reads the installation's permissions before each mint, so a later change to Workflows applies to the next token, including the hourly renewal inside a running attempt. A `read` token has `contents: read` and omits `workflows`, so it can't push, and keeps `pull_requests: write` and `issues: write` for reviews and comments.
 
+## Diagnose App access
+
+`GitHubAccessInspector` from `/diagnosis` checks what the App can reach. `inspect(registry)` reads `GET /app`, the App's installations and pending installation requests, the repositories of its only installation, the type of each registry owner, and up to 20 registry repositories that the installation doesn't list. It returns an `AccessReport` with the registry repositories that the installation covers and an `AccessProblem` for each reason it can't reach the others, such as `AppOwnedByOtherAccount` when a personal account owns the App and an organization owns the repository. A `401` or `404` on `GET /app` returns a report with `AppCredentialsRejected` instead of failing. Repository reads follow redirects, so a renamed repository is reported with its new name. The installation token requests only `metadata: read` and is reused until five minutes before it expires. Provide `GitHubAccessInspector.appLayer` with `GitHubCredentials` and an Effect HTTP client; it doesn't use `GitHubApp`.
+
+`classifyAccess(registry, facts)` is the pure classification behind `inspect`. `accessProblemCopy(problem)` returns a title, a detail with the cause and the fix, and a link to the GitHub page or guide section; `accessProblemText(problem)` joins them into one line of plain text. `accessProblemKey(problem)` is a stable key per problem and subject, and `problemRepositories(problem)` lists the registry repositories that a problem names.
+
+`/account` exports `GitHubAccount`, `repositoryOwners(registry)`, and `readAccount(login, token)`, which reads `GET /users/{login}` and never fails: GitHub's 404 gives `Missing`, and any other failure gives `Unknown`.
+
 ## Poll repository changes
 
 `GitHubPollingLayer` provides:
