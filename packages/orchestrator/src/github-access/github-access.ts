@@ -1,13 +1,17 @@
 import { InstanceScope } from "@usine/core/access";
 import { ChangeBus } from "@usine/core/changes";
 import { jsonKey } from "@usine/core/json-key";
+import { type RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import {
   type AccessInspectionError,
   AccessProblem,
   type AccessReport,
   GitHubAccessInspector,
   accessProblemKey,
+  accessProblemText,
+  problemRepositories,
 } from "@usine/github/diagnosis";
+import type { RepositoryUnreachableError } from "@usine/github/identity";
 import {
   Cause,
   Clock,
@@ -38,6 +42,10 @@ const HINT_DELAY = Duration.seconds(30);
 const HINT_FLOOR_MS = 5 * 60 * 1_000;
 /** The shortest wait for a rate limit's retry time. */
 const MIN_WAIT = Duration.seconds(1);
+/** The age up to which a report explains a repository without a new check, in milliseconds. */
+const EXPLAIN_FRESH_MS = 60 * 1_000;
+/** The longest wait for the check that an explanation runs. */
+const EXPLAIN_WAIT = Duration.seconds(20);
 
 /** The HTTP statuses of a GitHub refusal that an access problem can explain. */
 const REFUSED_STATUSES: ReadonlySet<number> = new Set([401, 403, 404]);
@@ -70,6 +78,19 @@ const encodeProblems = Schema.encodeSync(Schema.Array(AccessProblem));
 /** A key that changes whenever `problems` changes, including a problem's details. */
 export const problemsKey = (problems: ReadonlyArray<AccessProblem>): string =>
   jsonKey(encodeProblems(problems));
+
+/** Returns the first problem of `report` that names `repository`, compared without case. */
+const problemNaming = (
+  report: AccessReport,
+  repository: RepositoryName,
+): Option.Option<AccessProblem> => {
+  const name = canonicalRepositoryName(repository);
+  return Option.fromUndefinedOr(
+    report.problems.find((problem) =>
+      problemRepositories(problem).some((named) => canonicalRepositoryName(named) === name),
+    ),
+  );
+};
 
 /** The access checks that failed in a row since the last one that ended with a report. */
 export interface AccessCheckFailure {
@@ -129,6 +150,14 @@ export class GitHubAccess extends Context.Service<
      * a check that found no problem.
      */
     readonly hint: Effect.Effect<void>;
+    /**
+     * Returns the text of the problem that names `repository`, such as an App that can't be
+     * installed on the repository's owner, with its fix. Checks first when the latest report
+     * doesn't name the repository or is more than 60 seconds old, and waits at most 20 seconds
+     * for that check. Returns `None` when no problem names the repository, or when the check fails
+     * or takes longer.
+     */
+    readonly explain: (repository: RepositoryName) => Effect.Effect<Option.Option<string>>;
   }
 >()("@usine/orchestrator/github-access/github-access/GitHubAccess") {
   /**
@@ -322,12 +351,87 @@ export class GitHubAccess extends Context.Service<
           }
         }).pipe(Effect.withSpan("GitHubAccess.hint"));
 
+        const explain = Effect.fn("GitHubAccess.explain")(function* (repository: RepositoryName) {
+          yield* Effect.annotateCurrentSpan({ repository });
+          const { report } = yield* Ref.get(state);
+          const now = yield* Clock.currentTimeMillis;
+          const known = report.pipe(
+            Option.filter(
+              ({ checkedAt }) => now - DateTime.toEpochMillis(checkedAt) <= EXPLAIN_FRESH_MS,
+            ),
+            Option.flatMap((fresh) => problemNaming(fresh, repository)),
+          );
+          if (Option.isSome(known)) {
+            yield* Effect.logInfo("Explained a refused repository with the latest access check", {
+              repository,
+              problem: accessProblemKey(known.value),
+            });
+            return Option.some(accessProblemText(known.value));
+          }
+          // The check runs in the layer's scope: when the wait ends first, the check goes on and
+          // updates the report for the next explanation.
+          const checked = yield* Effect.exit(Effect.timeoutOption(check, EXPLAIN_WAIT));
+          if (Exit.isFailure(checked)) {
+            // The check logged its failure; this only says what the caller gets.
+            yield* Effect.logInfo(
+              "Could not explain a refused repository: the access check failed",
+              {
+                repository,
+                errorTag: Option.match(Cause.findErrorOption(checked.cause), {
+                  onNone: () => "Defect",
+                  onSome: ({ _tag }) => _tag,
+                }),
+              },
+            );
+            return Option.none<string>();
+          }
+          if (Option.isNone(checked.value)) {
+            yield* Effect.logInfo(
+              "Could not explain a refused repository: the access check took longer than 20 seconds",
+              { repository },
+            );
+            return Option.none<string>();
+          }
+          const found = problemNaming(checked.value.value, repository);
+          if (Option.isNone(found)) {
+            yield* Effect.logInfo("No GitHub access problem names the refused repository", {
+              repository,
+              problems: checked.value.value.problems.map(accessProblemKey),
+            });
+            return Option.none<string>();
+          }
+          yield* Effect.logInfo("Explained a refused repository with a new access check", {
+            repository,
+            problem: accessProblemKey(found.value),
+          });
+          return Option.some(accessProblemText(found.value));
+        });
+
         return {
           latest: Effect.map(Ref.get(state), ({ report }) => report),
           failure: Effect.map(Ref.get(state), ({ failure }) => failure),
           check,
           hint,
+          explain,
         };
       }),
     );
 }
+
+/**
+ * Returns the text that says why the GitHub identity can't use `error.repository`: the access
+ * problem that names the repository, when the instance has an App and `access` finds one, else
+ * the error's own message.
+ */
+export const unreachableMessage = (
+  access: Option.Option<GitHubAccess["Service"]>,
+  error: RepositoryUnreachableError,
+): Effect.Effect<string> =>
+  Option.match(access, {
+    onNone: () => Effect.succeed(error.message),
+    onSome: (monitor) =>
+      Effect.map(
+        monitor.explain(error.repository),
+        Option.getOrElse(() => error.message),
+      ),
+  });

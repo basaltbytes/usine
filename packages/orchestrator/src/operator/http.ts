@@ -790,6 +790,12 @@ export const OperatorApi = operatorApi.add(
           OpenApi.Description,
           "Returns how the instance acts on GitHub: `app` with the App's slug and bot account, or `personal` with the operator's login and where usine reads the token (`gh` or `environment` for `USINE_GITHUB_TOKEN`). It never returns a token. Returns 503 `BackendUnavailableError` in setup mode and when GitHub can't be read.",
         ),
+      HttpApiEndpoint.get("githubAccess", "/api/github/access", { success: GitHubAccessView })
+        .annotate(OpenApi.Summary, "Read GitHub access")
+        .annotate(
+          OpenApi.Description,
+          "Returns the latest check of the GitHub App, its installation, and each repository in the registry, without checking again: when it ended and the problems found. `checkedAt` is null before the first check ends, and with a personal identity, which has no App to check. Returns 503 `BackendUnavailableError` in setup mode.",
+        ),
       HttpApiEndpoint.get("overview", "/api/overview", { success: FactoryOverview })
         .annotate(OpenApi.Summary, "Read the instance overview")
         .annotate(

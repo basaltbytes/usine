@@ -1,8 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
-import type { RepositoryName } from "@usine/core/repository";
-import { type AccessProblem, AccessReport, GitHubAccessInspector } from "@usine/github/diagnosis";
+import { RepositoryName } from "@usine/core/repository";
+import {
+  type AccessProblem,
+  AccessReport,
+  GitHubAccessInspector,
+  accessProblemText,
+} from "@usine/github/diagnosis";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
 import { Context, DateTime, Duration, Effect, Fiber, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
@@ -13,9 +18,9 @@ import { instance, repository } from "./support/task.ts";
 
 /**
  * What the fake inspector answers: no problem, the incident, a 502, a rate limit until 10 minutes
- * after the check, a defect, or no problem after 5 seconds.
+ * after the check, a defect, no problem after 5 seconds, or nothing.
  */
-type Answer = "clear" | "problem" | "failure" | "rate-limit" | "defect" | "slow";
+type Answer = "clear" | "problem" | "failure" | "rate-limit" | "defect" | "slow" | "stuck";
 
 const incident = ownedByOtherAccount(repository);
 
@@ -50,6 +55,7 @@ const monitor = (answer: Ref.Ref<Answer>, inspections: Ref.Ref<ReadonlyArray<Rep
                 }
                 if (current === "defect") return yield* Effect.die("the inspector broke");
                 if (current === "slow") yield* Effect.sleep("5 seconds");
+                if (current === "stuck") return yield* Effect.never;
                 return AccessReport.make({
                   checkedAt,
                   problems: current === "problem" ? [incident] : [],
@@ -318,6 +324,85 @@ describe("GitHubAccess", () => {
       yield* Ref.set(answer, "clear");
       yield* access.check;
       yield* expectPublished(start, 2);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("GitHubAccess.explain", () => {
+  const explanation = Option.some(accessProblemText(incident));
+
+  /** Asserts what `access` explains for `name`. */
+  const expectExplanation = (
+    access: GitHubAccess["Service"],
+    name: RepositoryName,
+    expected: Option.Option<string>,
+  ) => Effect.map(access.explain(name), (explained) => assert.deepStrictEqual(explained, expected));
+
+  it.effect(
+    "explains a repository with the problem of a report up to 60 seconds old, without a check",
+    () =>
+      Effect.gen(function* () {
+        const { access, expectChecks } = yield* setup("problem");
+        yield* TestClock.adjust("59 seconds");
+        yield* expectExplanation(access, repository, explanation);
+        // Names are compared without case, as GitHub does.
+        yield* expectExplanation(access, RepositoryName.make("BasaltBytes/Usine"), explanation);
+        yield* expectChecks(1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("checks first when the latest report doesn't name the repository", () =>
+    Effect.gen(function* () {
+      const { access, answer, expectChecks } = yield* setup("clear");
+      yield* Ref.set(answer, "problem");
+      yield* expectExplanation(access, repository, explanation);
+      yield* expectChecks(2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("checks first when the latest report is more than 60 seconds old", () =>
+    Effect.gen(function* () {
+      const { access, answer, expectChecks, expectProblems } = yield* setup("problem");
+      // The check after 60 seconds fails, so the report of the first check gets older.
+      yield* Ref.set(answer, "failure");
+      yield* TestClock.adjust("61 seconds");
+      yield* expectChecks(2);
+      yield* expectProblems(Option.some([incident]));
+
+      yield* Ref.set(answer, "clear");
+      yield* expectExplanation(access, repository, Option.none());
+      yield* expectChecks(3);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("explains nothing when no problem names the repository", () =>
+    Effect.gen(function* () {
+      const { access, expectChecks } = yield* setup("problem");
+      yield* expectExplanation(access, RepositoryName.make("basaltbytes/other"), Option.none());
+      yield* expectChecks(2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("explains nothing when the check fails or ends in a defect", () =>
+    Effect.gen(function* () {
+      const { access, answer } = yield* setup("clear");
+      yield* Ref.set(answer, "failure");
+      yield* expectExplanation(access, repository, Option.none());
+      yield* Ref.set(answer, "defect");
+      yield* expectExplanation(access, repository, Option.none());
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("waits at most 20 seconds for the check", () =>
+    Effect.gen(function* () {
+      const { access, answer } = yield* setup("clear");
+      yield* Ref.set(answer, "stuck");
+      const explained = yield* Effect.forkChild(access.explain(repository));
+      yield* TestClock.adjust("19 seconds");
+      assert.isUndefined(explained.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      const result = yield* Fiber.join(explained);
+      assert.deepStrictEqual(result, Option.none());
     }).pipe(Effect.scoped),
   );
 });

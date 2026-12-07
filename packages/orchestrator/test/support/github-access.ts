@@ -5,6 +5,8 @@ import {
   AppIdentity,
   AppInstallationSuspended,
   AppOwnedByOtherAccount,
+  accessProblemText,
+  problemRepositories,
 } from "@usine/github/diagnosis";
 import { AppSlug } from "@usine/github/github-app";
 import { DateTime, Effect, Layer, Option } from "effect";
@@ -45,7 +47,7 @@ export const accessReport = (problems: AccessReport["problems"]) =>
 
 /**
  * A monitor whose latest report is `report`, after the failed checks `failure`; a check returns
- * the report.
+ * the report, and an explanation is the text of the report's problem that names the repository.
  */
 export const fixedGitHubAccess = (
   report: Option.Option<AccessReport>,
@@ -59,4 +61,15 @@ export const fixedGitHubAccess = (
       onSome: Effect.succeed,
     }),
     hint: Effect.void,
+    explain: (repository) =>
+      Effect.succeed(
+        report.pipe(
+          Option.flatMap(({ problems }) =>
+            Option.fromUndefinedOr(
+              problems.find((problem) => problemRepositories(problem).includes(repository)),
+            ),
+          ),
+          Option.map(accessProblemText),
+        ),
+      ),
   });

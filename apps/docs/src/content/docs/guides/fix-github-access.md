@@ -14,6 +14,11 @@ While usine runs, it checks the App, its installation, and each repository in th
 
 Each problem appears in **Needs attention** under **GitHub access**, with the cause, the fix, and a link that opens the GitHub page or the section of this guide where you make the fix in a new tab. Select **Details** in the entry's menu to read the whole text. The entry disappears at the next check after the fix.
 
+The same text, with the link, appears in two other places:
+
+- When the App can't read a repository of a conversation's scope, the supervisor's turn fails with the problem that names the repository. An attempt in that repository fails the same way. If the last check is more than a minute old, or doesn't name the repository, usine checks again first and waits up to 20 seconds for the result. When no problem names the repository, the failure says that the App installation has no access to it.
+- `usine status` prints the problems of the last check under its `github` line. See [`usine status`](/reference/cli/#usine-status).
+
 A **GitHub access** entry replaces the **Poll failed** and **Label preflight failed** entries of GitHub's 401, 403, and 404 answers for the repositories that it names, or for every repository when the problem stops every request of the App, such as a suspended installation. A member who can't see the entry, such as a project member for a problem of the whole instance, still sees those entries.
 
 When a check fails, for example because GitHub doesn't answer, usine keeps the last problems and checks again 1 minute later, then after 2, 4, and 8 minutes, and then every 15 minutes, or at the time that GitHub's rate limit gives. After three failed checks in a row, **Needs attention** shows **GitHub access checks failing** to instance admins. When checks have failed for 5 minutes since the last report with a problem, its **GitHub access** entries disappear, and the entries that they replaced show again.

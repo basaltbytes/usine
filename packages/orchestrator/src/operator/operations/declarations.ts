@@ -44,6 +44,7 @@ export interface WriteInputs {
   readonly workers: void;
   readonly configurationRepositories: void;
   readonly checkGitHubAccess: void;
+  readonly githubAccess: void;
 }
 
 export type WriteOperation = keyof WriteInputs;
@@ -109,6 +110,7 @@ export interface WriteLookups {
   readonly workers: never;
   readonly configurationRepositories: never;
   readonly checkGitHubAccess: never;
+  readonly githubAccess: never;
 }
 
 /** A write operation's target as the Operator found it. */
@@ -247,6 +249,7 @@ export const writeDeclarations: WriteDeclarations = {
   workers: { ...instance, grantable: false },
   configurationRepositories: { ...instance, grantable: false },
   checkGitHubAccess: { ...instance, grantable: false },
+  githubAccess: { ...instance, grantable: false },
 };
 
 /** Whether `name` is a write operation. */
