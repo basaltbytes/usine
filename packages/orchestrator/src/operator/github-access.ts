@@ -112,7 +112,7 @@ const blocksEveryRepository = (problem: AccessProblem): boolean =>
  * 401, 403, or 404, or the App's installation or permissions refused it, and a problem names the
  * repository or stops every request of the App.
  */
-export const explainsRefusal = (
+const explainsRefusal = (
   problems: ReadonlyArray<AccessProblem>,
   failure: RefusalFacts & Pick<RepositoryPollFailure | LabelPreflightFinding, "repository">,
 ): boolean =>
