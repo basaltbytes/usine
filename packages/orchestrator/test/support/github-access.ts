@@ -1,16 +1,20 @@
-import type { RepositoryName } from "@usine/core/repository";
+import { RepositoryName } from "@usine/core/repository";
 import { GitHubAccount } from "@usine/github/account";
 import {
+  type AccessProblem,
   AccessReport,
   AppIdentity,
   AppInstallationSuspended,
   AppOwnedByOtherAccount,
+  GitHubAccessInspector,
   accessProblemText,
   problemRepositories,
 } from "@usine/github/diagnosis";
 import { AppSlug } from "@usine/github/github-app";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { type AccessCheckFailure, GitHubAccess } from "../../src/github-access/github-access.ts";
+import { fixedInstanceLayer } from "./current-instance.ts";
+import { instance } from "./task.ts";
 
 const andril = GitHubAccount.make({ login: "andril-huco", type: "User" });
 
@@ -73,3 +77,33 @@ export const fixedGitHubAccess = (
         ),
       ),
   });
+
+/**
+ * The incident for `repository` and a second repository of its organization, which a project
+ * other than the one of `repository` can have.
+ */
+export const ownedByOtherAccountWithSibling = (repository: RepositoryName) =>
+  AppOwnedByOtherAccount.make({
+    ...ownedByOtherAccount(repository),
+    repositories: [repository, RepositoryName.make(`${repository}-roadmap`)],
+  });
+
+/** The monitor itself, over an inspector whose every check finds `problems`. */
+export const inspectedGitHubAccess = (problems: ReadonlyArray<AccessProblem>) =>
+  instance.pipe(
+    Effect.orDie,
+    Effect.map((loaded) =>
+      GitHubAccess.layer.pipe(
+        Layer.provide(
+          Layer.succeed(GitHubAccessInspector)({
+            inspect: () =>
+              Effect.map(DateTime.now, (checkedAt) =>
+                AccessReport.make({ checkedAt, problems, covered: [] }),
+              ),
+          }),
+        ),
+        Layer.provide(fixedInstanceLayer(loaded)),
+      ),
+    ),
+    Layer.unwrap,
+  );

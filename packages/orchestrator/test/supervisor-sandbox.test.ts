@@ -24,7 +24,13 @@ import {
 import { RepositoryName } from "@usine/core/repository";
 import { accessProblemText } from "@usine/github/diagnosis";
 import { GitHubIdentity, RepositoryUnreachableError } from "@usine/github/identity";
-import { accessReport, fixedGitHubAccess, ownedByOtherAccount } from "./support/github-access.ts";
+import {
+  accessReport,
+  fixedGitHubAccess,
+  inspectedGitHubAccess,
+  ownedByOtherAccount,
+  ownedByOtherAccountWithSibling,
+} from "./support/github-access.ts";
 import { TestClock } from "effect/testing";
 import { assert, describe, it } from "@effect/vitest";
 import { type SupervisorPlacementService, SupervisorUnavailable } from "@usine/agents/supervisor";
@@ -305,6 +311,16 @@ describe("the supervisor's source", () => {
         failure.message,
         "GitHub App can't be installed on Humans-Connexion. andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it. Open advanced settings: https://github.com/settings/apps/usine-andril/advanced",
       );
+    }),
+  );
+
+  it.effect("names no other repository of the access problem in the turn's text", () =>
+    Effect.gen(function* () {
+      const failure = yield* prepare(
+        inspectedGitHubAccess([ownedByOtherAccountWithSibling(repository)]),
+      );
+      assert.strictEqual(failure.message, accessProblemText(ownedByOtherAccount(repository)));
+      assert.notInclude(failure.message, "OSports_Odoo-roadmap");
     }),
   );
 

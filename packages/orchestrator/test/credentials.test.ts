@@ -15,7 +15,13 @@ import {
 import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { gitHubCredentialLayer } from "../src/credentials.ts";
 import { PERSONAL_TOKEN, testPersonalIdentity } from "./support/github-app.ts";
-import { accessReport, fixedGitHubAccess, ownedByOtherAccount } from "./support/github-access.ts";
+import {
+  accessReport,
+  fixedGitHubAccess,
+  inspectedGitHubAccess,
+  ownedByOtherAccount,
+  ownedByOtherAccountWithSibling,
+} from "./support/github-access.ts";
 
 const repository = RepositoryName.make("acme/demo");
 const local: CredentialWorker = { name: WorkerName.make("local"), kind: "local" };
@@ -214,6 +220,17 @@ describe("GitHub credential provider failures", () => {
           "GitHub App can't be installed on acme. andril-huco owns the App, and acme owns acme/demo.",
         );
       }),
+  );
+
+  it.effect("names no other repository of the access problem in the message", () =>
+    Effect.gen(function* () {
+      const failure = yield* issue(
+        notInstalled,
+        inspectedGitHubAccess([ownedByOtherAccountWithSibling(repository)]),
+      );
+      assert.strictEqual(failure.message, accessProblemText(ownedByOtherAccount(repository)));
+      assert.notInclude(failure.message, "acme/demo-roadmap");
+    }),
   );
 
   it.effect("keeps the identity's reason when no access problem names the repository", () =>

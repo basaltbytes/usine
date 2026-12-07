@@ -16,7 +16,7 @@ Each problem appears in **Needs attention** under **GitHub access**, with the ca
 
 The same text, with the link, appears in two other places:
 
-- When the App can't read a repository of a conversation's scope, the supervisor's turn fails with the problem that names the repository. An attempt in that repository fails the same way. If the last check is more than a minute old, or doesn't name the repository, usine checks again first and waits up to 20 seconds for the result. When no problem names the repository, the failure says that the App installation has no access to it.
+- When the App can't read a repository of a conversation's scope, the supervisor's turn fails with the problem that names the repository. An attempt in that repository fails the same way. The text names only that repository, even when the problem covers other repositories in the registry. Unless the last check ended less than a minute ago, usine checks again first and waits up to 20 seconds for the result; turns and attempts that fail meanwhile share that check. When no problem names the repository, the failure says that the App installation has no access to it.
 - `usine status` prints the problems of the last check under its `github` line. See [`usine status`](/reference/cli/#usine-status).
 
 A **GitHub access** entry replaces the **Poll failed** and **Label preflight failed** entries of GitHub's 401, 403, and 404 answers for the repositories that it names, or for every repository when the problem stops every request of the App, such as a suspended installation. A member who can't see the entry, such as a project member for a problem of the whole instance, still sees those entries.

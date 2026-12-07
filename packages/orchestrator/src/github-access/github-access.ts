@@ -6,6 +6,9 @@ import {
   type AccessInspectionError,
   AccessProblem,
   type AccessReport,
+  AppInstallationRequested,
+  AppNotInstalled,
+  AppOwnedByOtherAccount,
   GitHubAccessInspector,
   accessProblemKey,
   accessProblemText,
@@ -13,6 +16,7 @@ import {
 } from "@usine/github/diagnosis";
 import type { RepositoryUnreachableError } from "@usine/github/identity";
 import {
+  Array as Arr,
   Cause,
   Clock,
   Context,
@@ -22,6 +26,7 @@ import {
   Effect,
   Exit,
   Layer,
+  Match,
   Option,
   Queue,
   Ref,
@@ -42,10 +47,18 @@ const HINT_DELAY = Duration.seconds(30);
 const HINT_FLOOR_MS = 5 * 60 * 1_000;
 /** The shortest wait for a rate limit's retry time. */
 const MIN_WAIT = Duration.seconds(1);
-/** The age up to which a report explains a repository without a new check, in milliseconds. */
-const EXPLAIN_FRESH_MS = 60 * 1_000;
+/**
+ * How long after a check ends explanations answer from its result without a new check, in
+ * milliseconds.
+ */
+const EXPLAIN_FLOOR_MS = 60 * 1_000;
 /** The longest wait for the check that an explanation runs. */
 const EXPLAIN_WAIT = Duration.seconds(20);
+/**
+ * The age after which a report with problems no longer explains anything, in milliseconds. While
+ * a problem lasts, a check runs every 60 seconds, so only failing checks leave a report this old.
+ */
+const STALE_AFTER_MS = 5 * 60 * 1_000;
 
 /** The HTTP statuses of a GitHub refusal that an access problem can explain. */
 const REFUSED_STATUSES: ReadonlySet<number> = new Set([401, 403, 404]);
@@ -79,16 +92,53 @@ const encodeProblems = Schema.encodeSync(Schema.Array(AccessProblem));
 export const problemsKey = (problems: ReadonlyArray<AccessProblem>): string =>
   jsonKey(encodeProblems(problems));
 
-/** Returns the first problem of `report` that names `repository`, compared without case. */
-const problemNaming = (
+/**
+ * Returns `report` while it can explain refusals: a report without problems, or one whose
+ * problems a check found less than 5 minutes before `now`, in epoch milliseconds.
+ */
+export const currentReport = (
+  report: Option.Option<AccessReport>,
+  now: number,
+): Option.Option<AccessReport> =>
+  Option.filter(
+    report,
+    ({ problems, checkedAt }) =>
+      problems.length === 0 || now - DateTime.toEpochMillis(checkedAt) <= STALE_AFTER_MS,
+  );
+
+/**
+ * Returns the first problem of `report` that names `repository`, compared without case, with the
+ * other repositories left out: they can belong to projects that the reader of the text can't see.
+ */
+const problemFor = (
   report: AccessReport,
   repository: RepositoryName,
 ): Option.Option<AccessProblem> => {
   const name = canonicalRepositoryName(repository);
+  const namedIn = (problem: AccessProblem) =>
+    problemRepositories(problem).filter((named) => canonicalRepositoryName(named) === name);
   return Option.fromUndefinedOr(
-    report.problems.find((problem) =>
-      problemRepositories(problem).some((named) => canonicalRepositoryName(named) === name),
-    ),
+    report.problems.find((problem) => namedIn(problem).length > 0),
+  ).pipe(
+    Option.map((problem) => {
+      const repositories = namedIn(problem);
+      if (!Arr.isReadonlyArrayNonEmpty(repositories)) return problem;
+      return Match.valueTags(problem, {
+        AppNotInstalled: (found): AccessProblem => AppNotInstalled.make({ ...found, repositories }),
+        AppOwnedByOtherAccount: (found): AccessProblem =>
+          AppOwnedByOtherAccount.make({ ...found, repositories }),
+        AppInstallationRequested: (found): AccessProblem =>
+          AppInstallationRequested.make({ ...found, repositories }),
+        AppCredentialsRejected: (found): AccessProblem => found,
+        AppInstalledMoreThanOnce: (found): AccessProblem => found,
+        AppInstallationSuspended: (found): AccessProblem => found,
+        AppPermissionsMissing: (found): AccessProblem => found,
+        AppPermissionsNotAccepted: (found): AccessProblem => found,
+        AppRepositoryNotSelected: (found): AccessProblem => found,
+        RepositoryRenamed: (found): AccessProblem => found,
+        RepositoryNotFound: (found): AccessProblem => found,
+      });
+    }),
   );
 };
 
@@ -105,6 +155,8 @@ export interface AccessCheckFailure {
 interface MonitorState {
   readonly report: Option.Option<AccessReport>;
   readonly failure: Option.Option<AccessCheckFailure>;
+  /** When the last check ended, with a report or a failure, in epoch milliseconds. */
+  readonly ended: Option.Option<number>;
 }
 
 /** Returns the wait before the next check after `exit`, given the failures in a row. */
@@ -152,10 +204,11 @@ export class GitHubAccess extends Context.Service<
     readonly hint: Effect.Effect<void>;
     /**
      * Returns the text of the problem that names `repository`, such as an App that can't be
-     * installed on the repository's owner, with its fix. Checks first when the latest report
-     * doesn't name the repository or is more than 60 seconds old, and waits at most 20 seconds
-     * for that check. Returns `None` when no problem names the repository, or when the check fails
-     * or takes longer.
+     * installed on the repository's owner, with its fix. The text names no other repository.
+     * Checks first, and waits at most 20 seconds for the check, unless the last check ended less
+     * than 60 seconds ago; a check that runs is shared. Answers from the latest report when the
+     * check fails or takes longer. Returns `None` when no problem names the repository, or when
+     * the report with problems is more than 5 minutes old.
      */
     readonly explain: (repository: RepositoryName) => Effect.Effect<Option.Option<string>>;
   }
@@ -178,6 +231,7 @@ export class GitHubAccess extends Context.Service<
         const state = yield* Ref.make<MonitorState>({
           report: Option.none(),
           failure: Option.none(),
+          ended: Option.none(),
         });
         const running = yield* Ref.make(
           Option.none<Deferred.Deferred<AccessReport, AccessInspectionError>>(),
@@ -188,9 +242,11 @@ export class GitHubAccess extends Context.Service<
         ]);
 
         const recordReport = Effect.fnUntraced(function* (report: AccessReport) {
+          const ended = yield* Clock.currentTimeMillis;
           const previous = yield* Ref.getAndSet(state, {
             report: Option.some(report),
             failure: Option.none(),
+            ended: Option.some(ended),
           });
           const before = Option.match(previous.report, {
             onNone: () => [],
@@ -224,8 +280,10 @@ export class GitHubAccess extends Context.Service<
 
         const recordFailure = Effect.fnUntraced(function* (errorTag: string, message: string) {
           const now = yield* DateTime.now;
+          const ended = now.pipe(DateTime.toEpochMillis, Option.some);
           const next = yield* Ref.updateAndGet(state, (current) => ({
             ...current,
+            ended,
             failure: Option.some(
               Option.match(current.failure, {
                 onNone: () => ({ errorTag, message, since: now, failures: 1 }),
@@ -351,60 +409,48 @@ export class GitHubAccess extends Context.Service<
           }
         }).pipe(Effect.withSpan("GitHubAccess.hint"));
 
+        // Explanations start a check only when the last one ended 60 seconds ago or more, so that
+        // many refused Attempts or turns don't start a GitHub inspection each.
+        const checkToExplain = Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
+          const { ended } = yield* Ref.get(state);
+          const inFlight = yield* Ref.get(running);
+          if (Option.isNone(inFlight) && Option.exists(ended, (at) => now - at < EXPLAIN_FLOOR_MS))
+            return { check: "skipped: the last check ended less than 60 seconds ago" };
+          const exit = yield* Effect.exit(Effect.timeoutOption(check, EXPLAIN_WAIT));
+          if (Exit.isFailure(exit))
+            return {
+              check: "failed",
+              errorTag: Option.match(Cause.findErrorOption(exit.cause), {
+                onNone: () => "Defect",
+                onSome: ({ _tag }) => _tag,
+              }),
+            };
+          return { check: Option.isSome(exit.value) ? "ended" : "took longer than 20 seconds" };
+        });
+
         const explain = Effect.fn("GitHubAccess.explain")(function* (repository: RepositoryName) {
           yield* Effect.annotateCurrentSpan({ repository });
-          const { report } = yield* Ref.get(state);
+          // A check that ends after the wait goes on in the layer's scope and updates the report.
+          const checked = yield* checkToExplain;
           const now = yield* Clock.currentTimeMillis;
-          const known = report.pipe(
-            Option.filter(
-              ({ checkedAt }) => now - DateTime.toEpochMillis(checkedAt) <= EXPLAIN_FRESH_MS,
-            ),
-            Option.flatMap((fresh) => problemNaming(fresh, repository)),
+          const { report } = yield* Ref.get(state);
+          const problem = currentReport(report, now).pipe(
+            Option.flatMap((current) => problemFor(current, repository)),
           );
-          if (Option.isSome(known)) {
-            yield* Effect.logInfo("Explained a refused repository with the latest access check", {
+          if (Option.isNone(problem)) {
+            yield* Effect.logInfo("No GitHub access problem explains the repository", {
               repository,
-              problem: accessProblemKey(known.value),
-            });
-            return Option.some(accessProblemText(known.value));
-          }
-          // The check runs in the layer's scope: when the wait ends first, the check goes on and
-          // updates the report for the next explanation.
-          const checked = yield* Effect.exit(Effect.timeoutOption(check, EXPLAIN_WAIT));
-          if (Exit.isFailure(checked)) {
-            // The check logged its failure; this only says what the caller gets.
-            yield* Effect.logInfo(
-              "Could not explain a refused repository: the access check failed",
-              {
-                repository,
-                errorTag: Option.match(Cause.findErrorOption(checked.cause), {
-                  onNone: () => "Defect",
-                  onSome: ({ _tag }) => _tag,
-                }),
-              },
-            );
-            return Option.none<string>();
-          }
-          if (Option.isNone(checked.value)) {
-            yield* Effect.logInfo(
-              "Could not explain a refused repository: the access check took longer than 20 seconds",
-              { repository },
-            );
-            return Option.none<string>();
-          }
-          const found = problemNaming(checked.value.value, repository);
-          if (Option.isNone(found)) {
-            yield* Effect.logInfo("No GitHub access problem names the refused repository", {
-              repository,
-              problems: checked.value.value.problems.map(accessProblemKey),
+              ...checked,
             });
             return Option.none<string>();
           }
-          yield* Effect.logInfo("Explained a refused repository with a new access check", {
+          yield* Effect.logInfo("Explained the repository with a GitHub access problem", {
             repository,
-            problem: accessProblemKey(found.value),
+            problem: accessProblemKey(problem.value),
+            ...checked,
           });
-          return Option.some(accessProblemText(found.value));
+          return Option.some(accessProblemText(problem.value));
         });
 
         return {
