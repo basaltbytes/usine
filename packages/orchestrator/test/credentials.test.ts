@@ -76,9 +76,35 @@ describe("GitHub credential provider with a personal identity", () => {
         );
         assert.strictEqual(Redacted.value(credential.value), PERSONAL_TOKEN);
         assert.strictEqual(credential.username, "octocat");
-        // The executor wipes the credential when the Attempt ends; the identity keeps its token.
-        Redacted.wipeUnsafe(credential.value);
+      }).pipe(Effect.provide(gitHubCredentialLayer.pipe(Layer.provide(personal.layer))));
+    },
+  );
+
+  it.effect(
+    "keeps the identity's token when the executor wipes an Attempt's credential, for the next Attempt and for usine's requests",
+    () => {
+      const personal = testPersonalIdentity();
+      return Effect.gen(function* () {
+        const credentials = yield* CredentialProvider;
         const identity = yield* GitHubIdentity;
+        const first = yield* credentials.issue(
+          repository,
+          AttemptId.make("implement/1"),
+          "write",
+          local,
+        );
+        // The executor wipes each issued credential when its Attempt's scope closes.
+        Redacted.wipeUnsafe(first.value);
+        assert.throws(() => Redacted.value(first.value));
+        const next = yield* identity.repositoryToken(repository, "write");
+        assert.strictEqual(Redacted.value(next.value), PERSONAL_TOKEN);
+        const second = yield* credentials.issue(
+          repository,
+          AttemptId.make("implement/2"),
+          "write",
+          local,
+        );
+        assert.strictEqual(Redacted.value(second.value), PERSONAL_TOKEN);
         assert.strictEqual(Redacted.value((yield* identity.token).value), PERSONAL_TOKEN);
       }).pipe(Effect.provide(gitHubCredentialLayer.pipe(Layer.provideMerge(personal.layer))));
     },

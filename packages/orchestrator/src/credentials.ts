@@ -16,7 +16,8 @@ const unavailableFor = (repository: RepositoryName) => (cause: GitHubError) =>
  * Issues each Attempt a renewable token for its repository from the GitHub identity: with the App,
  * a token for that repository alone at the Loop's permission level (ADR 0011); with a personal
  * identity, the operator's own token, and only to an Attempt on a local Worker, so the token never
- * leaves the machine. Fails with a `refused` credential error if the identity can't use the
+ * leaves the machine. The executor wipes its copy when the Attempt ends, which doesn't revoke the
+ * operator's token: it stays valid. Fails with a `refused` credential error if the identity can't use the
  * repository, if GitHub refuses, or if a personal identity's Attempt runs on another Worker kind;
  * and with `unreachable` on an outage or a rate limit.
  */
@@ -58,6 +59,10 @@ export const gitHubCredentialLayer: Layer.Layer<CredentialProvider, never, GitHu
               ...fields,
               identity: identity.kind,
             });
+            // `RepositoryToken` holds its own copy of the token, never the identity's cached
+            // `Redacted`, so wiping this credential when the Attempt ends leaves the identity's
+            // token readable. Wiping revokes nothing on GitHub: a personal identity's token, the
+            // operator's own, stays valid after the Attempt ends.
             return WorkerCredential.make({
               value: token.value,
               expiresAt: token.expiresAt,

@@ -373,7 +373,8 @@ export class WorkerCredential extends Schema.Class<
 >("@usine/executor/WorkerCredential")({
   /**
    * The token for git and gh, never written inside the checkout. Wiped when the Attempt's scope
-   * closes; `Redacted.value` then throws.
+   * closes; `Redacted.value` then throws. Wiping revokes nothing on GitHub: an App token expires
+   * within the hour, and a personal identity's token, the operator's own, stays valid.
    */
   value: IssuedToken,
   /** A new credential is requested when five minutes or less remain. */
