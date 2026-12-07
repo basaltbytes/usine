@@ -1,18 +1,23 @@
 ---
 title: Fix GitHub access
-description: Create the GitHub App on the account that owns your repositories, fix each problem that Needs attention shows under GitHub access, and correct the registry.
+description: Create the GitHub App on the account that owns your repositories, fix each problem that setup or Needs attention shows, and correct the registry.
 ---
 
 usine reads and writes your repositories through one installation of its GitHub App. Setup creates a private App, and GitHub installs a private App only on the account that owns it. Create the App on the account that owns the repositories in the registry: your personal account, or the organization.
 
-While usine runs, it checks the App, its installation, and each repository in the registry:
+usine checks the App, its installation, and each repository in the registry:
 
+- In setup, each time the page opens after the App is created, and when you select **Check installation**.
 - When `usine up` starts.
 - Every 15 minutes while it finds no problem, and every minute while a problem remains.
 - Within 30 seconds after GitHub refuses a poll request with HTTP 401, 403, or 404, when no problem is known and the last check is more than 5 minutes old.
 - When an instance admin selects **Check again** in the entry's menu.
 
-Each problem appears in **Needs attention** under **GitHub access**, with the cause, the fix, and a link that opens the GitHub page or the section of this guide where you make the fix in a new tab. Select **Details** in the entry's menu to read the whole text. The entry disappears at the next check after the fix.
+Setup and **Needs attention** show each problem with its cause, its fix, and a link that opens the GitHub page or the section of this guide where you make the fix in a new tab.
+
+In setup, a problem that affects every repository, such as a suspended installation or rejected App credentials, stops setup, and so does an installation that covers no repository in the registry. Other problems, such as a repository missing from the installation, appear under **GitHub App access**, and **Open usine** stays available.
+
+While usine runs, each problem appears in **Needs attention** under **GitHub access**. Select **Details** in the entry's menu to read the whole text. The entry disappears at the next check after the fix.
 
 The same text, with the link, appears in two other places:
 
@@ -43,13 +48,13 @@ These lookups don't use credentials. If GitHub doesn't answer, setup asks you to
 
 ## App on another account
 
-If the App belongs to your personal account and the repositories belong to an organization, the organization doesn't appear on the App's installation page, and GitHub answers usine's requests for those repositories with HTTP 404. While usine runs, **Needs attention** shows **GitHub App can't be installed on** followed by the organization's name.
+If the App belongs to your personal account and the repositories belong to an organization, the organization doesn't appear on the App's installation page, and GitHub answers usine's requests for those repositories with HTTP 404. Setup and **Needs attention** show **GitHub App can't be installed on** followed by the organization's name.
 
 Transfer the App to the organization, or create another App under the organization.
 
 ### Transfer the App
 
-1. Select **Open advanced settings** on the entry, or on GitHub, select your profile picture, then **Settings** > **Developer settings** > **GitHub Apps**, select the App, and select **Advanced** in the left sidebar.
+1. Select **Open advanced settings** in setup or on the entry, or on GitHub, select your profile picture, then **Settings** > **Developer settings** > **GitHub Apps**, select the App, and select **Advanced** in the left sidebar.
 2. Select **Transfer ownership**.
 3. Enter the App's name and the organization's name, select the organization in the list, and select **Transfer this GitHub App**. If the transfer uninstalls the App from your account, GitHub shows a warning first.
 4. Ask an owner of the organization to install the App on the repositories: in the App settings, select **Install App**, then **Install** next to the organization.
@@ -73,7 +78,7 @@ Transfer the App to the organization, or create another App under the organizati
 
 ## App not installed
 
-The App has no installation on the account that owns the repositories. Select **Install App** on the entry, choose the account, and give the installation access to the repositories that the entry lists: **All repositories**, or **Only select repositories** with each of them.
+The App has no installation on the account that owns the repositories. Select **Install App** in setup or on the entry, choose the account, and give the installation access to the repositories that the entry lists: **All repositories**, or **Only select repositories** with each of them.
 
 On an organization, only an owner of the organization can install the App. Other members see **Request** instead of **Install**, and GitHub emails the owners.
 

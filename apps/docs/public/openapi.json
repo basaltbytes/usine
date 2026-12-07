@@ -91339,17 +91339,90 @@
                             "NeedsInstallation"
                           ]
                         },
-                        "url": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
+                        "problems": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/_usine_github_AppCredentialsRejectedEncoded"
+                                },
+                                {
+                                  "$ref": "#/components/schemas/_usine_github_AppNotInstalledEncoded"
+                                },
+                                {
+                                  "$ref": "#/components/schemas/_usine_github_AppOwnedByOtherAccountEncoded"
+                                },
+                                {
+                                  "$ref": "#/components/schemas/_usine_github_AppInstallationRequestedEncoded"
+                                },
+                                {
+                                  "$ref": "#/components/schemas/_usine_github_AppInstalledMoreThanOnceEncoded"
+                                },
+                                {
+                                  "$ref": "#/components/schemas/_usine_github_AppInstallationSuspendedEncoded"
+                                },
+                                {
+                                  "$ref": "#/components/schemas/_usine_github_AppPermissionsMissingEncoded"
+                                },
+                                {
+                                  "$ref": "#/components/schemas/_usine_github_AppPermissionsNotAcceptedEncoded"
+                                },
+                                {
+                                  "$ref": "#/components/schemas/_usine_github_AppRepositoryNotSelectedEncoded"
+                                },
+                                {
+                                  "$ref": "#/components/schemas/_usine_github_RepositoryRenamedEncoded"
+                                },
+                                {
+                                  "$ref": "#/components/schemas/_usine_github_RepositoryNotFoundEncoded"
+                                }
+                              ]
+                            }
+                          ],
+                          "minItems": 1,
+                          "items": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppCredentialsRejectedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppNotInstalledEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppOwnedByOtherAccountEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppInstallationRequestedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppInstalledMoreThanOnceEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppInstallationSuspendedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppPermissionsMissingEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppPermissionsNotAcceptedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppRepositoryNotSelectedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_RepositoryRenamedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_RepositoryNotFoundEncoded"
+                              }
+                            ]
+                          }
                         }
                       },
                       "required": [
                         "_tag",
-                        "url",
-                        "message"
+                        "problems"
                       ],
                       "additionalProperties": false
                     },
@@ -91367,12 +91440,53 @@
                         },
                         "github": {
                           "type": "boolean"
+                        },
+                        "problems": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppCredentialsRejectedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppNotInstalledEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppOwnedByOtherAccountEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppInstallationRequestedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppInstalledMoreThanOnceEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppInstallationSuspendedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppPermissionsMissingEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppPermissionsNotAcceptedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppRepositoryNotSelectedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_RepositoryRenamedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_RepositoryNotFoundEncoded"
+                              }
+                            ]
+                          }
                         }
                       },
                       "required": [
                         "_tag",
                         "signIn",
-                        "github"
+                        "github",
+                        "problems"
                       ],
                       "additionalProperties": false
                     },
@@ -91384,10 +91498,51 @@
                           "enum": [
                             "Ready"
                           ]
+                        },
+                        "problems": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppCredentialsRejectedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppNotInstalledEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppOwnedByOtherAccountEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppInstallationRequestedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppInstalledMoreThanOnceEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppInstallationSuspendedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppPermissionsMissingEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppPermissionsNotAcceptedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_AppRepositoryNotSelectedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_RepositoryRenamedEncoded"
+                              },
+                              {
+                                "$ref": "#/components/schemas/_usine_github_RepositoryNotFoundEncoded"
+                              }
+                            ]
+                          }
                         }
                       },
                       "required": [
-                        "_tag"
+                        "_tag",
+                        "problems"
                       ],
                       "additionalProperties": false
                     }
@@ -91635,7 +91790,7 @@
             }
           }
         },
-        "description": "Checks App credentials, installation, sign-in, and registry state. Without App credentials, returns the registry repositories and whether GitHub knows each owner as a user or an organization.",
+        "description": "Checks App credentials, the installation, each repository in the registry, sign-in, and registry state, and returns each access problem with its cause. Without App credentials, returns the registry repositories and whether GitHub knows each owner as a user or an organization.",
         "summary": "Read setup progress",
         "x-usine-permission": "setup"
       }
@@ -96358,6 +96513,88 @@
   },
   "components": {
     "schemas": {
+      "_usine_github_RepositoryNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "RepositoryNotFound"
+            ]
+          },
+          "repository": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+          },
+          "ownerMissing": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "_tag",
+          "repository",
+          "ownerMissing"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_RepositoryRenamedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "RepositoryRenamed"
+            ]
+          },
+          "repository": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+          },
+          "current": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+          }
+        },
+        "required": [
+          "_tag",
+          "repository",
+          "current"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppRepositoryNotSelectedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppRepositoryNotSelected"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "repository": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+          },
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "settingsUrl": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "repository",
+          "account",
+          "settingsUrl"
+        ],
+        "additionalProperties": false
+      },
       "_usine_github_GitHubAccountEncoded": {
         "type": "object",
         "properties": {
@@ -96378,6 +96615,346 @@
         "required": [
           "login",
           "type"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppIdentityEncoded": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "minLength": 1
+          },
+          "owner": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "settingsUrl": {
+            "type": "string",
+            "minLength": 1
+          },
+          "installUrl": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "slug",
+          "owner",
+          "settingsUrl",
+          "installUrl"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppPermissionsNotAcceptedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppPermissionsNotAccepted"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "settingsUrl": {
+            "type": "string",
+            "minLength": 1
+          },
+          "missing": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "account",
+          "settingsUrl",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppPermissionsMissingEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppPermissionsMissing"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "missing": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppInstallationSuspendedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppInstallationSuspended"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "settingsUrl": {
+            "type": "string",
+            "minLength": 1
+          },
+          "suspendedBy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suspendedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "account",
+          "settingsUrl",
+          "suspendedBy",
+          "suspendedAt"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppInstalledMoreThanOnceEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppInstalledMoreThanOnce"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "installations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_github_InstallationSummaryEncoded"
+            },
+            "minItems": 2
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "installations"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_InstallationSummaryEncoded": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "settingsUrl": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+            }
+          }
+        },
+        "required": [
+          "account",
+          "settingsUrl",
+          "repositories"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppInstallationRequestedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppInstallationRequested"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "requester": {
+            "type": "string",
+            "minLength": 1
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+            }
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "account",
+          "requester",
+          "requestedAt",
+          "repositories"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppOwnedByOtherAccountEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppOwnedByOtherAccount"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "repositories": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+            }
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "account",
+          "repositories"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppNotInstalledEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppNotInstalled"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+            }
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "account",
+          "repositories"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppCredentialsRejectedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppCredentialsRejected"
+            ]
+          },
+          "appId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "_tag",
+          "appId",
+          "status",
+          "reason"
         ],
         "additionalProperties": false
       },
@@ -106250,428 +106827,6 @@
         "required": [
           "checkedAt",
           "problems"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_github_RepositoryNotFoundEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "RepositoryNotFound"
-            ]
-          },
-          "repository": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
-          },
-          "ownerMissing": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "_tag",
-          "repository",
-          "ownerMissing"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_github_RepositoryRenamedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "RepositoryRenamed"
-            ]
-          },
-          "repository": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
-          },
-          "current": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
-          }
-        },
-        "required": [
-          "_tag",
-          "repository",
-          "current"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_github_AppRepositoryNotSelectedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "AppRepositoryNotSelected"
-            ]
-          },
-          "app": {
-            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
-          },
-          "repository": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
-          },
-          "account": {
-            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
-          },
-          "settingsUrl": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "required": [
-          "_tag",
-          "app",
-          "repository",
-          "account",
-          "settingsUrl"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_github_AppIdentityEncoded": {
-        "type": "object",
-        "properties": {
-          "slug": {
-            "type": "string",
-            "minLength": 1
-          },
-          "owner": {
-            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
-          },
-          "settingsUrl": {
-            "type": "string",
-            "minLength": 1
-          },
-          "installUrl": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "required": [
-          "slug",
-          "owner",
-          "settingsUrl",
-          "installUrl"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_github_AppPermissionsNotAcceptedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "AppPermissionsNotAccepted"
-            ]
-          },
-          "app": {
-            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
-          },
-          "account": {
-            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
-          },
-          "settingsUrl": {
-            "type": "string",
-            "minLength": 1
-          },
-          "missing": {
-            "type": "array",
-            "prefixItems": [
-              {
-                "type": "string",
-                "minLength": 1
-              }
-            ],
-            "minItems": 1,
-            "items": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        },
-        "required": [
-          "_tag",
-          "app",
-          "account",
-          "settingsUrl",
-          "missing"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_github_AppPermissionsMissingEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "AppPermissionsMissing"
-            ]
-          },
-          "app": {
-            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
-          },
-          "missing": {
-            "type": "array",
-            "prefixItems": [
-              {
-                "type": "string",
-                "minLength": 1
-              }
-            ],
-            "minItems": 1,
-            "items": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        },
-        "required": [
-          "_tag",
-          "app",
-          "missing"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_github_AppInstallationSuspendedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "AppInstallationSuspended"
-            ]
-          },
-          "app": {
-            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
-          },
-          "account": {
-            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
-          },
-          "settingsUrl": {
-            "type": "string",
-            "minLength": 1
-          },
-          "suspendedBy": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "suspendedAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "_tag",
-          "app",
-          "account",
-          "settingsUrl",
-          "suspendedBy",
-          "suspendedAt"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_github_AppInstalledMoreThanOnceEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "AppInstalledMoreThanOnce"
-            ]
-          },
-          "app": {
-            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
-          },
-          "installations": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/_usine_github_InstallationSummaryEncoded"
-            },
-            "minItems": 2
-          }
-        },
-        "required": [
-          "_tag",
-          "app",
-          "installations"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_github_InstallationSummaryEncoded": {
-        "type": "object",
-        "properties": {
-          "account": {
-            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
-          },
-          "settingsUrl": {
-            "type": "string",
-            "minLength": 1
-          },
-          "repositories": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
-            }
-          }
-        },
-        "required": [
-          "account",
-          "settingsUrl",
-          "repositories"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_github_AppInstallationRequestedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "AppInstallationRequested"
-            ]
-          },
-          "app": {
-            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
-          },
-          "account": {
-            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
-          },
-          "requester": {
-            "type": "string",
-            "minLength": 1
-          },
-          "requestedAt": {
-            "type": "string"
-          },
-          "repositories": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
-            }
-          }
-        },
-        "required": [
-          "_tag",
-          "app",
-          "account",
-          "requester",
-          "requestedAt",
-          "repositories"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_github_AppOwnedByOtherAccountEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "AppOwnedByOtherAccount"
-            ]
-          },
-          "app": {
-            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
-          },
-          "account": {
-            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
-          },
-          "repositories": {
-            "type": "array",
-            "prefixItems": [
-              {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
-              }
-            ],
-            "minItems": 1,
-            "items": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
-            }
-          }
-        },
-        "required": [
-          "_tag",
-          "app",
-          "account",
-          "repositories"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_github_AppNotInstalledEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "AppNotInstalled"
-            ]
-          },
-          "app": {
-            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
-          },
-          "account": {
-            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
-          },
-          "repositories": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
-            }
-          }
-        },
-        "required": [
-          "_tag",
-          "app",
-          "account",
-          "repositories"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_github_AppCredentialsRejectedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "AppCredentialsRejected"
-            ]
-          },
-          "appId": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "status": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "reason": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "_tag",
-          "appId",
-          "status",
-          "reason"
         ],
         "additionalProperties": false
       },

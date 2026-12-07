@@ -3,6 +3,12 @@ import type { InstanceDirectory } from "@usine/core/instance";
 import type { RepositoryName } from "@usine/core/repository";
 import { type GitHubAccount, readAccount, repositoryOwners } from "@usine/github/account";
 import {
+  type AccessReport,
+  GitHubAccessInspector,
+  accessProblemKey,
+  problemRepositories,
+} from "@usine/github/diagnosis";
+import {
   AppCredentials,
   GitHubApp,
   GitHubCredentials,
@@ -16,6 +22,7 @@ import {
   writeLocalSecrets,
 } from "@usine/github/local-secrets";
 import {
+  Array as Arr,
   Clock,
   Context,
   Config,
@@ -39,6 +46,14 @@ import { AppManifest, ManifestRequest, ManifestResponse } from "./model.ts";
 
 /** How long setup keeps an owner lookup that found no user or organization. */
 const UNSETTLED_ACCOUNT_MILLIS = 10 * 60_000;
+
+/**
+ * Whether `report` stops setup: a problem affects every repository, or `registry` has
+ * repositories and the installation covers none of them. Other problems are warnings.
+ */
+const stopsSetup = (report: AccessReport, registry: ReadonlyArray<RepositoryName>): boolean =>
+  report.problems.some((problem) => problemRepositories(problem).length === 0) ||
+  (registry.length > 0 && report.covered.length === 0);
 
 const makeSetup = Effect.fn("Setup.make")(function* (
   directory: InstanceDirectory,
@@ -90,6 +105,11 @@ const makeSetup = Effect.fn("Setup.make")(function* (
   const credentials = loadLocalCredentials(directory).pipe(Effect.provideContext(fileServices));
   const appLayer = (value: Pick<GitHubCredentials["Service"], "appId" | "privateKey">) =>
     GitHubApp.layer.pipe(
+      Layer.provide(Layer.succeed(GitHubCredentials, AppCredentials.make(value))),
+      Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+    );
+  const inspectorLayer = (value: Pick<GitHubCredentials["Service"], "appId" | "privateKey">) =>
+    GitHubAccessInspector.appLayer.pipe(
       Layer.provide(Layer.succeed(GitHubCredentials, AppCredentials.make(value))),
       Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
     );
@@ -146,36 +166,27 @@ const makeSetup = Effect.fn("Setup.make")(function* (
     }
     return yield* Effect.scoped(
       Effect.gen(function* () {
-        const context = yield* Layer.build(appLayer(loaded.success));
-        const app = Context.get(context, GitHubApp);
-        const installation = yield* app.installation.pipe(Effect.result);
-        if (Result.isFailure(installation)) {
-          const error = installation.failure;
-          if (error._tag !== "InstallationDiscoveryError") return yield* error;
-          yield* Effect.logInfo("GitHub App setup needs an installation", {
-            reason: error.reason,
-            appId: loaded.success.appId,
-          });
-          return {
-            _tag: "NeedsInstallation" as const,
-            url: yield* app.installationUrl,
-            message: error.message,
-          };
-        }
+        const context = yield* Layer.build(inspectorLayer(loaded.success));
+        const repositories = yield* registry;
+        const report = yield* Context.get(context, GitHubAccessInspector).inspect(repositories);
+        const { problems } = report;
         const signIn = (yield* auth.store.members).length === 0;
-        const registered = (yield* registry).length > 0;
         const state: SetupState =
-          !signIn && registered
-            ? { _tag: "Ready" }
-            : { _tag: "Repositories", signIn, github: yield* auth.github.available };
-        yield* Effect.logInfo("GitHub App setup installation found", {
+          stopsSetup(report, repositories) && Arr.isReadonlyArrayNonEmpty(problems)
+            ? { _tag: "NeedsInstallation", problems }
+            : !signIn && repositories.length > 0
+              ? { _tag: "Ready", problems }
+              : { _tag: "Repositories", signIn, github: yield* auth.github.available, problems };
+        yield* Effect.logInfo("GitHub App setup inspected access", {
+          appId: loaded.success.appId,
           state: state._tag,
-          installationId: installation.success.id,
+          problems: problems.map(accessProblemKey),
+          covered: report.covered.length,
         });
         return state;
       }),
     ).pipe(
-      Effect.timeout("20 seconds"),
+      Effect.timeout("30 seconds"),
       Effect.tapError((error) =>
         Effect.logWarning("GitHub App setup inspection failed", {
           appId: loaded.success.appId,
