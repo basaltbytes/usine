@@ -1,4 +1,4 @@
-import { BotAccount, BotLogin, BotUserId } from "@usine/core/worker";
+import { WriterAccount, BotLogin, WriterAccountId } from "@usine/core/worker";
 import { Effect, Layer, Redacted } from "effect";
 import { AppWriter, CheckRunAccess, GitHubIdentity } from "../../src/identity/identity.ts";
 import { AppSlug } from "../../src/installation.ts";
@@ -15,13 +15,14 @@ export const testIdentityLayer = (
   } = {},
 ) =>
   Layer.succeed(GitHubIdentity)({
+    kind: "app",
     token: Effect.succeed({ value: Redacted.make(options.token ?? "test-identity-token") }),
     writer: Effect.succeed(
       AppWriter.make({
         slug: AppSlug.make("usine-test"),
-        account: BotAccount.make({
+        account: WriterAccount.make({
           login: BotLogin.make("usine-test[bot]"),
-          id: BotUserId.make(1),
+          id: WriterAccountId.make(1),
         }),
       }),
     ),

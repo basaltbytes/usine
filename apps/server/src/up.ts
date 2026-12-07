@@ -258,8 +258,8 @@ const start = Effect.fnUntraced(function* (
   const shutdown = yield* Deferred.make<void>();
   const startup = Effect.gen(function* () {
     yield* listener.started;
-    const { config } = yield* instances.get;
-    const github = yield* buildGitHub(ready, config, {
+    const instance = yield* instances.get;
+    const github = yield* buildGitHub(ready, instance, {
       app: gitHubAppLayer,
       personal: personalGitHubLayer,
     });

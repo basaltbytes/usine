@@ -20,9 +20,9 @@ import { SalvageRef } from "@usine/core/attempt/salvage";
 import { LoopName, type LoopPermissions } from "@usine/core/loop";
 import { RepositoryName, CommitSha, RepositoryRevision } from "@usine/core/repository";
 import {
-  BotAccount,
+  WriterAccount,
   BotLogin,
-  BotUserId,
+  WriterAccountId,
   ContainerCpus,
   ContainerMemoryMib,
   ContainerPids,
@@ -1161,9 +1161,9 @@ export const mintingProvider = (lifetimeMillis = 3_600_000) => {
 };
 
 /** The bot account that commits in the fixture Attempts. */
-export const COMMIT_AUTHOR = BotAccount.make({
+export const COMMIT_AUTHOR = WriterAccount.make({
   login: BotLogin.make("usine-test[bot]"),
-  id: BotUserId.make(4242),
+  id: WriterAccountId.make(4242),
 });
 
 /** The exports in a remote git command line that make `COMMIT_AUTHOR` its author and committer. */

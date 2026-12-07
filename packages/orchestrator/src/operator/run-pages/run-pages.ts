@@ -18,6 +18,7 @@ import {
   UnconfirmedStops,
 } from "@usine/engine/engine";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
+import { GitHubIdentity } from "@usine/github/identity";
 import { LoopControl } from "@usine/engine/loop-control";
 import { RunReader, type RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
 import {
@@ -51,7 +52,7 @@ import {
   runView,
   transcriptEvent,
 } from "../projection.ts";
-import { RunDetailView, UnconfirmedStopView } from "../run.ts";
+import { PersonalTokenView, RunDetailView, UnconfirmedStopView } from "../run.ts";
 import {
   ColdTranscriptRequest,
   TranscriptAttemptNotFoundError,
@@ -88,6 +89,35 @@ const makeRunPages = Effect.gen(function* () {
   const readWaits = readEngineWaits(engine);
   const workerStatus = yield* WorkerStatus;
   const outputStore = yield* StepOutputStore;
+  // Absent before GitHub is connected in setup.
+  const identity = yield* Effect.serviceOption(GitHubIdentity);
+
+  /**
+   * Returns the operator's token that a personal identity gives the Run's Attempts, or null for
+   * the App and before GitHub is connected. A personal identity's writer is known without a
+   * request.
+   */
+  const personalTokenOf = Effect.fn("Operator.personalToken")(function* (snapshot: RunSnapshot) {
+    if (Option.isNone(identity) || identity.value.kind !== "personal") return null;
+    const writer = yield* identity.value.writer.pipe(
+      Effect.tapError((error) =>
+        Effect.logWarning(
+          "Could not read the personal identity's account; the Run view names no token",
+          {
+            runId: snapshot.run.id,
+            errorTag: error._tag,
+            message: error.message,
+          },
+        ),
+      ),
+      Effect.option,
+    );
+    return Option.match(writer, {
+      onNone: () => null,
+      onSome: ({ account }) =>
+        PersonalTokenView.make({ login: account.login, permissions: snapshot.permissions }),
+    });
+  });
 
   /**
    * Returns the unconfirmed stop on the Item of the open Run of `snapshot`, which keeps
@@ -192,7 +222,7 @@ const makeRunPages = Effect.gen(function* () {
       instance,
       runId,
     );
-    const [transcript, sessionState] = yield* Effect.all(
+    const [transcript, sessionState, personalToken] = yield* Effect.all(
       [
         readTranscript(reader, snapshot, request),
         Effect.forEach(
@@ -200,11 +230,13 @@ const makeRunPages = Effect.gen(function* () {
           (attempt) => reader.transcript(TranscriptSessionsQuery.make({ attemptId: attempt.id })),
           { concurrency: "unbounded" },
         ),
+        personalTokenOf(snapshot),
       ],
       { concurrency: "unbounded" },
     );
     return RunDetailView.make({
       ...context,
+      personalToken,
       run: runView(snapshot, paused, runWorkers, waits, engineWaits),
       eventDedupKey: snapshot.event.dedupKey,
       eventPayload: snapshot.event.payload,

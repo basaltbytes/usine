@@ -1,8 +1,6 @@
-import { GitHubUserId } from "@usine/core/access";
 import type { LoopPermissions } from "@usine/core/loop";
-import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
-import { BotAccount } from "@usine/core/worker";
+import { WriterAccount } from "@usine/core/worker";
 import { type Brand, Context, type Effect, type Redacted, Schema } from "effect";
 import type { GitHubError } from "../error.ts";
 import { AppSlug, RepositoryId } from "../installation.ts";
@@ -34,15 +32,18 @@ export class AppWriter extends Schema.TaggedClass<
   Brand.Brand<"@usine/github/identity/AppWriter">
 >("@usine/github/GitHubWriter/AppWriter")("AppWriter", {
   slug: AppSlug,
-  account: BotAccount,
+  account: WriterAccount,
 }) {}
 
-/** The operator's account, which usine's writes appear under with a personal identity. */
+/**
+ * The operator's account, which usine's writes and Attempt commits appear under with a personal
+ * identity.
+ */
 export class PersonalWriter extends Schema.TaggedClass<
   PersonalWriter,
   Brand.Brand<"@usine/github/identity/PersonalWriter">
 >("@usine/github/GitHubWriter/PersonalWriter")("PersonalWriter", {
-  account: Schema.Struct({ login: OperatorLogin, id: GitHubUserId }),
+  account: WriterAccount,
 }) {}
 
 /** The account that usine's writes and Attempt commits appear under. */
@@ -113,6 +114,8 @@ export type RepositoryAccess = ReachableRepository | RepositoryUnreachableError;
 export class GitHubIdentity extends Context.Service<
   GitHubIdentity,
   {
+    /** Whether the instance acts on GitHub as its App or as a personal identity. */
+    readonly kind: IdentityKind;
     /**
      * Returns the token for orchestrator requests: the App's installation-wide token, or the
      * operator's token.

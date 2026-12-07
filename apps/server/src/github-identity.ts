@@ -1,4 +1,5 @@
 import type { UsineConfig } from "@usine/config/factory";
+import type { LoopFile } from "@usine/config/loop";
 import {
   type AppAuthenticationError,
   type AppCredentials,
@@ -120,15 +121,52 @@ const reportRepositoryAccess = Effect.fn("Up.reportRepositoryAccess")(function* 
 });
 
 /**
- * Builds how the runtime acts on GitHub. For the App, builds the App. For a personal identity,
- * fails with `GitHubIdentityError` for a worker that isn't local, for webhook hints, or for a token
- * that it can't use, and logs a warning for each registry repository that it can't use.
+ * Logs that Attempts get the operator's own token instead of a token for one repository that
+ * expires within an hour, and which `loops` keep `permissions: read` only through the pre-push
+ * hook.
+ */
+const reportTokenScope = Effect.fn("Up.reportTokenScope")(function* (
+  identity: GitHubIdentity["Service"],
+  loops: ReadonlyArray<Pick<LoopFile, "name" | "permissions">>,
+) {
+  const writer = yield* identity.writer.pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning(
+        "Could not read the account of the personal GitHub identity; startup names no token scope",
+        { errorTag: error._tag, message: error.message },
+      ),
+    ),
+    Effect.option,
+  );
+  if (Option.isNone(writer)) return;
+  const { login } = writer.value.account;
+  yield* Effect.logWarning(
+    `Attempts use the GitHub token of ${login}: it has access to every repository that ${login} can access, and it doesn't expire`,
+    { login },
+  );
+  const readOnly = loops.filter(({ permissions }) => permissions === "read");
+  if (readOnly.length > 0)
+    yield* Effect.logWarning(
+      "Loops with permissions: read use the same token; only the pre-push hook stops their pushes",
+      { login, loops: readOnly.map(({ name }) => name).join(", ") },
+    );
+});
+
+/**
+ * Builds how the runtime acts on GitHub for `instance`. For the App, builds the App. For a
+ * personal identity, fails with `GitHubIdentityError` for a worker that isn't local, for webhook
+ * hints, or for a token that it can't use, logs a warning for each registry repository that it
+ * can't use, and warns that Attempts get the operator's own token.
  */
 export const buildGitHub = Effect.fn("Up.buildGitHub")(function* (
   choice: GitHubChoice,
-  config: Pick<UsineConfig, "repos" | "workers" | "webhooks">,
+  instance: {
+    readonly config: Pick<UsineConfig, "repos" | "workers" | "webhooks">;
+    readonly loops: ReadonlyArray<Pick<LoopFile, "name" | "permissions">>;
+  },
   layers: GitHubLayers,
 ) {
+  const { config } = instance;
   if (choice._tag === "App") {
     const built = yield* Layer.build(layers.app(choice.credentials));
     return appRuntimeGitHub(Context.get(built, GitHubApp), choice.credentials.appId);
@@ -155,7 +193,9 @@ export const buildGitHub = Effect.fn("Up.buildGitHub")(function* (
       }),
     ),
   );
-  yield* reportRepositoryAccess(Context.get(built, GitHubIdentity), config);
+  const identity = Context.get(built, GitHubIdentity);
+  yield* reportRepositoryAccess(identity, config);
+  yield* reportTokenScope(identity, instance.loops);
   const github: RuntimeGitHub = { identity: Layer.succeedContext(built), app: Option.none() };
   return github;
 });

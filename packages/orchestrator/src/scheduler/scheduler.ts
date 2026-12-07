@@ -227,11 +227,6 @@ const botAccountFailure = (error: GitHubError) => {
     : InfraFailure.make({ message, cause: error });
 };
 
-/** The failure of every Attempt while the instance acts on GitHub with a personal identity. */
-const personalIdentityFailure = AgentFailure.make({
-  message: "Attempts don't run with a personal identity yet.",
-});
-
 /**
  * Why the scheduler removes a Worker from its executor: `Removed` for a Worker that startup or an
  * accepted reload gave the scheduler, which can have run Attempts, or `Refused` for one that only
@@ -928,16 +923,16 @@ export const stepExecutorLayer = (
       });
 
       /**
-       * Returns the App's bot account, which authors every Attempt's commits. Fails every Attempt
-       * with a personal identity.
+       * Returns the account that authors every Attempt's commits: the App's bot account, or the
+       * operator's account with a personal identity.
        */
       const commitAuthorFor = (attemptId: AttemptId) =>
         identity.writer.pipe(
           Effect.tapError((error) =>
             Effect.logWarning(
               isRefusal(error)
-                ? "Could not read the App's bot account, which authors the Attempt's commits; the Attempt fails without an automatic retry"
-                : "Could not read the App's bot account, which authors the Attempt's commits; the Attempt fails with an infrastructure failure, which is retried",
+                ? "Could not read the GitHub writer account, which authors the Attempt's commits; the Attempt fails without an automatic retry"
+                : "Could not read the GitHub writer account, which authors the Attempt's commits; the Attempt fails with an infrastructure failure, which is retried",
               {
                 attemptId,
                 errorTag: error._tag,
@@ -945,19 +940,11 @@ export const stepExecutorLayer = (
               },
             ),
           ),
-          Effect.mapError(botAccountFailure),
-          Effect.flatMap((writer) =>
-            writer._tag === "AppWriter"
-              ? Effect.succeed(writer.account)
-              : Effect.logWarning(
-                  "Refused the Attempt: Attempts don't run with a personal identity yet",
-                  { attemptId, login: writer.account.login },
-                ).pipe(Effect.andThen(Effect.fail(personalIdentityFailure))),
-          ),
+          Effect.mapBoth({ onFailure: botAccountFailure, onSuccess: ({ account }) => account }),
         );
 
-      // Every Worker kind commits as the App's bot account; only exe.dev writes to GitHub through
-      // another bot.
+      // Every Worker kind commits as the identity's writer account; only exe.dev writes to GitHub
+      // through another bot.
       const writerFor = Effect.fn("WorkerScheduler.writer")(function* (attemptId: AttemptId) {
         yield* Effect.annotateCurrentSpan({ attemptId });
         const commitAuthor = yield* commitAuthorFor(attemptId);

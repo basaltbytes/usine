@@ -55,6 +55,7 @@ import {
   unmovedBaseRefHead,
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
+import { appIdentityKind } from "./support/github-app.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const instance = Effect.gen(function* () {
@@ -629,6 +630,7 @@ it.live(
         Layer.provide(LoopLabelWriter.none),
       );
       const dependencies = Layer.mergeAll(
+        appIdentityKind,
         engineLayer,
         controlledParser,
         MarcbachmannCelLayer,

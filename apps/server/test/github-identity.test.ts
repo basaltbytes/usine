@@ -1,6 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
+import { LoopName } from "@usine/core/loop";
+import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
+import { WriterAccount, WriterAccountId } from "@usine/core/worker";
 import {
   AppCredentials,
   AppId,
@@ -13,6 +16,7 @@ import {
 import {
   GitHubIdentity,
   GitHubTokenUnavailableError,
+  PersonalWriter,
   RepositoryUnreachableError,
 } from "@usine/github/identity";
 import { ConfigProvider, Context, Effect, Layer, Logger, Option, Redacted, Schema } from "effect";
@@ -25,6 +29,24 @@ import {
 
 const config = (fields: Record<string, Schema.Json>) =>
   Schema.decodeEffect(UsineConfig)({ version: 1, repos: [{ name: "acme/demo" }], ...fields });
+
+/** An instance with `decoded` as its configuration and `loops`. */
+const instanceOf = (
+  decoded: UsineConfig,
+  loops: ReadonlyArray<{ readonly name: string; readonly permissions: "read" | "write" }> = [],
+) => ({
+  config: decoded,
+  loops: loops.map(({ name, permissions }) => ({ name: LoopName.make(name), permissions })),
+});
+
+/** Collects the message of each warning. */
+const warningsLogger = () => {
+  const warnings: Array<string> = [];
+  const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+    if (logLevel === "Warn") warnings.push(String(Array.isArray(message) ? message[0] : message));
+  });
+  return { warnings, layer: Logger.layer([logger]) };
+};
 
 const credentials = AppCredentials.make({
   appId: AppId.make(4242),
@@ -60,6 +82,15 @@ const fakeLayers = (
         onSome: (error) => Layer.effect(GitHubIdentity, Effect.fail(error)),
         onNone: () =>
           Layer.mock(GitHubIdentity)({
+            kind: "personal",
+            writer: Effect.succeed(
+              PersonalWriter.make({
+                account: WriterAccount.make({
+                  login: OperatorLogin.make("octocat"),
+                  id: WriterAccountId.make(583231),
+                }),
+              }),
+            ),
             repositoryAccess: (registry) =>
               Effect.succeed(
                 registry.map((repository) =>
@@ -82,7 +113,7 @@ describe("buildGitHub", () => {
     Effect.gen(function* () {
       const { layers, personal } = fakeLayers();
       const decoded = yield* config({});
-      const github = yield* buildGitHub({ _tag: "App", credentials }, decoded, layers);
+      const github = yield* buildGitHub({ _tag: "App", credentials }, instanceOf(decoded), layers);
       assert.isTrue(Option.isSome(github.app));
       if (Option.isSome(github.app)) assert.strictEqual(github.app.value.id, 4242);
       assert.deepStrictEqual(personal, []);
@@ -94,17 +125,13 @@ describe("buildGitHub", () => {
     () =>
       Effect.gen(function* () {
         const { layers, personal } = fakeLayers();
-        const warnings: Array<string> = [];
-        const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
-          if (logLevel === "Warn")
-            warnings.push(String(Array.isArray(message) ? message[0] : message));
-        });
+        const { warnings, layer } = warningsLogger();
         const decoded = yield* config({});
         const github = yield* buildGitHub(
           { _tag: "Personal", former: Option.some(credentials) },
-          decoded,
+          instanceOf(decoded),
           layers,
-        ).pipe(Effect.provide(Logger.layer([logger])));
+        ).pipe(Effect.provide(layer));
         assert.isTrue(Option.isNone(github.app));
         assert.deepStrictEqual(personal, [["usine-acme"]]);
         const built = yield* Layer.build(github.identity);
@@ -115,6 +142,48 @@ describe("buildGitHub", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "warns that Attempts use the operator's token, and which Loops only the pre-push hook keeps read-only",
+    () =>
+      Effect.gen(function* () {
+        const { layers } = fakeLayers();
+        const { warnings, layer } = warningsLogger();
+        const decoded = yield* config({});
+        yield* buildGitHub(
+          { _tag: "Personal", former: Option.none() },
+          instanceOf(decoded, [
+            { name: "acme/review", permissions: "read" },
+            { name: "acme/implement", permissions: "write" },
+          ]),
+          layers,
+        ).pipe(Effect.provide(layer));
+        assert.include(
+          warnings,
+          "Attempts use the GitHub token of octocat: it has access to every repository that octocat can access, and it doesn't expire",
+        );
+        assert.include(
+          warnings,
+          "Loops with permissions: read use the same token; only the pre-push hook stops their pushes",
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("warns about no read-only Loop when every Loop can push", () =>
+    Effect.gen(function* () {
+      const { layers } = fakeLayers();
+      const { warnings, layer } = warningsLogger();
+      const decoded = yield* config({});
+      yield* buildGitHub(
+        { _tag: "Personal", former: Option.none() },
+        instanceOf(decoded, [{ name: "acme/implement", permissions: "write" }]),
+        layers,
+      ).pipe(Effect.provide(layer));
+      assert.isFalse(
+        warnings.some((warning) => warning.startsWith("Loops with permissions: read")),
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("refuses a worker that isn't local before it reads the operator's token", () =>
     Effect.gen(function* () {
       const { layers, personal } = fakeLayers();
@@ -123,7 +192,7 @@ describe("buildGitHub", () => {
       });
       const error = yield* buildGitHub(
         { _tag: "Personal", former: Option.none() },
-        decoded,
+        instanceOf(decoded),
         layers,
       ).pipe(Effect.flip);
       assert.strictEqual(error._tag, "GitHubIdentityError");
@@ -144,7 +213,7 @@ describe("buildGitHub", () => {
       const decoded = yield* config({});
       const error = yield* buildGitHub(
         { _tag: "Personal", former: Option.none() },
-        decoded,
+        instanceOf(decoded),
         layers,
       ).pipe(Effect.flip);
       assert.strictEqual(error._tag, "GitHubIdentityError");

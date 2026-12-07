@@ -71,6 +71,7 @@ export const appIdentityLayer: Layer.Layer<GitHubIdentity, never, GitHubApp> = L
     });
 
     return GitHubIdentity.of({
+      kind: "app",
       token: app.installationToken,
       writer: Effect.gen(function* () {
         const installation = yield* app.installation;

@@ -36,9 +36,9 @@ import {
   withLocalEngine,
 } from "./support.ts";
 import { declaredWorkers, runView } from "../../src/operator/projection.ts";
-import { testBotAccount } from "../support/github-app.ts";
+import { testWriterAccount } from "../support/github-app.ts";
 
-/** The identity of `testBotAccount` in git's `<name> <email>` form. */
+/** The identity of `testWriterAccount` in git's `<name> <email>` form. */
 const BOT = "usine-test[bot] <4242+usine-test[bot]@users.noreply.github.com>";
 
 /** Returns the author and committer of `commit`, read in the repository at `cwd`. */
@@ -217,7 +217,7 @@ describe("local worker salvage", () => {
             maxAttemptTokens: Option.none(),
             salvageRef: SalvageRef.make("usine/salvage/r/2"),
             resume: Option.some(SalvagePushed.make({ ref, commit: salvageCommit })),
-            commitAuthor: testBotAccount,
+            commitAuthor: testWriterAccount,
           });
           yield* Effect.scoped(
             Effect.gen(function* () {
@@ -296,7 +296,7 @@ describe("local worker salvage", () => {
               comments: () => Effect.void,
               windows: aloneOnItem(failedRecordRequest.attemptId),
             },
-            Effect.succeed(testBotAccount),
+            Effect.succeed(testWriterAccount),
           );
           const recovered = recorded[0];
           assert(recovered !== undefined);
@@ -422,7 +422,7 @@ describe("local worker salvage", () => {
             maxAttemptTokens: Option.none(),
             salvageRef: SalvageRef.make(`usine/salvage/r/${number}`),
             resume: Option.some(resume),
-            commitAuthor: testBotAccount,
+            commitAuthor: testWriterAccount,
           });
         yield* Effect.gen(function* () {
           const executor = yield* Executor;

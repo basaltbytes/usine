@@ -1,6 +1,7 @@
 import type { AttemptId } from "@usine/core/attempt";
 import type { LoopPermissions } from "@usine/core/loop";
 import type { RepositoryName } from "@usine/core/repository";
+import type { WorkerName } from "@usine/core/worker";
 import { Effect, FileSystem, Redacted } from "effect";
 import { credentialEnvironment, GH_CONFIG, ghHostsConfig } from "../credential-environment.ts";
 import { CredentialProvider, ExecutorOperationError, type WorkerCredential } from "../executor.ts";
@@ -18,18 +19,23 @@ export const localCredentialsFor = Effect.gen(function* () {
       repository: RepositoryName,
       attemptId: AttemptId,
       permissions: LoopPermissions,
+      worker: WorkerName,
       baseEnvironment: Record<string, string>,
     ) {
-      yield* Effect.annotateCurrentSpan({ repository, attemptId, permissions });
+      yield* Effect.annotateCurrentSpan({ repository, attemptId, permissions, worker });
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-credentials-" });
       yield* fs.chmod(directory, 0o700);
       yield* fs.writeFileString(`${directory}/config.yml`, GH_CONFIG, { mode: 0o600 });
-      const { refresh, scrub } = yield* renewableCredential(
+      const { published, refresh, scrub } = yield* renewableCredential(
         provider.issue,
         repository,
         attemptId,
         permissions,
-        Effect.fn("LocalExecutor.writeCredential")(function* ({ value }: WorkerCredential) {
+        { name: worker, kind: "local" },
+        Effect.fn("LocalExecutor.writeCredential")(function* ({
+          value,
+          username,
+        }: WorkerCredential) {
           // Writes then renames so readers never see a partial token.
           yield* fs.writeFileString(`${directory}/token.next`, Redacted.value(value), {
             mode: 0o600,
@@ -37,18 +43,19 @@ export const localCredentialsFor = Effect.gen(function* () {
           yield* fs.rename(`${directory}/token.next`, `${directory}/token`);
           yield* fs.writeFileString(
             `${directory}/hosts.next`,
-            value.pipe(Redacted.value, ghHostsConfig),
+            ghHostsConfig(Redacted.value(value), username),
             {
               mode: 0o600,
             },
           );
           yield* fs.rename(`${directory}/hosts.next`, `${directory}/hosts.yml`);
+          return username;
         }),
       );
       return {
         refresh,
         scrub,
-        environment: { ...baseEnvironment, ...credentialEnvironment(directory) },
+        environment: { ...baseEnvironment, ...credentialEnvironment(directory, published) },
       };
     },
     (effect) =>

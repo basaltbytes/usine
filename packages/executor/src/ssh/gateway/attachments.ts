@@ -329,6 +329,7 @@ export const gatewayAttachmentsFor = Effect.fn("SshExecutor.gatewayAttachmentsFo
       repository,
       attemptId,
       permissions,
+      { name: worker, kind: "ssh" },
       publish,
     );
     const callerToken = credential.published;

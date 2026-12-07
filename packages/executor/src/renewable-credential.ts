@@ -5,6 +5,7 @@ import { Clock, DateTime, Effect, Redacted, SynchronizedRef } from "effect";
 import type {
   CredentialProvider,
   CredentialUnavailableError,
+  CredentialWorker,
   WorkerCredential,
 } from "./executor.ts";
 
@@ -21,9 +22,9 @@ interface RenewableCredential<A, E> {
 }
 
 /**
- * Issues the Attempt's single-repository token with its Loop `permissions`, passes it to
- * `publish`, and publishes a new one before each expiry until the caller's scope closes. Then
- * wipes every issued token, so `Redacted.value` throws. Register cleanup for what `publish`
+ * Issues the Attempt's single-repository token with its Loop `permissions` for `worker`, passes
+ * it to `publish`, and publishes a new one before each expiry until the caller's scope closes.
+ * Then wipes every issued token, so `Redacted.value` throws. Register cleanup for what `publish`
  * writes before calling this, so the cleanup runs after renewal stops.
  */
 export const renewableCredential = Effect.fn("Executor.renewableCredential")(function* <A, E>(
@@ -31,9 +32,10 @@ export const renewableCredential = Effect.fn("Executor.renewableCredential")(fun
   repository: RepositoryName,
   attemptId: AttemptId,
   permissions: LoopPermissions,
+  worker: CredentialWorker,
   publish: (credential: WorkerCredential) => Effect.Effect<A, E>,
 ) {
-  yield* Effect.annotateCurrentSpan({ repository, attemptId, permissions });
+  yield* Effect.annotateCurrentSpan({ repository, attemptId, permissions, worker: worker.name });
   const issued = new Set<Redacted.Redacted<string>>();
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
@@ -42,7 +44,7 @@ export const renewableCredential = Effect.fn("Executor.renewableCredential")(fun
   );
   const publishFresh = Effect.fn("Executor.publishCredential")(function* () {
     yield* Effect.annotateCurrentSpan({ repository, attemptId, permissions });
-    const credential = yield* issue(repository, attemptId, permissions);
+    const credential = yield* issue(repository, attemptId, permissions, worker);
     issued.add(credential.value);
     const published = yield* publish(credential);
     yield* Effect.logInfo("Published renewed Attempt repository credential", {

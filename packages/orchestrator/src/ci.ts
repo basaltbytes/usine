@@ -51,7 +51,7 @@ import {
 import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
 import { ItemProjectionWriter } from "@usine/engine/item-projection";
 import { ChangedPullRequest, GitHubPolling } from "@usine/github/polling";
-import { type GitHubError, isRefusal } from "@usine/github/identity";
+import { type GitHubError, GitHubIdentity, isRefusal } from "@usine/github/identity";
 import {
   type Brand,
   Context,
@@ -323,6 +323,7 @@ export class CiMonitor extends Context.Service<
       const writer = yield* GitHubItemWriter;
       const parser = yield* ConfigParser;
       const expressions = yield* ExpressionEngine;
+      const identity = yield* GitHubIdentity;
       const control = yield* LoopControl;
       const repositoryLabels = yield* RepositoryLabelProjectionReader;
 
@@ -767,7 +768,7 @@ export class CiMonitor extends Context.Service<
         });
         const inherited = handoff.onGreen;
         const inheritedMissing = missingLoopLabels(handoff, wait.run.loop);
-        const submission = yield* triggerSubmission(expressions, {
+        const submission = yield* triggerSubmission(expressions, identity.kind, {
           ...fix,
           repository,
           dedupKey,

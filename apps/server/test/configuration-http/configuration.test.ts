@@ -754,6 +754,7 @@ it("serves installation repositories, live labels and supported harnesses, and r
     Effect.gen(function* () {
       const repository = RepositoryName.make("acme/repo");
       const github = Layer.mock(GitHubIdentity)({
+        kind: "app",
         repositories: Effect.succeed([repository]),
       });
       const labelCatalog = yield* Schema.decodeEffect(RepositoryLabelCatalog)({

@@ -6,7 +6,7 @@ import type { AttemptRecovery } from "@usine/core/attempt/salvage";
 import type * as AttemptChannel from "@usine/core/attempt/channel";
 import type { LoopPermissions } from "@usine/core/loop";
 import { type CommitSha, type RepositoryName, safeSegment } from "@usine/core/repository";
-import type { BotAccount, WorkerName } from "@usine/core/worker";
+import type { WriterAccount, WorkerName } from "@usine/core/worker";
 import { AttemptRuntime } from "@usine/durable/attempt-runtime";
 import { Effect, Option, Ref, Scope, SynchronizedRef } from "effect";
 import {
@@ -298,7 +298,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
       (
         operation: ExecutorOperation,
         access: RemoteAccess,
-        author: BotAccount,
+        author: WriterAccount,
         shell: Effect.Effect<RemoteHost, ExecutorError> = Effect.succeed(access.shell),
       ) =>
       (args: ReadonlyArray<string>) => {
@@ -342,7 +342,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
       layout: { readonly cache: string; readonly worktree: string },
       url: string,
       checkout: CheckoutHost,
-      author: BotAccount,
+      author: WriterAccount,
     ): CheckoutOps<ExecutorError> => {
       const { cache, worktree } = layout;
       const inContainer = (

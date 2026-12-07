@@ -15,7 +15,7 @@ import {
 } from "./attempt.ts";
 import { RepositoryName, CommitSha, RepositoryRevision } from "../repository.ts";
 import { type Comment, StepResult } from "../step/result.ts";
-import { BotLogin, WorkerName } from "../worker.ts";
+import { WorkerName, WriterLogin } from "../worker.ts";
 import { AttemptFailure } from "./failure.ts";
 import { AttemptSalvage, SalvagePushed } from "./salvage.ts";
 
@@ -88,10 +88,10 @@ export class RunSpec extends Schema.Class<
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
   ),
   /**
-   * The GitHub login the Attempt writes as. If `None`, harvesting asks GitHub for the credential's
-   * login.
+   * The GitHub login the Attempt writes as: a bot login, or the operator's login with a personal
+   * identity. If `None`, harvesting asks GitHub for the credential's login.
    */
-  botLogin: Schema.OptionFromNullOr(BotLogin).pipe(
+  botLogin: Schema.OptionFromNullOr(WriterLogin).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
   ),
   /**

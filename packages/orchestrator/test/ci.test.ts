@@ -99,6 +99,7 @@ import {
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 import { inertLabelReconcilerLayer, unmovedBaseRefHead } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
+import { appIdentityKind } from "./support/github-app.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const head = CommitSha.make("a".repeat(40));
@@ -423,7 +424,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     polling,
     parser,
     MarcbachmannCelLayer,
-  );
+  ).pipe(Layer.provideMerge(appIdentityKind));
   const runtime = CiMonitor.layer.pipe(Layer.provideMerge(dependencies));
   return {
     dependencies,
@@ -464,7 +465,7 @@ const openWaitOf = Effect.fn("test.openCiWaitOf")(function* (
   const engine = yield* RunEngine;
   const expressions = yield* ExpressionEngine;
 
-  const submission = yield* triggerSubmission(expressions, {
+  const submission = yield* triggerSubmission(expressions, "app", {
     loop: triggered,
     agent: agent.agent,
     dedupKey: DedupKey.make("ci-development"),
@@ -2312,7 +2313,7 @@ it.live("red CI observed after the deadline starts one budgeted fix with failure
         yield* engine.drain;
         const expressions = yield* ExpressionEngine;
 
-        const another = yield* triggerSubmission(expressions, {
+        const another = yield* triggerSubmission(expressions, "app", {
           loop: LoopFile.make({ ...loop, maxCycles: CycleLimit.make(1) }),
           agent: agent.agent,
           dedupKey: DedupKey.make("another-fix"),
@@ -3599,7 +3600,7 @@ it.live.each([
         const sourceId = yield* openWait(setup.timeoutSeconds);
         const expressions = yield* ExpressionEngine;
 
-        const existing = yield* triggerSubmission(expressions, {
+        const existing = yield* triggerSubmission(expressions, "app", {
           loop,
           agent: agent.agent,
           dedupKey: DedupKey.make("existing-fix"),

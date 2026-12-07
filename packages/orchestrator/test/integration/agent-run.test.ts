@@ -212,6 +212,7 @@ const runtimeLayer = (
   );
   const triggerCondition = triggerConditionLayer.pipe(
     Layer.provide(polling),
+    Layer.provide(app),
     Layer.provide(MarcbachmannCelLayer),
     Layer.provide(current),
   );

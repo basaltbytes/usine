@@ -31,7 +31,7 @@ import {
 import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
 import { stubAttemptRuntime, StubStorage } from "@usine/durable/testing";
-import { testBotAccount } from "../support/github-app.ts";
+import { testWriterAccount } from "../support/github-app.ts";
 import { LIVE_TEST_TIMEOUT, harnessReady, makeRemote, testAgent } from "./support.ts";
 
 /** Returns the command's arguments with any `Redacted` value revealed. */
@@ -122,7 +122,7 @@ it.effect(
               maxAttemptTokens: Option.none(),
               salvageRef: SalvageRef.make("usine/salvage/renew/1"),
               resume: Option.none(),
-              commitAuthor: testBotAccount,
+              commitAuthor: testWriterAccount,
             }),
           )
           .pipe(Scope.provide(scope));

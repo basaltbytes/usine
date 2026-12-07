@@ -68,6 +68,7 @@ import { retryUnfetchedItems, UnfetchedItem } from "./unfetched-items.ts";
 import { ItemHints, type ItemHint } from "./hints.ts";
 import { checkOpenIssues, NO_OPEN_ISSUE_CHECK, OPEN_ISSUE_CHECK_INTERVAL } from "./open-issues.ts";
 import { OpenPullRequest, openPullRequest, openPullRequestRefresh } from "./open-pull-requests.ts";
+import { GitHubIdentity } from "@usine/github/identity";
 
 const ITEM_CONCURRENCY = 4;
 
@@ -488,6 +489,7 @@ export class PollingTriggers extends Context.Service<
           ConfigParser,
           CycleBudgets,
           ExpressionEngine,
+          GitHubIdentity,
           GitHubPolling,
           ItemProjectionReader,
           ItemProjectionWriter,

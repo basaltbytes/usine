@@ -14,10 +14,11 @@ const unavailableFor = (repository: RepositoryName) => (cause: GitHubError) =>
 
 /**
  * Issues each Attempt a renewable token for its repository from the GitHub identity: with the App,
- * a token for that repository alone at the Loop's permission level (ADR 0011). Fails with a
- * `refused` credential error if the identity can't use the repository, if GitHub refuses, or if the
- * identity is a personal identity, whose token no Attempt gets; and with `unreachable` on an outage
- * or a rate limit.
+ * a token for that repository alone at the Loop's permission level (ADR 0011); with a personal
+ * identity, the operator's own token, and only to an Attempt on a local Worker, so the token never
+ * leaves the machine. Fails with a `refused` credential error if the identity can't use the
+ * repository, if GitHub refuses, or if a personal identity's Attempt runs on another Worker kind;
+ * and with `unreachable` on an outage or a rate limit.
  */
 export const gitHubCredentialLayer: Layer.Layer<CredentialProvider, never, GitHubIdentity> =
   Layer.effect(
@@ -26,19 +27,19 @@ export const gitHubCredentialLayer: Layer.Layer<CredentialProvider, never, GitHu
       const identity = yield* GitHubIdentity;
       return CredentialProvider.of({
         issue: Effect.fn("GitHubCredentialProvider.issue")(
-          function* (repository, attemptId, permissions) {
-            yield* Effect.annotateCurrentSpan({ repository, attemptId, permissions });
-            const writer = yield* identity.writer.pipe(Effect.mapError(unavailableFor(repository)));
-            if (writer._tag === "PersonalWriter") {
+          function* (repository, attemptId, permissions, worker) {
+            const fields = { repository, attemptId, permissions, worker: worker.name };
+            yield* Effect.annotateCurrentSpan({ ...fields, kind: worker.kind });
+            if (identity.kind === "personal" && worker.kind !== "local") {
               yield* Effect.logWarning(
-                "Issued no worker token: Attempts don't get the token of a personal identity",
-                { repository, attemptId, login: writer.account.login },
+                "Issued no worker token: a personal identity's token goes only to Attempts on local Workers",
+                { ...fields, kind: worker.kind },
               );
               return yield* CredentialUnavailableError.make({
                 repository,
                 reason: "refused",
-                message: `No worker token for "${repository}": Attempts don't run with a personal identity yet.`,
-                cause: new Error("personal identity"),
+                message: `No worker token for "${repository}": a personal identity gives its GitHub token only to Attempts on local workers, and worker ${worker.name} is ${worker.kind}.`,
+                cause: new Error("personal identity on a worker that isn't local"),
               });
             }
             const token = yield* identity.repositoryToken(repository, permissions).pipe(
@@ -54,11 +55,14 @@ export const gitHubCredentialLayer: Layer.Layer<CredentialProvider, never, GitHu
               ),
             );
             yield* Effect.logInfo("Issued a worker token for the repository", {
-              repository,
-              attemptId,
-              permissions,
+              ...fields,
+              identity: identity.kind,
             });
-            return WorkerCredential.make({ value: token.value, expiresAt: token.expiresAt });
+            return WorkerCredential.make({
+              value: token.value,
+              expiresAt: token.expiresAt,
+              username: token.username,
+            });
           },
         ),
       });

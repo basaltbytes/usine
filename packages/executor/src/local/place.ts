@@ -162,6 +162,7 @@ export const localPlacesFor = Effect.fn("LocalExecutor.places")(function* (
         attempt.repository,
         attempt.attemptId,
         attempt.permissions,
+        attempt.worker,
         baseEnvironment,
       );
       /** Runs `command` with the credential, refreshed first, and `environment` on top of it. */

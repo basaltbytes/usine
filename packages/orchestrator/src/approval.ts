@@ -3,19 +3,25 @@ import type { LoopFile } from "@usine/config/loop";
 import { environmentFor, repositoryContext } from "@usine/config/payload-slices";
 import { ApprovalRequirement } from "@usine/core/loop";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
+import type { IdentityKind } from "@usine/github/identity";
 import { IssuePayload } from "@usine/github/polling";
 import { Effect, Option, Result, Schema } from "effect";
 
 const LabelHistory = Schema.Struct({ labelEvents: IssuePayload.fields.labelEvents });
 
-/** Evaluates approval against the event snapshot, requiring approval if evaluation fails. */
+/**
+ * Evaluates approval against the event snapshot, requiring approval if evaluation fails. With a
+ * personal `identity`, an expression that reads `labelEvents` always requires approval: usine's
+ * own label changes have the operator as their actor, so label actors can't tell them apart.
+ */
 export const approvalFor = Effect.fn("Loop.approvalFor")(function* (
   expressions: ExpressionEngine["Service"],
+  identity: IdentityKind,
   loop: LoopFile,
   repository: Pick<ManagedRepo, "name">,
   payload: Schema.Json,
 ) {
-  yield* Effect.annotateCurrentSpan({ loop: loop.name, repository: repository.name });
+  yield* Effect.annotateCurrentSpan({ loop: loop.name, repository: repository.name, identity });
   const policy = loop.approval;
   if (Schema.is(ApprovalRequirement)(policy)) {
     yield* Effect.logInfo("Applied fixed approval requirement", {
@@ -29,6 +35,18 @@ export const approvalFor = Effect.fn("Loop.approvalFor")(function* (
         policy === "required"
           ? "Approval required: the loop requires approval"
           : "Approval not required: the loop allows automatic starts",
+      ),
+    };
+  }
+  if (identity === "personal" && policy.includes("labelEvents")) {
+    yield* Effect.logInfo(
+      "Required approval: label events can't tell the operator's changes from usine's with a personal identity",
+      { loop: loop.name, repository: repository.name, expression: policy },
+    );
+    return {
+      approval: "required" as const,
+      approvalReason: Option.some(
+        `Approval required: with a personal identity, label events can't tell your changes from usine's (${policy})`,
       ),
     };
   }

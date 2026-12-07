@@ -34,6 +34,7 @@ import {
   repositoryLabelProjectionReaderLayer,
   unmovedBaseRefHead,
 } from "./support/polling.ts";
+import { appIdentityKind } from "./support/github-app.ts";
 
 interface Item {
   readonly number: number;
@@ -156,7 +157,7 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
         boardRepository(instance.config, repository.name),
         [resolved],
         { projection, cycleGeneration: CycleGeneration.make(0) },
-      ).pipe(Effect.provide(engine));
+      ).pipe(Effect.provide([engine, appIdentityKind]));
       failures.push(...cycle.failures);
       const verdict = yield* Effect.result(evaluateTrigger(loop, repository, payload(item)));
       verdicts.push(Result.isSuccess(verdict) ? verdict.success : verdict.failure._tag);

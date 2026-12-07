@@ -20,6 +20,7 @@ const githubBlobs = (
       GitHubBlobs.layer({ directory }).pipe(
         Layer.provide(
           Layer.mock(GitHubIdentity)({
+            kind: "app",
             token: Effect.succeed({ value: Redacted.make("blobs-token") }),
           }),
         ),

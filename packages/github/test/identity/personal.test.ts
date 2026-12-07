@@ -73,14 +73,21 @@ describe("personal identity", () => {
   it.effect("acts as the account of the token, which it reads at build", () =>
     Effect.gen(function* () {
       const { sent, provide } = personal(userOnly);
-      const [writer, token, checkRuns] = yield* Effect.gen(function* () {
+      const [kind, writer, token, checkRuns] = yield* Effect.gen(function* () {
         const identity = yield* GitHubIdentity;
-        return [yield* identity.writer, yield* identity.token, yield* identity.checkRuns] as const;
+        return [
+          identity.kind,
+          yield* identity.writer,
+          yield* identity.token,
+          yield* identity.checkRuns,
+        ] as const;
       }).pipe(provide);
+      assert.strictEqual(kind, "personal");
       assert.strictEqual(writer._tag, "PersonalWriter");
-      if (writer._tag === "PersonalWriter") {
-        assert.deepStrictEqual(writer.account, { login: "octocat", id: 583231 });
-      }
+      assert.strictEqual(writer.account.login, "octocat");
+      assert.strictEqual(writer.account.id, 583231);
+      // The operator's commits get the ID-based noreply address of the account.
+      assert.strictEqual(writer.account.noreplyEmail, "583231+octocat@users.noreply.github.com");
       assert.strictEqual(Redacted.value(token.value), "gho_first");
       assert.strictEqual(checkRuns.post, "unavailable");
       assert.deepStrictEqual(checkRuns.ownApps, [AppSlug.make("usine-acme")]);

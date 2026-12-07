@@ -11,7 +11,7 @@ import { InfraFailure } from "@usine/core/attempt/failure";
 import { SalvageRef } from "@usine/core/attempt/salvage";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName, CommitSha, RepositoryRevision } from "@usine/core/repository";
-import { BotAccount, BotLogin, BotUserId, WorkerName } from "@usine/core/worker";
+import { WriterAccount, BotLogin, WriterAccountId, WorkerName } from "@usine/core/worker";
 import type { AttemptRuntime } from "@usine/durable/attempt-runtime";
 import {
   completes,
@@ -313,9 +313,9 @@ export const fakeSsh = (sweepMode: SweepMode = "valid") => {
 const integration = GitHubIntegration.make({ repository: REPOSITORY, name: INTEGRATION });
 
 /** The bot account that commits in the fixture Attempts. */
-export const COMMIT_AUTHOR = BotAccount.make({
+export const COMMIT_AUTHOR = WriterAccount.make({
   login: BotLogin.make("usine-test[bot]"),
-  id: BotUserId.make(4242),
+  id: WriterAccountId.make(4242),
 });
 
 /** The exports in a remote git command line that make `COMMIT_AUTHOR` its author and committer. */

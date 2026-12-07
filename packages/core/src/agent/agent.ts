@@ -16,6 +16,11 @@ export type AgentName = typeof AgentName.Type;
  */
 export const githubSignature = (agent: AgentName): string => `— usine agent: ${agent}`;
 
+const ANY_SIGNATURE = /— usine agent: [a-z0-9]+(?:-[a-z0-9]+)*$/u;
+
+/** Returns whether `body` ends with the signature of any Agent, ignoring trailing whitespace. */
+export const hasAgentSignature = (body: string): boolean => ANY_SIGNATURE.test(body.trimEnd());
+
 /** The Agent's standing Markdown instructions. */
 export const AgentPersona = Schema.String.check(
   Schema.isPattern(/\S/u, { message: "Expected a non-blank agent persona" }),

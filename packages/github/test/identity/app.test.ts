@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import type { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
-import { BotAccount, BotLogin, BotUserId } from "@usine/core/worker";
+import { WriterAccount, BotLogin, WriterAccountId } from "@usine/core/worker";
 import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { CoveredProject, ProjectNotInstalledError } from "../../src/access.ts";
 import { GitHubApiError } from "../../src/error.ts";
@@ -20,7 +20,10 @@ import {
 
 const covered = RepositoryName.make("acme/covered");
 const added = RepositoryName.make("acme/added");
-const account = BotAccount.make({ login: BotLogin.make("usine-acme[bot]"), id: BotUserId.make(7) });
+const account = WriterAccount.make({
+  login: BotLogin.make("usine-acme[bot]"),
+  id: WriterAccountId.make(7),
+});
 const installation = (checks: "granted" | "withheld") =>
   Installation.make({
     id: InstallationId.make(77),
@@ -105,14 +108,16 @@ describe("App identity", () => {
   it.effect("acts as the App's bot with the installation-wide token", () =>
     Effect.gen(function* () {
       const { provide } = appIdentity(new Set([covered]));
-      const [token, writer, repositories] = yield* Effect.gen(function* () {
+      const [kind, token, writer, repositories] = yield* Effect.gen(function* () {
         const identity = yield* GitHubIdentity;
         return [
+          identity.kind,
           yield* identity.token,
           yield* identity.writer,
           yield* identity.repositories,
         ] as const;
       }).pipe(provide);
+      assert.strictEqual(kind, "app");
       assert.strictEqual(Redacted.value(token.value), "ghs_installation");
       assert.strictEqual(writer._tag, "AppWriter");
       if (writer._tag === "AppWriter") {

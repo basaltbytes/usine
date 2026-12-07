@@ -2,6 +2,7 @@ import { GitHubUserId } from "@usine/core/access";
 import type { LoopPermissions } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName, splitRepositoryName } from "@usine/core/repository";
+import { WriterAccount, WriterAccountId } from "@usine/core/worker";
 import {
   Clock,
   DateTime,
@@ -453,11 +454,14 @@ export const personalIdentityLayer = (options: {
 
       const reachable = yield* Ref.make(new Set<RepositoryName>());
 
+      const writer = PersonalWriter.make({
+        account: WriterAccount.make({ login: user.login, id: WriterAccountId.make(user.id) }),
+      });
+
       return GitHubIdentity.of({
+        kind: "personal",
         token,
-        writer: Effect.succeed(
-          PersonalWriter.make({ account: { login: user.login, id: user.id } }),
-        ),
+        writer: Effect.succeed(writer),
         repositories: Effect.gen(function* () {
           const found: Array<RepositoryName> = [];
           for (let page = 1; page <= REPOSITORY_PAGES; page += 1) {
