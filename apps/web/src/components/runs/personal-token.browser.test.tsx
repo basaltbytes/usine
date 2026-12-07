@@ -29,9 +29,10 @@ const renderFacts = (token: PersonalTokenView | null) => {
 
 const scope =
   "Attempts use octocat's GitHub token: access to every repository octocat can access, no expiry";
-const hookOnly = "Only the pre-push hook enforces permissions: read";
+const hookOnly =
+  "With permissions: read, only the pre-push hook stops pushes; nothing stops writes through the GitHub API";
 
-it("names the operator's token, and for a read-only run that only the pre-push hook enforces it", async () => {
+it("names the operator's token, and for a read-only run what stops its writes", async () => {
   const login = OperatorLogin.make("octocat");
   const unmount = renderFacts(PersonalTokenView.make({ login, permissions: "read" }));
   try {

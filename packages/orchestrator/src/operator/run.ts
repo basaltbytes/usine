@@ -8,12 +8,13 @@ import { AttemptId, AttemptNumber, AttemptTask, ProviderRetry } from "@usine/cor
 import { OperatorAction, SessionTarget } from "@usine/core/attempt/channel";
 import { ItemKey } from "@usine/core/item";
 import { LoopName, LoopPermissions, OutcomeName } from "@usine/core/loop";
+import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
 import { ApprovalSource } from "@usine/core/run/approval";
 import * as RunState from "@usine/core/run/state";
-import { WorkerName, WriterLogin } from "@usine/core/worker";
+import { WorkerName } from "@usine/core/worker";
 import { type Brand, Effect, Schema, Struct } from "effect";
 import { AttemptSummaryView, AttemptView } from "./attempt.ts";
 import { MachineView, MachineQuotaWait } from "./machines.ts";
@@ -247,10 +248,10 @@ export class PersonalTokenView extends Schema.Class<
   Brand.Brand<"@usine/orchestrator/operator/run/PersonalTokenView">
 >("@usine/orchestrator/PersonalTokenView")({
   /** The login of the account whose token the Attempts use. */
-  login: WriterLogin,
+  login: OperatorLogin,
   /**
-   * The Run's repository access. GitHub doesn't enforce `read` on this token; only the checkout's
-   * pre-push hook refuses pushes.
+   * The Run's repository access. GitHub doesn't enforce `read` on this token: only the checkout's
+   * pre-push hook refuses pushes, and nothing refuses writes through the GitHub API.
    */
   permissions: LoopPermissions,
 }) {}

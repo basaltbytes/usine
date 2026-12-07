@@ -27,6 +27,7 @@ import {
 } from "../executor.ts";
 import { keyedLockFor } from "../keyed-lock.ts";
 import { prepareOutputs, readOutputs } from "../outputs.ts";
+import { scrubbedCompletion, scrubbedSink } from "./scrub.ts";
 import type { AcquiredAttempt } from "../prepared-attempt.ts";
 import {
   CheckoutDisposition,
@@ -114,6 +115,8 @@ export interface CheckoutAccess {
     args: ReadonlyArray<string>,
     author: WriterAccount,
   ) => Effect.Effect<string, ExecutorError>;
+  /** Replaces every token issued for the access in `text`. */
+  readonly scrub: (text: string) => string;
 }
 
 /** The access that a preparation holds until the Attempt is released. */
@@ -650,12 +653,14 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
       });
       return {
         workspace,
-        launch: (io: AttemptChannel.Sink) =>
+        launch: (sink: AttemptChannel.Sink) =>
           Effect.scoped(
             Effect.gen(function* () {
+              // A token that a command printed never reaches the stored transcript or result.
+              const io = scrubbedSink(sink, access.scrub);
               // The RunSpec's brain, also on a reattachment.
               const children = yield* access.children(spec, io);
-              return yield* session.launch(workspace, io, {
+              const completion = yield* session.launch(workspace, io, {
                 host: children.host,
                 machine: children.machine,
                 environment: childEnvironment(
@@ -681,6 +686,7 @@ export const checkoutLifecycleFor = Effect.fn("CheckoutLifecycle.for")(function*
                 keepUntilStopped: provisioned.keepUntilStopped,
                 reconcileKept: (record) => reconcileKept(request, place, record),
               });
+              return yield* scrubbedCompletion(completion, access.scrub);
             }),
           ),
         salvaged: Deferred.await(salvaged),

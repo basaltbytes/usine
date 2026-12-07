@@ -6,8 +6,8 @@ type PersonalTokenLineProps = { readonly token: PersonalTokenView | null };
 
 /**
  * Renders the scope of the operator's GitHub token, which a personal identity gives every
- * attempt, and that only the pre-push hook enforces `permissions: read`. Renders nothing for the
- * App, whose tokens open one repository and expire within an hour.
+ * attempt, and for `permissions: read` that only the pre-push hook stops pushes. Renders nothing
+ * for the App, whose tokens open one repository and expire within an hour.
  */
 export const PersonalTokenLine = ({ token }: PersonalTokenLineProps) => {
   if (token === null) return null;

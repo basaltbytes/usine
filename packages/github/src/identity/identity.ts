@@ -9,6 +9,17 @@ import { AppSlug, RepositoryId } from "../installation.ts";
 export const IdentityKind = Schema.Literals(["app", "personal"]);
 export type IdentityKind = typeof IdentityKind.Type;
 
+const ACTOR_FIELDS = /\b(?:labelEvents|actor|author)\b/u;
+
+/**
+ * Returns whether the CEL expression `source` reads who made a change: a label event's actor, or
+ * the author of an item, comment, review, or review thread comment. With a personal identity, usine
+ * makes its changes as the operator, so these fields can't tell the operator's changes from usine's
+ * or an agent's. Matches the field names anywhere in `source`, so a string literal with one of them
+ * also counts.
+ */
+export const readsActors = (source: string): boolean => ACTOR_FIELDS.test(source);
+
 /** A bearer token for GitHub requests. `InstallationToken` is one. */
 export interface GitHubToken {
   readonly value: Redacted.Redacted<string>;

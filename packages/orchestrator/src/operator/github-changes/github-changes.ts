@@ -2,7 +2,7 @@ import { jsonKey } from "@usine/core/json-key";
 import type { AttemptSummary } from "@usine/engine/run-reader";
 import type { Worker } from "@usine/config/factory";
 import { BotLogin, type WriterLogin } from "@usine/core/worker";
-import { githubBotLogin } from "@usine/executor";
+import { writerLoginFor } from "@usine/executor";
 import { LaneName } from "@usine/config/board";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import { type Attempt, AttemptId, AttemptWindow, windowHolds, windowOf } from "@usine/core/attempt";
@@ -224,7 +224,7 @@ const makeRunGitHubChanges = Effect.gen(function* () {
     const writerActor: WriterLogin =
       writer._tag === "AppWriter" ? BotLogin.make(`${writer.slug}[bot]`) : writer.account.login;
     const workerActors = new Map(
-      workers.map(({ name, kind }) => [name, githubBotLogin(kind, writerActor)]),
+      workers.map(({ name, kind }) => [name, writerLoginFor(kind, writerActor)]),
     );
     const identityKey = jsonKey([
       writerActor,

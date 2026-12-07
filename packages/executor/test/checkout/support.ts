@@ -96,7 +96,7 @@ export const request = CheckoutRequest.make({
   resume: Option.none(),
   requiresCi: false,
   commitAuthor: COMMIT_AUTHOR,
-  botLogin: Option.some(BotLogin.make("usine-test[bot]")),
+  writerLogin: Option.some(BotLogin.make("usine-test[bot]")),
 });
 
 /** Returns `request` for the Attempt `local-run/execute/<number>`. */
@@ -359,6 +359,7 @@ export const inProcess = <A, E, R>(
     const { PATH } = yield* allowlistedEnvironment(["PATH"]);
     const { placeFor } = yield* localPlacesFor({
       workersRoot: stand.workersRoot,
+      credentialsRoot: `${stand.root}/credentials`,
       repositoryUrl: () => stand.origin,
       // A home without git configuration, so only the Attempt's environment applies.
       baseEnvironment: { PATH: PATH ?? "", HOME: stand.root },

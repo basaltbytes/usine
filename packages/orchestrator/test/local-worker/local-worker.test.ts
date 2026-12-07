@@ -1115,8 +1115,8 @@ describe("local worker", () => {
             ),
           );
           const writers: ReadonlyArray<ReadonlyArray<string | null>> = requested.map(
-            ({ botLogin, commitAuthor }) => [
-              Option.getOrNull(Option.map(botLogin, (login): string => login)),
+            ({ writerLogin, commitAuthor }) => [
+              Option.getOrNull(Option.map(writerLogin, (login): string => login)),
               commitAuthor.noreplyEmail,
             ],
           );

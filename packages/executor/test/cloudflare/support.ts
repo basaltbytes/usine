@@ -67,6 +67,7 @@ export const request = CheckoutRequest.make({ ...sshRequest, worker: WORKER });
 export const unreachableGitHub: ReturnType<typeof mintingProvider> = {
   minted: [],
   permissions: [],
+  workers: [],
   layer: Layer.succeed(CredentialProvider)({
     issue: (repository) =>
       Effect.fail(

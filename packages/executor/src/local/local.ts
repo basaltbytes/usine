@@ -1,4 +1,5 @@
 import { workerLeftoversFor } from "./leftovers.ts";
+import { sweepCredentials } from "./credentials.ts";
 import { failedTo, localPlacesFor } from "./place.ts";
 import { LocalProcess } from "@usine/agents/child-host";
 import { Harnesses } from "@usine/agents/harness/node";
@@ -57,8 +58,20 @@ const makeLocalExecutor = (options: LocalExecutorOptions) =>
       options.harnessReadiness ??
       agentsHarnessProbe(harnesses, LocalProcess.make(), baseEnvironment);
     const workersRoot = path.join(options.instanceDirectory, ".usine", "workers");
+    const credentialsRoot = path.join(options.instanceDirectory, ".usine", "credentials");
+    // No Attempt runs yet, so every credential folder is a leftover of an earlier process.
+    yield* sweepCredentials(credentialsRoot).pipe(
+      Effect.tapError((error) =>
+        Effect.logWarning("Could not remove the Attempt credentials that an earlier process left", {
+          root: credentialsRoot,
+          message: error.message,
+        }),
+      ),
+      Effect.ignore,
+    );
     const { onHost, placeFor } = yield* localPlacesFor({
       workersRoot,
+      credentialsRoot,
       repositoryUrl:
         options.repositoryUrl ??
         ((repository: RepositoryName): string => `https://github.com/${repository}.git`),

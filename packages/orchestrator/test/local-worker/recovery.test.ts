@@ -8,7 +8,7 @@ import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName, WriterAccount, WriterAccountId } from "@usine/core/worker";
 import { Effect, FileSystem, Layer, Option, Result } from "effect";
-import { hostLoginLockLayer, CredentialProvider, Executor } from "@usine/executor";
+import { CheckoutRequest, CredentialProvider, Executor, hostLoginLockLayer } from "@usine/executor";
 import { layer } from "@usine/executor/local";
 import { stubAttemptRuntime, StubStorage } from "@usine/durable/testing";
 import {
@@ -24,7 +24,6 @@ import {
   stopMidAttempt,
   withStand,
 } from "../../../executor/test/checkout/support.ts";
-import { CheckoutRequest, Executor as SourceExecutor } from "../../../executor/src/executor.ts";
 import {
   WORKER as SSH_WORKER,
   aloneOnItem,
@@ -67,6 +66,25 @@ const executorLayer = (root: string, fileSystem: FileSystem.FileSystem) =>
     Layer.provide(hostLoginLockLayer),
     Layer.provide(Layer.succeed(FileSystem.FileSystem)(fileSystem)),
   );
+
+describe("local credential sweep", () => {
+  it.live("removes the Attempt credentials that an earlier process left when it starts", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "usine-credential-sweep-" });
+      const credentials = `${root}/.usine/credentials`;
+      // A crashed process left an Attempt's credential folder, with a token that may not expire.
+      yield* fs.makeDirectory(`${credentials}/attempt-left`, { recursive: true });
+      yield* fs.writeFileString(`${credentials}/attempt-left/token`, "gho_left-by-a-crash");
+      yield* fs.makeDirectory(`${root}/.usine/workers`, { recursive: true });
+      yield* Executor.pipe(Effect.provide(executorLayer(root, fs)));
+      const left = yield* fs.readDirectory(credentials);
+      assert.deepStrictEqual(left, []);
+      const workers = yield* fs.exists(`${root}/.usine/workers`);
+      assert.isTrue(workers);
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+  );
+});
 
 describe("local checkout reconciliation", () => {
   it.live("lists a Worker's attempts once without probing its historical checkouts", () =>
@@ -165,7 +183,7 @@ describe("recovery with a personal identity", () => {
   });
   const operatorRequest = CheckoutRequest.make({
     ...request,
-    botLogin: Option.some(operator.login),
+    writerLogin: Option.some(operator.login),
     commitAuthor: operator,
   });
 
@@ -220,10 +238,11 @@ describe("recovery with a personal identity", () => {
       const credentials = {
         minted: [],
         permissions: [],
+        workers: [],
         layer: gitHubCredentialLayer.pipe(Layer.provide(personal.layer)),
       };
       return Effect.gen(function* () {
-        const executor = yield* SourceExecutor;
+        const executor = yield* Executor;
         const failure = yield* executor
           .recover(
             {

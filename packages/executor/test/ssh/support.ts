@@ -64,6 +64,7 @@ import {
   CheckoutRequest,
   hostLoginLockLayer,
   CredentialProvider,
+  type CredentialWorker,
   WorkerCredential,
 } from "../../src/executor.ts";
 import {
@@ -1141,23 +1142,28 @@ PATH="$probe_dir:$PATH" sh -c "$1" sh "$2"
   };
 };
 
-/** Returns a provider that mints a distinct token per request (one hour by default) and records the requested permission level. */
+/**
+ * Returns a provider that mints a distinct token per request (one hour by default) and records the
+ * requested permission level and the Worker that each token is for.
+ */
 export const mintingProvider = (lifetimeMillis = 3_600_000) => {
   const minted: Array<string> = [];
   const permissions: Array<LoopPermissions> = [];
+  const workers: Array<CredentialWorker> = [];
   const layer = Layer.succeed(CredentialProvider)({
-    issue: (_repository, _attemptId, level) =>
+    issue: (_repository, _attemptId, level, worker) =>
       Effect.gen(function* () {
         const token = `${TOKEN_PREFIX}${minted.length + 1}`;
         minted.push(token);
         permissions.push(level);
+        workers.push(worker);
         return WorkerCredential.make({
           value: Redacted.make(token),
           expiresAt: DateTime.makeUnsafe((yield* Clock.currentTimeMillis) + lifetimeMillis),
         });
       }),
   });
-  return { minted, permissions, layer };
+  return { minted, permissions, workers, layer };
 };
 
 /** The bot account that commits in the fixture Attempts. */

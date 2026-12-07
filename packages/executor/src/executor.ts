@@ -41,7 +41,7 @@ import { EXE_DEV_BOT_LOGIN } from "./exe-dev/model.ts";
  * Returns the GitHub login that an Attempt on a worker kind writes as: the identity's own writer,
  * except on exe.dev, whose integration bot writes. Provisioned workers use the SSH kind.
  */
-export const githubBotLogin = (kind: WorkerKind, writer: WriterLogin): WriterLogin => {
+export const writerLoginFor = (kind: WorkerKind, writer: WriterLogin): WriterLogin => {
   switch (kind) {
     case "local":
     case "ssh":
@@ -308,10 +308,10 @@ export class CheckoutRequest extends Schema.Class<
    */
   reattach: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
   /**
-   * The GitHub login the Attempt writes as, copied into the RunSpec; harvesting collects comments
-   * by this author. If `None`, harvesting asks GitHub for the credential's login.
+   * The GitHub login the Attempt writes as, copied into the RunSpec's `botLogin`; harvesting
+   * collects comments by this author. If `None`, harvesting asks GitHub for the credential's login.
    */
-  botLogin: Schema.Option(WriterLogin).pipe(
+  writerLogin: Schema.Option(WriterLogin).pipe(
     Schema.withConstructorDefault(Effect.succeed(Option.none<WriterLogin>())),
   ),
   /**

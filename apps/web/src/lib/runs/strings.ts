@@ -291,5 +291,6 @@ export const labelRemoved = (label: string, item: number): string =>
 /** The scope of the operator's token, which a personal identity gives every attempt. */
 export const personalTokenLine = (login: string): string =>
   `Attempts use ${login}'s GitHub token: access to every repository ${login} can access, no expiry`;
-/** GitHub doesn't enforce `permissions: read` on the operator's token. */
-export const readByHookLine = "Only the pre-push hook enforces permissions: read";
+/** What stops a `permissions: read` run's writes with the operator's token. */
+export const readByHookLine =
+  "With permissions: read, only the pre-push hook stops pushes; nothing stops writes through the GitHub API";

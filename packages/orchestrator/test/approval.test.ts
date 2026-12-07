@@ -94,7 +94,30 @@ for (const scenario of [
     identity: "personal",
   },
   {
-    name: "condition without label events applies with a personal identity",
+    name: "author condition requires approval with a personal identity",
+    payload: { author: { login: "octocat" } },
+    approval: 'item.author.login != "octocat"',
+    state: "Waiting",
+    warning: false,
+    identity: "personal",
+  },
+  {
+    name: "comment author condition requires approval with a personal identity",
+    payload: { comments: { nodes: [] } },
+    approval: 'item.comments.nodes.exists(comment, comment.author.login == "octocat")',
+    state: "Waiting",
+    warning: false,
+    identity: "personal",
+  },
+  {
+    name: "author condition applies with the App",
+    payload: { author: { login: "octocat" } },
+    approval: 'item.author.login != "octocat"',
+    state: "Succeeded",
+    warning: false,
+  },
+  {
+    name: "condition without actors or authors applies with a personal identity",
     payload: {},
     approval: "1 > 2",
     state: "Succeeded",
@@ -156,9 +179,9 @@ for (const scenario of [
         expect(reason).toContain("alice (User)");
       if (scenario.name === "bot label requires approval")
         expect(reason).toContain("usine-phildl (Bot)");
-      if (scenario.name === "member label requires approval with a personal identity")
+      if (identity === "personal" && scenario.state === "Waiting")
         expect(reason).toBe(
-          `Approval required: with a personal identity, label events can't tell your changes from usine's (${condition})`,
+          `Approval required: with a personal identity, label actors and authors can't tell your changes from usine's (${scenario.approval})`,
         );
       expect(warnings.some((line) => line.includes("Approval evaluation failed"))).toBe(
         scenario.warning,

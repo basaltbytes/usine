@@ -91,7 +91,7 @@ export const supervisorSourcesLayer = (instanceDirectory: InstanceDirectory) =>
       const identity = yield* GitHubIdentity;
       return yield* makeSupervisorSources(`${instanceDirectory}/.usine/supervisor/sources`, {
         url: (repository) => `https://github.com/${repository}.git`,
-        token: Effect.fn("SupervisorSources.token")(function* (repository) {
+        credential: Effect.fn("SupervisorSources.credential")(function* (repository) {
           const token = yield* identity.repositoryToken(repository, "read").pipe(
             Effect.mapError((error) =>
               SupervisorUnavailable.make({
@@ -102,7 +102,7 @@ export const supervisorSourcesLayer = (instanceDirectory: InstanceDirectory) =>
               }),
             ),
           );
-          return Option.some(token.value);
+          return Option.some({ token: token.value, username: token.username });
         }),
       });
     }),

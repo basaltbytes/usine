@@ -525,6 +525,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
           credentialRoute === "host-login" ? [brain.harness] : [],
         );
         const prepared: PreparationAccess = {
+          scrub: access.scrub,
           inCheckout: inCheckout(access, checkout),
           git: (operation, args, author) => accessGit(operation, access, author)(args),
           checkout: (author) =>
@@ -622,6 +623,7 @@ export const remoteExecutorFor = <M extends RemoteMachine>(worker: RemoteWorker<
           [],
         );
         const cleaning: CheckoutAccess = {
+          scrub: access.scrub,
           inCheckout: inCheckout(access, checkout),
           git: (operation, args, author) =>
             accessGit(operation, access, author, checkout.shell)(args),

@@ -687,6 +687,7 @@ const makeCloudflareExecutor = (options: CloudflareExecutorOptions) =>
           operation,
         );
         const granted: CheckoutAccess = {
+          scrub: access.scrub,
           inCheckout: (command, program, args, limit) =>
             access.refresh.pipe(
               Effect.andThen(

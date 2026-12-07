@@ -1,5 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
+import { IssueTrigger } from "@usine/config/trigger";
+import { Source } from "@usine/expression/expression-engine";
 import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
@@ -25,18 +27,17 @@ import {
   type GitHubLayers,
   identityKind,
   personalIdentityRefusal,
+  reportPersonalLoops,
 } from "../src/github-identity.ts";
 
 const config = (fields: Record<string, Schema.Json>) =>
   Schema.decodeEffect(UsineConfig)({ version: 1, repos: [{ name: "acme/demo" }], ...fields });
 
-/** An instance with `decoded` as its configuration and `loops`. */
-const instanceOf = (
-  decoded: UsineConfig,
-  loops: ReadonlyArray<{ readonly name: string; readonly permissions: "read" | "write" }> = [],
-) => ({
-  config: decoded,
-  loops: loops.map(({ name, permissions }) => ({ name: LoopName.make(name), permissions })),
+/** A loop named `name` with `permissions` whose trigger has the condition `condition`. */
+const loopOf = (name: string, permissions: "read" | "write", condition: string) => ({
+  name: LoopName.make(name),
+  permissions,
+  trigger: IssueTrigger.make({ on: "issue", if: Source.make(condition) }),
 });
 
 /** Collects the message of each warning. */
@@ -113,7 +114,7 @@ describe("buildGitHub", () => {
     Effect.gen(function* () {
       const { layers, personal } = fakeLayers();
       const decoded = yield* config({});
-      const github = yield* buildGitHub({ _tag: "App", credentials }, instanceOf(decoded), layers);
+      const github = yield* buildGitHub({ _tag: "App", credentials }, decoded, layers);
       assert.isTrue(Option.isSome(github.app));
       if (Option.isSome(github.app)) assert.strictEqual(github.app.value.id, 4242);
       assert.deepStrictEqual(personal, []);
@@ -129,7 +130,7 @@ describe("buildGitHub", () => {
         const decoded = yield* config({});
         const github = yield* buildGitHub(
           { _tag: "Personal", former: Option.some(credentials) },
-          instanceOf(decoded),
+          decoded,
           layers,
         ).pipe(Effect.provide(layer));
         assert.isTrue(Option.isNone(github.app));
@@ -142,48 +143,20 @@ describe("buildGitHub", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect(
-    "warns that Attempts use the operator's token, and which Loops only the pre-push hook keeps read-only",
-    () =>
-      Effect.gen(function* () {
-        const { layers } = fakeLayers();
-        const { warnings, layer } = warningsLogger();
-        const decoded = yield* config({});
-        yield* buildGitHub(
-          { _tag: "Personal", former: Option.none() },
-          instanceOf(decoded, [
-            { name: "acme/review", permissions: "read" },
-            { name: "acme/implement", permissions: "write" },
-          ]),
-          layers,
-        ).pipe(Effect.provide(layer));
-        assert.include(
-          warnings,
-          "Attempts use the GitHub token of octocat: it has access to every repository that octocat can access, and it doesn't expire",
-        );
-        assert.include(
-          warnings,
-          "Loops with permissions: read use the same token; only the pre-push hook stops their pushes",
-        );
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect("warns about no read-only Loop when every Loop can push", () =>
+  it.effect("warns that Attempts use the operator's token", () =>
     Effect.gen(function* () {
       const { layers } = fakeLayers();
       const { warnings, layer } = warningsLogger();
       const decoded = yield* config({});
-      yield* buildGitHub(
-        { _tag: "Personal", former: Option.none() },
-        instanceOf(decoded, [{ name: "acme/implement", permissions: "write" }]),
-        layers,
-      ).pipe(Effect.provide(layer));
-      assert.isFalse(
-        warnings.some((warning) => warning.startsWith("Loops with permissions: read")),
+      yield* buildGitHub({ _tag: "Personal", former: Option.none() }, decoded, layers).pipe(
+        Effect.provide(layer),
+      );
+      assert.include(
+        warnings,
+        "Attempts use the GitHub token of octocat: it has access to every repository that octocat can access, and it doesn't expire",
       );
     }).pipe(Effect.scoped),
   );
-
   it.effect("refuses a worker that isn't local before it reads the operator's token", () =>
     Effect.gen(function* () {
       const { layers, personal } = fakeLayers();
@@ -192,7 +165,7 @@ describe("buildGitHub", () => {
       });
       const error = yield* buildGitHub(
         { _tag: "Personal", former: Option.none() },
-        instanceOf(decoded),
+        decoded,
         layers,
       ).pipe(Effect.flip);
       assert.strictEqual(error._tag, "GitHubIdentityError");
@@ -213,7 +186,7 @@ describe("buildGitHub", () => {
       const decoded = yield* config({});
       const error = yield* buildGitHub(
         { _tag: "Personal", former: Option.none() },
-        instanceOf(decoded),
+        decoded,
         layers,
       ).pipe(Effect.flip);
       assert.strictEqual(error._tag, "GitHubIdentityError");
@@ -281,6 +254,35 @@ describe("personalIdentityRefusal", () => {
           "USINE_GITHUB_IDENTITY=personal requires webhooks.mode: off, because webhook hints need a GitHub App.",
         ),
       );
+    }),
+  );
+});
+
+describe("reportPersonalLoops", () => {
+  it.effect(
+    "warns about the loops with permissions: read and the loops whose condition reads actors or authors",
+    () =>
+      Effect.gen(function* () {
+        const { warnings, layer } = warningsLogger();
+        yield* reportPersonalLoops([
+          loopOf("acme/review", "read", 'item.state == "OPEN"'),
+          loopOf("acme/implement", "write", 'item.author.login != "octocat"'),
+          loopOf("acme/triage", "write", 'item.state == "OPEN"'),
+        ]).pipe(Effect.provide(layer));
+        assert.deepStrictEqual(warnings, [
+          "Loops with permissions: read use the same token; only the pre-push hook stops their pushes, and nothing stops their writes through the GitHub API",
+          "Loop conditions that read label actors or authors can't tell your changes from usine's with a personal identity; their if conditions match usine's own changes too",
+        ]);
+      }),
+  );
+
+  it.effect("warns about no loop that can push and reads no actor or author", () =>
+    Effect.gen(function* () {
+      const { warnings, layer } = warningsLogger();
+      yield* reportPersonalLoops([loopOf("acme/implement", "write", 'item.state == "OPEN"')]).pipe(
+        Effect.provide(layer),
+      );
+      assert.deepStrictEqual(warnings, []);
     }),
   );
 });

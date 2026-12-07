@@ -6,7 +6,12 @@ import {
   type AppSlug,
   GitHubApp,
 } from "@usine/github/github-app";
-import { type GitHubError, GitHubIdentity, IdentityKind } from "@usine/github/identity";
+import {
+  type GitHubError,
+  GitHubIdentity,
+  IdentityKind,
+  readsActors,
+} from "@usine/github/identity";
 import { appRuntimeGitHub, type RuntimeGitHub } from "@usine/orchestrator/runtime";
 import { type Brand, Config, Context, Effect, Layer, Option, Schema } from "effect";
 
@@ -122,12 +127,10 @@ const reportRepositoryAccess = Effect.fn("Up.reportRepositoryAccess")(function* 
 
 /**
  * Logs that Attempts get the operator's own token instead of a token for one repository that
- * expires within an hour, and which `loops` keep `permissions: read` only through the pre-push
- * hook.
+ * expires within an hour.
  */
 const reportTokenScope = Effect.fn("Up.reportTokenScope")(function* (
   identity: GitHubIdentity["Service"],
-  loops: ReadonlyArray<Pick<LoopFile, "name" | "permissions">>,
 ) {
   const writer = yield* identity.writer.pipe(
     Effect.tapError((error) =>
@@ -144,29 +147,48 @@ const reportTokenScope = Effect.fn("Up.reportTokenScope")(function* (
     `Attempts use the GitHub token of ${login}: it has access to every repository that ${login} can access, and it doesn't expire`,
     { login },
   );
-  const readOnly = loops.filter(({ permissions }) => permissions === "read");
-  if (readOnly.length > 0)
-    yield* Effect.logWarning(
-      "Loops with permissions: read use the same token; only the pre-push hook stops their pushes",
-      { login, loops: readOnly.map(({ name }) => name).join(", ") },
-    );
 });
 
 /**
- * Builds how the runtime acts on GitHub for `instance`. For the App, builds the App. For a
- * personal identity, fails with `GitHubIdentityError` for a worker that isn't local, for webhook
- * hints, or for a token that it can't use, logs a warning for each registry repository that it
- * can't use, and warns that Attempts get the operator's own token.
+ * Logs, for a personal identity, the `loops` that the operator's token makes riskier: those with
+ * `permissions: read`, which only the pre-push hook keeps from pushing, and those whose `if`
+ * condition reads label actors or authors, which can't tell the operator's changes from usine's.
+ * `usine up` runs it on the configuration at startup and after each reload.
+ */
+export const reportPersonalLoops = Effect.fn("Up.reportPersonalLoops")(function* (
+  loops: ReadonlyArray<Pick<LoopFile, "name" | "permissions" | "trigger">>,
+) {
+  const readOnly = loops.filter(({ permissions }) => permissions === "read");
+  if (readOnly.length > 0)
+    yield* Effect.logWarning(
+      "Loops with permissions: read use the same token; only the pre-push hook stops their pushes, and nothing stops their writes through the GitHub API",
+      { loops: readOnly.map(({ name }) => name).join(", ") },
+    );
+  const actorConditions = loops.filter(
+    ({ trigger }) => trigger.if !== undefined && readsActors(trigger.if),
+  );
+  if (actorConditions.length > 0)
+    yield* Effect.logWarning(
+      "Loop conditions that read label actors or authors can't tell your changes from usine's with a personal identity; their if conditions match usine's own changes too",
+      { loops: actorConditions.map(({ name }) => name).join(", ") },
+    );
+  if (readOnly.length === 0 && actorConditions.length === 0)
+    yield* Effect.logDebug("No loop relies on read-only access or on label actors and authors", {
+      loops: loops.length,
+    });
+});
+
+/**
+ * Builds how the runtime acts on GitHub. For the App, builds the App. For a personal identity,
+ * fails with `GitHubIdentityError` for a worker that isn't local, for webhook hints, or for a token
+ * that it can't use, logs a warning for each registry repository that it can't use, and warns that
+ * Attempts get the operator's own token.
  */
 export const buildGitHub = Effect.fn("Up.buildGitHub")(function* (
   choice: GitHubChoice,
-  instance: {
-    readonly config: Pick<UsineConfig, "repos" | "workers" | "webhooks">;
-    readonly loops: ReadonlyArray<Pick<LoopFile, "name" | "permissions">>;
-  },
+  config: Pick<UsineConfig, "repos" | "workers" | "webhooks">,
   layers: GitHubLayers,
 ) {
-  const { config } = instance;
   if (choice._tag === "App") {
     const built = yield* Layer.build(layers.app(choice.credentials));
     return appRuntimeGitHub(Context.get(built, GitHubApp), choice.credentials.appId);
@@ -195,7 +217,7 @@ export const buildGitHub = Effect.fn("Up.buildGitHub")(function* (
   );
   const identity = Context.get(built, GitHubIdentity);
   yield* reportRepositoryAccess(identity, config);
-  yield* reportTokenScope(identity, instance.loops);
+  yield* reportTokenScope(identity);
   const github: RuntimeGitHub = { identity: Layer.succeedContext(built), app: Option.none() };
   return github;
 });

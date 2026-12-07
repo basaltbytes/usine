@@ -3,7 +3,7 @@ import type { LoopFile } from "@usine/config/loop";
 import { environmentFor, repositoryContext } from "@usine/config/payload-slices";
 import { ApprovalRequirement } from "@usine/core/loop";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
-import type { IdentityKind } from "@usine/github/identity";
+import { type IdentityKind, readsActors } from "@usine/github/identity";
 import { IssuePayload } from "@usine/github/polling";
 import { Effect, Option, Result, Schema } from "effect";
 
@@ -11,8 +11,9 @@ const LabelHistory = Schema.Struct({ labelEvents: IssuePayload.fields.labelEvent
 
 /**
  * Evaluates approval against the event snapshot, requiring approval if evaluation fails. With a
- * personal `identity`, an expression that reads `labelEvents` always requires approval: usine's
- * own label changes have the operator as their actor, so label actors can't tell them apart.
+ * personal `identity`, an expression that reads label actors or authors always requires approval:
+ * usine's label changes and the agents' pull requests, comments, and reviews have the operator as
+ * their actor or author, so those fields can't tell them apart.
  */
 export const approvalFor = Effect.fn("Loop.approvalFor")(function* (
   expressions: ExpressionEngine["Service"],
@@ -38,15 +39,15 @@ export const approvalFor = Effect.fn("Loop.approvalFor")(function* (
       ),
     };
   }
-  if (identity === "personal" && policy.includes("labelEvents")) {
+  if (identity === "personal" && readsActors(policy)) {
     yield* Effect.logInfo(
-      "Required approval: label events can't tell the operator's changes from usine's with a personal identity",
+      "Required approval: label actors and authors can't tell the operator's changes from usine's with a personal identity",
       { loop: loop.name, repository: repository.name, expression: policy },
     );
     return {
       approval: "required" as const,
       approvalReason: Option.some(
-        `Approval required: with a personal identity, label events can't tell your changes from usine's (${policy})`,
+        `Approval required: with a personal identity, label actors and authors can't tell your changes from usine's (${policy})`,
       ),
     };
   }

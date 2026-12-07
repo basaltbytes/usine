@@ -18,7 +18,8 @@ import {
   UnconfirmedStops,
 } from "@usine/engine/engine";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
-import { GitHubIdentity } from "@usine/github/identity";
+import { GitHubIdentity, type GitHubWriter } from "@usine/github/identity";
+import { OperatorLogin } from "@usine/core/operator";
 import { LoopControl } from "@usine/engine/loop-control";
 import { RunReader, type RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
 import {
@@ -76,6 +77,9 @@ import {
   transcriptPageBytes,
 } from "./view.ts";
 
+/** Whether `writer` acts as a user's login rather than a bot's. */
+const isPersonalLogin = (writer: GitHubWriter) => Schema.is(OperatorLogin)(writer.account.login);
+
 /** The transcript rows that one read of a transcript page loads. */
 const TRANSCRIPT_PAGE_ROWS = 20;
 
@@ -112,10 +116,13 @@ const makeRunPages = Effect.gen(function* () {
       ),
       Effect.option,
     );
-    return Option.match(writer, {
+    return Option.match(Option.filter(writer, isPersonalLogin), {
       onNone: () => null,
       onSome: ({ account }) =>
-        PersonalTokenView.make({ login: account.login, permissions: snapshot.permissions }),
+        PersonalTokenView.make({
+          login: OperatorLogin.make(account.login),
+          permissions: snapshot.permissions,
+        }),
     });
   });
 
