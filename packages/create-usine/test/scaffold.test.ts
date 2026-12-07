@@ -97,6 +97,8 @@ if (!process.env.NO_LOCKFILE) writeFileSync(${jsonKey(installer === "npm" ? "pac
     }
     delete env["GH_TOKEN"];
     delete env["GITHUB_TOKEN"];
+    // A blank token is refused before gh runs.
+    env["USINE_GITHUB_TOKEN"] = "";
     const folder = join(root, "instance with spaces");
     return {
       root,
@@ -385,7 +387,7 @@ it.live(
         personal: {
           _tag: "PersonalUnavailable",
           message:
-            "gh isn't signed in to github.com. Run gh auth login as the user that runs usine.",
+            "USINE_GITHUB_TOKEN is empty. Set it to a GitHub token, or remove it to use your gh login.",
         },
       });
       const actual11 = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>

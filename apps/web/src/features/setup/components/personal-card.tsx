@@ -55,7 +55,7 @@ export const PersonalCard = ({ personal, checking, onCheck, onSaved }: PersonalC
           disabled={switchToApp.isPending}
           onClick={() => switchToApp.mutate()}
         >
-          {switchToApp.isPending ? saving : identityChoice.useApp}
+          {switchToApp.isPending ? saving : identityChoice.appInstead}
         </Button>
       </div>
     </div>

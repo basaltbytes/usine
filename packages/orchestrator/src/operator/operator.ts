@@ -1101,14 +1101,15 @@ const makeOperator = Effect.gen(function* () {
 });
 
 /**
- * The Operator of setup mode. Its overview carries `errorTag`, and the members that need the
- * GitHub App fail with `BackendUnavailableError`.
+ * The Operator of setup mode, before the instance can act on GitHub as its App or a personal
+ * identity. Its overview carries `errorTag`, and the members that need GitHub fail with
+ * `BackendUnavailableError`.
  */
 const makeSetupOperator = (errorTag: string) =>
   Effect.gen(function* () {
     const observation = yield* OperatorObservation;
     const unavailable = BackendUnavailableError.make({
-      message: "The GitHub App is not set up. Set it up to use operator actions.",
+      message: "GitHub isn't connected. Finish setup to use operator actions.",
     });
     /** Opens the `Operator.<operation>` span, annotates it with `annotations`, and fails. */
     const refuse = <Args extends ReadonlyArray<unknown>>(
@@ -1118,7 +1119,7 @@ const makeSetupOperator = (errorTag: string) =>
       Effect.fn(`Operator.${operation}`)(function* (...args: Args) {
         const ids = annotations(...args);
         yield* Effect.annotateCurrentSpan(ids);
-        yield* Effect.logInfo("Operator call refused; the GitHub App is not set up", {
+        yield* Effect.logInfo("Operator call refused; GitHub isn't connected", {
           operation,
           errorTag,
           ...ids,
@@ -1127,7 +1128,7 @@ const makeSetupOperator = (errorTag: string) =>
       });
     /** Logs that the target of a call can't be found without the GitHub App, and fails. */
     const unavailableTarget = (target: string) =>
-      Effect.logInfo("Operator call refused; the GitHub App is not set up", {
+      Effect.logInfo("Operator call refused; GitHub isn't connected", {
         operation: "resolveWrite",
         target,
         errorTag,

@@ -53,7 +53,7 @@ export const identityChoice = {
       ? "The token from gh lacks the workflow scope, so GitHub refuses pushes that change files in .github/workflows. To add it, run gh auth refresh --scopes workflow."
       : "USINE_GITHUB_TOKEN lacks the workflow scope, so GitHub refuses pushes that change files in .github/workflows.",
   checkAgain: "Check again",
-  useApp: "Create a GitHub App instead",
+  appInstead: "Create a GitHub App instead",
 };
 /** The step heading when setup stops on a problem that installing the App doesn't fix. */
 export const accessStep = {

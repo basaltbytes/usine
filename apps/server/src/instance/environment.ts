@@ -48,15 +48,45 @@ const mergeNodes = (
 };
 
 /**
+ * The variables whose blank value is a value. A blank `USINE_GITHUB_TOKEN` is a token that a
+ * personal identity refuses, not an unset variable that lets usine read the gh login instead.
+ */
+const KEPT_BLANK: ReadonlySet<string> = new Set(["USINE_GITHUB_TOKEN"]);
+
+/** Returns `node` without its blank value, or `undefined` for a blank variable. */
+const withoutBlank = (node: ConfigProvider.Node): ConfigProvider.Node | undefined => {
+  if (node.value !== "") return node;
+  if (node._tag === "Record") return ConfigProvider.makeRecord(node.keys);
+  if (node._tag === "Array") return ConfigProvider.makeArray(node.length);
+  return undefined;
+};
+
+/**
+ * Returns `provider`, which keeps blank values, with every blank variable unset except those of
+ * `KEPT_BLANK`.
+ */
+const unsetBlanks = (provider: ConfigProvider.ConfigProvider) =>
+  ConfigProvider.make((configPath) =>
+    Effect.map(provider.load(configPath), (node) =>
+      node === undefined || (configPath.length === 1 && KEPT_BLANK.has(String(configPath[0])))
+        ? node
+        : withoutBlank(node),
+    ),
+  );
+
+/**
  * Returns `environment` over the variables of the instance folder's `.env`, as dotenv does: a
  * variable that `environment` sets keeps its value, and `.env` sets the others, including a
  * variable whose name prefixes one that `environment` sets (`TOKEN` beside `TOKEN_ID`). Returns
- * `environment` alone if the folder has no `.env`. Doesn't change `process.env`.
+ * `environment` alone if the folder has no `.env`. Doesn't change `process.env`. `environment`
+ * keeps blank values (`ConfigProvider.fromEnv({ preserveEmptyStrings: true })`); the result reads
+ * a blank variable as unset, except `USINE_GITHUB_TOKEN`.
  */
 export const instanceEnvironment = Effect.fn("Instance.environment")(function* (
   directory: InstanceDirectory,
-  environment: ConfigProvider.ConfigProvider,
+  blankEnvironment: ConfigProvider.ConfigProvider,
 ) {
+  const environment = unsetBlanks(blankEnvironment);
   const fileSystem = yield* FileSystem.FileSystem;
   const paths = yield* Path.Path;
   const path = paths.join(directory, ENVIRONMENT_FILE);
@@ -74,7 +104,9 @@ export const instanceEnvironment = Effect.fn("Instance.environment")(function* (
     return environment;
   }
   yield* Effect.logDebug("Read the instance environment file", { path });
-  const file = ConfigProvider.fromDotEnvContents(contents.value);
+  const file = unsetBlanks(
+    ConfigProvider.fromDotEnvContents(contents.value, { preserveEmptyStrings: true }),
+  );
   return ConfigProvider.make((configPath) =>
     Effect.zipWith(environment.load(configPath), file.load(configPath), mergeNodes),
   );

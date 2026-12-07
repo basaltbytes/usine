@@ -47,6 +47,7 @@ usine keeps the token in memory and checks it with GitHub every minute. If the t
 usine can't use the token when:
 
 - gh isn't installed, isn't signed in, or can't refresh its token
+- `USINE_GITHUB_TOKEN` is set but blank, in the environment or the instance `.env` file; usine doesn't fall back to gh
 - GitHub rejects the token
 - the token is a fine-grained personal access token (prefix `github_pat_`), which can't read the check runs that CI waits read
 - the token lacks the `repo` scope
