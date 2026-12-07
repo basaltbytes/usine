@@ -1,6 +1,6 @@
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
-import type { SetupState } from "@usine/orchestrator/operator";
+import { SetupState } from "@usine/orchestrator/operator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { Suspense } from "react";
@@ -11,6 +11,13 @@ import { commands, page, userEvent } from "vitest/browser";
 import { Harness } from "@usine/core/agent/brain";
 import { RepositoryName } from "@usine/core/repository";
 import { GitHubAccount } from "@usine/github/account";
+import {
+  AppIdentity,
+  AppNotInstalled,
+  AppOwnedByOtherAccount,
+  AppRepositoryNotSelected,
+} from "@usine/github/diagnosis";
+import { AppSlug } from "@usine/github/github-app";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { TextTooltipProvider } from "~/components/text-tooltip";
@@ -66,6 +73,14 @@ const roster = [helper, ...configurationJson.agents];
 
 const developer: Brain = { harness: "codex", model: "gpt-5.6-sol", effort: "high" };
 
+/** An App on the personal account andril-huco. */
+const personalApp = AppIdentity.make({
+  slug: AppSlug.make("usine-test"),
+  owner: GitHubAccount.make({ login: "andril-huco", type: "User" }),
+  settingsUrl: "https://github.com/settings/apps/usine-test",
+  installUrl: "https://github.com/apps/usine-test/installations/new",
+});
+
 /** The `settings` of the settings entity that the fake server returns. */
 type SettingsJson = { poll_interval: number; web_pages: "essential"; supervisor?: Brain };
 
@@ -97,7 +112,7 @@ const instanceServer = async (request: Request): Promise<Response> => {
   instance.requests.push(`${request.method} ${url.pathname}`);
   switch (`${request.method} ${url.pathname}`) {
     case "GET /api/setup":
-      return Response.json(instance.state);
+      return Response.json(Schema.encodeSync(SetupState)(instance.state));
     case "GET /api/setup/runtime":
       return Response.json({ ready: instance.runtime });
     case "GET /api/providers":
@@ -251,8 +266,13 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       if (request.url.endsWith("/restore")) {
         instance.state = {
           _tag: "NeedsInstallation",
-          url: "https://github.com/apps/usine-test/installations/new",
-          message: "No installation found.",
+          problems: [
+            AppNotInstalled.make({
+              app: personalApp,
+              account: personalApp.owner,
+              repositories: [],
+            }),
+          ],
         };
         return Response.json({ ok: true });
       }
@@ -279,23 +299,24 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
         .element(page.getByRole("heading", { name: "Install your GitHub App" }))
         .toBeVisible();
       await expect
-        .element(page.getByRole("button", { name: "Install App on GitHub" }))
+        .element(page.getByRole("link", { name: "Install App (opens in a new tab)" }))
         .toHaveAttribute("href", "https://github.com/apps/usine-test/installations/new");
       await capture("no-installation");
-      instance.state = { _tag: "Repositories", signIn: true, github: true };
+      instance.state = { _tag: "Repositories", signIn: true, github: true, problems: [] };
       await page.getByRole("button", { name: "Check installation" }).click();
       await expect
         .element(page.getByRole("button", { name: "Sign in with GitHub" }))
         .toHaveAttribute("href", "/api/auth/github");
+      expect(page.getByRole("heading", { name: "GitHub App access" }).elements()).toHaveLength(0);
       await capture("empty-registry");
-      instance.state = { _tag: "Repositories", signIn: false, github: true };
+      instance.state = { _tag: "Repositories", signIn: false, github: true, problems: [] };
       await client.invalidateQueries(setupQuery());
       await expect.element(page.getByRole("button", { name: "Add repositories" })).toBeVisible();
       await capture("repository-handoff");
       activating = true;
       await activateInstance();
       expect(runtimeChecks).toBe(3);
-      instance.state = { _tag: "Ready" };
+      instance.state = { _tag: "Ready", problems: [] };
       await client.invalidateQueries(setupQuery());
       await expect.element(page.getByRole("button", { name: "Open usine" })).toBeVisible();
     } finally {
@@ -402,6 +423,107 @@ describe("the App form", () => {
   });
 });
 
+describe("GitHub App access", () => {
+  const humans = GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" });
+
+  /** Opens setup in `state`, with the App credentials saved. */
+  const open = (state: SetupState) => {
+    instance = {
+      state,
+      runtime: false,
+      supervisor: null,
+      number: 4,
+      status: { state: "setup-required", reason: "Not in this test" },
+      placement: "container",
+      refusal: undefined,
+      agents: roster,
+      requests: [],
+      writes: [],
+    };
+    respond = instanceServer;
+  };
+
+  it("stops on an App that the owner of the registry repository can't install, and says how to move it", async () => {
+    await page.viewport(390, 844);
+    open({
+      _tag: "NeedsInstallation",
+      problems: [
+        AppOwnedByOtherAccount.make({
+          app: personalApp,
+          account: humans,
+          repositories: [RepositoryName.make("Humans-Connexion/OSports_Odoo")],
+        }),
+      ],
+    });
+    mount();
+    await expect
+      .element(page.getByRole("heading", { name: "Fix GitHub App access" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("listitem"))
+      .toHaveTextContent(
+        "GitHub App can't be installed on Humans-Connexion" +
+          "andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it." +
+          "Open advanced settings(opens in a new tab)",
+      );
+    const link = page.getByRole("link", { name: "Open advanced settings (opens in a new tab)" });
+    await expect
+      .element(link)
+      .toHaveAttribute("href", "https://github.com/settings/apps/usine-test/advanced");
+    await expect.element(link).toHaveAttribute("target", "_blank");
+    expect(page.getByRole("link", { name: /Install App/u }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Open usine" }).elements()).toHaveLength(0);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+    // An owner of Humans-Connexion moved the App and installed it there.
+    instance.state = { _tag: "Repositories", signIn: true, github: true, problems: [] };
+    await page.getByRole("button", { name: "Check installation" }).click();
+    await expect.element(page.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
+    expect(instance.requests.filter((request) => request === "GET /api/setup")).toHaveLength(2);
+  });
+
+  it("lists a repository that the installation doesn't cover as a warning above Open usine", async () => {
+    await page.viewport(1280, 900);
+    open({
+      _tag: "Ready",
+      problems: [
+        AppRepositoryNotSelected.make({
+          app: AppIdentity.make({
+            ...personalApp,
+            owner: humans,
+            settingsUrl:
+              "https://github.com/organizations/Humans-Connexion/settings/apps/usine-test",
+          }),
+          repository: RepositoryName.make("Humans-Connexion/website"),
+          account: humans,
+          settingsUrl: "https://github.com/organizations/Humans-Connexion/settings/installations/1",
+        }),
+      ],
+    });
+    mount();
+    await expect
+      .element(page.getByRole("heading", { name: "Your instance is connected" }))
+      .toBeVisible();
+    const warnings = page.getByRole("region", { name: "GitHub App access" });
+    await expect
+      .element(warnings.getByRole("listitem"))
+      .toHaveTextContent(
+        "Humans-Connexion/website not in the GitHub App installation" +
+          "The installation on Humans-Connexion has access to selected repositories only. Add website under Repository access in the installation settings. An owner of Humans-Connexion, or an admin of website, can add it." +
+          "Open installation(opens in a new tab)",
+      );
+    await expect
+      .element(warnings.getByRole("link", { name: "Open installation (opens in a new tab)" }))
+      .toHaveAttribute(
+        "href",
+        "https://github.com/organizations/Humans-Connexion/settings/installations/1",
+      );
+    await expect
+      .element(warnings.getByRole("button", { name: "Check installation" }))
+      .toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Open usine" })).toBeEnabled();
+  });
+});
+
 describe("the Supervisor section", () => {
   const section = () => page.getByRole("region", { name: "Supervisor", exact: true });
   const harness = () => section().getByRole("combobox", { name: "Harness" });
@@ -412,7 +534,7 @@ describe("the Supervisor section", () => {
   /** Sets up an instance in setup's last step, before Open usine, with `changes`. */
   const ready = (changes: Partial<Instance> = {}) => {
     instance = {
-      state: { _tag: "Ready" },
+      state: { _tag: "Ready", problems: [] },
       runtime: false,
       supervisor: null,
       number: 4,
