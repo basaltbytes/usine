@@ -39,6 +39,8 @@ const EXTERNAL = /^(?!https?:\/\/(localhost|127\.0\.0\.1)[:/])/u;
 const boardHistoryRequests = new WeakMap<Page, Array<string>>();
 const delayedMoves = new WeakMap<Page, Promise<Route>>();
 const delayedRunAgains = new WeakMap<Page, Promise<Route>>();
+/** The method of each GitHub access check request that `githubAccessCheckResponses` answered. */
+const accessChecks = new WeakMap<Page, Array<string>>();
 const interventionRequests = new WeakMap<
   Page,
   Array<{ url: string; body: unknown; headers: Array<string> }>
@@ -495,6 +497,18 @@ export default mergeConfig(
                     body: route.request().postDataJSON(),
                   };
                 },
+                // Answers every GitHub access check with `status` and `body`, and counts them.
+                githubAccessCheckResponses: async ({ page }, status: number, body: string) => {
+                  const requests: Array<string> = [];
+                  accessChecks.set(page, requests);
+                  await page.unroute("**/api/github/access/check");
+                  await page.route("**/api/github/access/check", (route) => {
+                    requests.push(route.request().method());
+                    return route.fulfill({ status, contentType: "application/json", body });
+                  });
+                },
+                // Returns the method of each GitHub access check request, in arrival order.
+                githubAccessCheckRequests: async ({ page }) => accessChecks.get(page) ?? [],
                 // Answers every Discard leftovers request with the error `body`.
                 refuseDiscardLeftovers: async ({ page }, body: string) => {
                   await page.unroute("**/api/workers/*/discard-leftovers");

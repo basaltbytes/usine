@@ -9,6 +9,7 @@ import {
   type AttentionAcknowledgements,
 } from "@usine/engine/attention";
 import type { RunReader } from "@usine/engine/run-reader";
+import { problemRepositories } from "@usine/github/diagnosis";
 import { DateTime, Effect, Match, Option, Schema, Struct } from "effect";
 import {
   boardTaskRuns,
@@ -56,6 +57,7 @@ export const attentionKey = (need: NeedView): AttentionKey => {
 
 export const needRepositories = (need: NeedView) =>
   Match.valueTags(need, {
+    GitHubAccessNeed: ({ problem }) => problemRepositories(problem),
     ApprovalNeed: ({ repository }) => [repository],
     RunFailureNeed: ({ repository }) => [repository],
     UnconfirmedStopNeed: ({ repository }) => [repository],

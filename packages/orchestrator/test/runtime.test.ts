@@ -11,6 +11,7 @@ import { memoryConfigurationLayer } from "@usine/config/memory";
 import { ConfigParser } from "@usine/config/parser";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { AppCredentials, AppId, GitHubApp, PrivateKey } from "@usine/github/github-app";
+import { GitHubAccessInspector } from "@usine/github/diagnosis";
 import { ActingMember, OperatorLogin } from "@usine/core/operator";
 import { StepOutputName } from "@usine/core/step/output";
 import { StepCompletion, StepResult } from "@usine/core/step/result";
@@ -91,12 +92,15 @@ it.live("installs the HTTP dispatcher before it reads the instance for the paren
     });
 
     const built = yield* Layer.build(gitHubAppLayer(credentials));
-    const app = Context.get(built, GitHubApp);
     const exit = yield* Layer.build(
       runtimeLayer(
         InstanceDirectory.make(directory),
         InstanceId.make("6f0d2a8e-3b9c-4f1e-9a7d-2c5b8e1f4a3d"),
-        appRuntimeGitHub(app, credentials.appId),
+        appRuntimeGitHub({
+          app: Context.get(built, GitHubApp),
+          id: credentials.appId,
+          inspector: Context.get(built, GitHubAccessInspector),
+        }),
       ).pipe(
         Layer.provide(Layer.succeed(CurrentInstance, instance)),
         Layer.provide(Layer.succeed(BillingPools)([])),

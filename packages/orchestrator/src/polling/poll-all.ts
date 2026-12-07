@@ -4,6 +4,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import { DateTime, Effect, Option, Ref, Result } from "effect";
 import type { CiMonitor } from "../ci.ts";
+import { isAccessRefusal } from "../github-access/github-access.ts";
 import type { LabelPreflightFinding } from "../label-reconciler.ts";
 import {
   type InterruptedRepositoryCycle,
@@ -31,7 +32,11 @@ interface PollAllState {
   readonly failureStreaks: Ref.Ref<ReadonlyMap<string, PollFailureStreak>>;
 }
 
-/** Settles repository polls and CI observations, retaining failures and publishing attention changes. */
+/**
+ * Settles repository polls and CI observations, retaining failures and publishing attention
+ * changes. Runs `refused` once when GitHub refused a request of the cycle, so that the GitHub
+ * access check runs soon.
+ */
 export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
   Watched extends { readonly repository: ManagedRepo },
   R,
@@ -43,12 +48,14 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
     pollRepository,
     defer,
     publish,
+    refused,
   }: {
     readonly pollRepository: (
       watched: Watched,
     ) => Effect.Effect<RepositoryCycle, RepositoryPollError | InterruptedRepositoryCycle, R>;
     readonly defer: (until: Option.Option<DateTime.Utc>) => Effect.Effect<void>;
     readonly publish: (changes: ReadonlyArray<ScopedChange>) => Effect.Effect<void>;
+    readonly refused: Effect.Effect<void>;
   },
 ) {
   yield* Effect.annotateCurrentSpan({
@@ -137,6 +144,21 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
         message: repositoryFailureLogFields(error).message,
       }),
     });
+  }
+  const refusal = outcomes
+    .flatMap((outcome) =>
+      outcome._tag === "Failed" ? [outcome.failure, ...outcome.failures] : outcome.failures,
+    )
+    .find(({ errorTag }) => isAccessRefusal(errorTag));
+  if (refusal !== undefined) {
+    yield* Effect.logDebug(
+      "GitHub refused a request of the poll cycle; requesting an access check",
+      {
+        repository: refusal.repository,
+        errorTag: refusal.errorTag,
+      },
+    );
+    yield* refused;
   }
   const failureStreaksState = yield* Ref.get(failureStreaks);
   const reported = advance(

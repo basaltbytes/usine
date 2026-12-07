@@ -6,7 +6,8 @@ import { cn } from "~/lib/utils";
 
 type ButtonAnchorProps = Readonly<ComponentProps<"a"> & VariantProps<typeof buttonVariants>>;
 
-const ButtonAnchor = ({ variant, size, className, ...props }: ButtonAnchorProps) => (
+/** Renders an anchor, such as a link to a GitHub page, that looks like the registry `Button`. */
+export const ButtonAnchor = ({ variant, size, className, ...props }: ButtonAnchorProps) => (
   <a className={cn(buttonVariants({ variant, size }), className)} {...props} />
 );
 

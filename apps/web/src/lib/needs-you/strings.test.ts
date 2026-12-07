@@ -13,8 +13,12 @@ import {
   WorkerName,
 } from "@usine/core/worker";
 import { AgentName } from "@usine/core/agent";
+import { GitHubAccount } from "@usine/github/account";
+import { AppIdentity, AppOwnedByOtherAccount } from "@usine/github/diagnosis";
+import { AppSlug } from "@usine/github/github-app";
 import {
   ConfigurationFailureView,
+  GitHubAccessNeed,
   LabelChangeFailureView,
   MissingLabelsFailureView,
   PoolLimitNeed,
@@ -245,5 +249,44 @@ describe("refused loop label changes in Needs attention", () => {
       ),
       "usine couldn't remove agent-in-progress and add ready-for-agent after the question: Label does not exist",
     );
+  });
+});
+
+describe("GitHub access copy in Needs attention", () => {
+  const odoo = RepositoryName.make("Humans-Connexion/OSports_Odoo");
+  const need = GitHubAccessNeed.make({
+    id: "github-access:app-owner:humans-connexion",
+    problem: AppOwnedByOtherAccount.make({
+      app: AppIdentity.make({
+        slug: AppSlug.make("usine-andril"),
+        owner: GitHubAccount.make({ login: "andril-huco", type: "User" }),
+        settingsUrl: "https://github.com/settings/apps/usine-andril",
+        installUrl: "https://github.com/apps/usine-andril/installations/new",
+      }),
+      account: GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" }),
+      repositories: [odoo],
+    }),
+  });
+
+  it("names the problem and its fix, with no repository on the row", () => {
+    assert.deepStrictEqual(needCopy(need, harnessLabel), {
+      title: "GitHub App can't be installed on Humans-Connexion",
+      detail:
+        "andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it.",
+      repository: null,
+      runId: null,
+    });
+  });
+
+  it("counts the entry for the project of each repository that the problem names", () => {
+    const projects = boardOverview().projects.map((project) =>
+      ProjectView.make({
+        ...project,
+        id: ProjectId.make("osports"),
+        repository: odoo,
+        repositories: [odoo],
+      }),
+    );
+    assert.deepStrictEqual([...needsYouByProject([need], projects)], [["osports", 1]]);
   });
 });

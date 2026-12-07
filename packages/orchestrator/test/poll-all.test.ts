@@ -67,6 +67,7 @@ it.effect(
           }),
         defer: () => Effect.void,
         publish: bus.publish,
+        refused: Effect.void,
       };
       const first = yield* pollAll(watched, idleCi, state, dependencies);
       assert.strictEqual(first.repositories, 2);
@@ -173,6 +174,7 @@ it.effect(
         pollRepository: () => Effect.die("CI backoff must prevent repository requests"),
         defer: (until: Option.Option<DateTime.Utc>) => Ref.set(deferred, until),
         publish: () => Effect.void,
+        refused: Effect.void,
       };
       const active = watched.slice(0, 1);
       yield* pollAll(active, ci, state, dependencies);
@@ -235,6 +237,7 @@ it.effect(
               } satisfies RepositoryCycle),
         defer: (until) => Ref.update(deferred, (current) => latestPollAt([current, until])),
         publish: () => Effect.void,
+        refused: Effect.void,
       });
       assert.deepStrictEqual(cycle.failures, [failure]);
       assert.deepStrictEqual(cycle.preflightFindings, [finding, siblingFinding]);
@@ -247,4 +250,76 @@ it.effect(
       );
       assert.strictEqual(cycle.changedItems, 2);
     }),
+);
+
+/** Asserts that `requests` counted `expected` access check requests. */
+const expectRequests = (requests: Ref.Ref<number>, expected: number) =>
+  Effect.map(Ref.get(requests), (count) => assert.strictEqual(count, expected));
+
+it.effect("asks for a GitHub access check once for a cycle with a refusal from GitHub", () =>
+  Effect.gen(function* () {
+    const state = yield* makeState();
+    const requests = yield* Ref.make(0);
+    const failures = yield* Ref.make<ReadonlyArray<RepositoryPollFailure>>([]);
+    const cycle = () =>
+      pollAll(watched, idleCi, state, {
+        pollRepository: ({ repository: repo }) =>
+          Effect.map(Ref.get(failures), (found) => ({
+            ...polled,
+            failures: found.map((failure) =>
+              RepositoryPollFailure.make({ ...failure, repository: repo.name }),
+            ),
+          })),
+        defer: () => Effect.void,
+        publish: () => Effect.void,
+        refused: Ref.update(requests, (count) => count + 1),
+      });
+
+    yield* cycle();
+    yield* expectRequests(requests, 0);
+
+    yield* Ref.set(failures, [
+      RepositoryPollFailure.make({
+        repository,
+        errorTag: "ExpressionEvaluationError",
+        message: "Loop review-issue failed on issue #31",
+      }),
+    ]);
+    yield* cycle();
+    yield* expectRequests(requests, 0);
+
+    // Both repositories fail with 404, and the cycle asks once.
+    yield* Ref.set(failures, [
+      RepositoryPollFailure.make({
+        repository,
+        errorTag: "GitHubApiError",
+        message: "list-repository-labels: GitHub returned HTTP status 404",
+      }),
+    ]);
+    yield* cycle();
+    yield* expectRequests(requests, 1);
+  }),
+);
+
+it.effect("asks for a GitHub access check when a repository poll fails with a refusal", () =>
+  Effect.gen(function* () {
+    const state = yield* makeState();
+    const requests = yield* Ref.make(0);
+    yield* pollAll(watched, idleCi, state, {
+      pollRepository: ({ repository: repo }) =>
+        repo.name === repository
+          ? Effect.fail(
+              GitHubApiError.make({
+                operation: "poll-repository-changes",
+                status: Option.some(404),
+                message: "GitHub returned HTTP status 404",
+              }),
+            )
+          : Effect.succeed(polled),
+      defer: () => Effect.void,
+      publish: () => Effect.void,
+      refused: Ref.update(requests, (count) => count + 1),
+    });
+    yield* expectRequests(requests, 1);
+  }),
 );

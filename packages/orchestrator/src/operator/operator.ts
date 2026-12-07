@@ -38,6 +38,10 @@ import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { approvalFor } from "../approval.ts";
 import { WorkerPreflightView, workerPreflightView } from "./preflight.ts";
 export { WorkerPreflightView } from "./preflight.ts";
+import type { AccessInspectionError } from "@usine/github/diagnosis";
+import { GitHubAccess } from "../github-access/github-access.ts";
+import { type GitHubAccessView, gitHubAccessView } from "./github-access.ts";
+export { GitHubAccessView } from "./github-access.ts";
 import { WebhookHealth } from "../webhooks.ts";
 import { CiMonitor, type CiNotPassedError } from "../ci.ts";
 import type { ConfigurationStoreError } from "@usine/config/configuration";
@@ -558,6 +562,7 @@ const makeOperator = Effect.gen(function* () {
   const pools = yield* BillingPools;
   const instances = yield* CurrentInstance;
   const scope = yield* Effect.scope;
+  const access = yield* Effect.serviceOption(GitHubAccess);
 
   const openAskRepository = (askId: CycleBudgetAskId) =>
     Effect.map(budgets.asks, (asks) =>
@@ -1002,6 +1007,19 @@ const makeOperator = Effect.gen(function* () {
     return yield* merger.merge(instance, request);
   });
 
+  const checkGitHubAccess = Effect.gen(function* () {
+    const instance = yield* instances.get;
+    yield* authorize(instance, "checkGitHubAccess", undefined);
+    if (Option.isNone(access)) {
+      yield* Effect.logInfo("GitHub access check refused; usine acts on GitHub without an App");
+      return yield* BackendUnavailableError.make({
+        message: "usine acts on GitHub without a GitHub App, so there is no App access to check.",
+      });
+    }
+    const report = yield* access.value.check;
+    return gitHubAccessView(report);
+  }).pipe(Effect.withSpan("Operator.checkGitHubAccess"));
+
   const resolveWrite = Effect.fn("Operator.resolveWrite")(function* <K extends WriteOperation>(
     request: WriteRequest<K>,
   ) {
@@ -1039,6 +1057,7 @@ const makeOperator = Effect.gen(function* () {
       Effect.flatMap(instances.get, (instance) =>
         authorize(instance, "discardLeftovers", worker),
       ).pipe(Effect.andThen(runs.discardLeftovers(worker)), Effect.asVoid),
+    checkGitHubAccess,
     moveBoardItem,
     mergeCheck,
     mergePullRequest,
@@ -1156,6 +1175,7 @@ const makeSetupOperator = (errorTag: string) =>
       }),
       runWorkerPreflight: refuse("runWorkerPreflight", worker),
       discardLeftovers: refuse("discardLeftovers", worker),
+      checkGitHubAccess: refuse("checkGitHubAccess", () => ({}))(),
       moveBoardItem: refuse("moveBoardItem", (move: BoardMove) => ({
         repository: move.repository,
         item: move.item,
@@ -1282,6 +1302,15 @@ export class Operator extends Context.Service<
      * it still runs Attempts.
      */
     readonly discardLeftovers: (worker: WorkerName) => Effect.Effect<void, OperatorError>;
+    /**
+     * Checks the GitHub App, its installation, and each registry repository now, and returns the
+     * problems found; Needs attention shows them too. Fails with `BackendUnavailableError` when
+     * usine acts on GitHub without an App, and keeps the previous problems when GitHub fails.
+     */
+    readonly checkGitHubAccess: Effect.Effect<
+      GitHubAccessView,
+      AccessInspectionError | AccessDenied | BackendUnavailableError
+    >;
     /**
      * Records the move, swaps lane labels on GitHub, and hints a refresh of the Item's Board
      * position and Loop matches. If the move can't be recorded, nothing is sent to GitHub.
@@ -1494,6 +1523,7 @@ export {
   type TaskReadError,
 } from "./task/view.ts";
 export {
+  GitHubAccessNeed,
   ApprovalNeed,
   CycleBudgetNeed,
   CycleBudgetResetView,

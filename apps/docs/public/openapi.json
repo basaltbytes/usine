@@ -42035,6 +42035,1067 @@
         "x-usine-permission": "admin"
       }
     },
+    "/api/github/access/check": {
+      "post": {
+        "tags": [
+          "Operator"
+        ],
+        "operationId": "operator.checkGitHubAccess",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "@usine/orchestrator/GitHubAccessView",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessViewEncoded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AccessDenied",
+                        "WorkerPreflightRejectedError",
+                        "UpgradeError",
+                        "ConfigurationNotFound",
+                        "ConfigurationStoreError",
+                        "SchemaError",
+                        "InvalidRequestError",
+                        "CrossSiteRequestError",
+                        "RunNotFoundError",
+                        "TranscriptAttemptNotFoundError",
+                        "StepOutputNotFoundError",
+                        "StepOutputPrunedError",
+                        "BoardProjectNotFoundError",
+                        "BoardItemNotFoundError",
+                        "BoardLaneNotFoundError",
+                        "GitHubItemNotFoundError",
+                        "FileChangesNotFoundError",
+                        "PullRequestFilesChangedError",
+                        "BlobNotFoundError",
+                        "BlobTooLargeError",
+                        "BlobNotTextError",
+                        "RunOperationRejectedError",
+                        "OutcomeLabelsRefusedError",
+                        "CiNotPassedError",
+                        "MergeRefusedError",
+                        "GitHubMergeRefusedError",
+                        "RunRetryBlockedError",
+                        "RunInterventionRejectedError",
+                        "LeftoversDiscardRejectedError",
+                        "RosterAgentNotFoundError",
+                        "LoopNotFoundError",
+                        "CycleBudgetResetRejectedError",
+                        "BoardLaneReadOnlyError",
+                        "RestartRequiredError",
+                        "ReloadPreflightError",
+                        "FactoryConfigError",
+                        "EnginePersistenceError",
+                        "AttemptCancellationError",
+                        "HttpBodyError",
+                        "GitHubApiError",
+                        "InvalidGitHubResponseError",
+                        "BackendUnavailableError",
+                        "InstallationDiscoveryError",
+                        "AppPermissionError",
+                        "GitHubTokenUnavailableError",
+                        "ProjectNotInstalledError",
+                        "GitHubRateLimitError",
+                        "ConversationNotFound",
+                        "TurnNotFound",
+                        "UnknownProject",
+                        "TurnConflict",
+                        "SupervisorNotReady",
+                        "ConversationStoreError",
+                        "PermissionRequestNotFound",
+                        "RequestAnswered",
+                        "NotGrantable",
+                        "GrantNotFound",
+                        "PermissionStoreError",
+                        "WalkthroughStampMismatchError",
+                        "WalkthroughReviewStoreError"
+                      ],
+                      "description": "Domain failure tag that selects the HTTP status."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Diagnostic text safe to show to the operator."
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid instance token or browser session is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AuthenticationError"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error Requests with an Origin header require an allowed origin. Unknown origins receive no CORS headers. Browser session writes require a valid X-Usine-CSRF header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string",
+                              "enum": [
+                                "AccessDenied",
+                                "WorkerPreflightRejectedError",
+                                "UpgradeError",
+                                "ConfigurationNotFound",
+                                "ConfigurationStoreError",
+                                "SchemaError",
+                                "InvalidRequestError",
+                                "CrossSiteRequestError",
+                                "RunNotFoundError",
+                                "TranscriptAttemptNotFoundError",
+                                "StepOutputNotFoundError",
+                                "StepOutputPrunedError",
+                                "BoardProjectNotFoundError",
+                                "BoardItemNotFoundError",
+                                "BoardLaneNotFoundError",
+                                "GitHubItemNotFoundError",
+                                "FileChangesNotFoundError",
+                                "PullRequestFilesChangedError",
+                                "BlobNotFoundError",
+                                "BlobTooLargeError",
+                                "BlobNotTextError",
+                                "RunOperationRejectedError",
+                                "OutcomeLabelsRefusedError",
+                                "CiNotPassedError",
+                                "MergeRefusedError",
+                                "GitHubMergeRefusedError",
+                                "RunRetryBlockedError",
+                                "RunInterventionRejectedError",
+                                "LeftoversDiscardRejectedError",
+                                "RosterAgentNotFoundError",
+                                "LoopNotFoundError",
+                                "CycleBudgetResetRejectedError",
+                                "BoardLaneReadOnlyError",
+                                "RestartRequiredError",
+                                "ReloadPreflightError",
+                                "FactoryConfigError",
+                                "EnginePersistenceError",
+                                "AttemptCancellationError",
+                                "HttpBodyError",
+                                "GitHubApiError",
+                                "InvalidGitHubResponseError",
+                                "BackendUnavailableError",
+                                "InstallationDiscoveryError",
+                                "AppPermissionError",
+                                "GitHubTokenUnavailableError",
+                                "ProjectNotInstalledError",
+                                "GitHubRateLimitError",
+                                "ConversationNotFound",
+                                "TurnNotFound",
+                                "UnknownProject",
+                                "TurnConflict",
+                                "SupervisorNotReady",
+                                "ConversationStoreError",
+                                "PermissionRequestNotFound",
+                                "RequestAnswered",
+                                "NotGrantable",
+                                "GrantNotFound",
+                                "PermissionStoreError",
+                                "WalkthroughStampMismatchError",
+                                "WalkthroughReviewStoreError"
+                              ],
+                              "description": "Domain failure tag that selects the HTTP status."
+                            },
+                            "message": {
+                              "type": "string",
+                              "description": "Diagnostic text safe to show to the operator."
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "message"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string",
+                              "enum": [
+                                "CrossSiteRequestError"
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "message"
+                          ],
+                          "additionalProperties": true
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "AuthenticationError"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": true
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AccessDenied",
+                        "WorkerPreflightRejectedError",
+                        "UpgradeError",
+                        "ConfigurationNotFound",
+                        "ConfigurationStoreError",
+                        "SchemaError",
+                        "InvalidRequestError",
+                        "CrossSiteRequestError",
+                        "RunNotFoundError",
+                        "TranscriptAttemptNotFoundError",
+                        "StepOutputNotFoundError",
+                        "StepOutputPrunedError",
+                        "BoardProjectNotFoundError",
+                        "BoardItemNotFoundError",
+                        "BoardLaneNotFoundError",
+                        "GitHubItemNotFoundError",
+                        "FileChangesNotFoundError",
+                        "PullRequestFilesChangedError",
+                        "BlobNotFoundError",
+                        "BlobTooLargeError",
+                        "BlobNotTextError",
+                        "RunOperationRejectedError",
+                        "OutcomeLabelsRefusedError",
+                        "CiNotPassedError",
+                        "MergeRefusedError",
+                        "GitHubMergeRefusedError",
+                        "RunRetryBlockedError",
+                        "RunInterventionRejectedError",
+                        "LeftoversDiscardRejectedError",
+                        "RosterAgentNotFoundError",
+                        "LoopNotFoundError",
+                        "CycleBudgetResetRejectedError",
+                        "BoardLaneReadOnlyError",
+                        "RestartRequiredError",
+                        "ReloadPreflightError",
+                        "FactoryConfigError",
+                        "EnginePersistenceError",
+                        "AttemptCancellationError",
+                        "HttpBodyError",
+                        "GitHubApiError",
+                        "InvalidGitHubResponseError",
+                        "BackendUnavailableError",
+                        "InstallationDiscoveryError",
+                        "AppPermissionError",
+                        "GitHubTokenUnavailableError",
+                        "ProjectNotInstalledError",
+                        "GitHubRateLimitError",
+                        "ConversationNotFound",
+                        "TurnNotFound",
+                        "UnknownProject",
+                        "TurnConflict",
+                        "SupervisorNotReady",
+                        "ConversationStoreError",
+                        "PermissionRequestNotFound",
+                        "RequestAnswered",
+                        "NotGrantable",
+                        "GrantNotFound",
+                        "PermissionStoreError",
+                        "WalkthroughStampMismatchError",
+                        "WalkthroughReviewStoreError"
+                      ],
+                      "description": "Domain failure tag that selects the HTTP status."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Diagnostic text safe to show to the operator."
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AccessDenied",
+                        "WorkerPreflightRejectedError",
+                        "UpgradeError",
+                        "ConfigurationNotFound",
+                        "ConfigurationStoreError",
+                        "SchemaError",
+                        "InvalidRequestError",
+                        "CrossSiteRequestError",
+                        "RunNotFoundError",
+                        "TranscriptAttemptNotFoundError",
+                        "StepOutputNotFoundError",
+                        "StepOutputPrunedError",
+                        "BoardProjectNotFoundError",
+                        "BoardItemNotFoundError",
+                        "BoardLaneNotFoundError",
+                        "GitHubItemNotFoundError",
+                        "FileChangesNotFoundError",
+                        "PullRequestFilesChangedError",
+                        "BlobNotFoundError",
+                        "BlobTooLargeError",
+                        "BlobNotTextError",
+                        "RunOperationRejectedError",
+                        "OutcomeLabelsRefusedError",
+                        "CiNotPassedError",
+                        "MergeRefusedError",
+                        "GitHubMergeRefusedError",
+                        "RunRetryBlockedError",
+                        "RunInterventionRejectedError",
+                        "LeftoversDiscardRejectedError",
+                        "RosterAgentNotFoundError",
+                        "LoopNotFoundError",
+                        "CycleBudgetResetRejectedError",
+                        "BoardLaneReadOnlyError",
+                        "RestartRequiredError",
+                        "ReloadPreflightError",
+                        "FactoryConfigError",
+                        "EnginePersistenceError",
+                        "AttemptCancellationError",
+                        "HttpBodyError",
+                        "GitHubApiError",
+                        "InvalidGitHubResponseError",
+                        "BackendUnavailableError",
+                        "InstallationDiscoveryError",
+                        "AppPermissionError",
+                        "GitHubTokenUnavailableError",
+                        "ProjectNotInstalledError",
+                        "GitHubRateLimitError",
+                        "ConversationNotFound",
+                        "TurnNotFound",
+                        "UnknownProject",
+                        "TurnConflict",
+                        "SupervisorNotReady",
+                        "ConversationStoreError",
+                        "PermissionRequestNotFound",
+                        "RequestAnswered",
+                        "NotGrantable",
+                        "GrantNotFound",
+                        "PermissionStoreError",
+                        "WalkthroughStampMismatchError",
+                        "WalkthroughReviewStoreError"
+                      ],
+                      "description": "Domain failure tag that selects the HTTP status."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Diagnostic text safe to show to the operator."
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AccessDenied",
+                        "WorkerPreflightRejectedError",
+                        "UpgradeError",
+                        "ConfigurationNotFound",
+                        "ConfigurationStoreError",
+                        "SchemaError",
+                        "InvalidRequestError",
+                        "CrossSiteRequestError",
+                        "RunNotFoundError",
+                        "TranscriptAttemptNotFoundError",
+                        "StepOutputNotFoundError",
+                        "StepOutputPrunedError",
+                        "BoardProjectNotFoundError",
+                        "BoardItemNotFoundError",
+                        "BoardLaneNotFoundError",
+                        "GitHubItemNotFoundError",
+                        "FileChangesNotFoundError",
+                        "PullRequestFilesChangedError",
+                        "BlobNotFoundError",
+                        "BlobTooLargeError",
+                        "BlobNotTextError",
+                        "RunOperationRejectedError",
+                        "OutcomeLabelsRefusedError",
+                        "CiNotPassedError",
+                        "MergeRefusedError",
+                        "GitHubMergeRefusedError",
+                        "RunRetryBlockedError",
+                        "RunInterventionRejectedError",
+                        "LeftoversDiscardRejectedError",
+                        "RosterAgentNotFoundError",
+                        "LoopNotFoundError",
+                        "CycleBudgetResetRejectedError",
+                        "BoardLaneReadOnlyError",
+                        "RestartRequiredError",
+                        "ReloadPreflightError",
+                        "FactoryConfigError",
+                        "EnginePersistenceError",
+                        "AttemptCancellationError",
+                        "HttpBodyError",
+                        "GitHubApiError",
+                        "InvalidGitHubResponseError",
+                        "BackendUnavailableError",
+                        "InstallationDiscoveryError",
+                        "AppPermissionError",
+                        "GitHubTokenUnavailableError",
+                        "ProjectNotInstalledError",
+                        "GitHubRateLimitError",
+                        "ConversationNotFound",
+                        "TurnNotFound",
+                        "UnknownProject",
+                        "TurnConflict",
+                        "SupervisorNotReady",
+                        "ConversationStoreError",
+                        "PermissionRequestNotFound",
+                        "RequestAnswered",
+                        "NotGrantable",
+                        "GrantNotFound",
+                        "PermissionStoreError",
+                        "WalkthroughStampMismatchError",
+                        "WalkthroughReviewStoreError"
+                      ],
+                      "description": "Domain failure tag that selects the HTTP status."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Diagnostic text safe to show to the operator."
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AccessDenied",
+                        "WorkerPreflightRejectedError",
+                        "UpgradeError",
+                        "ConfigurationNotFound",
+                        "ConfigurationStoreError",
+                        "SchemaError",
+                        "InvalidRequestError",
+                        "CrossSiteRequestError",
+                        "RunNotFoundError",
+                        "TranscriptAttemptNotFoundError",
+                        "StepOutputNotFoundError",
+                        "StepOutputPrunedError",
+                        "BoardProjectNotFoundError",
+                        "BoardItemNotFoundError",
+                        "BoardLaneNotFoundError",
+                        "GitHubItemNotFoundError",
+                        "FileChangesNotFoundError",
+                        "PullRequestFilesChangedError",
+                        "BlobNotFoundError",
+                        "BlobTooLargeError",
+                        "BlobNotTextError",
+                        "RunOperationRejectedError",
+                        "OutcomeLabelsRefusedError",
+                        "CiNotPassedError",
+                        "MergeRefusedError",
+                        "GitHubMergeRefusedError",
+                        "RunRetryBlockedError",
+                        "RunInterventionRejectedError",
+                        "LeftoversDiscardRejectedError",
+                        "RosterAgentNotFoundError",
+                        "LoopNotFoundError",
+                        "CycleBudgetResetRejectedError",
+                        "BoardLaneReadOnlyError",
+                        "RestartRequiredError",
+                        "ReloadPreflightError",
+                        "FactoryConfigError",
+                        "EnginePersistenceError",
+                        "AttemptCancellationError",
+                        "HttpBodyError",
+                        "GitHubApiError",
+                        "InvalidGitHubResponseError",
+                        "BackendUnavailableError",
+                        "InstallationDiscoveryError",
+                        "AppPermissionError",
+                        "GitHubTokenUnavailableError",
+                        "ProjectNotInstalledError",
+                        "GitHubRateLimitError",
+                        "ConversationNotFound",
+                        "TurnNotFound",
+                        "UnknownProject",
+                        "TurnConflict",
+                        "SupervisorNotReady",
+                        "ConversationStoreError",
+                        "PermissionRequestNotFound",
+                        "RequestAnswered",
+                        "NotGrantable",
+                        "GrantNotFound",
+                        "PermissionStoreError",
+                        "WalkthroughStampMismatchError",
+                        "WalkthroughReviewStoreError"
+                      ],
+                      "description": "Domain failure tag that selects the HTTP status."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Diagnostic text safe to show to the operator."
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AccessDenied",
+                        "WorkerPreflightRejectedError",
+                        "UpgradeError",
+                        "ConfigurationNotFound",
+                        "ConfigurationStoreError",
+                        "SchemaError",
+                        "InvalidRequestError",
+                        "CrossSiteRequestError",
+                        "RunNotFoundError",
+                        "TranscriptAttemptNotFoundError",
+                        "StepOutputNotFoundError",
+                        "StepOutputPrunedError",
+                        "BoardProjectNotFoundError",
+                        "BoardItemNotFoundError",
+                        "BoardLaneNotFoundError",
+                        "GitHubItemNotFoundError",
+                        "FileChangesNotFoundError",
+                        "PullRequestFilesChangedError",
+                        "BlobNotFoundError",
+                        "BlobTooLargeError",
+                        "BlobNotTextError",
+                        "RunOperationRejectedError",
+                        "OutcomeLabelsRefusedError",
+                        "CiNotPassedError",
+                        "MergeRefusedError",
+                        "GitHubMergeRefusedError",
+                        "RunRetryBlockedError",
+                        "RunInterventionRejectedError",
+                        "LeftoversDiscardRejectedError",
+                        "RosterAgentNotFoundError",
+                        "LoopNotFoundError",
+                        "CycleBudgetResetRejectedError",
+                        "BoardLaneReadOnlyError",
+                        "RestartRequiredError",
+                        "ReloadPreflightError",
+                        "FactoryConfigError",
+                        "EnginePersistenceError",
+                        "AttemptCancellationError",
+                        "HttpBodyError",
+                        "GitHubApiError",
+                        "InvalidGitHubResponseError",
+                        "BackendUnavailableError",
+                        "InstallationDiscoveryError",
+                        "AppPermissionError",
+                        "GitHubTokenUnavailableError",
+                        "ProjectNotInstalledError",
+                        "GitHubRateLimitError",
+                        "ConversationNotFound",
+                        "TurnNotFound",
+                        "UnknownProject",
+                        "TurnConflict",
+                        "SupervisorNotReady",
+                        "ConversationStoreError",
+                        "PermissionRequestNotFound",
+                        "RequestAnswered",
+                        "NotGrantable",
+                        "GrantNotFound",
+                        "PermissionStoreError",
+                        "WalkthroughStampMismatchError",
+                        "WalkthroughReviewStoreError"
+                      ],
+                      "description": "Domain failure tag that selects the HTTP status."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Diagnostic text safe to show to the operator."
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AccessDenied",
+                        "WorkerPreflightRejectedError",
+                        "UpgradeError",
+                        "ConfigurationNotFound",
+                        "ConfigurationStoreError",
+                        "SchemaError",
+                        "InvalidRequestError",
+                        "CrossSiteRequestError",
+                        "RunNotFoundError",
+                        "TranscriptAttemptNotFoundError",
+                        "StepOutputNotFoundError",
+                        "StepOutputPrunedError",
+                        "BoardProjectNotFoundError",
+                        "BoardItemNotFoundError",
+                        "BoardLaneNotFoundError",
+                        "GitHubItemNotFoundError",
+                        "FileChangesNotFoundError",
+                        "PullRequestFilesChangedError",
+                        "BlobNotFoundError",
+                        "BlobTooLargeError",
+                        "BlobNotTextError",
+                        "RunOperationRejectedError",
+                        "OutcomeLabelsRefusedError",
+                        "CiNotPassedError",
+                        "MergeRefusedError",
+                        "GitHubMergeRefusedError",
+                        "RunRetryBlockedError",
+                        "RunInterventionRejectedError",
+                        "LeftoversDiscardRejectedError",
+                        "RosterAgentNotFoundError",
+                        "LoopNotFoundError",
+                        "CycleBudgetResetRejectedError",
+                        "BoardLaneReadOnlyError",
+                        "RestartRequiredError",
+                        "ReloadPreflightError",
+                        "FactoryConfigError",
+                        "EnginePersistenceError",
+                        "AttemptCancellationError",
+                        "HttpBodyError",
+                        "GitHubApiError",
+                        "InvalidGitHubResponseError",
+                        "BackendUnavailableError",
+                        "InstallationDiscoveryError",
+                        "AppPermissionError",
+                        "GitHubTokenUnavailableError",
+                        "ProjectNotInstalledError",
+                        "GitHubRateLimitError",
+                        "ConversationNotFound",
+                        "TurnNotFound",
+                        "UnknownProject",
+                        "TurnConflict",
+                        "SupervisorNotReady",
+                        "ConversationStoreError",
+                        "PermissionRequestNotFound",
+                        "RequestAnswered",
+                        "NotGrantable",
+                        "GrantNotFound",
+                        "PermissionStoreError",
+                        "WalkthroughStampMismatchError",
+                        "WalkthroughReviewStoreError"
+                      ],
+                      "description": "Domain failure tag that selects the HTTP status."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Diagnostic text safe to show to the operator."
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AccessDenied",
+                        "WorkerPreflightRejectedError",
+                        "UpgradeError",
+                        "ConfigurationNotFound",
+                        "ConfigurationStoreError",
+                        "SchemaError",
+                        "InvalidRequestError",
+                        "CrossSiteRequestError",
+                        "RunNotFoundError",
+                        "TranscriptAttemptNotFoundError",
+                        "StepOutputNotFoundError",
+                        "StepOutputPrunedError",
+                        "BoardProjectNotFoundError",
+                        "BoardItemNotFoundError",
+                        "BoardLaneNotFoundError",
+                        "GitHubItemNotFoundError",
+                        "FileChangesNotFoundError",
+                        "PullRequestFilesChangedError",
+                        "BlobNotFoundError",
+                        "BlobTooLargeError",
+                        "BlobNotTextError",
+                        "RunOperationRejectedError",
+                        "OutcomeLabelsRefusedError",
+                        "CiNotPassedError",
+                        "MergeRefusedError",
+                        "GitHubMergeRefusedError",
+                        "RunRetryBlockedError",
+                        "RunInterventionRejectedError",
+                        "LeftoversDiscardRejectedError",
+                        "RosterAgentNotFoundError",
+                        "LoopNotFoundError",
+                        "CycleBudgetResetRejectedError",
+                        "BoardLaneReadOnlyError",
+                        "RestartRequiredError",
+                        "ReloadPreflightError",
+                        "FactoryConfigError",
+                        "EnginePersistenceError",
+                        "AttemptCancellationError",
+                        "HttpBodyError",
+                        "GitHubApiError",
+                        "InvalidGitHubResponseError",
+                        "BackendUnavailableError",
+                        "InstallationDiscoveryError",
+                        "AppPermissionError",
+                        "GitHubTokenUnavailableError",
+                        "ProjectNotInstalledError",
+                        "GitHubRateLimitError",
+                        "ConversationNotFound",
+                        "TurnNotFound",
+                        "UnknownProject",
+                        "TurnConflict",
+                        "SupervisorNotReady",
+                        "ConversationStoreError",
+                        "PermissionRequestNotFound",
+                        "RequestAnswered",
+                        "NotGrantable",
+                        "GrantNotFound",
+                        "PermissionStoreError",
+                        "WalkthroughStampMismatchError",
+                        "WalkthroughReviewStoreError"
+                      ],
+                      "description": "Domain failure tag that selects the HTTP status."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Diagnostic text safe to show to the operator."
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AccessDenied",
+                        "WorkerPreflightRejectedError",
+                        "UpgradeError",
+                        "ConfigurationNotFound",
+                        "ConfigurationStoreError",
+                        "SchemaError",
+                        "InvalidRequestError",
+                        "CrossSiteRequestError",
+                        "RunNotFoundError",
+                        "TranscriptAttemptNotFoundError",
+                        "StepOutputNotFoundError",
+                        "StepOutputPrunedError",
+                        "BoardProjectNotFoundError",
+                        "BoardItemNotFoundError",
+                        "BoardLaneNotFoundError",
+                        "GitHubItemNotFoundError",
+                        "FileChangesNotFoundError",
+                        "PullRequestFilesChangedError",
+                        "BlobNotFoundError",
+                        "BlobTooLargeError",
+                        "BlobNotTextError",
+                        "RunOperationRejectedError",
+                        "OutcomeLabelsRefusedError",
+                        "CiNotPassedError",
+                        "MergeRefusedError",
+                        "GitHubMergeRefusedError",
+                        "RunRetryBlockedError",
+                        "RunInterventionRejectedError",
+                        "LeftoversDiscardRejectedError",
+                        "RosterAgentNotFoundError",
+                        "LoopNotFoundError",
+                        "CycleBudgetResetRejectedError",
+                        "BoardLaneReadOnlyError",
+                        "RestartRequiredError",
+                        "ReloadPreflightError",
+                        "FactoryConfigError",
+                        "EnginePersistenceError",
+                        "AttemptCancellationError",
+                        "HttpBodyError",
+                        "GitHubApiError",
+                        "InvalidGitHubResponseError",
+                        "BackendUnavailableError",
+                        "InstallationDiscoveryError",
+                        "AppPermissionError",
+                        "GitHubTokenUnavailableError",
+                        "ProjectNotInstalledError",
+                        "GitHubRateLimitError",
+                        "ConversationNotFound",
+                        "TurnNotFound",
+                        "UnknownProject",
+                        "TurnConflict",
+                        "SupervisorNotReady",
+                        "ConversationStoreError",
+                        "PermissionRequestNotFound",
+                        "RequestAnswered",
+                        "NotGrantable",
+                        "GrantNotFound",
+                        "PermissionStoreError",
+                        "WalkthroughStampMismatchError",
+                        "WalkthroughReviewStoreError"
+                      ],
+                      "description": "Domain failure tag that selects the HTTP status."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Diagnostic text safe to show to the operator."
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "AccessDenied",
+                        "WorkerPreflightRejectedError",
+                        "UpgradeError",
+                        "ConfigurationNotFound",
+                        "ConfigurationStoreError",
+                        "SchemaError",
+                        "InvalidRequestError",
+                        "CrossSiteRequestError",
+                        "RunNotFoundError",
+                        "TranscriptAttemptNotFoundError",
+                        "StepOutputNotFoundError",
+                        "StepOutputPrunedError",
+                        "BoardProjectNotFoundError",
+                        "BoardItemNotFoundError",
+                        "BoardLaneNotFoundError",
+                        "GitHubItemNotFoundError",
+                        "FileChangesNotFoundError",
+                        "PullRequestFilesChangedError",
+                        "BlobNotFoundError",
+                        "BlobTooLargeError",
+                        "BlobNotTextError",
+                        "RunOperationRejectedError",
+                        "OutcomeLabelsRefusedError",
+                        "CiNotPassedError",
+                        "MergeRefusedError",
+                        "GitHubMergeRefusedError",
+                        "RunRetryBlockedError",
+                        "RunInterventionRejectedError",
+                        "LeftoversDiscardRejectedError",
+                        "RosterAgentNotFoundError",
+                        "LoopNotFoundError",
+                        "CycleBudgetResetRejectedError",
+                        "BoardLaneReadOnlyError",
+                        "RestartRequiredError",
+                        "ReloadPreflightError",
+                        "FactoryConfigError",
+                        "EnginePersistenceError",
+                        "AttemptCancellationError",
+                        "HttpBodyError",
+                        "GitHubApiError",
+                        "InvalidGitHubResponseError",
+                        "BackendUnavailableError",
+                        "InstallationDiscoveryError",
+                        "AppPermissionError",
+                        "GitHubTokenUnavailableError",
+                        "ProjectNotInstalledError",
+                        "GitHubRateLimitError",
+                        "ConversationNotFound",
+                        "TurnNotFound",
+                        "UnknownProject",
+                        "TurnConflict",
+                        "SupervisorNotReady",
+                        "ConversationStoreError",
+                        "PermissionRequestNotFound",
+                        "RequestAnswered",
+                        "NotGrantable",
+                        "GrantNotFound",
+                        "PermissionStoreError",
+                        "WalkthroughStampMismatchError",
+                        "WalkthroughReviewStoreError"
+                      ],
+                      "description": "Domain failure tag that selects the HTTP status."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Diagnostic text safe to show to the operator."
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "description": "Checks the GitHub App, its installation, and each repository in the registry, and returns the problems found.",
+        "summary": "Check GitHub access",
+        "x-usine-permission": "admin"
+      }
+    },
     "/api/workers/{worker}/discard-leftovers": {
       "post": {
         "tags": [
@@ -102968,6 +104029,511 @@
         ],
         "additionalProperties": false
       },
+      "_usine_orchestrator_GitHubAccessViewEncoded": {
+        "type": "object",
+        "properties": {
+          "checkedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/_usine_github_AppCredentialsRejectedEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_github_AppNotInstalledEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_github_AppOwnedByOtherAccountEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_github_AppInstallationRequestedEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_github_AppInstalledMoreThanOnceEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_github_AppInstallationSuspendedEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_github_AppPermissionsMissingEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_github_AppPermissionsNotAcceptedEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_github_AppRepositoryNotSelectedEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_github_RepositoryRenamedEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_github_RepositoryNotFoundEncoded"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "checkedAt",
+          "problems"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_RepositoryNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "RepositoryNotFound"
+            ]
+          },
+          "repository": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+          },
+          "ownerMissing": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "_tag",
+          "repository",
+          "ownerMissing"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_RepositoryRenamedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "RepositoryRenamed"
+            ]
+          },
+          "repository": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+          },
+          "current": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+          }
+        },
+        "required": [
+          "_tag",
+          "repository",
+          "current"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppRepositoryNotSelectedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppRepositoryNotSelected"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "repository": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+          },
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "settingsUrl": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "repository",
+          "account",
+          "settingsUrl"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_GitHubAccountEncoded": {
+        "type": "object",
+        "properties": {
+          "login": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "User",
+              "Organization",
+              "Missing",
+              "Unknown"
+            ]
+          }
+        },
+        "required": [
+          "login",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppIdentityEncoded": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "minLength": 1
+          },
+          "owner": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "settingsUrl": {
+            "type": "string",
+            "minLength": 1
+          },
+          "installUrl": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "slug",
+          "owner",
+          "settingsUrl",
+          "installUrl"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppPermissionsNotAcceptedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppPermissionsNotAccepted"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "settingsUrl": {
+            "type": "string",
+            "minLength": 1
+          },
+          "missing": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "account",
+          "settingsUrl",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppPermissionsMissingEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppPermissionsMissing"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "missing": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppInstallationSuspendedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppInstallationSuspended"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "settingsUrl": {
+            "type": "string",
+            "minLength": 1
+          },
+          "suspendedBy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suspendedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "account",
+          "settingsUrl",
+          "suspendedBy",
+          "suspendedAt"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppInstalledMoreThanOnceEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppInstalledMoreThanOnce"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "installations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_github_InstallationSummaryEncoded"
+            },
+            "minItems": 2
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "installations"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_InstallationSummaryEncoded": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "settingsUrl": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+            }
+          }
+        },
+        "required": [
+          "account",
+          "settingsUrl",
+          "repositories"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppInstallationRequestedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppInstallationRequested"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "requester": {
+            "type": "string",
+            "minLength": 1
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+            }
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "account",
+          "requester",
+          "requestedAt",
+          "repositories"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppOwnedByOtherAccountEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppOwnedByOtherAccount"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "repositories": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+            }
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "account",
+          "repositories"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppNotInstalledEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppNotInstalled"
+            ]
+          },
+          "app": {
+            "$ref": "#/components/schemas/_usine_github_AppIdentityEncoded"
+          },
+          "account": {
+            "$ref": "#/components/schemas/_usine_github_GitHubAccountEncoded"
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
+            }
+          }
+        },
+        "required": [
+          "_tag",
+          "app",
+          "account",
+          "repositories"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_github_AppCredentialsRejectedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "AppCredentialsRejected"
+            ]
+          },
+          "appId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "_tag",
+          "appId",
+          "status",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
       "_usine_orchestrator_WorkerPreflightViewEncoded": {
         "type": "object",
         "properties": {
@@ -106924,6 +108490,9 @@
             "items": {
               "anyOf": [
                 {
+                  "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessNeedEncoded"
+                },
+                {
                   "$ref": "#/components/schemas/_usine_orchestrator_UpgradeDrainNeedEncoded"
                 },
                 {
@@ -106990,6 +108559,9 @@
             "type": "array",
             "items": {
               "anyOf": [
+                {
+                  "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessNeedEncoded"
+                },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_UpgradeDrainNeedEncoded"
                 },
@@ -108119,6 +109691,63 @@
         ],
         "additionalProperties": false
       },
+      "_usine_orchestrator_GitHubAccessNeedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "GitHubAccessNeed"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/_usine_github_AppCredentialsRejectedEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppNotInstalledEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppOwnedByOtherAccountEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppInstallationRequestedEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppInstalledMoreThanOnceEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppInstallationSuspendedEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppPermissionsMissingEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppPermissionsNotAcceptedEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppRepositoryNotSelectedEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_RepositoryRenamedEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_RepositoryNotFoundEncoded"
+              }
+            ]
+          }
+        },
+        "required": [
+          "_tag",
+          "id",
+          "problem"
+        ],
+        "additionalProperties": false
+      },
       "_usine_orchestrator_LoopViewEncoded": {
         "type": "object",
         "properties": {
@@ -108304,6 +109933,9 @@
             "items": {
               "anyOf": [
                 {
+                  "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessNeedEncoded"
+                },
+                {
                   "$ref": "#/components/schemas/_usine_orchestrator_UpgradeDrainNeedEncoded"
                 },
                 {
@@ -108370,6 +110002,9 @@
             "type": "array",
             "items": {
               "anyOf": [
+                {
+                  "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessNeedEncoded"
+                },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_UpgradeDrainNeedEncoded"
                 },

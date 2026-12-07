@@ -10,6 +10,7 @@ import type {
   RunFailureNeed,
   UnresponsiveWorkerNeed,
 } from "@usine/orchestrator/operator";
+import { accessProblemCopy } from "@usine/github/diagnosis";
 import { DateTime, Match, Option } from "effect";
 import { timestampLabel } from "~/lib/strings";
 import { failureMessage, failureReason } from "~/lib/runs/strings";
@@ -36,6 +37,11 @@ const credentialPlace = (holder: ProviderCapacityNeed["group"]["holder"]): strin
 /** Returns a need's title and detail; `harnessLabel` names the harnesses they mention. */
 export const needCopy = (need: NeedView, harnessLabel: (id: Harness) => string): NeedCopy =>
   Match.valueTags(need, {
+    // No repository, so the row's second line shows the cause and the fix.
+    GitHubAccessNeed: ({ problem }) => {
+      const { title, detail } = accessProblemCopy(problem);
+      return { title, detail, repository: null, runId: null };
+    },
     UpgradeDrainNeed: ({ wait, deferredRuns }) => ({
       title: `Upgrade to ${wait.target} is deferring runs`,
       detail: `${deferredRuns} ${deferredRuns === 1 ? "run waits" : "runs wait"} for the upgrade restart. Cancel the pending upgrade in Settings to resume attempts.`,
@@ -188,6 +194,9 @@ export const workerAttemptLabel = ({
 
 export const openWorkerLabel = "Open worker";
 export const needSettingsLabel = "Settings";
+/** Runs the GitHub access check again. */
+export const checkAccess = "Check again";
+export const checkingAccess = "Checking…";
 
 export const attentionTitle = "Needs attention";
 export const attentionEmpty = "Nothing needs attention";
@@ -195,6 +204,7 @@ export const attentionOverviewLink = "View all on Overview";
 export const attentionBellLabel = (count: number) => `Needs attention (${count})`;
 
 export const needKindLabel = {
+  GitHubAccessNeed: "GitHub access",
   WebhookSilenceNeed: "Webhook endpoint silent",
   CheckRunsWithheldNeed: "Check run not posted",
   UpgradeDrainNeed: "Upgrade waiting",

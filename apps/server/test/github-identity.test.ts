@@ -15,6 +15,7 @@ import {
   InstallationId,
   PrivateKey,
 } from "@usine/github/github-app";
+import { GitHubAccessInspector } from "@usine/github/diagnosis";
 import {
   GitHubIdentity,
   GitHubTokenUnavailableError,
@@ -66,17 +67,20 @@ const fakeLayers = (
   const personal: Array<ReadonlyArray<string>> = [];
   const layers: GitHubLayers = {
     app: () =>
-      Layer.mock(GitHubApp)({
-        installation: Effect.succeed(
-          Installation.make({
-            id: InstallationId.make(1),
-            accountLogin: "acme",
-            appSlug: AppSlug.make("usine-acme"),
-            workflows: "granted",
-            checks: "granted",
-          }),
-        ),
-      }),
+      Layer.merge(
+        Layer.mock(GitHubApp)({
+          installation: Effect.succeed(
+            Installation.make({
+              id: InstallationId.make(1),
+              accountLogin: "acme",
+              appSlug: AppSlug.make("usine-acme"),
+              workflows: "granted",
+              checks: "granted",
+            }),
+          ),
+        }),
+        Layer.mock(GitHubAccessInspector)({}),
+      ),
     personal: (formerApps) => {
       personal.push(formerApps);
       return Option.match(personalFailure, {

@@ -12,6 +12,7 @@ import { EventId } from "@usine/core/event";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
+import { AccessProblem } from "@usine/github/diagnosis";
 import { type Brand, Effect, Schema } from "effect";
 import { LabelPreflightFinding } from "../label-reconciler.ts";
 import { RepositoryPollFailure } from "../polling-triggers.ts";
@@ -19,6 +20,20 @@ import { ScheduleFailure } from "../schedule-triggers.ts";
 import { RunView } from "./run.ts";
 import { FailureView } from "./attempt.ts";
 import { BoardItemLink, BoardProjectionError } from "./board.ts";
+
+/**
+ * A reason that the GitHub App can't work, or can't reach registry repositories, from the latest
+ * access check. It has no check time, so a dismissal holds until the problem changes.
+ */
+export class GitHubAccessNeed extends Schema.TaggedClass<
+  GitHubAccessNeed,
+  Brand.Brand<"@usine/orchestrator/operator/need/GitHubAccessNeed">
+>("@usine/orchestrator/GitHubAccessNeed")("GitHubAccessNeed", {
+  /** `github-access:` and the problem's key, such as `github-access:app-owner:humans-connexion`. */
+  id: Schema.String,
+  /** The problem, with what it names and the pages that fix it. */
+  problem: AccessProblem,
+}) {}
 
 /** A Run that needs operator approval before it can proceed. */
 export class ApprovalNeed extends Schema.TaggedClass<
@@ -411,6 +426,7 @@ export class ProviderCapacityNeed extends Schema.TaggedClass<
 
 /** One reason the overview asks for operator attention. */
 export const NeedView = Schema.Union([
+  GitHubAccessNeed,
   UpgradeDrainNeed,
   ProviderCapacityNeed,
   WebhookSilenceNeed,

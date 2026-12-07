@@ -6,6 +6,9 @@ import { WebhookHealth } from "../../webhooks.ts";
 import { webhookAttentionFor } from "../webhooks.ts";
 import { checkRunAttentionFor } from "../check-runs.ts";
 import { GitHubIdentity } from "@usine/github/identity";
+import type { AccessReport } from "@usine/github/diagnosis";
+import { GitHubAccess, problemsKey } from "../../github-access/github-access.ts";
+import { accessNeeds, explainsFinding, explainsPollFailure } from "../github-access.ts";
 import { groupProjectViews } from "../projects.ts";
 import { readApprovalItems } from "../approval.ts";
 import { boardRepositories } from "@usine/config/project";
@@ -178,6 +181,12 @@ const makeOverviewReader = Effect.gen(function* () {
   const webhookAttention = webhookAttentionFor(webhookHealth, acknowledgements);
   const identity = yield* Effect.serviceOption(GitHubIdentity);
   const checkRunAttention = checkRunAttentionFor(identity, acknowledgements);
+  // Without a GitHub App, as with a personal identity or in setup mode, nothing checks access.
+  const accessMonitor = yield* Effect.serviceOption(GitHubAccess);
+  const latestAccess = Option.match(accessMonitor, {
+    onNone: () => Effect.succeedNone,
+    onSome: ({ latest }) => latest,
+  });
 
   const projectOverview = Effect.fn("Operator.projectOverview")(function* (
     instance: LoadedInstance,
@@ -188,6 +197,7 @@ const makeOverviewReader = Effect.gen(function* () {
     unconfirmedStops: ReadonlyArray<UnconfirmedStop>,
     provisioning: ReadonlyArray<ProvisioningPause>,
     engineWaits: EngineWaits,
+    access: Option.Option<AccessReport>,
   ) {
     const [snapshots, states, cycleAsks, workerAttempts] = yield* Effect.all(
       [
@@ -368,7 +378,7 @@ const makeOverviewReader = Effect.gen(function* () {
         paused: paused.has(loop.name),
       }),
     );
-    const needsYou: Array<NeedView> = [];
+    const needsYou: Array<NeedView> = [...accessNeeds(access)];
     for (const ask of cycleAsks) {
       const item = Schema.decodeOption(GitHubItemKey)(ask.itemKey);
       needsYou.push(
@@ -489,22 +499,41 @@ const makeOverviewReader = Effect.gen(function* () {
         );
       }
     }
-    pollFailures.forEach((failure) => {
+    // A GitHub access entry names the cause and its fix, so the refusals that it explains aren't
+    // repeated.
+    const explainedFailures = pollFailures.filter((failure) =>
+      explainsPollFailure(access, failure),
+    );
+    const explainedFindings = preflightFindings.filter((finding) =>
+      explainsFinding(access, finding),
+    );
+    if (explainedFailures.length > 0 || explainedFindings.length > 0) {
+      yield* Effect.logDebug(
+        "A GitHub access problem explains these refusals; left out of Needs attention",
+        {
+          pollFailures: explainedFailures.map(({ repository, errorTag }) => [repository, errorTag]),
+          labelFindings: explainedFindings.map(({ repository, label }) => [repository, label]),
+        },
+      );
+    }
+    for (const failure of pollFailures) {
+      if (explainedFailures.includes(failure)) continue;
       needsYou.push(
         PollFailureNeed.make({
           id: `poll-failure:${jsonKey([failure.repository, failure.errorTag, failure.message])}`,
           failure,
         }),
       );
-    });
-    preflightFindings.forEach((finding) => {
+    }
+    for (const finding of preflightFindings) {
+      if (explainedFindings.includes(finding)) continue;
       needsYou.push(
         PreflightFindingNeed.make({
           id: `preflight:${finding.repository}:${finding.label}`,
           finding,
         }),
       );
-    });
+    }
     scheduleFailures.forEach((failure) => {
       needsYou.push(
         ScheduleFailureNeed.make({
@@ -618,7 +647,7 @@ const makeOverviewReader = Effect.gen(function* () {
   const overview = Effect.fn("Operator.overview")((instance: LoadedInstance) =>
     SynchronizedRef.modifyEffect(cache, (cached) =>
       Effect.gen(function* () {
-        const [revision, latestPoll, latestSchedule, unconfirmedStops, provisioning] =
+        const [revision, latestPoll, latestSchedule, unconfirmedStops, provisioning, access] =
           yield* Effect.all(
             [
               reader.revision,
@@ -626,6 +655,7 @@ const makeOverviewReader = Effect.gen(function* () {
               schedules.latest,
               stops.list,
               workerStatus.provisioning,
+              latestAccess,
             ] as const,
             { concurrency: "unbounded" },
           );
@@ -672,6 +702,10 @@ const makeOverviewReader = Effect.gen(function* () {
             unconfirmedStops.map(({ attemptId }) => attemptId),
             provisioning,
             engineWaits,
+            Option.match(access, {
+              onNone: () => null,
+              onSome: ({ problems }) => problemsKey(problems),
+            }),
           ]),
         );
         if (Option.isNone(token)) {
@@ -687,6 +721,7 @@ const makeOverviewReader = Effect.gen(function* () {
             unconfirmedStops,
             provisioning,
             engineWaits,
+            access,
           );
           return [{ ...projected, reports }, Option.none<CachedOverview>()] as const;
         }
@@ -709,6 +744,7 @@ const makeOverviewReader = Effect.gen(function* () {
           unconfirmedStops,
           provisioning,
           engineWaits,
+          access,
         );
         return [
           { ...projected, reports },

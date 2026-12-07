@@ -181,9 +181,23 @@ import {
   TailTranscriptRequest,
 } from "../src/operator/transcript.ts";
 import { FailureView, LocalWorkerAccess, SshWorkerAccess } from "../src/operator/attempt.ts";
-import { LabelChangeFailureView, OutcomePickView, PoolLimitNeed } from "../src/operator/need.ts";
+import {
+  LabelChangeFailureView,
+  type NeedView,
+  OutcomePickView,
+  PoolLimitNeed,
+} from "../src/operator/need.ts";
+import { AccessReport, AppOwnedByOtherAccount } from "@usine/github/diagnosis";
+import { GitHubAccess } from "../src/github-access/github-access.ts";
+import {
+  accessReport,
+  fixedGitHubAccess,
+  ownedByOtherAccount,
+  suspended,
+} from "./support/github-access.ts";
 import {
   BackendUnavailableError,
+  GitHubAccessView,
   boardTaskRuns,
   isWriteOperation,
   Operator,
@@ -4387,6 +4401,233 @@ it.effect("authorizes historical run reads by current repository ownership", () 
   }),
 );
 
+describe("GitHub access in Needs attention", () => {
+  const incident = ownedByOtherAccount(repository);
+  const sibling = RepositoryName.make("basaltbytes/sibling");
+  const pollFailure = (on: RepositoryName, errorTag: string) =>
+    RepositoryPollFailure.make({
+      repository: on,
+      errorTag,
+      message:
+        errorTag === "GitHubApiError"
+          ? "list-repository-labels: GitHub returned HTTP status 404"
+          : "Loop review-issue failed on issue #31",
+    });
+  const cycle = (failures: ReadonlyArray<RepositoryPollFailure>) =>
+    Effect.succeedSome(
+      PollCycle.make({
+        repositories: 2,
+        changedItems: 0,
+        submissions: [],
+        revokedRuns: 0,
+        failures,
+        preflightFindings: [
+          LabelPreflightFinding.make({
+            repository,
+            label: GitHubLabelName.make("ready-for-review"),
+            errorTag: "GitHubApiError",
+            message: "GitHub returned HTTP status 404",
+          }),
+        ],
+        nextPollAt: Option.none(),
+      }),
+    );
+  /** Reads the overview with the poll failures `failures` and the access check `access`. */
+  const overviewWith = (
+    access: Layer.Layer<GitHubAccess>,
+    failures: ReadonlyArray<RepositoryPollFailure>,
+  ) =>
+    Effect.gen(function* () {
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      return yield* Effect.flatMap(Operator, (operator) => operator.overview).pipe(
+        Effect.provide(
+          testLayer(
+            approved,
+            moved,
+            reads,
+            revision,
+            snapshot,
+            noCycleBudgets,
+            undefined,
+            [],
+            [],
+            [],
+            Effect.succeed([]),
+            { poll: cycle(failures) },
+          ).pipe(Layer.provide(fixtureCurrentInstance), Layer.provide(access)),
+        ),
+      );
+    });
+  const tags = (needs: ReadonlyArray<NeedView>) =>
+    needs.map((need) =>
+      need._tag === "PollFailureNeed"
+        ? `${need._tag} ${need.failure.repository} ${need.failure.errorTag}`
+        : need._tag,
+    );
+
+  it.effect("names the problem first and leaves out the refusals that it explains", () =>
+    Effect.gen(function* () {
+      const overview = yield* overviewWith(
+        fixedGitHubAccess(Option.some(accessReport([incident]))),
+        [
+          pollFailure(repository, "GitHubApiError"),
+          pollFailure(repository, "ExpressionEvaluationError"),
+          pollFailure(sibling, "GitHubApiError"),
+        ],
+      );
+      const [first] = overview.needsYou;
+      assert(first?._tag === "GitHubAccessNeed");
+      assert.strictEqual(first.id, "github-access:app-owner:basaltbytes");
+      assert.deepStrictEqual(first.problem, incident);
+      const shown = tags(overview.needsYou).filter(
+        (tag) => tag.startsWith("PollFailureNeed") || tag === "PreflightFindingNeed",
+      );
+      assert.deepStrictEqual(shown, [
+        `PollFailureNeed ${repository} ExpressionEvaluationError`,
+        `PollFailureNeed ${sibling} GitHubApiError`,
+      ]);
+      assert.strictEqual(overview.projects[0]?.status, "needs-you");
+    }),
+  );
+
+  it.effect("leaves out the refusals of every repository for a problem that affects them all", () =>
+    Effect.gen(function* () {
+      const overview = yield* overviewWith(
+        fixedGitHubAccess(Option.some(accessReport([suspended]))),
+        [pollFailure(repository, "GitHubApiError"), pollFailure(sibling, "GitHubApiError")],
+      );
+      const shown = tags(overview.needsYou).filter(
+        (tag) =>
+          tag === "GitHubAccessNeed" ||
+          tag.startsWith("PollFailureNeed") ||
+          tag === "PreflightFindingNeed",
+      );
+      assert.deepStrictEqual(shown, ["GitHubAccessNeed"]);
+    }),
+  );
+
+  it.effect("keeps every poll failure before a check ends and after a check without problems", () =>
+    Effect.gen(function* () {
+      for (const report of [Option.none(), Option.some(accessReport([]))]) {
+        const overview = yield* overviewWith(fixedGitHubAccess(report), [
+          pollFailure(repository, "GitHubApiError"),
+        ]);
+        const shown = tags(overview.needsYou).filter(
+          (tag) =>
+            tag === "GitHubAccessNeed" ||
+            tag.startsWith("PollFailureNeed") ||
+            tag === "PreflightFindingNeed",
+        );
+        assert.deepStrictEqual(shown, [
+          `PollFailureNeed ${repository} GitHubApiError`,
+          "PreflightFindingNeed",
+        ]);
+      }
+    }),
+  );
+
+  it.effect("keeps a dismissal while later checks find the same problem", () =>
+    Effect.gen(function* () {
+      const latest = yield* Ref.make(Option.some(accessReport([incident])));
+      const access = Layer.succeed(GitHubAccess)({
+        latest: Ref.get(latest),
+        check: Effect.die("this test never checks"),
+        hint: Effect.void,
+      });
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        const before = yield* operator.overview;
+        const need = before.needsYou.find(({ _tag }) => _tag === "GitHubAccessNeed");
+        assert(need !== undefined);
+        yield* operator.dismissNeed(attentionKey(need));
+
+        // A later check finds the same problem.
+        yield* Ref.set(
+          latest,
+          Option.some(
+            AccessReport.make({
+              checkedAt: DateTime.makeUnsafe("2026-12-07T10:00:00Z"),
+              problems: [incident],
+              covered: [],
+            }),
+          ),
+        );
+        const later = yield* operator.overview;
+        assert.deepStrictEqual(
+          later.needsYou.filter(({ _tag }) => _tag === "GitHubAccessNeed"),
+          [],
+        );
+        assert.deepStrictEqual(
+          later.dismissedNeeds.filter(({ _tag }) => _tag === "GitHubAccessNeed"),
+          [need],
+        );
+
+        // The problem changes: it now names a second repository.
+        const changed = AppOwnedByOtherAccount.make({
+          ...incident,
+          repositories: [repository, sibling],
+        });
+        yield* Ref.set(latest, Option.some(accessReport([changed])));
+        const after = yield* operator.overview;
+        assert.deepStrictEqual(
+          after.needsYou
+            .filter((entry) => entry._tag === "GitHubAccessNeed")
+            .map((entry) => entry._tag === "GitHubAccessNeed" && entry.problem),
+          [changed],
+        );
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision).pipe(
+            Layer.provide(fixtureCurrentInstance),
+            Layer.provide(access),
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("checks now and returns the problems, or refuses without a GitHub App", () =>
+    Effect.gen(function* () {
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const checked = yield* Effect.flatMap(
+        Operator,
+        (operator) => operator.checkGitHubAccess,
+      ).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision).pipe(
+            Layer.provide(fixtureCurrentInstance),
+            Layer.provide(fixedGitHubAccess(Option.some(accessReport([incident])))),
+          ),
+        ),
+      );
+      assert.deepStrictEqual(
+        checked,
+        GitHubAccessView.make({ checkedAt: "1970-01-01T00:00:00.000Z", problems: [incident] }),
+      );
+      const refused = yield* Effect.flatMap(
+        Operator,
+        (operator) => operator.checkGitHubAccess,
+      ).pipe(
+        Effect.flip,
+        Effect.provide(
+          testLayer(approved, moved, reads, revision).pipe(Layer.provide(fixtureCurrentInstance)),
+        ),
+      );
+      assert.strictEqual(refused._tag, "BackendUnavailableError");
+    }),
+  );
+});
+
 /** The outcome of an Operator member's access check for a caller with `grants`. */
 const accessCheck = (
   call: Effect.Effect<unknown, { readonly _tag: string }>,
@@ -4636,6 +4877,10 @@ describe("Operator write access", () => {
     requestUpgrade: onInstance({ timing: "idle" }),
     workers: onInstance(),
     configurationRepositories: onInstance(),
+    checkGitHubAccess: {
+      ...onInstance(),
+      call: Option.some((operator) => operator.checkGitHubAccess),
+    },
   };
 
   /**
@@ -4718,7 +4963,7 @@ describe("Operator write access", () => {
         const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
         const loaded = yield* projectLoopsInstance;
         const operations = Object.keys(writeDeclarations).filter(isWriteOperation);
-        assert.lengthOf(operations, 27);
+        assert.lengthOf(operations, 28);
         const unknownField = yield* decodeWriteRequest("resolveFailure", {
           params: { runId },
           body: { attemptId, note: "extra" },
@@ -5043,6 +5288,7 @@ describe("Operator.setup", () => {
           ["cancel", refusal(operator.cancel(runId)), { runId }],
           ["runWorkerPreflight", refusal(operator.runWorkerPreflight(worker)), { worker }],
           ["discardLeftovers", refusal(operator.discardLeftovers(worker)), { worker }],
+          ["checkGitHubAccess", refusal(operator.checkGitHubAccess), {}],
           [
             "moveBoardItem",
             refusal(operator.moveBoardItem(move)),
