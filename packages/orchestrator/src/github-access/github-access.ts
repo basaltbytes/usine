@@ -47,14 +47,17 @@ export class GitHubAccess extends Context.Service<
     readonly latest: Effect.Effect<Option.Option<AccessReport>>;
     /** Checks now, one check at a time. A failed check keeps the previous report. */
     readonly check: Effect.Effect<AccessReport, AccessInspectionError>;
-    /** Requests a check within 30 seconds; the hints in that time share one check. */
+    /**
+     * Requests a check within 30 seconds; the hints in that time share one check. Does nothing
+     * while the latest report has a problem, which brings a check every 60 seconds.
+     */
     readonly hint: Effect.Effect<void>;
   }
 >()("@usine/orchestrator/github-access/github-access/GitHubAccess") {
   /**
    * Checks at startup, then 15 minutes after a check without a problem, 60 seconds after a check
-   * with a problem or a failed check, and within 30 seconds of a hint. Reads the registry at each
-   * check, and publishes an attention change when the problems change.
+   * with a problem or a failed check, and within 30 seconds of a hint while no problem is known.
+   * Reads the registry at each check, and publishes an attention change when the problems change.
    */
   static readonly layer: Layer.Layer<GitHubAccess, never, GitHubAccessInspector | CurrentInstance> =
     Layer.effect(
@@ -134,19 +137,17 @@ export class GitHubAccess extends Context.Service<
         });
         yield* cycle.pipe(Effect.forever, Effect.forkScoped);
 
-        return {
-          latest: Ref.get(latest),
-          check,
-          hint: Queue.offer(hints, undefined).pipe(
-            Effect.tap((accepted) =>
-              accepted
-                ? Effect.logDebug("GitHub access check requested within 30 seconds")
-                : Effect.void,
-            ),
-            Effect.asVoid,
-            Effect.withSpan("GitHubAccess.hint"),
-          ),
-        };
+        // While a problem is known, checks already run every 60 seconds, and each poll cycle's
+        // refusals come from that problem.
+        const hint = Effect.gen(function* () {
+          const current = yield* Ref.get(latest);
+          if (Option.exists(current, ({ problems }) => problems.length > 0)) return;
+          if (yield* Queue.offer(hints, undefined)) {
+            yield* Effect.logDebug("GitHub access check requested within 30 seconds");
+          }
+        }).pipe(Effect.withSpan("GitHubAccess.hint"));
+
+        return { latest: Ref.get(latest), check, hint };
       }),
     );
 }

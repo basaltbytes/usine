@@ -169,6 +169,18 @@ describe("GitHubAccess", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("ignores hints while a problem is known, and checks every 60 seconds", () =>
+    Effect.gen(function* () {
+      const { access, expectChecks } = yield* setup("problem");
+      yield* TestClock.adjust("10 seconds");
+      yield* access.hint;
+      yield* TestClock.adjust("49 seconds");
+      yield* expectChecks(1);
+      yield* TestClock.adjust("1 second");
+      yield* expectChecks(2);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("publishes one attention change when the problems change", () =>
     Effect.gen(function* () {
       const { access, answer, revision, expectPublished, lastChanges } = yield* setup("clear");
