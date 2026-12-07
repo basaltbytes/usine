@@ -4795,6 +4795,7 @@ describe("GitHub access in Needs attention", () => {
         failure: Effect.succeedNone,
         check: Effect.die("this test never checks"),
         hint: Effect.void,
+        explain: () => Effect.die("this test never explains"),
       });
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
@@ -4857,6 +4858,7 @@ describe("GitHub access in Needs attention", () => {
         failure: Effect.succeedNone,
         check: Effect.die("this test never checks"),
         hint: Effect.void,
+        explain: () => Effect.die("this test never explains"),
       });
       const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
@@ -4909,6 +4911,37 @@ describe("GitHub access in Needs attention", () => {
         ),
       );
     }),
+  );
+
+  it.effect(
+    "reads the latest check without checking, and no check before the first one or without a GitHub App",
+    () =>
+      Effect.gen(function* () {
+        const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+        const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+        const reads = yield* Ref.make(0);
+        const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+        const read = (access: Layer.Layer<never>) =>
+          Effect.flatMap(Operator, (operator) => operator.githubAccess).pipe(
+            Effect.provide(
+              testLayer(approved, moved, reads, revision).pipe(
+                Layer.provide(fixtureCurrentInstance),
+                Layer.provide(access),
+              ),
+            ),
+          );
+        const unchecked = GitHubAccessView.make({ checkedAt: null, problems: [] });
+        const checked = yield* read(Option.some(accessReport([incident])).pipe(fixedGitHubAccess));
+        assert.deepStrictEqual(
+          checked,
+          GitHubAccessView.make({ checkedAt: "1970-01-01T00:00:00.000Z", problems: [incident] }),
+        );
+        // A check of this monitor dies, so the read doesn't check.
+        const before = yield* read(Option.none<AccessReport>().pipe(fixedGitHubAccess));
+        assert.deepStrictEqual(before, unchecked);
+        const withoutApp = yield* read(Layer.empty);
+        assert.deepStrictEqual(withoutApp, unchecked);
+      }),
   );
 
   it.effect("checks now and returns the problems, or refuses without a GitHub App", () =>
@@ -5199,6 +5232,10 @@ describe("Operator write access", () => {
       ...onInstance(),
       call: Option.some((operator) => operator.checkGitHubAccess),
     },
+    githubAccess: {
+      ...onInstance(),
+      call: Option.some((operator) => operator.githubAccess),
+    },
   };
 
   /**
@@ -5281,7 +5318,7 @@ describe("Operator write access", () => {
         const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
         const loaded = yield* projectLoopsInstance;
         const operations = Object.keys(writeDeclarations).filter(isWriteOperation);
-        assert.lengthOf(operations, 28);
+        assert.lengthOf(operations, 29);
         const unknownField = yield* decodeWriteRequest("resolveFailure", {
           params: { runId },
           body: { attemptId, note: "extra" },
@@ -5607,6 +5644,7 @@ describe("Operator.setup", () => {
           ["runWorkerPreflight", refusal(operator.runWorkerPreflight(worker)), { worker }],
           ["discardLeftovers", refusal(operator.discardLeftovers(worker)), { worker }],
           ["checkGitHubAccess", refusal(operator.checkGitHubAccess), {}],
+          ["githubAccess", refusal(operator.githubAccess), {}],
           [
             "moveBoardItem",
             refusal(operator.moveBoardItem(move)),

@@ -16,7 +16,21 @@ import {
 import { hostModelRoute } from "@usine/executor/supervisor";
 import { hostHttpClientLayer } from "../src/http-client.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import { supervisorSandboxLayer } from "../src/supervisor-sandbox.ts";
+import {
+  SupervisorSourceTrees,
+  supervisorSandboxLayer,
+  supervisorSourcesLayer,
+} from "../src/supervisor-sandbox.ts";
+import { RepositoryName } from "@usine/core/repository";
+import { accessProblemText } from "@usine/github/diagnosis";
+import { GitHubIdentity, RepositoryUnreachableError } from "@usine/github/identity";
+import {
+  accessReport,
+  fixedGitHubAccess,
+  inspectedGitHubAccess,
+  ownedByOtherAccount,
+  ownedByOtherAccountWithSibling,
+} from "./support/github-access.ts";
 import { TestClock } from "effect/testing";
 import { assert, describe, it } from "@effect/vitest";
 import { type SupervisorPlacementService, SupervisorUnavailable } from "@usine/agents/supervisor";
@@ -251,3 +265,72 @@ for (const settings of [
       }).pipe(Effect.scoped, Effect.provide([NodeFileSystem.layer, NodeCrypto.layer])),
   );
 }
+
+describe("the supervisor's source", () => {
+  const repository = RepositoryName.make("Humans-Connexion/OSports_Odoo");
+  const today = 'The GitHub App installation has no access to "Humans-Connexion/OSports_Odoo"';
+
+  /** Prepares the source of `repository` for a turn, with an App that can't read it. */
+  const prepare = (access: Layer.Layer<never>) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const folder = yield* fs.makeTempDirectoryScoped();
+      const directory = InstanceDirectory.make(folder);
+      const sources = yield* Layer.build(
+        supervisorSourcesLayer(directory).pipe(
+          Layer.provide(
+            Layer.mock(GitHubIdentity)({
+              kind: "app",
+              repositoryToken: (requested) =>
+                Effect.fail(
+                  RepositoryUnreachableError.make({
+                    repository: requested,
+                    reason: "not-installed",
+                    message: today,
+                  }),
+                ),
+            }),
+          ),
+          Layer.provide(access),
+          Layer.provide(
+            spawning((command) => (command === "git" ? { stdout: "", exitCode: 0 } : undefined)),
+          ),
+        ),
+      );
+      return yield* Context.get(sources, SupervisorSourceTrees)
+        .prepare([repository])
+        .pipe(Effect.flip);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer));
+
+  it.effect("fails a turn on a repository that the App can't read with the problem's text", () =>
+    Effect.gen(function* () {
+      const problem = ownedByOtherAccount(repository);
+      const failure = yield* prepare(Option.some(accessReport([problem])).pipe(fixedGitHubAccess));
+      assert.strictEqual(failure.message, accessProblemText(problem));
+      assert.strictEqual(
+        failure.message,
+        "GitHub App can't be installed on Humans-Connexion. andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it. Open advanced settings: https://github.com/settings/apps/usine-andril/advanced",
+      );
+    }),
+  );
+
+  it.effect("names no other repository of the access problem in the turn's text", () =>
+    Effect.gen(function* () {
+      const failure = yield* prepare(
+        inspectedGitHubAccess([ownedByOtherAccountWithSibling(repository)]),
+      );
+      assert.strictEqual(failure.message, accessProblemText(ownedByOtherAccount(repository)));
+      assert.notInclude(failure.message, "OSports_Odoo-roadmap");
+    }),
+  );
+
+  it.effect("keeps the identity's text without an access problem or an access check", () =>
+    Effect.gen(function* () {
+      const unexplained = yield* prepare(Option.some(accessReport([])).pipe(fixedGitHubAccess));
+      assert.strictEqual(unexplained.message, today);
+      // A personal identity has no access check.
+      const personal = yield* prepare(Layer.empty);
+      assert.strictEqual(personal.message, today);
+    }),
+  );
+});

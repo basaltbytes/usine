@@ -195,6 +195,7 @@ const writeInputs: WriteInputDecoders = {
   workers: nothing,
   configurationRepositories: nothing,
   checkGitHubAccess: nothing,
+  githubAccess: nothing,
 };
 
 /**
