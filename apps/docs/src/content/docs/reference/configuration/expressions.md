@@ -99,7 +99,11 @@ Fields marked nullable can be `null` on a given item; see [Nullable fields](#nul
 
 ### Label actors
 
-`item.labelEvents["<label>"]` contains the latest addition actor and time for each current label whose history appears within the latest 1,000 `LabeledEvent` entries (up to 10 pages of 100). Check `"<label>" in item.labelEvents` and `actor != null` before reading actor fields. Actor fields affect event deduplication; timestamps do not. Board moves apply labels under the GitHub App identity.
+`item.labelEvents["<label>"]` contains the latest addition actor and time for each current label whose history appears within the latest 1,000 `LabeledEvent` entries (up to 10 pages of 100). Check `"<label>" in item.labelEvents` and `actor != null` before reading actor fields. Actor fields affect event deduplication; timestamps do not. Board moves and the label changes that loops declare apply labels as the instance's [GitHub identity](/reference/configuration/settings/#github-identity): the GitHub App's `Bot` actor, or your account with a personal identity.
+
+### Actors and authors with a personal identity
+
+With a [personal identity](/guides/use-your-github-login/), usine acts on GitHub as your account. Its label changes have your login as a `User` actor, and the agents' pull requests, comments, and reviews have you as their author. A condition that reads `labelEvents[...].actor` or an `author` field matches usine's own changes as well as yours: `actor.type != "User"` is always false for a label that usine set, and `author.login != "octocat"` is false for an agent's comment. usine logs the loops whose `if` condition reads actors or authors at startup and after each configuration change, and an approval expression that reads them always requires approval (see [Approval](/reference/configuration/loops/#approval)).
 
 ### `item` for `on: schedule`
 

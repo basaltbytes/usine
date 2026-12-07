@@ -31,12 +31,20 @@ A named group of managed repos with one board, the loops that run on them, and t
 _Avoid_: repo (in the UI)
 
 **Member**:
-A GitHub login that can sign in to an instance. What it can see and do comes from its role bindings.
+A GitHub login enrolled in an instance, which can sign in unless a personal identity limits sign-in to its own account. What it can see and do comes from its role bindings.
 _Avoid_: user, account
 
 **Role binding**:
 A grant of one role to a member, on the instance or on one project. Instance roles: admin. Project roles: viewer, operator, maintainer.
 _Avoid_: permission, ACL entry
+
+**GitHub identity**:
+The GitHub account that an instance acts as when it polls, writes, and pushes: the instance's GitHub App, or a personal identity.
+_Avoid_: GitHub auth, GitHub credentials
+
+**Personal identity**:
+A GitHub identity that is the operator's own GitHub account, for a local instance without a GitHub App.
+_Avoid_: no-App mode, token mode, user mode, PAT mode, personal account
 
 **Board**:
 The kanban view of a project's tasks, grouped into lanes. Dragging a card changes the labels of the task's current item on GitHub.

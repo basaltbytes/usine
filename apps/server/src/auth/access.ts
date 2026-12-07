@@ -12,11 +12,11 @@ import {
   InstanceScope,
   permits,
 } from "@usine/core/access";
-import { requestActor, localActor } from "@usine/core/operator";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { requestActor, localActor, OperatorLogin } from "@usine/core/operator";
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 
 import { AuthStore } from "./store.ts";
-import { AuthError, authFailure, type Member } from "./model.ts";
+import { AuthError, authFailure, GitHubUser, Member } from "./model.ts";
 
 export class MemberAccess extends Context.Service<
   MemberAccess,
@@ -26,11 +26,58 @@ export class MemberAccess extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<PermissionGrant>, AuthError>;
     readonly remove: (member: GitHubUserId) => Effect.Effect<void, AuthError>;
     readonly enroll: (member: Member) => Effect.Effect<void, AuthError>;
+    /**
+     * Makes `user`, the account of a personal identity, a member with instance admin access. It
+     * enrolls the account if it isn't a member, updates a changed login, and adds an admin binding
+     * if it has none. The member and binding that it adds are marked, so that
+     * `releasePersonalIdentity` removes them. Another member with the same login, whose account
+     * was renamed on GitHub, is renamed `former-<id>` until it signs in again. Returns the member.
+     */
+    readonly admitPersonalIdentity: (user: GitHubUser) => Effect.Effect<Member, AuthError>;
+    /**
+     * Removes what `admitPersonalIdentity` added, for an instance that acts as its GitHub App
+     * again: the members that it enrolled, with their tokens and role bindings, and the admin
+     * bindings that it added to members who already existed.
+     */
+    readonly releasePersonalIdentity: Effect.Effect<void, AuthError>;
   }
 >()("@usine/server/auth/access/MemberAccess") {}
 
+/** The name prefix of the admin bindings that a personal identity adds. */
+const PERSONAL_BINDING_PREFIX = "personal-identity-";
+
+/** How `grantAdministrators` names each binding and the revision that records them. */
+interface AdministratorGrant {
+  readonly name: (member: GitHubUserId) => string;
+  readonly message: string;
+}
+
+const enrollmentGrant: AdministratorGrant = {
+  name: (member) => `member-${member}-admin`,
+  message: "Granted instance admin access to enrolled members",
+};
+
+const personalIdentityGrant: AdministratorGrant = {
+  name: (member) => `${PERSONAL_BINDING_PREFIX}${member}-admin`,
+  message: "Instance admin for the GitHub account of the personal identity",
+};
+
+/** Returns the configuration change that removes `binding`. */
+const bindingRemoval = (binding: RoleBinding) =>
+  Effect.map(Schema.encodeEffect(RoleBinding)(binding), (before) =>
+    ConfigurationChange.make({
+      key: ConfigurationEntityKey.make({
+        kind: "binding",
+        identifier: ConfigurationEntityId.make(binding.name),
+      }),
+      before: Option.some(before),
+      after: Option.none(),
+    }),
+  );
+
 const grantAdministrators = Effect.fn("MemberAccess.grantAdministrators")(function* (
   members: ReadonlyArray<Member>,
+  grant: AdministratorGrant = enrollmentGrant,
 ) {
   const store = yield* ConfigurationStore;
   const snapshot = yield* store.read;
@@ -44,7 +91,7 @@ const grantAdministrators = Effect.fn("MemberAccess.grantAdministrators")(functi
     ),
     (member) =>
       Effect.gen(function* () {
-        const name = `member-${member.id}-admin`;
+        const name = grant.name(member.id);
         const binding = RoleBinding.make({
           name,
           member: member.id,
@@ -66,7 +113,7 @@ const grantAdministrators = Effect.fn("MemberAccess.grantAdministrators")(functi
   yield* store.commit({
     expected: snapshot.number,
     actor: Option.some(localActor),
-    message: Option.some("Granted instance admin access to enrolled members"),
+    message: Option.some(grant.message),
     changes,
   });
   yield* Effect.logInfo("Instance admin bindings recorded", {
@@ -130,18 +177,7 @@ export const memberAccessLayer = Layer.effect(
             );
           const changes = yield* Effect.forEach(
             bindings.filter((binding) => binding.member === id),
-            (binding) =>
-              Effect.gen(function* () {
-                const before = yield* Schema.encodeEffect(RoleBinding)(binding);
-                return ConfigurationChange.make({
-                  key: ConfigurationEntityKey.make({
-                    kind: "binding",
-                    identifier: ConfigurationEntityId.make(binding.name),
-                  }),
-                  before: Option.some(before),
-                  after: Option.none(),
-                });
-              }),
+            bindingRemoval,
           );
           yield* store.remove(id);
           if (changes.length > 0)
@@ -174,6 +210,88 @@ export const memberAccessLayer = Layer.effect(
             (error) => !Schema.is(AuthError)(error),
             (error) => unavailable(error),
           ),
+        ),
+      ),
+      admitPersonalIdentity: Effect.fn("MemberAccess.admitPersonalIdentity")((user) =>
+        Effect.gen(function* () {
+          yield* Effect.annotateCurrentSpan({ memberId: user.id, login: user.login });
+          const members = yield* store.members;
+          const stale = members.find(
+            ({ id, login }) => id !== user.id && login.toLowerCase() === user.login.toLowerCase(),
+          );
+          if (stale !== undefined) {
+            const placeholder = OperatorLogin.make(`former-${stale.id}`);
+            yield* store.rename(GitHubUser.make({ id: stale.id, login: placeholder }));
+            yield* Effect.logWarning(
+              "Another member had the login of the personal identity's account, whose login moved on GitHub; it keeps a placeholder login until it signs in again",
+              { memberId: stale.id, login: user.login, placeholder },
+            );
+          }
+          if (!members.some(({ id }) => id === user.id)) {
+            yield* store.add(
+              Member.make({
+                ...user,
+                addedAt: yield* Clock.currentTimeMillis,
+                addedBy: localActor,
+                personalIdentity: true,
+              }),
+              false,
+            );
+            yield* Effect.logInfo("Enrolled the GitHub account of the personal identity", {
+              memberId: user.id,
+              login: user.login,
+            });
+          }
+          const member = yield* store.rename(user);
+          yield* grantAdministrators([member], personalIdentityGrant);
+          return member;
+        }).pipe(
+          Effect.provideService(ConfigurationStore, configuration),
+          sql.withTransaction,
+          Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
+          Effect.catchIf(
+            (error) => !Schema.is(AuthError)(error),
+            (error) => unavailable(error),
+          ),
+        ),
+      ),
+      releasePersonalIdentity: Effect.gen(function* () {
+        const snapshot = yield* configuration.read;
+        const bindings = Option.match(snapshot.instance, {
+          onNone: () => [],
+          onSome: ({ config }) => config.bindings,
+        });
+        const enrolled = (yield* store.members).filter(
+          ({ personalIdentity }) => personalIdentity === true,
+        );
+        const added = bindings.filter(
+          ({ name, member }) =>
+            name.startsWith(PERSONAL_BINDING_PREFIX) || enrolled.some(({ id }) => id === member),
+        );
+        if (enrolled.length === 0 && added.length === 0) {
+          yield* Effect.logDebug("No access that a personal identity added remains");
+          return;
+        }
+        for (const { id } of enrolled) yield* store.release(id);
+        const changes = yield* Effect.forEach(added, bindingRemoval);
+        if (changes.length > 0)
+          yield* configuration.commit({
+            expected: snapshot.number,
+            actor: Option.some(localActor),
+            message: Option.some("Removed the access that the personal identity added"),
+            changes,
+          });
+        yield* Effect.logInfo("Removed the access that the personal identity added", {
+          members: enrolled.map(({ id }) => id),
+          bindings: added.map(({ name }) => name),
+        });
+      }).pipe(
+        Effect.withSpan("MemberAccess.releasePersonalIdentity"),
+        sql.withTransaction,
+        Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
+        Effect.catchIf(
+          (error) => !Schema.is(AuthError)(error),
+          (error) => unavailable(error),
         ),
       ),
     });

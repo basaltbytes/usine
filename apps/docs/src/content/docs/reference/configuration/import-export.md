@@ -37,6 +37,7 @@ Agent and loop names use lowercase kebab-case (`a-z`, `0-9`, single hyphens), an
 | `version` | `2` | required | Configuration format version. |
 | `settings` | [Settings](/reference/configuration/settings/) | `{}` | Polling, attempt limits, supervisor settings, upgrade policy, and web UI pages (`all` or `essential`). |
 | `operator` | GitHub login | omitted | Login used for initial enrollment. |
+| `github` | [GitHub identity](/reference/configuration/settings/#github-identity) | `{ identity: app }` | Whether usine acts on GitHub as its GitHub App or as your own account. |
 | `webhooks` | webhook settings | `{ mode: off }` | Optional GitHub webhook hints. |
 | `auth` | auth settings | `{ origins: [], trusted_proxies: [] }` | Extra browser origins and trusted reverse proxies. |
 | `tracing` | tracing settings | omitted | OTLP span export settings. |
@@ -136,7 +137,7 @@ Do not merge pull requests.
 
 ## Entity editing
 
-`usine config edit` opens one entity without an enclosing collection (one worker object, one project object, or a loop/agent Markdown file; `settings instance` contains `version`, `settings`, `operator`, `webhooks`, `auth`, and `tracing`):
+`usine config edit` opens one entity without an enclosing collection (one worker object, one project object, or a loop/agent Markdown file; `settings instance` contains `version`, `settings`, `operator`, `github`, `webhooks`, `auth`, and `tracing`):
 
 ```sh
 usine config export ./config-export

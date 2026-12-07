@@ -251,6 +251,38 @@ describe("CurrentInstance", () => {
     ),
   );
 
+  it.live("rejects a GitHub identity change while Workers run", () =>
+    withFolder((root) =>
+      Effect.gen(function* () {
+        const instances = yield* CurrentInstance;
+        yield* startWorkers([]);
+        const running = yield* instances.get;
+        yield* writeInstanceFiles(root, [
+          ["usine.yaml", `${usineYaml()}github:\n  identity: personal\n`],
+        ]);
+        const failure = yield* Effect.flip(instances.reload);
+        assert(failure._tag === "RestartRequiredError", failure._tag);
+        assert.deepStrictEqual(failure.fields, ["github"]);
+        assert.include(failure.message, "the github block changed");
+        const current = yield* instances.get;
+        assert.strictEqual(current, running);
+      }).pipe(Effect.scoped),
+    ),
+  );
+
+  it.live("applies a GitHub identity change before Workers start, as in setup mode", () =>
+    withFolder((root) =>
+      Effect.gen(function* () {
+        const instances = yield* CurrentInstance;
+        yield* writeInstanceFiles(root, [
+          ["usine.yaml", `${usineYaml()}github:\n  identity: personal\n`],
+        ]);
+        yield* instances.reload;
+        assert.strictEqual((yield* instances.get).config.github.identity, "personal");
+      }),
+    ),
+  );
+
   it.live("preflights on every Worker only the brains a reload adds", () =>
     withFolder((root) =>
       Effect.gen(function* () {

@@ -29,6 +29,8 @@ export const sessionQuery = () =>
             Schema.NullOr,
             Schema.optionalKey,
           ),
+          /** Why the member can't sign in while the instance acts as a personal identity. */
+          refusal: Schema.String.pipe(Schema.optionalKey),
         }),
       ),
     staleTime: 60_000,

@@ -7,21 +7,23 @@ import { Clock, Effect, Layer, Logger, Option, Redacted, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { IpNetwork } from "effect/net";
 import { administratorPermissions } from "@usine/core/access";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
-import { seedOperator } from "../../src/auth/authentication.ts";
+import { enrollAtStart, seedOperator } from "../../src/auth/authentication.ts";
 import { GitHubSignIn } from "../../src/auth/github.ts";
 import { AuthStore } from "../../src/auth/store.ts";
 import { secretHash } from "../../src/auth/crypto.ts";
+import { PostedWithSession } from "@usine/core/conversation";
 import {
   authFailure,
+  GitHubUser,
   InstanceToken,
   Member,
   OperationId,
   TokenId,
   TokenName,
 } from "../../src/auth/model.ts";
-import { authFixture, alice, bob, localSecret } from "./fixture.ts";
+import { authFixture, alice, bob, carol, localSecret, memberAccessOf } from "./fixture.ts";
 
 const request = (
   app: { readonly handler: (request: Request) => Promise<Response> },
@@ -477,6 +479,161 @@ it.live(
     }).pipe(Effect.scoped),
 );
 
+it.live(
+  "with a personal identity, signs in only its account, through the link, and keeps the other members",
+  () =>
+    Effect.gen(function* () {
+      const services = yield* authFixture([alice, bob], bob);
+      const { authentication: auth } = services;
+      const { routes } = authenticatedRoutes(services);
+      const app = HttpRouter.toWebHandler(
+        Layer.merge(routes, securityMiddleware(services.authentication)),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
+      const web = yield* auth.startWeb(false);
+      const bobSession = yield* auth.finishWeb(Redacted.value(web.state), "fake");
+      const asBob = { authorization: `Bearer ${Redacted.value(bobSession.secret)}` };
+      const laptop = yield* auth.startWeb(false);
+      const bobLaptop = yield* auth.finishWeb(Redacted.value(laptop.state), "fake");
+      const asBobLaptop = { authorization: `Bearer ${Redacted.value(bobLaptop.secret)}` };
+      const asLocal = { authorization: `Bearer ${localSecret}` };
+      const call = (
+        path: string,
+        method = "GET",
+        headers = asLocal,
+        body?: Record<string, string>,
+      ) =>
+        Effect.gen(function* () {
+          const response = yield* Effect.promise(() => request(app, path, method, body, headers));
+          const json = yield* Effect.promise(() => response.json());
+          return { status: response.status, body: json };
+        });
+
+      const only = GitHubUser.make({ id: carol.id, login: carol.login });
+      yield* auth.setSoleMember(Option.some(only));
+      const members = yield* services.store.members;
+      assert.deepEqual(
+        members.map(({ login }) => login),
+        ["alice", "bob", "carol"],
+      );
+      const info = yield* call("/api/auth/info");
+      assert.deepEqual(info.body, { github: false });
+
+      const refusal = "This instance acts on GitHub as carol, so only carol can sign in.";
+      // A refused member reads why, so the web UI can show it with a sign-out action.
+      const session = yield* call("/api/auth/session", "GET", asBob);
+      assert.equal(session.status, 200);
+      assert.deepInclude(session.body, {
+        member: { ...bob },
+        permissions: [],
+        operations: [],
+        refusal,
+      });
+      const refused = yield* call("/api/members", "GET", asBob);
+      assert.deepEqual(refused, {
+        status: 403,
+        body: { error: "AuthenticationError", message: refusal },
+      });
+      const strict = yield* auth.authenticate(Redacted.value(bobSession.secret)).pipe(Effect.flip);
+      assert.deepEqual(strict, authFailure(refusal, 403));
+      const posting = yield* auth.postingAccess(bob.id, PostedWithSession.make()).pipe(Effect.flip);
+      assert.equal(posting.status, 403);
+      const signedOut = yield* call("/api/auth/sign-out", "POST", asBobLaptop, {});
+      assert.deepEqual(signedOut, { status: 200, body: { ok: true } });
+
+      const signIn = authFailure(
+        "GitHub sign-in is off because this instance acts on GitHub as carol. Run usine sign-in-link in the instance folder.",
+        403,
+      );
+      const webRefused = yield* auth.startWeb(false).pipe(Effect.flip);
+      assert.deepEqual(webRefused, signIn);
+      const device = yield* auth.startDevice(TokenName.make("Laptop")).pipe(Effect.flip);
+      assert.deepEqual(device, signIn);
+
+      const link = yield* auth.link;
+      const linked = yield* auth.consumeLink(linkToken(link));
+      const access = yield* auth.authenticate(Redacted.value(linked.secret));
+      assert.equal(Option.getOrNull(access.member)?.login, "carol");
+
+      const added = yield* call("/api/members", "POST", asLocal, { login: "dave" });
+      assert.deepEqual(added, {
+        status: 409,
+        body: {
+          error: "AuthenticationError",
+          message:
+            "Members can't be added while this instance acts on GitHub as carol. Create a GitHub App to add members.",
+        },
+      });
+      const removed = yield* auth.removeMember(carol.id).pipe(Effect.flip);
+      assert.deepEqual(
+        removed,
+        authFailure("This instance acts on GitHub as carol, so carol stays a member.", 409),
+      );
+
+      yield* auth.setSoleMember(Option.none());
+      const restored = yield* call("/api/auth/session", "GET", asBob);
+      assert.equal(restored.status, 200);
+      assert.notProperty(restored.body, "refusal");
+      const revoked = yield* call("/api/auth/session", "GET", asBobLaptop);
+      assert.equal(revoked.status, 401);
+      const reopened = yield* call("/api/auth/info");
+      assert.deepEqual(reopened.body, { github: true });
+    }).pipe(Effect.scoped),
+);
+
+it.live("ends the setup sessions when a personal identity's account becomes the sole member", () =>
+  Effect.gen(function* () {
+    const { authentication: auth } = yield* authFixture([]);
+    const link = yield* auth.link;
+    const setup = yield* auth.consumeLink(linkToken(link));
+    const before = yield* auth.authenticate(Redacted.value(setup.secret));
+    assert.equal(before.credential, "bootstrap");
+    yield* auth.setSoleMember(Option.some(GitHubUser.make({ id: carol.id, login: carol.login })));
+    const after = yield* auth.authenticate(Redacted.value(setup.secret)).pipe(Effect.flip);
+    assert.equal(after.status, 401);
+  }).pipe(Effect.scoped),
+);
+
+describe("enrollAtStart", () => {
+  /** Runs `enrollAtStart` against the store of `services`, whose GitHub lookup finds bob. */
+  const enroll = (
+    services: Effect.Success<ReturnType<typeof authFixture>>,
+    identity: "app" | "personal",
+    operator: Option.Option<OperatorLogin>,
+  ) =>
+    enrollAtStart({ github: { identity }, operator }).pipe(
+      Effect.provideService(AuthStore, services.store),
+      Effect.provideService(MemberAccess, memberAccessOf(services.store)),
+      Effect.provideService(GitHubSignIn, services.github),
+    );
+
+  it.live("enrolls no operator with a personal identity, whose account is enrolled later", () =>
+    Effect.gen(function* () {
+      const services = yield* authFixture([], bob);
+      yield* enroll(services, "personal", Option.some(bob.login));
+      const members = yield* services.store.members;
+      assert.deepEqual(members, []);
+      assert.deepEqual(services.seen, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "removes the member that a personal identity enrolled, then enrolls the operator, with the App",
+    () =>
+      Effect.gen(function* () {
+        const enrolledByIdentity = Member.make({ ...alice, personalIdentity: true });
+        const services = yield* authFixture([enrolledByIdentity], bob);
+        yield* enroll(services, "app", Option.some(bob.login));
+        const members = yield* services.store.members;
+        assert.deepEqual(
+          members.map(({ id }) => id),
+          [bob.id],
+        );
+      }).pipe(Effect.scoped),
+  );
+});
+
 it.live("keeps valid sign-ins available after invalid challenges exhaust their limits", () =>
   Effect.gen(function* () {
     const { authentication: auth } = yield* authFixture();
@@ -535,11 +692,7 @@ it.live("defers operator enrollment when GitHub is unavailable and retries on th
     const services = yield* authFixture([]);
     const seed = seedOperator(Option.some(alice.login)).pipe(
       Effect.provideService(AuthStore, services.store),
-      Effect.provideService(MemberAccess, {
-        permissions: () => Effect.succeed([]),
-        enroll: (member) => services.store.add(member, true),
-        remove: services.store.remove,
-      }),
+      Effect.provideService(MemberAccess, memberAccessOf(services.store)),
     );
     yield* seed.pipe(
       Effect.provideService(GitHubSignIn, {

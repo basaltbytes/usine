@@ -8,8 +8,13 @@ import { Acknowledged, authRequest } from "~/lib/auth";
 import { rejectionMessage } from "~/lib/api";
 import { tokensPageLabel, signOutLabel } from "~/lib/strings";
 
-export const SessionMenu = () => {
-  const tokens = useShowsView("tokens");
+type SessionMenuProps = {
+  /** Whether the menu links to the Tokens page; a refused member has no tokens to manage. */
+  readonly withTokens?: boolean;
+};
+
+export const SessionMenu = ({ withTokens = true }: SessionMenuProps) => {
+  const tokens = useShowsView("tokens") && withTokens;
   const matchRoute = useMatchRoute();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);

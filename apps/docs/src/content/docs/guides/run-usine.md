@@ -8,11 +8,12 @@ Start an instance on your machine, in WSL2 on Windows, a Linux server, or an alw
 ## Start an instance
 
 1. [Run usine locally](/guides/run-usine-locally/)
-2. [Fix GitHub access](/guides/fix-github-access/)
-3. [Run usine on Windows](/guides/run-usine-on-windows/)
-4. [Host usine on a Linux server](/guides/host-usine-on-linux/)
-5. [Host usine on a Mac](/guides/host-usine-on-macos/)
-6. [Keep the orchestrator running](/guides/keep-the-orchestrator-running/)
+2. [Use your GitHub login](/guides/use-your-github-login/)
+3. [Fix GitHub access](/guides/fix-github-access/)
+4. [Run usine on Windows](/guides/run-usine-on-windows/)
+5. [Host usine on a Linux server](/guides/host-usine-on-linux/)
+6. [Host usine on a Mac](/guides/host-usine-on-macos/)
+7. [Keep the orchestrator running](/guides/keep-the-orchestrator-running/)
 
 ## Connect to the instance
 

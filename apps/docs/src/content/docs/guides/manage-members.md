@@ -24,3 +24,9 @@ You can also create role bindings from `<Project> > Settings > Access` (for proj
 Confirm that the member sees the bound project and can use the actions permitted by their role. Newly enrolled members have no project access until a binding is added, and updated bindings apply on their next request.
 
 Removing a member revokes their tokens and deletes their bindings; usine prevents removing the last member or last instance admin. See [Access reference](/reference/access/) for role permissions and local recovery.
+
+## Members with a personal identity
+
+When the instance acts on GitHub as your own account ([`github.identity: personal`](/guides/use-your-github-login/)), only that account signs in, so adding a member fails with `Members can't be added while this instance acts on GitHub as octocat. Create a GitHub App to add members.` Removing that account fails too, with `This instance acts on GitHub as octocat, so octocat stays a member.`
+
+Existing members keep their records and role bindings, and you can still edit bindings, except that a change that removes the instance admin access of your account fails with `This instance acts on GitHub as octocat, so octocat keeps instance admin access.` Other members' sessions and tokens are refused until you switch the instance back to a GitHub App, which also removes the member and binding that the personal identity added; see [Switch back to a GitHub App](/guides/use-your-github-login/#switch-back-to-a-github-app).

@@ -2,7 +2,7 @@ import type { GitHubAppSecrets, LocalSecretsError } from "@usine/github/local-se
 import { OperatorLogin } from "@usine/core/operator";
 import { Config, Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { AuthError, authFailure, GitHubIdentity } from "./model.ts";
+import { AuthError, authFailure, GitHubUser } from "./model.ts";
 
 const ClientId = Schema.NonEmptyString;
 const DeviceCode = Schema.Struct({
@@ -21,12 +21,12 @@ export class GitHubSignIn extends Context.Service<
   {
     readonly available: Effect.Effect<boolean>;
     readonly authorizeUrl: (state: string, callback: string) => Effect.Effect<string, AuthError>;
-    readonly web: (code: string, callback: string) => Effect.Effect<GitHubIdentity, AuthError>;
+    readonly web: (code: string, callback: string) => Effect.Effect<GitHubUser, AuthError>;
     readonly device: Effect.Effect<typeof DeviceCode.Type, AuthError>;
     readonly poll: (
       code: Redacted.Redacted<string>,
-    ) => Effect.Effect<Option.Option<GitHubIdentity>, AuthError>;
-    readonly lookup: (login: OperatorLogin) => Effect.Effect<GitHubIdentity, AuthError>;
+    ) => Effect.Effect<Option.Option<GitHubUser>, AuthError>;
+    readonly lookup: (login: OperatorLogin) => Effect.Effect<GitHubUser, AuthError>;
   }
 >()("@usine/server/auth/github/GitHubSignIn") {}
 
@@ -115,7 +115,7 @@ export const githubSignInLayer = (
           HttpClientRequest.get("https://api.github.com/user").pipe(
             HttpClientRequest.bearerToken(token),
           ),
-          GitHubIdentity,
+          GitHubUser,
         ).pipe(
           Effect.ensuring(
             revoke(token).pipe(
@@ -192,7 +192,7 @@ export const githubSignInLayer = (
         lookup: Effect.fn("GitHubSignIn.lookup")((login) =>
           request(
             HttpClientRequest.get(`https://api.github.com/users/${encodeURIComponent(login)}`),
-            GitHubIdentity,
+            GitHubUser,
           ),
         ),
       });

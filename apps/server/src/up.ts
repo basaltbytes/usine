@@ -13,7 +13,7 @@ import { Setup } from "./setup/control.ts";
 import { webhookEndpoint } from "./webhooks.ts";
 import { WebhookHealth } from "@usine/orchestrator/webhooks";
 import { PollingTriggers } from "@usine/orchestrator/polling-triggers";
-import { Authentication, authenticationLayer, seedOperator } from "./auth/authentication.ts";
+import { Authentication, authenticationLayer, enrollAtStart } from "./auth/authentication.ts";
 import { GitHubSignIn, githubSignInLayer } from "./auth/github.ts";
 import { AuthStore } from "./auth/store.ts";
 import { sqliteAuthLayer } from "./auth/sqlite.ts";
@@ -42,9 +42,9 @@ import type { ReleaseVersion } from "@usine/core/upgrade";
 import { RunEngine, RunEngineShutdown } from "@usine/engine/engine";
 import { GitHubIdentity } from "@usine/github/identity";
 import {
+  admitSoleMember,
   buildGitHub,
   type GitHubChoice,
-  identityKind,
   reportPersonalLoops,
 } from "./github-identity.ts";
 import {
@@ -158,8 +158,8 @@ const serve = Effect.fnUntraced(function* (options: {
 });
 
 /**
- * Serves setup mode if the GitHub App credentials are absent, unless the identity is personal;
- * otherwise runs the factory.
+ * Serves setup mode if the GitHub App credentials are absent, unless `github.identity` is
+ * `personal`; otherwise runs the factory. With a personal identity, only its account can sign in.
  */
 const start = Effect.fnUntraced(function* (
   directory: InstanceDirectory,
@@ -176,7 +176,7 @@ const start = Effect.fnUntraced(function* (
   listener: StartupListener,
 ) {
   yield* reloadOnHangup(instances);
-  const identity = yield* identityKind;
+  const identity = (yield* instances.get).config.github.identity;
   const credentials = yield* loadLocalCredentials(directory).pipe(Effect.result);
   // The App identity needs its credentials; until setup saves them, there is no choice to run.
   const choice: Result.Result<GitHubChoice, EnvironmentCredentialsError | SecretsFileError> =
@@ -293,6 +293,10 @@ const start = Effect.fnUntraced(function* (
           app,
         ),
     });
+    // Sign-in follows the identity before `serve` installs any route.
+    yield* admitSoleMember(Context.get(context, GitHubIdentity), config.operator).pipe(
+      Effect.provideService(Authentication, auth.authentication),
+    );
     const operator = Context.get(context, Operator);
     const orchestrator = Context.get(context, Orchestrator);
     const engine = Context.get(context, RunEngine);
@@ -457,7 +461,7 @@ export const up = (command: UpCommand) =>
             Layer.provide(database),
           ),
         );
-        yield* seedOperator(config.operator).pipe(
+        yield* enrollAtStart(config).pipe(
           Effect.provideContext(
             Context.merge(Context.merge(authStoreContext, githubContext), accessContext),
           ),

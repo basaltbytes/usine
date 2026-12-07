@@ -5,6 +5,7 @@ import { ChangeAccess } from "../changes/access.ts";
 import { SetupApi } from "../setup/api.ts";
 import { permits, InstanceScope, RequestPermissions } from "@usine/core/access";
 import { ActingMember, localActor } from "@usine/core/operator";
+import { KeptAdministrator } from "@usine/orchestrator/operator";
 import { Clock, Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Authentication, type Access, type IssuedToken } from "./authentication.ts";
@@ -85,6 +86,11 @@ const ceilingExempt: ReadonlySet<string> = new Set([
   `${AuthApi.identifier}.session`,
   `${AuthApi.identifier}.signOut`,
 ]);
+// The routes that a member whom a personal identity refuses can call.
+const refusedRoutes: ReadonlySet<string> = new Set([
+  AuthApi.endpoints.session.path,
+  AuthApi.endpoints.signOut.path,
+]);
 const RequestAccess = Context.Reference<Option.Option<Access>>("@usine/server/RequestAccess", {
   defaultValue: Option.none,
 });
@@ -162,6 +168,10 @@ export const authenticatedRoutes = (services: AuthServices) => {
           ...Option.match(access.operations, {
             onNone: () => ({}),
             onSome: (operations) => ({ operations }),
+          }),
+          ...Option.match(access.refusal, {
+            onNone: () => ({}),
+            onSome: (refusal) => ({ refusal }),
           }),
         });
       }),
@@ -274,6 +284,19 @@ export const authenticatedRoutes = (services: AuthServices) => {
           access.credential === "local"
             ? localActor
             : yield* Effect.map(member, ({ login }) => login);
+        const only = yield* auth.soleMember;
+        if (Option.isSome(only)) {
+          yield* Effect.logWarning(
+            "Refused to add a member while the instance acts as a personal identity",
+            {
+              login: only.value.login,
+            },
+          );
+          return yield* authFailure(
+            `Members can't be added while this instance acts on GitHub as ${only.value.login}. Create a GitHub App to add members.`,
+            409,
+          );
+        }
         const { login } = yield* body(AddMember);
         const identity = yield* github.lookup(login);
         yield* store.add(
@@ -402,7 +425,10 @@ export const authenticatedRoutes = (services: AuthServices) => {
         return yield* handler;
       }
       const request = yield* HttpServerRequest.HttpServerRequest;
-      const access = yield* auth.authenticate(secretOf(request));
+      const access = yield* auth.identify(secretOf(request));
+      // A member whom a personal identity refuses reads why and signs out, and nothing else.
+      if (Option.isSome(access.refusal) && !refusedRoutes.has(route.path))
+        return yield* authFailure(access.refusal.value, 403);
       yield* logStaleCeiling(access);
       const operation = guardedGroups
         .flatMap((group) =>
@@ -456,6 +482,7 @@ export const authenticatedRoutes = (services: AuthServices) => {
         !permits(access.permissions, "admin", InstanceScope.make())
       )
         return yield* authFailure("Sign in with a browser session to manage tokens.", 403);
+      const sole = yield* auth.soleMember;
       const bearer = request.headers.authorization?.startsWith("Bearer ") === true;
       if (!bearer && request.method !== "GET" && request.headers["x-usine-csrf"] !== access.csrf)
         return yield* authFailure(
@@ -464,6 +491,13 @@ export const authenticatedRoutes = (services: AuthServices) => {
         );
       return yield* handler.pipe(
         Effect.provideService(RequestPermissions, access.permissions),
+        Effect.provideService(
+          KeptAdministrator,
+          Option.map(sole, ({ id, login }) => ({
+            member: id,
+            reason: `This instance acts on GitHub as ${login}, so ${login} keeps instance admin access.`,
+          })),
+        ),
         Effect.provideService(RequestOperations, access.operations),
         Effect.provideService(
           ChangeAccess,

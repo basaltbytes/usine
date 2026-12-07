@@ -1017,6 +1017,7 @@ describe("Operator", () => {
                   login: OperatorLogin.make("octocat"),
                   id: WriterAccountId.make(583231),
                 }),
+                source: "gh",
               }),
             ),
           }),

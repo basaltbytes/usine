@@ -10,7 +10,12 @@ import {
   serverPin,
 } from "./instance/manifest.ts";
 import type { InstanceRecord } from "./instance/record.ts";
-import { type ListedRun, listRuns } from "./instance/operator-api.ts";
+import {
+  type ListedGitHubIdentity,
+  type ListedRun,
+  listRuns,
+  readGitHubIdentity,
+} from "./instance/operator-api.ts";
 import { type InstanceState, probeInstance } from "./instance/state.ts";
 import { supervisingService } from "./instance/service.ts";
 import { LaunchdService } from "./instance/launchd.ts";
@@ -41,6 +46,12 @@ const openRuns = (runs: ReadonlyArray<ListedRun>): string => {
     ? "none open"
     : counts.map(([state, count]) => `${count} ${state.toLowerCase()}`).join(", ");
 };
+
+/** Describes how the instance acts on GitHub, such as `octocat, personal identity, token from gh`. */
+const gitHubLine = (identity: ListedGitHubIdentity): string =>
+  identity.kind === "app"
+    ? `${identity.login}, GitHub App`
+    : `${identity.login}, personal identity, token from ${identity.source === "gh" ? "gh" : "USINE_GITHUB_TOKEN"}`;
 
 /**
  * Reports a verified supervising service, or `None` for an unsupervised process.
@@ -102,6 +113,10 @@ const runningLines = Effect.fn("Cli.statusRunning")(function* (
     Effect.map(openRuns),
     Effect.catchTag("OperatorApiError", (error) => Effect.succeed(`unavailable: ${error.reason}`)),
   );
+  const github = yield* readGitHubIdentity(record.launch.port, directory).pipe(
+    Effect.map(gitHubLine),
+    Effect.catchTag("OperatorApiError", (error) => Effect.succeed(`unavailable: ${error.reason}`)),
+  );
   const instancePath = yield* realPathOrSelf(directory);
   const scriptPath = yield* realPathOrSelf(record.launch.script);
   const installed = installedInInstance(instancePath, scriptPath);
@@ -117,6 +132,7 @@ const runningLines = Effect.fn("Cli.statusRunning")(function* (
       "engine",
       `${SERVER_PACKAGE} ${record.version}, ${installed ? "installed in the instance" : `from ${record.launch.script}`}`,
     ),
+    field("github", github),
     field("started", `${DateTime.formatIso(record.startedAt)} (${ago(record.startedAt, now)})`),
     ...Option.toArray(serviceStatus),
     field("runs", runs),
@@ -173,7 +189,7 @@ const reportOf = Effect.fn("Cli.statusReport")(function* (
 });
 
 /**
- * Reads whether `usine up` runs in the instance folder, with one request to its operator API and,
+ * Reads whether `usine up` runs in the instance folder, with two requests to its operator API and,
  * for an engine installed from a pin, one `npm view`.
  */
 export const status = Effect.fn("Cli.status")(function* (directory: InstanceDirectory) {

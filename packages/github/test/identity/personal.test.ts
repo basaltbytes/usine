@@ -88,6 +88,7 @@ describe("personal identity", () => {
       assert.strictEqual(writer.account.id, 583231);
       // The operator's commits get the ID-based noreply address of the account.
       assert.strictEqual(writer.account.noreplyEmail, "583231+octocat@users.noreply.github.com");
+      assert.strictEqual(writer._tag === "PersonalWriter" && writer.source, "gh");
       assert.strictEqual(Redacted.value(token.value), "gho_first");
       assert.strictEqual(checkRuns.post, "unavailable");
       assert.deepStrictEqual(checkRuns.ownApps, [AppSlug.make("usine-acme")]);
@@ -98,6 +99,14 @@ describe("personal identity", () => {
           ifNoneMatch: undefined,
         },
       ]);
+    }),
+  );
+
+  it.effect("names the variable as the source of a token from USINE_GITHUB_TOKEN", () =>
+    Effect.gen(function* () {
+      const { provide } = personal(userOnly, ["ghp_classic"], "environment");
+      const writer = yield* Effect.flatMap(GitHubIdentity, ({ writer }) => writer).pipe(provide);
+      assert.strictEqual(writer._tag === "PersonalWriter" && writer.source, "environment");
     }),
   );
 

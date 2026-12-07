@@ -1,13 +1,10 @@
+import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import type { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { WriterAccount } from "@usine/core/worker";
 import { type Brand, Context, type Effect, type Redacted, Schema } from "effect";
-import type { GitHubError } from "../error.ts";
+import { type GitHubError, TokenSource } from "../error.ts";
 import { AppSlug, RepositoryId } from "../installation.ts";
-
-/** How an instance acts on GitHub: as its GitHub App, or as the operator's own account. */
-export const IdentityKind = Schema.Literals(["app", "personal"]);
-export type IdentityKind = typeof IdentityKind.Type;
 
 const ACTOR_FIELDS = /\b(?:labelEvents|actor|author)\b/u;
 
@@ -55,6 +52,8 @@ export class PersonalWriter extends Schema.TaggedClass<
   Brand.Brand<"@usine/github/identity/PersonalWriter">
 >("@usine/github/GitHubWriter/PersonalWriter")("PersonalWriter", {
   account: WriterAccount,
+  /** Where usine reads the operator's token: gh, or `USINE_GITHUB_TOKEN`. */
+  source: TokenSource,
 }) {}
 
 /** The account that usine's writes and Attempt commits appear under. */
@@ -126,7 +125,7 @@ export class GitHubIdentity extends Context.Service<
   GitHubIdentity,
   {
     /** Whether the instance acts on GitHub as its App or as a personal identity. */
-    readonly kind: IdentityKind;
+    readonly kind: GitHubIdentityKind;
     /**
      * Returns the token for orchestrator requests: the App's installation-wide token, or the
      * operator's token.

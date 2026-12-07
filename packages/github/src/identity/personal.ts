@@ -454,6 +454,7 @@ export const personalIdentityLayer = (options: {
 
       const writer = PersonalWriter.make({
         account: WriterAccount.make({ login: user.login, id: WriterAccountId.make(user.id) }),
+        source,
       });
 
       return GitHubIdentity.of({

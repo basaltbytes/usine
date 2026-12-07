@@ -56,6 +56,7 @@ import {
 import {
   ConfigurationEntityRequest,
   ConfigurationRevisionQuery,
+  gitHubIdentityView,
   OperatorApi,
   OperatorHttpError,
   OperatorHttpPolicy,
@@ -327,6 +328,26 @@ const fromUpgrades = <A>(
     );
   });
 
+/** Serves `GET /api/github`: how the instance acts on GitHub, from the runtime's identity. */
+const gitHubIdentityRead = Effect.fn("Http.gitHubIdentity")(function* () {
+  const unavailable = (message: string) =>
+    OperatorHttpError.make({ error: "BackendUnavailableError", message });
+  const identity = yield* Effect.serviceOption(GitHubIdentity);
+  if (Option.isNone(identity)) {
+    yield* Effect.logInfo("The GitHub identity is unavailable in setup mode");
+    return yield* unavailable("The GitHub identity is unavailable until setup connects GitHub.");
+  }
+  return yield* gitHubIdentityView(identity.value).pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning("Could not read the GitHub identity", {
+        errorTag: error._tag,
+        message: error.message,
+      }),
+    ),
+    Effect.mapError((error) => unavailable(`Could not read the GitHub identity: ${error.message}`)),
+  );
+});
+
 const handlers = HttpApiBuilder.group(
   OperatorApi,
   "operator",
@@ -350,6 +371,7 @@ const handlers = HttpApiBuilder.group(
       .handle("requestUpgrade", ({ payload }) =>
         fromUpgrades((upgrades) => upgrades.request(payload)).pipe(acknowledge),
       )
+      .handle("github", () => gitHubIdentityRead())
       .handle("workers", () =>
         fromOperator((operator) => operator.configuration).pipe(
           Effect.map(({ workers, removedWorkers }) => ({ workers, removedWorkers })),

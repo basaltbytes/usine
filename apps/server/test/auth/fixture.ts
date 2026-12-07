@@ -2,7 +2,7 @@ import { NodeCrypto } from "@effect/platform-node";
 import { MemberAccess } from "../../src/auth/access.ts";
 import { administratorPermissions, type PermissionGrant } from "@usine/core/access";
 import { UiOrigin } from "@usine/config/factory";
-import { OperatorLogin } from "@usine/core/operator";
+import { localActor, OperatorLogin } from "@usine/core/operator";
 import { ConfigProvider, Context, Effect, Layer, Redacted } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import type { IpNetwork } from "effect/net";
@@ -24,6 +24,43 @@ export const bob = Member.make({
   login: OperatorLogin.make("bob"),
   addedAt: 2,
   addedBy: alice.login,
+});
+export const carol = Member.make({
+  id: GitHubUserId.make(3),
+  login: OperatorLogin.make("carol"),
+  addedAt: 3,
+  addedBy: localActor,
+});
+/**
+ * A `MemberAccess` over `store` that grants `permissions` to every member, admits the account of a
+ * personal identity by adding it when it isn't a member, and releases the members it added. It
+ * keeps no role bindings.
+ */
+export const memberAccessOf = (
+  store: AuthStore["Service"],
+  permissions: () => ReadonlyArray<PermissionGrant> = () => [],
+): MemberAccess["Service"] => ({
+  permissions: () => Effect.sync(permissions),
+  remove: store.remove,
+  enroll: (member) => store.add(member, true),
+  admitPersonalIdentity: (user) =>
+    Effect.gen(function* () {
+      const known = (yield* store.members).find(({ id }) => id === user.id);
+      if (known !== undefined) return known;
+      const member = Member.make({
+        ...user,
+        addedAt: 3,
+        addedBy: localActor,
+        personalIdentity: true,
+      });
+      yield* store.add(member, false);
+      return member;
+    }),
+  releasePersonalIdentity: Effect.gen(function* () {
+    const members = yield* store.members;
+    for (const { id, personalIdentity } of members)
+      if (personalIdentity === true) yield* store.release(id);
+  }),
 });
 export const authFixture = (
   initial: ReadonlyArray<Member> = [alice],
@@ -76,13 +113,7 @@ export const authFixture = (
       }).pipe(
         Layer.provide(NodeCrypto.layer),
         Layer.provide(Layer.succeed(AuthStore, wrapStore(store))),
-        Layer.provide(
-          Layer.succeed(MemberAccess, {
-            permissions: () => Effect.sync(permissions),
-            remove: store.remove,
-            enroll: (member) => store.add(member, true),
-          }),
-        ),
+        Layer.provide(Layer.succeed(MemberAccess, memberAccessOf(store, permissions))),
         Layer.provide(Layer.succeed(GitHubSignIn, github)),
       ),
     );

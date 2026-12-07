@@ -94,13 +94,14 @@ export const AuthApi = HttpApiGroup.make("authentication")
         permissions: Schema.Array(PermissionGrant),
         operations: Schema.optionalKey(operations),
         csrf: Schema.String,
+        refusal: Schema.optionalKey(Schema.String),
       }),
       error,
     })
       .annotate(OpenApi.Summary, "Read the current session")
       .annotate(
         OpenApi.Description,
-        "Returns the signed-in member, effective permissions, the device token's operation ceiling, and the CSRF token. Setup sessions have a null member.",
+        "Returns the signed-in member, effective permissions, the device token's operation ceiling, and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
       ),
     HttpApiEndpoint.post("link", "/api/auth/link", {
       success: Schema.Struct({ url: Schema.String }),

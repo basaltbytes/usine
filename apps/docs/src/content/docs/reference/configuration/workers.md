@@ -3,7 +3,7 @@ title: Workers
 description: Worker connections, containers, gateways, provisioners, and Cloudflare settings.
 ---
 
-Manage workers in **Instance > Workers**, or edit one with `usine config edit worker <name>`. Every worker in an instance must share the same executor `kind`. Omitting `workers` creates one local worker named `local` with one slot.
+Manage workers in **Instance > Workers**, or edit one with `usine config edit worker <name>`. Every worker in an instance must share the same executor `kind`. Omitting `workers` creates one local worker named `local` with one slot. With a [personal identity](/reference/configuration/settings/#github-identity), every worker must be `local`, because attempts get your own GitHub token.
 
 `exe.dev` workers are unsupported; saving one or starting runtime mode with one fails until you remove it or switch its `kind` (use `usine config edit worker <name>` or `usine config import`).
 

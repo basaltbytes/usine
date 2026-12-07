@@ -63,6 +63,56 @@ it("opens access granted while the No project access page stays focused", async 
   }
 });
 
+it("shows why a personal identity refuses the member, with sign-out and no tokens", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
+  const refusal = "This instance acts on GitHub as octocat, so only octocat can sign in.";
+  const requests: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const path = String(input);
+    requests.push(`${init?.method ?? "GET"} ${path}`);
+    if (path === "/api/auth/session")
+      return Response.json({ member: { id: 2, login: "bob" }, permissions: [], refusal });
+    if (path === "/api/auth/sign-out")
+      return Response.json({ message: "Sign-out test response" }, { status: 503 });
+    return Response.json({ message: refusal }, { status: 403 });
+  };
+  const router = createRouter({
+    routeTree,
+    context: { queryClient: client },
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await router.load();
+    flushSync(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>,
+      ),
+    );
+    await expect.element(page.getByText("Sign-in not allowed", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(refusal, { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Tokens", exact: true }))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect.element(page.getByText("Sign-out test response", { exact: true })).toBeVisible();
+    expect(requests).toContain("POST /api/auth/sign-out");
+    expect(requests.some((request) => request.endsWith("/api/overview"))).toBe(false);
+  } finally {
+    flushSync(() => root.unmount());
+    client.clear();
+    host.remove();
+    globalThis.fetch = originalFetch;
+  }
+});
+
 for (const [permission, initial] of [
   ["none", "/"],
   ["none", "/tokens"],

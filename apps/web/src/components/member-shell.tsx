@@ -5,7 +5,12 @@ import { SessionMenu } from "~/components/session-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { SidebarProvider } from "~/components/ui/sidebar";
 import { PermissionsContext, canReadOverview, sessionQuery } from "~/lib/permissions";
-import { accountLabel, noAccessDescription, noAccessTitle } from "~/lib/strings";
+import {
+  accountLabel,
+  noAccessDescription,
+  noAccessTitle,
+  signInRefusedTitle,
+} from "~/lib/strings";
 
 type MemberShellProps = { readonly children: ReactNode };
 
@@ -14,7 +19,21 @@ export const MemberShell = ({ children }: MemberShellProps) => {
   const matchRoute = useMatchRoute();
   return (
     <PermissionsContext.Provider value={session.permissions}>
-      {canReadOverview(session.permissions) ? (
+      {session.refusal !== undefined ? (
+        <SidebarProvider className="flex-col">
+          <nav className="w-full max-w-xs p-4" aria-label={accountLabel}>
+            <SessionMenu withTokens={false} />
+          </nav>
+          <main className="w-full max-w-3xl">
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>{signInRefusedTitle}</EmptyTitle>
+                <EmptyDescription>{session.refusal}</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          </main>
+        </SidebarProvider>
+      ) : canReadOverview(session.permissions) ? (
         children
       ) : (
         <SidebarProvider className="flex-col">
