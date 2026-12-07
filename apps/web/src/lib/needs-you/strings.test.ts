@@ -259,15 +259,16 @@ describe("refused loop label changes in Needs attention", () => {
 
 describe("GitHub access copy in Needs attention", () => {
   const odoo = RepositoryName.make("Humans-Connexion/OSports_Odoo");
+  const app = AppIdentity.make({
+    slug: AppSlug.make("usine-andril"),
+    owner: GitHubAccount.make({ login: "andril-huco", type: "User" }),
+    settingsUrl: "https://github.com/settings/apps/usine-andril",
+    installUrl: "https://github.com/apps/usine-andril/installations/new",
+  });
   const need = GitHubAccessNeed.make({
     id: "github-access:app-owner:humans-connexion",
     problem: AppOwnedByOtherAccount.make({
-      app: AppIdentity.make({
-        slug: AppSlug.make("usine-andril"),
-        owner: GitHubAccount.make({ login: "andril-huco", type: "User" }),
-        settingsUrl: "https://github.com/settings/apps/usine-andril",
-        installUrl: "https://github.com/apps/usine-andril/installations/new",
-      }),
+      app,
       account: GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" }),
       repositories: [odoo],
     }),
@@ -309,7 +310,7 @@ describe("GitHub access copy in Needs attention", () => {
     const suspended = GitHubAccessNeed.make({
       id: "github-access:suspended:andril-huco",
       problem: AppInstallationSuspended.make({
-        app: need.problem.app,
+        app,
         account: GitHubAccount.make({ login: "andril-huco", type: "User" }),
         settingsUrl: "https://github.com/settings/installations/9",
         suspendedBy: Option.none(),

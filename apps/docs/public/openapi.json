@@ -100320,6 +100320,11 @@
           "message": {
             "type": "string",
             "minLength": 1
+          },
+          "status": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -108470,6 +108475,9 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessNeedEncoded"
                 },
                 {
+                  "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessCheckFailedNeedEncoded"
+                },
+                {
                   "$ref": "#/components/schemas/_usine_orchestrator_UpgradeDrainNeedEncoded"
                 },
                 {
@@ -108538,6 +108546,9 @@
               "anyOf": [
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessNeedEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessCheckFailedNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_UpgradeDrainNeedEncoded"
@@ -109156,6 +109167,11 @@
           },
           "message": {
             "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -109668,6 +109684,44 @@
         ],
         "additionalProperties": false
       },
+      "_usine_orchestrator_GitHubAccessCheckFailedNeedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "GitHubAccessCheckFailedNeed"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "errorTag": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "failures": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "_tag",
+          "id",
+          "errorTag",
+          "message",
+          "since",
+          "failures"
+        ],
+        "additionalProperties": false
+      },
       "_usine_orchestrator_GitHubAccessNeedEncoded": {
         "type": "object",
         "properties": {
@@ -109913,6 +109967,9 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessNeedEncoded"
                 },
                 {
+                  "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessCheckFailedNeedEncoded"
+                },
+                {
                   "$ref": "#/components/schemas/_usine_orchestrator_UpgradeDrainNeedEncoded"
                 },
                 {
@@ -109981,6 +110038,9 @@
               "anyOf": [
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessNeedEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessCheckFailedNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_UpgradeDrainNeedEncoded"
