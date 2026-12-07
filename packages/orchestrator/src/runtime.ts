@@ -29,11 +29,13 @@ import { hostLoginLockLayer } from "@usine/executor";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import {
   type AppAuthenticationError,
+  type AppSlug,
   GitHubApp,
   type GitHubCredentials,
 } from "@usine/github/github-app";
-import type { GitHubIdentity } from "@usine/github/identity";
+import type { GitHubError, GitHubIdentity } from "@usine/github/identity";
 import { appIdentityLayer } from "@usine/github/identity/app";
+import { personalIdentityLayer, personalTokenLayer } from "@usine/github/identity/personal";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { GitHubMerges } from "@usine/github/merge";
@@ -114,6 +116,20 @@ export const appGitHubLayer: Layer.Layer<
     GitHubApp.layer.pipe(Layer.provide(externalHttpClientLayer), Layer.provide(NodeServices.layer)),
   ),
 );
+
+/**
+ * Provides a personal identity: usine acts on GitHub as the account of the operator's token, from
+ * `USINE_GITHUB_TOKEN` or `gh`. CI states leave out the check runs of `formerApps`. Building it
+ * reads the token and its account, and fails when GitHub can't use the token.
+ */
+export const personalGitHubLayer = (
+  formerApps: ReadonlyArray<AppSlug>,
+): Layer.Layer<GitHubIdentity, GitHubError> =>
+  personalIdentityLayer({ formerApps }).pipe(
+    Layer.provide(personalTokenLayer),
+    Layer.provide(externalHttpClientLayer),
+    Layer.provide(NodeServices.layer),
+  );
 
 /**
  * Provides the full Node composition for one factory: trigger streams, the durable engine, Worker

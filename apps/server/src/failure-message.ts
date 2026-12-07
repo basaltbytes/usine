@@ -206,6 +206,7 @@ export const failureMessage = (failure: CliFailure): string =>
     ResourceAttributesError: ({ variable, message }) =>
       `usine up did not start: ${variable} is invalid: ${clause(message)}. Set it to comma-separated key=value pairs with percent-encoded keys and values, or unset it.`,
     WebhookConfigurationError: ({ message }) => message,
+    GitHubIdentityError: ({ message }) => `usine up stopped: ${message}`,
     AuthError: ({ message }) => message,
     McpStartError: ({ message }) => message,
     ConfigCommandError: ({ message }) => message,
