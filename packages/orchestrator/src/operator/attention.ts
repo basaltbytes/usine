@@ -47,6 +47,8 @@ export const attentionKey = (need: NeedView): AttentionKey => {
     Match.tag("RunFailureNeed", (failure) => Struct.omit(encodeRunFailure(failure), ["fixRun"])),
     // A dismissal holds while the group keeps refusing, through each test and new refusal.
     Match.tag("ProviderCapacityNeed", ({ id, since }) => ({ id, since })),
+    // A dismissal holds while the checks keep failing, through each new failure.
+    Match.tag("GitHubAccessCheckFailedNeed", ({ id, since }) => ({ id, since })),
     Match.orElse(encodeNeed),
   );
   return AttentionKey.make({
@@ -58,6 +60,7 @@ export const attentionKey = (need: NeedView): AttentionKey => {
 export const needRepositories = (need: NeedView) =>
   Match.valueTags(need, {
     GitHubAccessNeed: ({ problem }) => problemRepositories(problem),
+    GitHubAccessCheckFailedNeed: () => [],
     ApprovalNeed: ({ repository }) => [repository],
     RunFailureNeed: ({ repository }) => [repository],
     UnconfirmedStopNeed: ({ repository }) => [repository],

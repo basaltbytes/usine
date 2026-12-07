@@ -145,6 +145,7 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
   const dismiss = <DismissNeed need={need} action="dismissNeed" />;
   switch (need._tag) {
     case "GitHubAccessNeed":
+    case "GitHubAccessCheckFailedNeed":
       return <GitHubAccessAsk need={need} dismiss={dismiss} />;
     case "WebhookSilenceNeed":
     case "CheckRunsWithheldNeed":

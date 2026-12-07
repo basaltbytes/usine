@@ -22,6 +22,8 @@ export class RepositoryPollFailure extends Schema.Class<
   errorTag: Schema.NonEmptyString,
   /** The diagnostic text to show to the operator. */
   message: Schema.String,
+  /** The HTTP status of GitHub's answer, for a `GitHubApiError` that GitHub answered. */
+  status: Schema.optionalKey(Schema.Int),
 }) {}
 
 /** When one managed repository last completed a poll in this process. */

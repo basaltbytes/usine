@@ -1,15 +1,29 @@
-import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
+import { canonicalRepositoryName } from "@usine/core/repository";
 import {
   AccessProblem,
   type AccessReport,
   accessProblemKey,
   problemRepositories,
 } from "@usine/github/diagnosis";
-import { type Brand, DateTime, Option, Schema } from "effect";
-import { isAccessRefusal } from "../github-access/github-access.ts";
+import { type Brand, DateTime, Match, Option, Schema } from "effect";
+import {
+  type AccessCheckFailure,
+  isAccessRefusal,
+  type RefusalFacts,
+} from "../github-access/github-access.ts";
 import type { LabelPreflightFinding } from "../label-reconciler.ts";
 import type { RepositoryPollFailure } from "../polling/cycle.ts";
-import { GitHubAccessNeed } from "./need.ts";
+import { GitHubAccessCheckFailedNeed, GitHubAccessNeed, type NeedView } from "./need.ts";
+import { ReadyOverview } from "./overview/view.ts";
+
+/**
+ * The age after which a report with problems no longer explains anything, in milliseconds. While
+ * a problem lasts, a check runs every 60 seconds, so only failing checks leave a report this old.
+ */
+const STALE_AFTER_MS = 5 * 60 * 1_000;
+
+/** The failed checks in a row after which Needs attention says that checks fail. */
+const FAILING_AFTER = 3;
 
 /** A GitHub access check: when it ended, and the problems it found. */
 export class GitHubAccessView extends Schema.Class<
@@ -29,6 +43,20 @@ export const gitHubAccessView = (report: AccessReport): GitHubAccessView =>
     problems: report.problems,
   });
 
+/**
+ * Returns `report` while it can explain refusals: a report without problems, or one whose
+ * problems a check found less than 5 minutes before `now`, in epoch milliseconds.
+ */
+export const currentReport = (
+  report: Option.Option<AccessReport>,
+  now: number,
+): Option.Option<AccessReport> =>
+  Option.filter(
+    report,
+    ({ problems, checkedAt }) =>
+      problems.length === 0 || now - DateTime.toEpochMillis(checkedAt) <= STALE_AFTER_MS,
+  );
+
 /** Returns one need for each problem of `report`, in the report's order. */
 export const accessNeeds = (report: Option.Option<AccessReport>): ReadonlyArray<GitHubAccessNeed> =>
   Option.match(report, {
@@ -39,34 +67,90 @@ export const accessNeeds = (report: Option.Option<AccessReport>): ReadonlyArray<
       ),
   });
 
-/**
- * Whether `report` explains a failure with the tag `errorTag` on `repository`: GitHub refused the
- * request, and a problem names the repository or affects every repository.
- */
-const explains = (
-  report: Option.Option<AccessReport>,
-  repository: RepositoryName,
-  errorTag: string,
-): boolean =>
-  isAccessRefusal(errorTag) &&
-  Option.exists(report, ({ problems }) =>
-    problems.some((problem) => {
-      const named = problemRepositories(problem);
-      return (
-        named.length === 0 ||
-        named.some((name) => canonicalRepositoryName(name) === canonicalRepositoryName(repository))
-      );
-    }),
+/** Returns the need that says that checks fail, once 3 or more failed in a row. */
+export const accessCheckNeeds = (
+  failure: Option.Option<AccessCheckFailure>,
+): ReadonlyArray<GitHubAccessCheckFailedNeed> =>
+  Option.match(
+    Option.filter(failure, ({ failures }) => failures >= FAILING_AFTER),
+    {
+      onNone: () => [],
+      onSome: ({ errorTag, message, since, failures }) => [
+        GitHubAccessCheckFailedNeed.make({
+          id: "github-access-check",
+          errorTag,
+          message,
+          since: DateTime.formatIso(since),
+          failures,
+        }),
+      ],
+    },
   );
 
-/** Whether a problem of `report` explains the poll failure, which Needs attention then leaves out. */
-export const explainsPollFailure = (
-  report: Option.Option<AccessReport>,
-  { repository, errorTag }: Pick<RepositoryPollFailure, "repository" | "errorTag">,
-): boolean => explains(report, repository, errorTag);
+/**
+ * Whether `problem` stops every request of the App, polling included, whatever the repository:
+ * GitHub rejects its credentials, it has several installations or a suspended one, or the
+ * installation lacks a permission that usine requires.
+ */
+const blocksEveryRepository = (problem: AccessProblem): boolean =>
+  Match.valueTags(problem, {
+    AppCredentialsRejected: () => true,
+    AppInstalledMoreThanOnce: () => true,
+    AppInstallationSuspended: () => true,
+    AppPermissionsMissing: () => true,
+    AppPermissionsNotAccepted: () => true,
+    AppNotInstalled: () => false,
+    AppOwnedByOtherAccount: () => false,
+    AppInstallationRequested: () => false,
+    AppRepositoryNotSelected: () => false,
+    RepositoryRenamed: () => false,
+    RepositoryNotFound: () => false,
+  });
 
-/** Whether a problem of `report` explains the label finding, which Needs attention then leaves out. */
-export const explainsFinding = (
-  report: Option.Option<AccessReport>,
-  { repository, errorTag }: Pick<LabelPreflightFinding, "repository" | "errorTag">,
-): boolean => explains(report, repository, errorTag);
+/**
+ * Whether one of `problems` explains a failure on `repository`: GitHub refused the request with
+ * 401, 403, or 404, or the App's installation or permissions refused it, and a problem names the
+ * repository or stops every request of the App.
+ */
+export const explainsRefusal = (
+  problems: ReadonlyArray<AccessProblem>,
+  failure: RefusalFacts & Pick<RepositoryPollFailure | LabelPreflightFinding, "repository">,
+): boolean =>
+  isAccessRefusal(failure) &&
+  problems.some(
+    (problem) =>
+      blocksEveryRepository(problem) ||
+      problemRepositories(problem).some(
+        (name) => canonicalRepositoryName(name) === canonicalRepositoryName(failure.repository),
+      ),
+  );
+
+const explainedBy = (problems: ReadonlyArray<AccessProblem>) => (need: NeedView) =>
+  (need._tag === "PollFailureNeed" && explainsRefusal(problems, need.failure)) ||
+  (need._tag === "PreflightFindingNeed" && explainsRefusal(problems, need.finding));
+
+/**
+ * Leaves out of `view` the poll failures and label findings that a GitHub access entry of `view`
+ * explains, shown or dismissed. Run it on a member's view, so that a member who can't see the
+ * entry still sees the failures.
+ */
+export const withoutExplainedRefusals = (view: ReadyOverview): ReadyOverview => {
+  const problems = [...view.needsYou, ...view.dismissedNeeds].flatMap((need) =>
+    need._tag === "GitHubAccessNeed" ? [need.problem] : [],
+  );
+  if (problems.length === 0) return view;
+  const explained = explainedBy(problems);
+  return ReadyOverview.make({
+    ...view,
+    needsYou: view.needsYou.filter((need) => !explained(need)),
+    dismissedNeeds: view.dismissedNeeds.filter((need) => !explained(need)),
+  });
+};
+
+/** Counts the needs among `needs` that the problems among them explain. */
+export const explainedRefusals = (needs: ReadonlyArray<NeedView>): number => {
+  const problems = needs.flatMap((need) =>
+    need._tag === "GitHubAccessNeed" ? [need.problem] : [],
+  );
+  return problems.length === 0 ? 0 : needs.filter(explainedBy(problems)).length;
+};

@@ -8,7 +8,7 @@ import {
 } from "@usine/github/diagnosis";
 import { AppSlug } from "@usine/github/github-app";
 import { DateTime, Effect, Layer, Option } from "effect";
-import { GitHubAccess } from "../../src/github-access/github-access.ts";
+import { type AccessCheckFailure, GitHubAccess } from "../../src/github-access/github-access.ts";
 
 const andril = GitHubAccount.make({ login: "andril-huco", type: "User" });
 
@@ -43,10 +43,17 @@ export const suspended = AppInstallationSuspended.make({
 export const accessReport = (problems: AccessReport["problems"]) =>
   AccessReport.make({ checkedAt: DateTime.makeUnsafe(0), problems, covered: [] });
 
-/** A monitor whose latest report is `report`; a check returns it too. */
-export const fixedGitHubAccess = (report: Option.Option<AccessReport>) =>
+/**
+ * A monitor whose latest report is `report`, after the failed checks `failure`; a check returns
+ * the report.
+ */
+export const fixedGitHubAccess = (
+  report: Option.Option<AccessReport>,
+  failure: Option.Option<AccessCheckFailure> = Option.none(),
+) =>
   Layer.succeed(GitHubAccess)({
     latest: Effect.succeed(report),
+    failure: Effect.succeed(failure),
     check: Option.match(report, {
       onNone: () => Effect.die("this test's monitor never checks"),
       onSome: Effect.succeed,

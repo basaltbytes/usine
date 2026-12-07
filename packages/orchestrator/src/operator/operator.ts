@@ -1524,6 +1524,7 @@ export {
 } from "./task/view.ts";
 export {
   GitHubAccessNeed,
+  GitHubAccessCheckFailedNeed,
   ApprovalNeed,
   CycleBudgetNeed,
   CycleBudgetResetView,

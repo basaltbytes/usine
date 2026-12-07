@@ -5,6 +5,7 @@ import { RepositoryLabel as StoredRepositoryLabel } from "@usine/engine/reposito
 import { GitHubLabelWriter, NewRepositoryLabel } from "@usine/github/label-writer";
 import { RepositoryLabelColor, RepositoryLabelName } from "@usine/github/polling";
 import { type Brand, Context, DateTime, Effect, Layer, Option, Result, Schema } from "effect";
+import { failureStatus } from "./github-access/github-access.ts";
 
 /**
  * A declared label that could not be created in a managed repo. Trigger evaluation continues
@@ -22,6 +23,8 @@ export class LabelPreflightFinding extends Schema.Class<
   errorTag: Schema.NonEmptyString,
   /** The diagnostic text to show to the operator. */
   message: Schema.NonEmptyString,
+  /** The HTTP status of GitHub's answer, for a `GitHubApiError` that GitHub answered. */
+  status: Schema.optionalKey(Schema.Int),
 }) {}
 
 /**
@@ -147,6 +150,7 @@ export class LabelReconciler extends Context.Service<
                   label: declaration.name,
                   errorTag: error._tag,
                   message: error.message,
+                  ...failureStatus(error),
                 }),
               );
               if (error._tag === "GitHubRateLimitError") {

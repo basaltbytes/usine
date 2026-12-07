@@ -288,12 +288,36 @@ it.effect("asks for a GitHub access check once for a cycle with a refusal from G
     yield* cycle();
     yield* expectRequests(requests, 0);
 
+    // A server error, a transport failure, and a validation error aren't refusals.
+    yield* Ref.set(failures, [
+      RepositoryPollFailure.make({
+        repository,
+        errorTag: "GitHubApiError",
+        message: "list-repository-labels: GitHub returned HTTP status 502",
+        status: 502,
+      }),
+      RepositoryPollFailure.make({
+        repository,
+        errorTag: "GitHubApiError",
+        message: "list-repository-labels: the request to GitHub failed",
+      }),
+      RepositoryPollFailure.make({
+        repository,
+        errorTag: "GitHubApiError",
+        message: "list-repository-labels: GitHub returned HTTP status 422",
+        status: 422,
+      }),
+    ]);
+    yield* cycle();
+    yield* expectRequests(requests, 0);
+
     // Both repositories fail with 404, and the cycle asks once.
     yield* Ref.set(failures, [
       RepositoryPollFailure.make({
         repository,
         errorTag: "GitHubApiError",
         message: "list-repository-labels: GitHub returned HTTP status 404",
+        status: 404,
       }),
     ]);
     yield* cycle();

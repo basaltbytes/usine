@@ -4,7 +4,11 @@ import { RepositoryName } from "@usine/core/repository";
 import { GitHubAccount } from "@usine/github/account";
 import { AppIdentity, AppOwnedByOtherAccount } from "@usine/github/diagnosis";
 import { AppSlug } from "@usine/github/github-app";
-import { GitHubAccessNeed, GitHubAccessView } from "@usine/orchestrator/operator";
+import {
+  GitHubAccessCheckFailedNeed,
+  GitHubAccessNeed,
+  GitHubAccessView,
+} from "@usine/orchestrator/operator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
@@ -43,13 +47,16 @@ let host: HTMLDivElement;
 let root: Root;
 let queryClient: QueryClient;
 
-const renderNeed = (permissions: ReadonlyArray<PermissionGrant>) =>
+const renderNeed = (
+  permissions: ReadonlyArray<PermissionGrant>,
+  shown: GitHubAccessNeed | GitHubAccessCheckFailedNeed = need,
+) =>
   flushSync(() =>
     root.render(
       <PermissionsContext.Provider value={permissions}>
         <QueryClientProvider client={queryClient}>
           <WithRouter>
-            <NeedsYou needs={[need]} />
+            <NeedsYou needs={[shown]} />
           </WithRouter>
         </QueryClientProvider>
       </PermissionsContext.Provider>,
@@ -75,7 +82,10 @@ it("names the problem with its fix and links to the page that fixes it", async (
   renderNeed(administratorPermissions);
   await expect.element(entries().getByText(title, { exact: true })).toBeVisible();
   await expect.element(entries().getByText(detail, { exact: true })).toBeInTheDocument();
-  const link = entries().getByRole("link", { name: "Open advanced settings" });
+  const link = entries().getByRole("link", {
+    name: "Open advanced settings (opens in a new tab)",
+    exact: true,
+  });
   await expect.element(link).toHaveAttribute("href", advancedSettings);
   await expect.element(link).toHaveAttribute("target", "_blank");
 
@@ -86,7 +96,7 @@ it("names the problem with its fix and links to the page that fixes it", async (
   const dialog = page.getByRole("dialog", { name: title });
   await expect.element(dialog.getByText(detail, { exact: true })).toBeVisible();
   await expect
-    .element(dialog.getByRole("link", { name: "Open advanced settings" }))
+    .element(dialog.getByRole("link", { name: "Open advanced settings (opens in a new tab)" }))
     .toHaveAttribute("href", advancedSettings);
 });
 
@@ -136,4 +146,33 @@ it("offers no check to a member who isn't an instance admin", async () => {
   await expect
     .element(page.getByRole("menuitem", { name: "Check again", exact: true }))
     .not.toBeInTheDocument();
+});
+
+it("says that the checks fail, and lets an instance admin check again", async () => {
+  await commands.githubAccessCheckResponses(
+    200,
+    JSON.stringify(
+      Schema.encodeSync(GitHubAccessView)(
+        GitHubAccessView.make({ checkedAt: "2026-12-07T10:00:00.000Z", problems: [] }),
+      ),
+    ),
+  );
+  renderNeed(
+    administratorPermissions,
+    GitHubAccessCheckFailedNeed.make({
+      id: "github-access-check",
+      errorTag: "GitHubApiError",
+      message: "list-installations: GitHub returned HTTP status 502",
+      since: "2026-12-07T10:00:00.000Z",
+      failures: 3,
+    }),
+  );
+  const failing = page.getByRole("region", { name: "GitHub access check failed (1)" });
+  await expect
+    .element(failing.getByText("GitHub access checks failing", { exact: true }))
+    .toBeVisible();
+  await expect.element(failing.getByRole("link")).not.toBeInTheDocument();
+  await failing.getByRole("button", { name: "Actions for GitHub access checks failing" }).click();
+  await page.getByRole("menuitem", { name: "Check again", exact: true }).click();
+  await expect.poll(() => commands.githubAccessCheckRequests()).toEqual(["POST"]);
 });

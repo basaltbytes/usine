@@ -7,8 +7,17 @@ import { webhookAttentionFor } from "../webhooks.ts";
 import { checkRunAttentionFor } from "../check-runs.ts";
 import { GitHubIdentity } from "@usine/github/identity";
 import type { AccessReport } from "@usine/github/diagnosis";
-import { GitHubAccess, problemsKey } from "../../github-access/github-access.ts";
-import { accessNeeds, explainsFinding, explainsPollFailure } from "../github-access.ts";
+import {
+  type AccessCheckFailure,
+  GitHubAccess,
+  problemsKey,
+} from "../../github-access/github-access.ts";
+import {
+  accessCheckNeeds,
+  accessNeeds,
+  currentReport,
+  explainedRefusals,
+} from "../github-access.ts";
 import { groupProjectViews } from "../projects.ts";
 import { readApprovalItems } from "../approval.ts";
 import { boardRepositories } from "@usine/config/project";
@@ -39,6 +48,7 @@ import {
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import {
   Array as EffectArray,
+  Clock,
   Context,
   Effect,
   Layer,
@@ -90,6 +100,15 @@ import { type RunUsageView, taskHistoryUsage } from "../usage/view.ts";
 import { quotaWaits } from "../machines.ts";
 import { type ProvisioningPause, WorkerStatus } from "../../worker-status.ts";
 import { workerAttentionFor } from "../worker-attention.ts";
+
+/** What the overview reads from the GitHub access check. */
+interface AccessState {
+  /** The latest report while it can explain refusals. */
+  readonly report: Option.Option<AccessReport>;
+  readonly failure: Option.Option<AccessCheckFailure>;
+  /** Whether a check ended with a report, or nothing checks access. */
+  readonly reported: boolean;
+}
 
 /** The number of closed Runs the overview keeps next to the open ones. */
 const OVERVIEW_CLOSED_RUNS = 50;
@@ -183,9 +202,17 @@ const makeOverviewReader = Effect.gen(function* () {
   const checkRunAttention = checkRunAttentionFor(identity, acknowledgements);
   // Without a GitHub App, as with a personal identity or in setup mode, nothing checks access.
   const accessMonitor = yield* Effect.serviceOption(GitHubAccess);
-  const latestAccess = Option.match(accessMonitor, {
-    onNone: () => Effect.succeedNone,
-    onSome: ({ latest }) => latest,
+  const readAccess: Effect.Effect<AccessState> = Option.match(accessMonitor, {
+    onNone: () => Effect.succeed({ report: Option.none(), failure: Option.none(), reported: true }),
+    onSome: ({ latest, failure }) =>
+      Effect.gen(function* () {
+        const [report, failed, now] = yield* Effect.all([latest, failure, Clock.currentTimeMillis]);
+        return {
+          report: currentReport(report, now),
+          failure: failed,
+          reported: Option.isSome(report),
+        };
+      }),
   });
 
   const projectOverview = Effect.fn("Operator.projectOverview")(function* (
@@ -197,7 +224,7 @@ const makeOverviewReader = Effect.gen(function* () {
     unconfirmedStops: ReadonlyArray<UnconfirmedStop>,
     provisioning: ReadonlyArray<ProvisioningPause>,
     engineWaits: EngineWaits,
-    access: Option.Option<AccessReport>,
+    access: AccessState,
   ) {
     const [snapshots, states, cycleAsks, workerAttempts] = yield* Effect.all(
       [
@@ -378,7 +405,10 @@ const makeOverviewReader = Effect.gen(function* () {
         paused: paused.has(loop.name),
       }),
     );
-    const needsYou: Array<NeedView> = [...accessNeeds(access)];
+    const needsYou: Array<NeedView> = [
+      ...accessNeeds(access.report),
+      ...accessCheckNeeds(access.failure),
+    ];
     for (const ask of cycleAsks) {
       const item = Schema.decodeOption(GitHubItemKey)(ask.itemKey);
       needsYou.push(
@@ -499,25 +529,9 @@ const makeOverviewReader = Effect.gen(function* () {
         );
       }
     }
-    // A GitHub access entry names the cause and its fix, so the refusals that it explains aren't
-    // repeated.
-    const explainedFailures = pollFailures.filter((failure) =>
-      explainsPollFailure(access, failure),
-    );
-    const explainedFindings = preflightFindings.filter((finding) =>
-      explainsFinding(access, finding),
-    );
-    if (explainedFailures.length > 0 || explainedFindings.length > 0) {
-      yield* Effect.logDebug(
-        "A GitHub access problem explains these refusals; left out of Needs attention",
-        {
-          pollFailures: explainedFailures.map(({ repository, errorTag }) => [repository, errorTag]),
-          labelFindings: explainedFindings.map(({ repository, label }) => [repository, label]),
-        },
-      );
-    }
+    // Every failure stays in the projection, so it marks its project; a member's view leaves out
+    // those that a GitHub access entry in that view explains.
     for (const failure of pollFailures) {
-      if (explainedFailures.includes(failure)) continue;
       needsYou.push(
         PollFailureNeed.make({
           id: `poll-failure:${jsonKey([failure.repository, failure.errorTag, failure.message])}`,
@@ -526,12 +540,18 @@ const makeOverviewReader = Effect.gen(function* () {
       );
     }
     for (const finding of preflightFindings) {
-      if (explainedFindings.includes(finding)) continue;
       needsYou.push(
         PreflightFindingNeed.make({
           id: `preflight:${finding.repository}:${finding.label}`,
           finding,
         }),
+      );
+    }
+    const explained = explainedRefusals(needsYou);
+    if (explained > 0) {
+      yield* Effect.logDebug(
+        "GitHub access problems explain poll failures; members who see the problems don't see them",
+        { explained },
       );
     }
     scheduleFailures.forEach((failure) => {
@@ -655,7 +675,7 @@ const makeOverviewReader = Effect.gen(function* () {
               schedules.latest,
               stops.list,
               workerStatus.provisioning,
-              latestAccess,
+              readAccess,
             ] as const,
             { concurrency: "unbounded" },
           );
@@ -663,6 +683,7 @@ const makeOverviewReader = Effect.gen(function* () {
         const reports = {
           pollReported: Option.isSome(latestPoll),
           scheduleReported: Option.isSome(latestSchedule),
+          accessReported: access.reported,
         };
         const pollFailures = Option.match(latestPoll, {
           onNone: () => [],
@@ -702,10 +723,11 @@ const makeOverviewReader = Effect.gen(function* () {
             unconfirmedStops.map(({ attemptId }) => attemptId),
             provisioning,
             engineWaits,
-            Option.match(access, {
+            Option.match(access.report, {
               onNone: () => null,
               onSome: ({ problems }) => problemsKey(problems),
             }),
+            accessCheckNeeds(access.failure).map(({ since, failures }) => [since, failures]),
           ]),
         );
         if (Option.isNone(token)) {
@@ -760,9 +782,12 @@ const makeOverviewReader = Effect.gen(function* () {
           Effect.flatMap((view) => webhookAttention(view, instance.config.webhooks)),
           Effect.flatMap((view) => checkRunAttention(view, instance.loops)),
           Effect.tap(({ needsYou, dismissedNeeds }) =>
-            reports.pollReported && reports.scheduleReported
+            reports.pollReported && reports.scheduleReported && reports.accessReported
               ? acknowledgements.prune([...needsYou, ...dismissedNeeds].map(attentionKey))
-              : Effect.logDebug("Deferred attention pruning until trigger sources report", reports),
+              : Effect.logDebug(
+                  "Deferred attention pruning until trigger sources and the GitHub access check report",
+                  reports,
+                ),
           ),
         ),
       ),

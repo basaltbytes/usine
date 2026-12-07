@@ -9,12 +9,14 @@ While usine runs, it checks the App, its installation, and each repository in th
 
 - When `usine up` starts.
 - Every 15 minutes while it finds no problem, and every minute while a problem remains.
-- Within 30 seconds after GitHub refuses a poll request, if no problem is known yet.
+- Within 30 seconds after GitHub refuses a poll request with HTTP 401, 403, or 404, when no problem is known and the last check is more than 5 minutes old.
 - When an instance admin selects **Check again** in the entry's menu.
 
-Each problem appears in **Needs attention** under **GitHub access**, with the cause, the fix, and a link to the GitHub page or the section of this guide where you make the fix. Select **Details** in the entry's menu to read the whole text. The entry disappears at the next check after the fix.
+Each problem appears in **Needs attention** under **GitHub access**, with the cause, the fix, and a link that opens the GitHub page or the section of this guide where you make the fix in a new tab. Select **Details** in the entry's menu to read the whole text. The entry disappears at the next check after the fix.
 
-A **GitHub access** entry replaces the **Poll failed** and **Label preflight failed** entries that GitHub's refusals would add for the repositories it names, or for every repository when the problem affects them all.
+A **GitHub access** entry replaces the **Poll failed** and **Label preflight failed** entries of GitHub's 401, 403, and 404 answers for the repositories that it names, or for every repository when the problem stops every request of the App, such as a suspended installation. A member who can't see the entry, such as a project member for a problem of the whole instance, still sees those entries.
+
+When a check fails, for example because GitHub doesn't answer, usine keeps the last problems and checks again 1 minute later, then after 2, 4, and 8 minutes, and then every 15 minutes, or at the time that GitHub's rate limit gives. After three failed checks in a row, **Needs attention** shows **GitHub access checks failing** to instance admins. When checks have failed for 5 minutes since the last report with a problem, its **GitHub access** entries disappear, and the entries that they replaced show again.
 
 ## Who can create and install the App
 

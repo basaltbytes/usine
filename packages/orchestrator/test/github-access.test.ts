@@ -3,15 +3,19 @@ import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import type { RepositoryName } from "@usine/core/repository";
 import { type AccessProblem, AccessReport, GitHubAccessInspector } from "@usine/github/diagnosis";
-import { GitHubApiError } from "@usine/github/github-app";
-import { Context, DateTime, Effect, Layer, Option, Ref } from "effect";
+import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
+import { Context, DateTime, Duration, Effect, Fiber, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { GitHubAccess } from "../src/github-access/github-access.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { ownedByOtherAccount } from "./support/github-access.ts";
 import { instance, repository } from "./support/task.ts";
 
-type Answer = "clear" | "problem" | "failure";
+/**
+ * What the fake inspector answers: no problem, the incident, a 502, a rate limit until 10 minutes
+ * after the check, a defect, or no problem after 5 seconds.
+ */
+type Answer = "clear" | "problem" | "failure" | "rate-limit" | "defect" | "slow";
 
 const incident = ownedByOtherAccount(repository);
 
@@ -37,6 +41,15 @@ const monitor = (answer: Ref.Ref<Answer>, inspections: Ref.Ref<ReadonlyArray<Rep
                     message: "GitHub returned HTTP status 502",
                   });
                 }
+                if (current === "rate-limit") {
+                  return yield* GitHubRateLimitError.make({
+                    operation: "list-installations",
+                    retryAt: DateTime.add(checkedAt, { minutes: 10 }),
+                    message: "GitHub asked to wait",
+                  });
+                }
+                if (current === "defect") return yield* Effect.die("the inspector broke");
+                if (current === "slow") yield* Effect.sleep("5 seconds");
                 return AccessReport.make({
                   checkedAt,
                   problems: current === "problem" ? [incident] : [],
@@ -166,6 +179,108 @@ describe("GitHubAccess", () => {
       yield* expectChecks(2);
       yield* TestClock.adjust("1 minute");
       yield* expectChecks(3);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("ignores hints for 5 minutes after a check that found no problem", () =>
+    Effect.gen(function* () {
+      const { access, expectChecks } = yield* setup("clear");
+      // A refusal that the inspection doesn't explain comes back every poll cycle.
+      for (let cycle = 0; cycle < 14; cycle += 1) {
+        yield* TestClock.adjust("20 seconds");
+        yield* access.hint;
+      }
+      yield* TestClock.adjust("30 seconds");
+      yield* expectChecks(1);
+      // 5 minutes after the check, a hint brings the next one within 30 seconds.
+      yield* access.hint;
+      yield* TestClock.adjust("30 seconds");
+      yield* expectChecks(2);
+      // Over 15 minutes of hints every 20 seconds, 3 checks run in all.
+      for (let cycle = 0; cycle < 45; cycle += 1) {
+        yield* TestClock.adjust("20 seconds");
+        yield* access.hint;
+      }
+      yield* expectChecks(4);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("backs off failed checks, ignores hints meanwhile, and counts the failures", () =>
+    Effect.gen(function* () {
+      const { access, answer, expectChecks } = yield* setup("failure");
+      yield* expectChecks(1);
+      yield* access.hint;
+      yield* TestClock.adjust("59 seconds");
+      yield* expectChecks(1);
+      yield* TestClock.adjust("1 second");
+      yield* expectChecks(2);
+      yield* TestClock.adjust("119 seconds");
+      yield* expectChecks(2);
+      yield* TestClock.adjust("1 second");
+      yield* expectChecks(3);
+      const failing = yield* access.failure;
+      assert.deepStrictEqual(
+        Option.map(failing, ({ errorTag, failures, since }) => [
+          errorTag,
+          failures,
+          DateTime.toEpochMillis(since),
+        ]),
+        Option.some(["GitHubApiError", 3, 0]),
+      );
+      yield* TestClock.adjust("239 seconds");
+      yield* expectChecks(3);
+      yield* Ref.set(answer, "clear");
+      yield* TestClock.adjust("1 second");
+      yield* expectChecks(4);
+      const recovered = yield* access.failure;
+      assert.isTrue(Option.isNone(recovered));
+      // Doubling stops at 15 minutes.
+      yield* Ref.set(answer, "failure");
+      yield* TestClock.adjust("15 minutes");
+      for (const minutes of [1, 2, 4, 8, 15]) {
+        yield* TestClock.adjust(Duration.minutes(minutes));
+      }
+      yield* expectChecks(10);
+      yield* TestClock.adjust("15 minutes");
+      yield* expectChecks(11);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("waits for GitHub's retry time after a rate limit", () =>
+    Effect.gen(function* () {
+      const { expectChecks } = yield* setup("rate-limit");
+      yield* TestClock.adjust("9 minutes");
+      yield* expectChecks(1);
+      yield* TestClock.adjust("1 minute");
+      yield* expectChecks(2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("records a defect as a failed check and keeps checking", () =>
+    Effect.gen(function* () {
+      const { access, answer, expectChecks, expectProblems } = yield* setup("defect");
+      const failing = yield* access.failure;
+      assert.deepStrictEqual(
+        Option.map(failing, ({ errorTag }) => errorTag),
+        Option.some("Defect"),
+      );
+      yield* Ref.set(answer, "problem");
+      yield* TestClock.adjust("60 seconds");
+      yield* expectChecks(2);
+      yield* expectProblems(Option.some([incident]));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("gives a check asked during a running check that check's result", () =>
+    Effect.gen(function* () {
+      const { access, answer, expectChecks } = yield* setup("clear");
+      yield* Ref.set(answer, "slow");
+      const first = yield* Effect.forkChild(access.check);
+      const second = yield* Effect.forkChild(access.check);
+      yield* TestClock.adjust("5 seconds");
+      const [one, two] = yield* Effect.all([Fiber.join(first), Fiber.join(second)]);
+      assert.strictEqual(one, two);
+      yield* expectChecks(2);
     }).pipe(Effect.scoped),
   );
 

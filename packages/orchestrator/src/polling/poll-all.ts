@@ -4,7 +4,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import { DateTime, Effect, Option, Ref, Result } from "effect";
 import type { CiMonitor } from "../ci.ts";
-import { isAccessRefusal } from "../github-access/github-access.ts";
+import { failureStatus, isAccessRefusal } from "../github-access/github-access.ts";
 import type { LabelPreflightFinding } from "../label-reconciler.ts";
 import {
   type InterruptedRepositoryCycle,
@@ -34,8 +34,8 @@ interface PollAllState {
 
 /**
  * Settles repository polls and CI observations, retaining failures and publishing attention
- * changes. Runs `refused` once when GitHub refused a request of the cycle, so that the GitHub
- * access check runs soon.
+ * changes. Runs `refused` once when GitHub refused a request of the cycle with 401, 403, or 404,
+ * or the App's installation or permissions refused one, so that the GitHub access check runs soon.
  */
 export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
   Watched extends { readonly repository: ManagedRepo },
@@ -142,6 +142,7 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
         repository: repository.repository.name,
         errorTag: error._tag,
         message: repositoryFailureLogFields(error).message,
+        ...failureStatus(error),
       }),
     });
   }
@@ -149,13 +150,14 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
     .flatMap((outcome) =>
       outcome._tag === "Failed" ? [outcome.failure, ...outcome.failures] : outcome.failures,
     )
-    .find(({ errorTag }) => isAccessRefusal(errorTag));
+    .find(isAccessRefusal);
   if (refusal !== undefined) {
     yield* Effect.logDebug(
       "GitHub refused a request of the poll cycle; requesting an access check",
       {
         repository: refusal.repository,
         errorTag: refusal.errorTag,
+        status: refusal.status,
       },
     );
     yield* refused;

@@ -14,10 +14,15 @@ import {
 } from "@usine/core/worker";
 import { AgentName } from "@usine/core/agent";
 import { GitHubAccount } from "@usine/github/account";
-import { AppIdentity, AppOwnedByOtherAccount } from "@usine/github/diagnosis";
+import {
+  AppIdentity,
+  AppInstallationSuspended,
+  AppOwnedByOtherAccount,
+} from "@usine/github/diagnosis";
 import { AppSlug } from "@usine/github/github-app";
 import {
   ConfigurationFailureView,
+  GitHubAccessCheckFailedNeed,
   GitHubAccessNeed,
   LabelChangeFailureView,
   MissingLabelsFailureView,
@@ -288,5 +293,52 @@ describe("GitHub access copy in Needs attention", () => {
       }),
     );
     assert.deepStrictEqual([...needsYouByProject([need], projects)], [["osports", 1]]);
+  });
+
+  it("counts a problem that stops every request for every project", () => {
+    const [template] = boardOverview().projects;
+    if (template === undefined) throw new Error("Missing project fixture");
+    const projects = ["one", "two"].map((name) =>
+      ProjectView.make({
+        ...template,
+        id: ProjectId.make(name),
+        repository: RepositoryName.make(`test/${name}`),
+        repositories: [RepositoryName.make(`test/${name}`)],
+      }),
+    );
+    const suspended = GitHubAccessNeed.make({
+      id: "github-access:suspended:andril-huco",
+      problem: AppInstallationSuspended.make({
+        app: need.problem.app,
+        account: GitHubAccount.make({ login: "andril-huco", type: "User" }),
+        settingsUrl: "https://github.com/settings/installations/9",
+        suspendedBy: Option.none(),
+        suspendedAt: DateTime.makeUnsafe("2026-12-06T16:00:00Z"),
+      }),
+    });
+    assert.deepStrictEqual(
+      [...needsYouByProject([suspended], projects)],
+      [
+        ["one", 1],
+        ["two", 1],
+      ],
+    );
+  });
+
+  it("says that the checks fail, since when, and why", () => {
+    const copy = needCopy(
+      GitHubAccessCheckFailedNeed.make({
+        id: "github-access-check",
+        errorTag: "GitHubApiError",
+        message: "list-installations: GitHub returned HTTP status 502.",
+        since: "2026-12-07T10:00:00.000Z",
+        failures: 3,
+      }),
+      harnessLabel,
+    );
+    assert.strictEqual(copy.title, "GitHub access checks failing");
+    assert.include(copy.detail, "The last 3 checks of the GitHub App's access failed");
+    assert.include(copy.detail, "list-installations: GitHub returned HTTP status 502. usine");
+    assert.strictEqual(copy.repository, null);
   });
 });

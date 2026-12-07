@@ -42,6 +42,12 @@ export const needCopy = (need: NeedView, harnessLabel: (id: Harness) => string):
       const { title, detail } = accessProblemCopy(problem);
       return { title, detail, repository: null, runId: null };
     },
+    GitHubAccessCheckFailedNeed: ({ failures, since, message }) => ({
+      title: "GitHub access checks failing",
+      detail: `The last ${failures} checks of the GitHub App's access failed, the first at ${timestampLabel(since)}: ${message.replace(/\.$/u, "")}. usine keeps checking; until a check succeeds, the GitHub access entries can be out of date.`,
+      repository: null,
+      runId: null,
+    }),
     UpgradeDrainNeed: ({ wait, deferredRuns }) => ({
       title: `Upgrade to ${wait.target} is deferring runs`,
       detail: `${deferredRuns} ${deferredRuns === 1 ? "run waits" : "runs wait"} for the upgrade restart. Cancel the pending upgrade in Settings to resume attempts.`,
@@ -197,6 +203,8 @@ export const needSettingsLabel = "Settings";
 /** Runs the GitHub access check again. */
 export const checkAccess = "Check again";
 export const checkingAccess = "Checking…";
+/** Tells screen readers that a fix link opens a GitHub page or the guide in a new tab. */
+export const opensInNewTab = "(opens in a new tab)";
 
 export const attentionTitle = "Needs attention";
 export const attentionEmpty = "Nothing needs attention";
@@ -205,6 +213,7 @@ export const attentionBellLabel = (count: number) => `Needs attention (${count})
 
 export const needKindLabel = {
   GitHubAccessNeed: "GitHub access",
+  GitHubAccessCheckFailedNeed: "GitHub access check failed",
   WebhookSilenceNeed: "Webhook endpoint silent",
   CheckRunsWithheldNeed: "Check run not posted",
   UpgradeDrainNeed: "Upgrade waiting",

@@ -35,6 +35,26 @@ export class GitHubAccessNeed extends Schema.TaggedClass<
   problem: AccessProblem,
 }) {}
 
+/**
+ * Three or more GitHub access checks in a row that ended without a report, so the GitHub access
+ * entries may be out of date.
+ */
+export class GitHubAccessCheckFailedNeed extends Schema.TaggedClass<
+  GitHubAccessCheckFailedNeed,
+  Brand.Brand<"@usine/orchestrator/operator/need/GitHubAccessCheckFailedNeed">
+>("@usine/orchestrator/GitHubAccessCheckFailedNeed")("GitHubAccessCheckFailedNeed", {
+  /** The attention entry identity used to distinguish this condition from other entries. */
+  id: Schema.String,
+  /** The tag of the latest failure, or `Defect` for an unexpected error. */
+  errorTag: Schema.NonEmptyString,
+  /** Why the latest check failed. */
+  message: Schema.String,
+  /** When the first of these checks failed, as an ISO 8601 timestamp. */
+  since: Schema.String,
+  /** The checks that failed in a row. */
+  failures: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+}) {}
+
 /** A Run that needs operator approval before it can proceed. */
 export class ApprovalNeed extends Schema.TaggedClass<
   ApprovalNeed,
@@ -427,6 +447,7 @@ export class ProviderCapacityNeed extends Schema.TaggedClass<
 /** One reason the overview asks for operator attention. */
 export const NeedView = Schema.Union([
   GitHubAccessNeed,
+  GitHubAccessCheckFailedNeed,
   UpgradeDrainNeed,
   ProviderCapacityNeed,
   WebhookSilenceNeed,
