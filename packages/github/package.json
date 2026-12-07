@@ -59,6 +59,10 @@
       "types": "./dist/identity/app.d.ts",
       "default": "./dist/identity/app.js"
     },
+    "./identity/personal": {
+      "types": "./dist/identity/personal.d.ts",
+      "default": "./dist/identity/personal.js"
+    },
     "./check-writer": {
       "types": "./dist/check-writer.d.ts",
       "default": "./dist/check-writer.js"
