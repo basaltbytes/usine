@@ -25,7 +25,7 @@ import { TestClock } from "effect/testing";
 import { checkRunAttentionFor } from "../src/operator/check-runs.ts";
 import { ReadyOverview } from "../src/operator/overview/view.ts";
 import { InstanceOrigin, RunChecks, taskPageUrl } from "../src/run-checks.ts";
-import { testAppLayer, withAppIdentity } from "./support/github-app.ts";
+import { testAppLayer, testPersonalIdentity, withAppIdentity } from "./support/github-app.ts";
 import { GitHubIdentity } from "@usine/github/identity";
 
 const repository = RepositoryName.make("acme/widgets");
@@ -128,7 +128,7 @@ const target = (runId: RunId, state: RunState.RunState, runLoop = loop) =>
   });
 
 const harness = (
-  app: Layer.Layer<GitHubApp | GitHubIdentity> = testAppLayer,
+  app: Layer.Layer<GitHubIdentity> = testAppLayer,
   createAnswers: Effect.Effect<void> = Effect.yieldNow,
 ) => {
   const targets = new Map<RunId, RunCheckTarget>();
@@ -418,7 +418,7 @@ describe("run check runs", () => {
   });
 
   it.effect(
-    "asks for attention for each Loop with a check run while checks: write is withheld",
+    "asks for attention for each Loop with a check run while usine can't post check runs, and says why",
     () =>
       Effect.gen(function* () {
         const overview = ReadyOverview.make({
@@ -434,17 +434,30 @@ describe("run check runs", () => {
         const acknowledgements = { list: Effect.succeed([]) };
         const withheld = yield* Effect.provide(Effect.service(GitHubIdentity), withheldAppLayer);
         const granted = yield* Effect.provide(Effect.service(GitHubIdentity), testAppLayer);
+        const personal = yield* Effect.provide(
+          Effect.service(GitHubIdentity),
+          testPersonalIdentity().layer,
+        );
+        const reasons = (view: ReadyOverview) =>
+          view.needsYou.map((need) =>
+            need._tag === "CheckRunsWithheldNeed"
+              ? [need.loop, need.check, need.reason, need.login]
+              : [need._tag],
+          );
 
         const asked = yield* checkRunAttentionFor(Option.some(withheld), acknowledgements)(
           overview,
           loops,
         );
-        assert.deepStrictEqual(
-          asked.needsYou.map((need) =>
-            need._tag === "CheckRunsWithheldNeed" ? need.loop : need._tag,
-          ),
-          [loop],
+        assert.deepStrictEqual(reasons(asked), [[loop, check, "withheld", "usine-test[bot]"]]);
+        // GitHub lets only Apps create check runs.
+        const asPersonal = yield* checkRunAttentionFor(Option.some(personal), acknowledgements)(
+          overview,
+          loops,
         );
+        assert.deepStrictEqual(reasons(asPersonal), [
+          [loop, check, "personal-identity", "octocat"],
+        ]);
         const clear = yield* checkRunAttentionFor(Option.some(granted), acknowledgements)(
           overview,
           loops,
@@ -454,4 +467,18 @@ describe("run check runs", () => {
         assert.deepStrictEqual(setup.needsYou, []);
       }),
   );
+
+  it.effect("posts nothing and fails nothing with a personal identity", () => {
+    const { targets, records, posted, layer } = harness(testPersonalIdentity().layer);
+    const runId = RunId.make("personal");
+    return Effect.gen(function* () {
+      const checks = yield* RunChecks;
+      targets.set(runId, target(runId, RunState.Running.make()));
+      yield* checks.reconcile(runId);
+      targets.set(runId, target(runId, RunState.Succeeded.make()));
+      yield* checks.reconcile(runId);
+      assert.deepStrictEqual(posted, []);
+      assert.strictEqual(records.size, 0);
+    }).pipe(Effect.provide(layer));
+  });
 });

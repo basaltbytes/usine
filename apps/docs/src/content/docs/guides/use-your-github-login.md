@@ -57,6 +57,12 @@ A token without the `workflow` scope works, but GitHub refuses pushes that chang
 
 If usine runs under systemd or launchd and `gh auth token` fails there, for example because gh can't reach the system keychain outside a login session, set `USINE_GITHUB_TOKEN` in the instance `.env` file.
 
+### Token problems while usine runs
+
+When the token stops working after startup, for example because you ran `gh auth logout`, the token expired, or you revoked it, every repository's poll fails. **Needs attention** then shows one **GitHub token unavailable** entry instead of a **Poll failed** entry for each repository. The entry has the reason and the fix from the newest poll, such as `gh isn't signed in to github.com. Run gh auth login as the user that runs usine.`, and the time of the first poll that failed. Select **Details** in the entry's menu to read the whole message.
+
+Only instance admins see the entry; a project member sees the **Poll failed** entries of their project's repositories instead. A dismissed entry stays dismissed while polls keep failing for the token, even when the reason changes. It disappears at the first poll that succeeds, and if the token fails again later, a new entry appears.
+
 ### Organizations
 
 For an organization that uses SAML single sign-on, the token must be authorized for it. With gh, sign in to the organization on github.com, then run `gh auth login` again; authorize a classic token for the organization in your token settings on github.com. An organization can also refuse a kind of token by policy.
@@ -91,13 +97,13 @@ GitHub shows your account as the author of usine's commits, pull requests, comme
 
 - You can't approve an agent's pull request, because GitHub doesn't let an author approve their own pull request. GitHub also doesn't notify you of your own activity, so agents' pull requests and comments send you no notifications.
 - An approval expression that reads label actors or authors always requires approval. See [Approval](/reference/configuration/loops/#approval).
-- usine posts no check runs, because GitHub lets only GitHub Apps create them. Runs of a loop with `check` still succeed.
+- usine posts no check runs, because GitHub lets only GitHub Apps create them. Runs of a loop with `check` still succeed, and **Needs attention** shows an entry for each such loop, such as **Loop widgets/walkthrough can't post its check run** with `GitHub lets only GitHub Apps create check runs, so usine posts no usine/walkthrough check run while it acts as octocat. Runs of this loop still succeed.`
 - Webhook hints are off; polling detects every change.
 - Polling, agents, and your other tools share your account's limit of 5,000 GitHub API requests per hour.
 
 ## Sign-in and members
 
-Only your account signs in, with a link from `usine sign-in-link`. GitHub sign-in is off, other members' sessions and tokens are refused, and members can't be added. A role binding change in the web UI or the operator API that removes your account's instance admin access is refused, so you can't lock yourself out; usine also adds the binding again at the next start. usine keeps other members and their role bindings, which work again after you switch back to a GitHub App. See [Sign in to an instance](/guides/sign-in/#sign-in-with-a-personal-identity) and [Access](/reference/access/#personal-identity).
+Only your account signs in, with a link from `usine sign-in-link`. GitHub sign-in is off, other members' sessions and tokens are refused, and members can't be added: **Instance > Members** has no **Add member** form and says `This instance acts on GitHub as octocat, so only octocat can sign in. Create a GitHub App to add members.` A role binding change in the web UI or the operator API that removes your account's instance admin access is refused, so you can't lock yourself out; usine also adds the binding again at the next start. usine keeps other members and their role bindings, which work again after you switch back to a GitHub App. See [Sign in to an instance](/guides/sign-in/#sign-in-with-a-personal-identity) and [Access](/reference/access/#personal-identity).
 
 ## Check the result
 

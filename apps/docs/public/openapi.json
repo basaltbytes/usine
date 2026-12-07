@@ -111343,6 +111343,9 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessCheckFailedNeedEncoded"
                 },
                 {
+                  "$ref": "#/components/schemas/_usine_orchestrator_GitHubTokenNeedEncoded"
+                },
+                {
                   "$ref": "#/components/schemas/_usine_orchestrator_UpgradeDrainNeedEncoded"
                 },
                 {
@@ -111414,6 +111417,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessCheckFailedNeedEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_orchestrator_GitHubTokenNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_UpgradeDrainNeedEncoded"
@@ -112372,13 +112378,34 @@
             "type": "string",
             "pattern": "^\\S(?:.*\\S)?$",
             "maxLength": 100
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "withheld",
+              "personal-identity"
+            ]
+          },
+          "login": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\\[bot\\]$"
+              },
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$"
+              }
+            ]
           }
         },
         "required": [
           "_tag",
           "id",
           "loop",
-          "check"
+          "check",
+          "reason",
+          "login"
         ],
         "additionalProperties": false
       },
@@ -112546,6 +112573,33 @@
           "id",
           "wait",
           "deferredRuns"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_orchestrator_GitHubTokenNeedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "GitHubTokenNeed"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "_tag",
+          "id",
+          "message",
+          "since"
         ],
         "additionalProperties": false
       },
@@ -112835,6 +112889,9 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessCheckFailedNeedEncoded"
                 },
                 {
+                  "$ref": "#/components/schemas/_usine_orchestrator_GitHubTokenNeedEncoded"
+                },
+                {
                   "$ref": "#/components/schemas/_usine_orchestrator_UpgradeDrainNeedEncoded"
                 },
                 {
@@ -112906,6 +112963,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_GitHubAccessCheckFailedNeedEncoded"
+                },
+                {
+                  "$ref": "#/components/schemas/_usine_orchestrator_GitHubTokenNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_UpgradeDrainNeedEncoded"

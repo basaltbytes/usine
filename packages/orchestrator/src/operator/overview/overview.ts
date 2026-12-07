@@ -50,6 +50,7 @@ import {
   Array as EffectArray,
   Clock,
   Context,
+  DateTime,
   Effect,
   Layer,
   Option,
@@ -62,12 +63,14 @@ import { projectBoard } from "../../board/projection.ts";
 import type { LabelPreflightFinding } from "../../label-reconciler.ts";
 import { LoopMatches } from "../../loop-matches.ts";
 import { PollingTriggers, type RepositoryPollFailure } from "../../polling-triggers.ts";
+import type { TokenUnavailability } from "../../polling/cycle.ts";
 import { ScheduleTriggers, type ScheduleFailure } from "../../schedule-triggers.ts";
 import {
   ApprovalNeed,
   ConfigFileNeed,
   CycleBudgetNeed,
   BoardProjectionNeed,
+  GitHubTokenNeed,
   PollFailureNeed,
   PreflightFindingNeed,
   OutcomePickView,
@@ -225,6 +228,7 @@ const makeOverviewReader = Effect.gen(function* () {
     provisioning: ReadonlyArray<ProvisioningPause>,
     engineWaits: EngineWaits,
     access: AccessState,
+    tokenUnavailable: Option.Option<TokenUnavailability>,
   ) {
     const [snapshots, states, cycleAsks, workerAttempts] = yield* Effect.all(
       [
@@ -408,6 +412,11 @@ const makeOverviewReader = Effect.gen(function* () {
     const needsYou: Array<NeedView> = [
       ...accessNeeds(access.report),
       ...accessCheckNeeds(access.failure),
+      ...Option.toArray(
+        Option.map(tokenUnavailable, ({ message, since }) =>
+          GitHubTokenNeed.make({ id: "github-token", message, since: DateTime.formatIso(since) }),
+        ),
+      ),
     ];
     for (const ask of cycleAsks) {
       const item = Schema.decodeOption(GitHubItemKey)(ask.itemKey);
@@ -530,7 +539,7 @@ const makeOverviewReader = Effect.gen(function* () {
       }
     }
     // Every failure stays in the projection, so it marks its project; a member's view leaves out
-    // those that a GitHub access entry in that view explains.
+    // those that a GitHub access or GitHub token entry in that view explains.
     for (const failure of pollFailures) {
       needsYou.push(
         PollFailureNeed.make({
@@ -550,7 +559,7 @@ const makeOverviewReader = Effect.gen(function* () {
     const explained = explainedRefusals(needsYou);
     if (explained > 0) {
       yield* Effect.logDebug(
-        "GitHub access problems explain poll failures; members who see the problems don't see them",
+        "GitHub access or token entries explain poll failures; members who see the entries don't see them",
         { explained },
       );
     }
@@ -693,6 +702,10 @@ const makeOverviewReader = Effect.gen(function* () {
           onNone: () => [],
           onSome: ({ preflightFindings }) => preflightFindings,
         });
+        const tokenUnavailable = Option.flatMap(
+          latestPoll,
+          ({ tokenUnavailable }) => tokenUnavailable,
+        );
         const scheduleFailures = Option.match(latestSchedule, {
           onNone: () => [],
           onSome: ({ failures }) => failures,
@@ -719,6 +732,10 @@ const makeOverviewReader = Effect.gen(function* () {
             ]),
             pollFailures,
             preflightFindings,
+            Option.match(tokenUnavailable, {
+              onNone: () => null,
+              onSome: ({ message, since }) => [message, DateTime.formatIso(since)],
+            }),
             scheduleFailures,
             unconfirmedStops.map(({ attemptId }) => attemptId),
             provisioning,
@@ -744,6 +761,7 @@ const makeOverviewReader = Effect.gen(function* () {
             provisioning,
             engineWaits,
             access,
+            tokenUnavailable,
           );
           return [{ ...projected, reports }, Option.none<CachedOverview>()] as const;
         }
@@ -767,6 +785,7 @@ const makeOverviewReader = Effect.gen(function* () {
           provisioning,
           engineWaits,
           access,
+          tokenUnavailable,
         );
         return [
           { ...projected, reports },

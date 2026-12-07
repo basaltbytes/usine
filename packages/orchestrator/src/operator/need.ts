@@ -11,7 +11,7 @@ import { CycleBudgetAsk } from "@usine/core/cycle-budget";
 import { EventId } from "@usine/core/event";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import { WorkerName } from "@usine/core/worker";
+import { WorkerName, WriterLogin } from "@usine/core/worker";
 import { AccessProblem } from "@usine/github/diagnosis";
 import { type Brand, Effect, Schema } from "effect";
 import { LabelPreflightFinding } from "../label-reconciler.ts";
@@ -53,6 +53,22 @@ export class GitHubAccessCheckFailedNeed extends Schema.TaggedClass<
   since: Schema.String,
   /** The checks that failed in a row. */
   failures: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+}) {}
+
+/**
+ * The personal identity's GitHub token can't be read, or GitHub refuses it, so polling fails for
+ * every repository. A member who sees it doesn't see those poll failures.
+ */
+export class GitHubTokenNeed extends Schema.TaggedClass<
+  GitHubTokenNeed,
+  Brand.Brand<"@usine/orchestrator/operator/need/GitHubTokenNeed">
+>("@usine/orchestrator/GitHubTokenNeed")("GitHubTokenNeed", {
+  /** Always `github-token`: the instance has one token. */
+  id: Schema.String,
+  /** Why the token can't be used and how to fix it, from the newest poll that failed. */
+  message: Schema.String,
+  /** When polling first failed for it, as an ISO 8601 timestamp. */
+  since: Schema.String,
 }) {}
 
 /** A Run that needs operator approval before it can proceed. */
@@ -397,8 +413,8 @@ export class WebhookSilenceNeed extends Schema.TaggedClass<
 }) {}
 
 /**
- * A Loop that names a check run while the GitHub App installation withholds `checks: write`. Its
- * Runs succeed, and usine posts no check run for them.
+ * A Loop that names a check run that usine can't post. Its Runs succeed, and usine posts no check
+ * run for them.
  */
 export class CheckRunsWithheldNeed extends Schema.TaggedClass<
   CheckRunsWithheldNeed,
@@ -410,6 +426,14 @@ export class CheckRunsWithheldNeed extends Schema.TaggedClass<
   loop: LoopName,
   /** The check run name that the Loop sets. */
   check: CheckRunName,
+  /**
+   * `withheld` when the GitHub App installation withholds `checks: write`; `personal-identity`
+   * when usine acts on GitHub as the operator's account, since GitHub lets only Apps create check
+   * runs.
+   */
+  reason: Schema.Literals(["withheld", "personal-identity"]),
+  /** The account that usine acts as on GitHub: the App's bot account, or the operator's. */
+  login: WriterLogin,
 }) {}
 
 /** An upgrade has deferred runs for at least ten minutes. */
@@ -448,6 +472,7 @@ export class ProviderCapacityNeed extends Schema.TaggedClass<
 export const NeedView = Schema.Union([
   GitHubAccessNeed,
   GitHubAccessCheckFailedNeed,
+  GitHubTokenNeed,
   UpgradeDrainNeed,
   ProviderCapacityNeed,
   WebhookSilenceNeed,

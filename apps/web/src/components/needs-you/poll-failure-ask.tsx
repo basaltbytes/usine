@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
-import type { PollFailureNeed } from "@usine/orchestrator/operator";
+import type { GitHubTokenNeed, PollFailureNeed } from "@usine/orchestrator/operator";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import {
   Dialog,
@@ -14,22 +14,24 @@ import { needCopy, needDetailsLabel, opensInNewTab } from "~/lib/needs-you/strin
 import { NeedItem } from "./need-item";
 
 type PollFailureAskProps = {
-  readonly need: PollFailureNeed;
+  readonly need: PollFailureNeed | GitHubTokenNeed;
   readonly dismiss?: ReactNode;
 };
 
 /**
- * A repository's poll failure. **Details** shows the whole message, with its HTTPS addresses,
- * such as a SAML authorization link, as links that open in a new tab.
+ * A repository's poll failure, or the GitHub token entry that replaces the polls that fail for the
+ * token, with its title and since when. **Details** shows the whole message, with its HTTPS
+ * addresses, such as a SAML authorization link, as links that open in a new tab.
  */
 export const PollFailureAsk = ({ need, dismiss }: PollFailureAskProps) => {
   const [showDetails, setShowDetails] = useState(false);
-  // A poll failure names no harness.
+  // Neither entry names a harness.
   const copy = needCopy(need, (harness) => harness);
   return (
     <>
       <NeedItem
         copy={copy}
+        {...(need._tag === "GitHubTokenNeed" ? { heading: copy.title, since: need.since } : {})}
         dismiss={dismiss}
         menu={
           <DropdownMenuItem onClick={() => setShowDetails(true)}>

@@ -19,14 +19,15 @@ export const projectForRepository = (
 
 /**
  * Returns the count of Needs you entries per Project; entries without a Project are omitted. A
- * GitHub access entry that names no repository counts for every Project, because it stops polling
- * them all.
+ * GitHub access entry that names no repository, and the GitHub token entry, count for every
+ * Project, because they stop polling them all.
  */
 export const needsYouByProject = (
   needs: ReadonlyArray<NeedView>,
   projects: ReadonlyArray<ProjectView>,
 ): ReadonlyMap<ProjectId, number> => {
   const counts = new Map<ProjectId, number>();
+  const every = projects.map(({ repository }) => repository);
   for (const need of needs) {
     const named = need._tag === "GitHubAccessNeed" ? problemRepositories(need.problem) : [];
     const repositories =
@@ -34,10 +35,12 @@ export const needsYouByProject = (
         ? need.attempts.map(({ repository }) => repository)
         : need._tag === "GitHubAccessNeed"
           ? named.length === 0
-            ? projects.map(({ repository }) => repository)
+            ? every
             : named
-          : // Only the repository is read, so the harness label doesn't matter.
-            [needCopy(need, (harness) => harness).repository];
+          : need._tag === "GitHubTokenNeed"
+            ? every
+            : // Only the repository is read, so the harness label doesn't matter.
+              [needCopy(need, (harness) => harness).repository];
     const affected = new Set(
       repositories.flatMap((repository) => {
         const project =

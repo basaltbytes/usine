@@ -7,9 +7,10 @@ import { CheckRunsWithheldNeed } from "./need.ts";
 import { ReadyOverview } from "./overview/view.ts";
 
 /**
- * Returns the overview with an entry for each Loop that names a check run while the GitHub App
- * installation withholds `checks: write`. Adds none without a GitHub identity, with a personal
- * identity, or when the installation can't be read.
+ * Returns the overview with an entry for each Loop that names a check run that usine can't post:
+ * the GitHub App installation withholds `checks: write`, or usine acts as a personal identity, and
+ * GitHub lets only Apps create check runs. Adds none without a GitHub identity, or when the
+ * installation or the account can't be read.
  */
 export const checkRunAttentionFor = (
   identity: Option.Option<GitHubIdentity["Service"]>,
@@ -24,21 +25,34 @@ export const checkRunAttentionFor = (
     );
     if (checked.length === 0 || Option.isNone(identity)) return overview;
     const access = yield* identity.value.checkRuns.pipe(
+      Effect.flatMap(({ post }) =>
+        post === "granted"
+          ? Effect.succeedNone
+          : Effect.map(identity.value.writer, ({ account }) =>
+              Option.some({
+                reason:
+                  post === "withheld" ? ("withheld" as const) : ("personal-identity" as const),
+                login: account.login,
+              }),
+            ),
+      ),
       Effect.tapError((error) =>
         Effect.logWarning(
-          "Added no check run attention: the GitHub App installation can't be read",
+          "Added no check run attention: the GitHub App installation or the account can't be read",
           { errorTag: error._tag, message: error.message },
         ),
       ),
-      Effect.option,
+      Effect.orElseSucceed(Option.none),
     );
     if (Option.isNone(access)) return overview;
-    if (access.value.post !== "withheld") return overview;
-    yield* Effect.logDebug("The installation withholds checks: write; loops name a check run", {
+    const { reason, login } = access.value;
+    yield* Effect.logDebug("usine can't post check runs; loops name a check run", {
+      reason,
+      login,
       loops: checked.map(({ loop }) => loop),
     });
     const needs = checked.map(({ loop, check }) =>
-      CheckRunsWithheldNeed.make({ id: `check-runs-withheld:${loop}`, loop, check }),
+      CheckRunsWithheldNeed.make({ id: `check-runs-withheld:${loop}`, loop, check, reason, login }),
     );
     const storedAcknowledgements = yield* acknowledgements.list;
     const { needsYou, dismissedNeeds } = partitionNeeds(needs, storedAcknowledgements);

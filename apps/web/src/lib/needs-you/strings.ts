@@ -48,6 +48,12 @@ export const needCopy = (need: NeedView, harnessLabel: (id: Harness) => string):
       repository: null,
       runId: null,
     }),
+    GitHubTokenNeed: ({ message }) => ({
+      title: "GitHub token unavailable",
+      detail: message,
+      repository: null,
+      runId: null,
+    }),
     UpgradeDrainNeed: ({ wait, deferredRuns }) => ({
       title: `Upgrade to ${wait.target} is deferring runs`,
       detail: `${deferredRuns} ${deferredRuns === 1 ? "run waits" : "runs wait"} for the upgrade restart. Cancel the pending upgrade in Settings to resume attempts.`,
@@ -66,9 +72,12 @@ export const needCopy = (need: NeedView, harnessLabel: (id: Harness) => string):
       repository: null,
       runId: null,
     }),
-    CheckRunsWithheldNeed: ({ loop, check }) => ({
+    CheckRunsWithheldNeed: ({ loop, check, reason, login }) => ({
       title: `Loop ${loop} can't post its check run`,
-      detail: `The GitHub App installation withholds checks: write, so usine posts no ${check} check run. Its runs still succeed. Grant Checks: Read and write in the GitHub App settings, then approve the change on the installation.`,
+      detail:
+        reason === "personal-identity"
+          ? `GitHub lets only GitHub Apps create check runs, so usine posts no ${check} check run while it acts as ${login}. Runs of this loop still succeed.`
+          : `The GitHub App installation withholds checks: write, so usine posts no ${check} check run. Its runs still succeed. Grant Checks: Read and write in the GitHub App settings, then approve the change on the installation.`,
       repository: null,
       runId: null,
     }),
@@ -214,6 +223,7 @@ export const attentionBellLabel = (count: number) => `Needs attention (${count})
 export const needKindLabel = {
   GitHubAccessNeed: "GitHub access",
   GitHubAccessCheckFailedNeed: "GitHub access check failed",
+  GitHubTokenNeed: "GitHub token",
   WebhookSilenceNeed: "Webhook endpoint silent",
   CheckRunsWithheldNeed: "Check run not posted",
   UpgradeDrainNeed: "Upgrade waiting",

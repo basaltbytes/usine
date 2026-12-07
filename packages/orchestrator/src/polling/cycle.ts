@@ -2,7 +2,7 @@ import type { ConfigFileError } from "@usine/config/file";
 import { RepositoryName } from "@usine/core/repository";
 import { type RunEngineError, SubmissionResult } from "@usine/engine/engine";
 import type { ExpressionError } from "@usine/expression/expression-engine";
-import type { GitHubError } from "@usine/github/identity";
+import type { GitHubError, GitHubTokenUnavailableError } from "@usine/github/identity";
 import type { GitHubItemNotFoundError } from "@usine/github/polling";
 import { type Brand, DateTime, Effect, Option, Schema } from "effect";
 import { LabelPreflightFinding } from "../label-reconciler.ts";
@@ -24,6 +24,26 @@ export class RepositoryPollFailure extends Schema.Class<
   message: Schema.String,
   /** The HTTP status of GitHub's answer, for a `GitHubApiError` that GitHub answered. */
   status: Schema.optionalKey(Schema.Int),
+}) {}
+
+const TOKEN_UNAVAILABLE: GitHubTokenUnavailableError["_tag"] = "GitHubTokenUnavailableError";
+
+/**
+ * Returns whether `failure` comes from the personal identity's GitHub token, which every
+ * repository's poll shares.
+ */
+export const isTokenUnavailable = (failure: { readonly errorTag: string }): boolean =>
+  failure.errorTag === TOKEN_UNAVAILABLE;
+
+/** Polls that failed because the personal identity's GitHub token can't be used. */
+export class TokenUnavailability extends Schema.Class<
+  TokenUnavailability,
+  Brand.Brand<"@usine/orchestrator/polling/cycle/TokenUnavailability">
+>("@usine/orchestrator/TokenUnavailability")({
+  /** Why the token can't be used and how to fix it, from the cycle's last poll that failed. */
+  message: Schema.String,
+  /** When the first cycle of the cycles in a row with such a failure completed. */
+  since: Schema.DateTimeUtc,
 }) {}
 
 /** When one managed repository last completed a poll in this process. */
@@ -63,6 +83,10 @@ export class PollCycle extends Schema.Class<
   preflightFindings: Schema.Array(LabelPreflightFinding),
   /** The earliest permitted next poll after GitHub backoff, or `None` without backoff. */
   nextPollAt: Schema.Option(Schema.DateTimeUtc),
+  /** Set while `failures` has a failure of the personal identity's GitHub token. */
+  tokenUnavailable: Schema.Option(TokenUnavailability).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
 }) {}
 
 /** Recoverable failures that leave a repository eligible for another poll. */

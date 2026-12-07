@@ -191,6 +191,7 @@ import {
 import {
   type AccessProblem,
   AccessReport,
+  AppInstallationSuspended,
   AppNotInstalled,
   AppOwnedByOtherAccount,
 } from "@usine/github/diagnosis";
@@ -226,6 +227,7 @@ import {
   UnconfirmedStopView,
 } from "../src/operator/run.ts";
 import { PollCycle, PollingTriggers, RepositoryPollFailure } from "../src/polling-triggers.ts";
+import { TokenUnavailability } from "../src/polling/cycle.ts";
 import {
   ScheduleAgentFailure,
   ScheduleCronFailure,
@@ -993,9 +995,11 @@ describe("Operator", () => {
         const withheld = yield* withheldNeeds("withheld");
         assert.deepStrictEqual(
           withheld.map((need) =>
-            need._tag === "CheckRunsWithheldNeed" ? [need.loop, need.check] : need._tag,
+            need._tag === "CheckRunsWithheldNeed"
+              ? [need.loop, need.check, need.reason, need.login]
+              : need._tag,
           ),
-          [["walkthrough", "usine/walkthrough"]],
+          [["walkthrough", "usine/walkthrough", "withheld", "usine-test[bot]"]],
         );
         const granted = yield* withheldNeeds("granted");
         assert.deepStrictEqual(granted, []);
@@ -4508,6 +4512,7 @@ describe("GitHub access in Needs attention", () => {
         ]),
         Match.tag("GitHubAccessNeed", ({ id }) => [id]),
         Match.tag("GitHubAccessCheckFailedNeed", ({ failures }) => [`failing ${failures}`]),
+        Match.tag("GitHubTokenNeed", ({ message, since }) => [`token ${since} ${message}`]),
         Match.orElse(() => []),
       ),
     );
@@ -4668,6 +4673,118 @@ describe("GitHub access in Needs attention", () => {
     }),
   );
 
+  describe("with a GitHub token that can't be used", () => {
+    const signedOut =
+      "gh isn't signed in to github.com. Run gh auth login as the user that runs usine.";
+    const tokenFailure = (on: RepositoryName, message = signedOut) =>
+      RepositoryPollFailure.make({
+        repository: on,
+        errorTag: "GitHubTokenUnavailableError",
+        message,
+      });
+    /** A cycle where every repository's poll failed for the token since `since`, in epoch ms. */
+    const tokenCycle = (
+      message: string,
+      since: number,
+      others: ReadonlyArray<RepositoryPollFailure> = [],
+    ) =>
+      PollCycle.make({
+        ...cycle(
+          [tokenFailure(repository, message), tokenFailure(sibling, message), ...others],
+          [],
+        ),
+        tokenUnavailable: Option.some(
+          TokenUnavailability.make({ message, since: DateTime.makeUnsafe(since) }),
+        ),
+      });
+    // A personal identity has no access check; a clean report explains nothing either.
+    const noProblem = fixedGitHubAccess(Option.some(accessReport([])));
+
+    it.effect("shows one entry instead of each repository's poll failure", () =>
+      Effect.gen(function* () {
+        const expression = pollFailure(repository, "ExpressionEvaluationError");
+        const overview = yield* overviewWith(
+          noProblem,
+          tokenCycle(signedOut, 60_000, [expression]),
+        );
+        assert.deepStrictEqual(tags(overview.needsYou), [
+          `token 1970-01-01T00:01:00.000Z ${signedOut}`,
+          `poll ${repository} ExpressionEvaluationError -`,
+        ]);
+        // The failures still mark their projects.
+        assert.deepStrictEqual(
+          overview.projects.map(({ status }) => status),
+          ["needs-you", "needs-you"],
+        );
+        // A project member doesn't see the entry, so they see their repository's failures.
+        const member = yield* overviewWith(
+          noProblem,
+          tokenCycle(signedOut, 60_000, [expression]),
+          alphaMember,
+        );
+        assert.deepStrictEqual(tags(member.needsYou), [
+          `poll ${repository} GitHubTokenUnavailableError -`,
+          `poll ${repository} ExpressionEvaluationError -`,
+        ]);
+      }),
+    );
+
+    it.effect("keeps a dismissal while polls keep failing for the token", () =>
+      Effect.gen(function* () {
+        const expired =
+          "The gh token for github.com has expired, and gh couldn't refresh it. Run gh auth login.";
+        const poll = yield* Ref.make(Option.some(tokenCycle(signedOut, 60_000)));
+        const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+        const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+        const reads = yield* Ref.make(0);
+        const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+        const loaded = yield* twoProjects;
+        yield* Effect.gen(function* () {
+          const operator = yield* Operator;
+          const shown = yield* operator.overview;
+          const need = shown.needsYou.find(({ _tag }) => _tag === "GitHubTokenNeed");
+          assert(need !== undefined);
+          yield* operator.dismissNeed(attentionKey(need));
+
+          // The reason changes while the polls keep failing: the entry stays dismissed, with the
+          // newest reason, and the dismissed entry still leaves out the poll failures.
+          yield* Ref.set(poll, Option.some(tokenCycle(expired, 60_000)));
+          const later = yield* operator.overview;
+          assert.deepStrictEqual(tags(later.needsYou), []);
+          assert.deepStrictEqual(tags(later.dismissedNeeds), [
+            `token 1970-01-01T00:01:00.000Z ${expired}`,
+          ]);
+
+          // The polls succeed, then fail again: a new entry.
+          yield* Ref.set(poll, Option.some(cycle([], [])));
+          yield* operator.overview;
+          yield* Ref.set(poll, Option.some(tokenCycle(signedOut, 180_000)));
+          const again = yield* operator.overview;
+          assert.deepStrictEqual(tags(again.needsYou), [
+            `token 1970-01-01T00:03:00.000Z ${signedOut}`,
+          ]);
+        }).pipe(
+          Effect.provide(
+            testLayer(
+              approved,
+              moved,
+              reads,
+              revision,
+              snapshot,
+              noCycleBudgets,
+              undefined,
+              [],
+              [],
+              [],
+              Effect.succeed([]),
+              { poll: Ref.get(poll) },
+            ).pipe(Layer.provide(fixedInstanceLayer(loaded)), Layer.provide(noProblem)),
+          ),
+        );
+      }),
+    );
+  });
+
   it.effect("defers pruning dismissals until the access check reports", () =>
     Effect.gen(function* () {
       const failure = pollFailure(repository, "ExpressionEvaluationError");
@@ -4735,7 +4852,7 @@ describe("GitHub access in Needs attention", () => {
 
   it.effect("keeps a dismissal while later checks find the same problem", () =>
     Effect.gen(function* () {
-      const latest = yield* Ref.make(Option.some(accessReport([incident])));
+      const latest = yield* Ref.make(Option.some(accessReport([incident, suspended])));
       const access = Layer.succeed(GitHubAccess)({
         latest: Ref.get(latest),
         failure: Effect.succeedNone,
@@ -4747,47 +4864,44 @@ describe("GitHub access in Needs attention", () => {
       const moved = yield* Ref.make<ItemLabelMutation | null>(null);
       const reads = yield* Ref.make(0);
       const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const problems = (needs: ReadonlyArray<NeedView>) =>
+        needs.flatMap((entry) => (entry._tag === "GitHubAccessNeed" ? [entry.problem] : []));
       yield* Effect.gen(function* () {
         const operator = yield* Operator;
         const before = yield* operator.overview;
-        const need = before.needsYou.find(({ _tag }) => _tag === "GitHubAccessNeed");
-        assert(need !== undefined);
-        yield* operator.dismissNeed(attentionKey(need));
+        for (const need of before.needsYou.filter(({ _tag }) => _tag === "GitHubAccessNeed"))
+          yield* operator.dismissNeed(attentionKey(need));
 
-        // A later check finds the same problem.
+        // A later check finds the same problems; GitHub now names neither who suspended the
+        // installation nor the same time.
+        const resuspended = AppInstallationSuspended.make({
+          ...suspended,
+          suspendedBy: Option.none(),
+          suspendedAt: DateTime.makeUnsafe("2026-12-07T09:30:00Z"),
+        });
         yield* Ref.set(
           latest,
           Option.some(
             AccessReport.make({
               checkedAt: DateTime.makeUnsafe(1_000),
-              problems: [incident],
+              problems: [incident, resuspended],
               covered: [],
             }),
           ),
         );
         const later = yield* operator.overview;
-        assert.deepStrictEqual(
-          later.needsYou.filter(({ _tag }) => _tag === "GitHubAccessNeed"),
-          [],
-        );
-        assert.deepStrictEqual(
-          later.dismissedNeeds.filter(({ _tag }) => _tag === "GitHubAccessNeed"),
-          [need],
-        );
+        assert.deepStrictEqual(problems(later.needsYou), []);
+        assert.deepStrictEqual(problems(later.dismissedNeeds), [incident, resuspended]);
 
         // The problem changes: it now names a second repository.
         const changed = AppOwnedByOtherAccount.make({
           ...incident,
           repositories: [repository, sibling],
         });
-        yield* Ref.set(latest, Option.some(accessReport([changed])));
+        yield* Ref.set(latest, Option.some(accessReport([changed, resuspended])));
         const after = yield* operator.overview;
-        assert.deepStrictEqual(
-          after.needsYou
-            .filter((entry) => entry._tag === "GitHubAccessNeed")
-            .map((entry) => entry._tag === "GitHubAccessNeed" && entry.problem),
-          [changed],
-        );
+        assert.deepStrictEqual(problems(after.needsYou), [changed]);
+        assert.deepStrictEqual(problems(after.dismissedNeeds), [resuspended]);
       }).pipe(
         Effect.provide(
           testLayer(approved, moved, reads, revision).pipe(
