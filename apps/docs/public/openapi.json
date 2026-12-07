@@ -104171,29 +104171,6 @@
         ],
         "additionalProperties": false
       },
-      "_usine_github_GitHubAccountEncoded": {
-        "type": "object",
-        "properties": {
-          "login": {
-            "type": "string",
-            "minLength": 1
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "User",
-              "Organization",
-              "Missing",
-              "Unknown"
-            ]
-          }
-        },
-        "required": [
-          "login",
-          "type"
-        ],
-        "additionalProperties": false
-      },
       "_usine_github_AppIdentityEncoded": {
         "type": "object",
         "properties": {
