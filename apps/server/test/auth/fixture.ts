@@ -32,8 +32,9 @@ export const carol = Member.make({
   addedBy: localActor,
 });
 /**
- * A `MemberAccess` over `store` that grants `permissions` to every member and admits an account by
- * adding it when it isn't a member.
+ * A `MemberAccess` over `store` that grants `permissions` to every member, admits the account of a
+ * personal identity by adding it when it isn't a member, and releases the members it added. It
+ * keeps no role bindings.
  */
 export const memberAccessOf = (
   store: AuthStore["Service"],
@@ -42,14 +43,24 @@ export const memberAccessOf = (
   permissions: () => Effect.sync(permissions),
   remove: store.remove,
   enroll: (member) => store.add(member, true),
-  admitAdministrator: (user) =>
+  admitPersonalIdentity: (user) =>
     Effect.gen(function* () {
       const known = (yield* store.members).find(({ id }) => id === user.id);
       if (known !== undefined) return known;
-      const member = Member.make({ ...user, addedAt: 3, addedBy: localActor });
+      const member = Member.make({
+        ...user,
+        addedAt: 3,
+        addedBy: localActor,
+        personalIdentity: true,
+      });
       yield* store.add(member, false);
       return member;
     }),
+  releasePersonalIdentity: Effect.gen(function* () {
+    const members = yield* store.members;
+    for (const { id, personalIdentity } of members)
+      if (personalIdentity === true) yield* store.release(id);
+  }),
 });
 export const authFixture = (
   initial: ReadonlyArray<Member> = [alice],

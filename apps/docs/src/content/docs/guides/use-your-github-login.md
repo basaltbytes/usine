@@ -78,7 +78,7 @@ The two loop warnings repeat after each configuration change.
 
 ## Changes on GitHub
 
-GitHub shows your account as the author of usine's commits, pull requests, comments, reviews, label changes, and merges. Commits use your ID-based noreply address, `<id>+<login>@users.noreply.github.com`. Agents end their comments with their signature, `— usine agent: <name>`, which is how usine and you tell their comments from yours.
+GitHub shows your account as the author of usine's commits, pull requests, comments, reviews, label changes, and merges. Commits use your ID-based noreply address, `<id>+<login>@users.noreply.github.com`, which GitHub links to accounts created after July 18, 2017. For an older account, select **Keep my email addresses private** in your GitHub email settings again to get that address. Agents end their comments with their signature, `— usine agent: <name>`, which is how usine and you tell their comments from yours.
 
 - You can't approve an agent's pull request, because GitHub doesn't let an author approve their own pull request. GitHub also doesn't notify you of your own activity, so agents' pull requests and comments send you no notifications.
 - An approval expression that reads label actors or authors always requires approval. See [Approval](/reference/configuration/loops/#approval).
@@ -88,7 +88,7 @@ GitHub shows your account as the author of usine's commits, pull requests, comme
 
 ## Sign-in and members
 
-Only your account signs in, with a link from `usine sign-in-link`. GitHub sign-in is off, other members' sessions and tokens are refused, and members can't be added. usine keeps other members and their role bindings, which work again after you switch back to a GitHub App. See [Sign in to an instance](/guides/sign-in/#sign-in-with-a-personal-identity) and [Access](/reference/access/#personal-identity).
+Only your account signs in, with a link from `usine sign-in-link`. GitHub sign-in is off, other members' sessions and tokens are refused, and members can't be added. A role binding change in the web UI or the operator API that removes your account's instance admin access is refused, so you can't lock yourself out; usine also adds the binding again at the next start. usine keeps other members and their role bindings, which work again after you switch back to a GitHub App. See [Sign in to an instance](/guides/sign-in/#sign-in-with-a-personal-identity) and [Access](/reference/access/#personal-identity).
 
 ## Check the result
 
@@ -105,6 +105,6 @@ Run `usine status` in the instance folder. The `github` line names your account 
 1. Run `usine config edit settings instance` and set `github.identity` to `app`.
 2. Run `usine restart`.
 
-If the instance folder still has the App's credentials (`.usine/github-app.json` or the `USINE_GITHUB_APP_ID` and `USINE_GITHUB_PRIVATE_KEY` variables), usine acts as that App again. Otherwise, setup opens so you can create and install an App. Members, role bindings, and App credentials stay through every switch, and GitHub sign-in works again for every member.
+If the instance folder still has the App's credentials (`.usine/github-app.json` or the `USINE_GITHUB_APP_ID` and `USINE_GITHUB_PRIVATE_KEY` variables), usine acts as that App again. Otherwise, setup opens so you can create and install an App. Members and role bindings return to what they were before the personal identity: at the first start with the App, usine removes the member that the personal identity enrolled, with its tokens and role bindings, and the instance admin binding that it added to a member who already existed. App credentials stay, and GitHub sign-in works again for every member.
 
 While usine acts as your account, it reads the name of a former App from its saved credentials at startup, and CI waits keep ignoring the check runs that App posted.

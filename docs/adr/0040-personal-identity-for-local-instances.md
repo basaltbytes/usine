@@ -1,10 +1,10 @@
 # A local instance can act on GitHub as the operator
 
-A GitHub App ([ADR 0011](./0011-github-app-identity-scoped-worker-tokens.md)) suits a shared instance, not a developer's own one: each developer creates an App, an organization owner approves and installs it, many organizations don't let members create Apps, and an App on a personal account can't read the organization's repositories. It was also the longest quickstart step.
+A GitHub App ([ADR 0011](./0011-github-app-identity-scoped-worker-tokens.md)) suits a shared instance, not a developer's own one: each developer creates an App, an organization owner approves and installs it, many organizations don't let members create Apps, and an App on a personal account can't read the organization's repositories.
 
-So a local instance can have a personal identity (`github.identity: personal`). usine reads the operator's token from `USINE_GITHUB_TOKEN` when it's set, otherwise from `gh auth token` every minute, and keeps it in memory and in each attempt's private credential folder. Polling, label writes, merges, and attempts use it, so GitHub shows the operator as the author of every commit, comment, and pull request. usine still tells its writes from the operator's: agents sign their comments, harvesting matches the signature, and usine records its own label writes.
+So a local instance can have a personal identity (`github.identity: personal`). usine reads the operator's token from `USINE_GITHUB_TOKEN` when it's set, otherwise from `gh auth token` every minute, and keeps it in memory and in each attempt's private credential folder. Polling, label writes, merges, and attempts use it, so GitHub shows the operator as the author of every commit, comment, and pull request. usine still tells its writes from the operator's: agents sign their comments, and usine records its own label writes.
 
-Every worker must be `local`, so the token never leaves the machine. There it adds little exposure: a local attempt runs as the operator's Unix user and can run `gh auth token` itself. The web UI can be exposed as usual: every request is authenticated, only the operator's account signs in, through the one-time link, and the token never reaches a browser.
+Every worker must be `local`, so the token never leaves the machine, where a local attempt already runs as the operator's Unix user and can run `gh auth token` itself. The web UI can be exposed as usual: every request is authenticated, only the operator's account signs in, with the one-time link, and no browser gets the token.
 
 The operator gives up:
 
@@ -16,7 +16,7 @@ The operator gives up:
 - approving agent pull requests, whose author is the operator;
 - label actors and authors: approval conditions that read them always require approval.
 
-Switching is a configuration change and a restart; members, role bindings, and App credentials stay.
+Switching is a configuration change and a restart. Switching back removes the member and admin binding that the identity added, so the token's account keeps only the access it had before.
 
 ## Considered options
 

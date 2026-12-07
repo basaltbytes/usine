@@ -25,15 +25,18 @@ import {
   PersonalWriter,
   RepositoryUnreachableError,
 } from "@usine/github/identity";
-import { Context, Effect, Layer, Logger, Option, Redacted, Schema } from "effect";
+import { Context, Effect, Layer, Logger, Option, Redacted, Result, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import {
+  admitSoleMember,
   buildGitHub,
+  GitHubIdentityError,
   type GitHubLayers,
-  personalAccount,
   reportPersonalLoops,
 } from "../src/github-identity.ts";
-import { GitHubUser } from "../src/auth/model.ts";
+import { Authentication } from "../src/auth/authentication.ts";
+import { GitHubUser, type Member } from "../src/auth/model.ts";
+import { alice, authFixture } from "./auth/fixture.ts";
 import { apiRoutes } from "../src/http.ts";
 import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
 
@@ -205,50 +208,114 @@ const personalIdentity = (login: string, source: "gh" | "environment" = "gh") =>
     ),
   });
 
-describe("personalAccount", () => {
-  it.effect("returns the account of a personal identity, which becomes the only member", () =>
+describe("admitSoleMember", () => {
+  /** Runs `admitSoleMember` for `identity` against the sign-in of a fixture with `members`. */
+  const admit = (
+    identity: Layer.Layer<GitHubIdentity>,
+    operator: Option.Option<OperatorLogin>,
+    members: ReadonlyArray<Member> = [],
+  ) =>
+    Effect.gen(function* () {
+      const services = yield* authFixture(members);
+      const service = yield* Effect.provide(Effect.service(GitHubIdentity), identity);
+      const result = yield* admitSoleMember(service, operator).pipe(
+        Effect.provideService(Authentication, services.authentication),
+        Effect.result,
+      );
+      return { ...services, result };
+    });
+
+  it.effect("enrolls the token's account when there are no members, and lets only it sign in", () =>
     Effect.gen(function* () {
       const { warnings, layer } = warningsLogger();
-      const identity = yield* Effect.provide(
-        Effect.service(GitHubIdentity),
+      const { authentication, store, result } = yield* admit(
         personalIdentity("octocat"),
-      );
-      const account = yield* personalAccount(identity, Option.none()).pipe(Effect.provide(layer));
+        Option.none(),
+      ).pipe(Effect.provide(layer));
+      assert.isTrue(Result.isSuccess(result));
+      const members = yield* store.members;
       assert.deepStrictEqual(
-        account,
+        members.map(({ id, login, personalIdentity }) => ({ id, login, personalIdentity })),
+        [
+          {
+            id: GitHubUserId.make(583231),
+            login: OperatorLogin.make("octocat"),
+            personalIdentity: true,
+          },
+        ],
+      );
+      const sole = yield* authentication.soleMember;
+      assert.deepStrictEqual(
+        sole,
         Option.some(
           GitHubUser.make({ login: OperatorLogin.make("octocat"), id: GitHubUserId.make(583231) }),
         ),
       );
+      const link = yield* authentication.link;
+      const signedIn = yield* authentication.consumeLink(
+        new URLSearchParams(new URL(link).hash.slice(1)).get("link") ?? "",
+      );
+      const access = yield* authentication.authenticate(Redacted.value(signedIn.secret));
+      assert.equal(Option.getOrNull(access.member)?.login, "octocat");
       assert.deepStrictEqual(warnings, []);
-    }),
+    }).pipe(Effect.scoped),
   );
 
   it.effect("warns when usine.yaml names another operator", () =>
     Effect.gen(function* () {
       const { warnings, layer } = warningsLogger();
-      const identity = yield* Effect.provide(
-        Effect.service(GitHubIdentity),
-        personalIdentity("octocat"),
-      );
-      yield* personalAccount(identity, Option.some(OperatorLogin.make("hubot"))).pipe(
+      yield* admit(personalIdentity("octocat"), Option.some(OperatorLogin.make("hubot"))).pipe(
         Effect.provide(layer),
       );
       assert.deepStrictEqual(warnings, [
         "usine.yaml names another operator, but only the account of the personal identity can sign in and is the instance admin",
       ]);
-    }),
+    }).pipe(Effect.scoped),
   );
 
-  it.effect("returns no account for the App, whose members all sign in", () =>
+  it.effect("refuses the token of a bot, which can't be a member", () =>
     Effect.gen(function* () {
-      const identity = yield* Effect.provide(
-        Effect.service(GitHubIdentity),
+      const bot = Layer.mock(GitHubIdentity)({
+        kind: "personal",
+        writer: Effect.succeed(
+          PersonalWriter.make({
+            account: WriterAccount.make({
+              login: BotLogin.make("ci-helper[bot]"),
+              id: WriterAccountId.make(41898282),
+            }),
+            source: "environment",
+          }),
+        ),
+      });
+      const { store, authentication, result } = yield* admit(bot, Option.none());
+      assert.isTrue(Result.isFailure(result));
+      if (Result.isFailure(result)) {
+        assert.isTrue(Schema.is(GitHubIdentityError)(result.failure));
+        assert.strictEqual(
+          result.failure.message,
+          "The personal GitHub token belongs to the bot ci-helper[bot]; use the token of your own account.",
+        );
+      }
+      const members = yield* store.members;
+      assert.deepStrictEqual(members, []);
+      const sole = yield* authentication.soleMember;
+      assert.isTrue(Option.isNone(sole));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("lets every member sign in with the App, and enrolls nobody", () =>
+    Effect.gen(function* () {
+      const { store, authentication, result } = yield* admit(
         Layer.mock(GitHubIdentity)({ kind: "app" }),
+        Option.some(OperatorLogin.make("hubot")),
+        [alice],
       );
-      const account = yield* personalAccount(identity, Option.some(OperatorLogin.make("hubot")));
-      assert.isTrue(Option.isNone(account));
-    }),
+      assert.isTrue(Result.isSuccess(result));
+      const sole = yield* authentication.soleMember;
+      assert.isTrue(Option.isNone(sole));
+      const members = yield* store.members;
+      assert.deepStrictEqual(members, [alice]);
+    }).pipe(Effect.scoped),
   );
 });
 

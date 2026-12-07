@@ -13,7 +13,7 @@ import { localSqliteLayer } from "@usine/engine/local-sqlite";
 import { Context, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { assert, it } from "@effect/vitest";
 import { MemberAccess, memberAccessLayer } from "../../src/auth/access.ts";
-import { GitHubUser } from "../../src/auth/model.ts";
+import { GitHubUser, Member } from "../../src/auth/model.ts";
 import { AuthStore } from "../../src/auth/store.ts";
 import { sqliteAuthLayer } from "../../src/auth/sqlite.ts";
 import { configurationLayer, initializeConfiguration } from "../../src/configuration/runtime.ts";
@@ -143,8 +143,17 @@ it.live("refuses to remove the only instance admin while another member remains"
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
+/** Returns the names of the role bindings that `config` stores. */
+const bindingNames = (config: ConfigurationStore["Service"]) =>
+  Effect.map(config.read, (snapshot) =>
+    Option.match(snapshot.instance, {
+      onNone: () => [],
+      onSome: ({ config: { bindings } }) => bindings.map(({ name }) => name),
+    }),
+  );
+
 it.live(
-  "admits an account as an instance admin: enrolls a new member, renames a known one, and adds its missing binding",
+  "admits a personal identity's account as an instance admin: enrolls a new member, renames a known one, and adds its missing binding",
   () =>
     Effect.gen(function* () {
       const { store, config, build } = yield* accessFixture;
@@ -156,11 +165,14 @@ it.live(
       assert.deepEqual(unbound, []);
 
       const renamed = GitHubUser.make({ id: bob.id, login: OperatorLogin.make("bob-renamed") });
-      const admitted = yield* access.admitAdministrator(renamed);
+      const admitted = yield* access.admitPersonalIdentity(renamed);
       assert.equal(admitted.login, "bob-renamed");
       assert.equal(admitted.addedBy, alice.login);
-      assert.equal((yield* access.permissions(bob.id))[0]?.permission, "admin");
-      const revision = (yield* config.list(Option.none())).at(-1);
+      assert.isUndefined(admitted.personalIdentity);
+      const granted = yield* access.permissions(bob.id);
+      assert.equal(granted[0]?.permission, "admin");
+      const revisions = yield* config.list(Option.none());
+      const revision = revisions.at(-1);
       assert.equal(revision?.actor.pipe(Option.getOrNull), localActor);
       assert.equal(
         revision?.message.pipe(Option.getOrNull),
@@ -171,16 +183,107 @@ it.live(
         id: GitHubUserId.make(3),
         login: OperatorLogin.make("carol"),
       });
-      const enrolled = yield* access.admitAdministrator(carol);
+      const enrolled = yield* access.admitPersonalIdentity(carol);
       assert.equal(enrolled.addedBy, localActor);
-      assert.equal((yield* access.permissions(carol.id))[0]?.permission, "admin");
+      assert.isTrue(enrolled.personalIdentity);
+      const carolGrants = yield* access.permissions(carol.id);
+      assert.equal(carolGrants[0]?.permission, "admin");
 
-      const before = (yield* config.read).number;
-      yield* access.admitAdministrator(carol);
-      assert.equal((yield* config.read).number, before);
+      const before = yield* config.read;
+      yield* access.admitPersonalIdentity(carol);
+      const after = yield* config.read;
+      assert.equal(after.number, before.number);
+      const members = yield* store.members;
       assert.deepEqual(
-        (yield* store.members).map(({ login }) => login),
+        members.map(({ login }) => login),
         ["alice", "bob-renamed", "carol"],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.live(
+  "restores the members and role bindings of before a personal identity when the instance acts as its App again",
+  () =>
+    Effect.gen(function* () {
+      const { store, config, build } = yield* accessFixture;
+      const services = yield* build();
+      const access = Context.get(services, MemberAccess);
+      yield* access.enroll(alice);
+      yield* store.add(bob, false);
+      const membersBefore = yield* store.members;
+      const bindingsBefore = yield* bindingNames(config);
+
+      yield* access.admitPersonalIdentity(GitHubUser.make({ id: bob.id, login: bob.login }));
+      const carol = GitHubUser.make({
+        id: GitHubUserId.make(3),
+        login: OperatorLogin.make("carol"),
+      });
+      yield* access.admitPersonalIdentity(carol);
+      const admitted = yield* bindingNames(config);
+      assert.sameMembers(admitted, [
+        ...bindingsBefore,
+        "personal-identity-2-admin",
+        "personal-identity-3-admin",
+      ]);
+
+      yield* access.releasePersonalIdentity;
+      const membersAfter = yield* store.members;
+      assert.deepEqual(membersAfter, membersBefore);
+      const bindingsAfter = yield* bindingNames(config);
+      assert.deepEqual(bindingsAfter, bindingsBefore);
+      const carolGrants = yield* access.permissions(carol.id);
+      assert.deepEqual(carolGrants, []);
+      const revision = (yield* config.list(Option.none())).at(-1);
+      assert.equal(
+        revision?.message.pipe(Option.getOrNull),
+        "Removed the access that the personal identity added",
+      );
+
+      const released = yield* config.read;
+      yield* access.releasePersonalIdentity;
+      const again = yield* config.read;
+      assert.equal(again.number, released.number);
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.live("releases the last member when a personal identity enrolled it, for a fresh setup", () =>
+  Effect.gen(function* () {
+    const { store, config, build } = yield* accessFixture;
+    const services = yield* build();
+    const access = Context.get(services, MemberAccess);
+    yield* access.admitPersonalIdentity(GitHubUser.make({ id: alice.id, login: alice.login }));
+    yield* access.releasePersonalIdentity;
+    const members = yield* store.members;
+    assert.deepEqual(members, []);
+    const bindings = yield* bindingNames(config);
+    assert.deepEqual(bindings, []);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.live(
+  "gives a placeholder login to a member that holds the login of the personal identity's account",
+  () =>
+    Effect.gen(function* () {
+      const { store, build } = yield* accessFixture;
+      const services = yield* build();
+      const access = Context.get(services, MemberAccess);
+      yield* access.enroll(alice);
+      // GitHub gave the login "carol" to another account since this member signed in.
+      yield* store.add(Member.make({ ...bob, login: OperatorLogin.make("carol") }), false);
+      const carol = GitHubUser.make({
+        id: GitHubUserId.make(3),
+        login: OperatorLogin.make("carol"),
+      });
+      const admitted = yield* access.admitPersonalIdentity(carol);
+      assert.equal(admitted.id, carol.id);
+      const members = yield* store.members;
+      assert.deepEqual(
+        members.map(({ id, login }) => [id, login]),
+        [
+          [alice.id, "alice"],
+          [bob.id, "former-2"],
+          [carol.id, "carol"],
+        ],
       );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

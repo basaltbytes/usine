@@ -344,9 +344,7 @@ const gitHubIdentityRead = Effect.fn("Http.gitHubIdentity")(function* () {
         message: error.message,
       }),
     ),
-    Effect.mapError((error) =>
-      unavailable(`Could not read the GitHub identity: ${error.message}`),
-    ),
+    Effect.mapError((error) => unavailable(`Could not read the GitHub identity: ${error.message}`)),
   );
 });
 

@@ -31,7 +31,7 @@ A named group of managed repos with one board, the loops that run on them, and t
 _Avoid_: repo (in the UI)
 
 **Member**:
-A GitHub login that can sign in to an instance. What it can see and do comes from its role bindings.
+A GitHub login enrolled in an instance, which can sign in unless a personal identity limits sign-in to its own account. What it can see and do comes from its role bindings.
 _Avoid_: user, account
 
 **Role binding**:

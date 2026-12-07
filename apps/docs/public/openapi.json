@@ -85787,6 +85787,9 @@
                     },
                     "csrf": {
                       "type": "string"
+                    },
+                    "refusal": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -86038,7 +86041,7 @@
             }
           }
         },
-        "description": "Returns the signed-in member, effective permissions, the device token's operation ceiling, and the CSRF token. Setup sessions have a null member.",
+        "description": "Returns the signed-in member, effective permissions, the device token's operation ceiling, and the CSRF token. Setup sessions have a null member. While the instance acts on GitHub with a personal identity, another member's session has no permissions and a `refusal` that says why; it can only read the session and sign out.",
         "summary": "Read the current session",
         "x-usine-permission": "session"
       }
@@ -95431,6 +95434,12 @@
                   "local admin"
                 ]
               }
+            ]
+          },
+          "personalIdentity": {
+            "type": "boolean",
+            "enum": [
+              true
             ]
           }
         },

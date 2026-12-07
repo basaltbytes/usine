@@ -328,7 +328,9 @@ export const authenticationLayer = (options: {
           memberId: member,
           login,
         });
-        return Option.some(`This instance acts on GitHub as ${login}, so only ${login} can sign in.`);
+        return Option.some(
+          `This instance acts on GitHub as ${login}, so only ${login} can sign in.`,
+        );
       });
       /** Refuses GitHub web and device sign-in while an account is the only one that can sign in. */
       const refuseGitHubSignIn = Effect.fn("Authentication.refuseGitHubSignIn")(function* () {
