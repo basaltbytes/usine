@@ -73,7 +73,7 @@ Instance admins have the same controls in `/setup` and **Instance > Settings** (
 
 | Argument | Type | Default | Description |
 | --- | --- | --- | --- |
-| none | none | instance folder | Report owning PID, listener, version, GitHub identity, uptime, open runs, and supervising service. |
+| none | none | instance folder | Report owning PID, listener, version, GitHub identity and access, uptime, open runs, and supervising service. |
 
 ```sh
 usine status
@@ -90,6 +90,24 @@ The `github` line names the account that usine acts as on GitHub, from `GET /api
 ```
 
 When the request fails, as in setup mode, the line reads `github    unavailable: <reason>`.
+
+With a GitHub App, the lines under it give the latest check of the App's access to the repositories in the registry, from `GET /api/github/access`. The check doesn't run again for `usine status`. Without a problem:
+
+```text
+  github    usine-acme[bot], GitHub App
+            access ok, checked 3m ago
+```
+
+With problems, each one has a line with the cause and the fix, then a line with the link to the page where you make the fix. This is the same text as the **GitHub access** entry in **Needs attention**:
+
+```text
+  github    usine-andril[bot], GitHub App
+            1 access problem, checked 1m ago
+            GitHub App can't be installed on Humans-Connexion. andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it.
+            Open advanced settings: https://github.com/settings/apps/usine-andril/advanced
+```
+
+Before the first check ends, the line reads `access not checked yet`. When the access can't be read, it reads `access unavailable: <reason>`. When the running engine reports a problem that this `usine` version doesn't know, the count includes it, and a last line points to **Needs attention** in the web UI. A personal identity has no access line. See [Fix GitHub access](/guides/fix-github-access/) for each problem.
 
 ## usine stop
 

@@ -2,9 +2,10 @@ import type { RepositoryName } from "@usine/core/repository";
 import { CredentialProvider, CredentialUnavailableError, WorkerCredential } from "@usine/executor";
 import { type GitHubError, GitHubIdentity, isRefusal } from "@usine/github/identity";
 import { Effect, Layer } from "effect";
+import { GitHubAccess, unreachableMessage } from "./github-access/github-access.ts";
 
 /** Returns the credential error for `cause`: `refused` if GitHub refused, else `unreachable`. */
-const unavailableFor = (repository: RepositoryName) => (cause: GitHubError) =>
+const unavailableFor = (repository: RepositoryName, cause: GitHubError) =>
   CredentialUnavailableError.make({
     repository,
     reason: isRefusal(cause) ? "refused" : "unreachable",
@@ -19,13 +20,17 @@ const unavailableFor = (repository: RepositoryName) => (cause: GitHubError) =>
  * leaves the machine. The executor wipes its copy when the Attempt ends, which doesn't revoke the
  * operator's token: it stays valid. Fails with a `refused` credential error if the identity can't use the
  * repository, if GitHub refuses, or if a personal identity's Attempt runs on another Worker kind;
- * and with `unreachable` on an outage or a rate limit.
+ * and with `unreachable` on an outage or a rate limit. For a repository that the identity can't
+ * use, the error's message is the GitHub access problem that names it, if `GitHubAccess` runs and
+ * finds one.
  */
 export const gitHubCredentialLayer: Layer.Layer<CredentialProvider, never, GitHubIdentity> =
   Layer.effect(
     CredentialProvider,
     Effect.gen(function* () {
       const identity = yield* GitHubIdentity;
+      // Only an App identity has the access monitor.
+      const access = yield* Effect.serviceOption(GitHubAccess);
       return CredentialProvider.of({
         issue: Effect.fn("GitHubCredentialProvider.issue")(
           function* (repository, attemptId, permissions, worker) {
@@ -44,15 +49,19 @@ export const gitHubCredentialLayer: Layer.Layer<CredentialProvider, never, GitHu
               });
             }
             const token = yield* identity.repositoryToken(repository, permissions).pipe(
-              Effect.mapError((cause) =>
+              Effect.catch((cause) =>
                 cause._tag === "RepositoryUnreachableError"
-                  ? CredentialUnavailableError.make({
-                      repository,
-                      reason: "refused",
-                      message: cause.message,
-                      cause,
-                    })
-                  : unavailableFor(repository)(cause),
+                  ? Effect.flatMap(unreachableMessage(access, cause), (message) =>
+                      Effect.fail(
+                        CredentialUnavailableError.make({
+                          repository,
+                          reason: "refused",
+                          message,
+                          cause,
+                        }),
+                      ),
+                    )
+                  : Effect.fail(unavailableFor(repository, cause)),
               ),
             );
             yield* Effect.logInfo("Issued a worker token for the repository", {
