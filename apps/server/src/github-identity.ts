@@ -9,6 +9,7 @@ import {
   type AppSlug,
   GitHubApp,
 } from "@usine/github/github-app";
+import { GitHubAccessInspector } from "@usine/github/diagnosis";
 import { type GitHubError, GitHubIdentity, readsActors } from "@usine/github/identity";
 import { appRuntimeGitHub, type RuntimeGitHub } from "@usine/orchestrator/runtime";
 import { type Brand, Context, Effect, Layer, Option, Schema } from "effect";
@@ -34,7 +35,10 @@ export type GitHubChoice =
 
 /** The layers that `buildGitHub` builds the App and a personal identity from. */
 export interface GitHubLayers {
-  readonly app: (credentials: AppCredentials) => Layer.Layer<GitHubApp, AppAuthenticationError>;
+  /** The App and the inspector of its access. */
+  readonly app: (
+    credentials: AppCredentials,
+  ) => Layer.Layer<GitHubApp | GitHubAccessInspector, AppAuthenticationError>;
   readonly personal: (
     formerApps: ReadonlyArray<AppSlug>,
   ) => Layer.Layer<GitHubIdentity, GitHubError>;
@@ -159,7 +163,11 @@ export const buildGitHub = Effect.fn("Up.buildGitHub")(function* (
 ) {
   if (choice._tag === "App") {
     const built = yield* Layer.build(layers.app(choice.credentials));
-    return appRuntimeGitHub(Context.get(built, GitHubApp), choice.credentials.appId);
+    return appRuntimeGitHub({
+      app: Context.get(built, GitHubApp),
+      id: choice.credentials.appId,
+      inspector: Context.get(built, GitHubAccessInspector),
+    });
   }
   const owned = yield* formerApps(choice.former, layers);
   const built = yield* Layer.build(layers.personal(owned)).pipe(

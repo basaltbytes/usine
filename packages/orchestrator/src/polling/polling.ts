@@ -1,6 +1,7 @@
 import { jsonKey } from "@usine/core/json-key";
 import { ChangeBus } from "@usine/core/changes";
 import { CiMonitor } from "../ci.ts";
+import { GitHubAccess } from "../github-access/github-access.ts";
 import type { DeclaredLabel } from "@usine/config/label";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { ManagedRepo } from "@usine/config/factory";
@@ -191,6 +192,12 @@ export class PollingTriggers extends Context.Service<
       const cursors = yield* CursorStore;
       const github = yield* GitHubPolling;
       const loops = yield* LoopControl;
+      // Without a GitHub App, as with a personal identity, there is no access check to request.
+      const accessMonitor = yield* Effect.serviceOption(GitHubAccess);
+      const refused = Option.match(accessMonitor, {
+        onNone: () => Effect.void,
+        onSome: ({ hint }) => hint,
+      });
       const latest = yield* Ref.make(Option.none<PollCycle>());
       // Kept across cycles, so a repository whose poll fails keeps its last completion time.
       const completedPolls = yield* Ref.make<ReadonlyMap<string, RepositoryPoll>>(new Map());
@@ -532,7 +539,7 @@ export class PollingTriggers extends Context.Service<
             watched,
             ciCycle,
             { latest, completedPolls, failureStreaks },
-            { pollRepository, defer: hints.defer, publish: bus.publish },
+            { pollRepository, defer: hints.defer, publish: bus.publish, refused },
           );
         },
         Effect.provideContext(repositoryServices),

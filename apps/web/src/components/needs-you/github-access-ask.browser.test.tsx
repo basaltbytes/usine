@@ -1,0 +1,178 @@
+import { administratorPermissions, PermissionGrant, ProjectScope } from "@usine/core/access";
+import { ProjectId } from "@usine/core/project";
+import { RepositoryName } from "@usine/core/repository";
+import { GitHubAccount } from "@usine/github/account";
+import { AppIdentity, AppOwnedByOtherAccount } from "@usine/github/diagnosis";
+import { AppSlug } from "@usine/github/github-app";
+import {
+  GitHubAccessCheckFailedNeed,
+  GitHubAccessNeed,
+  GitHubAccessView,
+} from "@usine/orchestrator/operator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Schema } from "effect";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { commands, page } from "vitest/browser";
+import { NeedsYou } from "~/components/needs-you/needs-you";
+import { PermissionsContext } from "~/lib/permissions";
+import { WithRouter } from "~/lib/testing/memory-router";
+import "~/index.css";
+
+declare module "vitest/browser" {
+  interface BrowserCommands {
+    githubAccessCheckResponses: (status: number, body: string) => Promise<void>;
+    githubAccessCheckRequests: () => Promise<ReadonlyArray<string>>;
+  }
+}
+
+const problem = AppOwnedByOtherAccount.make({
+  app: AppIdentity.make({
+    slug: AppSlug.make("usine-andril"),
+    owner: GitHubAccount.make({ login: "andril-huco", type: "User" }),
+    settingsUrl: "https://github.com/settings/apps/usine-andril",
+    installUrl: "https://github.com/apps/usine-andril/installations/new",
+  }),
+  account: GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" }),
+  repositories: [RepositoryName.make("Humans-Connexion/OSports_Odoo")],
+});
+const need = GitHubAccessNeed.make({ id: "github-access:app-owner:humans-connexion", problem });
+const title = "GitHub App can't be installed on Humans-Connexion";
+const detail =
+  "andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it.";
+const advancedSettings = "https://github.com/settings/apps/usine-andril/advanced";
+
+let host: HTMLDivElement;
+let root: Root;
+let queryClient: QueryClient;
+
+const renderNeed = (
+  permissions: ReadonlyArray<PermissionGrant>,
+  shown: GitHubAccessNeed | GitHubAccessCheckFailedNeed = need,
+) =>
+  flushSync(() =>
+    root.render(
+      <PermissionsContext.Provider value={permissions}>
+        <QueryClientProvider client={queryClient}>
+          <WithRouter>
+            <NeedsYou needs={[shown]} />
+          </WithRouter>
+        </QueryClientProvider>
+      </PermissionsContext.Provider>,
+    ),
+  );
+
+const entries = () => page.getByRole("region", { name: "GitHub access (1)" });
+
+beforeEach(() => {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  flushSync(() => root.unmount());
+  queryClient.clear();
+  host.remove();
+});
+
+it("names the problem with its fix and links to the page that fixes it", async () => {
+  renderNeed(administratorPermissions);
+  await expect.element(entries().getByText(title, { exact: true })).toBeVisible();
+  await expect.element(entries().getByText(detail, { exact: true })).toBeInTheDocument();
+  const link = entries().getByRole("link", {
+    name: "Open advanced settings (opens in a new tab)",
+    exact: true,
+  });
+  await expect.element(link).toHaveAttribute("href", advancedSettings);
+  await expect.element(link).toHaveAttribute("target", "_blank");
+
+  await entries()
+    .getByRole("button", { name: `Actions for ${title}` })
+    .click();
+  await page.getByRole("menuitem", { name: "Details", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: title });
+  await expect.element(dialog.getByText(detail, { exact: true })).toBeVisible();
+  await expect
+    .element(dialog.getByRole("link", { name: "Open advanced settings (opens in a new tab)" }))
+    .toHaveAttribute("href", advancedSettings);
+});
+
+it("lets an instance admin check again", async () => {
+  await commands.githubAccessCheckResponses(
+    200,
+    JSON.stringify(
+      Schema.encodeSync(GitHubAccessView)(
+        GitHubAccessView.make({ checkedAt: "2026-12-07T10:00:00.000Z", problems: [problem] }),
+      ),
+    ),
+  );
+  renderNeed(administratorPermissions);
+  await entries()
+    .getByRole("button", { name: `Actions for ${title}` })
+    .click();
+  await page.getByRole("menuitem", { name: "Check again", exact: true }).click();
+  await expect.poll(() => commands.githubAccessCheckRequests()).toEqual(["POST"]);
+});
+
+it("shows why a check failed", async () => {
+  await commands.githubAccessCheckResponses(
+    502,
+    JSON.stringify({ error: "GitHubApiError", message: "GitHub returned HTTP status 502" }),
+  );
+  renderNeed(administratorPermissions);
+  await entries()
+    .getByRole("button", { name: `Actions for ${title}` })
+    .click();
+  await page.getByRole("menuitem", { name: "Check again", exact: true }).click();
+  await expect
+    .element(entries().getByText("GitHub returned HTTP status 502", { exact: true }))
+    .toBeVisible();
+});
+
+it("offers no check to a member who isn't an instance admin", async () => {
+  renderNeed([
+    PermissionGrant.make({
+      permission: "operate",
+      scope: ProjectScope.make({ project: ProjectId.make("osports") }),
+    }),
+  ]);
+  await entries()
+    .getByRole("button", { name: `Actions for ${title}` })
+    .click();
+  await expect.element(page.getByRole("menuitem", { name: "Details", exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Check again", exact: true }))
+    .not.toBeInTheDocument();
+});
+
+it("says that the checks fail, and lets an instance admin check again", async () => {
+  await commands.githubAccessCheckResponses(
+    200,
+    JSON.stringify(
+      Schema.encodeSync(GitHubAccessView)(
+        GitHubAccessView.make({ checkedAt: "2026-12-07T10:00:00.000Z", problems: [] }),
+      ),
+    ),
+  );
+  renderNeed(
+    administratorPermissions,
+    GitHubAccessCheckFailedNeed.make({
+      id: "github-access-check",
+      errorTag: "GitHubApiError",
+      message: "list-installations: GitHub returned HTTP status 502",
+      since: "2026-12-07T10:00:00.000Z",
+      failures: 3,
+    }),
+  );
+  const failing = page.getByRole("region", { name: "GitHub access check failed (1)" });
+  await expect
+    .element(failing.getByText("GitHub access checks failing", { exact: true }))
+    .toBeVisible();
+  await expect.element(failing.getByRole("link")).not.toBeInTheDocument();
+  await failing.getByRole("button", { name: "Actions for GitHub access checks failing" }).click();
+  await page.getByRole("menuitem", { name: "Check again", exact: true }).click();
+  await expect.poll(() => commands.githubAccessCheckRequests()).toEqual(["POST"]);
+});

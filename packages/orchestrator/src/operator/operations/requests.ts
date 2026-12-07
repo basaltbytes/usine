@@ -194,6 +194,7 @@ const writeInputs: WriteInputDecoders = {
   requestUpgrade: (raw) => Effect.asVoid(upgradeRequestOf(raw)),
   workers: nothing,
   configurationRepositories: nothing,
+  checkGitHubAccess: nothing,
 };
 
 /**

@@ -32,6 +32,7 @@ import {
   RepositoryPollFailure,
   repositoryFailureLogFields,
 } from "./cycle.ts";
+import { failureStatus } from "../github-access/github-access.ts";
 
 // The repository and item number are already validated before encoding.
 // @effect-diagnostics-next-line schemaSync:off
@@ -116,6 +117,7 @@ const applyLabelCatalog = Effect.fn("PollingTriggers.applyLabelCatalog")(functio
           repository,
           errorTag: error._tag,
           message: repositoryFailureLogFields(error).message,
+          ...failureStatus(error),
         }),
       ],
     };

@@ -75,6 +75,7 @@ import {
   latestPollAt,
   repositoryFailureLogFields,
 } from "./polling/cycle.ts";
+import { failureStatus } from "./github-access/github-access.ts";
 import type { RepositoryOutcome } from "./polling/failure-streaks.ts";
 import { observeItem } from "./polling/repository-sync.ts";
 
@@ -980,6 +981,7 @@ export class CiMonitor extends Context.Service<
                 repository: wait.repository,
                 errorTag: error._tag,
                 message: repositoryFailureLogFields(error).message,
+                ...failureStatus(error),
               }),
             );
             if (error._tag === "GitHubRateLimitError") {

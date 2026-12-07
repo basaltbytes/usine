@@ -1,9 +1,22 @@
 ---
 title: Fix GitHub access
-description: Create the GitHub App on the account that owns your repositories, move an App that belongs to another account, and correct the registry.
+description: Create the GitHub App on the account that owns your repositories, fix each problem that Needs attention shows under GitHub access, and correct the registry.
 ---
 
 usine reads and writes your repositories through one installation of its GitHub App. Setup creates a private App, and GitHub installs a private App only on the account that owns it. Create the App on the account that owns the repositories in the registry: your personal account, or the organization.
+
+While usine runs, it checks the App, its installation, and each repository in the registry:
+
+- When `usine up` starts.
+- Every 15 minutes while it finds no problem, and every minute while a problem remains.
+- Within 30 seconds after GitHub refuses a poll request with HTTP 401, 403, or 404, when no problem is known and the last check is more than 5 minutes old.
+- When an instance admin selects **Check again** in the entry's menu.
+
+Each problem appears in **Needs attention** under **GitHub access**, with the cause, the fix, and a link that opens the GitHub page or the section of this guide where you make the fix in a new tab. Select **Details** in the entry's menu to read the whole text. The entry disappears at the next check after the fix.
+
+A **GitHub access** entry replaces the **Poll failed** and **Label preflight failed** entries of GitHub's 401, 403, and 404 answers for the repositories that it names, or for every repository when the problem stops every request of the App, such as a suspended installation. A member who can't see the entry, such as a project member for a problem of the whole instance, still sees those entries.
+
+When a check fails, for example because GitHub doesn't answer, usine keeps the last problems and checks again 1 minute later, then after 2, 4, and 8 minutes, and then every 15 minutes, or at the time that GitHub's rate limit gives. After three failed checks in a row, **Needs attention** shows **GitHub access checks failing** to instance admins. When checks have failed for 5 minutes since the last report with a problem, its **GitHub access** entries disappear, and the entries that they replaced show again.
 
 ## Who can create and install the App
 
@@ -25,17 +38,17 @@ These lookups don't use credentials. If GitHub doesn't answer, setup asks you to
 
 ## App on another account
 
-If the App belongs to your personal account and the repositories belong to an organization, the organization doesn't appear on the App's installation page, and GitHub answers usine's requests for those repositories with HTTP 404. **Needs attention** then shows **Poll failed** entries such as `list-repository-labels: GitHub returned HTTP status 404`.
+If the App belongs to your personal account and the repositories belong to an organization, the organization doesn't appear on the App's installation page, and GitHub answers usine's requests for those repositories with HTTP 404. While usine runs, **Needs attention** shows **GitHub App can't be installed on** followed by the organization's name.
 
 Transfer the App to the organization, or create another App under the organization.
 
 ### Transfer the App
 
-1. On GitHub, select your profile picture, then **Settings** > **Developer settings** > **GitHub Apps**, and select the App.
-2. In the left sidebar, select **Advanced**, then **Transfer ownership**.
+1. Select **Open advanced settings** on the entry, or on GitHub, select your profile picture, then **Settings** > **Developer settings** > **GitHub Apps**, select the App, and select **Advanced** in the left sidebar.
+2. Select **Transfer ownership**.
 3. Enter the App's name and the organization's name, select the organization in the list, and select **Transfer this GitHub App**. If the transfer uninstalls the App from your account, GitHub shows a warning first.
 4. Ask an owner of the organization to install the App on the repositories: in the App settings, select **Install App**, then **Install** next to the organization.
-5. In setup, select **Check installation**.
+5. In setup, select **Check installation**. While usine runs, select **Check again** in the entry's menu, or wait for the next check.
 
 ### Create another App
 
@@ -52,6 +65,77 @@ Transfer the App to the organization, or create another App under the organizati
 4. Check that **Organization** shows the organization, sign in to GitHub as an owner or a GitHub App manager of the organization, and select **Create App on GitHub**.
 5. Ask an owner of the organization to install the new App, then select **Check installation**.
 6. After the new App works, delete the old App on GitHub under **Advanced** in its settings, and delete `.usine/github-app.replaced.json`.
+
+## App not installed
+
+The App has no installation on the account that owns the repositories. Select **Install App** on the entry, choose the account, and give the installation access to the repositories that the entry lists: **All repositories**, or **Only select repositories** with each of them.
+
+On an organization, only an owner of the organization can install the App. Other members see **Request** instead of **Install**, and GitHub emails the owners.
+
+## Installation request
+
+A member of the organization requested the installation, and no owner has approved it yet. The entry names the member and the date. Ask an owner of the organization to open the App's installation page with **Open installation page**, or the link in GitHub's email, and install the App on the repositories.
+
+## Repository not in the installation
+
+The installation has access to selected repositories only, and the repository isn't one of them.
+
+1. Select **Open installation** on the entry.
+2. Under **Repository access**, select **Select repositories**, add the repository, and select **Save**.
+
+On an organization, an owner of the organization or an admin of the repository can add it.
+
+## More than one installation
+
+usine works with one installation, which covers one account. If the App is installed on an account that has no repository in the registry, select **Open installation** on the entry and uninstall the App from that account. If the registry has repositories on more than one account, keep the repositories of one account in the registry, as described in [Change the registry](#change-the-registry), and uninstall the App from the other accounts.
+
+## Suspended installation
+
+Someone suspended the installation, and GitHub refuses every request of the App until it's unsuspended. Select **Open installation** on the entry, then select **Unsuspend**. If the App's owner suspended the installation through the API, only the App's owner can unsuspend it.
+
+## Missing permissions
+
+usine needs these repository permissions:
+
+| Permission | Access |
+| --- | --- |
+| Contents | Read and write |
+| Issues | Read and write |
+| Pull requests | Read and write |
+| Checks | Read-only, or Read and write to post check runs |
+| Metadata | Read-only |
+
+When the entry says **GitHub App permissions missing**, the App settings don't request a permission. Select **Open permissions** on the entry, set the permission under **Repository permissions**, and select **Save changes**. GitHub then asks each installation to accept the change.
+
+When the entry says **Permission change not accepted**, the App settings request the permission, and the installation doesn't grant it yet. An owner of the account selects **Open installation** on the entry, reviews the requested permissions, and accepts them.
+
+## Renamed, transferred, or deleted repository
+
+When the entry says that a repository is now another one, GitHub redirects the old name to the new one after a rename or a transfer. Replace the old name with the new one in the registry, as described in [Change the registry](#change-the-registry). If the repository moved to another account, the installation must cover that account too.
+
+When the entry says that a repository isn't found, GitHub returns no repository with that name to usine. Check the name on GitHub: the repository was deleted, renamed, or transferred, or the name in the registry has a typo. Correct the name in the registry, or remove the repository from it.
+
+## Rejected App credentials
+
+GitHub refuses the token that usine signs with the App's private key. The entry quotes GitHub's answer. The causes are:
+
+- This computer's clock is wrong, so the token's time is wrong too. Turn on automatic time on this computer, then select **Check again**.
+- The private key was revoked. Generate a new private key and replace the saved one, as described in the steps below.
+- The App was deleted. Create another App, as described in [Create another App](#create-another-app).
+
+To replace the private key:
+
+1. On GitHub, open the App settings, and under **Private keys**, select **Generate a private key**. GitHub downloads a `.pem` file.
+2. Stop usine with Ctrl+C in the terminal that runs `usine up`, or run `usine stop` in the instance folder.
+3. In the instance folder, replace `private_key` in `.usine/github-app.json` with the content of the downloaded file. Replace the path with the path of your `.pem` file:
+
+   ```sh
+   node -e 'const fs = require("node:fs"); const file = ".usine/github-app.json"; const secrets = JSON.parse(fs.readFileSync(file, "utf8")); secrets.private_key = fs.readFileSync(process.argv[1], "utf8"); fs.writeFileSync(file, JSON.stringify(secrets, null, 2));' ~/Downloads/your-app.private-key.pem
+   ```
+
+   If you set `USINE_GITHUB_PRIVATE_KEY`, set it to the new key instead.
+
+4. Run `usine up`.
 
 ## Change the registry
 
@@ -70,6 +154,6 @@ The first `usine up` imports `usine.yaml` into the instance database, and usine 
    usine config import ./config-export --message "Correct the repository name"
    ```
 
-4. Reload setup.
+4. Reload setup. While usine runs, the **GitHub access** entry disappears at the next check.
 
-If you scaffolded with `create-usine`, run the commands as `npm run usine -- config export ./config-export` and `npm run usine -- config import ./config-export`. See [Change the configuration](/guides/change-the-configuration/) for other ways to edit the configuration.
+If you scaffolded with `create-usine`, run the commands as `npm run usine -- config export ./config-export` and `npm run usine -- config import ./config-export`. With `web_pages: all`, you can also edit the repositories of a project under `<Project> > Settings`. See [Change the configuration](/guides/change-the-configuration/) for other ways to edit the configuration.

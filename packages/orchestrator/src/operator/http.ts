@@ -48,6 +48,7 @@ export {
   permitsSomewhere,
 } from "./operations/permissions.ts";
 import { WorkerPreflightView } from "./preflight.ts";
+import { GitHubAccessView } from "./github-access.ts";
 import { ProjectId } from "@usine/core/project";
 import { ProjectView } from "./overview/view.ts";
 import {
@@ -1137,6 +1138,14 @@ export const OperatorApi = operatorApi.add(
         .annotate(
           OpenApi.Description,
           "Checks one idle worker and replaces its stored capability results, including failures with remediation. Returns 409 while an attempt or another preflight uses the worker.",
+        ),
+      HttpApiEndpoint.post("checkGitHubAccess", "/api/github/access/check", {
+        success: GitHubAccessView,
+      })
+        .annotate(OpenApi.Summary, "Check GitHub access")
+        .annotate(
+          OpenApi.Description,
+          "Checks the GitHub App, its installation, and each repository in the registry, and returns the problems found.",
         ),
       HttpApiEndpoint.post("discardLeftovers", "/api/workers/:worker/discard-leftovers", {
         params: workerParams,
