@@ -6,7 +6,19 @@ import { NodeServices, NodeHttpServer } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { RepositoryName } from "@usine/core/repository";
 import { GitHubAccount } from "@usine/github/account";
-import { REQUIRED_REPOSITORY_PERMISSIONS } from "@usine/github/github-app";
+import {
+  AppCredentialsRejected,
+  AppIdentity,
+  AppNotInstalled,
+  AppOwnedByOtherAccount,
+  AppRepositoryNotSelected,
+} from "@usine/github/diagnosis";
+import {
+  APP_REPOSITORY_PERMISSIONS,
+  AppId,
+  AppSlug,
+  REQUIRED_REPOSITORY_PERMISSIONS,
+} from "@usine/github/github-app";
 import { GITHUB_APP_SECRETS_PATH, loadLocalSecrets } from "@usine/github/local-secrets";
 import {
   ConfigProvider,
@@ -43,65 +55,94 @@ const conversion = {
 const emptyEnvironment = ConfigProvider.layer(ConfigProvider.fromUnknown({}));
 /** The accounts that the fake GitHub knows, by lowercase login. */
 const accounts = new Map([
+  ["alice", { login: "alice", type: "User" }],
+  ["acme", { login: "acme", type: "Organization" }],
   ["humans-connexion", { login: "Humans-Connexion", type: "Organization" }],
 ]);
+
+/** The App's only installation in the fake GitHub. */
+type FakeInstallation = {
+  readonly account: string;
+  readonly selection: "all" | "selected";
+  /** The repositories that the installation lists. */
+  readonly repositories: ReadonlyArray<string>;
+};
+
+const accountJson = (login: string) => accounts.get(login.toLowerCase()) ?? { login, type: "User" };
 
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const currentDirectory = yield* fs.makeTempDirectoryScoped({ prefix: "usine-setup-" });
   const directory = InstanceDirectory.make(currentDirectory);
   const auth = yield* authFixture([]);
-  let installed = false;
+  let installation: FakeInstallation | undefined;
+  let appOwner = "alice";
+  let appStatus = 200;
   let registry: ReadonlyArray<RepositoryName> = [];
   let exchangeStatus = 201;
   const requests: string[] = [];
-  const client = HttpClient.make((request) => {
-    requests.push(request.url);
-    const user = /\/users\/(?<login>[^/]+)$/u.exec(request.url)?.groups?.["login"];
+  /** Answers `method` on the path of `url` as GitHub would. */
+  const route = (method: string, url: URL): Response => {
+    const path = url.pathname;
+    const user = /^\/users\/(?<login>[^/]+)$/u.exec(path)?.groups?.["login"];
     if (user !== undefined) {
-      const account = accounts.get(user.toLowerCase());
-      return Effect.succeed(
-        HttpClientResponse.fromWeb(
-          request,
-          account === undefined
-            ? Response.json({ message: "Not Found" }, { status: 404 })
-            : Response.json({ id: 1, ...account }),
-        ),
+      const account = accounts.get(decodeURIComponent(user).toLowerCase());
+      return account === undefined
+        ? Response.json({ message: "Not Found" }, { status: 404 })
+        : Response.json({ id: 1, ...account });
+    }
+    if (path.endsWith("/conversions")) return Response.json(conversion, { status: exchangeStatus });
+    if (path === "/login/oauth/access_token") return Response.json({ access_token: "user-token" });
+    if (path === "/app") {
+      return appStatus === 200
+        ? Response.json({
+            slug: "created-app",
+            owner: accountJson(appOwner),
+            permissions: APP_REPOSITORY_PERMISSIONS,
+          })
+        : Response.json({ message: "Integration not found" }, { status: appStatus });
+    }
+    if (path === "/app/installations") {
+      return Response.json(
+        installation === undefined
+          ? []
+          : [
+              {
+                id: 77,
+                app_slug: "created-app",
+                account: accountJson(installation.account),
+                repository_selection: installation.selection,
+                permissions: APP_REPOSITORY_PERMISSIONS,
+                suspended_at: null,
+                suspended_by: null,
+                html_url: `https://github.com/settings/installations/77`,
+              },
+            ],
       );
     }
-    const payload = request.url.includes("/conversions")
-      ? conversion
-      : request.url.endsWith("/app")
-        ? { slug: "created-app" }
-        : request.url.includes("/access_tokens")
-          ? {
-              token: "installation-token",
-              expires_at: DateTime.formatIso(
-                DateTime.makeUnsafe(DateTime.toEpochMillis(DateTime.nowUnsafe()) + 3600_000),
-              ),
-            }
-          : request.url.includes("/app/installations")
-            ? installed
-              ? [
-                  {
-                    id: 77,
-                    app_slug: "created-app",
-                    account: { login: "alice" },
-                    permissions: REQUIRED_REPOSITORY_PERMISSIONS,
-                    suspended_at: null,
-                  },
-                ]
-              : []
-            : request.url.includes("/access_token")
-              ? { access_token: "user-token" }
-              : alice;
+    if (path === "/app/installation-requests") return Response.json([]);
+    if (method === "POST" && path === "/app/installations/77/access_tokens") {
+      return Response.json({
+        token: "installation-token",
+        expires_at: DateTime.formatIso(
+          DateTime.makeUnsafe(DateTime.toEpochMillis(DateTime.nowUnsafe()) + 3600_000),
+        ),
+      });
+    }
+    if (path === "/installation/repositories") {
+      const names = installation?.repositories ?? [];
+      return Response.json({
+        total_count: names.length,
+        repositories: names.map((full_name) => ({ full_name })),
+      });
+    }
+    if (path.startsWith("/repos/")) return Response.json({ message: "Not Found" }, { status: 404 });
+    return Response.json(alice);
+  };
+  const client = HttpClient.make((request) => {
+    requests.push(request.url);
     return Effect.succeed(
-      HttpClientResponse.fromWeb(
-        request,
-        Response.json(payload, {
-          status: request.url.includes("/conversions") ? exchangeStatus : 200,
-        }),
-      ),
+      HttpClientResponse.fromWeb(request, route(request.method, new URL(request.url))),
     );
   });
   const source = loadLocalSecrets(directory).pipe(Effect.provide(NodeServices.layer));
@@ -179,8 +220,21 @@ const fixture = Effect.gen(function* () {
     requests,
     resume,
     transportRoutes,
-    install: () => {
-      installed = true;
+    /** Installs the App on `account` with access to all its repositories, which are `repositories`. */
+    install: (account: string, ...repositories: ReadonlyArray<string>) => {
+      installation = { account, selection: "all", repositories };
+    },
+    /** Installs the App on `account` with access to `repositories` only. */
+    select: (account: string, ...repositories: ReadonlyArray<string>) => {
+      installation = { account, selection: "selected", repositories };
+    },
+    /** Moves the App to `account`, as a transfer on GitHub does. */
+    transfer: (account: string) => {
+      appOwner = account;
+    },
+    /** Makes GitHub refuse the App's JWT with `status`. */
+    rejectApp: (status: number) => {
+      appStatus = status;
     },
     register: (...names: ReadonlyArray<string>) => {
       registry = names.map((name) => RepositoryName.make(name));
@@ -195,6 +249,16 @@ const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.scoped,
     Effect.provide(NodeServices.layer.pipe(Layer.provideMerge(emptyEnvironment))),
   );
+
+const aliceAccount = GitHubAccount.make({ login: "alice", type: "User" });
+const acme = GitHubAccount.make({ login: "acme", type: "Organization" });
+/** The App that the fake GitHub converts the manifest into, while `alice` owns it. */
+const app = AppIdentity.make({
+  slug: AppSlug.make("created-app"),
+  owner: aliceAccount,
+  settingsUrl: "https://github.com/settings/apps/created-app",
+  installUrl: "https://github.com/apps/created-app/installations/new",
+});
 
 it("resumes all setup states, exchanges the redirect once, and saves complete owner-only secrets", () =>
   Effect.gen(function* () {
@@ -265,15 +329,17 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
     assert.match(replay.headers.get("location") ?? "", /already%20completed/);
     assert.equal(f.requests.filter((url) => url.includes("/conversions")).length, 1);
     const installation = yield* (yield* f.resume).status;
-    assert.equal(installation._tag, "NeedsInstallation");
-    if (installation._tag === "NeedsInstallation")
-      assert.equal(installation.url, "https://github.com/apps/created-app/installations/new");
-    f.install();
+    assert.deepEqual(installation, {
+      _tag: "NeedsInstallation",
+      problems: [AppNotInstalled.make({ app, account: aliceAccount, repositories: [] })],
+    });
+    f.install("alice", "alice/app");
     const nextStatus = yield* f.setup.status;
     assert.deepEqual(nextStatus, {
       _tag: "Repositories",
       signIn: true,
       github: true,
+      problems: [],
     });
     yield* f.auth.store.add(alice, true);
     const updatedStatus = yield* f.setup.status;
@@ -281,10 +347,11 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
       _tag: "Repositories",
       signIn: false,
       github: true,
+      problems: [],
     });
-    f.register("acme/app");
+    f.register("alice/app");
     const latestStatus = yield* f.setup.status;
-    assert.deepEqual(latestStatus, { _tag: "Ready" });
+    assert.deepEqual(latestStatus, { _tag: "Ready", problems: [] });
     assert.equal((yield* f.request("/api/setup/manifest", { name: "overwrite" })).status, 409);
   }).pipe(run, Effect.runPromise));
 
@@ -315,6 +382,67 @@ it("reads each registry owner's account type from GitHub once while the App is m
     assert.equal(recovering._tag, "MissingKey");
     if (recovering._tag === "MissingKey") assert.deepEqual(recovering.owners, owners);
     assert.equal(f.requests.length, 2);
+  }).pipe(run, Effect.runPromise));
+
+it("checks every registry repository against the installation, and blocks only when none is covered or the App can't work", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.setup.restore(jsonKey({ app_id: 123, private_key: pem }));
+    // The App belongs to alice, who installed it on her own account.
+    f.install("alice", "alice/sandbox");
+    f.register("acme/app");
+    const incident = yield* f.setup.status;
+    assert.deepEqual(incident, {
+      _tag: "NeedsInstallation",
+      problems: [
+        AppOwnedByOtherAccount.make({
+          app,
+          account: acme,
+          repositories: [RepositoryName.make("acme/app")],
+        }),
+      ],
+    });
+    // The App moved to acme, which installed it on one of its two registry repositories.
+    f.transfer("acme");
+    f.select("acme", "acme/app");
+    f.register("acme/app", "acme/site");
+    const notSelected = AppRepositoryNotSelected.make({
+      app: AppIdentity.make({
+        slug: app.slug,
+        owner: acme,
+        settingsUrl: "https://github.com/organizations/acme/settings/apps/created-app",
+        installUrl: "https://github.com/apps/created-app/installations/new",
+      }),
+      repository: RepositoryName.make("acme/site"),
+      account: acme,
+      settingsUrl: "https://github.com/settings/installations/77",
+    });
+    const warned = yield* f.setup.status;
+    assert.deepEqual(warned, {
+      _tag: "Repositories",
+      signIn: true,
+      // The restored credentials have no client ID.
+      github: false,
+      problems: [notSelected],
+    });
+    yield* f.auth.store.add(alice, true);
+    const ready = yield* f.setup.status;
+    assert.deepEqual(ready, { _tag: "Ready", problems: [notSelected] });
+    // GitHub refuses the App's JWT, as it does for a deleted App.
+    f.rejectApp(401);
+    const response = yield* f.request("/api/setup");
+    assert.equal(response.status, 200);
+    const rejected = yield* f.setup.status;
+    assert.deepEqual(rejected, {
+      _tag: "NeedsInstallation",
+      problems: [
+        AppCredentialsRejected.make({
+          appId: AppId.make(123),
+          status: 401,
+          reason: "Integration not found",
+        }),
+      ],
+    });
   }).pipe(run, Effect.runPromise));
 
 it("keeps failed exchange recoverable, rejects unsafe requests, and restores legacy credentials", () =>

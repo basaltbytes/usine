@@ -13,7 +13,7 @@ export const steps = {
   NeedsInstallation: {
     title: "Install your GitHub App",
     description:
-      "The App credentials are saved. Install the App on one account and select the repositories usine can access. Return here when GitHub finishes.",
+      "The App credentials are saved. Install the App on the account that owns your repositories, with access to them. Return here when GitHub finishes.",
   },
   Repositories: {
     title: "Choose your repositories",
@@ -25,6 +25,15 @@ export const steps = {
     description: "Your GitHub App, sign-in, and registry are ready.",
   },
 };
+/** The step heading when setup stops on a problem that installing the App doesn't fix. */
+export const accessStep = {
+  title: "Fix GitHub App access",
+  description: "usine checked the App, the installation, and each repository in the registry.",
+};
+/** The heading of the access problems that don't stop setup. */
+export const accessWarnings = "GitHub App access";
+/** Tells screen readers that a fix link opens a GitHub page or the guide in a new tab. */
+export const opensInNewTab = "(opens in a new tab)";
 export const appName = "App name";
 export const organizationLabel = "Organization (optional)";
 export const organizationHint = "Leave this blank to create the App on your personal account.";
@@ -51,7 +60,6 @@ export const restoreHelp =
 export const credentialsLabel = "Credential JSON";
 export const restore = "Save credentials";
 export const saving = "Saving…";
-export const install = "Install App on GitHub";
 export const recheck = "Check installation";
 export const checking = "Checking…";
 export const signInHelp =
