@@ -87,6 +87,10 @@
       "types": "./dist/local.d.ts",
       "default": "./dist/local.js"
     },
+    "./loop-trigger": {
+      "types": "./dist/loop-trigger.d.ts",
+      "default": "./dist/loop-trigger.js"
+    },
     "./operator": {
       "types": "./dist/operator/operator.d.ts",
       "default": "./dist/operator/operator.js"
