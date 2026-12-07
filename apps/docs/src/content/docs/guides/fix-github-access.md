@@ -19,7 +19,7 @@ In setup, a problem that affects every repository, such as a suspended installat
 
 While usine runs, each problem appears in **Needs attention** under **GitHub access**. Select **Details** in the entry's menu to read the whole text. The entry disappears at the next check after the fix.
 
-The same text, with the link, appears in two other places:
+While usine runs, the same text, with the link, also appears in two other places:
 
 - When the App can't read a repository of a conversation's scope, the supervisor's turn fails with the problem that names the repository. An attempt in that repository fails the same way. The text names only that repository, even when the problem covers other repositories in the registry. Unless the last check ended less than a minute ago, usine checks again first and waits up to 20 seconds for the result; turns and attempts that fail meanwhile share that check. When no problem names the repository, the failure says that the App installation has no access to it.
 - `usine status` prints the problems of the last check under its `github` line. See [`usine status`](/reference/cli/#usine-status).
