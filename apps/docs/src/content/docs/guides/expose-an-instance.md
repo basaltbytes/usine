@@ -16,6 +16,8 @@ Publish the loopback listener over HTTPS at a canonical instance URL.
 
 1. Set `USINE_ORIGIN=https://usine.example.com` in the instance's `.env` using your public URL, update the GitHub App callback URL to `<origin>/api/auth/callback`, and restart the orchestrator (`usine stop` followed by `usine up --detach` or a service restart). Keep the listener bound to `127.0.0.1`.
 
+   With a [personal identity](/guides/use-your-github-login/), skip the callback URL: there is no GitHub App, GitHub sign-in is off, and only your own account signs in, with a link from `usine sign-in-link`. Webhook hints are off, so step 5 doesn't apply.
+
 2. Configure a reverse proxy on the orchestrator machine.
 
    For Caddy, point DNS to the host, allow ports 80 and 443, and add:

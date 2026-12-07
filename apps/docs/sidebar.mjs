@@ -8,6 +8,7 @@ export const guideGroups = [
     items: [
       { label: "Overview", slug: "guides/run-usine" },
       { slug: "guides/run-usine-locally" },
+      { slug: "guides/use-your-github-login" },
       { slug: "guides/fix-github-access" },
       { slug: "guides/run-usine-on-windows" },
       { slug: "guides/host-usine-on-linux" },

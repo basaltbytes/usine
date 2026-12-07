@@ -13,10 +13,10 @@ import {
   permits,
 } from "@usine/core/access";
 import { requestActor, localActor } from "@usine/core/operator";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 
 import { AuthStore } from "./store.ts";
-import { AuthError, authFailure, type Member } from "./model.ts";
+import { AuthError, authFailure, type GitHubUser, Member } from "./model.ts";
 
 export class MemberAccess extends Context.Service<
   MemberAccess,
@@ -26,11 +26,18 @@ export class MemberAccess extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<PermissionGrant>, AuthError>;
     readonly remove: (member: GitHubUserId) => Effect.Effect<void, AuthError>;
     readonly enroll: (member: Member) => Effect.Effect<void, AuthError>;
+    /**
+     * Makes `user` a member with the instance admin binding, as the account of a personal identity:
+     * enrolls it if it isn't a member, updates a changed login, and adds a missing binding. Returns
+     * the member. Fails with 409 when another member has the login.
+     */
+    readonly admitAdministrator: (user: GitHubUser) => Effect.Effect<Member, AuthError>;
   }
 >()("@usine/server/auth/access/MemberAccess") {}
 
 const grantAdministrators = Effect.fn("MemberAccess.grantAdministrators")(function* (
   members: ReadonlyArray<Member>,
+  message = "Granted instance admin access to enrolled members",
 ) {
   const store = yield* ConfigurationStore;
   const snapshot = yield* store.read;
@@ -66,7 +73,7 @@ const grantAdministrators = Effect.fn("MemberAccess.grantAdministrators")(functi
   yield* store.commit({
     expected: snapshot.number,
     actor: Option.some(localActor),
-    message: Option.some("Granted instance admin access to enrolled members"),
+    message: Option.some(message),
     changes,
   });
   yield* Effect.logInfo("Instance admin bindings recorded", {
@@ -166,6 +173,40 @@ export const memberAccessLayer = Layer.effect(
           yield* Effect.annotateCurrentSpan({ memberId: member.id });
           yield* store.add(member, true);
           yield* grantAdministrators([member]);
+        }).pipe(
+          Effect.provideService(ConfigurationStore, configuration),
+          sql.withTransaction,
+          Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
+          Effect.catchIf(
+            (error) => !Schema.is(AuthError)(error),
+            (error) => unavailable(error),
+          ),
+        ),
+      ),
+      admitAdministrator: Effect.fn("MemberAccess.admitAdministrator")((user) =>
+        Effect.gen(function* () {
+          yield* Effect.annotateCurrentSpan({ memberId: user.id, login: user.login });
+          const known = (yield* store.members).some(({ id }) => id === user.id);
+          if (!known) {
+            yield* store.add(
+              Member.make({
+                ...user,
+                addedAt: yield* Clock.currentTimeMillis,
+                addedBy: localActor,
+              }),
+              false,
+            );
+            yield* Effect.logInfo("Enrolled the GitHub account of the personal identity", {
+              memberId: user.id,
+              login: user.login,
+            });
+          }
+          const member = yield* store.rename(user);
+          yield* grantAdministrators(
+            [member],
+            "Instance admin for the GitHub account of the personal identity",
+          );
+          return member;
         }).pipe(
           Effect.provideService(ConfigurationStore, configuration),
           sql.withTransaction,

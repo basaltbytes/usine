@@ -44,6 +44,7 @@ import { BillingPools } from "@usine/core/agent/pool";
 import { GitHubIdentity } from "@usine/github/identity";
 import { GitHubPolling } from "@usine/github/polling";
 import { configurationRepositories, configurationLabels } from "./configuration/catalog.ts";
+import { gitHubIdentityRead } from "./github-identity.ts";
 import { fromConfiguration, fromConfigurationRevision } from "./configuration/http.ts";
 import { type UpgradeError, ServerUpgrades } from "./upgrade/control.ts";
 import { NodeHttpServer } from "@effect/platform-node";
@@ -350,6 +351,7 @@ const handlers = HttpApiBuilder.group(
       .handle("requestUpgrade", ({ payload }) =>
         fromUpgrades((upgrades) => upgrades.request(payload)).pipe(acknowledge),
       )
+      .handle("github", () => gitHubIdentityRead())
       .handle("workers", () =>
         fromOperator((operator) => operator.configuration).pipe(
           Effect.map(({ workers, removedWorkers }) => ({ workers, removedWorkers })),

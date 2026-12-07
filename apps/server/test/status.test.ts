@@ -54,10 +54,30 @@ const instanceFolder = () => {
 
 const PortAddress = Schema.Struct({ port: Port });
 
-/** Serves `GET /api/overview` with `runs` on a free port, as a running instance would. */
-const fakeOperatorApi = (runs: ReadonlyArray<{ id: string; state: string }>) =>
+/** A response of `GET /api/github`. */
+interface GitHubAnswer {
+  readonly status: number;
+  readonly body: Schema.Json;
+}
+
+/**
+ * Serves `GET /api/overview` with `runs`, and `GET /api/github` with `github`, on a free port, as a
+ * running instance would.
+ */
+const fakeOperatorApi = (
+  runs: ReadonlyArray<{ id: string; state: string }>,
+  github: GitHubAnswer = {
+    status: 200,
+    body: { kind: "app", login: "usine-acme[bot]", app: "usine-acme" },
+  },
+) =>
   Effect.gen(function* () {
     const server = createServer((request, response) => {
+      if (request.url === "/api/github") {
+        response.writeHead(github.status, { "content-type": "application/json" });
+        response.end(jsonKey(github.body));
+        return;
+      }
       if (request.url !== "/api/overview") {
         response.writeHead(404).end();
         return;
@@ -116,6 +136,46 @@ const statusWhileHeld = (directory: InstanceDirectory, port: Port) =>
   }).pipe(Effect.scoped, Effect.provide(services));
 
 describe("usine status", () => {
+  it.live.each([
+    {
+      case: "a personal identity with the token from gh",
+      github: { status: 200, body: { kind: "personal", login: "octocat", source: "gh" } },
+      line: "  github    octocat, personal identity, token from gh",
+    },
+    {
+      case: "a personal identity with the token from USINE_GITHUB_TOKEN",
+      github: { status: 200, body: { kind: "personal", login: "octocat", source: "environment" } },
+      line: "  github    octocat, personal identity, token from USINE_GITHUB_TOKEN",
+    },
+    {
+      case: "the GitHub App",
+      github: {
+        status: 200,
+        body: { kind: "app", login: "usine-acme[bot]", app: "usine-acme" },
+      },
+      line: "  github    usine-acme[bot], GitHub App",
+    },
+    {
+      case: "setup mode",
+      github: {
+        status: 503,
+        body: {
+          error: "BackendUnavailableError",
+          message: "The GitHub identity is unavailable until setup connects GitHub.",
+        },
+      },
+      line: "  github    unavailable: The GitHub identity is unavailable until setup connects GitHub.",
+    },
+  ])("names how the instance acts on GitHub for $case", ({ github, line }) =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const port = yield* fakeOperatorApi([{ id: "run-1", state: "Running" }], github);
+      const report = yield* statusWhileHeld(directory, port);
+      const engine = report.lines.findIndex((entry) => entry.startsWith("  engine "));
+      assert.strictEqual(report.lines[engine + 1], line);
+    }),
+  );
+
   it.live("says that the runs are unavailable when the operator API doesn't answer", () =>
     Effect.gen(function* () {
       const directory = instanceFolder();

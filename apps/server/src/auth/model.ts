@@ -9,17 +9,18 @@ import { OperatorActor, OperatorLogin } from "@usine/core/operator";
 import { type Brand, Data, Effect, Option, Schema } from "effect";
 
 export { GitHubUserId, TokenId } from "@usine/core/access";
-export class GitHubIdentity extends Schema.Class<
-  GitHubIdentity,
-  Brand.Brand<"@usine/server/auth/model/GitHubIdentity">
->("GitHubIdentity")({
+/** A GitHub account: its login and its numeric user ID. */
+export class GitHubUser extends Schema.Class<
+  GitHubUser,
+  Brand.Brand<"@usine/server/auth/model/GitHubUser">
+>("GitHubUser")({
   login: OperatorLogin,
   id: GitHubUserId,
 }) {}
 export class Member extends Schema.Class<Member, Brand.Brand<"@usine/server/auth/model/Member">>(
   "Member",
 )({
-  ...GitHubIdentity.fields,
+  ...GitHubUser.fields,
   addedAt: Schema.Finite,
   addedBy: OperatorActor,
 }) {}

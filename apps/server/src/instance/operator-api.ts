@@ -1,7 +1,7 @@
 import { InstanceDirectory } from "@usine/core/instance";
 import { readAdminToken } from "../auth/local.ts";
 import { RunId } from "@usine/core/run";
-import { type Brand, Effect, Redacted, Schema } from "effect";
+import { type Brand, Effect, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { type Port, SERVER_HOST } from "../cli.ts";
 
@@ -22,6 +22,19 @@ export class ListedRun extends Schema.Class<
 const Overview = Schema.Struct({
   projects: Schema.Array(Schema.Struct({ runs: Schema.Array(ListedRun) })),
 });
+
+/** How the instance acts on GitHub, as `GET /api/github` describes it. */
+const ListedGitHubIdentity = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("app"), login: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("personal"),
+    login: Schema.String,
+    source: Schema.Literals(["gh", "environment"]),
+  }),
+]);
+export type ListedGitHubIdentity = typeof ListedGitHubIdentity.Type;
+
+const decodeFailure = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }));
 
 const Configuration = Schema.Struct({
   workers: Schema.Array(
@@ -50,19 +63,33 @@ const getJson = <A, I>(
   headers: Readonly<Record<string, string>> = {},
 ) => {
   const url = apiUrl(port, path);
-  return Effect.gen(function* () {
+  const read = Effect.gen(function* () {
     const token = yield* readAdminToken(directory);
     const client = yield* HttpClient.HttpClient;
-    return yield* HttpClient.filterStatusOk(client)
-      .get(url, {
-        headers: { ...headers, authorization: `Bearer ${Redacted.value(token)}` },
-      })
-      .pipe(
-        Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
-        Effect.timeout(OPERATOR_API_TIMEOUT),
-        Effect.mapError((error) => OperatorApiError.make({ url, reason: error.message })),
-      );
+    const response = yield* client.get(url, {
+      headers: { ...headers, authorization: `Bearer ${Redacted.value(token)}` },
+    });
+    if (response.status >= 200 && response.status < 300)
+      return yield* HttpClientResponse.schemaBodyJson(schema)(response);
+    // The operator API explains a refusal in the `message` of its error body.
+    const body = yield* Effect.orElseSucceed(response.json, () => null);
+    return yield* OperatorApiError.make({
+      url,
+      reason: Option.match(decodeFailure(body), {
+        onNone: () => `HTTP status ${response.status}`,
+        onSome: ({ message }) => message,
+      }),
+    });
   });
+  return read.pipe(
+    Effect.timeout(OPERATOR_API_TIMEOUT),
+    Effect.catchTags({
+      HttpClientError: (error) =>
+        Effect.fail(OperatorApiError.make({ url, reason: error.message })),
+      SchemaError: (error) => Effect.fail(OperatorApiError.make({ url, reason: error.message })),
+      TimeoutError: (error) => Effect.fail(OperatorApiError.make({ url, reason: error.message })),
+    }),
+  );
 };
 
 /**
@@ -77,6 +104,17 @@ export const listRuns = Effect.fn("Instance.listRuns")(function* (
     "x-usine-view": "shell",
   });
   return overview.projects.flatMap(({ runs }) => runs);
+});
+
+/**
+ * Reads how the instance that listens on `port` acts on GitHub, with one `GET /api/github`. The
+ * answer never carries a token.
+ */
+export const readGitHubIdentity = Effect.fn("Instance.readGitHubIdentity")(function* (
+  port: Port,
+  directory: InstanceDirectory = InstanceDirectory.make(process.cwd()),
+) {
+  return yield* getJson(port, "/api/github", ListedGitHubIdentity, directory);
 });
 
 /**

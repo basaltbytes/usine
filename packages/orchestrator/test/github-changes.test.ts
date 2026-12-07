@@ -586,6 +586,7 @@ describe("RunGitHubChanges", () => {
           writer: Effect.succeed(
             PersonalWriter.make({
               account: WriterAccount.make({ login: operator, id: WriterAccountId.make(583231) }),
+              source: "gh",
             }),
           ),
         });

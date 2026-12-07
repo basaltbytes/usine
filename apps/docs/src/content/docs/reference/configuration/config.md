@@ -88,6 +88,7 @@ These changes require an orchestrator restart:
 | --- | --- |
 | `tracing` | Initializes the process-wide OTLP exporter. |
 | `auth` | Initializes browser origin and trusted-proxy middleware. |
+| `github` | Selects the GitHub identity of the runtime. |
 | `supervisor_limits`, `supervisor_image_pull_timeout_minutes` | Read during supervisor startup initialization. |
 | Worker name or `kind` | Governs worker identities and executor selection. |
 | Any `workers` change in setup mode | Requires runtime executor initialization. |

@@ -5,7 +5,9 @@ import { Source } from "@usine/expression/expression-engine";
 import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
-import { WriterAccount, WriterAccountId } from "@usine/core/worker";
+import { BotLogin, WriterAccount, WriterAccountId } from "@usine/core/worker";
+import { administratorPermissions, GitHubUserId, RequestPermissions } from "@usine/core/access";
+import { Operator } from "@usine/orchestrator/operator";
 import {
   AppCredentials,
   AppId,
@@ -16,19 +18,23 @@ import {
   PrivateKey,
 } from "@usine/github/github-app";
 import {
+  AppWriter,
   GitHubIdentity,
   GitHubTokenUnavailableError,
   PersonalWriter,
   RepositoryUnreachableError,
 } from "@usine/github/identity";
-import { ConfigProvider, Context, Effect, Layer, Logger, Option, Redacted, Schema } from "effect";
+import { Context, Effect, Layer, Logger, Option, Redacted, Schema } from "effect";
+import { HttpRouter } from "effect/http";
 import {
   buildGitHub,
   type GitHubLayers,
-  identityKind,
-  personalIdentityRefusal,
+  personalAccount,
   reportPersonalLoops,
 } from "../src/github-identity.ts";
+import { GitHubUser } from "../src/auth/model.ts";
+import { apiRoutes } from "../src/http.ts";
+import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
 
 const config = (fields: Record<string, Schema.Json>) =>
   Schema.decodeEffect(UsineConfig)({ version: 1, repos: [{ name: "acme/demo" }], ...fields });
@@ -90,6 +96,7 @@ const fakeLayers = (
                   login: OperatorLogin.make("octocat"),
                   id: WriterAccountId.make(583231),
                 }),
+                source: "gh",
               }),
             ),
             repositoryAccess: (registry) =>
@@ -157,22 +164,6 @@ describe("buildGitHub", () => {
       );
     }).pipe(Effect.scoped),
   );
-  it.effect("refuses a worker that isn't local before it reads the operator's token", () =>
-    Effect.gen(function* () {
-      const { layers, personal } = fakeLayers();
-      const decoded = yield* config({
-        workers: [{ name: "build", kind: "ssh", destination: "usine@203.0.113.7", root: "/work" }],
-      });
-      const error = yield* buildGitHub(
-        { _tag: "Personal", former: Option.none() },
-        decoded,
-        layers,
-      ).pipe(Effect.flip);
-      assert.strictEqual(error._tag, "GitHubIdentityError");
-      assert.deepStrictEqual(personal, []);
-    }).pipe(Effect.scoped),
-  );
-
   it.effect("stops with the reason when the token can't be used", () =>
     Effect.gen(function* () {
       const message =
@@ -195,66 +186,136 @@ describe("buildGitHub", () => {
   );
 });
 
-describe("identityKind", () => {
-  it.effect.each([
-    { case: "without the variable", env: {}, expected: "app" },
-    { case: "for app", env: { USINE_GITHUB_IDENTITY: "app" }, expected: "app" },
-    { case: "for personal", env: { USINE_GITHUB_IDENTITY: "personal" }, expected: "personal" },
-  ])("reads USINE_GITHUB_IDENTITY $case", ({ env, expected }) =>
+/** A personal identity mock that acts as `login`, whose token comes from `source`. */
+const personalIdentity = (login: string, source: "gh" | "environment" = "gh") =>
+  Layer.mock(GitHubIdentity)({
+    kind: "personal",
+    writer: Effect.succeed(
+      PersonalWriter.make({
+        account: WriterAccount.make({
+          login: OperatorLogin.make(login),
+          id: WriterAccountId.make(583231),
+        }),
+        source,
+      }),
+    ),
+  });
+
+describe("personalAccount", () => {
+  it.effect("returns the account of a personal identity, which becomes the only member", () =>
     Effect.gen(function* () {
-      const kind = yield* identityKind.pipe(
-        Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
+      const { warnings, layer } = warningsLogger();
+      const identity = yield* Effect.provide(
+        Effect.service(GitHubIdentity),
+        personalIdentity("octocat"),
       );
-      assert.strictEqual(kind, expected);
+      const account = yield* personalAccount(identity, Option.none()).pipe(Effect.provide(layer));
+      assert.deepStrictEqual(
+        account,
+        Option.some(
+          GitHubUser.make({ login: OperatorLogin.make("octocat"), id: GitHubUserId.make(583231) }),
+        ),
+      );
+      assert.deepStrictEqual(warnings, []);
     }),
   );
 
-  it.effect("refuses another value", () =>
+  it.effect("warns when usine.yaml names another operator", () =>
     Effect.gen(function* () {
-      const error = yield* identityKind.pipe(
-        Effect.provideService(
-          ConfigProvider.ConfigProvider,
-          ConfigProvider.fromEnv({ env: { USINE_GITHUB_IDENTITY: "user" } }),
-        ),
-        Effect.flip,
+      const { warnings, layer } = warningsLogger();
+      const identity = yield* Effect.provide(
+        Effect.service(GitHubIdentity),
+        personalIdentity("octocat"),
       );
-      assert.strictEqual(error.message, "USINE_GITHUB_IDENTITY must be app or personal.");
+      yield* personalAccount(identity, Option.some(OperatorLogin.make("hubot"))).pipe(
+        Effect.provide(layer),
+      );
+      assert.deepStrictEqual(warnings, [
+        "usine.yaml names another operator, but only the account of the personal identity can sign in and is the instance admin",
+      ]);
+    }),
+  );
+
+  it.effect("returns no account for the App, whose members all sign in", () =>
+    Effect.gen(function* () {
+      const identity = yield* Effect.provide(
+        Effect.service(GitHubIdentity),
+        Layer.mock(GitHubIdentity)({ kind: "app" }),
+      );
+      const account = yield* personalAccount(identity, Option.some(OperatorLogin.make("hubot")));
+      assert.isTrue(Option.isNone(account));
     }),
   );
 });
 
-describe("personalIdentityRefusal", () => {
-  it.effect("accepts local workers with webhooks off", () =>
+describe("GET /api/github", () => {
+  /** Serves the operator API with `identity`, or without one as in setup mode. */
+  const serve = (identity: Option.Option<Layer.Layer<GitHubIdentity>>) =>
     Effect.gen(function* () {
-      const accepted = yield* config({ workers: [{ name: "laptop", kind: "local" }] });
-      assert.isTrue(Option.isNone(personalIdentityRefusal(accepted)));
-    }),
-  );
+      const app = HttpRouter.toWebHandler(
+        apiRoutes.pipe(
+          Layer.provide(catalogPools),
+          HttpRouter.provideRequest(
+            Layer.mergeAll(
+              Option.getOrElse(identity, () => Layer.empty),
+              Layer.mock(Operator)({}),
+              Layer.succeed(RequestPermissions, administratorPermissions),
+            ),
+          ),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
+      const response = yield* Effect.promise(() =>
+        app.handler(new Request("http://localhost/api/github")),
+      );
+      const body = yield* Effect.promise(() => response.json());
+      return { status: response.status, body };
+    });
 
-  it.effect("refuses a worker that isn't local, which would receive the operator's token", () =>
+  it.live("describes a personal identity by its login and token source, never its token", () =>
     Effect.gen(function* () {
-      const refused = yield* config({
-        workers: [{ name: "build", kind: "ssh", destination: "usine@203.0.113.7", root: "/work" }],
+      const response = yield* serve(personalIdentity("octocat", "environment").pipe(Option.some));
+      assert.deepStrictEqual(response, {
+        status: 200,
+        body: { kind: "personal", login: "octocat", source: "environment" },
       });
-      assert.deepStrictEqual(
-        personalIdentityRefusal(refused),
-        Option.some(
-          "USINE_GITHUB_IDENTITY=personal requires every worker to be local, because attempts get your own GitHub token. Worker build is ssh.",
-        ),
-      );
-    }),
+    }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses webhook hints, which need a GitHub App", () =>
+  it.live("describes the App by its slug and bot account", () =>
     Effect.gen(function* () {
-      const refused = yield* config({ webhooks: { mode: "deliveries" } });
-      assert.deepStrictEqual(
-        personalIdentityRefusal(refused),
-        Option.some(
-          "USINE_GITHUB_IDENTITY=personal requires webhooks.mode: off, because webhook hints need a GitHub App.",
+      const app = Layer.mock(GitHubIdentity)({
+        kind: "app",
+        writer: Effect.succeed(
+          AppWriter.make({
+            slug: AppSlug.make("usine-acme"),
+            account: WriterAccount.make({
+              login: BotLogin.make("usine-acme[bot]"),
+              id: WriterAccountId.make(41898282),
+            }),
+          }),
         ),
-      );
-    }),
+      });
+      const response = yield* serve(app.pipe(Option.some));
+      assert.deepStrictEqual(response, {
+        status: 200,
+        body: { kind: "app", login: "usine-acme[bot]", app: "usine-acme" },
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("is unavailable in setup mode", () =>
+    Effect.gen(function* () {
+      const response = yield* serve(Option.none());
+      assert.deepStrictEqual(response, {
+        status: 503,
+        body: {
+          error: "BackendUnavailableError",
+          message: "The GitHub identity is unavailable until setup connects GitHub.",
+        },
+      });
+    }).pipe(Effect.scoped),
   );
 });
 

@@ -3,7 +3,7 @@ title: Access
 description: Member roles, role bindings, sessions, device tokens, and local access.
 ---
 
-Members sign in with GitHub, and role bindings govern project access and instance administration. Manage enrollment under **Instance > Members**, project roles under `<Project> > Settings > Access`, and instance admin roles under **Instance > Settings > Access**.
+Members sign in with GitHub (or, with a [personal identity](#personal-identity), with a one-time link), and role bindings govern project access and instance administration. Manage enrollment under **Instance > Members**, project roles under `<Project> > Settings > Access`, and instance admin roles under **Instance > Settings > Access**.
 
 ## Role binding
 
@@ -47,8 +47,22 @@ Roles on a project accumulate across bindings. API responses and the UI omit pro
 | One-time sign-in link | private URL | 10 minutes | Opens one browser session and enables local first-admin enrollment. |
 | Local admin token | private file | one process start | Grants the local CLI instance admin access without a member identity. |
 
-`usine sign-in <origin>` issues a device token after GitHub authorization, displaying the secret once (the server stores only a hash) and listing active sessions and tokens on **Tokens** in the sidebar footer. Device token scopes cannot exceed the caller's effective permissions, and read, operate, and maintain scopes are independent; an optional operation ceiling restricts the token to specific operation IDs (such as `operator.approve`, while still permitting session reads and sign-out). If a stored ceiling references an unknown or renamed operation ID, **Tokens** flags it so you can edit the token's scopes.
+`usine sign-in <origin>` issues a device token after GitHub authorization (members create device tokens on **Tokens** instead when GitHub sign-in is off), displaying the secret once (the server stores only a hash) and listing active sessions and tokens on **Tokens** in the sidebar footer. Device token scopes cannot exceed the caller's effective permissions, and read, operate, and maintain scopes are independent; an optional operation ceiling restricts the token to specific operation IDs (such as `operator.approve`, while still permitting session reads and sign-out). If a stored ceiling references an unknown or renamed operation ID, **Tokens** flags it so you can edit the token's scopes.
 
 The local admin token is stored in `.usine/admin-token` (owner-only, mode `0600`) and regenerated on each startup. Local CLI edits record **local admin** as the actor, and can restore instance admin bindings if all admin access is accidentally removed.
 
 Health, sign-in, `/api/openapi.json`, and `/api/version` are public; all other operator routes require authentication, and GitHub webhooks verify HMAC signatures separately. See [Sign in to an instance](/guides/sign-in/) and [Grant member access](/guides/manage-members/).
+
+## Personal identity
+
+With [`github.identity: personal`](/reference/configuration/settings/#github-identity), usine acts on GitHub as the account of your token, and access follows that account:
+
+| Behavior | Result |
+| --- | --- |
+| Enrollment | At each start, usine adds the token's account as a member if it's missing, updates its login, and grants it instance `admin` if it has no admin binding. The `operator` setting isn't used. |
+| Sign-in | Only the one-time sign-in link, which signs in as the token's account. GitHub web and device sign-in are off: `GET /api/auth/info` returns `"github": false`, and the sign-in endpoints answer HTTP 403. |
+| Other members | Their sessions, device tokens, and supervisor conversations are refused with HTTP 403. Their records, role bindings, and tokens stay and work again after a switch back to a GitHub App. |
+| Membership changes | Adding a member, or removing the token's account, fails with HTTP 409. Role bindings stay editable. |
+| Local admin token | Unchanged. |
+
+See [Use your GitHub login](/guides/use-your-github-login/).

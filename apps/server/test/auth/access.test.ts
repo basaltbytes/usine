@@ -7,12 +7,13 @@ import {
   ConfigurationEntityId,
 } from "@usine/config/configuration";
 import { InstanceDirectory } from "@usine/core/instance";
-import { localActor } from "@usine/core/operator";
-import { RoleBinding } from "@usine/core/access";
+import { localActor, OperatorLogin } from "@usine/core/operator";
+import { GitHubUserId, RoleBinding } from "@usine/core/access";
 import { localSqliteLayer } from "@usine/engine/local-sqlite";
 import { Context, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { assert, it } from "@effect/vitest";
 import { MemberAccess, memberAccessLayer } from "../../src/auth/access.ts";
+import { GitHubUser } from "../../src/auth/model.ts";
 import { AuthStore } from "../../src/auth/store.ts";
 import { sqliteAuthLayer } from "../../src/auth/sqlite.ts";
 import { configurationLayer, initializeConfiguration } from "../../src/configuration/runtime.ts";
@@ -140,4 +141,46 @@ it.live("refuses to remove the only instance admin while another member remains"
       [alice.id],
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.live(
+  "admits an account as an instance admin: enrolls a new member, renames a known one, and adds its missing binding",
+  () =>
+    Effect.gen(function* () {
+      const { store, config, build } = yield* accessFixture;
+      const services = yield* build();
+      const access = Context.get(services, MemberAccess);
+      yield* access.enroll(alice);
+      yield* store.add(bob, false);
+      const unbound = yield* access.permissions(bob.id);
+      assert.deepEqual(unbound, []);
+
+      const renamed = GitHubUser.make({ id: bob.id, login: OperatorLogin.make("bob-renamed") });
+      const admitted = yield* access.admitAdministrator(renamed);
+      assert.equal(admitted.login, "bob-renamed");
+      assert.equal(admitted.addedBy, alice.login);
+      assert.equal((yield* access.permissions(bob.id))[0]?.permission, "admin");
+      const revision = (yield* config.list(Option.none())).at(-1);
+      assert.equal(revision?.actor.pipe(Option.getOrNull), localActor);
+      assert.equal(
+        revision?.message.pipe(Option.getOrNull),
+        "Instance admin for the GitHub account of the personal identity",
+      );
+
+      const carol = GitHubUser.make({
+        id: GitHubUserId.make(3),
+        login: OperatorLogin.make("carol"),
+      });
+      const enrolled = yield* access.admitAdministrator(carol);
+      assert.equal(enrolled.addedBy, localActor);
+      assert.equal((yield* access.permissions(carol.id))[0]?.permission, "admin");
+
+      const before = (yield* config.read).number;
+      yield* access.admitAdministrator(carol);
+      assert.equal((yield* config.read).number, before);
+      assert.deepEqual(
+        (yield* store.members).map(({ login }) => login),
+        ["alice", "bob-renamed", "carol"],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

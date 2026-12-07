@@ -25,6 +25,17 @@ Use HTTPS behind a reverse proxy for remote access, and URL-encode path segments
 
 All operator routes start with `/api/...`. `GET /api/version` returns the running release string, and `GET /api/ready` returns HTTP 200 after startup recovery (HTTP 503 while starting).
 
+## GitHub identity
+
+`GET /api/github` (permission `read`) returns the account that the instance acts as on GitHub, never a token:
+
+```json
+{ "kind": "app", "login": "usine-acme[bot]", "app": "usine-acme" }
+{ "kind": "personal", "login": "octocat", "source": "gh" }
+```
+
+`source` is `gh` when usine reads the token with `gh auth token`, or `environment` when it comes from `USINE_GITHUB_TOKEN`. In setup mode, or when GitHub can't be read, the endpoint returns HTTP 503 with `BackendUnavailableError`. See [GitHub identity](/reference/configuration/settings/#github-identity).
+
 ## Configuration capabilities and reads
 
 - `GET /api/configuration/capabilities` returns registered `harnesses`, `supervisorHarnesses`, `efforts`, `harnessDetails` (labels, light/dark brand marks, and terminal resume commands), and billing `pools` (`plan` or `metered`).

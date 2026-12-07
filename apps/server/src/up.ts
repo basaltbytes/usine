@@ -44,7 +44,8 @@ import { GitHubIdentity } from "@usine/github/identity";
 import {
   buildGitHub,
   type GitHubChoice,
-  identityKind,
+  GitHubIdentityError,
+  personalAccount,
   reportPersonalLoops,
 } from "./github-identity.ts";
 import {
@@ -158,8 +159,8 @@ const serve = Effect.fnUntraced(function* (options: {
 });
 
 /**
- * Serves setup mode if the GitHub App credentials are absent, unless the identity is personal;
- * otherwise runs the factory.
+ * Serves setup mode if the GitHub App credentials are absent, unless `github.identity` is
+ * `personal`; otherwise runs the factory. With a personal identity, only its account can sign in.
  */
 const start = Effect.fnUntraced(function* (
   directory: InstanceDirectory,
@@ -176,7 +177,7 @@ const start = Effect.fnUntraced(function* (
   listener: StartupListener,
 ) {
   yield* reloadOnHangup(instances);
-  const identity = yield* identityKind;
+  const identity = (yield* instances.get).config.github.identity;
   const credentials = yield* loadLocalCredentials(directory).pipe(Effect.result);
   // The App identity needs its credentials; until setup saves them, there is no choice to run.
   const choice: Result.Result<GitHubChoice, EnvironmentCredentialsError | SecretsFileError> =
@@ -293,6 +294,14 @@ const start = Effect.fnUntraced(function* (
           app,
         ),
     });
+    const account = yield* personalAccount(Context.get(context, GitHubIdentity), config.operator);
+    yield* auth.authentication.setSoleMember(account).pipe(
+      Effect.mapError((error) =>
+        GitHubIdentityError.make({
+          message: `Could not make the account of the personal GitHub identity the instance admin: ${error.message}`,
+        }),
+      ),
+    );
     const operator = Context.get(context, Operator);
     const orchestrator = Context.get(context, Orchestrator);
     const engine = Context.get(context, RunEngine);
@@ -457,11 +466,17 @@ export const up = (command: UpCommand) =>
             Layer.provide(database),
           ),
         );
-        yield* seedOperator(config.operator).pipe(
-          Effect.provideContext(
-            Context.merge(Context.merge(authStoreContext, githubContext), accessContext),
-          ),
-        );
+        // With a personal identity, startup enrolls the account of its token instead.
+        if (config.github.identity === "app")
+          yield* seedOperator(config.operator).pipe(
+            Effect.provideContext(
+              Context.merge(Context.merge(authStoreContext, githubContext), accessContext),
+            ),
+          );
+        else
+          yield* Effect.logDebug(
+            "Operator enrollment skipped: the account of the personal identity is enrolled at startup",
+          );
         const localToken = yield* writeAdminToken(directory);
         const authContext = yield* Layer.build(
           authenticationLayer({

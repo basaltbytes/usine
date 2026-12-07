@@ -90,6 +90,8 @@ export {
 } from "./configuration/model.ts";
 import { UpgradeRequest, UpgradeView } from "./upgrade.ts";
 export { UpgradeRequest, UpgradeView } from "./upgrade.ts";
+import { GitHubIdentityView } from "./github-identity.ts";
+export { GitHubIdentityView, gitHubIdentityView } from "./github-identity.ts";
 import {
   PullRequestMergeCheckView,
   PullRequestMergedView,
@@ -781,6 +783,12 @@ export const OperatorApi = operatorApi.add(
         ),
       changesRead,
       workersRead,
+      HttpApiEndpoint.get("github", "/api/github", { success: GitHubIdentityView })
+        .annotate(OpenApi.Summary, "Read the GitHub identity")
+        .annotate(
+          OpenApi.Description,
+          "Returns how the instance acts on GitHub: `app` with the App's slug and bot account, or `personal` with the operator's login and where usine reads the token (`gh` or `environment` for `USINE_GITHUB_TOKEN`). It never returns a token. Returns 503 `BackendUnavailableError` in setup mode and when GitHub can't be read.",
+        ),
       HttpApiEndpoint.get("overview", "/api/overview", { success: FactoryOverview })
         .annotate(OpenApi.Summary, "Read the instance overview")
         .annotate(

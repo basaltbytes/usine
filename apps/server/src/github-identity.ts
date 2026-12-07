@@ -1,19 +1,19 @@
 import type { UsineConfig } from "@usine/config/factory";
 import type { LoopFile } from "@usine/config/loop";
+import { GitHubUserId } from "@usine/core/access";
+import type { OperatorLogin } from "@usine/core/operator";
+import { isBotLogin } from "@usine/core/worker";
 import {
   type AppAuthenticationError,
   type AppCredentials,
   type AppSlug,
   GitHubApp,
 } from "@usine/github/github-app";
-import {
-  type GitHubError,
-  GitHubIdentity,
-  IdentityKind,
-  readsActors,
-} from "@usine/github/identity";
+import { type GitHubError, GitHubIdentity, readsActors } from "@usine/github/identity";
+import { gitHubIdentityView, OperatorHttpError } from "@usine/orchestrator/operator/http";
 import { appRuntimeGitHub, type RuntimeGitHub } from "@usine/orchestrator/runtime";
-import { type Brand, Config, Context, Effect, Layer, Option, Schema } from "effect";
+import { type Brand, Context, Effect, Layer, Option, Schema } from "effect";
+import { GitHubUser } from "./auth/model.ts";
 
 /** The error when `usine up` can't act on GitHub with a personal identity. */
 export class GitHubIdentityError extends Schema.TaggedError<
@@ -23,20 +23,6 @@ export class GitHubIdentityError extends Schema.TaggedError<
   /** An operator-facing explanation of what to change. */
   message: Schema.NonEmptyString,
 }) {}
-
-/**
- * Returns how `usine up` acts on GitHub: `personal` when `USINE_GITHUB_IDENTITY` is `personal`,
- * otherwise as the instance's GitHub App. The variable is undocumented.
- */
-export const identityKind: Effect.Effect<IdentityKind, GitHubIdentityError> = Config.schema(
-  IdentityKind,
-  "USINE_GITHUB_IDENTITY",
-).pipe(
-  Config.withDefault("app" as const),
-  Effect.mapError(() =>
-    GitHubIdentityError.make({ message: "USINE_GITHUB_IDENTITY must be app or personal." }),
-  ),
-);
 
 /**
  * How the runtime acts on GitHub: as the App of `credentials`, or as a personal identity, with the
@@ -53,25 +39,6 @@ export interface GitHubLayers {
     formerApps: ReadonlyArray<AppSlug>,
   ) => Layer.Layer<GitHubIdentity, GitHubError>;
 }
-
-/**
- * Returns why `config` can't run with a personal identity: a worker that isn't local, which would
- * receive the operator's token, or webhook hints, which need a GitHub App.
- */
-export const personalIdentityRefusal = (
-  config: Pick<UsineConfig, "workers" | "webhooks">,
-): Option.Option<string> => {
-  const remote = config.workers.find(({ kind }) => kind !== "local");
-  if (remote !== undefined)
-    return Option.some(
-      `USINE_GITHUB_IDENTITY=personal requires every worker to be local, because attempts get your own GitHub token. Worker ${remote.name} is ${remote.kind}.`,
-    );
-  if (config.webhooks.mode !== "off")
-    return Option.some(
-      "USINE_GITHUB_IDENTITY=personal requires webhooks.mode: off, because webhook hints need a GitHub App.",
-    );
-  return Option.none();
-};
 
 /**
  * Returns the Apps whose check runs stay usine's own with a personal identity: the App of
@@ -180,23 +147,19 @@ export const reportPersonalLoops = Effect.fn("Up.reportPersonalLoops")(function*
 
 /**
  * Builds how the runtime acts on GitHub. For the App, builds the App. For a personal identity,
- * fails with `GitHubIdentityError` for a worker that isn't local, for webhook hints, or for a token
- * that it can't use, logs a warning for each registry repository that it can't use, and warns that
- * Attempts get the operator's own token.
+ * fails with `GitHubIdentityError` for a token that it can't use, logs a warning for each registry
+ * repository that it can't use, and warns that Attempts get the operator's own token.
+ * Configuration validation already refuses a personal identity with a worker that isn't local or
+ * with webhook hints.
  */
 export const buildGitHub = Effect.fn("Up.buildGitHub")(function* (
   choice: GitHubChoice,
-  config: Pick<UsineConfig, "repos" | "workers" | "webhooks">,
+  config: Pick<UsineConfig, "repos">,
   layers: GitHubLayers,
 ) {
   if (choice._tag === "App") {
     const built = yield* Layer.build(layers.app(choice.credentials));
     return appRuntimeGitHub(Context.get(built, GitHubApp), choice.credentials.appId);
-  }
-  const refusal = personalIdentityRefusal(config);
-  if (Option.isSome(refusal)) {
-    yield* Effect.logError("Refused the personal GitHub identity", { message: refusal.value });
-    return yield* GitHubIdentityError.make({ message: refusal.value });
   }
   const owned = yield* formerApps(choice.former, layers);
   const built = yield* Layer.build(layers.personal(owned)).pipe(
@@ -220,4 +183,59 @@ export const buildGitHub = Effect.fn("Up.buildGitHub")(function* (
   yield* reportTokenScope(identity);
   const github: RuntimeGitHub = { identity: Layer.succeedContext(built), app: Option.none() };
   return github;
+});
+
+/**
+ * Returns the account of a personal `identity`, the only member who can sign in, or `None` for the
+ * App identity. Warns when `operator` names another login, since the account becomes the instance
+ * admin instead.
+ */
+export const personalAccount = Effect.fn("Up.personalAccount")(function* (
+  identity: GitHubIdentity["Service"],
+  operator: Option.Option<OperatorLogin>,
+) {
+  if (identity.kind !== "personal") return Option.none<GitHubUser>();
+  const writer = yield* identity.writer.pipe(
+    Effect.mapError((error) =>
+      GitHubIdentityError.make({
+        message: `Could not read the account of the personal GitHub token: ${error.message}`,
+      }),
+    ),
+  );
+  const { login, id } = writer.account;
+  if (isBotLogin(login))
+    return yield* GitHubIdentityError.make({
+      message: `The personal GitHub token belongs to the bot ${login}; use the token of your own account.`,
+    });
+  if (Option.exists(operator, (named) => named.toLowerCase() !== login.toLowerCase()))
+    yield* Effect.logWarning(
+      "usine.yaml names another operator, but only the account of the personal identity can sign in and is the instance admin",
+      { operator: Option.getOrUndefined(operator), login },
+    );
+  return Option.some(GitHubUser.make({ login, id: GitHubUserId.make(id) }));
+});
+
+const identityUnavailable = (message: string) =>
+  OperatorHttpError.make({ error: "BackendUnavailableError", message });
+
+/** Serves `GET /api/github`: how the instance acts on GitHub, from the runtime's identity. */
+export const gitHubIdentityRead = Effect.fn("Http.gitHubIdentity")(function* () {
+  const identity = yield* Effect.serviceOption(GitHubIdentity);
+  if (Option.isNone(identity)) {
+    yield* Effect.logInfo("The GitHub identity is unavailable in setup mode");
+    return yield* identityUnavailable(
+      "The GitHub identity is unavailable until setup connects GitHub.",
+    );
+  }
+  return yield* gitHubIdentityView(identity.value).pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning("Could not read the GitHub identity", {
+        errorTag: error._tag,
+        message: error.message,
+      }),
+    ),
+    Effect.mapError((error) =>
+      identityUnavailable(`Could not read the GitHub identity: ${error.message}`),
+    ),
+  );
 });

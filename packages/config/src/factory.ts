@@ -762,6 +762,36 @@ export const Webhooks = Schema.Union([
 
 export type Webhooks = typeof Webhooks.Type;
 
+/**
+ * How the instance acts on GitHub: `app` as its GitHub App, or `personal` as the operator's own
+ * GitHub account, with the token from `USINE_GITHUB_TOKEN` or `gh auth token`.
+ */
+export const GitHubIdentityKind = Schema.Literals(["app", "personal"]);
+export type GitHubIdentityKind = typeof GitHubIdentityKind.Type;
+
+/**
+ * Returns why `config` can't act on GitHub with a personal identity: a worker that isn't local,
+ * whose attempts would get the operator's own token, or webhook hints, which need a GitHub App.
+ * Returns `None` for an App identity.
+ */
+export const personalIdentityRefusal = (config: {
+  readonly github: { readonly identity: GitHubIdentityKind };
+  readonly workers: ReadonlyArray<{ readonly name: string; readonly kind: string }>;
+  readonly webhooks: { readonly mode: Webhooks["mode"] };
+}): Option.Option<string> => {
+  if (config.github.identity !== "personal") return Option.none();
+  const remote = config.workers.find(({ kind }) => kind !== "local");
+  if (remote !== undefined)
+    return Option.some(
+      `github.identity: personal requires every worker to be local, because attempts get your own GitHub token. Worker ${remote.name} is ${remote.kind}.`,
+    );
+  if (config.webhooks.mode !== "off")
+    return Option.some(
+      "github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.",
+    );
+  return Option.none();
+};
+
 const OtlpUrl = Schema.URLFromString.check(
   Schema.makeFilter((url: URL) => url.protocol === "http:" || url.protocol === "https:", {
     message: "Expected an http or https URL",
@@ -874,6 +904,14 @@ export class UsineConfig extends Schema.Class<
      * The source of early-poll hints; decoding defaults to `off` while regular polling continues.
      */
     webhooks: Webhooks.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ mode: "off" }))),
+    /** How the instance acts on GitHub; changes require a restart while workers run. */
+    github: Schema.Struct({
+      /** The GitHub identity; decoding defaults to `app`. */
+      identity: GitHubIdentityKind.pipe(Schema.withDecodingDefaultKey(Effect.succeed("app"))),
+    }).pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed({})),
+      Schema.withConstructorDefault(Effect.succeed({ identity: "app" as const })),
+    ),
     /** Browser origins and reverse proxies that the server trusts; changes require a restart. */
     auth: Schema.Struct({
       origins: Schema.Array(UiOrigin).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
@@ -923,6 +961,9 @@ export class UsineConfig extends Schema.Class<
         message:
           "Projects require version 2, unique identifiers, and registered repositories in at most one project; lanes belong to projects",
       },
+    ),
+    Schema.makeFilter((config) =>
+      Option.getOrElse(personalIdentityRefusal(config), (): string | true => true),
     ),
   ),
 ) {}

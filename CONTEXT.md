@@ -38,6 +38,14 @@ _Avoid_: user, account
 A grant of one role to a member, on the instance or on one project. Instance roles: admin. Project roles: viewer, operator, maintainer.
 _Avoid_: permission, ACL entry
 
+**GitHub identity**:
+The GitHub account that an instance acts as when it polls, writes, and pushes: the instance's GitHub App, or a personal identity.
+_Avoid_: GitHub auth, GitHub credentials
+
+**Personal identity**:
+A GitHub identity that is the operator's own GitHub account, for a local instance without a GitHub App.
+_Avoid_: no-App mode, token mode, user mode, PAT mode, personal account
+
 **Board**:
 The kanban view of a project's tasks, grouped into lanes. Dragging a card changes the labels of the task's current item on GitHub.
 _Avoid_: kanban, pipeline

@@ -43,6 +43,7 @@ const readDeclarations: ReadDeclarations = {
   serverVersion: open,
   serverReady: open,
   overview: read,
+  github: read,
   changes: read,
   project: read,
   boardLaneItems: read,

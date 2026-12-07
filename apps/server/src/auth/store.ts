@@ -2,7 +2,7 @@ import type { PermissionGrant } from "@usine/core/access";
 import { Context, type Effect, type Option } from "effect";
 import {
   AuthError,
-  GitHubIdentity,
+  GitHubUser,
   GitHubUserId,
   InstanceToken,
   Member,
@@ -16,7 +16,7 @@ export class AuthStore extends Context.Service<
   {
     readonly members: Effect.Effect<ReadonlyArray<Member>, AuthError>;
     readonly add: (member: Member, onlyIfEmpty: boolean) => Effect.Effect<void, AuthError>;
-    readonly rename: (identity: GitHubIdentity) => Effect.Effect<Member, AuthError>;
+    readonly rename: (identity: GitHubUser) => Effect.Effect<Member, AuthError>;
     readonly remove: (id: GitHubUserId) => Effect.Effect<void, AuthError>;
     readonly issue: (token: InstanceToken) => Effect.Effect<void, AuthError>;
     readonly authenticate: (

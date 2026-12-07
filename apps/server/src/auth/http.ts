@@ -274,6 +274,19 @@ export const authenticatedRoutes = (services: AuthServices) => {
           access.credential === "local"
             ? localActor
             : yield* Effect.map(member, ({ login }) => login);
+        const only = yield* auth.soleMember;
+        if (Option.isSome(only)) {
+          yield* Effect.logWarning(
+            "Refused to add a member while the instance acts as a personal identity",
+            {
+              login: only.value.login,
+            },
+          );
+          return yield* authFailure(
+            `Members can't be added while this instance acts on GitHub as ${only.value.login}. Create a GitHub App to add members.`,
+            409,
+          );
+        }
         const { login } = yield* body(AddMember);
         const identity = yield* github.lookup(login);
         yield* store.add(
