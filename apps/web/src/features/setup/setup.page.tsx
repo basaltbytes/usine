@@ -1,25 +1,21 @@
 import { ProviderConnections } from "~/components/providers/connections";
 import { CheckCircleIcon } from "@phosphor-icons/react";
-import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
-import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
 import { Label } from "~/components/ui/label";
 import { ErrorAlert } from "~/components/error-alert";
 import { Acknowledged, authRequest } from "~/lib/auth";
 import { rejectionMessage } from "~/lib/api";
+import { AppForm } from "~/features/setup/components/app-form";
 import { SupervisorSetup } from "~/features/setup/components/supervisor";
-import { prepareManifest, setupQuery, activateInstance } from "./queries";
+import { suggestedOrganization } from "~/features/setup/utils/organization";
+import { manifestMutationKey, setupQuery, activateInstance } from "./queries";
 import {
   steps,
   title as pageTitle,
   openingInstance,
-  appName,
-  organizationLabel,
-  organizationHint,
-  creatingApp,
-  createApp,
   restoreTitle,
   restoreHelp,
   credentialsLabel,
@@ -39,25 +35,8 @@ type SetupPageProps = { readonly error?: string | undefined };
 export const SetupPage = ({ error }: SetupPageProps) => {
   const query = useSuspenseQuery(setupQuery());
   const state = query.data;
-  const [name, setName] = useState("usine");
-  const [organization, setOrganization] = useState("");
   const [credentials, setCredentials] = useState("");
-  const create = useMutation({
-    mutationFn: () => prepareManifest(name, organization),
-    onSuccess: ({ action, manifest }) => {
-      const form = document.createElement("form");
-      form.method = "POST";
-      form.action = action;
-      const input = document.createElement("input");
-      input.type = "hidden";
-      input.name = "manifest";
-      input.value = manifest;
-      form.append(input);
-      document.body.append(form);
-      form.requestSubmit();
-      form.remove();
-    },
-  });
+  const creating = useIsMutating({ mutationKey: manifestMutationKey }) > 0;
   const save = useMutation({
     mutationFn: () =>
       authRequest("/api/setup/restore", Acknowledged, { method: "POST", body: { credentials } }),
@@ -72,7 +51,7 @@ export const SetupPage = ({ error }: SetupPageProps) => {
       window.location.assign(destination);
     },
   });
-  const failure = create.error ?? save.error ?? activate.error ?? query.error;
+  const failure = save.error ?? activate.error ?? query.error;
   const heading = steps[state._tag];
   return (
     <main data-slot="setup" className="min-h-svh bg-background px-6 py-12 sm:py-20">
@@ -98,41 +77,12 @@ export const SetupPage = ({ error }: SetupPageProps) => {
         {state._tag === "MissingKey" && <ErrorAlert message={state.message} />}
         {(state._tag === "NoApp" || state._tag === "MissingKey") && (
           <>
-            <form
-              className="space-y-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                create.mutate();
-              }}
-            >
-              <div className="space-y-2">
-                <Label htmlFor="app-name">{appName}</Label>
-                <Input
-                  id="app-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  required
-                  maxLength={34}
-                  autoComplete="off"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="app-organization">{organizationLabel}</Label>
-                <Input
-                  id="app-organization"
-                  value={organization}
-                  onChange={(event) => setOrganization(event.target.value)}
-                  autoComplete="off"
-                  aria-describedby="organization-hint"
-                />
-                <p id="organization-hint" className="text-sm text-muted-foreground">
-                  {organizationHint}
-                </p>
-              </div>
-              <Button type="submit" disabled={create.isPending || save.isPending}>
-                {create.isPending ? creatingApp : createApp}
-              </Button>
-            </form>
+            <AppForm
+              key={suggestedOrganization(state.owners)}
+              owners={state.owners}
+              repositories={state.repositories}
+              disabled={save.isPending}
+            />
             <details className="space-y-4 border-t pt-5" open={state._tag === "MissingKey"}>
               <summary className="cursor-pointer text-md font-medium">{restoreTitle}</summary>
               <p className="text-sm text-muted-foreground">{restoreHelp}</p>
@@ -153,7 +103,7 @@ export const SetupPage = ({ error }: SetupPageProps) => {
                   spellCheck={false}
                   rows={7}
                 />
-                <Button type="submit" disabled={save.isPending || create.isPending}>
+                <Button type="submit" disabled={save.isPending || creating}>
                   {save.isPending ? saving : restoreLabel}
                 </Button>
               </form>

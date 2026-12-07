@@ -367,7 +367,7 @@ it.live(
       });
       assert.equal(response.status, 200);
       const actual10 = yield* Effect.promise(() => response.json());
-      assert.deepEqual(actual10, { _tag: "NoApp" });
+      assert.deepEqual(actual10, { _tag: "NoApp", owners: [], repositories: [] });
       const actual11 = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
         fileSystem.readFileString(join(f.folder, ".usine/usine.log")),
       );

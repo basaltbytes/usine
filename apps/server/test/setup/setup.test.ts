@@ -4,6 +4,8 @@ import { jsonKey } from "@usine/core/json-key";
 import { generateKeyPairSync } from "node:crypto";
 import { NodeServices, NodeHttpServer } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
+import { RepositoryName } from "@usine/core/repository";
+import { GitHubAccount } from "@usine/github/account";
 import { REQUIRED_REPOSITORY_PERMISSIONS } from "@usine/github/github-app";
 import { GITHUB_APP_SECRETS_PATH, loadLocalSecrets } from "@usine/github/local-secrets";
 import {
@@ -39,6 +41,10 @@ const conversion = {
   webhook_secret: "hook-secret",
 };
 const emptyEnvironment = ConfigProvider.layer(ConfigProvider.fromUnknown({}));
+/** The accounts that the fake GitHub knows, by lowercase login. */
+const accounts = new Map([
+  ["humans-connexion", { login: "Humans-Connexion", type: "Organization" }],
+]);
 
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -46,11 +52,23 @@ const fixture = Effect.gen(function* () {
   const directory = InstanceDirectory.make(currentDirectory);
   const auth = yield* authFixture([]);
   let installed = false;
-  let registered = false;
+  let registry: ReadonlyArray<RepositoryName> = [];
   let exchangeStatus = 201;
   const requests: string[] = [];
   const client = HttpClient.make((request) => {
     requests.push(request.url);
+    const user = /\/users\/(?<login>[^/]+)$/u.exec(request.url)?.groups?.["login"];
+    if (user !== undefined) {
+      const account = accounts.get(user.toLowerCase());
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          account === undefined
+            ? Response.json({ message: "Not Found" }, { status: 404 })
+            : Response.json({ id: 1, ...account }),
+        ),
+      );
+    }
     const payload = request.url.includes("/conversions")
       ? conversion
       : request.url.endsWith("/app")
@@ -96,7 +114,7 @@ const fixture = Effect.gen(function* () {
   const setupContext = yield* Layer.build(
     Setup.layer(
       directory,
-      Effect.sync(() => registered),
+      Effect.sync(() => registry),
       { ...auth, github },
       "setup",
     ).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, client))),
@@ -105,7 +123,7 @@ const fixture = Effect.gen(function* () {
   const resume = Layer.build(
     Setup.layer(
       directory,
-      Effect.sync(() => registered),
+      Effect.sync(() => registry),
       { ...auth, github },
       "setup",
     ).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, client))),
@@ -164,8 +182,8 @@ const fixture = Effect.gen(function* () {
     install: () => {
       installed = true;
     },
-    register: () => {
-      registered = true;
+    register: (...names: ReadonlyArray<string>) => {
+      registry = names.map((name) => RepositoryName.make(name));
     },
     failExchange: () => {
       exchangeStatus = 503;
@@ -182,7 +200,7 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
   Effect.gen(function* () {
     const f = yield* fixture;
     const currentStatus = yield* f.setup.status;
-    assert.deepEqual(currentStatus, { _tag: "NoApp" });
+    assert.deepEqual(currentStatus, { _tag: "NoApp", owners: [], repositories: [] });
     assert.equal((yield* f.request("/api/setup/activate", {})).status, 409);
     const currentAvailable = yield* f.github.available;
     assert.equal(currentAvailable, false);
@@ -264,10 +282,39 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
       signIn: false,
       github: true,
     });
-    f.register();
+    f.register("acme/app");
     const latestStatus = yield* f.setup.status;
     assert.deepEqual(latestStatus, { _tag: "Ready" });
     assert.equal((yield* f.request("/api/setup/manifest", { name: "overwrite" })).status, 409);
+  }).pipe(run, Effect.runPromise));
+
+it("reads each registry owner's account type from GitHub once while the App is missing", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.register("humans-connexion/OSports_Odoo", "YOUR_ORG/YOUR_REPO", "Humans-Connexion/website");
+    const owners = [
+      GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" }),
+      GitHubAccount.make({ login: "YOUR_ORG", type: "Missing" }),
+    ];
+    const status = yield* f.setup.status;
+    assert.deepEqual(status, {
+      _tag: "NoApp",
+      owners,
+      repositories: [
+        RepositoryName.make("humans-connexion/OSports_Odoo"),
+        RepositoryName.make("YOUR_ORG/YOUR_REPO"),
+        RepositoryName.make("Humans-Connexion/website"),
+      ],
+    });
+    assert.deepEqual(f.requests, [
+      "https://api.github.com/users/humans-connexion",
+      "https://api.github.com/users/YOUR_ORG",
+    ]);
+    yield* f.begin;
+    const recovering = yield* f.setup.status;
+    assert.equal(recovering._tag, "MissingKey");
+    if (recovering._tag === "MissingKey") assert.deepEqual(recovering.owners, owners);
+    assert.equal(f.requests.length, 2);
   }).pipe(run, Effect.runPromise));
 
 it("keeps failed exchange recoverable, rejects unsafe requests, and restores legacy credentials", () =>
@@ -285,7 +332,7 @@ it("keeps failed exchange recoverable, rejects unsafe requests, and restores leg
     assert.equal(crossSite.status, 403);
     assert.isNull(crossSite.headers.get("access-control-allow-origin"));
     const currentStatus = yield* f.setup.status;
-    assert.deepEqual(currentStatus, { _tag: "NoApp" });
+    assert.deepEqual(currentStatus, { _tag: "NoApp", owners: [], repositories: [] });
     const currentLink = yield* f.auth.authentication.link;
     const session = yield* f.auth.authentication.consumeLink(
       new URLSearchParams(new URL(currentLink).hash.slice(1)).get("link") ?? "",

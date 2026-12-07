@@ -9,6 +9,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { Harness } from "@usine/core/agent/brain";
+import { RepositoryName } from "@usine/core/repository";
+import { GitHubAccount } from "@usine/github/account";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { TextTooltipProvider } from "~/components/text-tooltip";
@@ -201,7 +203,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       await commands.configurationEditorScreenshot(`779-${state}-${device}-${theme}`);
     };
     instance = {
-      state: { _tag: "NoApp" },
+      state: { _tag: "NoApp", owners: [], repositories: [] },
       runtime: false,
       supervisor: null,
       number: 1,
@@ -235,7 +237,12 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
       }
       if (request.url.endsWith("/manifest")) {
         expect(await request.json()).toEqual({ name: "usine-test", organization: "acme" });
-        instance.state = { _tag: "MissingKey", message: "The App key was not saved." };
+        instance.state = {
+          _tag: "MissingKey",
+          message: "The App key was not saved.",
+          owners: [],
+          repositories: [],
+        };
         return Response.json({
           action: "https://github.com/organizations/acme/settings/apps/new?state=test",
           manifest: "{}",
@@ -297,6 +304,103 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
     }
   },
 );
+
+describe("the App form", () => {
+  const organization = () => page.getByLabelText("Organization (optional)");
+  const humans = GitHubAccount.make({ login: "Humans-Connexion", type: "Organization" });
+
+  /** Opens setup without App credentials for a registry of `repositories` owned by `owners`. */
+  const noApp = (owners: ReadonlyArray<GitHubAccount>, repositories: ReadonlyArray<string>) => {
+    instance = {
+      state: {
+        _tag: "NoApp",
+        owners,
+        repositories: repositories.map((name) => RepositoryName.make(name)),
+      },
+      runtime: false,
+      supervisor: null,
+      number: 1,
+      status: { state: "setup-required", reason: "Not in this test" },
+      placement: "container",
+      refusal: undefined,
+      agents: roster,
+      requests: [],
+      writes: [],
+    };
+    respond = instanceServer;
+  };
+
+  it("fills in the organization that owns the registry repository and posts it to GitHub", async () => {
+    await page.viewport(1280, 900);
+    noApp([humans], ["Humans-Connexion/OSports_Odoo"]);
+    const manifests: Array<unknown> = [];
+    const actions: Array<string> = [];
+    respond = async (request) => {
+      if (!request.url.endsWith("/manifest")) return instanceServer(request);
+      manifests.push(await request.json());
+      return Response.json({
+        action: "https://github.com/organizations/Humans-Connexion/settings/apps/new?state=test",
+        manifest: "{}",
+      });
+    };
+    const stopNavigation = (event: SubmitEvent) => {
+      if (event.target instanceof HTMLFormElement && event.target.action.startsWith("https://")) {
+        event.preventDefault();
+        actions.push(event.target.action);
+      }
+    };
+    document.addEventListener("submit", stopNavigation);
+    try {
+      mount();
+      await expect.element(organization()).toHaveValue("Humans-Connexion");
+      await expect
+        .element(organization())
+        .toHaveAccessibleDescription(
+          "Humans-Connexion owns Humans-Connexion/OSports_Odoo, so the App must belong to Humans-Connexion. An owner of Humans-Connexion, or a GitHub App manager in Humans-Connexion, can create it there; only an owner can install it.",
+        );
+      expect(page.getByRole("status").elements()).toHaveLength(0);
+      await page.getByRole("button", { name: "Create App on GitHub" }).click();
+      await expect
+        .poll(() => actions)
+        .toEqual([
+          "https://github.com/organizations/Humans-Connexion/settings/apps/new?state=test",
+        ]);
+      expect(manifests).toEqual([{ name: "usine", organization: "Humans-Connexion" }]);
+    } finally {
+      document.removeEventListener("submit", stopNavigation);
+    }
+  });
+
+  it("links to the guide for an owner GitHub doesn't have, and warns about a second owner", async () => {
+    await page.viewport(390, 844);
+    noApp(
+      [GitHubAccount.make({ login: "YOUR_ORG", type: "Missing" }), humans],
+      ["YOUR_ORG/YOUR_REPO", "Humans-Connexion/OSports_Odoo"],
+    );
+    const client = mount();
+    const hint =
+      "GitHub has no account named YOUR_ORG. Correct YOUR_ORG/YOUR_REPO in the registry before you create the App.";
+    const warning =
+      "The registry has repositories on YOUR_ORG and Humans-Connexion. usine works with one App installation, which covers one account, so keep the repositories of one account.";
+    await expect
+      .element(page.getByRole("link", { name: "Change the registry" }))
+      .toHaveAttribute(
+        "href",
+        "https://docs.usine.dev/guides/fix-github-access/#change-the-registry",
+      );
+    await expect.element(page.getByRole("status")).toHaveTextContent(warning);
+    await expect.element(organization()).toHaveValue("");
+    await expect
+      .element(organization())
+      .toHaveAccessibleDescription(`${hint} Change the registry ${warning}`);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+    // The operator corrects the registry, and setup reads it again.
+    noApp([humans], ["Humans-Connexion/OSports_Odoo"]);
+    await client.invalidateQueries(setupQuery());
+    await expect.element(organization()).toHaveValue("Humans-Connexion");
+    expect(page.getByRole("status").elements()).toHaveLength(0);
+  });
+});
 
 describe("the Supervisor section", () => {
   const section = () => page.getByRole("region", { name: "Supervisor", exact: true });

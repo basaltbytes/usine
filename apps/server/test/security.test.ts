@@ -280,7 +280,9 @@ it.live(
           );
           yield* Effect.promise(() => page.evaluate(() => document.fonts.ready));
           yield* Effect.promise(() =>
-            page.route(`${url}/api/setup`, (route) => route.fulfill({ json: { _tag: "NoApp" } })),
+            page.route(`${url}/api/setup`, (route) =>
+              route.fulfill({ json: { _tag: "NoApp", owners: [], repositories: [] } }),
+            ),
           );
           const action = "https://github.com/settings/apps/new?state=test";
           const manifest = jsonKey({

@@ -28,6 +28,21 @@ export const steps = {
 export const appName = "App name";
 export const organizationLabel = "Organization (optional)";
 export const organizationHint = "Leave this blank to create the App on your personal account.";
+/** The organization hint for the account that owns `repositories`, by the account's type. */
+export const ownerHint = {
+  Organization: (organization: string, repositories: string) =>
+    `${organization} owns ${repositories}, so the App must belong to ${organization}. An owner of ${organization}, or a GitHub App manager in ${organization}, can create it there; only an owner can install it.`,
+  User: (user: string, repositories: string) =>
+    `${user} owns ${repositories}. Leave this blank and sign in to GitHub as ${user} to create the App.`,
+  Unknown: (owner: string) =>
+    `Enter ${owner} if it's an organization; leave this blank if it's your personal account.`,
+  Missing: (owner: string, repositories: string) =>
+    `GitHub has no account named ${owner}. Correct ${repositories} in the registry before you create the App.`,
+};
+export const severalOwners = (owners: string) =>
+  `The registry has repositories on ${owners}. usine works with one App installation, which covers one account, so keep the repositories of one account.`;
+export const changeRegistry = "Change the registry";
+export const moreItems = (count: number) => `${count} more`;
 export const createApp = "Create App on GitHub";
 export const creatingApp = "Opening GitHub…";
 export const restoreTitle = "I already have an App";
