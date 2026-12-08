@@ -15,6 +15,7 @@ import {
   outcomePickPayload,
   cycleBudgetResetPayload,
   entityParams,
+  issueCreationPayload,
   revisionParams,
   laneMovePayload,
   loopParams,
@@ -22,6 +23,7 @@ import {
   projectItemParams,
   projectLoopParams,
   repositoryItemParams,
+  repositoryParams,
   runParams,
   workerParams,
 } from "./operations/requests.ts";
@@ -33,6 +35,7 @@ export {
   decodeWriteRequest,
   isCallOperation,
   isWriteRequest,
+  issueDraftOf,
   projectItemMove,
   projectLoopOf,
   type RawWriteRequest,
@@ -50,6 +53,7 @@ export {
 import { WorkerPreflightView } from "./preflight.ts";
 import { GitHubAccessView } from "./github-access.ts";
 import { ProjectId } from "@usine/core/project";
+import { IssueCreatedView } from "./board.ts";
 import { ProjectView } from "./overview/view.ts";
 import {
   LoopDraft,
@@ -1100,6 +1104,16 @@ export const OperatorApi = operatorApi.add(
         .annotate(
           OpenApi.Description,
           "Moves the item using the lanes of the project that contains its repository.",
+        ),
+      HttpApiEndpoint.post("createIssue", "/api/projects/:owner/:repository/issues", {
+        params: repositoryParams,
+        payload: issueCreationPayload,
+        success: IssueCreatedView,
+      })
+        .annotate(OpenApi.Summary, "Create an issue")
+        .annotate(
+          OpenApi.Description,
+          "Creates an issue in a project repository on GitHub, as the instance's GitHub identity. With a lane, the issue gets the lane's labels, so a loop that triggers on them opens a run. Refuses a repository outside the projects, and a lane that doesn't exist or accepts no moves, before it writes to GitHub. Use this, not another GitHub client, to create an issue.",
         ),
       HttpApiEndpoint.get("mergeCheck", "/api/projects/:owner/:repository/pulls/:item/merge", {
         params: repositoryItemParams,

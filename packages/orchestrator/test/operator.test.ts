@@ -153,7 +153,7 @@ import {
   RepositoryLabelProjectionReader,
 } from "@usine/engine/repository-label-projection";
 import { GitHubItemHistory } from "@usine/github/item-history";
-import { GitHubItemWriter, type ItemLabelMutation } from "@usine/github/item-writer";
+import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
 import type { GitHubMerges } from "@usine/github/merge";
 import type { PullRequestMerges } from "@usine/engine/pull-request-merges";
 import { noMerging } from "./support/merges.ts";
@@ -174,7 +174,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { LabelPreflightFinding } from "../src/label-reconciler.ts";
-import { BoardLaneId, BoardMove } from "../src/operator/board.ts";
+import { BoardLaneId, BoardMove, IssueDraft } from "../src/operator/board.ts";
 import {
   ColdTranscriptRequest,
   EarlierTranscriptRequest,
@@ -737,6 +737,13 @@ const testLayer = (
   const github = Layer.succeed(GitHubItemWriter)({
     updateLabels: (_repository, _item, mutation) =>
       Ref.set(movedLabels, mutation).pipe(Effect.as(mutation.add)),
+    createIssue: (target, issue) =>
+      Ref.set(movedLabels, ItemLabelMutation.make({ add: issue.labels, remove: [] })).pipe(
+        Effect.as({
+          number: CoreItemNumber.make(77),
+          url: `https://github.com/${target}/issues/77`,
+        }),
+      ),
   });
   const polling = Layer.succeed(PollingTriggers)({
     lastHint: Effect.succeedNone,
@@ -3459,7 +3466,8 @@ describe("Operator", () => {
               "Board move rejected",
               {
                 errorTag: "BoardLaneNotFoundError",
-                message: 'Lane "authored:Nowhere" was not found on the board.',
+                message:
+                  'Lane "authored:Nowhere" was not found on the board. Lanes that accept moves: authored:Ready, authored:In review.',
               },
             ],
             [
@@ -3467,7 +3475,7 @@ describe("Operator", () => {
               {
                 errorTag: "BoardLaneReadOnlyError",
                 message:
-                  'Lane "fallback:unmapped" is read-only. To move items, configure label-backed lanes in usine.yaml.',
+                  'Lane "fallback:unmapped" is read-only. Lanes that accept moves: authored:Ready, authored:In review.',
               },
             ],
             [
@@ -4194,7 +4202,12 @@ const projectLoopsInstance = Effect.gen(function* () {
     version: 2,
     repos: [{ name: repository }, { name: "acme/hidden" }],
     projects: [
-      { id: "alpha", name: "Alpha", repositories: [repository] },
+      {
+        id: "alpha",
+        name: "Alpha",
+        repositories: [repository],
+        lanes: [{ name: "In review", sources: [{ label: "ready-for-review" }] }],
+      },
       { id: "beta", name: "Beta", repositories: ["acme/hidden"] },
     ],
   });
@@ -5136,6 +5149,22 @@ describe("Operator write access", () => {
       permission: "operate",
       call: Option.some((operator, input) => operator.moveBoardItem(input)),
     },
+    createIssue: {
+      raw: {
+        params: { owner: "basaltbytes", repository: "usine" },
+        body: { title: "Add a license", body: "MIT.", lane: "In review" },
+      },
+      input: IssueDraft.make({
+        repository,
+        title: "Add a license",
+        body: "MIT.",
+        lane: Option.some(BoardLaneId.make("In review")),
+      }),
+      target: `a new issue in ${repository}: Add a license`,
+      scope: alpha,
+      permission: "operate",
+      call: Option.some((operator, input) => operator.createIssue(input)),
+    },
     mergePullRequest: {
       raw: {
         params: { owner: "basaltbytes", repository: "usine", item: "31" },
@@ -5318,7 +5347,7 @@ describe("Operator write access", () => {
         const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
         const loaded = yield* projectLoopsInstance;
         const operations = Object.keys(writeDeclarations).filter(isWriteOperation);
-        assert.lengthOf(operations, 29);
+        assert.lengthOf(operations, 30);
         const unknownField = yield* decodeWriteRequest("resolveFailure", {
           params: { runId },
           body: { attemptId, note: "extra" },
@@ -5327,6 +5356,86 @@ describe("Operator write access", () => {
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
           for (const operation of operations) yield* verify(operator, operation);
+        }).pipe(
+          Effect.provide(
+            testLayer(approved, moved, reads, revision, snapshot, budgets).pipe(
+              Layer.provide(fixedInstanceLayer(loaded)),
+            ),
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "refuses a request to move an item to a lane that accepts no moves, and resolves a lane name to its ID",
+    () =>
+      Effect.gen(function* () {
+        const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+        const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+        const reads = yield* Ref.make(0);
+        const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+        const loaded = yield* projectLoopsInstance;
+        yield* Effect.gen(function* () {
+          const operator = yield* Operator;
+          const requested = (toLane: string) =>
+            operator.resolveWrite({
+              operation: "moveBoardItem",
+              input: BoardMove.make({ ...move, toLane: BoardLaneId.make(toLane) }),
+            });
+          const unknown = yield* requested("ready-for-review").pipe(Effect.flip);
+          assert.strictEqual(
+            unknown.message,
+            'Lane "ready-for-review" was not found on the board. Lanes that accept moves: authored:In review.',
+          );
+          const readOnly = yield* requested("fallback:unmapped").pipe(Effect.flip);
+          assert.strictEqual(
+            readOnly.message,
+            'Lane "fallback:unmapped" is read-only. Lanes that accept moves: authored:In review.',
+          );
+          const named = yield* requested("In review");
+          assert.strictEqual<string>(named.request.input.toLane, "authored:In review");
+        }).pipe(
+          Effect.provide(
+            testLayer(approved, moved, reads, revision, snapshot, budgets).pipe(
+              Layer.provide(fixedInstanceLayer(loaded)),
+            ),
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "creates an issue with its lane's labels, and creates nothing for a lane that accepts no moves",
+    () =>
+      Effect.gen(function* () {
+        const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+        const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+        const reads = yield* Ref.make(0);
+        const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+        const loaded = yield* projectLoopsInstance;
+        yield* Effect.gen(function* () {
+          const operator = yield* Operator;
+          const draft = (target: RepositoryName, lane: string) =>
+            IssueDraft.make({
+              repository: target,
+              title: "Add a license",
+              body: "MIT.",
+              lane: Option.some(BoardLaneId.make(lane)),
+            });
+          const unknownLane = yield* operator
+            .createIssue(draft(repository, "ready-for-review"))
+            .pipe(Effect.flip);
+          assert.strictEqual(unknownLane._tag, "BoardLaneNotFoundError");
+          const elsewhere = yield* operator
+            .createIssue(draft(RepositoryName.make("basaltbytes/elsewhere"), "In review"))
+            .pipe(Effect.flip);
+          assert.strictEqual(elsewhere._tag, "BoardProjectNotFoundError");
+          const nothingCreated = yield* Ref.get(moved);
+          assert.strictEqual(nothingCreated, null);
+          const created = yield* operator.createIssue(draft(repository, "In review"));
+          assert.strictEqual<number>(created.number, 77);
+          const labelled = yield* Ref.get(moved);
+          assert.deepStrictEqual(labelled?.add, ["ready-for-review"]);
         }).pipe(
           Effect.provide(
             testLayer(approved, moved, reads, revision, snapshot, budgets).pipe(

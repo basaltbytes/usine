@@ -283,7 +283,7 @@ const withFactory = <A, E>(
       ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer)),
       inertLabelReconcilerLayer,
       Layer.succeed(GitHubPolling, fakeGitHub(items)),
-      Layer.succeed(GitHubItemWriter)({
+      Layer.mock(GitHubItemWriter)({
         updateLabels: (_repository, number, mutation) =>
           Effect.sync(() => {
             const [label] = mutation.add;

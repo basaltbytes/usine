@@ -256,6 +256,27 @@ export class BoardMove extends Schema.Class<
   toLane: BoardLaneId,
 }) {}
 
+export class IssueDraft extends Schema.Class<
+  IssueDraft,
+  Brand.Brand<"@usine/orchestrator/operator/board/IssueDraft">
+>("@usine/orchestrator/IssueDraft")({
+  repository: RepositoryName,
+  title: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+  body: Schema.String,
+  lane: Schema.Option(BoardLaneId),
+}) {}
+
+export class IssueCreatedView extends Schema.Class<
+  IssueCreatedView,
+  Brand.Brand<"@usine/orchestrator/operator/board/IssueCreatedView">
+>("@usine/orchestrator/IssueCreatedView")({
+  number: ItemNumber,
+  url: Schema.String,
+}) {}
+
+const lanesThatAcceptMoves = (lanes: ReadonlyArray<BoardLaneId>) =>
+  `Lanes that accept moves: ${lanes.join(", ")}.`;
+
 /** The requested Project isn't in the operator overview. */
 export class BoardProjectNotFoundError extends Schema.TaggedError<
   BoardProjectNotFoundError,
@@ -293,9 +314,12 @@ export class BoardLaneNotFoundError extends Schema.TaggedError<
   repository: RepositoryName,
   /** The requested destination lane ID. */
   lane: BoardLaneId,
+  writable: Schema.Array(BoardLaneId),
 }) {
   override get message() {
-    return `Lane "${this.lane}" was not found on the board.`;
+    return this.writable.length === 0
+      ? `Lane "${this.lane}" was not found on the board. No lane of the board accepts moves.`
+      : `Lane "${this.lane}" was not found on the board. ${lanesThatAcceptMoves(this.writable)}`;
   }
 }
 
@@ -308,8 +332,11 @@ export class BoardLaneReadOnlyError extends Schema.TaggedError<
   repository: RepositoryName,
   /** The requested destination lane ID. */
   lane: BoardLaneId,
+  writable: Schema.Array(BoardLaneId),
 }) {
   override get message() {
-    return `Lane "${this.lane}" is read-only. To move items, configure label-backed lanes in usine.yaml.`;
+    return this.writable.length === 0
+      ? `Lane "${this.lane}" is read-only. To move items, configure label-backed lanes in usine.yaml.`
+      : `Lane "${this.lane}" is read-only. ${lanesThatAcceptMoves(this.writable)}`;
   }
 }

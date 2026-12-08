@@ -7,6 +7,7 @@ import { API_ROOT, authorized, invalidResponse, statusError, transportError } fr
 import type { GitHubError } from "./error.ts";
 
 const LabelResponse = Schema.Array(Schema.Struct({ name: Schema.NonEmptyString }));
+const IssueResponse = Schema.Struct({ number: ItemNumber, html_url: Schema.NonEmptyString });
 const LabelNames = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique());
 
 /** The labels to add and remove on one item; other labels are unchanged. */
@@ -23,6 +24,11 @@ export class ItemLabelMutation extends Schema.Class<
 const labelsUrl = (repository: RepositoryName, item: number): string => {
   const { name, owner } = splitRepositoryName(repository);
   return `${API_ROOT}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/issues/${item}/labels`;
+};
+
+const issuesUrl = (repository: RepositoryName): string => {
+  const { name, owner } = splitRepositoryName(repository);
+  return `${API_ROOT}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/issues`;
 };
 
 const labelUrl = (repository: RepositoryName, item: number, label: string): string =>
@@ -43,6 +49,14 @@ export class GitHubItemWriter extends Context.Service<
       item: ItemNumber,
       mutation: ItemLabelMutation,
     ) => Effect.Effect<ReadonlyArray<string>, GitHubError>;
+    readonly createIssue: (
+      repository: RepositoryName,
+      issue: {
+        readonly title: string;
+        readonly body: string;
+        readonly labels: ReadonlyArray<string>;
+      },
+    ) => Effect.Effect<{ readonly number: ItemNumber; readonly url: string }, GitHubError>;
   }
 >()("@usine/github/item-writer/GitHubItemWriter") {
   /** Provides item label writes through the HTTP client with the GitHub identity's token. */
@@ -119,6 +133,31 @@ export class GitHubItemWriter extends Context.Service<
             labels: applied.map(({ name }) => name).join(", "),
           });
           return applied.map(({ name }) => name);
+        }),
+        createIssue: Effect.fn("GitHubItemWriter.createIssue")(function* (repository, issue) {
+          yield* Effect.annotateCurrentSpan({ repository });
+          const token = yield* identity.token;
+          const response = yield* http
+            .execute(
+              HttpClientRequest.post(issuesUrl(repository)).pipe(
+                HttpClientRequest.bodyJsonUnsafe(issue),
+                authorized(token.value),
+              ),
+            )
+            .pipe(Effect.mapError((error) => transportError("create-issue", error)));
+          if (response.status < 200 || response.status >= 300) {
+            const now = yield* Clock.currentTimeMillis;
+            return yield* statusError("create-issue", response, now);
+          }
+          const created = yield* HttpClientResponse.schemaBodyJson(IssueResponse)(response).pipe(
+            Effect.mapError((error) => invalidResponse("create-issue", error.message)),
+          );
+          yield* Effect.logInfo("GitHub issue created", {
+            repository,
+            item: created.number,
+            labels: issue.labels.join(", "),
+          });
+          return { number: created.number, url: created.html_url };
         }),
       };
     }),

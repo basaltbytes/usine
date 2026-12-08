@@ -85,13 +85,28 @@ export const callTarget = (text: string) => CallTarget.make(text.slice(0, 300));
  * Returns `targets` for a supervisor permission request: each target is found only for a caller
  * who can read its scope, and a target that fails, or that the caller can't read, is not found.
  */
-export const readableTargets = <E extends SameTargetErrors<{ readonly _tag: string }>>(
+export const readableTargets = <
+  E extends SameTargetErrors<{ readonly _tag: string }> & {
+    readonly boardLane: { readonly message: string };
+  },
+>(
   targets: WriteTargets<E>,
 ): WriteTargets<SameTargetErrors<CallTargetNotFoundError>> => ({
   run: (runId) => readable("run", targets.run(runId), itself),
   repository: (repository) => readable("repository", targets.repository(repository), itself),
   loop: (loop) => readable("loop", targets.loop(loop), ({ scope }) => scope),
   cycleBudgetAsk: (askId) => readable("cycle budget ask", targets.cycleBudgetAsk(askId), itself),
+  boardLane: (destination) =>
+    targets.boardLane(destination).pipe(
+      Effect.tapError((error) =>
+        Effect.logInfo("Supervisor call refused: its lane accepts no item", {
+          repository: destination.repository,
+          lane: destination.lane,
+          error: error._tag,
+        }),
+      ),
+      Effect.mapError(({ message }) => CallTargetNotFoundError.make({ message })),
+    ),
 });
 
 /**
