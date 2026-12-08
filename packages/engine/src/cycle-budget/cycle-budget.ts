@@ -81,8 +81,7 @@ export class CycleBudgets extends Context.Service<
   }
 >()("@usine/engine/cycle-budget/cycle-budget/CycleBudgets") {
   /**
-   * Uses the supplied runtime database for atomic budget resets and durable re-poll requests (ADR
-   * 0022).
+   * Uses the supplied runtime database for atomic budget resets and durable re-poll requests.
    */
   static readonly layer = Layer.effect(
     CycleBudgets,

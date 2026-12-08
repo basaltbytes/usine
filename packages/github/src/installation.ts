@@ -64,7 +64,7 @@ export class SingleRepository extends Schema.TaggedClass<
   repository: RepositoryName,
   /** The numeric ID that GitHub must confirm as the token's only repository. */
   repositoryId: RepositoryId,
-  /** The loop permission level used to select `WORKER_TOKEN_PERMISSIONS` (ADR 0011). */
+  /** The loop permission level used to select `WORKER_TOKEN_PERMISSIONS`. */
   permissions: LoopPermissions,
 }) {}
 

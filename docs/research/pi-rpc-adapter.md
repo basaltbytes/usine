@@ -584,7 +584,7 @@ that takes no images, and a gateway model whose `input` usine doesn't declare is
   agent can still read it from Pi's process (section 4), as it can read the token of Claude Code
   and Codex, which also hold it in their environment (`tokenVariable` in `claude/descriptor.ts`
   and `codex/descriptor.ts`). What limits the token is its scope: the gateway refuses a caller
-  token once its attachment ends ([ADR 0027](../adr/0027-gateway-credential-proxy.md)). Verified
+  token once its attachment ends. Verified
   on 1.4.0 against the fake endpoint:
   - For the `openai-responses` slot, a custom provider with `"api": "openai-responses"` and
     `baseUrl` `…/openai-responses/v1` sent `POST /openai-responses/v1/responses` with
@@ -668,7 +668,7 @@ pin independent of the SDK pin.
 
 The "one path" column is the end state. Follow-up 3 moves the children. The supervisor and
 structured completions at the `orchestrator` placement then run the same command as a local child
-on the orchestrator host or in the supervisor's container (ADR 0035); until they move, `sdk.ts` and
+on the orchestrator host or in the supervisor's container; until they move, `sdk.ts` and
 `host-files.ts` stay for those two. In the end state, `packages/agents` needs
 `@earendil-works/pi-coding-agent` only for types and tests.
 

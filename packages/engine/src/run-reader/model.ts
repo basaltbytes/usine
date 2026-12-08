@@ -207,7 +207,7 @@ export class WorkerAttempts extends Schema.Class<
   ),
 ) {}
 
-/** A Loop's last sighting of an Item and its result (ADR 0007, ADR 0017). */
+/** A Loop's last sighting of an Item and its result. */
 export class LoopSighting extends Schema.Class<
   LoopSighting,
   Brand.Brand<"@usine/engine/run-reader/model/LoopSighting">

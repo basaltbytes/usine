@@ -68,7 +68,7 @@ An instance folder with bootstrap or exported files and the default `local` work
 
 ## Runtime store
 
-The engine uses Drizzle ORM 1.0.0-rc.5 over `@effect/sql-sqlite-node` ([ADR 0010](https://github.com/basaltbytes/usine/blob/main/docs/adr/0010-runtime-state-in-sqlite-or-postgres-behind-domain-ports.md)), with the schema in [schema.ts](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/database/schema.ts). Sixteen migrations in [`packages/engine/drizzle/`](https://github.com/basaltbytes/usine/tree/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/drizzle) run at startup with foreign keys off, recorded in `usine_migrations` ([local-sqlite.ts:55](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/database/local-sqlite.ts#L55)). Every JSON column except `usine_attempts.salvage_json` has a `json_valid` check. Effect Schema decodes rows at the boundary: [codec.ts](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/store/codec.ts) for events, runs, attempts, and transcript rows, and the cursor, projection, and cycle budget modules for their own. States, outcomes, projections, and cursors are updated in place.
+The engine uses Drizzle ORM 1.0.0-rc.5 over `@effect/sql-sqlite-node`, with the schema in [schema.ts](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/database/schema.ts). Sixteen migrations in [`packages/engine/drizzle/`](https://github.com/basaltbytes/usine/tree/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/drizzle) run at startup with foreign keys off, recorded in `usine_migrations` ([local-sqlite.ts:55](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/database/local-sqlite.ts#L55)). Every JSON column except `usine_attempts.salvage_json` has a `json_valid` check. Effect Schema decodes rows at the boundary: [codec.ts](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/store/codec.ts) for events, runs, attempts, and transcript rows, and the cursor, projection, and cycle budget modules for their own. States, outcomes, projections, and cursors are updated in place.
 
 The diagrams show the event, run, and attempt tables, then the cycle budget tables, with key columns only.
 
@@ -259,7 +259,7 @@ A transition writes the event, its decision, the state, the delegations, and the
 
 ## Configuration store
 
-[ADR 0031](https://github.com/basaltbytes/usine/blob/main/docs/adr/0031-authored-configuration-in-the-database.md) makes the runtime database the source of truth for configuration. The server supplies the same SQLite connection to the engine and configuration store. The configuration package owns these tables ([schema.ts](https://github.com/basaltbytes/usine/blob/06a10bf04c2c7cb366ec6ad912ae7c0b0a5c268b/packages/config/src/configuration/sqlite/schema.ts)):
+The runtime database is the source of truth for configuration. The server supplies the same SQLite connection to the engine and configuration store. The configuration package owns these tables ([schema.ts](https://github.com/basaltbytes/usine/blob/06a10bf04c2c7cb366ec6ad912ae7c0b0a5c268b/packages/config/src/configuration/sqlite/schema.ts)):
 
 | Table                            | Contents                                                                                                                                                                                                                            |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -299,7 +299,7 @@ The CLI writes directly to the store. A saved revision that needs a restart or f
 
 ## Step outputs
 
-Step output storage adds the behavior described in [ADR 0034](../adr/0034-step-outputs.md). Agents write JSON envelopes to `.usine/outputs/<name>.json` in the attempt's checkout. Preparation adds `/.usine/` to Git's exclude file. Local, SSH, exe.dev, and Cloudflare executors read whole documents through the same checkout runner and container as fact harvesting.
+For step outputs, agents write JSON envelopes to `.usine/outputs/<name>.json` in the attempt's checkout. Preparation adds `/.usine/` to Git's exclude file. Local, SSH, exe.dev, and Cloudflare executors read whole documents through the same checkout runner and container as fact harvesting.
 
 The durable completion includes validated documents. Before recording attempt success, the engine writes each body idempotently by attempt and name to `usine_step_outputs`, preserving its creation time on replay. The SQL adapter uses `SqlClient` and the `usine_step_output_migrations` ledger. Bodies use gzip; metadata contains the run, step, repository, item number, optional commit, content size, SHA-256, and creation time. The in-memory adapter follows the same contract with an injected attempt-success reader.
 

@@ -153,7 +153,7 @@ pnpm check    # typecheck, and check the committed OpenAPI document
 pnpm lint
 ```
 
-[CONTRIBUTING.md](./CONTRIBUTING.md) covers the test setup and CI. [CONTEXT.md](./CONTEXT.md) is the glossary, [docs/architecture](./docs/architecture) describes what is built, and [docs/adr](./docs/adr) records the reasons behind past decisions.
+[CONTRIBUTING.md](./CONTRIBUTING.md) covers the test setup and CI. [docs/architecture](./docs/architecture) describes what is built.
 
 ## License
 

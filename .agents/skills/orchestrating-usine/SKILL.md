@@ -24,7 +24,7 @@ Repeat until the human says stop. Every pass ends with the ledger updated and, w
    | --- | --- |
    | Approval needed | Approve if the issue is in the queue the human set (`scripts/approve-runs.sh [--repo owner/name] <issue>...` waits for the entry); otherwise leave it and list it under Decisions. |
    | Run failed | Read the attempt transcript. Retry an infrastructure failure once. Edit and retry when the prompt was wrong. Mark resolved when the item moved on. File an issue for every failure usine should have handled. |
-   | Question from the agent | Answer from the issue, the ADRs, and the ledger. If the answer is the human's, put the question under Decisions and leave the run on hold. |
+   | Question from the agent | Answer from the issue and the ledger. If the answer is the human's, put the question under Decisions and leave the run on hold. |
    | Cycle budget used | Read why the rounds failed. Reset only with a reason you can state; otherwise Decisions. |
    | PR `ready-to-merge` | Follow **Merge**. |
    | PR `ci=incomplete`: a workflow run failed or was canceled with no failed job, or the gate workflow run has no gate job | GitHub Actions didn't create every job. Rerun the named runs with `gh run rerun <id>`; neither usine nor the agents can. When a CI wait ended in Needs attention for it, apply the completion labels after the checks pass and mark the run resolved. |

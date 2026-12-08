@@ -121,7 +121,7 @@ export class OutcomePickView extends Schema.Class<
 
 /**
  * A failed Run that needs an operator decision. After a `QuestionFailure` or `BlockedFailure`, the
- * Item's next state opens no Run of the Loop (ADR 0017).
+ * Item's next state opens no Run of the Loop.
  */
 export class RunFailureNeed extends Schema.TaggedClass<
   RunFailureNeed,

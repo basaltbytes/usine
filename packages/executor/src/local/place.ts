@@ -49,7 +49,7 @@ export interface LocalPlaceOptions {
   /** The directory, outside every checkout, that holds each Attempt's credential folder. */
   readonly credentialsRoot: string;
   readonly repositoryUrl: (repository: RepositoryName) => string;
-  /** The only process variables that an Attempt's commands receive (ADR 0011). */
+  /** The only process variables that an Attempt's commands receive. */
   readonly baseEnvironment: Record<string, string>;
 }
 
@@ -58,7 +58,7 @@ export interface LocalPlaceOptions {
  * worktree of its Worker's cached clone, with its credential in a private folder under
  * `credentialsRoot`.
  * Commands receive only `baseEnvironment` and the Attempt's credential, never this process's
- * environment, which contains the App private key (ADR 0011).
+ * environment, which contains the App private key.
  */
 export const localPlacesFor = Effect.fn("LocalExecutor.places")(function* (
   options: LocalPlaceOptions,

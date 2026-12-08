@@ -15,10 +15,10 @@ export type ApprovalRequirement = typeof ApprovalRequirement.Type;
 /**
  * The repository access modes. With `write`, Attempts can push and merge. With `read`, they can
  * read code and post reviews and comments but can't push; a Worker kind that can't issue such a
- * token rejects the Attempt (ADR 0011).
+ * token rejects the Attempt.
  */
 export const LOOP_PERMISSIONS = ["write", "read"] as const;
-/** The repository access granted to attempts: `read` allows comments and reviews, while `write` also allows pushes and merges (ADR 0011). */
+/** The repository access granted to attempts: `read` allows comments and reviews, while `write` also allows pushes and merges. */
 export const LoopPermissions = Schema.Literals(LOOP_PERMISSIONS);
 export type LoopPermissions = typeof LoopPermissions.Type;
 

@@ -68,7 +68,7 @@ export class Attachment extends Schema.Class<
 
 /**
  * A lookup result for an active attachment. `newNames` are the names GitHub's permanent
- * redirects indicated after a rename or transfer, confirmed with GitHub's API (ADR 0027).
+ * redirects indicated after a rename or transfer, confirmed with GitHub's API.
  */
 export class LiveAttachment extends Schema.TaggedClass<
   LiveAttachment,
@@ -76,7 +76,7 @@ export class LiveAttachment extends Schema.TaggedClass<
 >()("LiveAttachment", {
   /** The active attachment, including its credential and expiry. */
   attachment: Attachment,
-  /** Repository names confirmed after a rename or transfer; valid until detach or expiry (ADR 0027). */
+  /** Repository names confirmed after a rename or transfer; valid until detach or expiry. */
   newNames: Schema.Array(RepositoryName),
 }) {
   /** Checks `repository` against the attached name and confirmed new names, ignoring case. */

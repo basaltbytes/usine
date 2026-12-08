@@ -23,7 +23,7 @@ export class GitHubAppRequiredError extends Schema.TaggedError<
 
 /**
  * Returns the label of the instance that owns SSH containers and Cloudflare sandboxes: the GitHub
- * App, the instance's identity (ADR 0011).
+ * App, the instance's identity.
  */
 const appInstance = (app: Option.Option<AppId>, kind: "ssh" | "cloudflare") =>
   Option.match(app, {

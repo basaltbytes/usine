@@ -44,7 +44,7 @@ import type { GatewayAdmin } from "./gateway/admin.ts";
 import type { GatewayLlmPrefixes } from "./gateway/environment.ts";
 import type { GatewayForward } from "./gateway/forward.ts";
 
-/** The Gateway in front of an SSH Worker's machine on a private network (ADR 0027). */
+/** The Gateway in front of an SSH Worker's machine on a private network. */
 export interface SshWorkerGateway {
   /** The Gateway's private DNS domain. GitHub is at `git.<domain>`, LLM providers at `llm.<domain>`, and the forward proxy at `<domain>:3128`. */
   readonly domain: GatewayDomain;
@@ -197,7 +197,7 @@ export interface SshWorkerAddress {
    * to 10.
    */
   readonly minFreeDiskGib?: MinFreeDiskGib | undefined;
-  /** The Gateway in front of the machine. If `None`, each Attempt's token is written on the machine (ADR 0011). */
+  /** The Gateway in front of the machine. If `None`, each Attempt's token is written on the machine. */
   readonly gateway: Option.Option<SshWorkerGateway>;
   /** Each Attempt's container. Used only if the machine has Docker. */
   readonly container: SshWorkerContainer;

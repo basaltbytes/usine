@@ -2,8 +2,7 @@ import { OperatorActor } from "@usine/core/operator";
 import { type Brand, Schema } from "effect";
 
 /**
- * The content revision of an attention entry; a changed revision requires a new dismissal (ADR
- * 0020).
+ * The content revision of an attention entry; a changed revision requires a new dismissal.
  */
 export const AttentionRevision = Schema.NonEmptyString.pipe(Schema.brand("AttentionRevision"));
 export type AttentionRevision = typeof AttentionRevision.Type;

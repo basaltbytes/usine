@@ -104,7 +104,7 @@ const loopsByFirstRun = (runs: ReadonlyArray<RunSummary>): ReadonlyArray<LoopNam
 
 /**
  * Returns the most successful Runs of one Loop on one of the task's Items. A second successful Run
- * of a Loop is a second round (ADR 0022), including a loop that rebases a pull request.
+ * of a Loop is a second round, including a loop that rebases a pull request.
  */
 const rounds = (runs: ReadonlyArray<RunSummary>): number =>
   Math.max(

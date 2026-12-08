@@ -59,7 +59,7 @@ export class ChildReported extends Schema.TaggedClass<
 >("@usine/durable/coordinator/ChildReported")("ChildReported", {
   child: ChildSessionCount,
   report: Schema.String,
-  /** Whether the turn that produced the report started from an operator message (ADR 0018). */
+  /** Whether the turn that produced the report started from an operator message. */
   answeredOperator: Schema.Boolean,
   /** The report's reserved marker, or `None` for an ordinary report. */
   reserved: Schema.OptionFromNullOr(ReservedReport),

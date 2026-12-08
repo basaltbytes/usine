@@ -19,7 +19,7 @@ export type WorkerKind = typeof WorkerKind.Type;
 
 /**
  * The login of a GitHub App's bot account: the factory's GitHub App, or the exe.dev GitHub
- * integration on exe.dev Workers (ADR 0011).
+ * integration on exe.dev Workers.
  */
 export const BotLogin = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\[bot\]$/u, {
@@ -46,7 +46,7 @@ export type WriterAccountId = typeof WriterAccountId.Type;
 
 /**
  * The GitHub account that authors and commits every Attempt's commits on every Worker kind: the
- * factory App's bot account (ADR 0011), or the operator's account with a personal identity.
+ * factory App's bot account, or the operator's account with a personal identity.
  */
 export class WriterAccount extends Schema.Class<
   WriterAccount,
@@ -105,8 +105,7 @@ export type WorkerRoot = typeof WorkerRoot.Type;
 
 /**
  * The Gateway's private DNS domain, which serves `git.<domain>` for GitHub, `llm.<domain>` for
- * LLM providers, and `<domain>` for the forward proxy
- * (ADR 0027).
+ * LLM providers, and `<domain>` for the forward proxy.
  */
 export const GatewayDomain = Schema.String.check(
   Schema.isPattern(
@@ -126,8 +125,7 @@ export type GatewayAdminPort = typeof GatewayAdminPort.Type;
  * The kind of LLM provider credential that the Gateway stores, as reported by its admin API, or
  * that a Cloudflare Worker's outbound handler holds, always `api-key`. `api-key` is billed at
  * API rates; `subscription` uses a plan: a Claude plan from `claude setup-token`, or a ChatGPT
- * plan from `codex login`
- * (ADR 0013).
+ * plan from `codex login`.
  */
 export const GatewayCredentialKind = Schema.Literals(["api-key", "subscription"]);
 export type GatewayCredentialKind = typeof GatewayCredentialKind.Type;
@@ -143,7 +141,7 @@ export class WorkerCredentialHolder extends Schema.TaggedClass<
   worker: WorkerName,
 }) {}
 
-/** A Gateway that holds a provider's credential for every Worker behind it (ADR 0027). */
+/** A Gateway that holds a provider's credential for every Worker behind it. */
 export class GatewayCredentialHolder extends Schema.TaggedClass<
   GatewayCredentialHolder,
   Brand.Brand<"@usine/core/worker/GatewayCredentialHolder">

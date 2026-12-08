@@ -1,7 +1,7 @@
 import { Predicate, Schema } from "effect";
 
 /**
- * The timestamp fields in the payload.ts schemas, excluded from the content hash (ADR 0007).
+ * The timestamp fields in the payload.ts schemas, excluded from the content hash.
  * Add each new timestamp field here.
  */
 const TIMESTAMP_FIELDS: ReadonlySet<string> = new Set([

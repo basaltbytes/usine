@@ -537,7 +537,7 @@ export const resultStop = (result: AttemptResult): Option.Option<OperatorStop> =
   }
 };
 
-/** Preserves the original operator stop when a push failure replaces its displayed outcome (ADR 0017). */
+/** Preserves the original operator stop when a push failure replaces its displayed outcome. */
 export const operatorStop = (
   decision: FinishDecision,
   result: AttemptResult,
@@ -604,7 +604,7 @@ type ClaimDecision =
 
 /**
  * Returns what an unclaimed Event does: open a Run, queue behind the Item's running Run, or
- * supersede the Item's unstarted Run (ADR 0007).
+ * supersede the Item's unstarted Run.
  */
 export const claimRun = (
   blocking: Option.Option<Run>,

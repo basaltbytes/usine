@@ -58,7 +58,7 @@ export class RemoteShell extends Schema.TaggedClass<
   ssh: SshCommand,
   /**
    * The SSH client's own process environment, such as `SSH_AUTH_SOCK`: only what the client needs
-   * to connect, never a secret (ADR 0011). The remote command doesn't receive it; send secrets in
+   * to connect, never a secret. The remote command doesn't receive it; send secrets in
    * `stdinEnvironment`.
    */
   sshEnvironment: Schema.Record(Schema.String, Schema.String),

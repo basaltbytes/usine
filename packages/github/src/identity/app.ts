@@ -30,7 +30,7 @@ const accessOf = (access: ProjectAccess) =>
 
 /**
  * Provides the App identity: `GitHubApp` acts on GitHub, and each Attempt gets a token minted for
- * its repository alone (ADR 0011). Keeps the installation's coverage of each repository that an
+ * its repository alone. Keeps the installation's coverage of each repository that an
  * Attempt used, reads it again once on a miss before it reports the repository as not installed,
  * and forgets it when GitHub refuses a mint for the repository.
  */

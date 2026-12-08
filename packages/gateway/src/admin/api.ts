@@ -177,7 +177,7 @@ export class AdminAuthorization extends HttpApiMiddleware.Service<AdminAuthoriza
 
 /**
  * The admin API the executor uses to attach, renew, and detach a worker VM's GitHub credential
- * for an attempt, and to read the gateway's LLM provider credential kinds (ADR 0013).
+ * for an attempt, and to read the gateway's LLM provider credential kinds.
  * Renewal re-creates a missing attachment under the same ID, so caller tokens stay valid.
  */
 export const GatewayAdminApi = HttpApi.make("GatewayAdminApi").add(

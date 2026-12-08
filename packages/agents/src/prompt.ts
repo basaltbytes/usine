@@ -13,11 +13,11 @@ export interface PromptParts {
   readonly repository: RepositoryName;
   /** The trigger payload snapshot, serialized as JSON in the parent prompt. */
   readonly payload: Schema.Json;
-  /** The agent name used in the required GitHub content signature (ADR 0011). */
+  /** The agent name used in the required GitHub content signature. */
   readonly agent: AgentName;
   /** The agent's standing instructions, included before the task. */
   readonly persona: AgentPersona;
-  /** The rendered loop task, including any edit-and-retry replacement (ADR 0018). */
+  /** The rendered loop task, including any edit-and-retry replacement. */
   readonly task: AttemptTask;
   /** The previous attempt's salvage checked out in the workspace, if the run is retrying. */
   readonly resume: Option.Option<SalvagePushed>;
@@ -28,7 +28,7 @@ export interface PromptParts {
 /** The agent instructions and delegated task for a child prompt. */
 export interface ChildPromptParts {
   readonly baseCommit: CommitSha;
-  /** The agent name used in the required GitHub content signature (ADR 0011). */
+  /** The agent name used in the required GitHub content signature. */
   readonly agent: AgentName;
   /** The agent's standing instructions, included before the task. */
   readonly persona: AgentPersona;

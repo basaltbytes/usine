@@ -267,7 +267,7 @@ export class ScheduleTriggers extends Context.Service<
       const loops = yield* LoopControl;
       const latestCycle = yield* Ref.make(Option.none<ScheduleCycle>());
       // Remembers fired Ticks to skip repeat work. After a restart or reload, the empty map fires
-      // the latest missed Tick (ADR 0007); the dedup ledger guarantees correctness.
+      // the latest missed Tick; the dedup ledger guarantees correctness.
       const lastFired = yield* Ref.make({
         instance: Option.none<LoadedInstance>(),
         ticks: new Map<LoopName, number>(),

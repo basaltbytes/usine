@@ -117,7 +117,7 @@ export class EgressAllowlist extends Schema.Class<
   /**
    * Checks the requested `host` and `port`, lowercasing the host and removing one trailing dot.
    * Refuses IP literals and invalid inputs. Does not resolve DNS or inspect TLS; the forward
-   * proxy checks resolved addresses and the ClientHello before connecting (ADR 0027).
+   * proxy checks resolved addresses and the ClientHello before connecting.
    */
   decide(host: string, port: number): EgressDecision {
     const normalized = host.toLowerCase().replace(/\.$/u, "");

@@ -85,8 +85,7 @@ export class MissingLabelsFailureView extends Schema.TaggedClass<
 }) {}
 
 /**
- * The blocker an Agent reported when it stopped. The Item's next state opens no Run of the Loop
- * (ADR 0017).
+ * The blocker an Agent reported when it stopped. The Item's next state opens no Run of the Loop.
  */
 export class BlockedFailureView extends Schema.TaggedClass<
   BlockedFailureView,
@@ -98,7 +97,7 @@ export class BlockedFailureView extends Schema.TaggedClass<
 
 /**
  * The question an Agent asked the operator when it stopped. The Item's next state opens no Run of
- * the Loop (ADR 0017).
+ * the Loop.
  */
 export class QuestionFailureView extends Schema.TaggedClass<
   QuestionFailureView,

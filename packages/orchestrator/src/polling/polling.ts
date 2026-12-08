@@ -317,7 +317,7 @@ export class PollingTriggers extends Context.Service<
           const detectedItems = detected._tag === "RepositoryChanges" ? detected.items : [];
           const detectedNumbers = new Set(detectedItems.map(({ number }) => number));
           // Mergeability changes when the base branch moves, without an updated_at or ETag change
-          // on the pull request, so open pull requests stay in the cursor (ADR 0007).
+          // on the pull request, so open pull requests stay in the cursor.
           const refresh = yield* openPullRequestRefresh(
             watched.repository.name,
             stored.openPullRequests,

@@ -19,7 +19,7 @@ const EDGE_GITHUB_HOST = "github.int.exe.xyz";
 
 /**
  * Returns the environment for every child and harvesting command on the VM. It contains no
- * secrets; the exe.dev edge injects the credential (ADR 0011).
+ * secrets; the exe.dev edge injects the credential.
  */
 const edgeAccess = (machine: RemoteMachine): RemoteAccess => ({
   shell: machine.shell,

@@ -14,7 +14,7 @@ Configuration storage and revision behavior on this page describe commit [`06a10
 
 usine is one long-running Node process, the orchestrator. It polls the issues and pull requests of the operator's repositories and, when one matches a loop, opens a run in which a coding agent works on it. The runtime database stores loops and agents with configuration revisions. Markdown files are their import and export format. The process also serves the web UI on `127.0.0.1`.
 
-Each try of a run is an attempt. Its event-driven coordinator runs in the orchestrator, applies rules to the attempt's lifecycle events, and delegates the coding to Claude Code, Codex, OpenCode, or Pi children on a worker: the orchestrator's machine, or an SSH machine, optionally behind a gateway VM that adds the GitHub token to its requests. See [`CONTEXT.md`](https://github.com/basaltbytes/usine/blob/main/CONTEXT.md) for the vocabulary and [`docs/adr/`](https://github.com/basaltbytes/usine/tree/main/docs/adr) for the decisions.
+Each try of a run is an attempt. Its event-driven coordinator runs in the orchestrator, applies rules to the attempt's lifecycle events, and delegates the coding to Claude Code, Codex, OpenCode, or Pi children on a worker: the orchestrator's machine, or an SSH machine, optionally behind a gateway VM that adds the GitHub token to its requests.
 
 ## System
 
@@ -74,7 +74,7 @@ flowchart TB
 
 [Workers and the gateway](./workers-and-gateway.mdx) describes each path, including three that the diagram omits: the admin API forward ([#249](https://github.com/basaltbytes/usine/issues/249)), the `llm.<domain>` host ([proxy.ts:206](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/gateway/src/proxy/proxy.ts#L206)), and the forward proxy on port 3128. The gateway's listeners are in [environment.ts:121](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/gateway/src/node/environment.ts#L121).
 
-The run host is gone: [#176](https://github.com/basaltbytes/usine/issues/176) deleted `@usine/run-host` and its byte protocol ([ADR 0006](https://github.com/basaltbytes/usine/blob/main/docs/adr/0006-executor-prepares-checkouts-runs-children-on-workers.md)), so no usine package is installed on a worker. Attempt channel envelopes remain the transcript format.
+The run host is gone: [#176](https://github.com/basaltbytes/usine/issues/176) deleted `@usine/run-host` and its byte protocol, so no usine package is installed on a worker. Attempt channel envelopes remain the transcript format.
 
 ## Packages and apps
 
