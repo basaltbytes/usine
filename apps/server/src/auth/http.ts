@@ -117,25 +117,38 @@ const sensitive = HttpServerResponse.setHeaders({
   "cache-control": "no-store",
 });
 
+/**
+ * Sets the session and CSRF cookies of `issued` on `response`, which signs the browser in. The
+ * cookies are `Secure` when `origin` is an HTTPS origin.
+ */
+export const withSession = (
+  issued: IssuedToken,
+  origin: string,
+  response: HttpServerResponse.HttpServerResponse,
+) => {
+  const secure = origin.startsWith("https:");
+  return response.pipe(
+    HttpServerResponse.setCookieUnsafe("usine_csrf", issued.csrf, {
+      secure,
+      sameSite: "strict",
+      path: "/",
+      maxAge: "30 days",
+    }),
+    HttpServerResponse.setCookieUnsafe(COOKIE, Redacted.value(issued.secret), {
+      httpOnly: true,
+      secure,
+      sameSite: "strict",
+      path: "/",
+      maxAge: "30 days",
+    }),
+  );
+};
+
 export const authenticatedRoutes = (services: AuthServices) => {
   const { authentication: auth, store, github } = services;
   const secure = auth.origin.startsWith("https:");
   const session = (issued: IssuedToken, response = json({ ok: true })) =>
-    response.pipe(
-      HttpServerResponse.setCookieUnsafe("usine_csrf", issued.csrf, {
-        secure,
-        sameSite: "strict",
-        path: "/",
-        maxAge: "30 days",
-      }),
-      HttpServerResponse.setCookieUnsafe(COOKIE, Redacted.value(issued.secret), {
-        httpOnly: true,
-        secure,
-        sameSite: "strict",
-        path: "/",
-        maxAge: "30 days",
-      }),
-    );
+    withSession(issued, auth.origin, response);
   const member = Effect.flatMap(accessEffect, (access) =>
     Effect.fromOption(access.member, () =>
       authFailure("Complete GitHub sign-in to add the first member.", 409),

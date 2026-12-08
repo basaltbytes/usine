@@ -310,7 +310,7 @@ describe("usine status", () => {
         status: 503,
         body: {
           error: "BackendUnavailableError",
-          message: "The GitHub App is not set up. Set it up to use operator actions.",
+          message: "GitHub isn't connected. Finish setup to use operator actions.",
         },
       };
       const setup = yield* fakeOperatorApi([], setupMode, setupMode);

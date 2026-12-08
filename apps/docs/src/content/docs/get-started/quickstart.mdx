@@ -18,7 +18,7 @@ Start a local usine instance in **essential mode** (`settings.web_pages: essenti
 
 - macOS, Linux, or [Windows with WSL2](/guides/run-usine-on-windows/)
 - Node.js 22.22 or later, npm, and Git
-- A GitHub account with a repository where you can install a GitHub App
+- [GitHub CLI](https://cli.github.com/) signed in to your GitHub account as your Unix user (`gh auth status` shows the account), and push access to the repository you connect
 - **Claude Code**, **Codex**, or **Pi** already installed and signed in as your Unix user
 
 OpenCode runs on SSH workers rather than the local worker; see [OpenCode children](/reference/configuration/agents/#opencode-children) to add an SSH worker after starting your instance.
@@ -109,11 +109,14 @@ usine up
 
 The terminal prints `usine is running in setup mode at http://127.0.0.1:7331` along with a one-time sign-in link and opens setup in your browser. Open the printed link to start the setup session, and keep this terminal open. If the link expires, run `usine sign-in-link` (or `npm run usine -- sign-in-link`) from `~/usine-instance` in another terminal.
 
-In the setup screen:
+Setup opens on **Connect GitHub**, which asks how usine acts on GitHub:
 
-1. Enter a unique GitHub App name. Create the App on the account that owns your repository: when the repository in `usine.yaml` belongs to an organization, setup fills in **Organization** with its name, and only an owner of the organization or one of its GitHub App managers can create the App there. For a repository on your personal account, leave **Organization** blank. Select **Create App on GitHub** and confirm on GitHub. See [Fix GitHub access](/guides/fix-github-access/) if the App belongs to another account. Setup requests read and write access to **Contents**, **Issues**, and **Pull requests**, read-only access to **Checks** and **Metadata**, and optional write access to **Workflows** (to push under `.github/workflows/`) and **Checks** (to post GitHub check runs).
-2. Select **Install App**, and install the App on the account that owns your repository, with access to the repository. In an organization, only an owner can install the App; other members can request the installation, and GitHub emails the owners.
-3. Return to setup and select **Check installation**. Setup checks the App, its installation, and the repository in `usine.yaml`, and lists each problem with its cause, its fix, and a link to the GitHub page where you make the fix. See [Fix GitHub access](/guides/fix-github-access/) for each problem. Once the installation covers the repository, select **Sign in with GitHub** to become the instance admin.
+1. Keep **Use my GitHub login** selected. It shows the account of your `gh` login. usine then polls, changes labels, and runs attempts with that account's token, so agents can reach every repository you can, and their commits, comments, and pull requests show your name.
+2. Select **Continue as** followed by your login. Setup checks that your account can push to the repository in `usine.yaml`, signs you in as the instance admin, and moves on to the next step. If it can't use the repository, setup lists it with the reason, such as a misspelled name or read-only access, and saves nothing; fix the cause and select **Continue as** again.
+
+If `gh` isn't signed in, the option says so: run `gh auth login`, then select **Check again**. When `gh` lacks the `workflow` scope, setup warns that GitHub refuses pushes that change `.github/workflows`; `gh auth refresh --scopes workflow` adds it.
+
+To give usine its own bot account, with a token per attempt that opens one repository and expires within an hour, select **Create a GitHub App** instead and follow [Use a GitHub App](/guides/run-usine-locally/#use-a-github-app). An instance that other people sign in to, or that runs attempts on remote workers, needs the App. [Use your GitHub login](/guides/use-your-github-login/) explains the trade-offs and how to switch later.
 
 Next, verify your coding agent credential under **Provider connections**:
 
@@ -157,7 +160,7 @@ Within the next polling cycle (60 seconds by default), a run appears waiting for
 
 ## Troubleshooting
 
-If no run appears, open **Overview** and look under **Needs attention**. When the GitHub App can't reach your repository, a **GitHub access** entry names the problem, such as an App created on your personal account for a repository of an organization, and links to the page where you fix it. See [Fix GitHub access](/guides/fix-github-access/). When usine acts as your own GitHub account, a **GitHub token unavailable** entry says why it can't use your token; see [Use your GitHub login](/guides/use-your-github-login/#token-problems-while-usine-runs).
+If no run appears, open **Overview** and look under **Needs attention**. When usine acts as your own GitHub account, a **GitHub token unavailable** entry says why it can't use your token, and a failed poll names a repository that your account can't push to; see [Use your GitHub login](/guides/use-your-github-login/#token-problems-while-usine-runs). With a GitHub App, a **GitHub access** entry names the problem, such as an App created on your personal account for a repository of an organization, and links to the page where you fix it. See [Fix GitHub access](/guides/fix-github-access/).
 
 ## Next steps
 

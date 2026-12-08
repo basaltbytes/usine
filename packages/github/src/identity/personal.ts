@@ -41,6 +41,7 @@ import {
   RepositoryToken,
   RepositoryUnreachableError,
   type UnreachableReason,
+  type WorkflowAccess,
 } from "./identity.ts";
 import { PersonalToken } from "./token.ts";
 
@@ -243,8 +244,9 @@ export const personalIdentityLayer = (options: {
           user,
           etag: Option.fromUndefinedOr(response.headers.etag),
           workflows: Option.match(scopes, {
-            onNone: () => "unknown" as const,
-            onSome: (granted) => (granted.includes("workflow") ? "granted" : "withheld"),
+            onNone: (): WorkflowAccess => "unknown",
+            onSome: (granted): WorkflowAccess =>
+              granted.includes("workflow") ? "granted" : "withheld",
           }),
         });
       });
@@ -455,6 +457,7 @@ export const personalIdentityLayer = (options: {
       const writer = PersonalWriter.make({
         account: WriterAccount.make({ login: user.login, id: WriterAccountId.make(user.id) }),
         source,
+        workflows,
       });
 
       return GitHubIdentity.of({

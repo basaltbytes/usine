@@ -78,6 +78,15 @@ if (!process.env.NO_LOCKFILE) writeFileSync(${jsonKey(installer === "npm" ? "pac
         { mode: 0o755 },
       ),
     );
+    // Setup offers the operator's gh login. This gh is signed out, so the test never reads the
+    // tester's own login.
+    yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+      fileSystem.writeFileString(
+        join(bin, "gh"),
+        "#!/bin/sh\necho 'no oauth token found for github.com' >&2\nexit 1\n",
+        { mode: 0o755 },
+      ),
+    );
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PATH: `${bin}:${environmentPATH1}`,
@@ -86,6 +95,10 @@ if (!process.env.NO_LOCKFILE) writeFileSync(${jsonKey(installer === "npm" ? "pac
     for (const key of Object.keys(env)) {
       if (key.startsWith("USINE_")) delete env[key];
     }
+    delete env["GH_TOKEN"];
+    delete env["GITHUB_TOKEN"];
+    // A blank token is refused before gh runs.
+    env["USINE_GITHUB_TOKEN"] = "";
     const folder = join(root, "instance with spaces");
     return {
       root,
@@ -367,7 +380,16 @@ it.live(
       });
       assert.equal(response.status, 200);
       const actual10 = yield* Effect.promise(() => response.json());
-      assert.deepEqual(actual10, { _tag: "NoApp", owners: [], repositories: [] });
+      assert.deepEqual(actual10, {
+        _tag: "NoApp",
+        owners: [],
+        repositories: [],
+        personal: {
+          _tag: "PersonalUnavailable",
+          message:
+            "USINE_GITHUB_TOKEN is empty. Set it to a GitHub token, or remove it to use your gh login.",
+        },
+      });
       const actual11 = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
         fileSystem.readFileString(join(f.folder, ".usine/usine.log")),
       );

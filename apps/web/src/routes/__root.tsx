@@ -390,11 +390,11 @@ const Shell = () => {
               {data._tag === "NeedsSetup" && (
                 <Alert variant="banner">
                   <WarningIcon weight="fill" className="text-needs-you" />
-                  <AlertTitle size="lg">GitHub App not set up</AlertTitle>
+                  <AlertTitle size="lg">GitHub not connected</AlertTitle>
                   <AlertDescription className="max-w-prose">
                     <p>
                       <a href="/setup" className="underline underline-offset-4">
-                        Finish GitHub App setup
+                        Finish setup
                       </a>{" "}
                       to connect this instance.
                     </p>

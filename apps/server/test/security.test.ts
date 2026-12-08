@@ -281,7 +281,18 @@ it.live(
           yield* Effect.promise(() => page.evaluate(() => document.fonts.ready));
           yield* Effect.promise(() =>
             page.route(`${url}/api/setup`, (route) =>
-              route.fulfill({ json: { _tag: "NoApp", owners: [], repositories: [] } }),
+              route.fulfill({
+                // Without a gh login, setup selects the App.
+                json: {
+                  _tag: "NoApp",
+                  owners: [],
+                  repositories: [],
+                  personal: {
+                    _tag: "PersonalUnavailable",
+                    message: "gh isn't signed in to github.com.",
+                  },
+                },
+              }),
             ),
           );
           const action = "https://github.com/settings/apps/new?state=test";

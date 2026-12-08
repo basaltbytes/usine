@@ -25,6 +25,7 @@ import {
   PrivateKey,
 } from "@usine/github/github-app";
 import { GitHubAccessInspector } from "@usine/github/diagnosis";
+import { EnvironmentCredentialsError } from "@usine/github/local-secrets";
 import {
   AppWriter,
   GitHubIdentity,
@@ -37,6 +38,7 @@ import { HttpRouter } from "effect/http";
 import {
   admitSoleMember,
   buildGitHub,
+  prepareGitHub,
   GitHubIdentityError,
   type GitHubLayers,
   reportPersonalLoops,
@@ -196,6 +198,62 @@ describe("buildGitHub", () => {
       ).pipe(Effect.flip);
       assert.strictEqual(error._tag, "GitHubIdentityError");
       assert.strictEqual(error.message, message);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("prepareGitHub", () => {
+  const missing = Result.fail(
+    EnvironmentCredentialsError.make({ message: "USINE_GITHUB_APP_ID is not set." }),
+  );
+
+  it.effect("serves setup mode, instead of stopping, when usine can't use the token", () =>
+    Effect.gen(function* () {
+      const message =
+        "gh isn't signed in to github.com. Run gh auth login as the user that runs usine.";
+      const signedOut = GitHubTokenUnavailableError.make({
+        source: "gh",
+        reason: "gh-signed-out",
+        message,
+      });
+      const { layers } = fakeLayers(signedOut.pipe(Option.some));
+      const decoded = yield* config({});
+      const prepared = yield* prepareGitHub("personal", missing, decoded, layers);
+      assert.isTrue(Result.isFailure(prepared));
+      if (Result.isFailure(prepared)) {
+        assert.strictEqual(prepared.failure._tag, "GitHubIdentityError");
+        assert.strictEqual(prepared.failure.message, message);
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("builds a personal identity before the runtime starts, without App credentials", () =>
+    Effect.gen(function* () {
+      const { layers, personal } = fakeLayers();
+      const decoded = yield* config({});
+      const prepared = yield* prepareGitHub("personal", missing, decoded, layers);
+      assert.deepStrictEqual(personal, [[]]);
+      assert.isTrue(Result.isSuccess(prepared));
+      if (Result.isSuccess(prepared)) {
+        const github = yield* prepared.success;
+        assert.isTrue(Option.isNone(github.app));
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("serves setup mode without App credentials, and builds the App only when asked", () =>
+    Effect.gen(function* () {
+      const { layers, personal } = fakeLayers();
+      const decoded = yield* config({});
+      const setup = yield* prepareGitHub("app", missing, decoded, layers);
+      assert.isTrue(Result.isFailure(setup));
+      const prepared = yield* prepareGitHub("app", Result.succeed(credentials), decoded, layers);
+      assert.isTrue(Result.isSuccess(prepared));
+      if (Result.isSuccess(prepared)) {
+        const github = yield* prepared.success;
+        assert.isTrue(Option.isSome(github.app));
+      }
+      assert.deepStrictEqual(personal, []);
     }).pipe(Effect.scoped),
   );
 });

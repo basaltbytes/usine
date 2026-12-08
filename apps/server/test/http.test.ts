@@ -507,6 +507,7 @@ it.live(
           status: Effect.die("unused"),
           activate: Effect.die("unused"),
           changed: Effect.never,
+          chooseIdentity: () => Effect.die("unused"),
           begin: () => Effect.die("unused"),
           exchange: () => Effect.die("unused"),
           restore: () => Effect.die("unused"),
@@ -1010,7 +1011,7 @@ describe("operator HTTP API", () => {
         const actual8 = yield* Effect.promise(() => action.json());
         assert.deepStrictEqual(actual8, {
           error: "BackendUnavailableError",
-          message: "The GitHub App is not set up. Set it up to use operator actions.",
+          message: "GitHub isn't connected. Finish setup to use operator actions.",
         });
 
         const configurationResponse = yield* Effect.promise(() =>

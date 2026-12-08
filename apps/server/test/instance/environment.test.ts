@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
-import { Config, ConfigProvider, Effect, Option } from "effect";
+import { PersonalToken, personalTokenLayer } from "@usine/github/identity/personal";
+import { Config, ConfigProvider, Effect, Layer, Option } from "effect";
+import { ChildProcessSpawner } from "effect/process";
 import { afterEach, assert, describe, it } from "@effect/vitest";
 import { instanceEnvironment } from "../../src/instance/environment.ts";
 
@@ -75,6 +77,62 @@ describe("instance environment", () => {
         assert.deepStrictEqual(token, Option.some("from-file"));
         assert.deepStrictEqual(other, Option.some("from-shell"));
       }),
+  );
+
+  it.live(
+    "reads a blank variable as unset, except a blank USINE_GITHUB_TOKEN from the environment or .env",
+    () =>
+      Effect.gen(function* () {
+        const directory = instanceFolder();
+        const environment = ConfigProvider.fromEnv({
+          env: { USINE_GITHUB_TOKEN: "", USINE_ORIGIN: "", TOKEN_B: "" },
+          preserveEmptyStrings: true,
+        });
+        writeFileSync(join(directory, ".env"), "TOKEN_B=from-file\n");
+        const [token, origin, b] = yield* Effect.promise(() =>
+          read(directory, ["USINE_GITHUB_TOKEN", "USINE_ORIGIN", "TOKEN_B"], environment),
+        );
+        assert.deepStrictEqual(token, Option.some(""));
+        assert.deepStrictEqual(origin, Option.none());
+        // A blank variable of the environment leaves it to .env, as before.
+        assert.deepStrictEqual(b, Option.some("from-file"));
+
+        const other = instanceFolder();
+        writeFileSync(join(other, ".env"), "USINE_GITHUB_TOKEN=\nUSINE_ORIGIN=\n");
+        const empty = ConfigProvider.fromEnv({ env: {}, preserveEmptyStrings: true });
+        const fromFile = yield* Effect.promise(() =>
+          read(other, ["USINE_GITHUB_TOKEN", "USINE_ORIGIN"], empty),
+        );
+        assert.deepStrictEqual(fromFile, [Option.some(""), Option.none()]);
+      }),
+  );
+
+  it.live("refuses a blank USINE_GITHUB_TOKEN instead of reading the gh login", () =>
+    Effect.gen(function* () {
+      const directory = instanceFolder();
+      const environment = ConfigProvider.fromEnv({
+        env: { USINE_GITHUB_TOKEN: "" },
+        preserveEmptyStrings: true,
+      });
+      const provider = yield* instanceEnvironment(directory, environment).pipe(
+        Effect.provide(NodeServices.layer),
+      );
+      // gh never runs: this spawner dies if it's asked to.
+      const error = yield* PersonalToken.use((token) => token.read).pipe(
+        Effect.provide(
+          personalTokenLayer.pipe(
+            Layer.provide(Layer.mock(ChildProcessSpawner.ChildProcessSpawner)({})),
+          ),
+        ),
+        Effect.provideService(ConfigProvider.ConfigProvider, provider),
+        Effect.flip,
+      );
+      assert.strictEqual(error.reason, "empty");
+      assert.strictEqual(
+        error.message,
+        "USINE_GITHUB_TOKEN is empty. Set it to a GitHub token, or remove it to use your gh login.",
+      );
+    }),
   );
 
   it.live("reads the environment alone without .env, and refuses a .env it can't read", () =>

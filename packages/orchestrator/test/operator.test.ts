@@ -5497,7 +5497,7 @@ describe("Operator write access", () => {
 
 describe("Operator.setup", () => {
   const unavailable = BackendUnavailableError.make({
-    message: "The GitHub App is not set up. Set it up to use operator actions.",
+    message: "GitHub isn't connected. Finish setup to use operator actions.",
   });
   const setupLayer = (
     dismissed: Ref.Ref<ReadonlyArray<AttentionAcknowledgement>>,
@@ -5667,7 +5667,7 @@ describe("Operator.setup", () => {
         assert.deepStrictEqual(
           logs,
           refusals.map(([operation, , ids]) => [
-            "Operator call refused; the GitHub App is not set up",
+            "Operator call refused; GitHub isn't connected",
             { operation, errorTag: "SecretsFileError", ...ids },
           ]),
         );

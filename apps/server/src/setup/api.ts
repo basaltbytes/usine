@@ -1,9 +1,9 @@
-import { SetupState } from "@usine/orchestrator/operator";
+import { SetupIdentityOutcome, SetupState } from "@usine/orchestrator/operator";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api";
 import { AuthenticationError } from "../auth/api.ts";
 import { AuthError } from "../auth/model.ts";
-import { ManifestRequest, RestoreRequest } from "./model.ts";
+import { IdentityRequest, ManifestRequest, RestoreRequest } from "./model.ts";
 
 const acknowledged = Schema.Struct({ ok: Schema.Literal(true) });
 const error = AuthError.fields.status.literals.map((status) =>
@@ -11,13 +11,23 @@ const error = AuthError.fields.status.literals.map((status) =>
 );
 
 export const SetupApi = HttpApiGroup.make("setup")
-  .annotate(OpenApi.Title, "GitHub App setup")
+  .annotate(OpenApi.Title, "Setup")
   .add(
     HttpApiEndpoint.get("status", "/api/setup", { success: SetupState, error })
       .annotate(OpenApi.Summary, "Read setup progress")
       .annotate(
         OpenApi.Description,
-        "Checks App credentials, the installation, each repository in the registry, sign-in, and registry state, and returns each access problem with its cause. Without App credentials, returns the registry repositories and whether GitHub knows each owner as a user or an organization.",
+        "Checks App credentials, the installation, each repository in the registry, sign-in, and registry state, and returns each access problem with its cause. Without App credentials, returns the registry repositories, whether GitHub knows each owner as a user or an organization, and whether usine can act as the account of the operator's token instead. With a personal identity, returns why usine can't use the token, or the account to sign in.",
+      ),
+    HttpApiEndpoint.post("identity", "/api/setup/identity", {
+      payload: IdentityRequest,
+      success: SetupIdentityOutcome,
+      error,
+    })
+      .annotate(OpenApi.Summary, "Choose how usine acts on GitHub")
+      .annotate(
+        OpenApi.Description,
+        "Saves github.identity before the runtime starts. Only the setup session of the one-time sign-in link in its browser, the local admin token, or the account of the operator's token can choose personal; any other caller gets HTTP 403 and nothing is saved. For personal, first checks that the account of the operator's token, from USINE_GITHUB_TOKEN or gh, can read and push to every registry repository; if it can't, returns AccessRefused with each repository and saves nothing. Otherwise makes the account the instance admin and the only member who can sign in, and gives the browser of the setup session a session cookie as that account. Refused with 409 while the runtime runs.",
       ),
     HttpApiEndpoint.post("manifest", "/api/setup/manifest", {
       payload: ManifestRequest,
@@ -65,6 +75,7 @@ export const SetupApi = HttpApiGroup.make("setup")
 /** Setup accepts instance admins and the initial bootstrap session. */
 export const setupPermissions = {
   status: "setup",
+  identity: "setup",
   manifest: "setup",
   callback: "public",
   restore: "setup",
