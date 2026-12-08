@@ -201,7 +201,7 @@ The command changes nothing and exits with status `1` when:
 - The folder has no credential file: `No GitHub App credentials in <folder>/.usine/github-app.json.`
 - `USINE_GITHUB_APP_ID` or `USINE_GITHUB_PRIVATE_KEY` is set in the environment or `.env`, because they override the file: `USINE_GITHUB_APP_ID and USINE_GITHUB_PRIVATE_KEY set this instance's App. Unset them to create another App.`
 
-The backup file keeps the old App's private key and secrets. Delete it after the new App works.
+The backup file contains the old App's private key and secrets. Delete it after the new App works.
 
 ## usine sign-in
 
