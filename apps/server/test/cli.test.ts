@@ -1,6 +1,17 @@
 import { createServer } from "node:net";
 import { NodeServices } from "@effect/platform-node";
-import { Duration, Effect, Layer, Option, Schema } from "effect";
+import { InstanceDirectory } from "@usine/core/instance";
+import { GITHUB_APP_SECRETS_PATH } from "@usine/github/local-secrets";
+import {
+  ConfigProvider,
+  DateTime,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { assert, describe, it } from "@effect/vitest";
@@ -16,7 +27,11 @@ import {
   volatileRoot,
   volatileRoots,
 } from "../src/cli.ts";
+import { holdInstance } from "../src/instance/lock.ts";
+import { InstanceLaunch, InstanceRecord, ProcessId } from "../src/instance/record.ts";
 import { listenForStartup } from "../src/listener.ts";
+import { replaceGitHubApp } from "../src/replace-github-app.ts";
+import { ReplaceAppError } from "../src/setup/replace-app.ts";
 
 const noEnvironment = {
   port: Option.none<string>(),
@@ -135,6 +150,84 @@ describe("usine CLI", () => {
         assert.strictEqual((yield* parse([command, "--help"]))._tag, "HelpCommand");
       }
     }),
+  );
+
+  it.live("parses usine replace-github-app without arguments", () =>
+    Effect.gen(function* () {
+      const command = yield* parseCli(["replace-github-app"], {
+        ...noEnvironment,
+        port: Option.some("invalid"),
+      });
+      assert.strictEqual(command._tag, "ReplaceGitHubAppCommand");
+      const help = yield* parseCli(["replace-github-app", "--help"], noEnvironment);
+      assert.strictEqual(help._tag, "HelpCommand");
+      for (const args of [
+        ["replace-github-app", "extra"],
+        ["replace-github-app", "--force"],
+      ]) {
+        const error = yield* parseCli(args, noEnvironment).pipe(Effect.flip);
+        assert.instanceOf(error, CliUsageError, args.join(" "));
+      }
+      assert.include(CLI_USAGE, "usine replace-github-app");
+    }),
+  );
+
+  it.live("refuses to replace the GitHub App while usine runs in the instance folder", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const folder = yield* fs.makeTempDirectoryScoped({ prefix: "usine-replace-" });
+      const directory = InstanceDirectory.make(folder);
+      const secrets = `${directory}/${GITHUB_APP_SECRETS_PATH}`;
+      yield* fs.makeDirectory(`${directory}/.usine`);
+      yield* fs.writeFileString(secrets, "{}", { mode: 0o600 });
+      const replace = replaceGitHubApp(directory).pipe(Effect.flip);
+      const refused = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const startedAt = yield* DateTime.now;
+          yield* holdInstance(
+            directory,
+            InstanceRecord.make({
+              pid: ProcessId.make(process.pid),
+              version: "0.3.0",
+              startedAt,
+              launch: InstanceLaunch.make({
+                node: process.execPath,
+                nodeOptions: [],
+                script: "usine",
+                port: Port.make(7_340),
+                logLevel: "Info",
+                allowVolatileInstance: true,
+              }),
+            }),
+          );
+          return yield* replace;
+        }),
+      );
+      assert.instanceOf(refused, ReplaceAppError);
+      assert.strictEqual(refused.reason, "running");
+      assert.strictEqual(
+        refused.message,
+        `usine is running in ${directory}. Stop it with usine stop, then run usine replace-github-app again.`,
+      );
+      const kept = yield* fs.readFileString(secrets);
+      assert.strictEqual(kept, "{}");
+      // Stopped, it moves the file aside and removes the App creation marker.
+      yield* fs.writeFileString(`${directory}/.usine/github-app-setup`, "App creation started\n");
+      yield* replaceGitHubApp(directory);
+      const names = yield* fs.readDirectory(`${directory}/.usine`);
+      assert.isFalse(names.includes("github-app.json"));
+      assert.isFalse(names.includes("github-app-setup"));
+      assert.lengthOf(
+        names.filter((name) => /^github-app\.replaced-\d{8}T\d{6}Z\.json$/u.test(name)),
+        1,
+      );
+      const missing = yield* replace;
+      assert.instanceOf(missing, ReplaceAppError);
+      assert.strictEqual(missing.message, `No GitHub App credentials in ${secrets}.`);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromUnknown({}))]),
+    ),
   );
 
   it.live("rejects a lifecycle timeout of zero seconds", () =>

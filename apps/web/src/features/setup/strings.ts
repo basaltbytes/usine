@@ -62,6 +62,23 @@ export const accessStep = {
 };
 /** The heading of the access problems that don't stop setup. */
 export const accessWarnings = "GitHub App access";
+/** The action that sets the App's credentials aside, so setup creates another App. */
+export const replaceAppCopy = {
+  action: "Create another App",
+  replacing: "Moving credentials…",
+  title: "Create another App?",
+  /** The name of an App that setup knows only by its ID. */
+  appNumber: (appId: number) => `App ${appId}`,
+  /** What happens to the App `name`, which setup stops using. */
+  description: (name: string) =>
+    `usine stops using ${name}, and the credentials of ${name} move to a backup file in .usine. Setup then shows Create a GitHub App and Use my GitHub login.`,
+  /** What to do with the App `name` after the new one works. */
+  deleteOld: (name: string) => `Delete ${name} on GitHub after the new App works.`,
+  /** How to keep the App `name`, whose credentials GitHub rejected. */
+  keepRejected: (name: string) =>
+    `To keep ${name}, paste its credentials with a new private key under I already have an App.`,
+  cancel: "Cancel",
+};
 /** Tells screen readers that a fix link opens a GitHub page or the guide in a new tab. */
 export const opensInNewTab = "(opens in a new tab)";
 export const appName = "App name";

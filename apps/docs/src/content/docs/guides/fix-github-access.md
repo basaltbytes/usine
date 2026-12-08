@@ -50,7 +50,7 @@ These lookups don't use credentials. If GitHub doesn't answer, setup asks you to
 
 If the App belongs to your personal account and the repositories belong to an organization, the organization doesn't appear on the App's installation page, and GitHub answers usine's requests for those repositories with HTTP 404. Setup and **Needs attention** show **GitHub App can't be installed on** followed by the organization's name.
 
-Transfer the App to the organization, or create another App under the organization.
+Transfer the App to the organization, or create another App under the organization. On an instance whose attempts run on this machine, you can also drop the App and let usine act as your own GitHub account, as described in [Use your GitHub login](/guides/use-your-github-login/).
 
 ### Transfer the App
 
@@ -62,19 +62,22 @@ Transfer the App to the organization, or create another App under the organizati
 
 ### Create another App
 
-1. Stop usine with Ctrl+C in the terminal that runs `usine up`, or run `usine stop` in the instance folder.
-2. Move the saved credentials aside:
+usine moves the saved credentials to `.usine/github-app.replaced-<UTC time>.json`, with mode `0600`, and setup offers a new App again. Unset `USINE_GITHUB_APP_ID` and `USINE_GITHUB_PRIVATE_KEY` first if you set them; they override the saved credentials, so usine refuses to replace the App while either is set.
 
-   ```sh
-   mv .usine/github-app.json .usine/github-app.replaced.json
-   ```
+1. Move the credentials aside:
+   - In setup, before you select **Open usine**: select **Create another App** under the problem, then **Create another App** in the confirmation.
+   - While usine runs: stop it with Ctrl+C in the terminal that runs `usine up`, or with `usine stop`, then run these commands in the instance folder:
 
-   If you set `USINE_GITHUB_APP_ID` and `USINE_GITHUB_PRIVATE_KEY`, unset them; they override the file.
+     ```sh
+     usine replace-github-app
+     usine up
+     ```
 
-3. Run `usine up` and open setup, which shows the form to create an App.
-4. Check that **Organization** shows the organization, sign in to GitHub as an owner or a GitHub App manager of the organization, and select **Create App on GitHub**.
-5. Ask an owner of the organization to install the new App, then select **Check installation**.
-6. After the new App works, delete the old App on GitHub under **Advanced** in its settings, and delete `.usine/github-app.replaced.json`.
+     `usine replace-github-app` prints the path of the backup file, and refuses while `usine up` runs. See [`usine replace-github-app`](/reference/cli/#usine-replace-github-app).
+
+2. Setup shows **Connect GitHub** with **Create a GitHub App** selected. Check that **Organization** shows the organization, sign in to GitHub as an owner or a GitHub App manager of the organization, and select **Create App on GitHub**. To use your own GitHub account instead of an App, select **Use my GitHub login**.
+3. Ask an owner of the organization to install the new App, then select **Check installation**.
+4. After the new App works, delete the old App on GitHub under **Advanced** in its settings, and delete the backup file, which contains the old App's private key.
 
 ## App not installed
 
@@ -130,22 +133,23 @@ When the entry says that a repository isn't found, GitHub returns no repository 
 GitHub refuses the token that usine signs with the App's private key. The entry quotes GitHub's answer. The causes are:
 
 - This computer's clock is wrong, so the token's time is wrong too. Turn on automatic time on this computer, then select **Check again**.
-- The private key was revoked. Generate a new private key and replace the saved one, as described in the steps below.
-- The App was deleted. Create another App, as described in [Create another App](#create-another-app).
+- The private key was revoked. Generate a new private key and save it, as described in the steps below.
+- The App was deleted. Create another App, as described in [Create another App](#create-another-app), or let usine act as your own GitHub account, as described in [Use your GitHub login](/guides/use-your-github-login/).
 
-To replace the private key:
+To save a new private key:
 
 1. On GitHub, open the App settings, and under **Private keys**, select **Generate a private key**. GitHub downloads a `.pem` file.
-2. Stop usine with Ctrl+C in the terminal that runs `usine up`, or run `usine stop` in the instance folder.
-3. In the instance folder, replace `private_key` in `.usine/github-app.json` with the content of the downloaded file. Replace the path with the path of your `.pem` file:
+2. Move the saved credentials aside: in setup, select **Create another App** under the problem and confirm; while usine runs, stop it, then run `usine replace-github-app` and `usine up` in the instance folder.
+3. Print the App's credentials with the new key. Replace the backup path with the one that usine printed or that is in `.usine`, and the key path with the path of your `.pem` file:
 
    ```sh
-   node -e 'const fs = require("node:fs"); const file = ".usine/github-app.json"; const secrets = JSON.parse(fs.readFileSync(file, "utf8")); secrets.private_key = fs.readFileSync(process.argv[1], "utf8"); fs.writeFileSync(file, JSON.stringify(secrets, null, 2));' ~/Downloads/your-app.private-key.pem
+   node -e 'const fs = require("node:fs"); const secrets = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); secrets.private_key = fs.readFileSync(process.argv[2], "utf8"); console.log(JSON.stringify(secrets));' .usine/github-app.replaced-20261208T143005Z.json ~/Downloads/your-app.private-key.pem
    ```
 
-   If you set `USINE_GITHUB_PRIVATE_KEY`, set it to the new key instead.
+4. In setup, under **Connect GitHub**, open **I already have an App**, paste the printed JSON under **Credential JSON**, and select **Save credentials**. Setup then checks the App with the new key.
+5. Delete the backup file and the `.pem` file.
 
-4. Run `usine up`.
+If you set `USINE_GITHUB_PRIVATE_KEY`, set it to the new key and restart usine instead.
 
 ## Change the registry
 

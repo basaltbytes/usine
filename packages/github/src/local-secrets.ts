@@ -2,6 +2,7 @@ import { InstanceDirectory } from "@usine/core/instance";
 import {
   type Brand,
   Config,
+  DateTime,
   Effect,
   FileSystem,
   Layer,
@@ -175,6 +176,52 @@ export const loadLocalSecrets = Effect.fn("GitHubCredentials.loadSecrets")(funct
   if (!exists) return Option.none();
   const secrets = yield* readSecretsFile(root);
   return Option.some(secrets);
+});
+
+/**
+ * Renames `.usine/github-app.json` under `root`, the instance directory, to
+ * `.usine/github-app.replaced-<yyyyMMddTHHmmssZ>.json` with mode 0600, so that the instance has no
+ * App credentials. Returns the new path, or `None` when the file doesn't exist. Fails with
+ * `SecretsFileError` when a file with the new name exists or the rename fails.
+ */
+export const setAsideLocalSecrets = Effect.fn("GitHubCredentials.setAsideSecrets")(function* (
+  root: InstanceDirectory,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const target = path.join(root, GITHUB_APP_SECRETS_PATH);
+  const fail = (reason: SecretsFileReason, message: string) =>
+    SecretsFileError.make({ path: target, reason, message });
+  const exists = yield* fs
+    .exists(target)
+    .pipe(Effect.mapError(() => fail("read", `Could not read GitHub App secrets at ${target}`)));
+  if (!exists) {
+    yield* Effect.logInfo("No GitHub App credentials to set aside", { path: target });
+    return Option.none<string>();
+  }
+  const now = yield* DateTime.now;
+  const stamp = DateTime.formatIso(now).replace(/[-:]|\.\d+/gu, "");
+  const destination = path.join(path.dirname(target), `github-app.replaced-${stamp}.json`);
+  const moved = Effect.gen(function* () {
+    // A rename would silently replace the backup of another App.
+    if (yield* fs.exists(destination))
+      return yield* fail(
+        "write",
+        `Could not set aside the GitHub App secrets: ${destination} already exists. Try again in a second.`,
+      );
+    yield* fs.chmod(target, 0o600);
+    yield* fs.rename(target, destination);
+  });
+  yield* moved.pipe(
+    Effect.catchTag("PlatformError", () =>
+      fail(
+        "write",
+        `Could not move GitHub App secrets from ${target} to ${destination}. Check the permissions of ${path.dirname(target)}.`,
+      ),
+    ),
+  );
+  yield* Effect.logInfo("GitHub App credentials set aside", { path: destination });
+  return Option.some(destination);
 });
 
 /** Atomically replaces the runtime secrets with a mode 0600 file. */

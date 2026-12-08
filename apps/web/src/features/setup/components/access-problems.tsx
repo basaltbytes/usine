@@ -1,6 +1,7 @@
 import { ArrowSquareOutIcon } from "@phosphor-icons/react";
 import { type AccessProblem, accessProblemCopy, accessProblemKey } from "@usine/github/diagnosis";
 import { Option } from "effect";
+import type { ReactNode } from "react";
 import { ButtonAnchor } from "~/components/button-link";
 import { Button } from "~/components/ui/button";
 import { Item, ItemContent, ItemGroup } from "~/components/ui/item";
@@ -11,13 +12,16 @@ type AccessProblemsProps = {
   /** Whether setup is reading the installation again. */
   readonly checking: boolean;
   readonly onCheck: () => void;
+  /** Another action for `problem`, after its link. */
+  readonly extra?: (problem: AccessProblem) => ReactNode;
 };
 
 /**
- * Lists the GitHub App access problems that setup found, each with its cause, its fix, and the
- * link to the GitHub page or guide section of the fix, then the action that checks again.
+ * Lists the GitHub App access problems that setup found, each with its cause, its fix, the link
+ * to the GitHub page or guide section of the fix, and the `extra` action, then the action that
+ * checks again.
  */
-export const AccessProblems = ({ problems, checking, onCheck }: AccessProblemsProps) => (
+export const AccessProblems = ({ problems, checking, onCheck, extra }: AccessProblemsProps) => (
   <div className="space-y-4">
     {problems.length > 0 && (
       <ItemGroup variant="panel">
@@ -29,19 +33,16 @@ export const AccessProblems = ({ problems, checking, onCheck }: AccessProblemsPr
               <ItemContent className="min-w-0">
                 <p className="font-medium wrap-anywhere">{title}</p>
                 <p className="text-muted-foreground wrap-anywhere">{detail}</p>
-                {fix !== undefined && (
-                  <ButtonAnchor
-                    variant="outline"
-                    href={fix.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-1.5 self-start"
-                  >
-                    {fix.label}
-                    <ArrowSquareOutIcon aria-hidden="true" />
-                    <span className="sr-only">{opensInNewTab}</span>
-                  </ButtonAnchor>
-                )}
+                <div className="mt-1.5 flex flex-wrap gap-2 empty:hidden">
+                  {fix !== undefined && (
+                    <ButtonAnchor variant="outline" href={fix.url} target="_blank" rel="noreferrer">
+                      {fix.label}
+                      <ArrowSquareOutIcon aria-hidden="true" />
+                      <span className="sr-only">{opensInNewTab}</span>
+                    </ButtonAnchor>
+                  )}
+                  {extra?.(problem)}
+                </div>
               </ItemContent>
             </Item>
           );

@@ -510,6 +510,7 @@ it.live(
           chooseIdentity: () => Effect.die("unused"),
           begin: () => Effect.die("unused"),
           exchange: () => Effect.die("unused"),
+          replaceApp: Effect.die("unused"),
           restore: () => Effect.die("unused"),
         },
         services.authentication.origin,

@@ -29,6 +29,8 @@ const personalDescription = (personal: PersonalOption) => {
 
 type IdentityChoiceProps = {
   readonly personal: PersonalOption;
+  /** Whether the operator set an App aside to create another one, which selects the App. */
+  readonly replaced: boolean;
   /** Whether setup is reading the token again. */
   readonly checking: boolean;
   readonly onCheck: () => void;
@@ -40,17 +42,18 @@ type IdentityChoiceProps = {
 
 /**
  * Offers the two ways usine acts on GitHub: the operator's own login, selected when usine can use
- * its token, and a new GitHub App. Shows the action of the selected one.
+ * its token and no App was set aside, and a new GitHub App. Shows the action of the selected one.
  */
 export const IdentityChoice = ({
   personal,
+  replaced,
   checking,
   onCheck,
   onSaved,
   children,
 }: IdentityChoiceProps) => {
   const [choice, setChoice] = useState<GitHubIdentityKind>(
-    personal._tag === "PersonalReady" ? "personal" : "app",
+    personal._tag === "PersonalReady" && !replaced ? "personal" : "app",
   );
   const notLocal = personal._tag === "PersonalNotLocal";
   return (

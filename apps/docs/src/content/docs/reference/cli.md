@@ -103,7 +103,7 @@ With problems, each one has a line with the cause and the fix, then a line with 
 ```text
   github    usine-andril[bot], GitHub App
             1 access problem, checked 1m ago
-            GitHub App can't be installed on Humans-Connexion. andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it.
+            GitHub App can't be installed on Humans-Connexion. andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it. To create another App under Humans-Connexion instead, stop usine and run usine replace-github-app.
             Open advanced settings: https://github.com/settings/apps/usine-andril/advanced
 ```
 
@@ -180,6 +180,28 @@ usine export-run <run-id> --output /evidence/run.json
 ```
 
 Reads `.usine/runtime.sqlite` directly without starting the orchestrator and writes a mode `0600` JSON file containing `version`, `exportedAt`, `snapshot`, and `transcript`.
+
+## usine replace-github-app
+
+| Argument | Type | Default | Description |
+| --- | --- | --- | --- |
+| none | none | none | Move the GitHub App credentials aside so that setup creates another App. |
+
+```sh
+usine stop
+usine replace-github-app
+usine up
+```
+
+Renames `.usine/github-app.json` to `.usine/github-app.replaced-<UTC time>.json`, such as `.usine/github-app.replaced-20261208T143005Z.json`, with mode `0600`, and removes `.usine/github-app-setup`. It prints `Moved the GitHub App credentials to <path>. Run usine up and create the new App in setup.` The next `usine up` opens setup on **Connect GitHub** with **Create a GitHub App** selected and **Organization** filled in when an organization owns the repositories; **Use my GitHub login** stays available. To keep the App and only change its private key, paste its credentials with the new key under **I already have an App**. In setup mode, **Create another App** on a **GitHub App can't be installed on** or **GitHub rejected the credentials of App** problem does the same without stopping usine. See [Create another App](/guides/fix-github-access/#create-another-app).
+
+The command changes nothing and exits with status `1` when:
+
+- `usine up` runs in the folder: `usine is running in <folder>. Stop it with usine stop, then run usine replace-github-app again.`
+- The folder has no credential file: `No GitHub App credentials in <folder>/.usine/github-app.json.`
+- `USINE_GITHUB_APP_ID` or `USINE_GITHUB_PRIVATE_KEY` is set in the environment or `.env`, because they override the file: `USINE_GITHUB_APP_ID and USINE_GITHUB_PRIVATE_KEY set this instance's App. Unset them to create another App.`
+
+The backup file contains the old App's private key and secrets. Delete it after the new App works.
 
 ## usine sign-in
 

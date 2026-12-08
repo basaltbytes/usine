@@ -40,7 +40,7 @@ const problem = AppOwnedByOtherAccount.make({
 const need = GitHubAccessNeed.make({ id: "github-access:app-owner:humans-connexion", problem });
 const title = "GitHub App can't be installed on Humans-Connexion";
 const detail =
-  "andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it.";
+  "andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it. To create another App under Humans-Connexion instead, stop usine and run usine replace-github-app.";
 const advancedSettings = "https://github.com/settings/apps/usine-andril/advanced";
 
 let host: HTMLDivElement;

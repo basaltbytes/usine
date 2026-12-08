@@ -58,6 +58,12 @@ export const SetupApi = HttpApiGroup.make("setup")
         OpenApi.Description,
         "Saves credential JSON with mode 0600 when usable credentials are missing. Accepts legacy App ID and private key files with optional client and webhook fields.",
       ),
+    HttpApiEndpoint.post("replaceApp", "/api/setup/replace-app", { success: acknowledged, error })
+      .annotate(OpenApi.Summary, "Create another GitHub App")
+      .annotate(
+        OpenApi.Description,
+        "Moves the saved App credentials aside so that setup creates a new App. Available in setup mode only. Renames .usine/github-app.json to .usine/github-app.replaced-<UTC time>.json with mode 0600 and removes the App creation marker, so the status is NoApp with replaced set to true. Refused with HTTP 409 while the runtime runs, or when USINE_GITHUB_APP_ID or USINE_GITHUB_PRIVATE_KEY is set.",
+      ),
     HttpApiEndpoint.post("activate", "/api/setup/activate", { success: acknowledged, error })
       .annotate(OpenApi.Summary, "Activate the configured instance")
       .annotate(
@@ -79,6 +85,7 @@ export const setupPermissions = {
   manifest: "setup",
   callback: "public",
   restore: "setup",
+  replaceApp: "setup",
   activate: "setup",
   runtime: "setup",
 } as const satisfies Record<keyof typeof SetupApi.endpoints, "setup" | "public">;

@@ -10,6 +10,7 @@ import { IdentityChoice } from "~/features/setup/components/identity-choice";
 import { PersonalCard } from "~/features/setup/components/personal-card";
 import { SupervisorSetup } from "~/features/setup/components/supervisor";
 import { AccessProblems } from "~/features/setup/components/access-problems";
+import { ReplaceApp } from "~/features/setup/components/replace-app";
 import { setupQuery, activateInstance } from "./queries";
 import {
   steps,
@@ -50,6 +51,9 @@ export const SetupPage = ({ error }: SetupPageProps) => {
   const reload = async () => {
     await query.refetch();
   };
+  const replaceApp = (problem: AccessProblem) => (
+    <ReplaceApp problem={problem} onReplaced={reload} />
+  );
   return (
     <main data-slot="setup" className="min-h-svh bg-background px-6 py-12 sm:py-20">
       <section className="mx-auto w-full max-w-lg space-y-8" aria-labelledby="setup-title">
@@ -74,6 +78,7 @@ export const SetupPage = ({ error }: SetupPageProps) => {
         {state._tag === "NoApp" && (
           <IdentityChoice
             personal={state.personal}
+            replaced={state.replaced}
             checking={query.isFetching}
             onCheck={check}
             onSaved={reload}
@@ -106,14 +111,24 @@ export const SetupPage = ({ error }: SetupPageProps) => {
           </>
         )}
         {state._tag === "NeedsInstallation" && (
-          <AccessProblems problems={state.problems} checking={query.isFetching} onCheck={check} />
+          <AccessProblems
+            problems={state.problems}
+            checking={query.isFetching}
+            onCheck={check}
+            extra={replaceApp}
+          />
         )}
         {(state._tag === "Repositories" || state._tag === "Ready") && state.problems.length > 0 && (
           <section className="space-y-3" aria-labelledby="access-warnings-title">
             <h2 id="access-warnings-title" className="text-md font-semibold">
               {accessWarnings}
             </h2>
-            <AccessProblems problems={state.problems} checking={query.isFetching} onCheck={check} />
+            <AccessProblems
+              problems={state.problems}
+              checking={query.isFetching}
+              onCheck={check}
+              extra={replaceApp}
+            />
           </section>
         )}
         {state._tag === "Repositories" &&

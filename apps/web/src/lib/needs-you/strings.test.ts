@@ -282,7 +282,7 @@ describe("GitHub access copy in Needs attention", () => {
     assert.deepStrictEqual(needCopy(need, harnessLabel), {
       title: "GitHub App can't be installed on Humans-Connexion",
       detail:
-        "andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it.",
+        "andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it. To create another App under Humans-Connexion instead, stop usine and run usine replace-github-app.",
       repository: null,
       runId: null,
     });
