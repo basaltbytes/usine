@@ -1,5 +1,18 @@
 # @usine/durable
 
+## 0.5.0
+
+### Minor Changes
+
+- 69ba850: A script can now run one loop step without the server, the engine, or a runtime database. `@usine/durable/live` exports `memoryLayer`, the attempt runtime with real child sessions and an attempt journal in memory. `@usine/executor/host-login-lock` exports the lock that harness logins need. `@usine/orchestrator/loop-trigger` exports `evaluateTrigger`, `evaluateTriggerOnEach`, and `withGeneratedInstructions`.
+
+### Patch Changes
+
+- Updated dependencies [ec70db4]
+- Updated dependencies [d97babd]
+  - @usine/core@0.10.0
+  - @usine/agents@0.8.2
+
 ## 0.4.1
 
 ### Patch Changes

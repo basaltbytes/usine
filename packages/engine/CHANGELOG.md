@@ -1,5 +1,13 @@
 # @usine/engine
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [ec70db4]
+- Updated dependencies [d97babd]
+  - @usine/core@0.10.0
+
 ## 0.9.0
 
 ### Minor Changes

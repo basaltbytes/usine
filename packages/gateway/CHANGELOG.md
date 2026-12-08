@@ -1,5 +1,13 @@
 # @usine/gateway
 
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [ec70db4]
+- Updated dependencies [d97babd]
+  - @usine/core@0.10.0
+
 ## 0.4.1
 
 ### Patch Changes
