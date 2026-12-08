@@ -19,7 +19,7 @@ import {
   RedactedPrivateKey,
 } from "./credentials.ts";
 
-/** The credential file path relative to the instance directory; the file must have mode 0600 (ADR 0011). */
+/** The credential file path relative to the instance directory; the file must have mode 0600. */
 export const GITHUB_APP_SECRETS_PATH = ".usine/github-app.json";
 
 /** An invalid App ID or private key in the environment; loading fails instead of using the file value. */
@@ -128,7 +128,7 @@ const readSecretsFile = Effect.fn("GitHubCredentials.readSecretsFile")(function*
  * `.usine/github-app.json`. The overrides are `USINE_GITHUB_APP_ID` and
  * `USINE_GITHUB_PRIVATE_KEY`; an invalid override fails even if the file is valid. When needed,
  * the file must be a regular file with mode 0600 and JSON containing `app_id` and
- * `private_key`, with optional client and webhook fields. Failures use `EnvironmentCredentialsError` or `SecretsFileError` (ADR 0011).
+ * `private_key`, with optional client and webhook fields. Failures use `EnvironmentCredentialsError` or `SecretsFileError`.
  */
 export const loadLocalCredentials = Effect.fn("GitHubCredentials.loadLocal")(function* (
   root: InstanceDirectory,

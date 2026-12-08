@@ -17,7 +17,7 @@ export class StartedByRetry extends Schema.TaggedClass<
 }) {}
 
 /**
- * An operator retry of the failed Run with a changed task or Agent (ADR 0018). `operator` is
+ * An operator retry of the failed Run with a changed task or Agent. `operator` is
  * `None` if no login was recorded.
  */
 export class StartedByEditAndRetry extends Schema.TaggedClass<
@@ -28,7 +28,7 @@ export class StartedByEditAndRetry extends Schema.TaggedClass<
   operator: Schema.OptionFromNullOr(OperatorActor),
 }) {}
 
-/** An automatic retry after the previous Attempt's `InfraFailure` (ADR 0002). */
+/** An automatic retry after the previous Attempt's `InfraFailure`. */
 export class StartedByInfraRetry extends Schema.TaggedClass<
   StartedByInfraRetry,
   Brand.Brand<"@usine/core/attempt/start/StartedByInfraRetry">

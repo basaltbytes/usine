@@ -5,7 +5,7 @@ import * as RunState from "../src/run/state.ts";
 
 const decodeRunState = Schema.decodeUnknownEffect(RunState.RunState);
 
-describe("run state machine (ADR 0002)", () => {
+describe("run state machine", () => {
   it("a gated run reaches running only through waiting and queued", () => {
     const waiting = RunState.awaitApproval(RunState.Pending.make());
     expect(waiting._tag).toBe("Waiting");
@@ -75,7 +75,7 @@ describe("run state machine (ADR 0002)", () => {
     // @ts-expect-error a closed run cannot start again
     RunState.start(canceled);
 
-    // `supersede` and `revoke` accept only unstarted states (ADR 0007).
+    // `supersede` and `revoke` accept only unstarted states.
     // @ts-expect-error a running attempt cannot be superseded
     RunState.supersede(running, EventId.make("evt-3"));
     // @ts-expect-error a running attempt cannot be revoked

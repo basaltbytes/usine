@@ -14,7 +14,7 @@ import type { AttemptView } from "../attempt.ts";
 /**
  * A dollar cost from a harness or from usine's OpenAI price table. `estimate` is true in a pool that
  * isn't metered: a plan pool, which doesn't bill per token, or an undeclared pool, whose billing
- * usine can't tell (ADR 0013).
+ * usine can't tell.
  */
 export class UsageCostView extends Schema.Class<
   UsageCostView,
@@ -23,8 +23,7 @@ export class UsageCostView extends Schema.Class<
   /** The priced usage in US dollars. */
   usd: UsdAmount,
   /**
-   * Whether the amount estimates usage in a pool that isn't metered rather than per-token billing
-   * (ADR 0013).
+   * Whether the amount estimates usage in a pool that isn't metered rather than per-token billing.
    */
   estimate: Schema.Boolean,
 }) {}
@@ -150,7 +149,7 @@ export const poolGroups = <A extends { readonly pool: BillingPool }>(
   );
 };
 
-/** Prices usage in `pool`; a price in a pool that isn't metered is an estimate (ADR 0013). */
+/** Prices usage in `pool`; a price in a pool that isn't metered is an estimate. */
 export const priced = (
   pool: PoolDescriptor | UndeclaredPool,
   usd: Option.Option<UsdAmount>,

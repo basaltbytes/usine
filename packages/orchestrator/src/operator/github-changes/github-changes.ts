@@ -341,7 +341,7 @@ const makeRunGitHubChanges = Effect.gen(function* () {
       const moves = recorded.filter((move) => moved.has(move));
       const usine = separateWrites(applied, withoutMoves);
       // With a personal identity, a label change that no usine record explains is the operator's
-      // own: Agents change no label (ADR 0039).
+      // own: Agents change no label.
       const attemptChanges =
         writer._tag === "PersonalWriter"
           ? usine.rest.filter(({ _tag }) => _tag !== "LabelAdded" && _tag !== "LabelRemoved")

@@ -270,7 +270,7 @@ export const projectBoard = Effect.fn("Board.project")(
 
 /**
  * Returns labels to add for `target` and labels to remove from the other authored lane sources in
- * `board`. Labels outside the authored lane map are preserved (ADR 0008).
+ * `board`. Labels outside the authored lane map are preserved.
  */
 export const labelMutationForBoardMove = (
   board: BoardView,

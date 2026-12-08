@@ -226,7 +226,7 @@ export class SessionIdle extends Schema.TaggedClass<
   ),
   /**
    * Whether `message` replies to an operator message or steer that the session read after its last
-   * tool call (ADR 0018).
+   * tool call.
    */
   answeredOperator: Schema.Boolean.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(false)),
@@ -296,7 +296,7 @@ export class OperatorMessageRead extends Schema.TaggedClass<
   messageId: OperatorMessageId,
 }) {}
 
-/** An estimated amount in US dollars from a rate table, not a bill (ADR 0013). */
+/** An estimated amount in US dollars from a rate table, not a bill. */
 export const UsdAmount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
   Schema.brand("UsdAmount"),
 );
@@ -459,7 +459,7 @@ export type ProviderRetries = typeof ProviderRetries.Type;
 
 /**
  * A harness report of a failed model provider request that it retries, such as Codex's
- * `Reconnecting...`. The session isn't stopped or failed (ADR 0013).
+ * `Reconnecting...`. The session isn't stopped or failed.
  */
 export class ProviderRetrying extends Schema.TaggedClass<
   ProviderRetrying,

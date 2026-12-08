@@ -150,7 +150,7 @@ const providerGap = (
 
 /**
  * Reads the Gateway's provider report for the slots in the Worker's `llmProviders`, and records
- * each credential kind for the Worker (ADR 0013), with the path prefixes the Gateway serves. Fails
+ * each credential kind for the Worker, with the path prefixes the Gateway serves. Fails
  * if the Gateway doesn't serve a listed provider's slot and routes, has no credential for it, or
  * predates credential reporting. Returns the report, or `None` if `llmProviders` is empty.
  */
@@ -438,7 +438,7 @@ const LOGIN_HOST_ANSWER = /^(\S+) (\d+) (\d{3}) (\d{3})$/u;
 const PROXY_REFUSED = "403";
 
 /**
- * Probes a brain on a Worker behind a Gateway (ADR 0027). If the Gateway has the credential of
+ * Probes a brain on a Worker behind a Gateway. If the Gateway has the credential of
  * the provider of the brain's model, checks only the harness binary. Otherwise, Claude Code and
  * Codex use the operator's login on the machine, or an API key in the Attempt's environment if
  * `apiKeyed` returns a provider for the brain: `probe` checks the login or the binary, then the

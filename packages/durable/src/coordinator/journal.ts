@@ -115,7 +115,7 @@ export class DelegationRecord extends Schema.Class<
   outcome: Schema.Option(EncodedEvent),
 }) {}
 
-/** Whether the operator holds or pauses one child session (ADR 0018). */
+/** Whether the operator holds or pauses one child session. */
 export class Supervision extends Schema.Class<
   Supervision,
   Brand.Brand<"@usine/durable/coordinator/journal/Supervision">
@@ -185,7 +185,7 @@ export const ToolFinished = Schema.TaggedStruct("ToolFinished", { callId: Schema
 /** The child's report while it waits idle, or `None` when it works or finishes. */
 export const IdleSaved = Schema.TaggedStruct("IdleSaved", {
   report: Schema.Option(Schema.String),
-  /** Whether the report replies to operator input (ADR 0018). */
+  /** Whether the report replies to operator input. */
   answeredOperator: Schema.Boolean.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(false)),
     Schema.withConstructorDefault(Effect.succeed(false)),

@@ -100,7 +100,7 @@ export class MissingLabelsFailure extends Schema.TaggedError<
 /**
  * A blocker the agent can't resolve, described in `message` with the remaining work. The Loop
  * opens no new Run for the Item until the operator retries or resolves the Run, or the Item
- * changes (ADR 0017).
+ * changes.
  */
 export class BlockedFailure extends Schema.TaggedError<
   BlockedFailure,
@@ -112,7 +112,7 @@ export class BlockedFailure extends Schema.TaggedError<
 
 /**
  * A question that needs an operator decision. The Loop opens no new Run for the Item until the
- * operator answers or the Item changes (ADR 0017).
+ * operator answers or the Item changes.
  */
 export class QuestionFailure extends Schema.TaggedError<
   QuestionFailure,
@@ -126,7 +126,7 @@ export class QuestionFailure extends Schema.TaggedError<
 export const RunawayCeiling = Schema.Literals(["wall-clock", "tokens"]);
 export type RunawayCeiling = typeof RunawayCeiling.Type;
 
-/** A stop by the runaway guard after the Attempt exceeded `ceiling`; not retried automatically (ADR 0013). */
+/** A stop by the runaway guard after the Attempt exceeded `ceiling`; not retried automatically. */
 export class RunawayFailure extends Schema.TaggedError<
   RunawayFailure,
   Brand.Brand<"@usine/core/attempt/failure/RunawayFailure">

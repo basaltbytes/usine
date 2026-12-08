@@ -6,7 +6,7 @@ import { RunId } from "./id.ts";
 
 export { RunId } from "./id.ts";
 
-/** The work a Loop does for one Event. The engine allows at most one open Run per dedup key (ADR 0002). */
+/** The work a Loop does for one Event. The engine allows at most one open Run per dedup key. */
 export class Run extends Schema.Class<Run, Brand.Brand<"@usine/core/run/run/Run">>("Run")({
   /** The run's identity, unchanged across retries of its step. */
   id: RunId,

@@ -1,7 +1,7 @@
 import { type Brand, Context, Schema } from "effect";
 
 /**
- * The ID of a billing pool, such as `apiKeys` (ADR 0013). It validates ID syntax without fixing the
+ * The ID of a billing pool, such as `apiKeys`. It validates ID syntax without fixing the
  * set of pools; the harness catalog in `@usine/agents/harness` declares them.
  */
 export const BillingPool = Schema.String.check(

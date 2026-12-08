@@ -261,12 +261,12 @@ export class CheckoutRequest extends Schema.Class<
   /** The checkout directory name, and the key for `cancel`, `intervene`, `isLive`, and `outcome`. */
   attemptId: AttemptId,
   worker: WorkerName,
-  /** The only repository the Attempt's credential can access (ADR 0011). */
+  /** The only repository the Attempt's credential can access. */
   repository: RepositoryName,
   /** The Loop of the Attempt's Run, shown in a `read` checkout's pre-push hook message. */
   loop: LoopName,
   /**
-   * The Attempt's access to `repository` (ADR 0011). With `read`, the credential can't push, a
+   * The Attempt's access to `repository`. With `read`, the credential can't push, a
    * pre-push hook explains rejected pushes, and an unsuccessful Attempt's checkout is removed
    * without salvage. A Worker kind that can't issue such a credential fails `prepare` with a
    * `credentials` capability error.
@@ -413,7 +413,7 @@ export class CredentialProvider extends Context.Service<
   }
 >()("@usine/executor/executor/CredentialProvider") {}
 
-/** The service that prepares checkouts, runs Attempts on a Worker, and releases their resources (ADR 0006). */
+/** The service that prepares checkouts, runs Attempts on a Worker, and releases their resources. */
 export class Executor extends Context.Service<
   Executor,
   {

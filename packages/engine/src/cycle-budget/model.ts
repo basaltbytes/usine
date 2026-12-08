@@ -29,7 +29,7 @@ export class CycleBudgetResetRejectedError extends Schema.TaggedError<
 export const CYCLE_BUDGET_ASK_CLOSE_REASONS = ["ItemClosed"] as const;
 /**
  * A reason to close an ask without resetting its budget. `ItemClosed` includes closed, merged, or
- * missing items (ADR 0022).
+ * missing items.
  */
 export const CycleBudgetAskCloseReason = Schema.Literals(CYCLE_BUDGET_ASK_CLOSE_REASONS);
 export type CycleBudgetAskCloseReason = typeof CycleBudgetAskCloseReason.Type;

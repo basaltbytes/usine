@@ -44,12 +44,12 @@ export class ProviderRetryingView extends Schema.TaggedClass<
 
 /**
  * An open connectivity problem in an Attempt's transcript. It's a warning and never stops the
- * Attempt (ADR 0013).
+ * Attempt.
  */
 export const ConnectivityWarningView = Schema.Union([WorkerSilentView, ProviderRetryingView]);
 /**
  * An open connectivity problem in an attempt's transcript. It's a warning and never stops the
- * attempt (ADR 0013).
+ * attempt.
  */
 export type ConnectivityWarningView = typeof ConnectivityWarningView.Type;
 
@@ -78,7 +78,7 @@ export class RunningAttemptView extends Schema.Class<
 
 /**
  * An Agent's question or blocker that suppresses the Item for the Loop until the operator answers
- * or resolves `run`, or the Item changes (ADR 0017).
+ * or resolves `run`, or the Item changes.
  */
 export class SuppressedForOperatorView extends Schema.TaggedClass<
   SuppressedForOperatorView,
@@ -103,7 +103,7 @@ export class ConfigurationHeldView extends Schema.TaggedClass<
 
 /**
  * `run` succeeded or was canceled on the Item's current state, so the Loop opens no other Run until
- * the state changes (ADR 0007).
+ * the state changes.
  */
 export class ClosedUnchangedView extends Schema.TaggedClass<
   ClosedUnchangedView,

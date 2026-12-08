@@ -2,7 +2,7 @@
 
 <!-- impeccable:product-schema 1 -->
 
-Applies to `apps/web` (the operator UI) and `apps/docs` (docs.usine.dev). Glossary: `CONTEXT.md`. Decisions and reasons: `docs/adr/`.
+Applies to `apps/web` (the operator UI) and `apps/docs` (docs.usine.dev).
 
 ## Platform
 
@@ -39,13 +39,13 @@ Success: the operator hands off issue-to-PR work and looks only where a run need
 
 ## Capabilities and Constraints
 
-- Terms follow `CONTEXT.md`, plus Needs attention. UI copy follows the Voice section of `apps/web/DESIGN.md`; docs use plain language.
+- UI copy follows the Voice section of `apps/web/DESIGN.md`; docs use plain language.
 - Interventions: Approve, Retry, Edit and retry, Cancel run, Pause session, message a parent or child, Hold and Release child, Mark resolved, Mark answered, Reset cycle budget, pause a loop.
 - The run drawer links the run's pull request; there's no diff view.
 - Proposed and state-only lanes are read-only. Moves need lanes in `repos[].lanes`. usine never deletes a label.
 - No time or token limits apply unless set. A failed or canceled attempt keeps its work on a salvage branch or in a retained worktree.
 - Distribution is npm only: a global `@usine/server` install or `npm create usine`, then `usine up`. usine is alpha; packages are 0.x and APIs change without notice.
-- Undecided: when outside operators get support, and ADR 0019's first-run onboarding UI.
+- Undecided: when outside operators get support, and the first-run onboarding UI.
 
 ## Brand Commitments
 

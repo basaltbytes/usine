@@ -897,7 +897,7 @@ describe("local worker", () => {
               const [environment] = environments;
               assert(environment !== undefined && environments.length === 1);
               // Nothing from the orchestrator's environment beyond the allowlist, which excludes
-              // the App private key (ADR 0011).
+              // the App private key.
               const allowed = new Set([
                 "HOME",
                 "CLAUDE_CONFIG_DIR",

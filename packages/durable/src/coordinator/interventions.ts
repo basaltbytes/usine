@@ -7,7 +7,7 @@ import type { Delegations } from "./delegation/delegation.ts";
 import type { JournalError } from "./journal-error.ts";
 import type { Outbox } from "./outbox.ts";
 
-/** Operator input to one Attempt that the event-driven coordinator runs (ADR 0018). */
+/** Operator input to one Attempt that the event-driven coordinator runs. */
 export interface Interventions {
   /**
    * Records the input in the transcript, has the Attempt's delegations apply it, and records the

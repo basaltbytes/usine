@@ -65,7 +65,7 @@ export class Configuration extends Schema.Class<
   });
 }
 
-/** A committed configuration change with its attribution and UTC time (ADR 0031). */
+/** A committed configuration change with its attribution and UTC time. */
 export class ConfigurationRevision extends Schema.Class<
   ConfigurationRevision,
   Brand.Brand<"@usine/config/configuration/model/ConfigurationRevision">

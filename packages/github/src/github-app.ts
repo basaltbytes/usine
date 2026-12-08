@@ -125,7 +125,7 @@ export class GitHubApp extends Context.Service<
     /**
      * Reads delivery summaries with IDs greater than `after`, newest first. Pass `None` for
      * the first read. Reads at most ten pages of 100 summaries and drops older hints at that
-     * limit; polling still detects repository changes (ADR 0007).
+     * limit; polling still detects repository changes.
      */
     readonly deliveries: (
       after: Option.Option<WebhookDeliveryId>,
@@ -151,14 +151,14 @@ export class GitHubApp extends Context.Service<
     /**
      * Checks `registry` against all installation repositories, matching names without case
      * sensitivity. Returns one result per registry entry in input order; an uncovered
-     * repository is a `ProjectNotInstalledError` value, not a failed effect (ADR 0011).
+     * repository is a `ProjectNotInstalledError` value, not a failed effect.
      */
     readonly projectAccess: (
       registry: ReadonlyArray<RepositoryName>,
     ) => Effect.Effect<ReadonlyArray<ProjectAccess>, GitHubAppError>;
     /**
      * Mints a new token for `project` on every call, using `permissions` to select the loop's
-     * `WORKER_TOKEN_PERMISSIONS` (ADR 0011). For `write`, reads the installation again first and
+     * `WORKER_TOKEN_PERMISSIONS`. For `write`, reads the installation again first and
      * omits `workflows` if the installation now withholds it; a failed read fails the mint.
      * Fails with `InvalidGitHubResponseError` if GitHub does not confirm exactly the covered
      * repository ID or returns an invalid expiry.

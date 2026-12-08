@@ -16,8 +16,7 @@ export const commitIdentity = (author: WriterAccount) =>
   }) satisfies Record<string, string>;
 
 /**
- * The only variables of this process that a command or harness session on this host receives
- * (ADR 0011).
+ * The only variables of this process that a command or harness session on this host receives.
  */
 export const HOST_ENVIRONMENT_ALLOWLIST = [
   "HOME",

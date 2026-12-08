@@ -184,7 +184,7 @@ export class IssueSnapshot extends Schema.TaggedClass<
 >("@usine/github/IssueSnapshot")("IssueSnapshot", {
   /** The fetched payload slice for loop selection and prompt rendering, including its timestamps. */
   payload: IssuePayload,
-  /** The SHA-256 hash of canonical payload content; timestamp-only changes keep the same hash (ADR 0007). */
+  /** The SHA-256 hash of canonical payload content; timestamp-only changes keep the same hash. */
   contentHash: ContentHash,
 }) {}
 
@@ -195,7 +195,7 @@ export class PullRequestSnapshot extends Schema.TaggedClass<
 >("@usine/github/PullRequestSnapshot")("PullRequestSnapshot", {
   /** The fetched payload slice for loop selection and prompt rendering, including its timestamps. */
   payload: PullRequestPayload,
-  /** The SHA-256 hash of canonical payload content; timestamp-only changes keep the same hash (ADR 0007). */
+  /** The SHA-256 hash of canonical payload content; timestamp-only changes keep the same hash. */
   contentHash: ContentHash,
 }) {}
 

@@ -79,7 +79,7 @@ export class CheckRunAccess extends Schema.Class<
    * `unavailable` for a personal identity, since GitHub lets only Apps create check runs.
    */
   post: Schema.Literals(["granted", "withheld", "unavailable"]),
-  /** CI states leave out the check runs that these Apps posted (ADR 0011). */
+  /** CI states leave out the check runs that these Apps posted. */
   ownApps: Schema.Array(AppSlug),
 }) {
   /** Returns whether the App `slug`, the poster of a check run, is one of usine's own. */

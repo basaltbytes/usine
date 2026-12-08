@@ -143,7 +143,7 @@ export class TaskOutputView extends Schema.Class<
 }) {}
 
 /**
- * One Task (ADR 0008). Tasks have no stored identity; `number` is the originating Item: the
+ * One Task. Tasks have no stored identity; `number` is the originating Item: the
  * earliest issue, or else the earliest pull request. A summary read leaves out `comments`,
  * `attemptChanges`, `runLanes`, and `outputs`, and a representation can hold one page of `runs`.
  */

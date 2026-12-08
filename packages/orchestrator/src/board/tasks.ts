@@ -47,7 +47,7 @@ const itemLink = (item: ProjectedItem) =>
 
 /**
  * Joins explicit issue and pull request relationships into Task cards, without stored Task
- * identities (ADR 0008). Each card includes its running Run, which sets its Board lane, and its
+ * identities. Each card includes its running Run, which sets its Board lane, and its
  * usage per pool of `pools`.
  */
 export const taskCards = (

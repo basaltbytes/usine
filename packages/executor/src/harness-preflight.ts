@@ -54,7 +54,7 @@ export const verifyHarnessReadiness = Effect.fn("Executor.verifyHarnessReadiness
 
 /**
  * Returns a probe that checks one brain where `host` runs children, with `environment` as the
- * child's environment (ADR 0011), over `credential`. `placement` defaults to the host's kind; a
+ * child's environment, over `credential`. `placement` defaults to the host's kind; a
  * sandbox shell passes `sandbox`. A timeout or unreachable host is a retryable infrastructure error.
  */
 export const agentsHarnessProbe =

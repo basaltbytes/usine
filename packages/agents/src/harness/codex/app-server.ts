@@ -192,7 +192,7 @@ const makeCodexAppServer = Effect.gen(function* () {
       });
 
       // Handles one stdout line, without a span. Unrecognized input is logged and skipped, so a
-      // stray frame does not fail the session and cause an infra retry (ADR 0002).
+      // stray frame does not fail the session and cause an infra retry.
       const routeLine = (line: string) =>
         Effect.gen(function* () {
           if (line.trim().length === 0) return;

@@ -24,8 +24,7 @@ export interface ConfigurationCommit {
 }
 
 /**
- * Versioned configuration reads and atomic validated commits with optimistic concurrency (ADR
- * 0031).
+ * Versioned configuration reads and atomic validated commits with optimistic concurrency.
  */
 export class ConfigurationStore extends Context.Service<
   ConfigurationStore,

@@ -39,7 +39,7 @@ export class StepExecution extends Schema.Class<
   task: AttemptTask,
   /** The agent definition for this attempt, including its persona and brain spec. */
   agent: Agent,
-  /** The Attempt's access to `repository`, from the Run's Loop (ADR 0011). */
+  /** The Attempt's access to `repository`, from the Run's Loop. */
   permissions: LoopPermissions,
   /** The newest pushed salvage of an earlier Attempt of the Run, which the checkout resumes from. */
   resume: Schema.Option(SalvagePushed),

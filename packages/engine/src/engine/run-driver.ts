@@ -578,8 +578,8 @@ export class RunDriver extends Context.Service<
         if (started._tag === "AttemptRecoveryFailed") return Result.fail("RunFailed" as const);
         if (started._tag === "RunClosed") return Result.fail("Unchanged" as const);
 
-        // After the Attempt began, so that removing the trigger label doesn't revoke the Run
-        // (ADR 0007), and before the Agent runs. A reattached Attempt applied them when it began.
+        // After the Attempt began, so that removing the trigger label doesn't revoke the Run,
+        // and before the Agent runs. A reattached Attempt applied them when it began.
         const result = yield* (
           started.execution.reattach
             ? Effect.void

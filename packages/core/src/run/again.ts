@@ -4,7 +4,7 @@ import { OperatorActor } from "../operator.ts";
 import { RunId } from "./run.ts";
 
 /**
- * The origin of a Run created by running a succeeded or canceled Run again (ADR 0002).
+ * The origin of a Run created by running a succeeded or canceled Run again.
  * `requestedBy` is the recorded operator login, or `None` if unavailable.
  */
 export class RunAgain extends Schema.Class<RunAgain, Brand.Brand<"@usine/core/run/again/RunAgain">>(

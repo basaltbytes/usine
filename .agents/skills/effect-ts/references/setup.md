@@ -167,8 +167,7 @@ its operations, `src/internal/` contains implementation helpers, and
 These examples illustrate ownership; the repository's architecture determines
 its filenames and public imports.
 
-For usine, read [AGENTS.md](../../../../AGENTS.md) and
-[ADR 0012](../../../../docs/adr/0012-published-blocks-monorepo-layout.md) before
+For usine, read [AGENTS.md](../../../../AGENTS.md) before
 changing module boundaries. Public subpaths describe capabilities. Their entry
 modules explicitly select same-package exports, allowing implementation files to
 change while callers keep the same imports. Keep platform dependencies behind

@@ -82,7 +82,7 @@ const Reported = Schema.TaggedStruct("Reported", {
   sessionId: AgentSessionId,
   /** The child's final message. */
   report: Schema.String,
-  /** Whether the final message replies to the operator (ADR 0018). */
+  /** Whether the final message replies to the operator. */
   answeredOperator: Schema.Boolean,
 });
 

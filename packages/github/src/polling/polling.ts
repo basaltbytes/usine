@@ -203,7 +203,7 @@ export class GitHubPolling extends Context.Service<
      * Returns issue and pull request updates in `repository` since `cursor`, with a five-second
      * watermark overlap. Reads at most ten REST pages; `backlog` reports remaining pages.
      * Persist the returned cursor after processing detected items and respect its poll and
-     * backoff deadlines (ADR 0007).
+     * backoff deadlines.
      */
     readonly changes: (
       repository: RepositoryName,

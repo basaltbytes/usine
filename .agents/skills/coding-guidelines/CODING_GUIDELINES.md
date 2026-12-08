@@ -13,7 +13,7 @@ Earlier wins:
 2. The codebase's established architecture and conventions.
 3. Moving the local design toward these guidelines.
 4. No broad migrations unless explicitly requested.
-5. Trade-offs worth remembering get written down (comment or ADR).
+5. Trade-offs worth remembering get written down in a comment.
 
 New modules follow the guidelines in full; existing code is improved
 opportunistically, not rewritten wholesale on an unrelated change.
@@ -126,7 +126,7 @@ names what was walked.
   adapter sprawl at the same time.
 - **Audit before creating an adapter or service.** Reuse an existing one as-is,
   then extend one whose capability the new method belongs to, then — last — create
-  new, with an ADR naming what was audited and why reuse didn't fit.
+  new.
 - **Anti-corruption layers work in both directions.** A connector that parses
   third-party payloads into domain types on the way in, but returns the vendor's raw
   response (or `any`) on the way out, is half an ACL. Translate both payloads and

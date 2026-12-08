@@ -19,7 +19,7 @@ import { WorkerName, WriterLogin } from "../worker.ts";
 import { AttemptFailure } from "./failure.ts";
 import { AttemptSalvage, SalvagePushed } from "./salvage.ts";
 
-/** The envelope version emitted by this package; transcript readers use it to decode stored messages (ADR 0006). */
+/** The envelope version emitted by this package; transcript readers use it to decode stored messages. */
 export const PROTOCOL_VERSION = 7 as const;
 
 /** The per-Attempt, per-direction message sequence, starting at 1; distinct from the transcript sequence. */
@@ -189,7 +189,7 @@ export class Cancel extends Schema.TaggedClass<
   Brand.Brand<"@usine/core/attempt/channel/Cancel">
 >("AttemptChannel/Cancel")("Cancel", {}) {}
 
-/** An operator turn for the target session; unlike `Steer`, it puts the session on hold (ADR 0018). */
+/** An operator turn for the target session; unlike `Steer`, it puts the session on hold. */
 export class OperatorMessage extends Schema.TaggedClass<
   OperatorMessage,
   Brand.Brand<"@usine/core/attempt/channel/OperatorMessage">
@@ -200,7 +200,7 @@ export class OperatorMessage extends Schema.TaggedClass<
 }) {}
 
 /**
- * The request to end a takeover (ADR 0018). A held child returns its idle result to the parent,
+ * The request to end a takeover. A held child returns its idle result to the parent,
  * and a held or paused parent resumes the task.
  */
 export class Release extends Schema.TaggedClass<
@@ -307,7 +307,7 @@ export const WORKER_UNRESPONSIVE_PROBES = 3;
 
 /**
  * A probe of the Worker that didn't run a command over a new SSH connection within its timeout.
- * The Attempt isn't stopped or failed (ADR 0013).
+ * The Attempt isn't stopped or failed.
  */
 export class WorkerUnresponsive extends Schema.TaggedClass<
   WorkerUnresponsive,

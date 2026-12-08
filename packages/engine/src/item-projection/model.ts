@@ -13,7 +13,7 @@ export type ItemProjectionSource = typeof ItemProjectionSource.Type;
 
 /**
  * A nonempty hash of the observed payload slice, used to detect changes without comparing stored
- * JSON (ADR 0007).
+ * JSON.
  */
 export const ItemContentHash = Schema.NonEmptyString.pipe(Schema.brand("ItemContentHash"));
 export type ItemContentHash = typeof ItemContentHash.Type;

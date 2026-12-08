@@ -4,7 +4,7 @@ import { type Brand, Option, Schema } from "effect";
 
 /**
  * An operator retry of a failed Run. `requestedBy` is `None` if neither a signed-in member nor
- * the instance settings supply an operator login, and `amendment` is the edit-and-retry task and Agent (ADR 0018).
+ * the instance settings supply an operator login, and `amendment` is the edit-and-retry task and Agent.
  */
 export class RetryRequest extends Schema.Class<
   RetryRequest,
@@ -14,7 +14,7 @@ export class RetryRequest extends Schema.Class<
   requestedBy: Schema.Option(OperatorActor),
   /**
    * Replacement task and agent context for this and later attempts, or `None` to keep the
-   * effective context (ADR 0018).
+   * effective context.
    */
   amendment: Schema.Option(AttemptContext),
 }) {}

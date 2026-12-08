@@ -16,7 +16,7 @@ const pushRefusal = (loop: LoopName): string =>
 /**
  * Returns a pre-push hook that rejects every push with `pushRefusal`, so the Agent sees the
  * reason instead of GitHub's 403. `git push --no-verify` skips it; the `contents: read` token is
- * what blocks the push (ADR 0011).
+ * what blocks the push.
  */
 export const prePushHook = (loop: LoopName): string =>
   `#!/bin/sh\necho ${quote(pushRefusal(loop))} >&2\nexit 1\n`;

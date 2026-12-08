@@ -159,7 +159,7 @@ const EnvironmentVariableName = Schema.String.check(
 ).pipe(Schema.brand("EnvironmentVariableName"));
 
 /**
- * The credential proxy for an SSH worker on a private network (ADR 0027). Credential fields
+ * The credential proxy for an SSH worker on a private network. Credential fields
  * contain orchestrator environment-variable names, not secret values.
  */
 export class WorkerGateway extends Schema.Class<
@@ -234,7 +234,7 @@ const ProvisionerReuseFromYaml = Schema.OptionFromOptionalKey(
 );
 
 /**
- * Settings for Hetzner Cloud machines, with optional reuse across attempts (ADR 0029).
+ * Settings for Hetzner Cloud machines, with optional reuse across attempts.
  */
 export class HetznerProvisioner extends Schema.Class<
   HetznerProvisioner,
@@ -302,7 +302,7 @@ const ProvisionerTailnetFromYaml = Schema.OptionFromOptionalKey(
   ),
 );
 
-/** Settings for Boat machines, optionally from a snapshot and with bounded reuse (ADR 0029). */
+/** Settings for Boat machines, optionally from a snapshot and with bounded reuse. */
 export class BoatProvisioner extends Schema.Class<
   BoatProvisioner,
   Brand.Brand<"@usine/config/factory/BoatProvisioner">
@@ -398,8 +398,7 @@ const WorkerProvisionerFromYaml = Schema.Union([
 
 /**
  * An SSH worker with state under `<root>/workers/<name>`. Configures either a long-lived
- * destination or a provisioner for one machine per attempt; concurrency caps active attempts (ADR
- * 0029).
+ * destination or a provisioner for one machine per attempt; concurrency caps active attempts.
  */
 export class SshWorker extends Schema.Class<
   SshWorker,
@@ -581,7 +580,7 @@ const uniqueProviders = Schema.makeFilter<ReadonlyArray<CloudflareLlmProviderKey
 
 /**
  * A worker that runs each attempt in a Cloudflare sandbox through a deployed `@usine/cloudflare`
- * Worker. Outbound handlers inject the configured provider credentials (ADR 0029).
+ * Worker. Outbound handlers inject the configured provider credentials.
  */
 export class CloudflareWorker extends Schema.Class<
   CloudflareWorker,
@@ -796,7 +795,7 @@ const OtlpUrl = Schema.URLFromString.check(
   }),
 );
 
-/** Span export over OTLP/HTTP (ADR 0028). */
+/** Span export over OTLP/HTTP. */
 export class Tracing extends Schema.Class<Tracing, Brand.Brand<"@usine/config/factory/Tracing">>(
   "@usine/config/Tracing",
 )({
@@ -867,8 +866,7 @@ export class UsineConfig extends Schema.Class<
 >("@usine/config/UsineConfig")(
   Schema.Struct({
     /**
-     * The configuration format: 1 for repository lanes, or 2 for projects and qualified loops (ADR
-     * 0031).
+     * The configuration format: 1 for repository lanes, or 2 for projects and qualified loops.
      */
     version: Schema.Literals([1, 2]),
     bindings: Schema.Array(RoleBinding).pipe(
@@ -923,7 +921,7 @@ export class UsineConfig extends Schema.Class<
     ),
     /** The configured operator login for revision attribution, or `None` when unset. */
     operator: Schema.OptionFromOptionalKey(OperatorLogin),
-    /** The OTLP span exporter settings, or `None` to disable export (ADR 0028). */
+    /** The OTLP span exporter settings, or `None` to disable export. */
     tracing: Schema.OptionFromOptionalKey(
       Tracing.pipe(Schema.encodeKeys({ otlpUrl: "otlp_url", serviceName: "service_name" })),
     ),

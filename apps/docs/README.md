@@ -20,7 +20,7 @@ Use `pnpm --filter @usine/docs dev` for a development server. `pnpm --filter @us
 
 ## Writing rules
 
-Pages are under `src/content/docs/`. Use Google developer documentation style and the glossary in `CONTEXT.md`. Describe supported behavior in the present tense; keep issue references, ADR citations, migration history, and compatibility windows out of product pages.
+Pages are under `src/content/docs/`. Use Google developer documentation style. Describe supported behavior in the present tense; keep issue references, migration history, and compatibility windows out of product pages.
 
 Each guide covers one task: goal, prerequisites, numbered steps, and a result check. Reference tables give each entity or command's types, defaults, and field descriptions, followed by examples. Describe stored configuration and its UI or CLI edits; keep file syntax in the import and export reference and quickstart.
 

@@ -270,7 +270,7 @@ export const validateConfiguration = (
   });
 
 /**
- * Validates and applies changes without storage or clock access (ADR 0031).
+ * Validates and applies changes without storage or clock access.
  * Rejects a mismatched revision with `StaleRevision`; invalid before values, positions,
  * schemas, expressions, or references, and exe.dev workers, fail with `ConfigurationInvalid`.
  *

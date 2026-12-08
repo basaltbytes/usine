@@ -15,7 +15,7 @@ const unavailableFor = (repository: RepositoryName, cause: GitHubError) =>
 
 /**
  * Issues each Attempt a renewable token for its repository from the GitHub identity: with the App,
- * a token for that repository alone at the Loop's permission level (ADR 0011); with a personal
+ * a token for that repository alone at the Loop's permission level; with a personal
  * identity, the operator's own token, and only to an Attempt on a local Worker, so the token never
  * leaves the machine. The executor wipes its copy when the Attempt ends, which doesn't revoke the
  * operator's token: it stays valid. Fails with a `refused` credential error if the identity can't use the

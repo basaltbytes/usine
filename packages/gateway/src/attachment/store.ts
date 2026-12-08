@@ -87,7 +87,7 @@ export class Attachments extends Context.Service<
   /**
    * Restores unexpired entries from `persistence` and saves that filtered snapshot before use.
    * Persists mutations before updating memory and removes expired entries every minute until
-   * the layer closes. Startup fails if loading or saving fails (ADR 0027).
+   * the layer closes. Startup fails if loading or saving fails.
    */
   static readonly layerWithPersistence = (persistence: AttachmentPersistence) =>
     Layer.effect(

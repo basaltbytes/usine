@@ -27,7 +27,7 @@ export const Lanes = Schema.Array(Lane).check(
 
 /**
  * A named group of registered repositories with shared lanes, declared labels, and project-scoped
- * loops (ADR 0031).
+ * loops.
  */
 export class Project extends Schema.Class<
   Project,

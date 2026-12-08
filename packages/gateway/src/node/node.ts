@@ -130,7 +130,7 @@ const serveAdmin = Effect.fn("GatewayNode.serveAdmin")(function* (listener: List
  * through unchanged. Undici has no redirect setting and follows a redirect only with its redirect
  * interceptor, which the layer doesn't add, so an upstream's redirect returns to the worker and a
  * credential never goes to the redirect's host. ChatGPT logins read and write their auth files with Node's file system.
- * Closing the layer closes listeners and active client connections, including tunnels (ADR 0027).
+ * Closing the layer closes listeners and active client connections, including tunnels.
  *
  * @param listeners - Addresses to bind. Port zero selects an available port.
  * @param attachments - The shared attachment layer; defaults to an empty in-memory store.
@@ -175,7 +175,7 @@ export const gatewayLayer = (
  * allowlist file, as run by the `usine-gateway` command. On SIGHUP, reloads the egress
  * allowlist and LLM providers with `GatewayReload`. Restores encrypted attachments before
  * opening listeners, using `STATE_DIRECTORY` or `/var/lib/usine-gateway` and the caller key.
- * A corrupt snapshot or changed key fails startup without replacing the snapshot (ADR 0027).
+ * A corrupt snapshot or changed key fails startup without replacing the snapshot.
  */
 export const gatewayFromEnvironment = Layer.unwrap(
   Effect.gen(function* () {
