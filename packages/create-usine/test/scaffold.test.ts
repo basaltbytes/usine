@@ -389,6 +389,7 @@ it.live(
           message:
             "USINE_GITHUB_TOKEN is empty. Set it to a GitHub token, or remove it to use your gh login.",
         },
+        replaced: false,
       });
       const actual11 = yield* Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
         fileSystem.readFileString(join(f.folder, ".usine/usine.log")),

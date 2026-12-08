@@ -411,6 +411,7 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
       owners: [],
       repositories: [],
       personal: signedOutOption,
+      replaced: false,
     });
     assert.equal((yield* f.request("/api/setup/activate", {})).status, 409);
     const currentAvailable = yield* f.github.available;
@@ -520,6 +521,7 @@ it("reads each registry owner's account type from GitHub once while the App is m
         RepositoryName.make("Humans-Connexion/website"),
       ],
       personal: signedOutOption,
+      replaced: false,
     });
     assert.deepEqual(f.requests, [
       "https://api.github.com/users/humans-connexion",
@@ -613,6 +615,7 @@ it("keeps failed exchange recoverable, rejects unsafe requests, and restores leg
       owners: [],
       repositories: [],
       personal: signedOutOption,
+      replaced: false,
     });
     const currentLink = yield* f.auth.authentication.link;
     const session = yield* f.auth.authentication.consumeLink(
@@ -737,6 +740,7 @@ it("offers the gh login of the operator next to a new App, unless a worker isn't
       owners: [],
       repositories: [],
       personal: aliceReady("withheld"),
+      replaced: false,
     });
     const build = WorkerName.make("build");
     f.configure({ workers: [local, { name: build, kind: "ssh" }] });
@@ -747,6 +751,7 @@ it("offers the gh login of the operator next to a new App, unless a worker isn't
       owners: [],
       repositories: [],
       personal: { _tag: "PersonalNotLocal", worker: build, kind: "ssh" },
+      replaced: false,
     });
     // A worker rules the option out before usine reads the token.
     assert.equal(f.requests.length, before);
@@ -984,4 +989,79 @@ it("saves the personal identity for the local admin token and for its own accoun
     assert.isNull(own.headers.get("set-cookie"));
     const access = yield* f.auth.authentication.authenticate(Redacted.value(session.secret));
     assert.equal(Option.getOrUndefined(access.member)?.login, alice.login);
+  }).pipe(run, Effect.runPromise));
+
+/** The backups that replacing the App left in `.usine`. */
+const backups = (f: Effect.Success<typeof fixture>) =>
+  Effect.map(f.fs.readDirectory(`${f.directory}/.usine`), (names) =>
+    names.filter((name) => name.startsWith("github-app.replaced-")),
+  );
+
+it("sets the App aside in setup mode, so setup offers a new App under the registry owner", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    f.register("acme/app");
+    // App creation started, and the App that it created belongs to alice.
+    yield* f.begin;
+    yield* f.setup.restore(jsonKey({ app_id: 123, private_key: pem }));
+    f.install("alice", "alice/sandbox");
+    assert.equal((yield* f.setup.status)._tag, "NeedsInstallation");
+    const response = yield* f.request("/api/setup/replace-app", {});
+    assert.equal(response.status, 200);
+    const body = yield* bodyOf(response);
+    assert.deepEqual(body, { ok: true });
+    const status = yield* f.setup.status;
+    assert.deepEqual(status, {
+      _tag: "NoApp",
+      owners: [acme],
+      repositories: [RepositoryName.make("acme/app")],
+      personal: signedOutOption,
+      replaced: true,
+    });
+    const [backup, ...others] = yield* backups(f);
+    assert.match(backup ?? "", /^github-app\.replaced-\d{8}T\d{6}Z\.json$/u);
+    assert.deepEqual(others, []);
+    const saved = yield* f.fs.stat(`${f.directory}/.usine/${backup}`);
+    assert.equal(saved.mode & 0o777, 0o600);
+    const credentials = yield* f.fs.exists(`${f.directory}/${GITHUB_APP_SECRETS_PATH}`);
+    assert.isFalse(credentials);
+    const marker = yield* f.fs.exists(`${f.directory}/.usine/github-app-setup`);
+    assert.isFalse(marker);
+    // A second request finds nothing to set aside, and changes nothing.
+    yield* f.setup.replaceApp;
+    const after = yield* backups(f);
+    assert.deepEqual(after, [backup]);
+  }).pipe(run, Effect.runPromise));
+
+it("refuses to set the App aside while the runtime uses it or the environment sets it", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* f.setup.restore(jsonKey({ app_id: 123, private_key: pem }));
+    const runtime = yield* f.runtime;
+    const running = yield* runtime.replaceApp.pipe(Effect.flip);
+    assert.equal(running.status, 409);
+    assert.equal(
+      running.message,
+      "usine is running with this App. Stop usine, run usine replace-github-app in the instance folder, then run usine up.",
+    );
+    const environment = (variables: Record<string, string>) =>
+      f.setup.replaceApp.pipe(
+        Effect.flip,
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(variables))),
+      );
+    const both = yield* environment({ USINE_GITHUB_APP_ID: "123", USINE_GITHUB_PRIVATE_KEY: pem });
+    assert.equal(both.status, 409);
+    assert.equal(
+      both.message,
+      "USINE_GITHUB_APP_ID and USINE_GITHUB_PRIVATE_KEY set this instance's App. Unset them to create another App.",
+    );
+    const key = yield* environment({ USINE_GITHUB_PRIVATE_KEY: pem });
+    assert.equal(
+      key.message,
+      "USINE_GITHUB_PRIVATE_KEY sets this instance's App. Unset it to create another App.",
+    );
+    const kept = yield* backups(f);
+    assert.deepEqual(kept, []);
+    const credentials = yield* f.fs.exists(`${f.directory}/${GITHUB_APP_SECRETS_PATH}`);
+    assert.isTrue(credentials);
   }).pipe(run, Effect.runPromise));

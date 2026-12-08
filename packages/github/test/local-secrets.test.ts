@@ -3,11 +3,13 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { InstanceDirectory } from "@usine/core/instance";
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Redacted, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import {
   GITHUB_APP_SECRETS_PATH,
   GitHubAppSecretsFromJson,
   loadLocalCredentials,
   loadLocalSecrets,
+  setAsideLocalSecrets,
   writeLocalSecrets,
 } from "../src/local-secrets.ts";
 
@@ -141,6 +143,57 @@ it.effect("replaces an insecure old file with complete owner-only secrets", () =
       }
       const entries = yield* fs.readDirectory(path.dirname(target));
       assert.deepEqual(entries, ["github-app.json"]);
+    }),
+  ),
+);
+
+it.effect(
+  "sets the credentials aside with mode 0600 under the UTC time, and finds none after",
+  () =>
+    withInstance((root) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const target = path.join(root, GITHUB_APP_SECRETS_PATH);
+        const source = jsonKey({ app_id: 123, private_key: TEST_PRIVATE_KEY });
+        // A group-readable file, which usine refuses to load, still contains the App's key.
+        yield* fs.writeFileString(target, source, { mode: 0o640 });
+        yield* TestClock.setTime(Date.UTC(2026, 11, 8, 14, 30, 5, 120));
+
+        const moved = yield* setAsideLocalSecrets(root);
+        const backup = path.join(root, ".usine/github-app.replaced-20261208T143005Z.json");
+        assert.deepEqual(moved, Option.some(backup));
+        const info = yield* fs.stat(backup);
+        assert.equal(info.mode & 0o777, 0o600);
+        const contents = yield* fs.readFileString(backup);
+        assert.equal(contents, source);
+        const loaded = yield* loadLocalSecrets(root);
+        assert.deepEqual(loaded, Option.none());
+
+        const again = yield* setAsideLocalSecrets(root);
+        assert.deepEqual(again, Option.none());
+        const entries = yield* fs.readDirectory(path.dirname(target));
+        assert.deepEqual(entries, ["github-app.replaced-20261208T143005Z.json"]);
+      }),
+    ),
+);
+
+it.effect("keeps the backup of another App that was set aside in the same second", () =>
+  withInstance((root) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const target = path.join(root, GITHUB_APP_SECRETS_PATH);
+      const backup = path.join(root, ".usine/github-app.replaced-19700101T000000Z.json");
+      yield* fs.writeFileString(backup, "earlier", { mode: 0o600 });
+      yield* fs.writeFileString(target, "current", { mode: 0o600 });
+
+      const failure = yield* setAsideLocalSecrets(root).pipe(Effect.flip);
+      assert.equal(failure.reason, "write");
+      const earlier = yield* fs.readFileString(backup);
+      assert.equal(earlier, "earlier");
+      const current = yield* fs.readFileString(target);
+      assert.equal(current, "current");
     }),
   ),
 );

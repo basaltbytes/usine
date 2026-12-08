@@ -26,6 +26,11 @@ export const setupRoutes = (setup: Setup["Service"], origin: string) => ({
       Effect.as(setup.activate, json({ ok: true })),
     ),
     HttpRouter.route(
+      SetupApi.endpoints.replaceApp.method,
+      SetupApi.endpoints.replaceApp.path,
+      Effect.as(setup.replaceApp, json({ ok: true })),
+    ),
+    HttpRouter.route(
       SetupApi.endpoints.status.method,
       SetupApi.endpoints.status.path,
       Effect.map(setup.status, json),

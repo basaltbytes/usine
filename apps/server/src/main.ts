@@ -70,6 +70,11 @@ const runCommand = Effect.fnUntraced(function* (directory: InstanceDirectory) {
         Effect.promise(() => import("./backup.ts")),
         ({ backup }) => backup(directory, output),
       ),
+    ReplaceGitHubAppCommand: () =>
+      Effect.flatMap(
+        Effect.promise(() => import("./replace-github-app.ts")),
+        ({ replaceGitHubApp }) => replaceGitHubApp(directory),
+      ),
     UpCommand: (command) =>
       command.detach
         ? Effect.flatMap(

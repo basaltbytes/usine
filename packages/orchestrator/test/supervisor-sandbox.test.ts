@@ -309,7 +309,7 @@ describe("the supervisor's source", () => {
       assert.strictEqual(failure.message, accessProblemText(problem));
       assert.strictEqual(
         failure.message,
-        "GitHub App can't be installed on Humans-Connexion. andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it. Open advanced settings: https://github.com/settings/apps/usine-andril/advanced",
+        "GitHub App can't be installed on Humans-Connexion. andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it. To create another App under Humans-Connexion instead, stop usine and run usine replace-github-app. Open advanced settings: https://github.com/settings/apps/usine-andril/advanced",
       );
     }),
   );

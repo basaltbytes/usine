@@ -67,6 +67,7 @@ export const CLI_USAGE = `Usage:
   usine upgrade [<version> | --channel <latest|next>] [--check] [--timeout <seconds>] [--force]
   usine backup <path>
   usine export-run <runId> [--output <path>]
+  usine replace-github-app
   usine --help
   usine --version
 
@@ -208,6 +209,12 @@ export class ExportRunCommand extends Schema.TaggedClass<
   output: Schema.Option(Schema.NonEmptyString),
 }) {}
 
+/** Moves the GitHub App credentials of the stopped instance aside, so setup creates another App. */
+export class ReplaceGitHubAppCommand extends Schema.TaggedClass<
+  ReplaceGitHubAppCommand,
+  Brand.Brand<"@usine/server/cli/ReplaceGitHubAppCommand">
+>("@usine/server/ReplaceGitHubAppCommand")("ReplaceGitHubAppCommand", {}) {}
+
 /** Copies the current instance's runtime store into a new SQLite file. */
 export class BackupCommand extends Schema.TaggedClass<
   BackupCommand,
@@ -260,6 +267,7 @@ export const CliCommand = Schema.Union([
   UpgradeCommand,
   ExportRunCommand,
   BackupCommand,
+  ReplaceGitHubAppCommand,
 ]);
 export type CliCommand = typeof CliCommand.Type;
 
@@ -515,6 +523,7 @@ const SUBCOMMANDS: ReadonlySet<string> = new Set([
   "upgrade",
   "backup",
   "export-run",
+  "replace-github-app",
 ]);
 
 /** Parses process arguments and the environment into one validated CLI command. */
@@ -582,6 +591,10 @@ export const parseCli = Effect.fn("Cli.parse")((
       return stopOrRestartCommand(command, rest);
     case "upgrade":
       return upgradeCommand(rest);
+    case "replace-github-app":
+      return rest.length === 0
+        ? Effect.succeed(ReplaceGitHubAppCommand.make())
+        : Effect.fail(usageError());
     default:
       return Effect.fail(usageError());
   }

@@ -62,7 +62,7 @@ export const accessProblemCopy = (problem: AccessProblem): AccessProblemCopy =>
   Match.valueTags(problem, {
     AppCredentialsRejected: ({ appId, status, reason }) => ({
       title: `GitHub rejected the credentials of App ${appId}`,
-      detail: `${reason === "" ? `GitHub answered with HTTP ${status}.` : `GitHub answered: ${reason.replace(/\.$/u, "")}.`} The App was deleted, its private key was revoked, or this computer's clock is wrong. Check the clock first; otherwise, generate a private key in the App settings and follow the guide to replace the key.`,
+      detail: `${reason === "" ? `GitHub answered with HTTP ${status}.` : `GitHub answered: ${reason.replace(/\.$/u, "")}.`} The App was deleted, its private key was revoked, or this computer's clock is wrong. Check the clock first. Otherwise, stop usine and run usine replace-github-app, then in setup create another App, or paste the App's credentials with a new private key under I already have an App.`,
       link: guide("rejected-app-credentials"),
     }),
     AppNotInstalled: ({ app, account, repositories }) => {
@@ -86,7 +86,7 @@ export const accessProblemCopy = (problem: AccessProblem): AccessProblemCopy =>
     },
     AppOwnedByOtherAccount: ({ app, account, repositories }) => ({
       title: `GitHub App can't be installed on ${account.login}`,
-      detail: `${app.owner.login} owns the App, and ${account.login} owns ${list(repositories)}. GitHub installs a private App only on the account that owns it. Transfer the App to ${account.login} under Advanced in the App settings, then ${isOrganization(account) ? `ask an owner of ${account.login} to install it.` : `install it on ${account.login}.`}`,
+      detail: `${app.owner.login} owns the App, and ${account.login} owns ${list(repositories)}. GitHub installs a private App only on the account that owns it. Transfer the App to ${account.login} under Advanced in the App settings, then ${isOrganization(account) ? `ask an owner of ${account.login} to install it.` : `install it on ${account.login}.`} To create another App under ${account.login} instead, stop usine and run usine replace-github-app.`,
       link: link("Open advanced settings", `${app.settingsUrl}/advanced`),
     }),
     AppInstallationRequested: ({ app, account, requester, requestedAt }) => ({

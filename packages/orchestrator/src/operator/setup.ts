@@ -46,7 +46,12 @@ export const SetupState = Schema.Union([
    * The instance acts as its GitHub App and has no App credentials, so setup offers the choice
    * between a personal identity and a new App.
    */
-  Schema.TaggedStruct("NoApp", { ...RegistryOwners, personal: PersonalOption }),
+  Schema.TaggedStruct("NoApp", {
+    ...RegistryOwners,
+    personal: PersonalOption,
+    /** Whether `.usine` has the credentials of an App that was set aside to create another one. */
+    replaced: Schema.Boolean,
+  }),
   /**
    * The instance acts as a personal identity, and the account of the token isn't signed in yet.
    * Setup checks the access to the registry repositories before it signs the account in.

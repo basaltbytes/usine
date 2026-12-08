@@ -28,6 +28,9 @@ export const chooseIdentity = (identity: GitHubIdentityKind) =>
     method: "POST",
     body: { identity },
   });
+/** Moves the saved App credentials to a backup file, so that setup offers a new App. */
+export const replaceApp = () =>
+  authRequest("/api/setup/replace-app", Acknowledged, { method: "POST" });
 export const prepareManifest = (name: string, organization: string) =>
   authRequest(
     "/api/setup/manifest",

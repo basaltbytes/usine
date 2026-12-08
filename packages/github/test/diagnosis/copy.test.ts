@@ -50,7 +50,7 @@ describe("accessProblemText", () => {
     );
     assert.strictEqual(
       text,
-      "GitHub App can't be installed on Humans-Connexion. andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it. Open advanced settings: https://github.com/settings/apps/usine-andril/advanced",
+      "GitHub App can't be installed on Humans-Connexion. andril-huco owns the App, and Humans-Connexion owns Humans-Connexion/OSports_Odoo. GitHub installs a private App only on the account that owns it. Transfer the App to Humans-Connexion under Advanced in the App settings, then ask an owner of Humans-Connexion to install it. To create another App under Humans-Connexion instead, stop usine and run usine replace-github-app. Open advanced settings: https://github.com/settings/apps/usine-andril/advanced",
     );
   });
 });
@@ -68,7 +68,7 @@ describe("accessProblemCopy", () => {
       {
         title: "GitHub rejected the credentials of App 12345",
         detail:
-          "GitHub answered: A JSON web token could not be decoded. The App was deleted, its private key was revoked, or this computer's clock is wrong. Check the clock first; otherwise, generate a private key in the App settings and follow the guide to replace the key.",
+          "GitHub answered: A JSON web token could not be decoded. The App was deleted, its private key was revoked, or this computer's clock is wrong. Check the clock first. Otherwise, stop usine and run usine replace-github-app, then in setup create another App, or paste the App's credentials with a new private key under I already have an App.",
         link: {
           label: "Open guide",
           url: "https://docs.usine.dev/guides/fix-github-access/#rejected-app-credentials",
@@ -126,7 +126,7 @@ describe("accessProblemCopy", () => {
     const notes = RepositoryName.make("carol/notes");
     assert.strictEqual(
       copyOf(AppOwnedByOtherAccount.make({ app, account: carol, repositories: [notes] })).detail,
-      "andril-huco owns the App, and carol owns carol/notes. GitHub installs a private App only on the account that owns it. Transfer the App to carol under Advanced in the App settings, then install it on carol.",
+      "andril-huco owns the App, and carol owns carol/notes. GitHub installs a private App only on the account that owns it. Transfer the App to carol under Advanced in the App settings, then install it on carol. To create another App under carol instead, stop usine and run usine replace-github-app.",
     );
   });
 

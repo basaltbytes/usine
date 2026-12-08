@@ -291,6 +291,7 @@ it.live(
                     _tag: "PersonalUnavailable",
                     message: "gh isn't signed in to github.com.",
                   },
+                  replaced: false,
                 },
               }),
             ),

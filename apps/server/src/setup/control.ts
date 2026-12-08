@@ -65,6 +65,11 @@ import {
 import { randomSecret, secretHash } from "../auth/crypto.ts";
 import { personalAccount, personalFailure } from "../github-identity.ts";
 import { AppManifest, ManifestRequest, ManifestResponse } from "./model.ts";
+import { SETUP_MARKER_PATH, hasReplacedApp, setAsideApp } from "./replace-app.ts";
+
+/** Why setup can't replace the App while the runtime uses it. */
+const RUNNING_APP =
+  "usine is running with this App. Stop usine, run usine replace-github-app in the instance folder, then run usine up.";
 
 /** What setup reads from the instance configuration. */
 export interface SetupConfiguration {
@@ -208,7 +213,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
     });
     return { owners, repositories };
   });
-  const marker = path.join(directory, ".usine/github-app-setup");
+  const marker = path.join(directory, SETUP_MARKER_PATH);
   const origin = auth.authentication.origin;
   const fileServices = Context.make(FileSystem.FileSystem, fs).pipe(Context.add(Path.Path, path));
   const credentials = loadLocalCredentials(directory).pipe(Effect.provideContext(fileServices));
@@ -458,11 +463,13 @@ const makeSetup = Effect.fn("Setup.make")(function* (
         return missing;
       }
       const personal = yield* personalOption(config.workers);
+      const replaced = yield* hasReplacedApp(directory).pipe(Effect.provideContext(fileServices));
       yield* Effect.logInfo("Setup offers a personal identity or a new GitHub App", {
         state: "NoApp",
         personal: personal._tag,
+        replaced,
       });
-      const choice: SetupState = { _tag: "NoApp", ...owners, personal };
+      const choice: SetupState = { _tag: "NoApp", ...owners, personal, replaced };
       return choice;
     }
     return yield* Effect.scoped(
@@ -658,6 +665,25 @@ const makeSetup = Effect.fn("Setup.make")(function* (
         }),
       ),
     ),
+    replaceApp: lock
+      .withPermit(
+        Effect.gen(function* () {
+          if (mode === "runtime") {
+            yield* Effect.logInfo("Setup refused to replace the GitHub App of the runtime");
+            return yield* authFailure(RUNNING_APP, 409);
+          }
+          const moved = yield* setAsideApp(directory).pipe(
+            Effect.provideContext(fileServices),
+            Effect.mapError(({ reason, message }) =>
+              authFailure(message, reason === "environment" ? 409 : 500),
+            ),
+          );
+          // Another request set the App aside first: setup already offers a new App.
+          if (Option.isNone(moved))
+            yield* Effect.logInfo("Setup found no GitHub App credentials to set aside");
+        }),
+      )
+      .pipe(Effect.withSpan("Setup.replaceApp")),
     restore: Effect.fn("Setup.restore")((source: string) =>
       lock.withPermit(
         Effect.gen(function* () {
@@ -709,6 +735,12 @@ export class Setup extends Context.Service<
       AuthError
     >;
     readonly exchange: (state: string, code: string) => Effect.Effect<void, AuthError>;
+    /**
+     * Moves the saved App credentials to a backup file in `.usine` and removes the App creation
+     * marker, so that `status` offers a new App. Fails with 409 while the runtime runs, or when
+     * `USINE_GITHUB_APP_ID` or `USINE_GITHUB_PRIVATE_KEY` sets the App.
+     */
+    readonly replaceApp: Effect.Effect<void, AuthError>;
     readonly restore: (source: string) => Effect.Effect<void, AuthError>;
   }
 >()("@usine/server/setup/control/Setup") {
