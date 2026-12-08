@@ -20,9 +20,9 @@ Single-context repo:
 
 ## Use glossary terms
 
-In your output (issue titles, refactor proposals, hypotheses, test names), name domain concepts with the terms in `CONTEXT.md`, not the synonyms it lists under _Avoid_.
+In your output (issue titles, refactor proposals, hypotheses, test names), name domain concepts with the terms in `CONTEXT.md`.
 
-If the concept isn't in the glossary, either you're inventing language the project doesn't use (reconsider) or the glossary has a gap (note it for `/domain-modeling`).
+If the concept isn't in the glossary, use a plain word for it and note the gap for `/domain-modeling`.
 
 ## ADRs that a change contradicts
 
