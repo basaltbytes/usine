@@ -8,8 +8,8 @@ import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import { ConfigurationRevisionNumber } from "@usine/config/configuration";
 import { AttentionKey } from "@usine/engine/attention";
-import { Effect, Schema } from "effect";
-import { BoardLaneId, BoardMove } from "../board.ts";
+import { Effect, Option, Schema } from "effect";
+import { BoardLaneId, BoardMove, IssueDraft } from "../board.ts";
 import type { ConfigurationInputs } from "../configuration/declarations.ts";
 import { LoopDraft } from "../configuration/loops/model.ts";
 import {
@@ -40,15 +40,30 @@ export const repositoryItemParams = {
   repository: repositoryPart,
   item: itemNumber,
 };
+export const repositoryParams = { owner: repositoryPart, repository: repositoryPart };
 export const attemptPayload = Schema.Struct({ attemptId: AttemptId });
 
 /** The failed Attempt whose Run closes with the operator's pick, and the picked Loop outcome. */
 export const outcomePickPayload = Schema.Struct({ attemptId: AttemptId, outcome: OutcomeName });
+const destinationLane = BoardLaneId.annotate({
+  description:
+    "The ID of a lane that accepts moves, such as `authored:Ready`, or the name of one such lane. The project read lists the lanes of its board.",
+});
 export const projectItemMovePayload = Schema.Struct({
   repository: RepositoryName,
-  toLane: BoardLaneId,
+  toLane: destinationLane,
 });
-export const laneMovePayload = Schema.Struct({ toLane: BoardLaneId });
+export const laneMovePayload = Schema.Struct({ toLane: destinationLane });
+export const issueCreationPayload = Schema.Struct({
+  title: IssueDraft.fields.title,
+  body: IssueDraft.fields.body.annotate({ description: "The issue body, in Markdown." }),
+  lane: Schema.optionalKey(
+    BoardLaneId.annotate({
+      description:
+        "The lane to place the issue in: the ID of a lane that accepts moves, such as `authored:Ready`, or the name of one such lane. usine applies the lane's labels, which can start a loop. Without it the issue has no labels.",
+    }),
+  ),
+});
 export const cycleBudgetResetPayload = Schema.Struct({ askId: CycleBudgetAskId });
 export const revisionParams = {
   number: Schema.FiniteFromString.pipe(Schema.decodeTo(ConfigurationRevisionNumber)),
@@ -80,6 +95,22 @@ export const projectItemMove = ({ params, payload }: ProjectItemRequest) =>
 export const repositoryItemMove = ({ params, payload }: RepositoryItemRequest) =>
   Effect.map(repositoryOf(params), (repository) =>
     BoardMove.make({ repository, item: params.item, toLane: payload.toLane }),
+  );
+
+export const issueDraftOf = ({
+  params,
+  payload,
+}: {
+  readonly params: Schema.Struct<typeof repositoryParams>["Type"];
+  readonly payload: typeof issueCreationPayload.Type;
+}) =>
+  Effect.map(repositoryOf(params), (repository) =>
+    IssueDraft.make({
+      repository,
+      title: payload.title,
+      body: payload.body,
+      lane: Option.fromUndefinedOr(payload.lane),
+    }),
   );
 
 /** The merge of the pull request that the path names by `owner`, `repository`, and `item`. */
@@ -134,6 +165,8 @@ const repositoryItemParamsOf = decodeParams(repositoryItemParams);
 const laneMovePayloadOf = decodePayload(laneMovePayload);
 const cycleBudgetResetPayloadOf = decodePayload(cycleBudgetResetPayload);
 const mergePayloadOf = decodePayload(PullRequestMergePayload);
+const repositoryParamsOf = decodeParams(repositoryParams);
+const issueCreationPayloadOf = decodePayload(issueCreationPayload);
 const upgradeRequestOf = decodePayload(UpgradeRequest);
 const nothing: Decode<void> = () => Effect.void;
 const loopDraftOf = decodePayload(LoopDraft);
@@ -174,6 +207,11 @@ const writeInputs: WriteInputDecoders = {
     Effect.flatMap(
       Effect.all({ params: repositoryItemParamsOf(raw), payload: laneMovePayloadOf(raw) }),
       repositoryItemMove,
+    ),
+  createIssue: (raw) =>
+    Effect.flatMap(
+      Effect.all({ params: repositoryParamsOf(raw), payload: issueCreationPayloadOf(raw) }),
+      issueDraftOf,
     ),
   mergePullRequest: (raw) =>
     Effect.flatMap(

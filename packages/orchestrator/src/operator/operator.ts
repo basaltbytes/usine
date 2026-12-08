@@ -114,7 +114,11 @@ import {
   BoardLaneNotFoundError as BoardLaneNotFound,
   type BoardLaneReadOnlyError,
   BoardLaneReadOnlyError as BoardLaneReadOnly,
-  type BoardMove,
+  BoardMove,
+  type BoardLaneId,
+  type BoardView,
+  IssueCreatedView,
+  type IssueDraft,
   type BoardProjectNotFoundError,
   BoardProjectNotFoundError as BoardProjectNotFound,
 } from "./board.ts";
@@ -197,6 +201,7 @@ interface ExecutingTargetErrors {
   readonly repository: never;
   readonly loop: LoopNotFoundError;
   readonly cycleBudgetAsk: EnginePersistenceError;
+  readonly boardLane: never;
 }
 /** A failure to read or save a member's walkthrough review marks. */
 export type WalkthroughReviewError =
@@ -607,6 +612,7 @@ const makeOperator = Effect.gen(function* () {
           onSome: (repository) => Effect.succeed(repositoryScope(instance, repository)),
         }),
       ),
+    boardLane: ({ lane }) => Effect.succeed(lane),
   });
   /** Resolves the target of `operation` with `input` and checks its permission. */
   const authorize = <K extends WriteOperation>(
@@ -869,6 +875,122 @@ const makeOperator = Effect.gen(function* () {
     return state;
   });
 
+  const readRepositoryBoard = Effect.fn("Operator.readRepositoryBoard")(function* (
+    instance: LoadedInstance,
+    name: RepositoryName,
+  ) {
+    const repository = boardRepositories(instance.config).find(
+      (candidate) => canonicalRepositoryName(candidate.name) === canonicalRepositoryName(name),
+    );
+    if (repository === undefined) {
+      return yield* BoardProjectNotFound.make({ repository: name });
+    }
+    const [storedItems, labelProjection] = yield* Effect.all(
+      [
+        reader
+          .list({ closedLimit: 0 })
+          .pipe(Effect.flatMap((runs) => readBoardItems(items, repository.name, runs))),
+        repositoryLabels.get(name),
+      ] as const,
+      { concurrency: "unbounded" },
+    );
+    // Place each card as the Board does, so the move records the lane that the card left.
+    const summaries = yield* reader.forItems(storedItems.map(({ itemKey }) => itemKey));
+    const runEvents = yield* readRunningEvents(reader, summaries);
+    const runWorkers = declaredWorkers(instance.config.workers);
+    const board = yield* projectBoard(
+      repository,
+      Option.match(labelProjection, {
+        onNone: () => [],
+        onSome: ({ labels }) => labels.map(({ name }) => name),
+      }),
+      storedItems,
+      // Placement reads no pause state, so these views leave every Loop unpaused.
+      summaries.map((summary) => runSummaryView(summary, new Set(), runWorkers)),
+      pools,
+      [],
+      new Map(),
+      new Map(),
+      runEvents,
+    );
+    return { board, storedItems };
+  });
+
+  const laneThatAcceptsMoves = Effect.fn("Operator.laneThatAcceptsMoves")(function* (
+    board: BoardView,
+    repository: RepositoryName,
+    lane: BoardLaneId,
+  ) {
+    const writable = board.lanes.filter((candidate) => candidate._tag === "WritableBoardLane");
+    const requested: string = lane;
+    const named = writable.filter(({ name }) => name === requested);
+    const target =
+      board.lanes.find(({ id }) => id === lane) ?? (named.length === 1 ? named[0] : undefined);
+    const refusal = { repository, lane, writable: writable.map(({ id }) => id) };
+    if (target === undefined) {
+      return yield* BoardLaneNotFound.make(refusal);
+    }
+    if (target._tag === "ReadOnlyBoardLane") {
+      return yield* BoardLaneReadOnly.make(refusal);
+    }
+    return target;
+  });
+
+  const planBoardMove = Effect.fn("Operator.planBoardMove")(function* (
+    instance: LoadedInstance,
+    move: BoardMove,
+  ) {
+    const { board, storedItems } = yield* readRepositoryBoard(instance, move.repository);
+    const source = board.lanes.find(({ items: laneItems }) =>
+      laneItems.some(({ items }) => items.some(({ number }) => number === move.item)),
+    );
+    const movedItem = storedItems.find(({ number }) => number === move.item);
+    if (source === undefined || movedItem === undefined) {
+      return yield* BoardItemNotFound.make({ repository: move.repository, item: move.item });
+    }
+    const target = yield* laneThatAcceptsMoves(board, move.repository, move.toLane);
+    return { board, source, movedItem, target };
+  });
+
+  const createIssue = Effect.fn("Operator.createIssue")(
+    function* (draft: IssueDraft) {
+      const instance = yield* instances.get;
+      yield* authorize(instance, "createIssue", draft);
+      yield* Effect.annotateCurrentSpan({ repository: draft.repository });
+      const { board } = yield* readRepositoryBoard(instance, draft.repository);
+      const labels = yield* Option.match(draft.lane, {
+        onNone: () => Effect.succeed<ReadonlyArray<string>>([]),
+        onSome: (lane) =>
+          Effect.map(
+            laneThatAcceptsMoves(board, draft.repository, lane),
+            (target) => labelMutationForBoardMove(board, target).add,
+          ),
+      });
+      const created = yield* github.createIssue(draft.repository, {
+        title: draft.title,
+        body: draft.body,
+        labels,
+      });
+      yield* polling.hint(
+        draft.repository,
+        ChangedIssue.make({ number: created.number, updatedAt: yield* DateTime.now }),
+        Option.none(),
+      );
+      yield* Effect.logInfo("Operator created an issue and queued its refresh", {
+        repository: draft.repository,
+        item: created.number,
+        labels: labels.join(", "),
+      });
+      return IssueCreatedView.make(created);
+    },
+    Effect.tapError((error) =>
+      Effect.logWarning("Issue creation rejected", {
+        errorTag: error._tag,
+        message: error.message,
+      }),
+    ),
+  );
+
   const moveBoardItem = Effect.fn("Operator.moveBoardItem")(
     function* (move: BoardMove) {
       const instance = yield* instances.get;
@@ -878,54 +1000,7 @@ const makeOperator = Effect.gen(function* () {
         item: move.item,
         lane: move.toLane,
       });
-      const repository = boardRepositories(instance.config).find(
-        ({ name }) => canonicalRepositoryName(name) === canonicalRepositoryName(move.repository),
-      );
-      if (repository === undefined) {
-        return yield* BoardProjectNotFound.make({ repository: move.repository });
-      }
-      const [storedItems, labelProjection] = yield* Effect.all(
-        [
-          reader
-            .list({ closedLimit: 0 })
-            .pipe(Effect.flatMap((runs) => readBoardItems(items, repository.name, runs))),
-          repositoryLabels.get(move.repository),
-        ] as const,
-        { concurrency: "unbounded" },
-      );
-      // Place each card as the Board does, so the move records the lane that the card left.
-      const summaries = yield* reader.forItems(storedItems.map(({ itemKey }) => itemKey));
-      const runEvents = yield* readRunningEvents(reader, summaries);
-      const runWorkers = declaredWorkers(instance.config.workers);
-      const board = yield* projectBoard(
-        repository,
-        Option.match(labelProjection, {
-          onNone: () => [],
-          onSome: ({ labels }) => labels.map(({ name }) => name),
-        }),
-        storedItems,
-        // Placement reads no pause state, so these views leave every Loop unpaused.
-        summaries.map((summary) => runSummaryView(summary, new Set(), runWorkers)),
-        pools,
-        [],
-        new Map(),
-        new Map(),
-        runEvents,
-      );
-      const source = board.lanes.find(({ items: laneItems }) =>
-        laneItems.some(({ items }) => items.some(({ number }) => number === move.item)),
-      );
-      const movedItem = storedItems.find(({ number }) => number === move.item);
-      if (source === undefined || movedItem === undefined) {
-        return yield* BoardItemNotFound.make({ repository: move.repository, item: move.item });
-      }
-      const target = board.lanes.find(({ id }) => id === move.toLane);
-      if (target === undefined) {
-        return yield* BoardLaneNotFound.make({ repository: move.repository, lane: move.toLane });
-      }
-      if (target._tag === "ReadOnlyBoardLane") {
-        return yield* BoardLaneReadOnly.make({ repository: move.repository, lane: move.toLane });
-      }
+      const { board, source, movedItem, target } = yield* planBoardMove(instance, move);
       const mutation = labelMutationForBoardMove(board, target);
       const movedAt = yield* DateTime.now;
       // Recorded before the write, so the Run reader never attributes the swap to an Agent.
@@ -1041,8 +1116,9 @@ const makeOperator = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan({ operation: request.operation });
     // An ask that is no longer open can't be requested.
     const targets: WriteTargets<
-      Omit<ExecutingTargetErrors, "cycleBudgetAsk"> & {
+      Omit<ExecutingTargetErrors, "cycleBudgetAsk" | "boardLane"> & {
         readonly cycleBudgetAsk: CycleBudgetResetRejectedError | EnginePersistenceError;
+        readonly boardLane: BoardMoveError;
       }
     > = {
       ...executingTargets(instance),
@@ -1054,6 +1130,18 @@ const makeOperator = Effect.gen(function* () {
             onSome: (repository) => Effect.succeed(repositoryScope(instance, repository)),
           }),
         ),
+      boardLane: ({ repository, lane, item }) =>
+        Option.match(item, {
+          onNone: () =>
+            Effect.flatMap(readRepositoryBoard(instance, repository), ({ board }) =>
+              laneThatAcceptsMoves(board, repository, lane),
+            ),
+          onSome: (number) =>
+            Effect.map(
+              planBoardMove(instance, BoardMove.make({ repository, item: number, toLane: lane })),
+              ({ target }) => target,
+            ),
+        }).pipe(Effect.map(({ id }) => id)),
     };
     return yield* resolveWriteRequest(readableTargets(targets), request);
   });
@@ -1074,6 +1162,7 @@ const makeOperator = Effect.gen(function* () {
     checkGitHubAccess,
     githubAccess,
     moveBoardItem,
+    createIssue,
     mergeCheck,
     mergePullRequest,
     githubChanges: (runId: RunId) =>
@@ -1138,6 +1227,7 @@ const makeSetupOperator = (errorTag: string) =>
       repository: () => unavailableTarget("repository"),
       loop: () => unavailableTarget("loop"),
       cycleBudgetAsk: () => unavailableTarget("cycle budget ask"),
+      boardLane: () => unavailableTarget("lane"),
     };
     const run = (runId: RunId) => ({ runId });
     const attempt = (runId: RunId, attemptId: AttemptId) => ({ runId, attemptId });
@@ -1197,6 +1287,9 @@ const makeSetupOperator = (errorTag: string) =>
         repository: move.repository,
         item: move.item,
         lane: move.toLane,
+      })),
+      createIssue: refuse("createIssue", (draft: IssueDraft) => ({
+        repository: draft.repository,
       })),
       pause: refuse("pause", loop),
       unpause: refuse("unpause", loop),
@@ -1339,6 +1432,7 @@ export class Operator extends Context.Service<
      * position and Loop matches. If the move can't be recorded, nothing is sent to GitHub.
      */
     readonly moveBoardItem: (move: BoardMove) => Effect.Effect<void, BoardMoveError>;
+    readonly createIssue: (draft: IssueDraft) => Effect.Effect<IssueCreatedView, BoardMoveError>;
     /**
      * Reads the pull request on GitHub with its Task and returns whether usine would merge it now,
      * with the method, or why it refuses. With `head`, a head that moved is a refusal too.

@@ -6,6 +6,7 @@ import { AppPermissionError } from "./access.ts";
 export const GitHubOperation = Schema.Literals([
   "configure-webhook",
   "create-check-run",
+  "create-issue",
   "create-repository-label",
   "delete-branch",
   "discover-installation",

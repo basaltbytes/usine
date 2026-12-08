@@ -89,7 +89,7 @@ const writerLayer = (
   writes: Array<ItemLabelMutation>,
   refuse: boolean,
 ): Layer.Layer<GitHubItemWriter> =>
-  Layer.succeed(GitHubItemWriter)({
+  Layer.mock(GitHubItemWriter)({
     updateLabels: (_repository, _item, mutation) =>
       refuse
         ? Effect.fail(

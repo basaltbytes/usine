@@ -63,6 +63,7 @@ import {
   MinimumPermission,
   needsMoreThanRead,
   permitsSomewhere,
+  issueDraftOf,
   projectItemMove,
   projectLoopOf,
   pullRequestMergeOf,
@@ -625,6 +626,14 @@ const handlers = HttpApiBuilder.group(
             lane: move.toLane,
           });
           return yield* fromOperator((operator) => operator.moveBoardItem(move)).pipe(acknowledge);
+        }),
+      )
+      .handle(
+        "createIssue",
+        Effect.fn("Http.createIssue")(function* ({ params, payload }) {
+          const draft = yield* invalidRequest(issueDraftOf({ params, payload }));
+          yield* Effect.annotateCurrentSpan({ repository: draft.repository });
+          return yield* fromOperator((operator) => operator.createIssue(draft));
         }),
       )
       .handle(

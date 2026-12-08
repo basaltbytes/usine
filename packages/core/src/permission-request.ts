@@ -308,6 +308,26 @@ const allowedBy = (allowance: Allowance, project: string) => {
 
 const firstLine = (text: string) => text.split("\n").find((line) => line.trim() !== "") ?? text;
 
+const decodeApiError = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ message: Schema.String })),
+);
+
+const decodeLinkedResult = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ url: Schema.String })),
+);
+
+const ranWith = (result: string) =>
+  Option.match(decodeLinkedResult(result), {
+    onNone: () => "Ran.",
+    onSome: ({ url }) => `Ran: ${url}`,
+  });
+
+const failureReason = (error: string) =>
+  Option.match(decodeApiError(error.slice(error.indexOf("\n") + 1)), {
+    onNone: () => firstLine(error),
+    onSome: ({ message }) => firstLine(message),
+  });
+
 /** Returns the outcome of `request` as one Markdown list item, for members. */
 export const outcomeLine = ({ call, state }: PermissionRequest): string => {
   const what = `- ${call.summary}: ${call.target}.`;
@@ -319,9 +339,9 @@ export const outcomeLine = ({ call, state }: PermissionRequest): string => {
     case "Allowed":
       return `${what} ${allowedBy(state.allowance, projectOf(call))}. Running.`;
     case "Ran":
-      return `${what} ${allowedBy(state.allowance, projectOf(call))}. Ran.`;
+      return `${what} ${allowedBy(state.allowance, projectOf(call))}. ${ranWith(state.result)}`;
     case "Failed":
-      return `${what} ${allowedBy(state.allowance, projectOf(call))}. Failed: ${firstLine(state.error)}`;
+      return `${what} ${allowedBy(state.allowance, projectOf(call))}. Failed: ${failureReason(state.error)}`;
     case "Interrupted":
       return `${what} ${allowedBy(state.allowance, projectOf(call))}. Interrupted before usine stored the outcome.`;
   }

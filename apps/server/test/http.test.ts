@@ -1107,11 +1107,19 @@ describe("operator HTTP API", () => {
         moveBoardItem: (move) => {
           if (move.toLane === "Ready")
             return Effect.fail(
-              BoardLaneNotFoundError.make({ repository: move.repository, lane: move.toLane }),
+              BoardLaneNotFoundError.make({
+                repository: move.repository,
+                lane: move.toLane,
+                writable: [],
+              }),
             );
           if (move.toLane === "proposed:ready")
             return Effect.fail(
-              BoardLaneReadOnlyError.make({ repository: move.repository, lane: move.toLane }),
+              BoardLaneReadOnlyError.make({
+                repository: move.repository,
+                lane: move.toLane,
+                writable: [],
+              }),
             );
           return Effect.sync(() => void (moved = move));
         },
@@ -1267,7 +1275,7 @@ describe("operator HTTP API", () => {
         const actual19 = yield* Effect.promise(() => unknownLane.json());
         assert.deepStrictEqual(actual19, {
           error: "BoardLaneNotFoundError",
-          message: 'Lane "Ready" was not found on the board.',
+          message: 'Lane "Ready" was not found on the board. No lane of the board accepts moves.',
         });
         const proposed = yield* Effect.promise(() =>
           rejectingApp.handler(

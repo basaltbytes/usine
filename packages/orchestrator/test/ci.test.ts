@@ -339,7 +339,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
         ),
       ),
   });
-  const writer = Layer.succeed(GitHubItemWriter)({
+  const writer = Layer.mock(GitHubItemWriter)({
     updateLabels: (_repository, item, mutation) =>
       Ref.update(mutations, (all) => [...all, { item, mutation }]).pipe(Effect.as([])),
   });

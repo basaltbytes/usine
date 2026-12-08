@@ -185,7 +185,7 @@ describe("Board self-writes", () => {
                 });
               }),
           };
-          const writer = Layer.succeed(GitHubItemWriter)({
+          const writer = Layer.mock(GitHubItemWriter)({
             updateLabels: (_repository, _item, mutation) =>
               Effect.gen(function* () {
                 labels = [...new Set([...labels, ...mutation.add])];

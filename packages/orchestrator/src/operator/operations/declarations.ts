@@ -5,8 +5,9 @@ import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import type { WorkerName } from "@usine/core/worker";
 import type { AttentionKey } from "@usine/engine/attention";
-import { Effect } from "effect";
-import type { BoardMove } from "../board.ts";
+import type { ItemNumber } from "@usine/core/item";
+import { Effect, Option } from "effect";
+import { type BoardLaneId, BoardMove, IssueDraft } from "../board.ts";
 import type { PullRequestMerge } from "../merge/merge.ts";
 
 /**
@@ -27,6 +28,7 @@ export interface WriteInputs {
   readonly intervene: RunId;
   readonly moveProjectItem: BoardMove;
   readonly moveBoardItem: BoardMove;
+  readonly createIssue: IssueDraft;
   readonly mergePullRequest: PullRequestMerge;
   /** Project-qualified, or a short name while it is unique. */
   readonly pause: LoopName;
@@ -60,6 +62,7 @@ export interface TargetErrors {
   readonly repository: unknown;
   readonly loop: unknown;
   readonly cycleBudgetAsk: unknown;
+  readonly boardLane: unknown;
 }
 
 /** Every lookup fails with `E`. */
@@ -78,6 +81,11 @@ export interface WriteTargets<E extends TargetErrors> {
   readonly cycleBudgetAsk: (
     askId: CycleBudgetAskId,
   ) => Effect.Effect<AccessScope, E["cycleBudgetAsk"]>;
+  readonly boardLane: (destination: {
+    readonly repository: RepositoryName;
+    readonly lane: BoardLaneId;
+    readonly item: Option.Option<ItemNumber>;
+  }) => Effect.Effect<BoardLaneId, E["boardLane"]>;
 }
 
 /** The lookup of `WriteTargets` that finds each write operation's target; `never` for none. */
@@ -92,8 +100,9 @@ export interface WriteLookups {
   readonly retryWithCurrentAgent: "run";
   readonly runAgain: "run";
   readonly intervene: "run";
-  readonly moveProjectItem: "repository";
-  readonly moveBoardItem: "repository";
+  readonly moveProjectItem: "repository" | "boardLane";
+  readonly moveBoardItem: "repository" | "boardLane";
+  readonly createIssue: "repository" | "boardLane";
   readonly mergePullRequest: "repository";
   readonly pause: "loop";
   readonly unpause: "loop";
@@ -160,14 +169,46 @@ const run: WriteResolver<RunId, "run"> = {
     Effect.map(targets.run(runId), (scope) => ({ target: `run ${runId}`, scope, input: runId })),
 };
 
-const boardMove: WriteResolver<BoardMove, "repository"> = {
+const boardMove: WriteResolver<BoardMove, "repository" | "boardLane"> = {
   permission: "operate",
   resolve: (move, targets) =>
-    Effect.map(targets.repository(move.repository), (scope) => ({
-      target: `${move.repository}#${move.item}`,
-      scope,
-      input: move,
-    })),
+    Effect.gen(function* () {
+      const scope = yield* targets.repository(move.repository);
+      const toLane = yield* targets.boardLane({
+        repository: move.repository,
+        lane: move.toLane,
+        item: Option.some(move.item),
+      });
+      return {
+        target: `${move.repository}#${move.item}`,
+        scope,
+        input: BoardMove.make({ ...move, toLane }),
+      };
+    }),
+};
+
+const issueCreation: WriteResolver<IssueDraft, "repository" | "boardLane"> = {
+  permission: "operate",
+  resolve: (draft, targets) =>
+    Effect.gen(function* () {
+      const scope = yield* targets.repository(draft.repository);
+      const lane = yield* Option.match(draft.lane, {
+        onNone: () => Effect.succeedNone,
+        onSome: (requested) =>
+          Effect.asSome(
+            targets.boardLane({
+              repository: draft.repository,
+              lane: requested,
+              item: Option.none(),
+            }),
+          ),
+      });
+      return {
+        target: `a new issue in ${draft.repository}: ${draft.title}`,
+        scope,
+        input: IssueDraft.make({ ...draft, lane }),
+      };
+    }),
 };
 
 const pullRequestMerge: WriteResolver<PullRequestMerge, "repository"> = {
@@ -223,6 +264,7 @@ export const writeDeclarations: WriteDeclarations = {
   intervene: { ...run, grantable: false },
   moveProjectItem: { ...boardMove, grantable: true },
   moveBoardItem: { ...boardMove, grantable: true },
+  createIssue: { ...issueCreation, grantable: false },
   // A merge changes the default branch; a member reads the diff before each one.
   mergePullRequest: { ...pullRequestMerge, grantable: false },
   pause: { ...loop, grantable: true },
