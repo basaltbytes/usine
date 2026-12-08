@@ -42,7 +42,7 @@ Agent PRs merge through you, one at a time:
 
 1. `gh pr view <n> --json mergeable,statusCheckRollup,labels,headRefOid` and read the fields. A piped `gh pr checks` exit code is not evidence.
 2. Confirm no finishing loop has a running attempt on the PR (`scripts/overview.sh` lists running attempts by item). Merging under a finisher wastes its run and can push after the merge.
-3. Read the whole source diff: `gh pr diff <n>`. Load `effect-ts` for Effect code and `code-review` for an independent second read of a large or security-sensitive PR. A new screen or a large redesign of one gets screenshots the human sees before the merge: Decisions, not merge. Smaller UI changes merge on the diff and get checked on the instance.
+3. Read the whole source diff: `gh pr diff <n>`. Load `effect-ts` for Effect code and `code-review` for an independent second read of a large or security-sensitive PR. UI changes merge on the diff and get checked on the instance.
 4. Merge with the repository's merge method. Then watch the default branch's workflows for that commit and retry transient failures once.
 5. Record the merge under Done with the issue it closed, and remove the PR from the watchlist.
 
