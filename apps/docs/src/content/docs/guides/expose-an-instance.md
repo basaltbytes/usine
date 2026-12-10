@@ -41,7 +41,7 @@ Publish the loopback listener over HTTPS at a canonical instance URL.
 
    See [Trusted proxies](/reference/configuration/settings/#trusted-proxies).
 
-5. If you use webhook hints, expose `/webhooks/github` with signature headers and the raw request body unchanged, and configure the public URL and secret under [Webhook hints](/reference/configuration/settings/#webhook-hints).
+5. If you use webhook hints, expose `/webhooks/github` with signature headers and the raw request body unchanged, and configure the public URL and secret under [Webhook hints](/reference/configuration/settings/#webhook-hints). Each plugin that declares a webhook receives its deliveries at `/webhooks/<plugin name>` in the same way; `github` is the only bundled plugin that has one.
 
 ## Check the result
 
