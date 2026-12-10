@@ -15,8 +15,9 @@ import {
   MachineProvider,
   SshUser,
   WorkerName,
+  MachineState,
+  MachineUnavailableReason,
 } from "@usine/core/worker";
-import { MachineState, MachineUnavailableReason } from "@usine/executor";
 import { type Brand, Effect, Schema } from "effect";
 
 /** A quota refusal that prevents a run's leased worker from creating its machine. */

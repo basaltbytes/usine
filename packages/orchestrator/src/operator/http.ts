@@ -110,8 +110,7 @@ import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
 import { WalkthroughReviewState } from "../walkthrough-review/model.ts";
-import { WorkerName } from "@usine/core/worker";
-import { ExecutorOperation, WorkerCapability } from "@usine/executor";
+import { WorkerName, ExecutorOperation, WorkerCapability } from "@usine/core/worker";
 import { type Brand, Effect, Match, Record, Schema, SchemaTransformation } from "effect";
 import {
   HttpApi,

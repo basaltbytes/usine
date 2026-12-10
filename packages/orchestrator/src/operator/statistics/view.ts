@@ -1,4 +1,3 @@
-import { MachineStarts } from "@usine/executor";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { BillingPool } from "@usine/core/agent/pool";
@@ -6,7 +5,7 @@ import { TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
-import { WorkerName } from "@usine/core/worker";
+import { WorkerName, MachineStarts } from "@usine/core/worker";
 import { type Brand, Effect, Schema } from "effect";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));

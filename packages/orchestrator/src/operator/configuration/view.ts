@@ -30,6 +30,7 @@ import {
   WorkerKind,
   WorkerName,
   WorkerRoot,
+  WorkerCapability,
 } from "@usine/core/worker";
 import { LaneItemState, LaneName } from "@usine/config/board";
 import { RegistryTag, WebPages } from "@usine/config/factory";
@@ -38,7 +39,6 @@ import { GitHubLabelName } from "@usine/core/label";
 import { LoopApproval, LoopPriority, PromptTemplate } from "@usine/config/loop";
 import { Project } from "@usine/config/project";
 import { Cron, TimeZone, Stream } from "@usine/config/trigger";
-import { WorkerCapability } from "@usine/executor";
 import { Source } from "@usine/expression/expression-engine";
 import { type Brand, Effect, Schema } from "effect";
 import { LabelPreflightFinding } from "../../label-preflight.ts";

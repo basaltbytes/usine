@@ -96,7 +96,7 @@ Envelopes include `PROTOCOL_VERSION` (7), which the transcript store uses to rea
 
 `@usine/core/upgrade` defines release versions, upgrade channels and modes, request timing, `UpgradeWait` (an idle upgrade that defers new attempts), and the durable helper outcome shared by configuration and operator surfaces. Rolled-back outcomes include `failureStage`: `install`, `health-check`, or `unknown` for records written before the helper recorded the stage.
 
-`@usine/core/worker` also exports `BoatSnapshotName` and `TailnetAddress`, which validate saved snapshot names and Tailscale IPv4 addresses.
+`@usine/core/worker` also exports `BoatSnapshotName` and `TailnetAddress`, which validate saved snapshot names and Tailscale IPv4 addresses. It also holds the executor values that views show: `WorkerCapability`, `ExecutorOperation`, `MachineState`, `MachineUnavailableReason`, and `MachineStarts` (accepted provider creations of a worker on one UTC day).
 
 `WorkerUnresponsive.unansweredProbes` records consecutive unanswered probes; older notices decode to 1. `WORKER_UNRESPONSIVE_PROBES` is the shared attention threshold of 3. The executor reports at that threshold so consumers can distinguish persistent outages from the first missed probe.
 
