@@ -1,3 +1,4 @@
+import { cardRuns } from "~/lib/testing/card";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { administratorPermissions } from "@usine/core/access";
@@ -9,9 +10,14 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { ItemKey } from "@usine/core/item";
 import { AttemptTask } from "@usine/core/attempt";
-import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
 import { AttemptView, RunDetailView, RunSummaryView, RunView } from "@usine/api/run";
-import { BoardItemLink, BoardTaskView, BoardView, WritableBoardLaneView } from "@usine/api/board";
+import {
+  BoardItemLink,
+  BoardTaskView,
+  BoardView,
+  WritableBoardLaneView,
+  boardTaskRuns,
+} from "@usine/api/board";
 import { DeskView } from "@usine/api/desk";
 import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
 import { Schema } from "effect";
@@ -55,7 +61,7 @@ const overview = () => {
     itemKey,
     title: "API task",
     items,
-    ...boardRunSummary(
+    ...cardRuns(
       boardTaskRuns(template).map((run) =>
         RunSummaryView.make({
           ...run,
@@ -65,7 +71,6 @@ const overview = () => {
         }),
       ),
       null,
-      items,
     ),
     run: null,
     loops: [],

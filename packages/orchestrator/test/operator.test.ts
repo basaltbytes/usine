@@ -174,7 +174,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { LabelPreflightFinding } from "@usine/api/needs";
-import { BoardLaneId, BoardMove } from "@usine/api/board";
+import { BoardLaneId, BoardMove, boardTaskRuns } from "@usine/api/board";
 import {
   ColdTranscriptRequest,
   EarlierTranscriptRequest,
@@ -206,7 +206,6 @@ import {
 } from "./support/github-access.ts";
 import {
   BackendUnavailableError,
-  boardTaskRuns,
   isWriteOperation,
   Operator,
   OperatorObservation,

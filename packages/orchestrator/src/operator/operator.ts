@@ -1415,7 +1415,7 @@ export class Operator extends Context.Service<
 export { CiNotPassedError } from "../ci.ts";
 export { MergeRefusedError } from "./errors.ts";
 export { LoopNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
-export { boardRunSummary, boardTaskRuns } from "./board/projection.ts";
+export { boardRunSummary } from "./board/projection.ts";
 export {
   BoardProjectNotFoundError,
   BoardItemNotFoundError,

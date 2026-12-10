@@ -1,3 +1,4 @@
+import { cardRuns } from "~/lib/testing/card";
 import { BillingPool } from "@usine/core/agent/pool";
 import { HandedOff } from "@usine/core/run/state";
 import { administratorPermissions } from "@usine/core/access";
@@ -42,7 +43,6 @@ import { RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
 import { ApprovalSource } from "@usine/core/run/approval";
 import { WorkerName } from "@usine/core/worker";
-import { boardRunSummary } from "@usine/orchestrator/operator";
 import {
   AgentFailureView,
   ApprovalView,
@@ -188,7 +188,7 @@ const overviewWith = (members: readonly [BoardItemLink, ...Array<BoardItemLink>]
                   labels: [],
                   items: members,
                   pullRequest: null,
-                  ...boardRunSummary([], null, members),
+                  ...cardRuns([], null),
                   run: null,
                   needsYou: false,
                   conflicting: false,

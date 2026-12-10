@@ -1,15 +1,7 @@
 import { LoopName } from "@usine/core/loop";
 import { isSettledItemState } from "@usine/config/board";
 import { RunStateTag, RunSummaryView } from "@usine/api/run";
-import { BoardItemLink, BoardTaskView } from "@usine/api/board";
-
-/** Returns the retained card summaries in run-opening order. Full history is on task detail. */
-export const boardTaskRuns = (
-  task: Pick<BoardTaskView, "run" | "runContext">,
-): ReadonlyArray<RunSummaryView> =>
-  [...task.runContext, ...(task.run === null ? [] : [task.run])].sort(
-    (a, b) => a.openedAt.localeCompare(b.openedAt) || a.id.localeCompare(b.id),
-  );
+import { BoardItemLink } from "@usine/api/board";
 
 /** Summarizes task history while retaining runs that affect current actions and status. */
 export const boardRunSummary = (

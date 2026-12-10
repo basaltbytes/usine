@@ -109,6 +109,14 @@ export class BoardTaskView extends Schema.Class<
   usage: TaskUsageView,
 }) {}
 
+/** Returns the runs that a card retains, in run-opening order. Full history is on task detail. */
+export const boardTaskRuns = (
+  task: Pick<BoardTaskView, "run" | "runContext">,
+): ReadonlyArray<RunSummaryView> =>
+  [...task.runContext, ...(task.run === null ? [] : [task.run])].sort(
+    (a, b) => a.openedAt.localeCompare(b.openedAt) || a.id.localeCompare(b.id),
+  );
+
 const BoardLaneViewFields = {
   id: BoardLaneId,
   name: LaneName,

@@ -1,10 +1,10 @@
+import { cardRuns } from "~/lib/testing/card";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanstack/react-router";
 import { TurnSource } from "@usine/core/conversation";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
-import { boardRunSummary, boardTaskRuns } from "@usine/orchestrator/operator";
-import { BoardItemLink, BoardTaskView } from "@usine/api/board";
+import { BoardItemLink, BoardTaskView, boardTaskRuns } from "@usine/api/board";
 import { DeskView, RunFailedView, StalledItemView } from "@usine/api/desk";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -158,10 +158,9 @@ const stalledBoard = () => {
       task.number === 42
         ? BoardTaskView.make({
             ...task,
-            ...boardRunSummary(
+            ...cardRuns(
               boardTaskRuns(task).filter(({ state }) => state !== "Running" && state !== "Waiting"),
               null,
-              task.items,
             ),
           })
         : task,

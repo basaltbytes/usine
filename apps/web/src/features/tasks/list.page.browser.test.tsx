@@ -1,10 +1,10 @@
+import { boardTaskRuns } from "@usine/api/board";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { boardTaskRuns } from "@usine/orchestrator/operator";
 import { DeskView } from "@usine/api/desk";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";

@@ -13,7 +13,7 @@ import {
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
 } from "@usine/api/board";
-import { boardTaskRuns } from "./board/projection.ts";
+import { boardTaskRuns } from "@usine/api/board";
 import {
   accessNeedRevision,
   accessRevisionRepositories,

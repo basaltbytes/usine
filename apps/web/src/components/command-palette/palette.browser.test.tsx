@@ -1,7 +1,7 @@
+import { boardTaskRuns } from "@usine/api/board";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { AttemptTask } from "@usine/core/attempt";
-import { boardTaskRuns } from "@usine/orchestrator/operator";
 import { RunSummaryView, AttemptSummaryView, AttemptView, RunView } from "@usine/api/run";
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";

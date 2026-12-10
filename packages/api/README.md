@@ -16,7 +16,7 @@ The package depends only on `@usine/core` and `effect`, and imports no Node or p
 | `@usine/api/providers` | `ProviderApi`, the provider connection group: `ProviderStatus`, `ProviderTarget`, `ProviderLoginView` with `ProviderLoginState`, and the request bodies |
 | `@usine/api/operator` | `OperatorApi` with its `operator`, `conversation`, and `walkthrough` groups; `OperatorHttpPolicy`, the middleware that a server provides and a client ignores; `OperatorHttpError` and the refusals of reloads and configuration writes; the request parameters and payloads |
 | `@usine/api/overview` | `FactoryOverview` and `ProjectView` |
-| `@usine/api/board` | The board of a project: `BoardView`, its lanes, tasks, and item links |
+| `@usine/api/board` | The board of a project: `BoardView`, its lanes, tasks, and item links; `boardTaskRuns`, the runs that a card retains in run-opening order |
 | `@usine/api/task` | `TaskView`, `ItemView`, and the pull request merge views |
 | `@usine/api/run` | The run views: summaries, details, attempts, failures, pages, GitHub changes, and usage |
 | `@usine/api/transcript` | The transcript page of a run and the requests that read it |

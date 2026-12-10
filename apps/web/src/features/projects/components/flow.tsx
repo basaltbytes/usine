@@ -1,4 +1,4 @@
-import { boardTaskRuns } from "@usine/orchestrator/operator";
+import { boardTaskRuns } from "@usine/api/board";
 import type { BoardLaneId, BoardLaneView } from "@usine/api/board";
 import type { LoopView } from "@usine/api/overview";
 import type { RunView } from "@usine/api/run";

@@ -1,4 +1,4 @@
-import { boardTaskRuns } from "@usine/orchestrator/operator";
+import { boardTaskRuns } from "@usine/api/board";
 import { CiHandoffLine } from "~/components/runs/ci";
 import { RepositoryMark } from "~/components/repository-mark";
 import type { ProjectId } from "@usine/core/project";

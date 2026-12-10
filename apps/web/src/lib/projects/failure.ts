@@ -1,5 +1,5 @@
+import { boardTaskRuns } from "@usine/api/board";
 import type { Harness } from "@usine/core/agent/brain";
-import { boardTaskRuns } from "@usine/orchestrator/operator";
 import { isSettledItemState } from "@usine/core/project";
 import type { BoardTaskView } from "@usine/api/board";
 import type { RunSummaryView } from "@usine/api/run";

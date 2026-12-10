@@ -1,3 +1,4 @@
+import { cardRuns } from "~/lib/testing/card";
 import { projectQuery } from "~/features/projects/queries";
 import { projectId } from "~/lib/overview";
 import { administratorPermissions } from "@usine/core/access";
@@ -8,7 +9,6 @@ import { Schema } from "effect";
 import { StateLaneSource, LaneName } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { ItemKey, ItemNumber } from "@usine/core/item";
-import { boardRunSummary } from "@usine/orchestrator/operator";
 import { DeskView } from "@usine/api/desk";
 import {
   BoardItemLink,
@@ -74,7 +74,7 @@ const manyTasks = (count: number): ReadonlyArray<BoardTaskView> => {
       ...template,
       ...item,
       items: [item],
-      ...boardRunSummary([], null, [item]),
+      ...cardRuns([], null),
       run: null,
       pullRequest: null,
     });

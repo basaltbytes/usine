@@ -1,3 +1,4 @@
+import { cardRuns } from "~/lib/testing/card";
 import { catalog } from "@usine/agents/harness";
 import { BillingPool, declaredPool } from "@usine/core/agent/pool";
 import {
@@ -16,7 +17,6 @@ import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
 import {
   AgentFailureView,
   AttemptView,
@@ -46,6 +46,7 @@ import {
   LabelView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
+  boardTaskRuns,
 } from "@usine/api/board";
 import { LoopView, ProjectView, ReadyOverview } from "@usine/api/overview";
 
@@ -234,7 +235,7 @@ const task = (
       current.kind === "pr" && (state === "pr-open" || state === "pr-merged")
         ? BoardPullRequestView.make({ number: current.number, url: current.url, state })
         : null,
-    ...boardRunSummary(runs, preferred ?? null, members),
+    ...cardRuns(runs, preferred ?? null),
     run: preferred ?? null,
     needsYou: runs.some(needsYou),
     conflicting: extra.conflicting ?? false,
@@ -461,7 +462,7 @@ export const boardOverviewResolved = () =>
     );
     return BoardTaskView.make({
       ...task,
-      ...boardRunSummary(runs, null, task.items),
+      ...cardRuns(runs, null),
       run: null,
       needsYou: false,
     });
@@ -500,7 +501,7 @@ export const boardOverviewUntimed = () =>
     ]);
     return BoardTaskView.make({
       ...task,
-      ...boardRunSummary([untimed], untimed, task.items),
+      ...cardRuns([untimed], untimed),
       run: untimed,
       usage: taskUsageOf([untimed]),
     });
@@ -537,7 +538,7 @@ export const boardOverviewDocumented = () =>
       ...task,
       title,
       items,
-      ...boardRunSummary([finished], finished, items),
+      ...cardRuns([finished], finished),
       run: finished,
       usage: taskUsageOf([finished], [pool("claudePlan", 1284000, 12.62, true)]),
     });

@@ -1,10 +1,10 @@
+import { cardRuns } from "~/lib/testing/card";
 import { CardFrame } from "./frame";
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
 import { CiHandoff } from "@usine/core/ci";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunLine } from "./run-line";
-import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { AttemptNumber, AttemptId } from "@usine/core/attempt";
 import { AgentName } from "@usine/core/agent";
@@ -37,6 +37,7 @@ import {
   BoardView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
+  boardTaskRuns,
 } from "@usine/api/board";
 import {
   ClosedUnchangedView,
@@ -147,7 +148,7 @@ const itemWithRun = (
     state: "issue-open",
     labels: [],
     pullRequest: null,
-    ...boardRunSummary([run], run, items),
+    ...cardRuns([run], run),
     run,
     needsYou: state === "Failed",
     conflicting: false,
@@ -168,7 +169,7 @@ describe("Board Run failure copy", () => {
       itemFailure(
         BoardTaskView.make({
           ...card,
-          ...boardRunSummary([...boardTaskRuns(card), review], review, card.items),
+          ...cardRuns([...boardTaskRuns(card), review], review),
           run: review,
         }),
         (harness) => harness,
@@ -180,7 +181,7 @@ describe("Board Run failure copy", () => {
       itemFailure(
         BoardTaskView.make({
           ...card,
-          ...boardRunSummary([...boardTaskRuns(card), resolved], resolved, card.items),
+          ...cardRuns([...boardTaskRuns(card), resolved], resolved),
           run: resolved,
         }),
         (harness) => harness,
@@ -191,7 +192,7 @@ describe("Board Run failure copy", () => {
       itemFailure(
         BoardTaskView.make({
           ...card,
-          ...boardRunSummary([resolved], resolved, card.items),
+          ...cardRuns([resolved], resolved),
           run: resolved,
         }),
         (harness) => harness,
@@ -370,7 +371,7 @@ describe("Board flow arrows", () => {
           BoardTaskView.make({
             ...card,
             loops: [],
-            ...boardRunSummary([waiting], waiting, card.items),
+            ...cardRuns([waiting], waiting),
             run: waiting,
           }),
         ]),
@@ -413,7 +414,7 @@ describe("Board card stall note", () => {
     ...suppressed,
     ...canceledLink,
     items: [canceledLink],
-    ...boardRunSummary([canceledRun], canceledRun, [canceledLink]),
+    ...cardRuns([canceledRun], canceledRun),
     run: canceledRun,
     needsYou: false,
   });
@@ -422,7 +423,7 @@ describe("Board card stall note", () => {
     ...suppressed,
     ...pausedLink,
     items: [pausedLink],
-    ...boardRunSummary([], null, [pausedLink]),
+    ...cardRuns([], null),
     run: null,
     needsYou: false,
   });
@@ -449,7 +450,7 @@ describe("Board card stall note", () => {
     ...suppressed,
     ...heldLink,
     items: [heldLink],
-    ...boardRunSummary([heldRun], heldRun, [heldLink]),
+    ...cardRuns([heldRun], heldRun),
     run: heldRun,
     needsYou: false,
   });

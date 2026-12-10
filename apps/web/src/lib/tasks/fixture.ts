@@ -1,3 +1,4 @@
+import { cardRuns } from "~/lib/testing/card";
 import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
 import { LabelLaneSource, LaneName, StateLaneSource } from "@usine/core/project";
 import { GitHubLabelName } from "@usine/core/label";
@@ -12,7 +13,6 @@ import { RunId } from "@usine/core/run";
 import { RunAgain } from "@usine/core/run/again";
 import { ApprovalSource } from "@usine/core/run/approval";
 import { WorkerName } from "@usine/core/worker";
-import { boardRunSummary } from "@usine/orchestrator/operator";
 import {
   AgentFailureView,
   ApprovalView,
@@ -296,7 +296,7 @@ const card = (task: TaskView) => {
     labels: current.labels,
     items,
     pullRequest: null,
-    ...boardRunSummary([...runs].reverse(), runs[0] ?? null, items),
+    ...cardRuns([...runs].reverse(), runs[0] ?? null),
     run: runs[0] ?? null,
     needsYou: task.needsYou,
     conflicting: current.conflicting,

@@ -1,6 +1,6 @@
+import { cardRuns } from "~/lib/testing/card";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
-import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
 import {
   AwaitingPollView,
   ClosedUnchangedView,
@@ -11,7 +11,7 @@ import {
   StalledItemView,
   SuppressedForOperatorView,
 } from "@usine/api/desk";
-import { BoardTaskView } from "@usine/api/board";
+import { BoardTaskView, boardTaskRuns } from "@usine/api/board";
 import { RunSummaryView } from "@usine/api/run";
 import { Option } from "effect";
 import { assert, describe, it } from "vitest";
@@ -81,7 +81,7 @@ describe("Tasks list model", () => {
       task.number === 18
         ? BoardTaskView.make({
             ...task,
-            ...boardRunSummary(
+            ...cardRuns(
               boardTaskRuns(task).map((run) =>
                 RunSummaryView.make({
                   ...run,
@@ -91,7 +91,6 @@ describe("Tasks list model", () => {
                 }),
               ),
               task.run,
-              task.items,
             ),
           })
         : task,
@@ -226,12 +225,8 @@ describe("Tasks list model", () => {
     const withAudit = (overview: ReturnType<typeof boardOverview>) =>
       changeTasks(overview, (task) => {
         if (task.number !== 28) return task;
-        const review = lastRunOf(task);
-        const audit = auditOf(review);
-        return BoardTaskView.make({
-          ...task,
-          ...boardRunSummary([audit, ...boardTaskRuns(task)], task.run, task.items),
-        });
+        // The card doesn't retain the resolved audit failure; it only counts it.
+        return BoardTaskView.make({ ...task, runCount: task.runCount + 1 });
       });
     /** Returns the desk's stall list for `overview`; #28's failures are on the same Item, so they
      * are ordered by Loop name, audit first. */
@@ -287,14 +282,13 @@ describe("Tasks list model", () => {
       task.number === 31
         ? BoardTaskView.make({
             ...task,
-            ...boardRunSummary(
+            ...cardRuns(
               boardTaskRuns(task).map((run) =>
                 run.state === "Running"
                   ? RunSummaryView.make({ ...run, state: "Queued", attempts: [], canCancel: true })
                   : run,
               ),
               task.run,
-              task.items,
             ),
           })
         : task,

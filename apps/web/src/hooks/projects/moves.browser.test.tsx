@@ -1,3 +1,4 @@
+import { cardRuns } from "~/lib/testing/card";
 import { invalidateChanges } from "~/lib/changes";
 import { ChangeNotice } from "@usine/api/changes";
 import { administratorPermissions } from "@usine/core/access";
@@ -7,7 +8,6 @@ import { LabelLaneSource, LaneName, StateLaneSource } from "@usine/core/project"
 import { GitHubLabelName } from "@usine/core/label";
 import { ItemKey, ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
-import { boardRunSummary } from "@usine/orchestrator/operator";
 import {
   BoardItemLink,
   BoardLaneId,
@@ -84,7 +84,7 @@ const overview = (
                     labels: [label, ...additionalLabels.map((name) => GitHubLabelName.make(name))],
                     items: [link],
                     pullRequest: null,
-                    ...boardRunSummary([], null, [link]),
+                    ...cardRuns([], null),
                     run: null,
                     needsYou: false,
                     conflicting: false,
