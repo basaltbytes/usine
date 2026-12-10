@@ -5,7 +5,7 @@ import { Message, MessageCode } from "@usine/core/message";
 import type { Access, Session } from "~/lib/permissions";
 
 /** The `can` of an instance admin: every entry allowed. */
-export const adminCan: InstanceCan = {
+const adminCan: InstanceCan = {
   members: allowed,
   addMember: allowed,
   removeMember: allowed,
@@ -61,7 +61,7 @@ const refusedHere = refused(
  * The access of a member who isn't an instance admin: `grants`, and every instance entry refused
  * except their tokens and, with operate on the instance, talking to the supervisor.
  */
-export const memberAccess = (grants: ReadonlyArray<PermissionGrant>): Access => ({
+const memberAccess = (grants: ReadonlyArray<PermissionGrant>): Access => ({
   permissions: grants,
   grantable: grants,
   can: {

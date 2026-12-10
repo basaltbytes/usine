@@ -43,7 +43,7 @@ const unread: Can = refused(
 );
 
 /** The access of a member whose session hasn't loaded: no permission, and every entry refused. */
-export const noAccess: Access = {
+const noAccess: Access = {
   permissions: [],
   grantable: [],
   can: {
