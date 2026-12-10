@@ -1,9 +1,27 @@
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import {
   AccessProblem,
+  AppCredentialsRejected,
+  AppIdentity,
+  AppInstallationRequested,
+  AppInstallationSuspended,
+  AppInstalledMoreThanOnce,
+  AppNotInstalled,
+  AppOwnedByOtherAccount,
+  AppPermissionsMissing,
+  AppPermissionsNotAccepted,
+  AppRepositoryNotSelected,
+  GitHubAccount,
+  InstallationSummary,
+  RepositoryNotFound,
+  RepositoryRenamed,
+} from "@usine/api/github";
+import type { GitHubAccount as GitHubAccountRecord } from "@usine/github/account";
+import {
+  type AccessProblem as AccessProblemRecord,
   type AccessReport,
+  type AppIdentity as AppIdentityRecord,
   accessProblemKey,
-  problemRepositories,
 } from "@usine/github/diagnosis";
 import { DateTime, Match, Option, Schema } from "effect";
 import {
@@ -12,7 +30,8 @@ import {
   type RefusalFacts,
 } from "../../github-access/github-access.ts";
 import type { LabelPreflightFinding } from "../../label-preflight.ts";
-import { isTokenUnavailable, type RepositoryPollFailure } from "../../polling/model.ts";
+import type { RepositoryPollFailure } from "../../polling/model.ts";
+import { isTokenUnavailable } from "../../polling/token.ts";
 import { GitHubAccessCheckFailedNeed, GitHubAccessNeed, type NeedView } from "../need.ts";
 import { ReadyOverview } from "../overview/view.ts";
 import { GitHubAccessView } from "./view.ts";
@@ -20,11 +39,112 @@ import { GitHubAccessView } from "./view.ts";
 /** The failed checks in a row after which Needs attention says that checks fail. */
 const FAILING_AFTER = 3;
 
+/** Returns the contract's copy of `account`, a record of `@usine/github`. */
+export const gitHubAccountView = ({ login, type }: GitHubAccountRecord): GitHubAccount =>
+  GitHubAccount.make({ login, type });
+
+const appIdentityView = ({ slug, owner, settingsUrl, installUrl }: AppIdentityRecord) =>
+  AppIdentity.make({ slug, owner: gitHubAccountView(owner), settingsUrl, installUrl });
+
+/** Returns the contract's copy of `problem`, a record of `@usine/github`. */
+export const accessProblemView = (problem: AccessProblemRecord): AccessProblem =>
+  Match.valueTags(problem, {
+    AppCredentialsRejected: ({ appId, status, reason }): AccessProblem =>
+      AppCredentialsRejected.make({ appId, status, reason }),
+    AppNotInstalled: ({ app, account, repositories }): AccessProblem =>
+      AppNotInstalled.make({
+        app: appIdentityView(app),
+        account: gitHubAccountView(account),
+        repositories,
+      }),
+    AppOwnedByOtherAccount: ({ app, account, repositories }): AccessProblem =>
+      AppOwnedByOtherAccount.make({
+        app: appIdentityView(app),
+        account: gitHubAccountView(account),
+        repositories,
+      }),
+    AppInstallationRequested: ({
+      app,
+      account,
+      requester,
+      requestedAt,
+      repositories,
+    }): AccessProblem =>
+      AppInstallationRequested.make({
+        app: appIdentityView(app),
+        account: gitHubAccountView(account),
+        requester,
+        requestedAt,
+        repositories,
+      }),
+    AppInstalledMoreThanOnce: ({ app, installations }): AccessProblem =>
+      AppInstalledMoreThanOnce.make({
+        app: appIdentityView(app),
+        installations: installations.map(({ account, settingsUrl, repositories }) =>
+          InstallationSummary.make({
+            account: gitHubAccountView(account),
+            settingsUrl,
+            repositories,
+          }),
+        ),
+      }),
+    AppInstallationSuspended: ({
+      app,
+      account,
+      settingsUrl,
+      suspendedBy,
+      suspendedAt,
+    }): AccessProblem =>
+      AppInstallationSuspended.make({
+        app: appIdentityView(app),
+        account: gitHubAccountView(account),
+        settingsUrl,
+        suspendedBy,
+        suspendedAt,
+      }),
+    AppPermissionsMissing: ({ app, missing }): AccessProblem =>
+      AppPermissionsMissing.make({ app: appIdentityView(app), missing }),
+    AppPermissionsNotAccepted: ({ app, account, settingsUrl, missing }): AccessProblem =>
+      AppPermissionsNotAccepted.make({
+        app: appIdentityView(app),
+        account: gitHubAccountView(account),
+        settingsUrl,
+        missing,
+      }),
+    AppRepositoryNotSelected: ({ app, repository, account, settingsUrl }): AccessProblem =>
+      AppRepositoryNotSelected.make({
+        app: appIdentityView(app),
+        repository,
+        account: gitHubAccountView(account),
+        settingsUrl,
+      }),
+    RepositoryRenamed: ({ repository, current }): AccessProblem =>
+      RepositoryRenamed.make({ repository, current }),
+    RepositoryNotFound: ({ repository, ownerMissing }): AccessProblem =>
+      RepositoryNotFound.make({ repository, ownerMissing }),
+  });
+
+/** The registry repositories a problem names; empty for a problem that affects every repository. */
+export const problemRepositories = (problem: AccessProblem): ReadonlyArray<RepositoryName> =>
+  Match.valueTags(problem, {
+    AppCredentialsRejected: () => [],
+    AppNotInstalled: ({ repositories }) => repositories,
+    AppOwnedByOtherAccount: ({ repositories }) => repositories,
+    AppInstallationRequested: ({ repositories }) => repositories,
+    AppInstalledMoreThanOnce: () => [],
+    AppInstallationSuspended: () => [],
+    AppPermissionsMissing: () => [],
+    AppPermissionsNotAccepted: () => [],
+    AppRepositoryNotSelected: ({ repository }) => [repository],
+    RepositoryRenamed: ({ repository }) => [repository],
+    RepositoryNotFound: ({ repository }) => [repository],
+  });
+
 /** Returns the view of `report`. */
 export const gitHubAccessView = (report: AccessReport): GitHubAccessView =>
   GitHubAccessView.make({
     checkedAt: DateTime.formatIso(report.checkedAt),
-    problems: report.problems,
+    problems: report.problems.map(accessProblemView),
   });
 
 /** Returns one need for each problem of `report`, in the report's order. */
@@ -33,7 +153,10 @@ export const accessNeeds = (report: Option.Option<AccessReport>): ReadonlyArray<
     onNone: () => [],
     onSome: ({ problems }) =>
       problems.map((problem) =>
-        GitHubAccessNeed.make({ id: `github-access:${accessProblemKey(problem)}`, problem }),
+        GitHubAccessNeed.make({
+          id: `github-access:${accessProblemKey(problem)}`,
+          problem: accessProblemView(problem),
+        }),
       ),
   });
 

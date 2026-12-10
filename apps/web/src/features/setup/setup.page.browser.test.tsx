@@ -12,15 +12,16 @@ import { Harness } from "@usine/core/agent/brain";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
-import { GitHubAccount } from "@usine/github/account";
 import {
   AppCredentialsRejected,
+  AppId,
   AppIdentity,
   AppNotInstalled,
   AppOwnedByOtherAccount,
   AppRepositoryNotSelected,
-} from "@usine/github/diagnosis";
-import { AppId, AppSlug } from "@usine/github/github-app";
+  AppSlug,
+  GitHubAccount,
+} from "@usine/api/github";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { TextTooltipProvider } from "~/components/text-tooltip";

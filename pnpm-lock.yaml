@@ -189,6 +189,9 @@ importers:
       '@usine/agents':
         specifier: workspace:*
         version: link:../../packages/agents
+      '@usine/api':
+        specifier: workspace:*
+        version: link:../../packages/api
       '@usine/config':
         specifier: workspace:*
         version: link:../../packages/config
@@ -289,6 +292,9 @@ importers:
       '@tanstack/react-virtual':
         specifier: ^3.14.28
         version: 3.14.28(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@usine/api':
+        specifier: workspace:*
+        version: link:../../packages/api
       '@usine/config':
         specifier: workspace:*
         version: link:../../packages/config

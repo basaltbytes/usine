@@ -1,8 +1,6 @@
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerKind, WorkerName, WriterLogin } from "@usine/core/worker";
-import { GitHubAccount } from "@usine/github/account";
-import { AccessProblem } from "@usine/github/diagnosis";
-import { TokenSource, WorkflowAccess } from "@usine/github/identity";
+import { AccessProblem, GitHubAccount, TokenSource, WorkflowAccess } from "@usine/api/github";
 import { type Brand, Schema } from "effect";
 
 /** The registry before the App exists: its repositories, and the account that owns each. */

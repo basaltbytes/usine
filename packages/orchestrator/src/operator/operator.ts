@@ -1609,6 +1609,7 @@ export {
   WorkerSummaryView,
 } from "./configuration/summary.ts";
 export { configurationRevisionView, configurationSummary } from "./configuration/projection.ts";
+export { accessProblemView, gitHubAccountView } from "./github-access/projection.ts";
 export {
   WorkerSilentView,
   ProviderRetryingView,

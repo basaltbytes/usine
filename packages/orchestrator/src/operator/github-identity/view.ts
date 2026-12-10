@@ -1,6 +1,5 @@
 import { WriterLogin } from "@usine/core/worker";
-import { AppSlug } from "@usine/github/github-app";
-import { TokenSource } from "@usine/github/identity";
+import { AppSlug, TokenSource } from "@usine/api/github";
 import { Schema } from "effect";
 
 /** An instance that acts on GitHub as its GitHub App. */

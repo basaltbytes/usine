@@ -1,6 +1,8 @@
 import {
+  accessProblemView,
   ConfigurationEditor,
   type ConfigurationEditorError,
+  gitHubAccountView,
   type PersonalOption,
   type SetupIdentityOutcome,
   type SetupState,
@@ -211,7 +213,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
       logins: owners.map(({ login }) => login),
       types: owners.map(({ type }) => type),
     });
-    return { owners, repositories };
+    return { owners: owners.map(gitHubAccountView), repositories };
   });
   const marker = path.join(directory, SETUP_MARKER_PATH);
   const origin = auth.authentication.origin;
@@ -477,7 +479,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
         const context = yield* Layer.build(inspectorLayer(loaded.success));
         const repositories = yield* registry;
         const report = yield* Context.get(context, GitHubAccessInspector).inspect(repositories);
-        const { problems } = report;
+        const problems = Arr.map(report.problems, accessProblemView);
         const signIn = (yield* auth.store.members).length === 0;
         const state: SetupState =
           stopsSetup(report, repositories) && Arr.isReadonlyArrayNonEmpty(problems)
@@ -488,7 +490,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
         yield* Effect.logInfo("GitHub App setup inspected access", {
           appId: loaded.success.appId,
           state: state._tag,
-          problems: problems.map(accessProblemKey),
+          problems: report.problems.map(accessProblemKey),
           covered: report.covered.length,
         });
         return state;

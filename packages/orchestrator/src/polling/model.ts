@@ -1,5 +1,4 @@
 import { RepositoryName } from "@usine/core/repository";
-import type { GitHubTokenUnavailableError } from "@usine/github/identity";
 import { type Brand, Schema } from "effect";
 
 /**
@@ -19,12 +18,3 @@ export class RepositoryPollFailure extends Schema.Class<
   /** The HTTP status of GitHub's answer, for a `GitHubApiError` that GitHub answered. */
   status: Schema.optionalKey(Schema.Int),
 }) {}
-
-const TOKEN_UNAVAILABLE: GitHubTokenUnavailableError["_tag"] = "GitHubTokenUnavailableError";
-
-/**
- * Returns whether `failure` comes from the personal identity's GitHub token, which every
- * repository's poll shares.
- */
-export const isTokenUnavailable = (failure: { readonly errorTag: string }): boolean =>
-  failure.errorTag === TOKEN_UNAVAILABLE;

@@ -5,18 +5,18 @@ import { generateKeyPairSync } from "node:crypto";
 import { NodeServices, NodeHttpServer } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { RepositoryName } from "@usine/core/repository";
-import { GitHubAccount } from "@usine/github/account";
 import {
   AppCredentialsRejected,
+  AppId,
   AppIdentity,
   AppNotInstalled,
   AppOwnedByOtherAccount,
   AppRepositoryNotSelected,
-} from "@usine/github/diagnosis";
+  AppSlug,
+  GitHubAccount,
+} from "@usine/api/github";
 import {
   APP_REPOSITORY_PERMISSIONS,
-  AppId,
-  AppSlug,
   REQUIRED_REPOSITORY_PERMISSIONS,
 } from "@usine/github/github-app";
 import { GITHUB_APP_SECRETS_PATH, loadLocalSecrets } from "@usine/github/local-secrets";

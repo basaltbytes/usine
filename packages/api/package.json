@@ -18,6 +18,10 @@
     "./changes": {
       "types": "./dist/changes.d.ts",
       "default": "./dist/changes.js"
+    },
+    "./github": {
+      "types": "./dist/github.d.ts",
+      "default": "./dist/github.js"
     }
   },
   "publishConfig": {

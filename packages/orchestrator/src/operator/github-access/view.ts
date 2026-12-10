@@ -1,4 +1,4 @@
-import { AccessProblem } from "@usine/github/diagnosis";
+import { AccessProblem } from "@usine/api/github";
 import { type Brand, Schema } from "effect";
 
 /** A GitHub access check: when it ended, and the problems it found. */

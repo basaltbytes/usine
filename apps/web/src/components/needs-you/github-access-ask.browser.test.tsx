@@ -1,9 +1,7 @@
 import { administratorPermissions, PermissionGrant, ProjectScope } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
-import { GitHubAccount } from "@usine/github/account";
-import { AppIdentity, AppOwnedByOtherAccount } from "@usine/github/diagnosis";
-import { AppSlug } from "@usine/github/github-app";
+import { AppIdentity, AppOwnedByOtherAccount, AppSlug, GitHubAccount } from "@usine/api/github";
 import {
   GitHubAccessCheckFailedNeed,
   GitHubAccessNeed,

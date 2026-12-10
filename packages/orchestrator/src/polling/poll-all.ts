@@ -16,7 +16,8 @@ import {
   repositoryFailureLogFields,
   TokenUnavailability,
 } from "./cycle.ts";
-import { isTokenUnavailable, RepositoryPollFailure } from "./model.ts";
+import { RepositoryPollFailure } from "./model.ts";
+import { isTokenUnavailable } from "./token.ts";
 import {
   advance,
   decisionLogFields,

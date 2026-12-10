@@ -1,7 +1,7 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import type { RepositoryName } from "@usine/core/repository";
-import type { GitHubAccount } from "@usine/github/account";
+import type { GitHubAccount } from "@usine/api/github";
 import { Option } from "effect";
 import { useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";

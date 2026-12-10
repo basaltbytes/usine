@@ -196,6 +196,7 @@ import {
   AppOwnedByOtherAccount,
 } from "@usine/github/diagnosis";
 import { GitHubAccess } from "../src/github-access/github-access.ts";
+import { accessProblemView } from "../src/operator/github-access/projection.ts";
 import {
   accessReport,
   fixedGitHubAccess,
@@ -4533,7 +4534,7 @@ describe("GitHub access in Needs attention", () => {
       );
       const [first] = overview.needsYou;
       assert(first?._tag === "GitHubAccessNeed");
-      assert.deepStrictEqual(first.problem, incident);
+      assert.deepStrictEqual(first.problem, accessProblemView(incident));
       assert.deepStrictEqual(tags(overview.needsYou), [
         "github-access:app-owner:basaltbytes",
         `poll ${repository} GitHubApiError 502`,
@@ -4890,7 +4891,10 @@ describe("GitHub access in Needs attention", () => {
         );
         const later = yield* operator.overview;
         assert.deepStrictEqual(problems(later.needsYou), []);
-        assert.deepStrictEqual(problems(later.dismissedNeeds), [incident, resuspended]);
+        assert.deepStrictEqual(
+          problems(later.dismissedNeeds),
+          [incident, resuspended].map(accessProblemView),
+        );
 
         // The problem changes: it now names a second repository.
         const changed = AppOwnedByOtherAccount.make({
@@ -4899,8 +4903,8 @@ describe("GitHub access in Needs attention", () => {
         });
         yield* Ref.set(latest, Option.some(accessReport([changed, resuspended])));
         const after = yield* operator.overview;
-        assert.deepStrictEqual(problems(after.needsYou), [changed]);
-        assert.deepStrictEqual(problems(after.dismissedNeeds), [resuspended]);
+        assert.deepStrictEqual(problems(after.needsYou), [accessProblemView(changed)]);
+        assert.deepStrictEqual(problems(after.dismissedNeeds), [accessProblemView(resuspended)]);
       }).pipe(
         Effect.provide(
           testLayer(approved, moved, reads, revision).pipe(
@@ -4933,7 +4937,10 @@ describe("GitHub access in Needs attention", () => {
         const checked = yield* read(Option.some(accessReport([incident])).pipe(fixedGitHubAccess));
         assert.deepStrictEqual(
           checked,
-          GitHubAccessView.make({ checkedAt: "1970-01-01T00:00:00.000Z", problems: [incident] }),
+          GitHubAccessView.make({
+            checkedAt: "1970-01-01T00:00:00.000Z",
+            problems: [accessProblemView(incident)],
+          }),
         );
         // A check of this monitor dies, so the read doesn't check.
         const before = yield* read(Option.none<AccessReport>().pipe(fixedGitHubAccess));
@@ -4962,7 +4969,10 @@ describe("GitHub access in Needs attention", () => {
       );
       assert.deepStrictEqual(
         checked,
-        GitHubAccessView.make({ checkedAt: "1970-01-01T00:00:00.000Z", problems: [incident] }),
+        GitHubAccessView.make({
+          checkedAt: "1970-01-01T00:00:00.000Z",
+          problems: [accessProblemView(incident)],
+        }),
       );
       const refused = yield* Effect.flatMap(
         Operator,

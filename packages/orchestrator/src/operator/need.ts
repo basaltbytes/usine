@@ -11,7 +11,7 @@ import { EventId } from "@usine/core/event";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId, CiFixRun } from "@usine/core/run";
 import { WorkerName, WriterLogin } from "@usine/core/worker";
-import { AccessProblem } from "@usine/github/diagnosis";
+import { AccessProblem } from "@usine/api/github";
 import { type Brand, Effect, Schema } from "effect";
 import { LabelPreflightFinding } from "../label-preflight.ts";
 import { RepositoryPollFailure } from "../polling/model.ts";

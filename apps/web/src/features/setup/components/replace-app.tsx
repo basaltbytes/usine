@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { AccessProblem } from "@usine/github/diagnosis";
+import type { AccessProblem } from "@usine/api/github";
 import { useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import {

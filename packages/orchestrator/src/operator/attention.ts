@@ -6,7 +6,6 @@ import { declaredPool, type PoolDescriptor } from "@usine/core/agent/pool";
 import type { PoolRateLimitsUpdated } from "@usine/core/agent/session";
 import { type AttentionAcknowledgements } from "@usine/engine/attention";
 import type { RunReader } from "@usine/engine/run-reader";
-import { problemRepositories } from "@usine/github/diagnosis";
 import { DateTime, Effect, Match, Option, Schema, Struct } from "effect";
 import {
   BoardTaskView,
@@ -15,7 +14,11 @@ import {
   WritableBoardLaneView,
 } from "./board/view.ts";
 import { boardTaskRuns } from "./board/projection.ts";
-import { accessNeedRevision, accessRevisionRepositories } from "./github-access/projection.ts";
+import {
+  accessNeedRevision,
+  accessRevisionRepositories,
+  problemRepositories,
+} from "./github-access/projection.ts";
 import { NeedView, PoolLimitNeed, POOL_LIMIT_WARNING_PERCENT, RunFailureNeed } from "./need.ts";
 import type { RunSummaryView } from "./run.ts";
 import { ProjectView, ReadyOverview } from "./overview/view.ts";

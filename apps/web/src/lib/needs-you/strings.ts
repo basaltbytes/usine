@@ -10,7 +10,7 @@ import type {
   RunFailureNeed,
   UnresponsiveWorkerNeed,
 } from "@usine/orchestrator/operator";
-import { accessProblemCopy } from "@usine/github/diagnosis";
+import { accessProblemCopy } from "~/lib/github-access";
 import { DateTime, Match, Option } from "effect";
 import { timestampLabel } from "~/lib/strings";
 import { failureMessage, failureReason } from "~/lib/runs/strings";

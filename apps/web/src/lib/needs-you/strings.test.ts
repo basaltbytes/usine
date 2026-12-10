@@ -14,13 +14,13 @@ import {
   WriterLogin,
 } from "@usine/core/worker";
 import { AgentName } from "@usine/core/agent";
-import { GitHubAccount } from "@usine/github/account";
 import {
   AppIdentity,
   AppInstallationSuspended,
   AppOwnedByOtherAccount,
-} from "@usine/github/diagnosis";
-import { AppSlug } from "@usine/github/github-app";
+  AppSlug,
+  GitHubAccount,
+} from "@usine/api/github";
 import {
   CheckRunsWithheldNeed,
   ConfigurationFailureView,
