@@ -71,7 +71,7 @@ const attemptsRunning = (worker: string, running: number) => ({
   runPreflight: {
     allowed: false,
     reason: {
-      code: "worker.attempts_running",
+      code: "usine.worker_attempts_running",
       data: { worker, running },
       message: `Attempts still run on worker ${worker}. Run preflight after they end.`,
     },

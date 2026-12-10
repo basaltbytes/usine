@@ -157,11 +157,7 @@ export const converseEntry = (
     member
       ? allowed
       : refused(
-          message(
-            "conversation.member_required",
-            {},
-            "Sign in as a member to talk to the supervisor.",
-          ),
+          message("auth.member_required", {}, "Sign in as a member to talk to the supervisor."),
         ),
   );
 
@@ -257,7 +253,7 @@ export const workerStateCan = ({ name, preflightRunning, leased }: WorkerFacts):
   runPreflight: preflightRunning
     ? refused(
         message(
-          "worker.preflight_running",
+          "usine.worker_preflight_running",
           { worker: name },
           `A preflight is already running on worker ${name}.`,
         ),
@@ -266,7 +262,7 @@ export const workerStateCan = ({ name, preflightRunning, leased }: WorkerFacts):
         onNone: () =>
           refused(
             message(
-              "worker.preflight_unavailable",
+              "usine.worker_preflight_unavailable",
               { worker: name },
               "Preflight is available after the GitHub App is set up.",
             ),
@@ -275,7 +271,7 @@ export const workerStateCan = ({ name, preflightRunning, leased }: WorkerFacts):
           running > 0
             ? refused(
                 message(
-                  "worker.attempts_running",
+                  "usine.worker_attempts_running",
                   { worker: name, running },
                   `Attempts still run on worker ${name}. Run preflight after they end.`,
                 ),
@@ -363,8 +359,8 @@ const loopCan = (viewer: Viewer, loop: Pick<LoopView, "name" | "paused">) => {
   return personalCan(
     viewer,
     {
-      pause: state(false, "loop.paused", `Loop ${loop.name} is already paused.`),
-      unpause: state(true, "loop.not_paused", `Loop ${loop.name} isn't paused.`),
+      pause: state(false, "usine.loop_paused", `Loop ${loop.name} is already paused.`),
+      unpause: state(true, "usine.loop_not_paused", `Loop ${loop.name} isn't paused.`),
     },
     () => loopScope(loop.name),
   );

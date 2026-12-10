@@ -63,8 +63,14 @@ import { GitHubLabelName } from "@usine/core/label";
 import { LaneName, StateLaneSource } from "@usine/config/board";
 import { UsineConfig } from "@usine/config/factory";
 import { AgentName } from "@usine/core/agent";
-import { AttemptId, AttemptTask } from "@usine/core/attempt";
-import { CycleBudgetAskId } from "@usine/core/cycle-budget";
+import { AttemptId, AttemptNumber, AttemptTask } from "@usine/core/attempt";
+import {
+  CycleBudgetAsk,
+  CycleBudgetAskId,
+  CycleCount,
+  CycleLimit,
+  LoopCycleCount,
+} from "@usine/core/cycle-budget";
 import { ItemKey, ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
@@ -100,20 +106,33 @@ import {
   jsonBytes,
   MergeRefusedError,
   PAGE_BYTES,
+  accessDenied,
 } from "@usine/orchestrator/operator";
-import { ApprovalNeed, CycleBudgetResetView } from "@usine/api/needs";
+import {
+  ApprovalNeed,
+  CycleBudgetNeed,
+  CycleBudgetResetView,
+  type NeedView,
+  RunFailureNeed,
+  UnconfiguredWorkerNeed,
+  WorkerPausedNeed,
+} from "@usine/api/needs";
 import {
   ApprovalView,
   AttemptGitHubChangesView,
   CommentedView,
   LabelRemovedView,
   RunGitHubChangesView,
+  LocalWorkerAccess,
   EditAndRetry,
   SessionIntervention,
   InfraFailureView,
+  RunBriefView,
   RunDetailView,
+  RunDurationView,
   RunView,
   TaskUsageView,
+  TextExcerptView,
 } from "@usine/api/run";
 import {
   LabelView,
@@ -138,6 +157,9 @@ import {
   LoopPausedView,
   RepositoryPollView,
   ClosedRunView,
+  CycleBudgetUsedUpView,
+  RunFailedView,
+  RunningAttemptView,
   StalledItemView,
 } from "@usine/api/desk";
 import { FactoryOverview, LoopView, ProjectView, ReadyOverview } from "@usine/api/overview";
@@ -286,7 +308,7 @@ const overview = ReadyOverview.make({
         createEntity: { loop: allowed, label: allowed },
         converse: refused(
           Message.make({
-            code: MessageCode.make("conversation.member_required"),
+            code: MessageCode.make("auth.member_required"),
             data: {},
             message: "Sign in as a member to talk to the supervisor.",
           }),
@@ -304,7 +326,7 @@ const overview = ReadyOverview.make({
       can: {
         pause: refused(
           Message.make({
-            code: MessageCode.make("loop.paused"),
+            code: MessageCode.make("usine.loop_paused"),
             data: { loop: loopName },
             message: `Loop ${loopName} is already paused.`,
           }),
@@ -2335,11 +2357,32 @@ describe("what the operator HTTP API answers for the caller", () => {
     labels: [],
     conflicting: false,
   });
+  const workspace = ProjectId.make("workspace");
+  const workspaceLoop = LoopName.make("workspace/review-issue");
+  /** The fixture's instance with its repository in the `workspace` project. */
+  const workspaceInstance = Schema.decodeEffect(UsineConfig)({
+    version: 2,
+    projects: [{ id: workspace, name: "Workspace", repositories: [repositoryName] }],
+    repos: [{ name: repositoryName }],
+  }).pipe(
+    Effect.map((config) =>
+      LoadedInstance.make({
+        config,
+        agents: [],
+        invalidAgents: [],
+        loops: [],
+        quarantinedLoops: [],
+        warnings: [],
+      }),
+    ),
+    Effect.orDie,
+  );
   const card = BoardTaskView.make({
     ...pullRequestLink,
     repository: repositoryName,
     items: [pullRequestLink],
     ...boardRunSummary([summary], summary, [pullRequestLink]),
+    runContext: [summary],
     run: summary,
     pullRequest: null,
     needsYou: false,
@@ -2370,16 +2413,135 @@ describe("what the operator HTTP API answers for the caller", () => {
       ],
     }),
   });
-  const stalledDesk = DeskView.make({
-    ...desk,
-    notMoving: [
-      StalledItemView.make({
-        repository: repositoryName,
-        loop: loopName,
-        item: pullRequestLink,
-        reason: LoopPausedView.make({}),
+  /** The fields that the server adds to every need, with its dismissal allowed. */
+  const completion = (id: string) => ({
+    id,
+    attention: AttentionKey.make({ id, revision: AttentionRevision.make("1") }),
+    projects: [workspace],
+    notice: Notice.make({
+      code: MessageCode.make("usine.test_need"),
+      data: {},
+      severity: "information",
+      title: id,
+      message: id,
+      actions: [],
+    }),
+  });
+  const dismissal = { dismissNeed: allowed, undoDismissNeed: allowed };
+  const ask = CycleBudgetAsk.make({
+    id: CycleBudgetAskId.make("ask-31"),
+    itemKey: run.itemKey,
+    repository: repositoryName,
+    loop: workspaceLoop,
+    limit: CycleLimit.make(3),
+    counts: [
+      LoopCycleCount.make({
+        loop: workspaceLoop,
+        admitted: CycleCount.make(3),
+        completed: CycleCount.make(3),
       }),
     ],
+  });
+  const pausedWorker = WorkerPausedNeed.make({
+    ...completion("worker-paused:local"),
+    worker: WorkerName.make("local"),
+    can: dismissal,
+  });
+  /** A need of each kind whose `can` has its own branch, every entry allowed by its state. */
+  const moreNeeds: ReadonlyArray<NeedView> = [
+    RunFailureNeed.make({
+      ...completion(`failure:${runId}`),
+      repository: repositoryName,
+      runId,
+      loop: workspaceLoop,
+      failure: InfraFailureView.make({ message: "Worker disconnected" }),
+      can: {
+        ...dismissal,
+        retry: allowed,
+        resolveFailure: allowed,
+        applyCiLabels: allowed,
+        pickOutcome: allowed,
+      },
+    }),
+    CycleBudgetNeed.make({
+      ...completion("cycle-budget:ask-31"),
+      ask,
+      itemLabel: "basaltbytes/usine#31",
+      itemUrl: null,
+      can: { ...dismissal, resetCycleBudget: allowed },
+    }),
+    UnconfiguredWorkerNeed.make({
+      ...completion("unconfigured-worker:old"),
+      worker: WorkerName.make("old"),
+      attempts: 1,
+      running: 0,
+      can: { ...dismissal, discardLeftovers: allowed },
+    }),
+    pausedWorker,
+  ];
+  const callerOverview = ReadyOverview.make({
+    ...overview,
+    projects: [boardProject],
+    loops: overview.loops.map((loop) => LoopView.make({ ...loop, name: workspaceLoop })),
+    needsYou: [...overview.needsYou, ...moreNeeds],
+    dismissedNeeds: [pausedWorker],
+  });
+  const stalled = (reason: StalledItemView["reason"]) =>
+    StalledItemView.make({
+      repository: repositoryName,
+      loop: workspaceLoop,
+      item: pullRequestLink,
+      reason,
+    });
+  const stalledDesk = DeskView.make({
+    ...desk,
+    running: [
+      RunningAttemptView.make({
+        run: summary,
+        attempt: AttemptSummaryView.make({
+          id: AttemptId.make("attempt/2"),
+          number: AttemptNumber.make(1),
+          worker: WorkerName.make("local"),
+          workerAccess: LocalWorkerAccess.make(),
+          brain: run.agentBrain,
+          agent: agentName,
+          operatorIntervened: false,
+          startedAt: "2026-09-01T12:00:00.000Z",
+          outcome: null,
+          endedAt: null,
+          salvage: null,
+        }),
+        item: pullRequestLink,
+        lastActivityAt: null,
+        warnings: [],
+      }),
+    ],
+    notMoving: [
+      stalled(LoopPausedView.make({})),
+      stalled(CycleBudgetUsedUpView.make({ ask })),
+      stalled(RunFailedView.make({ run: summary, agentChangedSinceConfigurationFailure: false })),
+    ],
+    lastOutcomes: [
+      ClosedRunView.make({
+        run: summary,
+        item: pullRequestLink,
+        closedAt: "2026-09-01T13:00:00.000Z",
+      }),
+    ],
+  });
+  const brief = RunBriefView.make({
+    run: summary,
+    task: TextExcerptView.make({ text: run.task, length: run.task.length }),
+    resultMessage: null,
+    report: null,
+    eventDedupKey: "issue:31",
+    agentDefinitionChanged: false,
+    worker: null,
+    settledItemState: null,
+    duration: RunDurationView.make({ endedMillis: 0, runningSince: null, unmeasured: 0 }),
+    usage: { tokens: TokenCount.make(0), pools: [] },
+    unconfirmedStop: null,
+    machine: null,
   });
   const editor = Layer.mock(ConfigurationEditor)({
     entity: () =>
@@ -2406,8 +2568,9 @@ describe("what the operator HTTP API answers for the caller", () => {
 
   /**
    * Serves the operator routes for a caller with `grants` and the operation ceiling `ceiling`,
-   * over a backend whose board holds a pull-request card and whose merge refuses a moved head.
-   * Each merge check that the backend answers is recorded in `mergeChecks`.
+   * over a backend whose repository is in the `workspace` project, whose board holds a
+   * pull-request card, and whose merge refuses a moved head. Each merge check that the backend
+   * answers is recorded in `mergeChecks`.
    */
   const callerApp = (
     grants: ReadonlyArray<PermissionGrant>,
@@ -2422,10 +2585,10 @@ describe("what the operator HTTP API answers for the caller", () => {
               Operator,
               Effect.map(Operator, (service) => ({
                 ...service,
-                overview: Effect.succeed(
-                  ReadyOverview.make({ ...overview, projects: [boardProject] }),
-                ),
+                viewer: testViewer(workspaceInstance),
+                overview: Effect.succeed(callerOverview),
                 desk: Effect.succeed(stalledDesk),
+                brief: () => Effect.succeed(brief),
                 mergeCheck: (_repository: RepositoryName, number: ItemNumber) =>
                   Effect.sync(() => {
                     mergeChecks.push(number);
@@ -2501,6 +2664,26 @@ describe("what the operator HTTP API answers for the caller", () => {
       assert(need?._tag === "ApprovalNeed");
       deniedAccess(need.can.approve, "the need's approve");
       deniedAccess(need.can.dismissNeed, "the need's dismissNeed");
+      const needOf = <Tag extends NeedView["_tag"]>(tag: Tag) => {
+        const found = full.needsYou.find(
+          (candidate): candidate is Extract<NeedView, { readonly _tag: Tag }> =>
+            candidate._tag === tag,
+        );
+        assert(found !== undefined, `no ${tag}`);
+        return found;
+      };
+      deniedAccess(needOf("RunFailureNeed").can.retry, "the run failure's retry");
+      deniedAccess(needOf("CycleBudgetNeed").can.resetCycleBudget, "the cycle budget's reset");
+      deniedAccess(
+        needOf("UnconfiguredWorkerNeed").can.discardLeftovers,
+        "the unconfigured worker's discardLeftovers",
+      );
+      deniedAccess(needOf("WorkerPausedNeed").can.dismissNeed, "the paused worker's dismissNeed");
+      deniedAccess(
+        full.dismissedNeeds[0]?.can.undoDismissNeed,
+        "the dismissed need's undoDismissNeed",
+      );
+      deniedAccess(readCard?.runContext[0]?.can.approve, "the card's run context approve");
 
       const projectRead = yield* read(
         reader.handler,
@@ -2511,13 +2694,52 @@ describe("what the operator HTTP API answers for the caller", () => {
       deniedAccess(projectRead.can.createEntity.label, "the project read's createEntity.label");
       deniedAccess(projectRead.board.lanes[0]?.items[0]?.can.move, "the project read's card move");
 
+      const laneRead = yield* read(
+        reader.handler,
+        "/api/projects/workspace/lanes/Review/items",
+        Schema.Struct({ items: Schema.Array(BoardTaskView) }),
+      );
+      deniedAccess(laneRead.items[0]?.can.move, "the lane page's card move");
+      deniedAccess(laneRead.items[0]?.run?.can.approve, "the lane page's run approve");
+
       const detailRead = yield* read(reader.handler, `/api/runs/${runId}`, RunDetailView, "full");
       deniedAccess(detailRead.run.can.cancel, "the run detail's cancel");
+      const briefRead = yield* read(reader.handler, `/api/runs/${runId}`, RunBriefView);
+      deniedAccess(briefRead.run.can.approve, "the run brief's approve");
+
+      const taskPage = yield* read(
+        reader.handler,
+        `/api/projects/workspace/tasks/31?repository=${repositoryName}`,
+        TaskView,
+        "task",
+      );
+      deniedAccess(taskPage.runs[0]?.can.approve, "the task page's run approve");
+      const fullTask = yield* read(
+        reader.handler,
+        `/api/projects/${repositoryName}/tasks/31`,
+        TaskView,
+        "full",
+      );
+      deniedAccess(fullTask.runs[0]?.can.approve, "the task's run approve");
+      const taskRuns = yield* read(
+        reader.handler,
+        `/api/projects/${repositoryName}/tasks/31/runs`,
+        Schema.Struct({ runs: Schema.Array(RunSummaryView) }),
+      );
+      deniedAccess(taskRuns.runs[0]?.can.approve, "the task runs page's approve");
 
       const deskRead = yield* read(reader.handler, "/api/desk", DeskView, "full");
       const stall = deskRead.notMoving[0]?.reason;
       assert(stall?._tag === "LoopPaused");
       deniedAccess(stall.can.unpause, "the stalled item's unpause");
+      const budget = deskRead.notMoving[1]?.reason;
+      assert(budget?._tag === "CycleBudgetUsedUp");
+      deniedAccess(budget.can.resetCycleBudget, "the used-up budget's reset");
+      const failed = deskRead.notMoving[2]?.reason;
+      assert(failed?._tag === "RunFailed");
+      deniedAccess(failed.run.can.approve, "the failed stall's run approve");
+      deniedAccess(deskRead.running[0]?.run.can.approve, "the running run's approve");
+      deniedAccess(deskRead.lastOutcomes[0]?.run.can.approve, "the last outcome's approve");
 
       const configuration = yield* read(
         reader.handler,
@@ -2552,7 +2774,11 @@ describe("what the operator HTTP API answers for the caller", () => {
       );
       const token = callerApp(
         administratorPermissions,
-        Option.some([...readOperations, OperationId.make("operator.approve")]),
+        Option.some([
+          ...readOperations,
+          OperationId.make("operator.approve"),
+          OperationId.make("operator.workers"),
+        ]),
       );
       yield* Effect.addFinalizer(() => Effect.promise(() => token.dispose()));
       const notGranted = (operation: string) =>
@@ -2592,6 +2818,50 @@ describe("what the operator HTTP API answers for the caller", () => {
         configuration.workers[0]?.can.runPreflight,
         notGranted("operator.runWorkerPreflight"),
       );
+
+      const workers = yield* read(
+        token.handler,
+        "/api/workers",
+        Schema.Struct({ workers: ConfigurationView.fields.workers }),
+      );
+      assert.deepStrictEqual(
+        workers.workers[0]?.can.runPreflight,
+        notGranted("operator.runWorkerPreflight"),
+      );
+    }),
+  );
+
+  it.live("answers each entry on the scope of its object", () =>
+    Effect.gen(function* () {
+      const member = callerApp(
+        (["read", "operate", "maintain"] as const).map((permission) =>
+          PermissionGrant.make({ permission, scope: ProjectScope.make({ project: workspace }) }),
+        ),
+        Option.none(),
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => member.dispose()));
+      const yes = { allowed: true };
+
+      const full = yield* read(member.handler, "/api/overview", ReadyOverview, "full");
+      const [memberProject] = full.projects;
+      assert(memberProject !== undefined);
+      assert.deepStrictEqual(memberProject.board.lanes[0]?.items[0]?.can.move, yes);
+      assert.deepStrictEqual(memberProject.runs?.[0]?.can.approve, yes);
+      assert.deepStrictEqual(memberProject.can.createEntity.loop, yes);
+      assert.deepStrictEqual(memberProject.can.createEntity.label, yes);
+      assert.deepStrictEqual(full.loops[0]?.can.unpause, yes);
+      // A need's dismissal is an instance operation, whatever the need's subject.
+      const instanceAdmin = refused(accessDenied("admin", InstanceScope.make()));
+      for (const need of full.needsYou)
+        assert.deepStrictEqual(need.can.dismissNeed, instanceAdmin, need._tag);
+      const budget = full.needsYou.find((need) => need._tag === "CycleBudgetNeed");
+      assert(budget?._tag === "CycleBudgetNeed");
+      assert.deepStrictEqual(budget.can.resetCycleBudget, yes);
+
+      const deskRead = yield* read(member.handler, "/api/desk", DeskView, "full");
+      const paused = deskRead.notMoving[0]?.reason;
+      assert(paused?._tag === "LoopPaused");
+      assert.deepStrictEqual(paused.can.unpause, yes);
     }),
   );
 

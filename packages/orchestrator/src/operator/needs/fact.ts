@@ -118,7 +118,7 @@ export const dismissalCan = (dismissed: boolean) => ({
   dismissNeed: dismissed
     ? refused(
         Message.make({
-          code: MessageCode.make("attention.dismissed"),
+          code: MessageCode.make("usine.need_dismissed"),
           data: {},
           message: "This need is already dismissed.",
         }),
@@ -128,7 +128,7 @@ export const dismissalCan = (dismissed: boolean) => ({
     ? allowed
     : refused(
         Message.make({
-          code: MessageCode.make("attention.not_dismissed"),
+          code: MessageCode.make("usine.need_not_dismissed"),
           data: {},
           message: "This need isn't dismissed.",
         }),
@@ -204,7 +204,7 @@ export const completeNeed = (fact: NeedFact, completion: NeedCompletion): NeedVi
               ? allowed
               : refused(
                   Message.make({
-                    code: MessageCode.make("worker.attempts_running"),
+                    code: MessageCode.make("usine.worker_attempts_running"),
                     data: { worker: need.worker, running: need.running },
                     message: `Attempts still run on worker ${need.worker}. Discard its leftovers after they end.`,
                   }),

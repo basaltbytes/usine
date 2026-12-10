@@ -45,7 +45,7 @@ const removedWorker = (running: number) => {
           ? allowed
           : refused(
               Message.make({
-                code: MessageCode.make("worker.attempts_running"),
+                code: MessageCode.make("usine.worker_attempts_running"),
                 data: {},
                 message: "Attempts still run on worker usine-worker-2.",
               }),

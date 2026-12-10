@@ -210,7 +210,7 @@ it("disables preflight for a busy worker and shows the reason", async () => {
               can: {
                 runPreflight: refused(
                   Message.make({
-                    code: MessageCode.make("worker.preflight_running"),
+                    code: MessageCode.make("usine.worker_preflight_running"),
                     data: { worker: "eu-1" },
                     message: "A preflight is already running on worker eu-1.",
                   }),

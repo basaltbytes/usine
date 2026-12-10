@@ -1,5 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { administratorPermissions, PermissionGrant, ProjectScope } from "@usine/core/access";
+import {
+  administratorPermissions,
+  InstanceScope,
+  PermissionGrant,
+  ProjectScope,
+} from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
 import { Option } from "effect";
 import type { Access } from "../../src/auth/authentication.ts";
@@ -42,6 +47,27 @@ describe("the session's can", () => {
     assert.strictEqual(reason(can.createEntity.repository), "access.denied");
     assert.strictEqual(reason(can.createEntity.loop), "access.denied");
     assert.deepStrictEqual(can.tokens, { allowed: true });
+  });
+
+  it("refuses an instance reader each instance operation, which needs admin", () => {
+    const can = instanceCan(
+      access({
+        permissions: [PermissionGrant.make({ permission: "read", scope: InstanceScope.make() })],
+      }),
+    );
+    const entries = {
+      upgradeStatus: can.upgradeStatus,
+      requestUpgrade: can.requestUpgrade,
+      cancelUpgrade: can.cancelUpgrade,
+      checkGitHubAccess: can.checkGitHubAccess,
+      githubAccess: can.githubAccess,
+      workers: can.workers,
+      configurationRepositories: can.configurationRepositories,
+    };
+    for (const [operation, entry] of Object.entries(entries)) {
+      assert(!entry.allowed, operation);
+      assert.deepStrictEqual(entry.reason.data, { needs: "admin" }, operation);
+    }
   });
 
   it("refuses an operation that the token's ceiling leaves out", () => {

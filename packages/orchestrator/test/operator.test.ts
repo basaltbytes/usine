@@ -155,9 +155,9 @@ import {
 } from "@usine/engine/repository-label-projection";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter, type ItemLabelMutation } from "@usine/github/item-writer";
-import type { GitHubMerges } from "@usine/github/merge";
+import { GitHubMerges } from "@usine/github/merge";
 import type { PullRequestMerges } from "@usine/engine/pull-request-merges";
-import { noMerging } from "./support/merges.ts";
+import { noMergeRecords, noMerging } from "./support/merges.ts";
 import { Source } from "@usine/expression/expression-engine";
 import {
   DateTime,
@@ -599,6 +599,8 @@ const testLayer = (
   merging: Layer.Layer<GitHubMerges | PullRequestMerges> = noMerging,
   /** The sources' approval notes; by default, the GitHub source's for the GitHub streams. */
   approval?: TriggerSources["Service"]["approval"],
+  /** The Items that the board reads besides issues #31 and #32. */
+  moreItems: ReadonlyArray<ItemProjection> = [],
 ) => {
   const acknowledged: Array<AttentionAcknowledgement> = [];
   const readTranscript = (query: TranscriptQuery) =>
@@ -740,6 +742,7 @@ const testLayer = (
           contentHash: ItemContentHash.make("malformed-issue-32"),
           payload: { number: 32 },
         }),
+        ...moreItems,
       ]),
   });
   const repositoryLabelReader = Layer.succeed(RepositoryLabelProjectionReader)({
@@ -4271,6 +4274,104 @@ it.effect("filters cached project lists by the caller's project bindings", () =>
     );
   }),
 );
+
+describe("The board's pull-request cards", () => {
+  it.effect("are read without a merge check and carry only move", () =>
+    Effect.gen(function* () {
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const gitHubRequests: Array<string> = [];
+      const recordingGitHub = Layer.succeed(GitHubMerges)({
+        candidate: (_repository, number) =>
+          Effect.sync(() => gitHubRequests.push(`candidate ${number}`)).pipe(
+            Effect.andThen(Effect.die("the board reads no merge state")),
+          ),
+        merge: (_repository, number) =>
+          Effect.sync(() => gitHubRequests.push(`merge ${number}`)).pipe(
+            Effect.andThen(Effect.die("the board merges nothing")),
+          ),
+        deleteBranch: (_repository, branch) =>
+          Effect.sync(() => gitHubRequests.push(`delete ${branch}`)).pipe(
+            Effect.andThen(Effect.die("the board deletes no branch")),
+          ),
+      });
+      const openPullRequest = ItemProjection.make({
+        itemKey: ItemKey.make(`github:${repository}:42`),
+        repository,
+        source: ItemProjectionSource.make("github.pr"),
+        number: ItemNumber.make(42),
+        contentHash: ItemContentHash.make("pr-42"),
+        payload: {
+          number: 42,
+          title: "Build the Board",
+          body: "",
+          url: `https://github.com/${repository}/pull/42`,
+          state: "OPEN",
+          isDraft: false,
+          merged: false,
+          createdAt: "2026-08-31T10:00:00Z",
+          updatedAt: "2026-08-31T12:00:00Z",
+          mergedAt: null,
+          author: { login: "usine-bot" },
+          baseRefName: "main",
+          headRefName: "fix/42",
+          headRefOid: "a".repeat(40),
+          additions: 1,
+          deletions: 1,
+          changedFiles: 1,
+          reviewDecision: null,
+          mergeable: "MERGEABLE",
+          mergeStateStatus: "CLEAN",
+          statusCheckRollup: null,
+          labels: { totalCount: 0, nodes: [] },
+          reviewRequests: { totalCount: 0, nodes: [] },
+          reviews: { totalCount: 0, nodes: [] },
+          reviewThreads: { totalCount: 0, nodes: [] },
+          comments: { totalCount: 0, nodes: [] },
+          closingIssuesReferences: { totalCount: 0, nodes: [] },
+        },
+      });
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        const overview = yield* operator.overview;
+        const cards = (overview.projects[0]?.board.lanes ?? []).flatMap(({ items }) => items);
+        const card = cards.find(({ number }) => number === 42);
+        assert(card !== undefined, "the pull request has no card");
+        assert.strictEqual(card.kind, "pr");
+        for (const { can } of cards) assert.deepStrictEqual(Object.keys(can), ["move"]);
+        assert.deepStrictEqual(gitHubRequests, []);
+      }).pipe(
+        Effect.provide(
+          testLayer(
+            approved,
+            moved,
+            reads,
+            revision,
+            snapshot,
+            noCycleBudgets,
+            undefined,
+            [],
+            [],
+            [],
+            Effect.succeed([]),
+            {},
+            WorkerStatus.idle,
+            Effect.succeedNone,
+            new Map(),
+            Effect.succeed([]),
+            noLoopLabelRecords,
+            testAppLayer,
+            Layer.merge(recordingGitHub, noMergeRecords),
+            undefined,
+            [openPullRequest],
+          ).pipe(Layer.provide(fixtureCurrentInstance)),
+        ),
+      );
+    }),
+  );
+});
 
 describe("what a member can do with a run", () => {
   /** The fixture's waiting run, as the operator reads it, in project alpha. */
