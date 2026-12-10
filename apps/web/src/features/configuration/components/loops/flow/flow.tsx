@@ -133,6 +133,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
     !editable || read === undefined
       ? null
       : {
+          project: project.id,
           stored: storedLabels,
           declared,
           lanes,

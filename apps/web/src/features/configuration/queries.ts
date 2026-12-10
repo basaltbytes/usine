@@ -6,6 +6,7 @@ import {
   type ConfigurationRevisionNumber,
 } from "@usine/core/configuration";
 import {
+  type ConfigurationDraft,
   type ConfigurationReplacement,
   ConfigurationSaveId,
   type LoopDraft,
@@ -60,6 +61,31 @@ export const entityQuery = (key: ConfigurationEntityKey) =>
     queryKey: [...configurationEditorKeys, "entity", key.kind, key.identifier],
     meta: { refreshLabel: "Configuration", changes: changes.kind("configuration") },
     queryFn: () => api((client) => client.configurationEntity({ params: key })),
+  });
+
+/**
+ * The server's reading of a draft of the entity `key`: its form JSON, its text, and the problems
+ * of its schema. Nothing is stored.
+ */
+export const entityDraftQuery = (key: ConfigurationEntityKey, draft: ConfigurationDraft) =>
+  queryOptions({
+    queryKey: [...configurationEditorKeys, "draft", key.kind, key.identifier, draft],
+    queryFn: ({ signal }) =>
+      api(
+        (client) => client.draftConfigurationEntity({ params: key, payload: draft }),
+        undefined,
+        signal,
+      ),
+    retry: false,
+    // The key holds the whole draft, and every edit makes a new one: drop old answers soon.
+    gcTime: 30_000,
+  });
+
+/** The draft that a new entity `key` starts from. */
+export const entityTemplateQuery = (key: ConfigurationEntityKey) =>
+  queryOptions({
+    queryKey: [...configurationEditorKeys, "template", key.kind, key.identifier],
+    queryFn: () => api((client) => client.configurationTemplate({ params: key })),
   });
 
 /**

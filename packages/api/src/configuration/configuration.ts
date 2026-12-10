@@ -53,7 +53,14 @@ export {
   RestartBlock,
   RevisionStep,
 } from "./instance.ts";
-export { LoopCheck, LoopDraft, LoopPreview, LoopPreviewItem, LoopPreviewRequest } from "./loops.ts";
+export {
+  FlowLoopJson,
+  LoopCheck,
+  LoopDraft,
+  LoopPreview,
+  LoopPreviewItem,
+  LoopPreviewRequest,
+} from "./loops.ts";
 export {
   CelEnvironmentView,
   CelFieldView,

@@ -16,12 +16,9 @@ import {
   type FlowLabel,
   type LabelFields,
 } from "~/features/configuration/lib/flow/graph";
-import {
-  colorProblem,
-  defaultLabelColor,
-  descriptionProblem,
-  nameProblem,
-} from "~/features/configuration/lib/flow/label/drafts";
+import { defaultLabelColor, nameProblem } from "~/features/configuration/lib/flow/label/drafts";
+import { labelJson, labelKey } from "~/features/configuration/lib/flow/label/store";
+import { useDraftProblems } from "~/features/configuration/hooks/entity-draft";
 import {
   labelLaneNames,
   laneLabels,
@@ -70,21 +67,35 @@ export const LabelForm = ({ label, editor, close, className }: LabelFormProps) =
   }, []);
   const declared = from !== null && editor.declared.some((other) => sameLabel(other.name, from));
   const declaring = label !== null && !declared;
+  const named = nameProblem(
+    // A lane can name a label that isn't in the row: one that nothing declares or uses.
+    [...row.map((other) => other.name), ...laneLabels(editor.lanes)],
+    from,
+    name,
+  );
+  const labelName = GitHubLabelName.make(named === null ? name.trim() : (from ?? copy.defaultName));
+  const trimmed = description.trim() === "" ? null : description.trim();
+  // The server checks the color and the description against the label schema while they change.
+  const checked = useDraftProblems(
+    labelKey(editor.project, labelName),
+    {
+      mode: "form",
+      value: labelJson({ name: labelName, color, description: trimmed }),
+    },
+    color !== (label === null ? defaultLabelColor : label.color) ||
+      trimmed !== (label?.description ?? null),
+  );
+  const refused = (field: string) => checked.some(({ path }) => path[0] === field);
   const problems = {
-    name: nameProblem(
-      // A lane can name a label that isn't in the row: one that nothing declares or uses.
-      [...row.map((other) => other.name), ...laneLabels(editor.lanes)],
-      from,
-      name,
-    ),
-    color: color !== null && colorProblem(color) ? copy.problems.color : null,
-    description: descriptionProblem(description) ? copy.problems.description : null,
+    name: named,
+    color: refused("color") ? copy.problems.color : null,
+    description: refused("description") ? copy.problems.description : null,
   };
   const invalid = Object.values(problems).some((problem) => problem !== null);
   const fields: LabelFields = {
-    name: GitHubLabelName.make(problems.name === null ? name.trim() : (from ?? copy.defaultName)),
-    color: color !== null && colorProblem(color) ? (label?.color ?? null) : color,
-    description: description.trim() === "" ? null : description.trim(),
+    name: labelName,
+    color: refused("color") ? (label?.color ?? null) : color,
+    description: trimmed,
   };
   const renamed = from === null ? editor.lanes : renameLaneLabel(editor.lanes, from, fields.name);
   const placed = withLaneLabel(renamed, fields.name, lane.trim() === "" ? null : lane.trim());

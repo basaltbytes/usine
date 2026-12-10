@@ -1,7 +1,7 @@
-import { LoopFile } from "@usine/config/loop";
+import { FlowLoopJson } from "@usine/api/configuration";
 import type { GitHubLabelName } from "@usine/core/label";
 import { OutcomeName, type LoopName } from "@usine/core/loop";
-import { Option, Result, Schema } from "effect";
+import { Result, Schema } from "effect";
 import { objectValue } from "~/lib/configuration/json";
 
 export type Labels = ReadonlyArray<GitHubLabelName>;
@@ -74,8 +74,6 @@ export type FlowLine = {
   readonly label: GitHubLabelName;
 };
 
-const LoopJson = Schema.toCodecJson(LoopFile);
-
 /** The change of a moment that changes no label. */
 export const noChange: LabelChange = { add: [], remove: [] };
 
@@ -84,15 +82,15 @@ const change = (declared: { readonly add: Labels; readonly remove: Labels }): La
   remove: declared.remove,
 });
 
-const optionalChange = (declared: Option.Option<LabelChange>) =>
-  Option.match(declared, { onNone: () => null, onSome: change });
+const optionalChange = (declared: LabelChange | undefined) =>
+  declared === undefined ? null : change(declared);
 
 /**
  * Reads a stored loop's form JSON. Returns `null` for a schedule loop, which declares no labels,
  * and fails with the decoding message for a value that isn't a loop.
  */
 export const readFlowLoop = (value: Schema.Json): Result.Result<FlowLoop | null, string> =>
-  Result.match(Schema.decodeResult(LoopJson)(value), {
+  Result.match(Schema.decodeUnknownResult(FlowLoopJson)(value), {
     onFailure: (error) => Result.fail(error.message),
     onSuccess: ({ name, trigger, labels }) =>
       Result.succeed(
@@ -102,33 +100,31 @@ export const readFlowLoop = (value: Schema.Json): Result.Result<FlowLoop | null,
               name,
               stream: trigger.on,
               condition: trigger.if !== undefined,
-              label: trigger.label,
-              without: trigger.without,
-              labels: Option.match(labels, {
-                onNone: () => null,
-                onSome: (declared) => ({
-                  onStart: optionalChange(declared.onStart),
-                  onQuestion: optionalChange(declared.onQuestion),
-                  onBlocked: optionalChange(declared.onBlocked),
-                  onGreen: Option.match(declared.onGreen, {
-                    onNone: () => null,
-                    onSome: (green) => ({
-                      ...change(green),
-                      pullRequest: optionalChange(green.pullRequest),
-                    }),
-                  }),
-                  outcomes: Option.match(declared.outcomes, {
-                    onNone: () => [],
-                    onSome: (outcomes) =>
-                      Object.entries(outcomes).map(([outcome, { when, add, remove }]) => ({
-                        name: OutcomeName.make(outcome),
-                        when,
-                        add,
-                        remove,
-                      })),
-                  }),
-                }),
-              }),
+              label: trigger.label ?? [],
+              without: trigger.without ?? [],
+              labels:
+                labels._tag === "None"
+                  ? null
+                  : {
+                      onStart: optionalChange(labels.value.onStart),
+                      onQuestion: optionalChange(labels.value.onQuestion),
+                      onBlocked: optionalChange(labels.value.onBlocked),
+                      onGreen:
+                        labels.value.onGreen === undefined
+                          ? null
+                          : {
+                              ...change(labels.value.onGreen),
+                              pullRequest: optionalChange(labels.value.onGreen.pullRequest),
+                            },
+                      outcomes: Object.entries(labels.value.outcomes ?? {}).map(
+                        ([outcome, { when, add, remove }]) => ({
+                          name: OutcomeName.make(outcome),
+                          when,
+                          add,
+                          remove,
+                        }),
+                      ),
+                    },
             },
       ),
   });
