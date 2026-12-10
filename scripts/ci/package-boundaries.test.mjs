@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { boundaryProblems, workspacePackages } from "./package-boundaries.mjs";
+import { boundaryProblems, pluginManifestUses, workspacePackages } from "./package-boundaries.mjs";
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));
 const changesets = JSON.parse(readFileSync(`${repository}/.changeset/config.json`, "utf8"));
@@ -18,8 +18,10 @@ const problems = (packages, options = {}) =>
     ...options,
   });
 
-test("the repository's package manifests keep the public surface", () => {
-  assert.deepEqual(boundaryProblems({ packages: workspacePackages(repository), changesets }), []);
+test("the repository's package manifests keep the public surface", async () => {
+  const packages = workspacePackages(repository);
+  const pluginUses = await pluginManifestUses(repository, packages);
+  assert.deepEqual(boundaryProblems({ packages, changesets, pluginUses }), []);
 });
 
 test("accepts a contract that depends on @usine/core, and a client that names core, api and tooling", () => {
@@ -61,22 +63,45 @@ test("refuses a client package that names an internal package", () => {
 
 test("refuses a plugin package that names @usine/api or a server package", () => {
   assert.deepEqual(
-    problems([
-      pkg("packages/plugin-sentry", {
-        dependencies: {
-          "@usine/api": "workspace:*",
-          "@usine/core": "workspace:*",
-          "@usine/github": "workspace:*",
-          "@usine/orchestrator": "workspace:*",
-          "@usine/plugin": "workspace:*",
-        },
-      }),
-    ]),
+    problems(
+      [
+        pkg("packages/plugin-sentry", {
+          dependencies: {
+            "@usine/api": "workspace:*",
+            "@usine/core": "workspace:*",
+            "@usine/github": "workspace:*",
+            "@usine/orchestrator": "workspace:*",
+            "@usine/plugin": "workspace:*",
+          },
+        }),
+      ],
+      { pluginUses: { "packages/plugin-sentry": ["github"] } },
+    ),
     [
       "packages/plugin-sentry names @usine/api; a plugin names only @usine/core, @usine/plugin, and the package of each host service it declares",
       "packages/plugin-sentry names @usine/orchestrator; a plugin names only @usine/core, @usine/plugin, and the package of each host service it declares",
     ],
   );
+});
+
+test("ties a plugin's @usine/github dependency to github in its manifest's uses", () => {
+  const plugin = (dependencies) => pkg("packages/plugin-sentry", { dependencies });
+  const github = { "@usine/github": "workspace:*", "@usine/plugin": "workspace:*" };
+  const sentry = (uses) => ({ pluginUses: { "packages/plugin-sentry": uses } });
+  assert.deepEqual(problems([plugin(github)], sentry(["github"])), []);
+  assert.deepEqual(problems([plugin({ "@usine/plugin": "workspace:*" })], sentry([])), []);
+  assert.deepEqual(problems([plugin(github)], sentry([])), [
+    "packages/plugin-sentry depends on @usine/github, but its manifest doesn't list github in uses",
+  ]);
+  assert.deepEqual(problems([plugin({ "@usine/plugin": "workspace:*" })], sentry(["github"])), [
+    "packages/plugin-sentry lists github in uses, but doesn't depend on @usine/github",
+  ]);
+});
+
+test("refuses a plugin package without a manifest", () => {
+  assert.deepEqual(problems([pkg("packages/plugin-sentry", { dependencies: {} })]), [
+    "packages/plugin-sentry has no plugin manifest; its root entry exports its plugin as default",
+  ]);
 });
 
 test("refuses @usine/api in a fixed or linked group of the changeset configuration", () => {

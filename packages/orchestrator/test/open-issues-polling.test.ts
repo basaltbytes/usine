@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { catalog } from "@usine/agents/harness";
 import { idleCiMonitor } from "./support/ci.ts";
@@ -9,22 +10,21 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
-import { IssueTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
-import { ItemNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
 import { RunEngine } from "@usine/engine/engine";
-import { ItemProjectionReader } from "@usine/engine/item-projection";
+import { ItemProjectionReader, ItemProjectionSource } from "@usine/engine/item-projection";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { Source } from "@usine/expression/expression-engine";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
 import {
   ChangedIssue,
@@ -40,7 +40,7 @@ import {
 import { DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { projectBoard } from "../src/board/projection.ts";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import {
   alwaysHoldsLayer,
   inertLabelReconcilerLayer,
@@ -49,6 +49,9 @@ import {
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream } from "./support/streams.ts";
+import { intakeLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const config = Schema.decodeEffect(UsineConfig)({
@@ -72,7 +75,7 @@ const agent = AgentFile.make({
 });
 const loop = LoopFile.make({
   name: LoopName.make("start-dev"),
-  trigger: IssueTrigger.make({ on: "issue", if: Source.make('item.state == "OPEN"') }),
+  trigger: Trigger.make({ on: issueStream.name, if: Source.make('item.state == "OPEN"') }),
   selector: Option.none(),
   approval: "required",
   step: StepName.make("run"),
@@ -138,14 +141,19 @@ const processLayer = (directory: InstanceDirectory, github: GitHubPolling["Servi
       Layer.provide(alwaysHoldsLayer),
       Layer.provide(LoopLabelWriter.none),
     ),
-    MarcbachmannCelLayer,
-    ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer)),
+    celWithStreams,
+    ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
     inertLabelReconcilerLayer,
     Layer.succeed(GitHubPolling, github),
   );
   return Layer.merge(
     dependencies,
-    PollingTriggers.layer.pipe(Layer.provide(idleCiMonitor), Layer.provide(dependencies)),
+    PollingTriggers.layer.pipe(
+      Layer.provide(gitHubHostOverStore),
+      Layer.provide(intakeLayer),
+      Layer.provide(idleCiMonitor),
+      Layer.provide(dependencies),
+    ),
   );
 };
 
@@ -239,7 +247,10 @@ describe("PollingTriggers open-issue check", () => {
           const board = yield* projectBoard(managed, [], stored, [], catalog.pools);
           assert.deepStrictEqual(board.lanes[0]?.items, []);
           assert.strictEqual(board.lanes[1]?.items[0]?.state, "issue-closed");
-          const currentOpenIssues = yield* items.openIssues(repository);
+          const currentOpenIssues = yield* items.unsettled(
+            repository,
+            ItemProjectionSource.make("github.issue"),
+          );
           assert.deepStrictEqual(currentOpenIssues, []);
         }).pipe(Effect.provide(processLayer(directory, github)));
         assert.deepStrictEqual(asked, [[28], [28]]);
@@ -283,7 +294,7 @@ describe("PollingTriggers open-issue check", () => {
         const items: ItemProjectionReader["Service"] = {
           get: () => Effect.succeedNone,
           list: () => Effect.die("the poll does not list projections"),
-          openIssues: () => Effect.succeed([ItemNumber.make(28)]),
+          unsettled: () => Effect.succeed([gitHubItemKey(repository, 28)]),
         };
 
         return yield* Effect.gen(function* () {

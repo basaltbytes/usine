@@ -5,7 +5,9 @@ import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository"
 import type { GitHubApp } from "@usine/github/github-app";
 import type { CurrentInstance } from "@usine/orchestrator/current-instance";
 import type { LoadedInstance } from "@usine/config/instance";
-import type { PollingTriggers } from "@usine/orchestrator/polling-triggers";
+import { gitHubPluginName } from "@usine/orchestrator/plugins/bundled";
+import type { TriggerSources } from "@usine/orchestrator/plugins/supervisor";
+import { RefreshHint } from "@usine/plugin/source";
 import type { WebhookHealth } from "@usine/orchestrator/webhooks";
 import {
   type Brand,
@@ -54,13 +56,13 @@ type WebhookHandler = Effect.Effect<
 
 const makeWebhookHandler: (
   instances: { readonly get: Effect.Effect<LoadedInstance> },
-  polling: Pick<PollingTriggers["Service"], "hint">,
+  sources: Pick<TriggerSources["Service"], "refresh" | "signal">,
   health: WebhookHealth["Service"],
   app: Pick<GitHubApp["Service"], "configureWebhook">,
 ) => Effect.Effect<WebhookHandler, WebhookConfigurationError> = Effect.fn("Server.webhookHandler")(
   function* (
     instances: { readonly get: Effect.Effect<LoadedInstance> },
-    polling: Pick<PollingTriggers["Service"], "hint">,
+    sources: Pick<TriggerSources["Service"], "refresh" | "signal">,
     health: WebhookHealth["Service"],
     app: Pick<GitHubApp["Service"], "configureWebhook">,
   ) {
@@ -159,11 +161,28 @@ const makeWebhookHandler: (
           event,
         });
       } else {
-        yield* polling.hint(registered.name);
-        yield* Effect.logInfo("Webhook delivery queued a repository hint", {
-          repository: registered.name,
-          event,
-        });
+        yield* sources.signal(gitHubPluginName, registered.name);
+        yield* sources
+          .refresh(gitHubPluginName, RefreshHint.Repository({ repository: registered.name }))
+          .pipe(
+            Effect.matchEffect({
+              onSuccess: () =>
+                Effect.logInfo(
+                  "Webhook delivery asked the GitHub source to re-read the repository",
+                  {
+                    repository: registered.name,
+                    event,
+                  },
+                ),
+              onFailure: (error) =>
+                Effect.logWarning("Webhook delivery couldn't ask for a re-read; polling reads it", {
+                  repository: registered.name,
+                  event,
+                  reason: error.reason,
+                  message: error.message,
+                }),
+            }),
+          );
       }
       return HttpServerResponse.empty({ status: 204 });
     });
@@ -189,7 +208,7 @@ const makeWebhookHandler: (
 /** Replaces the endpoint handler and App URL when the accepted webhook configuration changes. */
 export const webhookEndpoint: (
   instances: Pick<CurrentInstance["Service"], "get" | "changes">,
-  polling: Pick<PollingTriggers["Service"], "hint">,
+  sources: Pick<TriggerSources["Service"], "refresh" | "signal">,
   health: WebhookHealth["Service"],
   app: Pick<GitHubApp["Service"], "configureWebhook">,
 ) => Effect.Effect<
@@ -198,12 +217,12 @@ export const webhookEndpoint: (
   Scope.Scope
 > = Effect.fn("Server.webhookEndpoint")(function* (
   instances: Pick<CurrentInstance["Service"], "get" | "changes">,
-  polling: Pick<PollingTriggers["Service"], "hint">,
+  sources: Pick<TriggerSources["Service"], "refresh" | "signal">,
   health: WebhookHealth["Service"],
   app: Pick<GitHubApp["Service"], "configureWebhook">,
 ) {
   const initial = yield* instances.get;
-  const webhookHandler = yield* makeWebhookHandler(instances, polling, health, app);
+  const webhookHandler = yield* makeWebhookHandler(instances, sources, health, app);
   const active = yield* Ref.make(webhookHandler);
   yield* instances.changes.pipe(
     Stream.map(({ config }) => config.webhooks),
@@ -214,7 +233,7 @@ export const webhookEndpoint: (
         Effect.gen(function* () {
           yield* Ref.set(active, Effect.succeed(HttpServerResponse.empty({ status: 503 })));
           yield* health.reset;
-          const handler = yield* makeWebhookHandler(instances, polling, health, app).pipe(
+          const handler = yield* makeWebhookHandler(instances, sources, health, app).pipe(
             Effect.catchTag("WebhookConfigurationError", (error) =>
               Effect.logWarning("Webhook endpoint unavailable; normal polling remains active", {
                 mode: webhooks.mode,

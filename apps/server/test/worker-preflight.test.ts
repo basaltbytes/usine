@@ -24,7 +24,6 @@ import { layer as engineLayer } from "@usine/engine/local-sqlite";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { savedSettings, TriggerCondition, TriggerRecheck } from "@usine/engine/trigger-condition";
 import { Executor, ExecutorOperationError, fullPreflight } from "@usine/executor";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { AppSlug } from "@usine/github/github-app";
 import { AppWriter, GitHubIdentity } from "@usine/github/identity";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
@@ -50,7 +49,7 @@ import { TestClock } from "effect/testing";
 import { assert, it } from "@effect/vitest";
 import { memoryWalkthroughReviewStoreLayer } from "@usine/orchestrator/walkthrough-review/memory";
 import { apiRoutes } from "../src/http.ts";
-import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
+import { apiCatalogs, celWithSources, celWithStreams } from "./streams.ts";
 
 const failedWorker = WorkerName.make("failed");
 const healthyWorker = WorkerName.make("healthy");
@@ -161,11 +160,11 @@ it.live(
           ),
         });
         const scheduler = stepExecutorLayer(fixtureInstance.config, [submission.agent.brain]).pipe(
-          Layer.provide(MarcbachmannCelLayer),
+          Layer.provide(celWithSources),
           Layer.provide(Layer.mergeAll(executor, current, app)),
         );
         const engine = engineLayer(directory).pipe(
-          Layer.provide(catalogPools),
+          Layer.provide(apiCatalogs),
           Layer.provideMerge(scheduler),
           Layer.provide(
             Layer.succeed(TriggerCondition)({
@@ -187,9 +186,9 @@ it.live(
               app,
             ),
           ),
-          Layer.provide(Layer.merge(idleTriggersLayer, MarcbachmannCelLayer)),
+          Layer.provide(Layer.merge(idleTriggersLayer, celWithStreams)),
           Layer.provideMerge(engine),
-          Layer.provide(catalogPools),
+          Layer.provide(apiCatalogs),
         );
         yield* Effect.gen(function* () {
           const runs = yield* RunEngine;
@@ -198,7 +197,7 @@ it.live(
           const status = yield* WorkerStatus;
           const server = HttpRouter.serve(
             apiRoutes.pipe(
-              Layer.provide(catalogPools),
+              Layer.provide(apiCatalogs),
               HttpRouter.provideRequest(Layer.succeed(Operator, operator)),
             ),
             { disableLogger: true },

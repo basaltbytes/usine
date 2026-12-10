@@ -182,6 +182,47 @@
       }
     },
     {
+      "files": ["packages/plugin/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@usine/*", "@usine/*/**", "!@usine/core", "!@usine/core/**"],
+                "message": "@usine/plugin is the contract that plugins install; it imports only @usine/core. Move what a plugin names to @usine/core."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/plugin-*/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@usine/*",
+                  "@usine/*/**",
+                  "!@usine/plugin",
+                  "!@usine/plugin/**",
+                  "!@usine/core",
+                  "!@usine/core/**",
+                  "!@usine/github",
+                  "!@usine/github/**"
+                ],
+                "message": "A plugin imports only @usine/plugin, @usine/core, and the package of each host service it declares in uses, such as @usine/github for github."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["tooling/oxlint/**"],
       "rules": {
         "usine/no-chained-type-assertions": "off",

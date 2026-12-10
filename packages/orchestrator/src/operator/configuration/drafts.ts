@@ -75,7 +75,7 @@ export const entityTemplate = (
       return {
         text: `---\n${writeYaml({
           trigger: {
-            on: "issue",
+            on: "github.issue",
             if: 'item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "ready-for-agent")',
           },
           agent,

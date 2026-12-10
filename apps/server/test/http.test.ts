@@ -179,10 +179,10 @@ import { Port, SERVER_HOST } from "../src/cli.ts";
 import { apiRoutes, serverLayer, staticRoutes } from "../src/http.ts";
 import { responseCompression } from "../src/compression.ts";
 import { listenForStartup } from "../src/listener.ts";
-import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
+import { apiCatalogs } from "./streams.ts";
 
 /** The operator API routes, with the billing pools that the server provides. */
-const operatorRoutes = apiRoutes.pipe(Layer.provide(catalogPools));
+const operatorRoutes = apiRoutes.pipe(Layer.provide(apiCatalogs));
 
 const runId = RunId.make("run-1");
 const loopName = LoopName.make("review-issue");
@@ -298,7 +298,7 @@ const overview = ReadyOverview.make({
   loops: [
     LoopView.make({
       name: loopName,
-      trigger: "issue",
+      trigger: "github.issue",
       agent: agentName,
       paused: true,
       can: {
@@ -1881,7 +1881,7 @@ describe("operator HTTP API", () => {
             const listener = yield* listenForStartup(port, "test");
             yield* Layer.build(
               serverLayer(fixtureBackend, webRoot, listener, authentication).pipe(
-                Layer.provide(catalogPools),
+                Layer.provide(apiCatalogs),
               ),
             );
             yield* listener.started;

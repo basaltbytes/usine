@@ -3,7 +3,7 @@ import { AgentFile } from "@usine/config/agent";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, LoopLabels, PromptTemplate } from "@usine/config/loop";
-import { Cron, IssueTrigger, ScheduleTrigger, TimeZone } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { CiPolicy } from "@usine/core/ci";
@@ -19,6 +19,7 @@ import { GitHubItemWriter, type ItemLabelMutation } from "@usine/github/item-wri
 import { Effect, Layer, Option, Schema } from "effect";
 import { loopLabelWriterLayer } from "../src/loop-labels.ts";
 import { fixedInstanceLayer } from "./support/current-instance.ts";
+import { issueStream, scheduleStream } from "./support/streams.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const start = LoopLabelChange.make({
@@ -27,7 +28,7 @@ const start = LoopLabelChange.make({
 });
 const loop = LoopFile.make({
   name: LoopName.make("implement"),
-  trigger: IssueTrigger.make({ on: "issue", if: Source.make("true") }),
+  trigger: Trigger.make({ on: issueStream.name, if: Source.make("true") }),
   selector: Option.none(),
   approval: "none",
   labels: Option.some(
@@ -55,11 +56,10 @@ const instanceLayer = Layer.unwrap(
     const scheduled = LoopFile.make({
       ...loop,
       name: nightly,
-      trigger: ScheduleTrigger.make({
-        on: "schedule",
+      trigger: Trigger.make({
+        on: scheduleStream.name,
         if: Source.make("true"),
-        cron: yield* Schema.decodeEffect(Cron)("0 3 * * *"),
-        tz: yield* Schema.decodeEffect(TimeZone)("UTC"),
+        settings: { cron: "0 3 * * *", tz: "UTC" },
       }),
       labels: Option.none(),
       ci: Option.some(CiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600 })),

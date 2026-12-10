@@ -1,4 +1,5 @@
 import type { Project, ProjectId } from "@usine/core/project";
+import type { StreamView } from "@usine/api/configuration";
 import { Option, Result, type Schema } from "effect";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { objectValue } from "~/lib/configuration/json";
@@ -97,6 +98,7 @@ const carriersOf = (
   name: string,
   lanes: LanesDraft | null,
   loops: ReadonlyArray<LoopDraft>,
+  streams: ReadonlyArray<StreamView>,
 ): ReadonlyArray<string> => [
   ...(lanes !== null &&
   Option.match(readLanes(lanes.read.value), {
@@ -106,7 +108,7 @@ const carriersOf = (
     ? [lanesId]
     : []),
   ...loops.flatMap((draft) => {
-    const read = readFlowLoop(draft.read.value);
+    const read = readFlowLoop(draft.read.value, streams);
     return Result.isSuccess(read) &&
       read.success !== null &&
       usageLoops(labelUsage(name, [read.success])).length > 0
@@ -146,13 +148,15 @@ const ordered = (
  * it creates or changes, the project's lanes, the loops, then the labels it deletes. Lanes and loops that use
  * a new label name then reference a declared label. The delete of a renamed label isn't sent
  * unless the new label, and every loop and the lanes that used the old name, were saved. A label
- * whose name another draft deletes is created after that delete.
+ * whose name another draft deletes is created after that delete. `streams` tells which loops are
+ * on a stream of items.
  */
 export const flowSaves = (
   project: ProjectId,
   labels: LabelDrafts,
   lanes: LanesDraft | null,
   loops: ReadonlyArray<LoopDraft>,
+  streams: ReadonlyArray<StreamView>,
 ): ReadonlyArray<EntitySave> => {
   const writes = [...labels].map(([key, draft]) => {
     const rename = draftRename(draft);
@@ -160,7 +164,7 @@ export const flowSaves = (
       project,
       key,
       draft,
-      rename === null ? [] : carriersOf(rename.from, lanes, loops),
+      rename === null ? [] : carriersOf(rename.from, lanes, loops, streams),
     );
   });
   // A create of a name that another draft deletes waits for that delete.

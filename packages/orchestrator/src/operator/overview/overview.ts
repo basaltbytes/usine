@@ -2,7 +2,7 @@ import { LoopLabelRecords } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { upgradeAttentionFor } from "../upgrade/projection.ts";
 import { capacityAttentionFor } from "../capacity.ts";
-import { WebhookHealth } from "../../webhooks.ts";
+import { WebhookHealth } from "../../plugins/bundled/github/webhooks.ts";
 import { webhookAttentionFor } from "../webhooks.ts";
 import { checkRunAttentionFor } from "../check-runs.ts";
 import { GitHubIdentity } from "@usine/github/identity";
@@ -13,7 +13,8 @@ import {
   problemsKey,
 } from "../../github-access/github-access.ts";
 import { currentReport } from "../../github-access/github-access.ts";
-import { accessCheckNeeds, accessNeeds, explainedRefusals } from "../github-access/projection.ts";
+import { accessCheckNeeds, accessNeeds } from "../github-access/projection.ts";
+import { explainedFailures, sourceFailureNeeds } from "../source-failures.ts";
 import { groupProjectViews } from "../projects.ts";
 import { readApprovalItems } from "../approval.ts";
 import { boardRepositories } from "@usine/config/project";
@@ -58,11 +59,10 @@ import { settledItemState } from "../../board/items.ts";
 import { projectBoard } from "../../board/projection.ts";
 import type { LabelPreflightFinding } from "@usine/api/needs";
 import { LoopMatches } from "../../loop-matches.ts";
-import { PollingTriggers } from "../../polling-triggers.ts";
-import { type RepositoryPollFailure } from "@usine/api/needs";
-import type { TokenUnavailability } from "../../polling/cycle.ts";
-import { ScheduleTriggers } from "../../schedule-triggers.ts";
-import type { ScheduleFailure } from "@usine/api/needs";
+import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
+import { type PluginSourceFailure, SourceFailures } from "../../plugins/source/failures.ts";
+import type { TokenUnavailability } from "../../plugins/bundled/github/polling/cycle.ts";
+import { ScheduleReports } from "../../plugins/bundled/schedule/reports.ts";
 import { OutcomePickView, LabelChangeFailureView } from "@usine/api/needs";
 import {
   ApprovalFact,
@@ -71,10 +71,7 @@ import {
   CycleBudgetFact,
   GitHubTokenFact,
   type NeedFact,
-  PollFailureFact,
-  PreflightFindingFact,
   RunFailureFact,
-  ScheduleFailureFact,
   UnconfiguredWorkerFact,
   UnconfirmedStopFact,
 } from "../needs/fact.ts";
@@ -177,8 +174,14 @@ const makeOverviewReader = Effect.gen(function* () {
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
-  const polling = yield* PollingTriggers;
-  const schedules = yield* ScheduleTriggers;
+  const polling = yield* GitHubPollReports;
+  const schedules = yield* ScheduleReports;
+  // Without sources, as in setup mode, no source has failures.
+  const sourceFailures = yield* Effect.serviceOption(SourceFailures);
+  const readSourceFailures = Option.match(sourceFailures, {
+    onNone: () => Effect.succeed<ReadonlyArray<PluginSourceFailure>>([]),
+    onSome: ({ current }) => current,
+  });
   const loopMatches = yield* LoopMatches;
   const cache = yield* SynchronizedRef.make(Option.none<CachedOverview>());
   const usageReader = yield* RunUsageReader;
@@ -218,9 +221,8 @@ const makeOverviewReader = Effect.gen(function* () {
 
   const projectOverview = Effect.fn("Operator.projectOverview")(function* (
     instance: LoadedInstance,
-    pollFailures: ReadonlyArray<RepositoryPollFailure>,
     preflightFindings: ReadonlyArray<LabelPreflightFinding>,
-    scheduleFailures: ReadonlyArray<ScheduleFailure>,
+    failuresOfSources: ReadonlyArray<PluginSourceFailure>,
     revision: Option.Option<ProjectionRevision>,
     unconfirmedStops: ReadonlyArray<UnconfirmedStop>,
     provisioning: ReadonlyArray<ProvisioningPause>,
@@ -537,42 +539,15 @@ const makeOverviewReader = Effect.gen(function* () {
       }
     }
     // Every failure stays in the projection, so it marks its project; a member's view leaves out
-    // those that a GitHub access or GitHub token entry in that view explains.
-    for (const failure of pollFailures) {
-      needsYou.push(
-        PollFailureFact.make({
-          id: `poll-failure:${jsonKey([failure.repository, failure.errorTag, failure.message])}`,
-          failure,
-        }),
-      );
-    }
-    for (const finding of preflightFindings) {
-      needsYou.push(
-        PreflightFindingFact.make({
-          id: `preflight:${finding.repository}:${finding.label}`,
-          finding,
-        }),
-      );
-    }
-    const explained = explainedRefusals(needsYou);
+    // those that another entry in that view explains.
+    needsYou.push(...sourceFailureNeeds(failuresOfSources));
+    const explained = explainedFailures(needsYou);
     if (explained > 0) {
       yield* Effect.logDebug(
-        "GitHub access or token entries explain poll failures; members who see the entries don't see them",
+        "Other entries explain source failures; members who see those entries don't see them",
         { explained },
       );
     }
-    scheduleFailures.forEach((failure) => {
-      needsYou.push(
-        ScheduleFailureFact.make({
-          id: `schedule-failure:${jsonKey([
-            failure.loop,
-            failure._tag,
-            failure._tag === "ScheduleTickFailure" ? failure.repository : null,
-          ])}`,
-          failure,
-        }),
-      );
-    });
     for (const { file, error } of instance.invalidAgents) {
       needsYou.push(ConfigFileFact.make({ id: `config-file:${file}`, kind: "agent", error }));
     }
@@ -674,28 +649,32 @@ const makeOverviewReader = Effect.gen(function* () {
   const overview = Effect.fn("Operator.overview")((instance: LoadedInstance) =>
     SynchronizedRef.modifyEffect(cache, (cached) =>
       Effect.gen(function* () {
-        const [revision, latestPoll, latestSchedule, unconfirmedStops, provisioning, access] =
-          yield* Effect.all(
-            [
-              reader.revision,
-              polling.latest,
-              schedules.latest,
-              stops.list,
-              workerStatus.provisioning,
-              readAccess,
-            ] as const,
-            { concurrency: "unbounded" },
-          );
+        const [
+          revision,
+          latestPoll,
+          latestSchedule,
+          failuresOfSources,
+          unconfirmedStops,
+          provisioning,
+          access,
+        ] = yield* Effect.all(
+          [
+            reader.revision,
+            polling.latest,
+            schedules.latest,
+            readSourceFailures,
+            stops.list,
+            workerStatus.provisioning,
+            readAccess,
+          ] as const,
+          { concurrency: "unbounded" },
+        );
         const engineWaits = yield* readWaits;
         const reports = {
           pollReported: Option.isSome(latestPoll),
           scheduleReported: Option.isSome(latestSchedule),
           accessReported: access.reported,
         };
-        const pollFailures = Option.match(latestPoll, {
-          onNone: () => [],
-          onSome: ({ failures }) => failures,
-        });
         const preflightFindings = Option.match(latestPoll, {
           onNone: () => [],
           onSome: ({ preflightFindings }) => preflightFindings,
@@ -704,10 +683,6 @@ const makeOverviewReader = Effect.gen(function* () {
           latestPoll,
           ({ tokenUnavailable }) => tokenUnavailable,
         );
-        const scheduleFailures = Option.match(latestSchedule, {
-          onNone: () => [],
-          onSome: ({ failures }) => failures,
-        });
         // Without the invalidation singleton, staleness can't be detected, so the cache is
         // bypassed.
         const token = Option.map(revision, (value) =>
@@ -728,13 +703,12 @@ const makeOverviewReader = Effect.gen(function* () {
               error.stage,
               error.message,
             ]),
-            pollFailures,
             preflightFindings,
             Option.match(tokenUnavailable, {
               onNone: () => null,
               onSome: ({ message, since }) => [message, DateTime.formatIso(since)],
             }),
-            scheduleFailures,
+            failuresOfSources,
             unconfirmedStops.map(({ attemptId }) => attemptId),
             provisioning,
             engineWaits,
@@ -751,9 +725,8 @@ const makeOverviewReader = Effect.gen(function* () {
           );
           const projected = yield* projectOverview(
             instance,
-            pollFailures,
             preflightFindings,
-            scheduleFailures,
+            failuresOfSources,
             revision,
             unconfirmedStops,
             provisioning,
@@ -775,9 +748,8 @@ const makeOverviewReader = Effect.gen(function* () {
         }
         const projected = yield* projectOverview(
           instance,
-          pollFailures,
           preflightFindings,
-          scheduleFailures,
+          failuresOfSources,
           revision,
           unconfirmedStops,
           provisioning,

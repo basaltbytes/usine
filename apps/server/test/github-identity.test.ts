@@ -1,7 +1,8 @@
 import { testViewer } from "./support/viewer.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
-import { IssueTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
+import { StreamName } from "@usine/core/plugin";
 import { Source } from "@usine/expression/expression-engine";
 import { LoopName } from "@usine/core/loop";
 import { OperatorLogin } from "@usine/core/operator";
@@ -49,7 +50,7 @@ import { Authentication } from "../src/auth/authentication.ts";
 import { GitHubUser, type Member } from "../src/auth/model.ts";
 import { alice, authFixture } from "./auth/fixture.ts";
 import { apiRoutes } from "../src/http.ts";
-import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
+import { apiCatalogs } from "./streams.ts";
 
 const config = (fields: Record<string, Schema.Json>) =>
   Schema.decodeEffect(UsineConfig)({ version: 1, repos: [{ name: "acme/demo" }], ...fields });
@@ -58,7 +59,7 @@ const config = (fields: Record<string, Schema.Json>) =>
 const loopOf = (name: string, permissions: "read" | "write", condition: string) => ({
   name: LoopName.make(name),
   permissions,
-  trigger: IssueTrigger.make({ on: "issue", if: Source.make(condition) }),
+  trigger: Trigger.make({ on: StreamName.make("github.issue"), if: Source.make(condition) }),
 });
 
 /** Collects the message of each warning. */
@@ -392,7 +393,7 @@ describe("GET /api/github", () => {
     Effect.gen(function* () {
       const app = HttpRouter.toWebHandler(
         apiRoutes.pipe(
-          Layer.provide(catalogPools),
+          Layer.provide(apiCatalogs),
           HttpRouter.provideRequest(
             Layer.mergeAll(
               Option.getOrElse(identity, () => Layer.empty),
@@ -465,7 +466,7 @@ describe("GET /api/github/access", () => {
     Effect.gen(function* () {
       const app = HttpRouter.toWebHandler(
         apiRoutes.pipe(
-          Layer.provide(catalogPools),
+          Layer.provide(apiCatalogs),
           HttpRouter.provideRequest(
             Layer.mergeAll(
               Layer.mock(Operator)({ githubAccess: Effect.succeed(view) }),

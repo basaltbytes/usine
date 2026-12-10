@@ -65,11 +65,15 @@ export const capabilitiesJson = {
   formKinds: ["binding", "project", "agent", "loop", "worker", "repository", "settings"],
   streams: [
     {
-      name: "issue",
-      label: "Issues",
-      pullRequests: false,
+      name: "github.issue",
+      label: "issue",
+      settingFields: [],
+      condition: "unless-labels",
+      subject: "item",
       labels: true,
-      settings: [],
+      pullRequest: false,
+      backfill: true,
+      loopKeys: ["labels", "ci"],
       environment: {
         types: [
           repoContext,
@@ -110,11 +114,15 @@ export const capabilitiesJson = {
       },
     },
     {
-      name: "pr",
-      label: "Pull requests",
-      pullRequests: true,
+      name: "github.pr",
+      label: "pull request",
+      settingFields: [],
+      condition: "unless-labels",
+      subject: "item",
       labels: true,
-      settings: [],
+      pullRequest: true,
+      backfill: true,
+      loopKeys: ["labels", "ci", "check"],
       environment: {
         types: [
           repoContext,
@@ -142,27 +150,17 @@ export const capabilitiesJson = {
     },
     {
       name: "schedule",
-      label: "Schedule",
-      pullRequests: false,
-      labels: false,
-      settings: [
-        {
-          key: "cron",
-          label: "Cron",
-          help: "Five fields: minute, hour, day of month, month, day of week.",
-          input: { _tag: "Text" },
-          required: true,
-          default: null,
-        },
-        {
-          key: "tz",
-          label: "Time zone",
-          help: "An IANA time zone, such as Europe/Paris.",
-          input: { _tag: "Text" },
-          required: false,
-          default: "UTC",
-        },
+      label: "schedule",
+      settingFields: [
+        { key: "cron", label: "Cron", default: "0 9 * * *" },
+        { key: "tz", label: "Time zone", default: "UTC" },
       ],
+      condition: "required",
+      subject: "none",
+      labels: false,
+      pullRequest: false,
+      backfill: false,
+      loopKeys: ["ci"],
       environment: {
         types: [
           repoContext,
@@ -170,6 +168,7 @@ export const capabilitiesJson = {
             name: "Tick",
             fields: [
               { name: "scheduledAt", type: "string", nullable: false },
+              { name: "scheduledAtLocal", type: "string", nullable: false },
               { name: "cron", type: "string", nullable: false },
               { name: "tz", type: "string", nullable: false },
             ],

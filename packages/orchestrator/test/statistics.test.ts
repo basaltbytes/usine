@@ -58,7 +58,7 @@ import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { OperatorStatistics } from "../src/operator/statistics/statistics.ts";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import { durationSummary, runStatisticsView } from "../src/operator/statistics/runs.ts";
 import { type MergedTask, taskStatisticsView } from "../src/operator/statistics/tasks.ts";
 import { emptyCycleBudgets } from "./support/polling.ts";
@@ -983,7 +983,7 @@ describe("OperatorStatistics", () => {
         });
         const items = Layer.succeed(ItemProjectionReader)({
           get: () => Effect.die("unused"),
-          openIssues: () => Effect.die("unused"),
+          unsettled: () => Effect.die("unused"),
           list: () =>
             Effect.sync(() => {
               itemReads += 1;
@@ -995,7 +995,7 @@ describe("OperatorStatistics", () => {
                 ItemProjection.make({
                   itemKey: gitHubItemKey(repository, 12),
                   repository,
-                  source: ItemProjectionSource.make("pr"),
+                  source: ItemProjectionSource.make("github.pr"),
                   number: ItemNumber.make(12),
                   contentHash: ItemContentHash.make("malformed-12"),
                   payload: { number: 12 },

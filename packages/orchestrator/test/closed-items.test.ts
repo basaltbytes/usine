@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { jsonKey } from "@usine/core/json-key";
@@ -16,7 +17,7 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
-import { IssueTrigger, PullRequestTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { QuestionFailure } from "@usine/core/attempt/failure";
@@ -40,7 +41,6 @@ import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { RunReader, type RunSummary } from "@usine/engine/run-reader";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { Source } from "@usine/expression/expression-engine";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { noGitHubMerges } from "./support/merges.ts";
@@ -60,9 +60,10 @@ import {
 import { DateTime, Effect, FileSystem, Layer, Option, Schedule, Schema } from "effect";
 import { Operator } from "../src/operator/operator.ts";
 import { BoardLaneId, BoardMove } from "@usine/api/board";
-import { PollingTriggers } from "../src/polling-triggers.ts";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
-import { ScheduleTriggers } from "../src/schedule-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { ScheduleReports } from "../src/plugins/bundled/schedule/reports.ts";
+import { pollingSourcesLayer } from "./support/sources.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
 import {
   alwaysHoldsLayer,
@@ -70,6 +71,9 @@ import {
   unmovedBaseRefHead,
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream, pullRequestStream } from "./support/streams.ts";
+import { intakeLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const developer = AgentFile.make({
@@ -82,8 +86,8 @@ const developer = AgentFile.make({
 const startDev = (approval: "none" | "required") =>
   LoopFile.make({
     name: LoopName.make("start-dev"),
-    trigger: IssueTrigger.make({
-      on: "issue",
+    trigger: Trigger.make({
+      on: issueStream.name,
       if: Source.make(
         'item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "ready-for-agent")',
       ),
@@ -96,8 +100,8 @@ const startDev = (approval: "none" | "required") =>
   });
 const reviewPr = LoopFile.make({
   name: LoopName.make("review-pr"),
-  trigger: PullRequestTrigger.make({
-    on: "pr",
+  trigger: Trigger.make({
+    on: pullRequestStream.name,
     if: Source.make(
       'item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "ready-for-review")',
     ),
@@ -278,9 +282,9 @@ const withFactory = <A, E>(
     const dependencies = Layer.mergeAll(
       testAppLayer,
       engine,
-      MarcbachmannCelLayer,
+      celWithStreams,
       WorkerStatus.idle,
-      ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer)),
+      ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
       inertLabelReconcilerLayer,
       Layer.succeed(GitHubPolling, fakeGitHub(items)),
       Layer.succeed(GitHubItemWriter)({
@@ -296,13 +300,11 @@ const withFactory = <A, E>(
         writerChanges: () => Effect.die("these tests read no Item history"),
       }),
       noGitHubMerges,
-      Layer.succeed(ScheduleTriggers)({
-        latest: Effect.succeedNone,
-        run: () => Effect.never,
-        tick: () => Effect.die("unused"),
-      }),
+      ScheduleReports.layer,
     );
     const polling = PollingTriggers.layer.pipe(
+      Layer.provideMerge(gitHubHostOverStore),
+      Layer.provide(intakeLayer),
       Layer.provideMerge(idleCiMonitor),
       Layer.provideMerge(dependencies),
     );
@@ -312,6 +314,7 @@ const withFactory = <A, E>(
           Layer.provide(memoryWalkthroughReviewStoreLayer),
           Layer.provide(fixedInstanceLayer(instance)),
           Layer.provide(configurationLayer),
+          Layer.provide(pollingSourcesLayer),
           Layer.provideMerge(polling),
           Layer.provide(catalogPools),
         ),
@@ -486,7 +489,7 @@ describe("Items no Loop acts on", () => {
             ItemProjection.make({
               itemKey: gitHubItemKey(repository, 702),
               repository,
-              source: ItemProjectionSource.make("pr"),
+              source: ItemProjectionSource.make("github.pr"),
               number: ItemNumber.make(702),
               contentHash: ItemContentHash.make("linked-pr"),
               payload: pullRequestPayload({

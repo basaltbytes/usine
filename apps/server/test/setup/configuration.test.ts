@@ -10,12 +10,12 @@ import { ConfigurationFolder } from "@usine/config/folder-codec";
 import { LoadedInstance } from "@usine/config/instance";
 import { memoryConfigurationLayer } from "@usine/config/memory";
 import { ConfigParser } from "@usine/config/parser";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Effect, FileSystem, Layer, Logger, Option, Schema } from "effect";
 import { assert, it } from "vitest";
 import { initializeConfiguration } from "../../src/configuration/runtime.ts";
+import { celWithStreams } from "../streams.ts";
 
-const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
 const StepLog = Schema.Struct({ step: Schema.String, outcome: Schema.String });
 
 /** A logger that appends the `step` and `outcome` of each `Configuration step finished` line. */

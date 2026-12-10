@@ -1,8 +1,5 @@
+import { type Environment, Source } from "@usine/core/expression";
 import { type Brand, Context, type Effect, type Result, Schema } from "effect";
-import type { Environment } from "./environment.ts";
-import { Source } from "@usine/core/expression";
-
-export { Source } from "@usine/core/expression";
 
 const Position = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
@@ -134,4 +131,11 @@ export class ExpressionEngine extends Context.Service<ExpressionEngine, Expressi
   "@usine/expression/expression-engine/ExpressionEngine",
 ) {}
 
-export { TypeReference, ObjectField, ObjectType, Variable, Environment } from "./environment.ts";
+export {
+  Environment,
+  ObjectField,
+  ObjectType,
+  Source,
+  TypeReference,
+  Variable,
+} from "@usine/core/expression";

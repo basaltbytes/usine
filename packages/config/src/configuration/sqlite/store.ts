@@ -110,7 +110,7 @@ export const sqliteConfigurationLayer = Layer.effect(
       const instanceLabels = entities.filter(({ key, value }) => isInstanceLabel(key, value));
       if (upgrades.length === 0 && instanceLabels.length === 0) return;
       const upgraded = new Map(upgrades.map(({ change }) => [change.key.key, change.after]));
-      const retired = retiredLoops(entities);
+      const retired = retiredLoops(entities, parser);
       const withoutLabels = retired.kept
         .filter(({ key, value }) => !isInstanceLabel(key, value))
         .map((entity) =>
@@ -236,7 +236,7 @@ export const sqliteConfigurationLayer = Layer.effect(
       const latest = yield* latestRevision;
       if (Option.isNone(latest)) return Configuration.empty;
       const entities = yield* storedEntities;
-      const { kept, quarantined } = retiredLoops(entities);
+      const { kept, quarantined } = retiredLoops(entities, parser);
       const unmoved = kept.filter(({ key, value }) => isInstanceLabel(key, value));
       const unmovedProblems = unmoved.map(({ key }) =>
         ConfigFileError.make({

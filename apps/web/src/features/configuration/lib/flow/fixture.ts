@@ -1,7 +1,11 @@
 import { DeclaredLabel } from "@usine/core/label";
 import { Project } from "@usine/core/project";
 import { Result, Schema } from "effect";
+import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { readFlowLoop, type FlowLoop } from "./model";
+
+/** The streams that the server serves: those of the bundled `github` and `schedule` plugins. */
+export const flowStreams = capabilitiesFixture().streams;
 
 /**
  * Four loop files of project `usine` that pass an issue from `ready-for-agent` through review to
@@ -9,7 +13,7 @@ import { readFlowLoop, type FlowLoop } from "./model";
  */
 export const dogfoodLoopFiles = {
   "usine/start-dev": `---
-trigger: { on: issue, label: ready-for-agent }
+trigger: { on: github.issue, label: ready-for-agent }
 agent: developer
 ci: { fix_loop: usine/act-on-findings, timeout_seconds: 1800 }
 labels:
@@ -21,7 +25,7 @@ labels:
 Implement the issue.
 `,
   "usine/review-pr": `---
-trigger: { on: pr, label: ready-for-review, without: [review-passed, ready-to-merge] }
+trigger: { on: github.pr, label: ready-for-review, without: [review-passed, ready-to-merge] }
 agent: reviewer
 labels:
   on_start: { remove: [ready-for-review] }
@@ -33,7 +37,7 @@ labels:
 Review the pull request.
 `,
   "usine/act-on-findings": `---
-trigger: { on: pr, label: agent-review-findings }
+trigger: { on: github.pr, label: agent-review-findings }
 agent: developer
 ci: { fix_loop: usine/act-on-findings, timeout_seconds: 1800 }
 labels:
@@ -46,7 +50,7 @@ labels:
 Address the review findings.
 `,
   "usine/rebase-pr": `---
-trigger: { on: pr, label: [ready-to-merge, ready-for-review], if: item.mergeable == "CONFLICTING" }
+trigger: { on: github.pr, label: [ready-to-merge, ready-for-review], if: item.mergeable == "CONFLICTING" }
 agent: finisher
 labels:
   outcomes:
@@ -72,7 +76,7 @@ const dogfoodLoopValues = {
   "usine/start-dev": {
     name: "usine/start-dev",
     trigger: {
-      on: "issue",
+      on: "github.issue",
       label: ["ready-for-agent"],
     },
     selector: {
@@ -118,7 +122,7 @@ const dogfoodLoopValues = {
   "usine/review-pr": {
     name: "usine/review-pr",
     trigger: {
-      on: "pr",
+      on: "github.pr",
       label: ["ready-for-review"],
       without: ["review-passed", "ready-to-merge"],
     },
@@ -170,7 +174,7 @@ const dogfoodLoopValues = {
   "usine/act-on-findings": {
     name: "usine/act-on-findings",
     trigger: {
-      on: "pr",
+      on: "github.pr",
       label: ["agent-review-findings"],
     },
     selector: {
@@ -223,7 +227,7 @@ const dogfoodLoopValues = {
   "usine/rebase-pr": {
     name: "usine/rebase-pr",
     trigger: {
-      on: "pr",
+      on: "github.pr",
       if: 'item.mergeable == "CONFLICTING"',
       label: ["ready-to-merge", "ready-for-review"],
     },
@@ -273,7 +277,7 @@ const dogfoodLoopValues = {
 export const dogfoodLoopValue = (name: DogfoodLoop): Schema.JsonObject => dogfoodLoopValues[name];
 
 export const dogfoodFlowLoop = (name: DogfoodLoop): FlowLoop => {
-  const loop = Result.getOrThrow(readFlowLoop(dogfoodLoopValue(name)));
+  const loop = Result.getOrThrow(readFlowLoop(dogfoodLoopValue(name), flowStreams));
   if (loop === null) throw new Error(`${name} is a schedule loop`);
   return loop;
 };

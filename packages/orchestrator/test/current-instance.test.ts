@@ -1,5 +1,4 @@
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { GitHubLabelName } from "@usine/core/label";
@@ -44,6 +43,7 @@ import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
 import { testAppLayer } from "./support/github-app.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
+import { celWithSources } from "./support/sources.ts";
 
 const usineYaml = (maxConcurrentAttempts = 1) => `version: 2
 repos:
@@ -73,7 +73,7 @@ ${persona}
 
 const loopFile = (agent: string) => `---
 trigger:
-  on: issue
+  on: github.issue
   if: item.labels.nodes.exists(label, label.name == "ready")
 agent: ${agent}
 step: implement
@@ -143,11 +143,7 @@ const startWorkers = (preflighted: Array<string>) =>
       stepExecutorLayer(
         config,
         agents.map(({ agent }) => agent.brain),
-      ).pipe(
-        Layer.provide(MarcbachmannCelLayer),
-        Layer.provide(executor),
-        Layer.provide(testAppLayer),
-      ),
+      ).pipe(Layer.provide(celWithSources), Layer.provide(executor), Layer.provide(testAppLayer)),
     );
   });
 
@@ -338,7 +334,7 @@ it.live(
       });
       const root = InstanceDirectory.make(directory);
       yield* writeInstanceFiles(root, initialFiles);
-      const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+      const parser = ConfigParser.layer.pipe(Layer.provide(celWithSources));
       const loaded = yield* InstanceFolder.use((folder) => folder.load(root)).pipe(
         Effect.provide(InstanceFolder.layer.pipe(Layer.provide(parser))),
       );

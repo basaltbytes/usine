@@ -1,6 +1,7 @@
-import { FlowLoopJson } from "@usine/api/configuration";
+import { FlowLoopJson, type StreamView } from "@usine/api/configuration";
 import type { GitHubLabelName } from "@usine/core/label";
 import { OutcomeName, type LoopName } from "@usine/core/loop";
+import type { StreamName } from "@usine/core/plugin";
 import { Result, Schema } from "effect";
 import { objectValue } from "~/lib/configuration/json";
 
@@ -26,10 +27,12 @@ export type FlowLabels = {
   readonly outcomes: ReadonlyArray<FlowOutcome>;
 };
 
-/** The part of an issue or pull request loop that the Flow view draws and edits. */
+/** The part of an item loop that the Flow view draws and edits. */
 export type FlowLoop = {
   readonly name: LoopName;
-  readonly stream: "issue" | "pr";
+  readonly stream: StreamName;
+  /** `pr` on a stream whose items are pull requests, else `issue`. */
+  readonly kind: ItemKind;
   /** Whether the trigger has an `if` condition, so it can start on no label. */
   readonly condition: boolean;
   readonly label: Labels;
@@ -86,19 +89,25 @@ const optionalChange = (declared: LabelChange | undefined) =>
   declared === undefined ? null : change(declared);
 
 /**
- * Reads a stored loop's form JSON. Returns `null` for a schedule loop, which declares no labels,
- * and fails with the decoding message for a value that isn't a loop.
+ * Reads a stored loop's form JSON. Returns `null` for a loop on a stream that `streams` doesn't
+ * list as a stream of items, such as a schedule loop, and fails with the decoding message for a
+ * value that isn't a loop.
  */
-export const readFlowLoop = (value: Schema.Json): Result.Result<FlowLoop | null, string> =>
+export const readFlowLoop = (
+  value: Schema.Json,
+  streams: ReadonlyArray<StreamView>,
+): Result.Result<FlowLoop | null, string> =>
   Result.match(Schema.decodeUnknownResult(FlowLoopJson)(value), {
     onFailure: (error) => Result.fail(error.message),
-    onSuccess: ({ name, trigger, labels }) =>
-      Result.succeed(
-        trigger.on === "schedule"
+    onSuccess: ({ name, trigger, labels }) => {
+      const stream = streams.find((candidate) => candidate.name === trigger.on);
+      return Result.succeed(
+        stream?.subject !== "item"
           ? null
           : {
               name,
               stream: trigger.on,
+              kind: stream.pullRequest ? "pr" : "issue",
               condition: trigger.if !== undefined,
               label: trigger.label ?? [],
               without: trigger.without ?? [],
@@ -126,7 +135,8 @@ export const readFlowLoop = (value: Schema.Json): Result.Result<FlowLoop | null,
                       ),
                     },
             },
-      ),
+      );
+    },
   });
 
 const changeJson = ({ add, remove }: LabelChange): Schema.JsonObject => ({
@@ -222,7 +232,7 @@ export const moments = (loop: FlowLoop): ReadonlyArray<Moment> => {
         }) as const,
     ),
     ...(green === null ? [] : [{ kind: "green", id: "green", change: change(green) } as const]),
-    ...(green === null || loop.stream !== "issue"
+    ...(green === null || loop.kind !== "issue"
       ? []
       : [{ kind: "green-pr", id: "green-pr", change: green.pullRequest ?? noChange } as const]),
     { kind: "question", id: "question", change: labels?.onQuestion ?? noChange },
@@ -333,7 +343,7 @@ export type ItemKind = "issue" | "pr";
 
 /** Returns the kind of item whose labels usine changes at `moment` of `loop`. */
 export const momentItem = (loop: FlowLoop, moment: Moment): ItemKind =>
-  moment.kind === "green-pr" ? "pr" : loop.stream;
+  moment.kind === "green-pr" ? "pr" : loop.kind;
 
 /** Returns one line for each label that `loops` add, in loop, moment, and declaration order. */
 export const lines = (loops: ReadonlyArray<FlowLoop>): ReadonlyArray<FlowLine> =>

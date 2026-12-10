@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
@@ -24,7 +25,7 @@ import { StepCompletion, StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
 import { AgentFile } from "@usine/config/agent";
 import { ConfigFileError, InstancePath } from "@usine/config/file";
-import { IssueTrigger, PullRequestTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { LoopGreenLabels, LoopLabelChange, LoopName } from "@usine/core/loop";
@@ -47,7 +48,6 @@ import { RunReader } from "@usine/engine/run-reader";
 import { StepExecutor } from "@usine/engine/step-executor";
 import type { TriggerCondition } from "@usine/engine/trigger-condition";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Source } from "@usine/expression/expression-engine";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
 import {
@@ -88,7 +88,13 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import { type PollCycle, PollingTriggers } from "../src/polling-triggers.ts";
+import { type PollCycle } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import { SourceFailures } from "../src/plugins/source/failures.ts";
+import { CiFixRecheck } from "../src/ci/fix-recheck.ts";
+import { SourceStatus } from "../src/plugins/source/status.ts";
+import { gitHubPluginName } from "../src/plugins/bundled/github/source.ts";
+import { gitHubSourcesLayer } from "./support/sources.ts";
 import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import {
   alwaysHoldsLayer,
@@ -106,6 +112,9 @@ import {
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream, pullRequestStream } from "./support/streams.ts";
+import { intakeLayer } from "./support/intake.ts";
 
 const watchedRepository = RepositoryName.make("basaltbytes/usine");
 const emptyLabelCatalog = RepositoryLabelCatalog.make({
@@ -134,8 +143,8 @@ const issueLoop = (name: string) =>
   Effect.gen(function* () {
     return LoopFile.make({
       name: LoopName.make(name),
-      trigger: IssueTrigger.make({
-        on: "issue",
+      trigger: Trigger.make({
+        on: issueStream.name,
         if: Source.make(
           'item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "ready")',
         ),
@@ -238,11 +247,11 @@ const runtimeLayer = (
     Layer.provide(condition),
     Layer.provide(labels),
   );
-  const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+  const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
   const dependencies = Layer.mergeAll(
     appIdentityKind,
     engine,
-    MarcbachmannCelLayer,
+    celWithStreams,
     parser,
     inertGitHubLabelWriterLayer,
     inertLabelReconcilerLayer,
@@ -250,7 +259,12 @@ const runtimeLayer = (
   );
   return Layer.merge(
     dependencies,
-    PollingTriggers.layer.pipe(Layer.provide(idleCiMonitor), Layer.provide(dependencies)),
+    PollingTriggers.layer.pipe(
+      Layer.provide(gitHubHostOverStore),
+      Layer.provide(intakeLayer),
+      Layer.provide(idleCiMonitor),
+      Layer.provide(dependencies),
+    ),
   );
 };
 
@@ -265,8 +279,8 @@ describe("PollingTriggers", () => {
       const directory = InstanceDirectory.make(currentDirectory);
       const loop = LoopFile.make({
         ...(yield* issueLoop("rebase-pr")),
-        trigger: PullRequestTrigger.make({
-          on: "pr",
+        trigger: Trigger.make({
+          on: pullRequestStream.name,
           if: Source.make('item.state == "OPEN" && item.mergeable == "CONFLICTING"'),
         }),
       });
@@ -376,7 +390,7 @@ describe("PollingTriggers", () => {
 
         assert.deepStrictEqual((yield* fetchedDuring(polling.poll(instance))).fetched, []);
         const cursors = yield* CursorStore;
-        const key = CursorKey.make(`github-poll:${watchedRepository}`);
+        const key = CursorKey.make(`plugin:github:poll:${watchedRepository}`);
         const stored = yield* cursors.read(key, Schema.Record(Schema.String, Schema.Json));
         assert(Option.isSome(stored));
         const entries = yield* Schema.decodeUnknownEffect(
@@ -473,7 +487,10 @@ describe("PollingTriggers", () => {
       const instance = yield* instanceWith([
         LoopFile.make({
           ...(yield* issueLoop("review-pr")),
-          trigger: PullRequestTrigger.make({ on: "pr", if: Source.make('item.state == "OPEN"') }),
+          trigger: Trigger.make({
+            on: pullRequestStream.name,
+            if: Source.make('item.state == "OPEN"'),
+          }),
         }),
       ]);
       let gone = false;
@@ -592,8 +609,8 @@ describe("PollingTriggers", () => {
       const directory = InstanceDirectory.make(currentDirectory);
       const loop = LoopFile.make({
         ...(yield* issueLoop("finish-pr")),
-        trigger: PullRequestTrigger.make({
-          on: "pr",
+        trigger: Trigger.make({
+          on: pullRequestStream.name,
           if: Source.make(
             'item.state == "OPEN" && !item.labels.nodes.exists(label, label.name == "ready-to-merge") && item.labels.nodes.exists(label, label.name == "review-passed")',
           ),
@@ -689,9 +706,11 @@ describe("PollingTriggers", () => {
           }),
       });
       const condition = triggerConditionLayer.pipe(
+        Layer.provide(CiFixRecheck.layer),
+        Layer.provide(gitHubSourcesLayer),
         Layer.provide(appIdentityKind),
         Layer.provide(Layer.succeed(GitHubPolling, github)),
-        Layer.provide(MarcbachmannCelLayer),
+        Layer.provide(celWithStreams),
         Layer.provide(fixedInstanceLayer(instance)),
       );
 
@@ -749,8 +768,8 @@ describe("PollingTriggers", () => {
         const check = CheckRunName.make("usine/walkthrough");
         const loop = LoopFile.make({
           ...(yield* issueLoop("walkthrough")),
-          trigger: PullRequestTrigger.make({
-            on: "pr",
+          trigger: Trigger.make({
+            on: pullRequestStream.name,
             if: Source.make(
               '!item.isDraft && item.changedFiles > 0 && item.labels.nodes.exists(label, label.name == "needs-walkthrough")',
             ),
@@ -1304,7 +1323,7 @@ describe("PollingTriggers", () => {
         const firstLabels = Context.get(firstContext, RepositoryLabelProjectionReader);
 
         yield* firstCursors.write(
-          CursorKey.make(`github-poll:${watchedRepository}`),
+          CursorKey.make(`plugin:github:poll:${watchedRepository}`),
           Schema.Struct({ obsolete: Schema.Boolean }),
           { obsolete: true },
         );
@@ -1430,7 +1449,7 @@ describe("PollingTriggers", () => {
       });
       const loop = LoopFile.make({
         name: LoopName.make("watch-open"),
-        trigger: IssueTrigger.make({ on: "issue", if: Source.make('item.state == "OPEN"') }),
+        trigger: Trigger.make({ on: issueStream.name, if: Source.make('item.state == "OPEN"') }),
         selector: Option.none(),
         approval: "required",
         step: StepName.make("run"),
@@ -1513,8 +1532,10 @@ describe("PollingTriggers", () => {
           ),
         transcript: () => Effect.die("unused"),
       });
-      const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+      const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
       const layer = PollingTriggers.layer.pipe(
+        Layer.provide(gitHubHostOverStore),
+        Layer.provide(intakeLayer),
         Layer.provide(idleCiMonitor),
         Layer.provide(
           Layer.mergeAll(
@@ -1528,7 +1549,7 @@ describe("PollingTriggers", () => {
             inertGitHubLabelWriterLayer,
             inertLabelReconcilerLayer,
             runs,
-            MarcbachmannCelLayer,
+            celWithStreams,
             parser,
             Layer.succeed(GitHubPolling, github),
             loopControlLayer(),
@@ -1573,7 +1594,19 @@ describe("PollingTriggers", () => {
           ["basaltbytes/failing", "1970-01-01T00:01:00.000Z"],
           ["basaltbytes/healthy", "1970-01-01T00:02:00.000Z"],
         ]);
-      }).pipe(Effect.provide(layer));
+        // Each full read is reported to the core, which the desk reads.
+        const report = yield* (yield* SourceStatus).report(gitHubPluginName);
+        assert.deepStrictEqual(
+          [...report.repositories.values()].map(({ repository, completedAt }) => [
+            repository,
+            Option.getOrNull(Option.map(completedAt, DateTime.formatIso)),
+          ]),
+          [
+            ["basaltbytes/healthy", "1970-01-01T00:02:00.000Z"],
+            ["basaltbytes/failing", "1970-01-01T00:01:00.000Z"],
+          ],
+        );
+      }).pipe(Effect.provide(Layer.merge(layer, SourceStatus.layer)));
     }),
   );
 
@@ -1668,8 +1701,10 @@ describe("PollingTriggers", () => {
             return [RunId.make("revoked")];
           }),
       });
-      const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+      const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
       const layer = PollingTriggers.layer.pipe(
+        Layer.provide(gitHubHostOverStore),
+        Layer.provide(intakeLayer),
         Layer.provide(idleCiMonitor),
         Layer.provide(
           Layer.mergeAll(
@@ -1689,7 +1724,7 @@ describe("PollingTriggers", () => {
             repositoryLabelProjectionWriterLayer,
             inertLabelReconcilerLayer,
             runs,
-            MarcbachmannCelLayer,
+            celWithStreams,
             parser,
             Layer.succeed(GitHubPolling, github),
             loopControlLayer(),
@@ -1699,7 +1734,7 @@ describe("PollingTriggers", () => {
       const savedCursor = () =>
         Effect.gen(function* () {
           return (yield* Schema.decodeUnknownEffect(Schema.Struct({ cursor: PollCursor }))(
-            cursors.stored.get(`github-poll:${watchedRepository}`),
+            cursors.stored.get(`plugin:github:poll:${watchedRepository}`),
           )).cursor;
         });
 
@@ -1794,6 +1829,7 @@ describe("PollingTriggers", () => {
         parseAgentFile: () => Effect.die("unused"),
         parseLoopFile: () => Effect.die("unused"),
         parseUsineYaml: () => Effect.die("unused"),
+        unknownStream: () => Option.none(),
         renderPrompt: (loop) =>
           loop.name === broken.name
             ? Effect.fail(
@@ -1834,6 +1870,8 @@ describe("PollingTriggers", () => {
           ),
       };
       const layer = PollingTriggers.layer.pipe(
+        Layer.provide(gitHubHostOverStore),
+        Layer.provideMerge(intakeLayer),
         Layer.provide(idleCiMonitor),
         Layer.provide(
           Layer.mergeAll(
@@ -1847,7 +1885,7 @@ describe("PollingTriggers", () => {
             inertGitHubLabelWriterLayer,
             inertLabelReconcilerLayer,
             runs,
-            MarcbachmannCelLayer,
+            celWithStreams,
             parser,
             Layer.succeed(GitHubPolling, github),
             loopControlLayer(),
@@ -1859,9 +1897,13 @@ describe("PollingTriggers", () => {
         const polling = yield* PollingTriggers;
         const decodedValue1 = yield* instanceWith([broken, healthy]);
         const cycle = yield* polling.poll(decodedValue1);
-        assert.strictEqual(cycle.failures.length, 1);
-        assert.strictEqual(cycle.failures[0]?.repository, watchedRepository);
-        assert.strictEqual(cycle.failures[0]?.errorTag, "ConfigFileError");
+        // The intake reports the loop's failure as a failure of the GitHub source.
+        assert.deepStrictEqual(cycle.failures, []);
+        const failures = yield* SourceFailures.use(({ current }) => current);
+        assert.strictEqual(failures.length, 1);
+        assert.strictEqual(failures[0]?.plugin, "github");
+        assert.deepStrictEqual(failures[0]?.failure.repository, Option.some(watchedRepository));
+        assert.deepStrictEqual(failures[0]?.failure.data["errorTag"], "ConfigFileError");
         assert.strictEqual(cycle.submissions.length, 1);
         assert.strictEqual(cycle.submissions[0]?._tag, "Claimed");
         assert.strictEqual(cursorWrites.length, 2);
@@ -1891,7 +1933,7 @@ describe("PollingTriggers", () => {
       });
       const loop = LoopFile.make({
         name: LoopName.make("workspace/watch-open"),
-        trigger: IssueTrigger.make({ on: "issue", if: Source.make('item.state == "OPEN"') }),
+        trigger: Trigger.make({ on: issueStream.name, if: Source.make('item.state == "OPEN"') }),
         selector: Option.none(),
         approval: "required",
         step: StepName.make("run"),
@@ -1969,7 +2011,7 @@ describe("PollingTriggers", () => {
         const agentFile = (model: string) =>
           `---\nharness: codex\nmodel: ${model}\neffort: high\n---\nImplement the issue.\n`;
         const loopFile = (permissions: string) =>
-          `---\ntrigger:\n  on: issue\n  if: item.labels.nodes.exists(label, label.name == "ready")\napproval: required\nstep: implement\nagent: developer\n${permissions}---\nImplement issue {{ item.number }}.\n`;
+          `---\ntrigger:\n  on: github.issue\n  if: item.labels.nodes.exists(label, label.name == "ready")\napproval: required\nstep: implement\nagent: developer\n${permissions}---\nImplement issue {{ item.number }}.\n`;
         yield* writeInstanceFiles(directory, [
           ["usine.yaml", `version: 1\nrepos:\n  - name: ${watchedRepository}\n`],
           ["agents/developer.md", agentFile("gpt-5.6-sol")],

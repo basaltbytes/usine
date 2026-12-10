@@ -16,6 +16,7 @@ import {
   dogfoodLoopValue,
   dogfoodProjectJson,
   dogfoodProjectViewJson,
+  flowStreams,
 } from "~/features/configuration/lib/flow/fixture";
 import type { LabelFields } from "~/features/configuration/lib/flow/graph";
 import { editLabel, editLanes, type LabelDrafts } from "./drafts";
@@ -98,7 +99,7 @@ const save = async (
   store: EntityStore,
   loops: ReadonlyArray<LoopDraft> = [],
 ): Promise<LabelDrafts> => {
-  const results = await saveEntities(flowSaves(usine, drafts, null, loops), store);
+  const results = await saveEntities(flowSaves(usine, drafts, null, loops, flowStreams), store);
   return new Map(
     [...drafts].flatMap(([key, draft]) => {
       const next = labelAfterSave(key, draft, results);
@@ -148,6 +149,7 @@ const renamedLoop = (name: (typeof dogfoodLoopNames)[number], from: string, to: 
       loop: dogfoodFlowLoop(name),
     },
     { _tag: "Labels", edit: { _tag: "RenameLabel", from: label(from), to: label(to) } },
+    flowStreams,
   );
   if (draft === null) throw new Error(`${name} doesn't use ${from}`);
   return draft;
@@ -175,7 +177,7 @@ it("saves new and changed labels first, then the lanes and the loops, and delete
     // This loop doesn't use the renamed label: the delete doesn't wait for it.
     renamedLoop("usine/review-pr", "ready-for-review", "review-me"),
   ];
-  const saves = flowSaves(usine, drafts, lanes, loops);
+  const saves = flowSaves(usine, drafts, lanes, loops, flowStreams);
   expect(written(saves)).toEqual([
     "label:usine/ready-for-dev",
     "label:usine/needs-triage",
@@ -201,16 +203,20 @@ it("saves new and changed labels first, then the lanes and the loops, and delete
 
 it("deletes a label without waiting for the loops that keep using it", () => {
   const drafts = editLabel(none, read, "ready-for-agent", null, "new:0");
-  const saves = flowSaves(usine, drafts, null, [
-    renamedLoop("usine/review-pr", "ready-for-review", "review-me"),
-  ]);
+  const saves = flowSaves(
+    usine,
+    drafts,
+    null,
+    [renamedLoop("usine/review-pr", "ready-for-review", "review-me")],
+    flowStreams,
+  );
   expect(written(saves)).toEqual(["loop:usine/review-pr", "-label:usine/ready-for-agent"]);
   expect(saves[1]?.after).toEqual([]);
 });
 
 it("deletes a label before it creates one whose name differs only in case", () => {
   const drafts = editLabel(none, read, "needs-design", fields("Needs-Design", "c5def5"), "new:0");
-  const saves = flowSaves(usine, drafts, null, []);
+  const saves = flowSaves(usine, drafts, null, [], flowStreams);
   expect(written(saves)).toEqual(["-label:usine/needs-design", "label:usine/Needs-Design"]);
   expect(saves[1]?.after).toEqual([saves[0]?.id]);
   expect(saves[0]?.after).toEqual([]);
@@ -227,7 +233,7 @@ it("keeps the old label of a rename while a loop that uses it isn't saved", asyn
   expect([...left.values()]).toEqual([
     { base: read[0], value: null, created: "ready-for-dev", failure: null },
   ]);
-  expect(written(flowSaves(usine, left, null, [loop]))).toEqual([
+  expect(written(flowSaves(usine, left, null, [loop], flowStreams))).toEqual([
     "loop:usine/start-dev",
     "-label:usine/ready-for-agent",
   ]);
@@ -262,7 +268,7 @@ it("creates a label that takes another label's old name after that label's delet
     fields("needs-design", "1f883d"),
     "new:1",
   );
-  expect(written(flowSaves(usine, drafts, null, []))).toEqual([
+  expect(written(flowSaves(usine, drafts, null, [], flowStreams))).toEqual([
     "label:usine/design",
     "-label:usine/needs-design",
     "label:usine/needs-design",

@@ -81,3 +81,15 @@ export class RepositoryLabel extends Schema.Class<
   /** The GitHub label description, or `None` when GitHub returns null. */
   description: Schema.OptionFromNullOr(Schema.String),
 }) {}
+
+/**
+ * An Item payload whose labels didn't decode, so a trigger's `label` and `without` lists can't be
+ * checked against it.
+ */
+export class InvalidItemLabelsError extends Schema.TaggedError<
+  InvalidItemLabelsError,
+  Brand.Brand<"@usine/core/label/InvalidItemLabelsError">
+>("@usine/orchestrator/InvalidItemLabelsError")("InvalidItemLabelsError", {
+  /** The schema failure that the payload's labels gave. */
+  message: Schema.String,
+}) {}

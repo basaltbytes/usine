@@ -5,7 +5,12 @@ import { Option, Schema } from "effect";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import type { LoadedInstance } from "../instance/instance.ts";
 import { QuarantinedStoredLoop, loopPath } from "../loop.ts";
-import { REMOVED_KEYS, retiredLoopKeys, withoutEmptyOutcomeLabels } from "../parser.ts";
+import {
+  type ConfigParser,
+  REMOVED_KEYS,
+  retiredLoopKeys,
+  withoutEmptyOutcomeLabels,
+} from "../parser.ts";
 import { loopProject, repositoryProject } from "../project/operations.ts";
 import { labelIdentifier } from "./entities.ts";
 import {
@@ -29,7 +34,7 @@ export interface RetiredLoops {
   readonly kept: ReadonlyArray<ConfigurationEntity>;
   /**
    * The loops that an earlier version stored with keys that usine no longer reads, or with a CI
-   * policy and no `labels.on_green`.
+   * policy and no `labels.on_green`, and the loops on a stream that isn't registered.
    */
   readonly quarantined: ReadonlyArray<QuarantinedStoredLoop>;
 }
@@ -78,19 +83,24 @@ const ciWithoutGreenLabels = (
 /**
  * Separates the stored loops that validation rejects since an upgrade from the other entities: a
  * loop that still declares `outcomeLabels` or `onGreen` in its `ci` settings, or an item loop with
- * a CI policy and no `labels.onGreen`. The store quarantines such a loop and runs the others until
- * the operator rewrites it. The quarantined loop keeps its stored value, which the operator reads
- * and replaces as a change of that loop.
+ * a CI policy and no `labels.onGreen`, and a loop on a stream that `parser` doesn't know. The store
+ * quarantines such a loop and runs the others until the operator rewrites it, or until its stream
+ * is registered again. The quarantined loop keeps its stored value, which the operator reads and
+ * replaces as a change of that loop.
  */
-export const retiredLoops = (entities: ReadonlyArray<ConfigurationEntity>): RetiredLoops => {
+export const retiredLoops = (
+  entities: ReadonlyArray<ConfigurationEntity>,
+  parser: Pick<ConfigParser["Service"], "unknownStream">,
+): RetiredLoops => {
   const kept: Array<ConfigurationEntity> = [];
   const quarantined: Array<QuarantinedStoredLoop> = [];
   for (const entity of entities) {
     const file = loopPath(LoopName.make(entity.key.identifier));
     const retired =
       entity.key.kind === "loop"
-        ? Option.orElse(retiredLoopKeys(file, entity.value, "stored"), () =>
-            ciWithoutGreenLabels(file, entity.value),
+        ? retiredLoopKeys(file, entity.value, "stored").pipe(
+            Option.orElse(() => parser.unknownStream(file, entity.value)),
+            Option.orElse(() => ciWithoutGreenLabels(file, entity.value)),
           )
         : Option.none();
     if (Option.isSome(retired))

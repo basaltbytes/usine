@@ -1,7 +1,7 @@
 import type { NeedView } from "@usine/api/needs";
 import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
-import { Match } from "effect";
+import { Match, Option } from "effect";
 
 /** The repository and the run that a need's row names beside its notice. */
 export interface NeedContext {
@@ -19,10 +19,8 @@ export const needContext = (need: NeedView): NeedContext =>
     UnconfirmedStopNeed: ({ repository, runId }) => ({ repository, runId }),
     CycleBudgetNeed: ({ ask }) => ({ repository: ask.repository, runId: null }),
     BoardProjectionNeed: ({ failure }) => ({ repository: failure.repository, runId: null }),
-    PollFailureNeed: ({ failure }) => ({ repository: failure.repository, runId: null }),
-    PreflightFindingNeed: ({ finding }) => ({ repository: finding.repository, runId: null }),
-    ScheduleFailureNeed: ({ failure }) => ({
-      repository: failure._tag === "ScheduleTickFailure" ? failure.repository : null,
+    SourceFailureNeed: ({ failure }) => ({
+      repository: Option.getOrNull(failure.repository),
       runId: null,
     }),
     GitHubAccessNeed: () => none,

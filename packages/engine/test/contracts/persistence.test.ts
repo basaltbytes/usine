@@ -7,6 +7,7 @@ import { cycleBudgetContract } from "./cycle-budget.ts";
 import { itemProjectionContract } from "./item-projection.ts";
 import { loopControlContract } from "./loop-control.ts";
 import { loopLabelRecordsContract } from "./loop-label-records.ts";
+import { loopSubscriptionsContract } from "./loop-subscriptions.ts";
 import { repositoryLabelProjectionContract } from "./repository-label-projection.ts";
 import { runReaderContract } from "./run-reader.ts";
 import { runStoreContract } from "./run-store.ts";
@@ -23,6 +24,7 @@ for (const adapter of [sqliteAdapter]) {
   itemProjectionContract(adapter);
   loopControlContract(adapter);
   loopLabelRecordsContract(adapter);
+  loopSubscriptionsContract(adapter);
   repositoryLabelProjectionContract(adapter);
   runReaderContract(adapter);
   runStoreContract(adapter);

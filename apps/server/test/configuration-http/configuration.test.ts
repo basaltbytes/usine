@@ -17,7 +17,6 @@ import {
   ConfigurationRevisionNumber,
 } from "@usine/config/configuration";
 import { ConfigurationCapabilitiesView } from "@usine/api/configuration";
-import { Stream } from "@usine/core/trigger";
 import { WORKER_KINDS } from "@usine/core/worker";
 
 import { LoopName } from "@usine/core/loop";
@@ -27,8 +26,13 @@ import { WorkerName } from "@usine/core/worker";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
 import { GitHubIdentity } from "@usine/github/identity";
 
+import { StreamCatalog } from "@usine/config/stream";
+import { Environment, TypeReference, Variable } from "@usine/core/expression";
+import { StreamName } from "@usine/core/plugin";
+import { bundledStreamCatalog } from "@usine/orchestrator/plugins/bundled";
 import { Effect, Exit, Layer, Option, Ref, Schema } from "effect";
 
+import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
 import { harness, agentText, loopText, unused } from "./support.ts";
 
 /** The mark of the catalog harness `id`, as the operator API serves it. */
@@ -935,7 +939,10 @@ it("serves the billing pools that the server provides at GET /capabilities", () 
         billing: "plan",
         windows: "together",
       });
-      const { request } = yield* harness(Layer.empty, Layer.succeed(BillingPools)([testPlan]));
+      const { request } = yield* harness(
+        Layer.empty,
+        Layer.merge(Layer.succeed(BillingPools)([testPlan]), bundledStreamCatalog),
+      );
       const response = yield* request("GET", "/capabilities");
       expect(response).toMatchObject({
         status: 200,
@@ -946,12 +953,66 @@ it("serves the billing pools that the server provides at GET /capabilities", () 
     }).pipe(Effect.scoped),
   ));
 
+it("serves each stream of the catalog at GET /capabilities, as a plugin declares it", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const streams = StreamCatalog.make([
+        {
+          name: StreamName.make("test.ping"),
+          label: "ping",
+          settings: Schema.Struct({ every: Schema.Int }),
+          settingFields: [{ key: "every", label: "Every", default: 60 }],
+          environment: Environment.make({
+            types: [],
+            variables: [Variable.make({ name: "item", type: TypeReference.make("string") })],
+          }),
+          condition: "required",
+          subject: "none",
+          labels: false,
+          pullRequest: false,
+          backfill: false,
+          loopKeys: [],
+        },
+      ]);
+      const { request } = yield* harness(
+        Layer.empty,
+        Layer.merge(catalogPools, streams.pipe(Layer.orDie)),
+      );
+      const response = yield* request("GET", "/capabilities");
+      expect(response).toMatchObject({
+        status: 200,
+        body: {
+          streams: [
+            {
+              name: "test.ping",
+              label: "ping",
+              subject: "none",
+              condition: "required",
+              labels: false,
+              pullRequest: false,
+              backfill: false,
+              loopKeys: [],
+              settingFields: [{ key: "every", label: "Every", default: 60 }],
+              environment: {
+                types: [{ name: "RepoContext" }],
+                variables: [
+                  { name: "repo", type: "RepoContext" },
+                  { name: "item", type: "string" },
+                ],
+              },
+            },
+          ],
+        },
+      });
+    }).pipe(Effect.scoped),
+  ));
+
 it.each(["text"])("collects independent mixed diagnostics from a %s loop draft", (format) =>
   Effect.gen(function* () {
     const { request, store } = yield* harness();
     const value = {
       name: "different-name",
-      trigger: { on: "issue", if: "item.unknown == 1" },
+      trigger: { on: "github.issue", if: "item.unknown == 1" },
       agent: "missing",
       body: "{{ }} {{ item.nope }}",
       maxCycles: 0,
@@ -962,7 +1023,7 @@ it.each(["text"])("collects independent mixed diagnostics from a %s loop draft",
       priority: { _tag: "Some", value: "true" },
     };
     const text =
-      '---\nname: different-name\ntrigger: { on: issue, if: "item.unknown == 1" }\nagent: missing\napproval: item.number\npriority: "true"\nmax_cycles: 0\npermissions: invalid\nselector: { repos: [acme/missing] }\n---\n{{ }} {{ item.nope }}';
+      '---\nname: different-name\ntrigger: { on: github.issue, if: "item.unknown == 1" }\nagent: missing\napproval: item.number\npriority: "true"\nmax_cycles: 0\npermissions: invalid\nselector: { repos: [acme/missing] }\n---\n{{ }} {{ item.nope }}';
     const draft = format === "text" ? { text } : { value };
     const checked = yield* request("POST", "/loops/check", {
       name: "acme-project/draft",
@@ -993,7 +1054,7 @@ it.each(["text"])("collects independent mixed diagnostics from a %s loop draft",
       name: "acme-project/draft",
       ...(format === "text"
         ? { text: text.replace('"item.unknown == 1"', "42") }
-        : { value: { ...value, trigger: { on: "issue", if: 42 } } }),
+        : { value: { ...value, trigger: { on: "github.issue", if: 42 } } }),
     });
     expect(malformedCondition.body).toMatchObject({
       problems: expect.arrayContaining([
@@ -1118,13 +1179,17 @@ it("preserves lanes across repository casing, scopes project previews, and refus
     }).pipe(Effect.scoped),
   ));
 
-it("lists at GET /capabilities each stream that the loop parser accepts, with its settings and CEL environment", () =>
+it("lists at GET /capabilities each bundled stream, with its settings and CEL environment", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const { request } = yield* harness();
       const { body } = yield* request("GET", "/capabilities");
       const capabilities = yield* Schema.decodeUnknownEffect(ConfigurationCapabilitiesView)(body);
-      expect(capabilities.streams.map(({ name }) => name)).toEqual(Stream.literals);
+      expect(capabilities.streams.map(({ name }) => name)).toEqual([
+        "github.issue",
+        "github.pr",
+        "schedule",
+      ]);
       for (const stream of capabilities.streams) {
         // A stream without an environment leaves the loop editor without completion.
         expect(
@@ -1136,7 +1201,7 @@ it("lists at GET /capabilities each stream that the loop parser accepts, with it
       expect(
         capabilities.streams
           .find(({ name }) => name === "schedule")
-          ?.settings.map(({ key }) => key),
+          ?.settingFields.map(({ key }) => key),
       ).toEqual(["cron", "tz"]);
       expect(capabilities.formKinds).toEqual(expect.arrayContaining(["loop", "worker"]));
       expect(capabilities.formKinds).not.toContain("label");
@@ -1211,7 +1276,7 @@ it("returns at GET /templates/:kind/:identifier the draft that a new entity star
         status: 200,
         body: {
           key: { kind: "loop", identifier: "acme-project/triage" },
-          value: { agent: "developer", trigger: { on: "issue" } },
+          value: { agent: "developer", trigger: { on: "github.issue" } },
           text: expect.stringContaining("agent: developer"),
           problems: [],
         },

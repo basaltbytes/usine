@@ -1,7 +1,6 @@
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
-import type { GitHubIdentityKind } from "@usine/core/github-identity";
-import { approvalFor } from "./approval.ts";
-import { payloadLane } from "./board/projection.ts";
+import { type ApprovalNotesFor, approvalFor } from "./approval.ts";
+import { labelsLane } from "./board/projection.ts";
 import type { ConfigFileError } from "@usine/config/file";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
@@ -12,6 +11,7 @@ import { AttemptTask } from "@usine/core/attempt";
 import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleGeneration, type CycleLimit } from "@usine/core/cycle-budget";
 import { ItemKey } from "@usine/core/item";
+import type { GitHubLabelName } from "@usine/core/label";
 import { LoopName, type LoopOutcomes, OutcomeName, outcomeMarker } from "@usine/core/loop";
 import {
   canonicalRepositoryName,
@@ -20,6 +20,7 @@ import {
 } from "@usine/core/repository";
 import { Submission, type SubmissionResult } from "@usine/engine/engine";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
+import type { StreamDescriptor } from "@usine/plugin/stream";
 import { type Brand, type DateTime, Effect, Match, Option, Result, Schema } from "effect";
 
 /**
@@ -127,11 +128,17 @@ interface TriggerSubmissionOptions extends ResolvedLoop {
   readonly dedupKey: DedupKey;
   readonly cycleGeneration: CycleGeneration;
   readonly itemKey: ItemKey;
-  /**
-   * The Board lanes that name the lane of the Event, or `None` if no Project has the repository
-   * and for a schedule tick, which has no lane.
-   */
+  /** The Board lanes that name the lane of the Event, or `None` if no Project has the repository. */
   readonly lanes: Option.Option<BoardLanes>;
+  /**
+   * The Item's labels, which name its lane, or `None` if its source couldn't read them. Read only
+   * on a stream whose items have labels.
+   */
+  readonly labels: Option.Option<ReadonlyArray<GitHubLabelName>>;
+  /** The descriptor of the Loop's stream. */
+  readonly stream: Pick<StreamDescriptor, "labels" | "subject">;
+  /** The notes that the Item's source adds to the Loop's approval. */
+  readonly approvalNotes: ApprovalNotesFor;
   readonly payload: Schema.Json;
   readonly receivedAt: DateTime.Utc;
   readonly repository: ManagedRepo;
@@ -139,29 +146,36 @@ interface TriggerSubmissionOptions extends ResolvedLoop {
   readonly task: AttemptTask;
 }
 
-/** Returns the Loop's `max_cycles`, or `None` for a schedule Loop, whose Runs no budget counts. */
-export const cycleLimitOf = (loop: LoopFile): Option.Option<CycleLimit> =>
-  loop.trigger.on === "schedule" ? Option.none() : Option.some(loop.maxCycles);
+/**
+ * Returns the Loop's `max_cycles`, or `None` on a stream without items, whose Runs no budget
+ * counts.
+ */
+export const cycleLimitOf = (
+  loop: LoopFile,
+  stream: Pick<StreamDescriptor, "subject">,
+): Option.Option<CycleLimit> =>
+  stream.subject === "none" ? Option.none() : Option.some(loop.maxCycles);
 
 /**
  * Returns the Submission settings that come from the Loop and its Agent: approval, evaluated
- * against `payload` for the GitHub `identity`, permissions, CI policy, check run name, cycle
- * limit, and Agent.
+ * against `payload` with the notes of the Item's source, permissions, CI policy, check run name,
+ * cycle limit, and Agent.
  */
 export const loopSettings = Effect.fn("TriggerRouting.loopSettings")(function* (
   expressions: ExpressionEngine["Service"],
-  identity: GitHubIdentityKind,
+  approvalNotes: ApprovalNotesFor,
+  stream: Pick<StreamDescriptor, "subject">,
   { agent, loop }: ResolvedLoop,
   repository: Pick<ManagedRepo, "name">,
   payload: Schema.Json,
 ) {
-  const decision = yield* approvalFor(expressions, identity, loop, repository, payload);
+  const decision = yield* approvalFor(expressions, approvalNotes, loop, repository, payload);
   return {
     ...decision,
     permissions: loop.permissions,
     ciPolicy: loop.ci,
     check: loop.check,
-    cycleLimit: cycleLimitOf(loop),
+    cycleLimit: cycleLimitOf(loop, stream),
     agent,
   };
 });
@@ -291,28 +305,40 @@ export const recordedPrompt = (
 };
 
 /**
- * Returns the name of the lane, among `lanes`, that has a label of the Item in `payload`: the lane
- * the Event's Run is triggered from.
+ * Returns the name of the lane, among `lanes`, that has a label of the Item: the lane the Event's
+ * Run is triggered from.
  */
 const eventLane = Effect.fn("TriggerRouting.eventLane")(function* (
-  options: Pick<TriggerSubmissionOptions, "itemKey" | "lanes" | "loop" | "payload" | "repository">,
+  options: Pick<
+    TriggerSubmissionOptions,
+    "itemKey" | "labels" | "lanes" | "loop" | "repository" | "stream"
+  >,
 ) {
   const fields = {
     repository: options.repository.name,
     loop: options.loop.name,
     itemKey: options.itemKey,
   };
-  const trigger = options.loop.trigger.on;
-  if (trigger === "schedule") {
-    yield* Effect.logDebug("Event stored without a lane; a schedule tick has none", fields);
+  if (!options.stream.labels) {
+    yield* Effect.logDebug("Event stored without a lane; the items of its stream have no labels", {
+      ...fields,
+      stream: options.loop.trigger.on,
+    });
     return Option.none();
   }
   if (Option.isNone(options.lanes)) {
     yield* Effect.logDebug("Event stored without a lane; no Project has the repository", fields);
     return Option.none();
   }
+  if (Option.isNone(options.labels)) {
+    yield* Effect.logInfo(
+      "Event stored without a lane; the Item's labels couldn't be read",
+      fields,
+    );
+    return Option.none();
+  }
   const { repository, labels } = options.lanes.value;
-  const lane = yield* payloadLane(repository, labels, trigger, options.payload);
+  const lane = labelsLane(repository, labels, options.labels.value);
   yield* Option.match(lane, {
     onNone: () =>
       Effect.logDebug("Event stored without a lane; no lane has a label of the Item", fields),
@@ -324,17 +350,17 @@ const eventLane = Effect.fn("TriggerRouting.eventLane")(function* (
 
 /**
  * Builds the Submission that every trigger stream sends to the engine, with the Board lane that
- * the Item's labels in `payload` match, and the approval for the GitHub `identity`.
+ * the Item's labels match, and the approval with the notes of the Item's source.
  */
 export const triggerSubmission = Effect.fn("TriggerRouting.submission")(function* (
   expressions: ExpressionEngine["Service"],
-  identity: GitHubIdentityKind,
   options: TriggerSubmissionOptions,
 ) {
   yield* Effect.annotateCurrentSpan({ eventId: options.dedupKey, itemKey: options.itemKey });
   const settings = yield* loopSettings(
     expressions,
-    identity,
+    options.approvalNotes,
+    options.stream,
     options,
     options.repository,
     options.payload,

@@ -2,6 +2,7 @@ import type { Schema } from "effect";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
 import { NativeSelect } from "~/components/ui/native-select";
+import { useStream } from "~/lib/configuration/capabilities";
 import { ExpressionField } from "~/features/configuration/components/forms/loop/expression";
 import { shortName } from "~/features/configuration/lib/flow/model";
 import { stringValue, type FormProblem } from "~/features/configuration/lib/forms";
@@ -83,7 +84,7 @@ export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) 
   const permissions = stringValue(value.permissions) === "read" ? "read" : "write";
   const check = objectValue(value.check);
   const checkName = check._tag === "Some" ? stringValue(check.value) : "";
-  const stream = entry.loop.stream;
+  const stream = useStream(entry.loop.stream);
   return (
     <div className="grid gap-x-4 gap-y-5">
       <Field
@@ -114,7 +115,7 @@ export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) 
                   onChange={(next) => set("approval", stringValue(next.approval))}
                   path="approval"
                   label={copy.approvalCondition}
-                  stream={stream}
+                  environment={stream?.environment}
                 />
               )}
             </div>
@@ -234,7 +235,7 @@ export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) 
           )
         }
       </Field>
-      {stream === "pr" && (
+      {stream?.loopKeys.includes("check") === true && (
         <Field label={copy.check} hint={copy.checkHint} problems={messagesAt(problems, "check")}>
           {(id) =>
             editable ? (
@@ -271,7 +272,7 @@ export const SettingsFields = ({ entry, loops, problems }: SettingsFieldsProps) 
           }}
           path="priority"
           label={copy.priority}
-          stream={stream}
+          environment={stream?.environment}
           hint={copy.priorityHint}
           short
         />

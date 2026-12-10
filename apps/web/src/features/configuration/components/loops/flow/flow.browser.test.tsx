@@ -47,15 +47,19 @@ const agents = {
   "usine/rebase-pr": "finisher",
 } as const;
 
-const loopView = (name: string, stream: "issue" | "pr" | "schedule", agent: string) => ({
+const loopView = (
+  name: string,
+  stream: "github.issue" | "github.pr" | "schedule",
+  agent: string,
+) => ({
   name,
   file: `projects/usine/loops/${name.slice("usine/".length)}.md`,
   stream,
   condition: stream === "schedule" ? "true" : null,
   label: [],
   without: [],
-  cron: stream === "schedule" ? "0 6 * * 1" : null,
-  timeZone: stream === "schedule" ? "UTC" : null,
+  settings: stream === "schedule" ? { cron: "0 6 * * 1", tz: "UTC" } : {},
+  backfill: null,
   selector: null,
   repositories: ["basaltbytes/usine"],
   approval: "none",
@@ -77,7 +81,7 @@ const configuration = {
   projects: [dogfoodProjectViewJson],
   loops: [
     ...dogfoodLoopNames.map((name) =>
-      loopView(name, name === "usine/start-dev" ? "issue" : "pr", agents[name]),
+      loopView(name, name === "usine/start-dev" ? "github.issue" : "github.pr", agents[name]),
     ),
     loopView("usine/weekly-audit", "schedule", "developer"),
   ],
@@ -865,9 +869,9 @@ it("drops the check run of a loop that the drawer switches to issues", async () 
   const drawer = await openDrawer("review-pr");
   const check = drawer.getByRole("textbox", { name: "Check run" });
   await check.fill("usine/walkthrough");
-  await drawer.getByRole("button", { name: "Issues", exact: true }).click();
+  await drawer.getByRole("button", { name: "Issue", exact: true }).click();
   await expect.element(check).not.toBeInTheDocument();
-  await drawer.getByRole("button", { name: "Pull requests", exact: true }).click();
+  await drawer.getByRole("button", { name: "Pull request", exact: true }).click();
   await expect.element(check).toHaveValue("");
 });
 
@@ -905,7 +909,7 @@ it("edits each section of the drawer and saves every field it changed", async ()
     loop: "usine/review-pr",
     expected: 7,
     value: {
-      trigger: { on: "pr", if: "item.isDraft", label: ["ready-for-review"] },
+      trigger: { on: "github.pr", if: "item.isDraft", label: ["ready-for-review"] },
       agent: "developer",
       body: "Review pull request {{ item.number }} again.",
       approval: "required",

@@ -4,7 +4,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GitHubIdentity } from "./identity/identity.ts";
 import { API_ROOT, authorized, invalidResponse, statusError, transportError } from "./http.ts";
 import type { GitHubError } from "./error.ts";
-import { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "./polling/labels.ts";
+import { RepositoryLabel, RepositoryLabelColor, RepositoryLabelName } from "@usine/core/label";
 
 /** A label definition in the format of GitHub's create-label endpoint. */
 export class NewRepositoryLabel extends Schema.Class<

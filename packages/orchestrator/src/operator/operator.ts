@@ -41,15 +41,15 @@ export {
   isConfigurationOperation,
 } from "./configuration/declarations.ts";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
-import { approvalFor } from "../approval.ts";
+import { type ApprovalNotesFor, approvalFor, noApprovalNotes } from "../approval.ts";
 import { workerPreflightView } from "./configuration/projection.ts";
 import { WorkerPreflightView } from "@usine/api/configuration";
 import type { AccessInspectionError } from "@usine/github/diagnosis";
 import { GitHubAccess } from "../github-access/github-access.ts";
 import { gitHubAccessView } from "./github-access/projection.ts";
 import { GitHubAccessView } from "@usine/api/github";
-import { WebhookHealth } from "../webhooks.ts";
-import { CiMonitor, type CiNotPassedError } from "../ci.ts";
+import { WebhookHealth } from "../plugins/bundled/github/webhooks.ts";
+import { CiMonitor, type CiNotPassedError } from "../ci/ci.ts";
 import type { ConfigurationStoreError } from "@usine/config/configuration";
 import { boardRepositories, resolveLoopName } from "@usine/config/project";
 import { requestActor } from "@usine/core/operator";
@@ -91,6 +91,7 @@ import {
 } from "@usine/engine/engine";
 import { type ItemProjection, ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl, type LoopRuntimeState } from "@usine/engine/loop-control";
+import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
 import { RunReader } from "@usine/engine/run-reader";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { GitHubItemWriter } from "@usine/github/item-writer";
@@ -102,8 +103,7 @@ import type {
 } from "@usine/api/task";
 import { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 export { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
-import { type GitHubError, GitHubIdentity } from "@usine/github/identity";
-import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
+import type { GitHubError } from "@usine/github/identity";
 import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result } from "effect";
 import { readBoardItems } from "../board/selection.ts";
 import { projectedItem } from "../board/items.ts";
@@ -111,7 +111,10 @@ import type { ItemEntryCursor, ItemView } from "@usine/api/task";
 import { itemPage } from "./item/projection.ts";
 import { labelMutationForBoardMove, projectBoard } from "../board/projection.ts";
 import { LoopMatches } from "../loop-matches.ts";
-import { PollingTriggers } from "../polling-triggers.ts";
+import { TriggerSources } from "../plugins/supervisor.ts";
+import { subscribedLoop } from "../plugins/intake/intake.ts";
+import { GitHubRequestBackoff } from "../plugins/bundled/github/backoff.ts";
+import { RefreshHint } from "@usine/plugin/source";
 import { cycleLimitOf } from "../trigger-submission.ts";
 import { CycleBudgetResetView } from "@usine/api/needs";
 import type { BoardMove } from "@usine/api/board";
@@ -558,7 +561,8 @@ const makeDismissals = <E extends TargetErrors>(
 
 const makeOperator = Effect.gen(function* () {
   const expressions = yield* ExpressionEngine;
-  const identity = yield* GitHubIdentity;
+  const streams = yield* StreamCatalog;
+  const subscriptions = yield* LoopSubscriptions;
   const workerStatus = yield* WorkerStatus;
   const budgets = yield* CycleBudgets;
   const observation = yield* OperatorObservation;
@@ -570,7 +574,8 @@ const makeOperator = Effect.gen(function* () {
   const merger = yield* PullRequestMerger;
   const reader = yield* RunReader;
   const boardMoves = yield* BoardMoves;
-  const polling = yield* PollingTriggers;
+  const sources = yield* TriggerSources;
+  const backoff = yield* GitHubRequestBackoff;
   const githubChanges = yield* RunGitHubChanges;
   const ci = yield* CiMonitor;
   const pools = yield* BillingPools;
@@ -779,52 +784,68 @@ const makeOperator = Effect.gen(function* () {
     });
   });
 
-  const runAgain = Effect.fn("Operator.runAgain")(function* (runId: RunId, edit: EditAndRetry) {
-    const instance = yield* instances.get;
-    yield* authorize(instance, "runAgain", runId);
-    yield* Effect.annotateCurrentSpan({ runId, agent: edit.agent });
-    const current = yield* runs.inspect(runId);
-    const loop = instance.loops.find(({ name }) => name === current.run.loop);
-    if (loop === undefined) {
-      yield* Effect.logInfo("Run again rejected; the Run's Loop is not loaded", {
-        runId,
-        loop: current.run.loop,
+  const runAgain = Effect.fn("Operator.runAgain")(
+    function* (runId: RunId, edit: EditAndRetry) {
+      const instance = yield* instances.get;
+      yield* authorize(instance, "runAgain", runId);
+      yield* Effect.annotateCurrentSpan({ runId, agent: edit.agent });
+      const current = yield* runs.inspect(runId);
+      const loop = instance.loops.find(({ name }) => name === current.run.loop);
+      if (loop === undefined) {
+        yield* Effect.logInfo("Run again rejected; the Run's Loop is not loaded", {
+          runId,
+          loop: current.run.loop,
+        });
+        return yield* LoopNotFoundError.make({
+          loop: current.run.loop,
+          message: `Run ${runId} cannot run again: loop "${current.run.loop}" is not loaded.`,
+        });
+      }
+      const agent = yield* rosterAgent(instance, "runAgain", runId, edit.agent);
+      const descriptor = streams.get(loop.trigger.on);
+      const stream = Option.getOrElse(descriptor, () => ({ subject: "item" as const }));
+      const since = yield* subscriptions
+        .since(loop.name)
+        .pipe(Effect.flatMap(Option.match({ onNone: () => DateTime.now, onSome: Effect.succeed })));
+      // The approval notes come from the source of the Loop's stream, as for a triggered Run.
+      const notesFor: ApprovalNotesFor = Option.match(descriptor, {
+        onNone: () => noApprovalNotes,
+        onSome: (descriptor) => {
+          const subscribed = subscribedLoop(instance, loop, descriptor, since);
+          return (policy) => sources.approval(subscribed, policy, current.event.payload);
+        },
       });
-      return yield* LoopNotFoundError.make({
-        loop: current.run.loop,
-        message: `Run ${runId} cannot run again: loop "${current.run.loop}" is not loaded.`,
-      });
-    }
-    const agent = yield* rosterAgent(instance, "runAgain", runId, edit.agent);
 
-    const result = yield* runs.runAgain(
-      runId,
-      RunAgainRequest.make({
-        step: loop.step,
-        ...(yield* approvalFor(
-          expressions,
-          identity.kind,
-          loop,
-          { name: current.repository },
-          current.event.payload,
-        )),
-        cycleLimit: cycleLimitOf(loop),
-        permissions: loop.permissions,
-        ciPolicy: loop.ci,
-        check: loop.check,
-        context: AttemptContext.make({ task: edit.task, agent }),
-        requestedBy: yield* requestActor(instance.config.operator),
-      }),
-    );
-    yield* Effect.logInfo(
-      "Operator ran a Run again",
-      Match.valueTags(result, {
-        Claimed: ({ runId: openedRunId }) => ({ runId, agent: agent.name, openedRunId }),
-        CycleBlocked: ({ ask }) => ({ runId, agent: agent.name, askId: ask.id }),
-      }),
-    );
-    return result;
-  });
+      const result = yield* runs.runAgain(
+        runId,
+        RunAgainRequest.make({
+          step: loop.step,
+          ...(yield* approvalFor(
+            expressions,
+            notesFor,
+            loop,
+            { name: current.repository },
+            current.event.payload,
+          )),
+          cycleLimit: cycleLimitOf(loop, stream),
+          permissions: loop.permissions,
+          ciPolicy: loop.ci,
+          check: loop.check,
+          context: AttemptContext.make({ task: edit.task, agent }),
+          requestedBy: yield* requestActor(instance.config.operator),
+        }),
+      );
+      yield* Effect.logInfo(
+        "Operator ran a Run again",
+        Match.valueTags(result, {
+          Claimed: ({ runId: openedRunId }) => ({ runId, agent: agent.name, openedRunId }),
+          CycleBlocked: ({ ask }) => ({ runId, agent: agent.name, askId: ask.id }),
+        }),
+      );
+      return result;
+    },
+    Effect.provideService(StreamCatalog, streams),
+  );
 
   const intervene = Effect.fn("Operator.intervene")(function* (
     runId: RunId,
@@ -954,20 +975,35 @@ const makeOperator = Effect.gen(function* () {
           removed: mutation.remove,
         }),
       );
-      const changed = { number: move.item, updatedAt: movedAt };
-      const item =
-        movedItem.source === "pr" ? ChangedPullRequest.make(changed) : ChangedIssue.make(changed);
+      const stream =
+        movedItem.source === pullRequestSource ? pullRequestStream.name : issueStream.name;
       const applied = yield* github.updateLabels(move.repository, move.item, mutation).pipe(
         // A failed or interrupted request may have applied part of the label
         // swap. Reconcile it without replacing the writer's original outcome.
+        // A rate limit on the write also defers the source's next request to GitHub.
         Effect.onExit((exit) =>
-          polling.hint(
-            move.repository,
-            item,
-            Option.flatMap(Exit.findErrorOption(exit), (error) =>
-              error._tag === "GitHubRateLimitError" ? Option.some(error.retryAt) : Option.none(),
+          backoff
+            .defer(
+              Option.flatMap(Exit.findErrorOption(exit), (error) =>
+                error._tag === "GitHubRateLimitError" ? Option.some(error.retryAt) : Option.none(),
+              ),
+            )
+            .pipe(
+              Effect.andThen(
+                sources.refreshStream(
+                  stream,
+                  RefreshHint.Item({ repository: move.repository, item: movedItem.itemKey }),
+                ),
+              ),
+              Effect.catchTag("SourceHandlerError", (error) =>
+                Effect.logWarning("Could not ask for the moved card's refresh; polling reads it", {
+                  repository: move.repository,
+                  item: move.item,
+                  reason: error.reason,
+                  message: error.message,
+                }),
+              ),
             ),
-          ),
         ),
       );
       yield* Effect.logInfo("Operator moved a Board card and queued its authoritative refresh", {
@@ -1430,7 +1466,7 @@ export class Operator extends Context.Service<
   > => Layer.effect(Operator, makeSetupOperator(errorTag));
 }
 
-export { CiNotPassedError } from "../ci.ts";
+export { CiNotPassedError } from "../ci/ci.ts";
 export { MergeRefusedError } from "./errors.ts";
 export { LoopNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
 export { boardRunSummary } from "./board/projection.ts";
@@ -1467,8 +1503,12 @@ export { StepOutputNotFoundError } from "./errors.ts";
 export { jsonBytes, PAGE_BYTES, type Page, pageOf, textPrefix } from "./page.ts";
 export type { TaskReadError } from "./errors.ts";
 export { OperatorConfiguration } from "./configuration/configuration.ts";
-export { configurationRevisionView, configurationSummary } from "./configuration/projection.ts";
-export { formKinds, streamViews, workerKinds } from "./configuration/capabilities.ts";
+export {
+  configurationRevisionView,
+  configurationSummary,
+  streamView,
+} from "./configuration/projection.ts";
+export { formKinds, workerKinds } from "./configuration/capabilities.ts";
 export {
   accessProblemEntry,
   accessProblemNotice,
@@ -1486,3 +1526,9 @@ export {
 } from "./configuration/editor.ts";
 
 export { BackendUnavailableError } from "./setup.ts";
+import { StreamCatalog } from "@usine/config/stream";
+import {
+  issueStream,
+  pullRequestSource,
+  pullRequestStream,
+} from "../plugins/bundled/github/streams.ts";

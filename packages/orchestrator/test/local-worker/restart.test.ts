@@ -1,6 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { assert, describe, it } from "@effect/vitest";
@@ -54,6 +53,7 @@ import {
   waitForStarted,
 } from "./support.ts";
 import { catalogPools } from "../support/pools.ts";
+import { celWithSources } from "../support/sources.ts";
 
 /**
  * Returns the local composition over the event-driven coordinator with stub children. The
@@ -85,7 +85,7 @@ const durableRuntime = (
     ).pipe(
       Layer.provide(catalogPools),
       Layer.provide(harnessesLive),
-      Layer.provide(MarcbachmannCelLayer),
+      Layer.provide(celWithSources),
       Layer.provide(credentials),
       Layer.provideMerge(durable),
       Layer.provide(hostLoginLockLayer),

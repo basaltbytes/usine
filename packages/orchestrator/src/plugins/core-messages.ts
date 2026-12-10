@@ -1,0 +1,110 @@
+import type { LoopName } from "@usine/core/loop";
+import {
+  MessageCode,
+  type MessageEntry,
+  MessageTemplate,
+  renderMessage,
+} from "@usine/core/message";
+import { SourceFailure, type SourceFailureCause } from "@usine/core/plugin";
+import type { RepositoryName } from "@usine/core/repository";
+import { Effect, Option, Schema } from "effect";
+
+const entry = <Data>(
+  code: string,
+  data: Schema.Codec<Data, Schema.JsonObject>,
+  title: string,
+  template: string,
+): MessageEntry<Data> => ({
+  code: MessageCode.make(code),
+  data,
+  title: Option.some(MessageTemplate.make(title)),
+  template: MessageTemplate.make(template),
+});
+
+const PluginData = Schema.Struct({ plugin: Schema.String, reason: Schema.String });
+
+/** A loop that couldn't evaluate an item that a plugin's source observed. */
+export const loopEvaluationFailed = entry(
+  "usine.loop_evaluation_failed",
+  Schema.Struct({
+    loop: Schema.String,
+    repository: Schema.String,
+    item: Schema.String,
+    stream: Schema.String,
+    streamLabel: Schema.String,
+    stage: Schema.Literals(["labels", "if", "prompt"]),
+    part: Schema.String,
+    reference: Schema.String,
+    expression: Schema.NullOr(Schema.String),
+    errorTag: Schema.String,
+    error: Schema.String,
+  }),
+  "Loop evaluation failed",
+  'Loop "{loop}": {part} failed on {streamLabel} {reference}: {error}',
+);
+
+/** A plugin whose layer failed to build, or whose source stopped; the supervisor starts it again. */
+export const pluginFailed = entry(
+  "usine.plugin_failed",
+  Schema.Struct({ ...PluginData.fields, retrySeconds: Schema.Int }),
+  "Plugin {plugin} stopped",
+  "The {plugin} plugin stopped: {reason}. usine starts it again in {retrySeconds, plural, one {# second} other {# seconds}}.",
+);
+
+/** A plugin that the supervisor doesn't start until the server restarts with another version. */
+export const pluginRefused = entry(
+  "usine.plugin_refused",
+  PluginData,
+  "Plugin {plugin} not started",
+  "The {plugin} plugin isn't started: {reason}.",
+);
+
+/** A plugin whose layer needs an optional host service that its manifest doesn't list. */
+export const pluginServiceUndeclared = entry(
+  "usine.plugin_service_undeclared",
+  Schema.Struct({ plugin: Schema.String, service: Schema.String }),
+  "Plugin {plugin} uses an undeclared service",
+  "The layer of the {plugin} plugin needs the host service {service}, which its manifest doesn't list in uses. The plugin isn't started.",
+);
+
+/** A handler of a plugin that timed out, failed, or died when the core called it. */
+export const pluginHandlerFailed = entry(
+  "usine.plugin_handler_failed",
+  Schema.Struct({ ...PluginData.fields, handler: Schema.String }),
+  "Plugin {plugin}: {handler} failed",
+  "The {handler} handler of the {plugin} plugin failed: {reason}.",
+);
+
+/** What a core failure carries beside its code and data. */
+export interface CoreFailureFields {
+  readonly key: string;
+  readonly repository?: RepositoryName;
+  readonly loop?: LoopName;
+  readonly cause?: SourceFailureCause;
+}
+
+/**
+ * Builds a failure of one of the core's codes, with its title and sentence rendered from the
+ * core's catalog. Dies when `data` doesn't render, which the entry's data type rules out.
+ */
+export const coreFailure = Effect.fn("coreFailure")(function* <Data>(
+  messages: MessageEntry<Data>,
+  data: Data,
+  fields: CoreFailureFields,
+) {
+  const encoded = yield* Schema.encodeEffect(messages.data)(data);
+  const rendered = yield* renderMessage(messages, encoded);
+  const title = yield* Effect.fromOption(rendered.title);
+  return SourceFailure.make({
+    key: fields.key,
+    code: messages.code,
+    data: encoded,
+    severity: "error",
+    title,
+    message: rendered.message,
+    repository: Option.fromUndefinedOr(fields.repository),
+    loop: Option.fromUndefinedOr(fields.loop),
+    repairs: [],
+    cause: Option.fromUndefinedOr(fields.cause),
+  });
+}, Effect.orDie);

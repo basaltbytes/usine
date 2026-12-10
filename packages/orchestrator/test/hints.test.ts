@@ -15,7 +15,7 @@ import {
 } from "@usine/github/polling";
 import { DateTime, Deferred, Effect, Fiber, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { fixedInstance } from "./support/current-instance.ts";
 import { pollingTestLayer, unmovedBaseRefHead } from "./support/polling.ts";
 
@@ -82,12 +82,8 @@ describe("Polling self-write Hints", () => {
     return Effect.gen(function* () {
       const fixtureInstance = yield* instance;
       const polling = yield* PollingTriggers;
-      const currentLastHint = yield* polling.lastHint;
-      assert(Option.isNone(currentLastHint));
       for (let index = 0; index < 20; index += 1) yield* polling.hint(repository);
       yield* polling.hint(RepositoryName.make("unknown/repository"));
-      const nextLastHint = yield* polling.lastHint;
-      assert(Option.isSome(nextLastHint));
 
       const fiber = yield* polling.run(fixedInstance(fixtureInstance)).pipe(Effect.forkChild);
       yield* TestClock.adjust("1 millis");

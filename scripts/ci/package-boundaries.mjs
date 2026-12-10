@@ -3,9 +3,13 @@
 // the packages that a plugin may import, and @usine/api keeps a version of its own.
 //
 // `.oxlintrc.json` enforces the same boundary on each source file; this check catches a
-// dependency that would make an installed contract pull in a server package.
+// dependency that would make an installed contract pull in a server package. The lint rule allows
+// `@usine/github` in every plugin, because it can't read a manifest; this check ties a plugin's
+// `@usine/github` dependency to the `github` entry of its manifest's `uses`.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 /** The packages whose only dependencies are `@usine/core` and `effect`. */
 const CONTRACTS = ["packages/api", "packages/plugin"];
@@ -31,9 +35,10 @@ const names = (manifest, fields) =>
  * Returns a description of each boundary that `packages` break, or an empty array.
  *
  * `packages` lists each workspace package as its repository-relative `path` and its parsed
- * `manifest`. `changesets` is the parsed `.changeset/config.json`.
+ * `manifest`. `changesets` is the parsed `.changeset/config.json`. `pluginUses` maps each plugin
+ * package's path to the `uses` list of its plugin's manifest, as `pluginManifestUses` reads it.
  */
-export const boundaryProblems = ({ packages, changesets }) => {
+export const boundaryProblems = ({ packages, changesets, pluginUses = {} }) => {
   const problems = [];
   const tooling = new Set(
     packages.filter(({ path }) => path.startsWith("tooling/")).map(({ manifest }) => manifest.name),
@@ -60,6 +65,23 @@ export const boundaryProblems = ({ packages, changesets }) => {
             `${path} names ${name}; a plugin names only @usine/core, @usine/plugin, and the package of each host service it declares`,
           );
       }
+      const uses = pluginUses[path];
+      if (uses === undefined) {
+        problems.push(
+          `${path} has no plugin manifest; its root entry exports its plugin as default`,
+        );
+        continue;
+      }
+      const dependencies = names(manifest, RUNTIME_FIELDS);
+      for (const [service, name] of Object.entries(HOST_SERVICE_PACKAGES)) {
+        const declared = uses.includes(service);
+        if (dependencies.includes(name) && !declared)
+          problems.push(
+            `${path} depends on ${name}, but its manifest doesn't list ${service} in uses`,
+          );
+        if (declared && !dependencies.includes(name))
+          problems.push(`${path} lists ${service} in uses, but doesn't depend on ${name}`);
+      }
     }
   }
   for (const kind of ["fixed", "linked"]) {
@@ -85,3 +107,30 @@ export const workspacePackages = (repository) =>
         manifest: JSON.parse(readFileSync(join(repository, path, "package.json"), "utf8")),
       })),
   );
+
+/**
+ * Reads the `uses` list of each plugin package's manifest, by the path of the package. A plugin
+ * package's root entry exports its plugin as default; the manifest is that plugin encoded with
+ * `manifestJson`, from the package's build. A package without a build or a default export has no
+ * entry, which `boundaryProblems` reports.
+ */
+export const pluginManifestUses = async (repository, packages) => {
+  const entries = await Promise.all(
+    packages
+      .filter(({ path }) => PLUGIN.test(path))
+      .map(async ({ path, manifest }) => {
+        const require = createRequire(join(repository, path, "package.json"));
+        const entry = manifest.exports?.["."]?.default;
+        if (entry === undefined || !existsSync(join(repository, path, entry))) return [];
+        const { default: plugin } = await import(pathToFileURL(join(repository, path, entry)).href);
+        if (plugin === undefined) return [];
+        const { Effect } = await import(pathToFileURL(require.resolve("effect")).href);
+        const { manifestJson } = await import(
+          pathToFileURL(require.resolve("@usine/plugin/manifest")).href
+        );
+        const { uses } = await Effect.runPromise(manifestJson(plugin));
+        return [[path, uses]];
+      }),
+  );
+  return Object.fromEntries(entries.flat());
+};

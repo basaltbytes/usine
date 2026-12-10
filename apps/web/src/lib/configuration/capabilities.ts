@@ -1,9 +1,8 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { HarnessPresentation } from "@usine/core/agent";
 import type { Harness } from "@usine/core/agent/brain";
-import type { Stream } from "@usine/core/trigger";
-import type { StreamView } from "@usine/api/configuration";
 import { type BillingPool, declaredPool } from "@usine/core/agent/pool";
+import type { StreamView } from "@usine/api/configuration";
 import { Option } from "effect";
 import { api } from "~/lib/api";
 
@@ -34,19 +33,6 @@ export const useHarnessLabel = () => {
 };
 
 /**
- * Returns the streams that a loop can listen to, empty until the capabilities load, and finds one
- * by name.
- */
-export const useStreams = () => {
-  const { data } = useQuery(capabilitiesQuery());
-  const streams: ReadonlyArray<StreamView> = data?.streams ?? [];
-  return {
-    streams,
-    stream: (name: Stream): StreamView | undefined => streams.find((view) => view.name === name),
-  };
-};
-
-/**
  * Returns a billing pool's label, its ID for an undeclared pool or if the labels fail to load, or
  * `None` while they load.
  */
@@ -55,3 +41,17 @@ export const usePoolLabel = () => {
   return (id: BillingPool): Option.Option<string> =>
     isPending ? Option.none() : Option.some(declaredPool(data?.pools ?? [], id).label);
 };
+
+/** Returns the streams that loops can listen to, in registration order, or none until they load. */
+export const useStreams = (): ReadonlyArray<StreamView> =>
+  useQuery(capabilitiesQuery()).data?.streams ?? [];
+
+/** Returns the stream named `name` among `streams`, or `undefined` for one they don't list. */
+export const streamNamed = (
+  streams: ReadonlyArray<StreamView>,
+  name: string | undefined,
+): StreamView | undefined => streams.find((stream) => stream.name === name);
+
+/** Returns the stream named `name`, or `undefined` until the streams load or for an unlisted one. */
+export const useStream = (name: string | undefined): StreamView | undefined =>
+  streamNamed(useStreams(), name);

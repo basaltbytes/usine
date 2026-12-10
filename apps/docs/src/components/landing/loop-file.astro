@@ -34,7 +34,7 @@ const loops: Loop[] = [
         part: "trigger", name: "Trigger",
         lines: [
           "trigger:",
-          "  on: issue",
+          "  on: github.issue",
           "  label: ready-for-agent",
           "  if: >-",
           '    item.state == "OPEN" &&',
@@ -71,7 +71,7 @@ const loops: Loop[] = [
         part: "trigger", name: "Trigger",
         lines: [
           "trigger:",
-          "  on: pr",
+          "  on: github.pr",
           "  label: ready-for-review",
           "  without: [review-passed, ready-to-merge]",
           '  if: item.state == "OPEN" && !item.isDraft && item.mergeable != "CONFLICTING"',
@@ -110,7 +110,7 @@ const loops: Loop[] = [
     segments: [
       {
         part: "trigger", name: "Trigger",
-        lines: ["trigger:", "  on: pr", "  label: needs-walkthrough", "  if: >-", "    !item.isDraft && item.changedFiles > 0"],
+        lines: ["trigger:", "  on: github.pr", "  label: needs-walkthrough", "  if: >-", "    !item.isDraft && item.changedFiles > 0"],
       },
       { part: "agent", name: "Agent", lines: ["agent: developer"] },
       { part: "permissions", name: "Permissions", lines: ["permissions: read"] },

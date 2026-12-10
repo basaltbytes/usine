@@ -8,15 +8,41 @@ import { NativeSelect } from "~/components/ui/native-select";
 import { PromptMarkdown } from "~/features/configuration/components/prompt";
 import { stringValue, withField, type FormFieldsProps } from "~/features/configuration/lib/forms";
 import { objectValue } from "~/lib/configuration/json";
+import { streamNamed, useStreams } from "~/lib/configuration/capabilities";
+import { streamLabel } from "~/lib/strings";
 import { loopCheckQuery } from "~/features/configuration/queries";
 import { loopFormCopy, projectCopy } from "~/features/configuration/strings";
 import { configurationQuery } from "~/lib/configuration/queries";
-import { useStreams } from "~/lib/configuration/capabilities";
-import { Fields } from "~/features/configuration/components/forms/fields";
+import { Fields, type FieldDefinition } from "~/features/configuration/components/forms/fields";
 import { ExpressionField } from "./expression";
 import { SelectorFields } from "./selector";
 import { LoopPreview } from "./preview";
 import { TriggerLabelFields } from "./trigger-labels";
+import type { StreamView } from "@usine/api/configuration";
+import { Schema } from "effect";
+
+/**
+ * Returns `trigger` moved to stream `to`: without the settings of `from` and with the defaults of
+ * `to`, without labels on a stream whose items carry none, without `backfill` on a stream without
+ * items, and with the condition `true` on a stream that requires one.
+ */
+const switchedTrigger = (
+  trigger: Schema.JsonObject,
+  from: StreamView | undefined,
+  to: StreamView | undefined,
+): Schema.JsonObject => {
+  const dropped = new Set([
+    ...(from?.settingFields.map(({ key }) => key) ?? []),
+    ...(to?.labels === false ? ["label", "without"] : []),
+    ...(to?.subject === "none" ? ["backfill"] : []),
+  ]);
+  // A later entry wins, so a condition that the trigger has replaces `true`.
+  return Object.fromEntries([
+    ...(to?.condition === "required" ? [["if", "true"] as const] : []),
+    ...Object.entries(trigger).filter(([key]) => !dropped.has(key)),
+    ...(to?.settingFields.map(({ key, default: value }) => [key, value] as const) ?? []),
+  ]);
+};
 
 type LoopFieldsProps = FormFieldsProps & { readonly name: string };
 export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
@@ -39,10 +65,10 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
   const checking = checkedValue !== fields.value || check.isFetching;
   const problems = [...fields.problems, ...(checking ? [] : (check.data?.problems ?? []))];
   const props = { ...fields, problems };
-  const trigger = objectValue(fields.value.trigger);
-  const stream = trigger.on === "pr" ? "pr" : trigger.on === "schedule" ? "schedule" : "issue";
   const streams = useStreams();
-  const settings = streams.stream(stream)?.settings ?? [];
+  const trigger = objectValue(fields.value.trigger);
+  const stream = streamNamed(streams, stringValue(trigger.on));
+  const environment = stream?.environment;
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {configuration.isError && <ErrorAlert message={configuration.error.message} />}
@@ -54,20 +80,15 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
         {...props}
         onChange={(value) => {
           const next = objectValue(value.trigger);
-          if (next.on !== stream) {
-            const { cron: _cron, tz: _tz, ...trigger } = next;
-            // A schedule trigger reads no labels and needs a condition.
-            const { label: _label, without: _without, ...scheduled } = trigger;
-            const switched = {
-              ...value,
-              trigger:
-                next.on === "schedule"
-                  ? { if: "true", ...scheduled, cron: "0 9 * * *", tz: "UTC" }
-                  : trigger,
-            };
-            // Only a pull request loop posts a check run, and the field hides on any other one.
+          if (next.on !== trigger.on) {
+            const to = streamNamed(streams, stringValue(next.on));
+            const switched = { ...value, trigger: switchedTrigger(next, stream, to) };
+            // Only a loop on a stream that lists `check` posts a check run, and the field hides on
+            // any other one.
             fields.onChange(
-              next.on === "pr" ? switched : withField(switched, "check", { _tag: "None" }),
+              to?.loopKeys.includes("check") === true
+                ? switched
+                : withField(switched, "check", { _tag: "None" }),
             );
           } else fields.onChange(value);
         }}
@@ -75,28 +96,33 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
           {
             path: "trigger.on",
             label: loopFormCopy.stream,
-            // The current stream until the capabilities load.
-            options:
-              streams.streams.length === 0 ? [stream] : streams.streams.map(({ name }) => name),
+            labeledOptions: streams.map((option) => ({
+              value: option.name,
+              label: streamLabel(option),
+            })),
           },
-          ...settings.map(({ key, label }) => ({ path: `trigger.${key}`, label })),
+          ...(stream?.settingFields ?? []).map(({ key, label, default: value }): FieldDefinition =>
+            Schema.is(Schema.Finite)(value)
+              ? { path: `trigger.${key}`, label, kind: "number" }
+              : { path: `trigger.${key}`, label },
+          ),
         ]}
       />
-      {stream !== "schedule" && <TriggerLabelFields {...props} labels={project?.labels ?? []} />}
+      {stream?.labels === true && <TriggerLabelFields {...props} labels={project?.labels ?? []} />}
       <ExpressionField
         {...props}
         onChange={(value) => {
-          // An issue or pull request trigger with a blank condition has none.
+          // A trigger whose stream doesn't require a condition has none when it's blank.
           const condition = stringValue(objectValue(value.trigger).if);
           fields.onChange(
-            stream !== "schedule" && condition.trim() === ""
+            stream?.condition !== "required" && condition.trim() === ""
               ? withField(value, "trigger.if", undefined)
               : value,
           );
         }}
         path="trigger.if"
         label={loopFormCopy.condition}
-        stream={stream}
+        environment={environment}
       />
       <ExpressionField
         {...props}
@@ -116,7 +142,7 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
         )}
         path="priority"
         label={loopFormCopy.priority}
-        stream={stream}
+        environment={environment}
       />
       <p className="text-xs text-muted-foreground">{loopFormCopy.priorityHint}</p>
       <SelectorFields
@@ -146,7 +172,7 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
           {...props}
           path="approval"
           label={loopFormCopy.approvalCondition}
-          stream={stream}
+          environment={environment}
         />
       )}
       <p className="text-xs text-muted-foreground">{loopFormCopy.approvalHint}</p>
@@ -163,7 +189,7 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
           { path: "permissions", label: loopFormCopy.permissions, options: LOOP_PERMISSIONS },
         ]}
       />
-      {stream === "pr" && (
+      {stream?.loopKeys.includes("check") === true && (
         <Fields
           {...props}
           value={{
@@ -183,8 +209,15 @@ export const LoopFields = ({ name, ...fields }: LoopFieldsProps) => {
           definitions={[{ path: "check", label: loopFormCopy.check }]}
         />
       )}
-      {stream === "pr" && <p className="text-xs text-muted-foreground">{loopFormCopy.checkHint}</p>}
-      <ExpressionField {...props} path="body" label={loopFormCopy.prompt} stream={stream} />
+      {stream?.loopKeys.includes("check") === true && (
+        <p className="text-xs text-muted-foreground">{loopFormCopy.checkHint}</p>
+      )}
+      <ExpressionField
+        {...props}
+        path="body"
+        label={loopFormCopy.prompt}
+        environment={environment}
+      />
       <div className="min-w-0 wrap-anywhere">
         <PromptMarkdown template={stringValue(fields.value.body)} />
       </div>

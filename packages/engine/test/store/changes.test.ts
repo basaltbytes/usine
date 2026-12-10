@@ -270,7 +270,7 @@ it.effect(
           itemKey: ItemKey.make("older-linked-pr"),
           repository: start.repository,
           number: ItemNumber.make(41),
-          source: ItemProjectionSource.make("pr"),
+          source: ItemProjectionSource.make("github.pr"),
           contentHash: ItemContentHash.make("clean"),
           payload: { mergeable: "MERGEABLE", labels: [] },
         });

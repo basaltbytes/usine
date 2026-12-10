@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { InvalidGitHubResponseError } from "@usine/github/github-app";
 import { idleCiMonitor } from "./support/ci.ts";
@@ -7,7 +8,7 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
-import { IssueTrigger, PullRequestTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { LoopName } from "@usine/core/loop";
@@ -17,7 +18,6 @@ import { StepName } from "@usine/core/step";
 import { CursorStore } from "@usine/engine/cursor";
 import { Claimed, RunEngine } from "@usine/engine/engine";
 import { Source } from "@usine/expression/expression-engine";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import {
   ChangedIssue,
   ChangedPullRequest,
@@ -36,7 +36,10 @@ import {
 } from "@usine/github/polling";
 import { GitHubApiError } from "@usine/github/github-app";
 import { DateTime, Effect, Layer, Logger, Option, Schema } from "effect";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
+import { SourceFailures } from "../src/plugins/source/failures.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import {
   inertGitHubLabelWriterLayer,
   inertLabelReconcilerLayer,
@@ -51,6 +54,9 @@ import {
   unmovedBaseRefHead,
 } from "./support/polling.ts";
 import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream, pullRequestStream } from "./support/streams.ts";
+import { intakeLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const updatedAt = DateTime.makeUnsafe("2026-10-17T10:00:00Z");
@@ -70,10 +76,10 @@ const agent = AgentFile.make({
 const loop = (name: string, condition: string, body: string, on: "issue" | "pr" = "issue") =>
   LoopFile.make({
     name: LoopName.make(name),
-    trigger:
-      on === "issue"
-        ? IssueTrigger.make({ on, if: Source.make(condition) })
-        : PullRequestTrigger.make({ on, if: Source.make(condition) }),
+    trigger: Trigger.make({
+      on: on === "issue" ? issueStream.name : pullRequestStream.name,
+      if: Source.make(condition),
+    }),
     selector: Option.none(),
     approval: "none",
     step: StepName.make("run"),
@@ -191,6 +197,8 @@ const claimingRuns = Layer.succeed(RunEngine)({
 /** A new PollingTriggers, as one `usine up` process builds it, over a shared cursor store. */
 const processLayer = (github: GitHubPolling["Service"], cursors: CursorStore["Service"]) =>
   PollingTriggers.layer.pipe(
+    Layer.provide(gitHubHostOverStore),
+    Layer.provideMerge(intakeLayer),
     Layer.provide(idleCiMonitor),
     Layer.provide(
       Layer.mergeAll(
@@ -204,8 +212,8 @@ const processLayer = (github: GitHubPolling["Service"], cursors: CursorStore["Se
         inertGitHubLabelWriterLayer,
         inertLabelReconcilerLayer,
         claimingRuns,
-        MarcbachmannCelLayer,
-        ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer)),
+        celWithStreams,
+        ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
         Layer.succeed(GitHubPolling, github),
         loopControlLayer(),
       ),
@@ -229,18 +237,27 @@ const capturedLogs = () => {
 
 const FAILED = /Loop evaluation failed on an Item/u;
 
+/** The Needs you entries of the sources' failures. */
+const failureNeeds = SourceFailures.use(({ current }) => current).pipe(
+  Effect.map(sourceFailureNeeds),
+);
+
 const storedUnfetchedItems = (cursors: ReturnType<typeof memoryCursorStore>) =>
   Effect.gen(function* () {
     return (yield* Schema.decodeUnknownEffect(
       Schema.Struct({ unfetchedItems: Schema.Array(Schema.Struct({ number: Schema.Finite })) }),
-    )(cursors.stored.get(`github-poll:${repository}`))).unfetchedItems.map(({ number }) => number);
+    )(cursors.stored.get(`plugin:github:poll:${repository}`))).unfetchedItems.map(
+      ({ number }) => number,
+    );
   });
 
 const storedFailingItems = (cursors: ReturnType<typeof memoryCursorStore>) =>
   Effect.gen(function* () {
     return (yield* Schema.decodeUnknownEffect(
       Schema.Struct({ failingItems: Schema.Array(Schema.Struct({ number: Schema.Finite })) }),
-    )(cursors.stored.get(`github-poll:${repository}`))).failingItems.map(({ number }) => number);
+    )(cursors.stored.get(`plugin:github:poll:${repository}`))).failingItems.map(
+      ({ number }) => number,
+    );
   });
 
 describe("Loop evaluation failures", () => {
@@ -280,21 +297,29 @@ describe("Loop evaluation failures", () => {
           const polling = yield* PollingTriggers;
           const first = yield* polling.poll(instance);
           assert.deepStrictEqual(submissions.sort(), ["milestone", "ready", "ready"]);
-          assert.strictEqual(first.failures.length, 1);
-          assert.strictEqual(first.failures[0]?.errorTag, "ExpressionEvaluationError");
+          // The intake reports the failure, so the poll cycle doesn't.
+          assert.deepStrictEqual(first.failures, []);
+          const needs = yield* failureNeeds;
+          assert.strictEqual(needs.length, 1);
+          assert.strictEqual(
+            needs[0]?.id,
+            `source-failure:github:evaluation:milestone:${gitHubItemKey(repository, 28)}`,
+          );
+          assert.strictEqual(needs[0]?.failure.data["errorTag"], "ExpressionEvaluationError");
           assert.match(
-            first.failures[0]?.message ?? "",
-            /^Loop "milestone": if: failed on issue #28: No such key: title/u,
+            needs[0]?.failure.message ?? "",
+            /^Loop "milestone": if: failed on issue \\#28: No such key: title/u,
           );
           const saved = yield* Schema.decodeUnknownEffect(Schema.Struct({ cursor: PollCursor }))(
-            cursors.stored.get(`github-poll:${repository}`),
+            cursors.stored.get(`plugin:github:poll:${repository}`),
           );
           assert.deepStrictEqual(saved.cursor, advanced);
           const decodedValue12 = yield* storedFailingItems(cursors);
           assert.deepStrictEqual(decodedValue12, [28]);
 
-          const second = yield* polling.poll(instance);
-          assert.deepStrictEqual(second.failures, first.failures);
+          yield* polling.poll(instance);
+          const repeated = yield* failureNeeds;
+          assert.deepStrictEqual(repeated, needs);
           assert.deepStrictEqual(fetched.sort(), [28, 29]);
           assert.strictEqual(logs.errors(FAILED), 1);
         }).pipe(
@@ -347,16 +372,18 @@ describe("Loop evaluation failures", () => {
 
       yield* Effect.gen(function* () {
         const polling = yield* PollingTriggers;
-        const first = yield* polling.poll(instance);
-        assert.strictEqual(first.failures.length, 1);
+        yield* polling.poll(instance);
+        const needs = yield* failureNeeds;
+        assert.strictEqual(needs.length, 1);
         assert.match(
-          first.failures[0]?.message ?? "",
-          /^Loop "review": prompt \{\{ item\.statusCheckRollup\.state \}\} failed on pull request #12: No such key: state/u,
+          needs[0]?.failure.message ?? "",
+          /^Loop "review": prompt \{\{ item\.statusCheckRollup\.state \}\} failed on pull request \\#12: No such key: state/u,
         );
         // The poll that first records the base branch head fetches the pull request again; the
         // failure stays reported without being logged again.
-        const second = yield* polling.poll(instance);
-        assert.deepStrictEqual(second.failures, first.failures);
+        yield* polling.poll(instance);
+        const repeated = yield* failureNeeds;
+        assert.deepStrictEqual(repeated, needs);
         assert.strictEqual(fetches, 2);
         assert.strictEqual(logs.errors(FAILED), 1);
 
@@ -401,8 +428,9 @@ describe("Loop evaluation failures", () => {
         const broken = yield* instanceWith([
           loop("plan", condition, "Plan {{ item.milestone.title }}."),
         ]);
-        const first = yield* polling.poll(broken);
-        assert.strictEqual(first.failures.length, 1);
+        yield* polling.poll(broken);
+        const reported = yield* failureNeeds;
+        assert.strictEqual(reported.length, 1);
         const decodedValue11 = yield* storedFailingItems(cursors);
         assert.deepStrictEqual(decodedValue11, [28]);
         // Within one process the Loop cannot change, so an unchanged Item is not fetched again.
@@ -423,6 +451,8 @@ describe("Loop evaluation failures", () => {
         const retried = yield* polling.poll(fixed);
         assert.deepStrictEqual(fetched, [28, 28]);
         assert.deepStrictEqual(retried.failures, []);
+        const recovered = yield* failureNeeds;
+        assert.deepStrictEqual(recovered, []);
         assert.deepStrictEqual(submissions, ["plan"]);
         const decodedValue10 = yield* storedFailingItems(cursors);
         assert.deepStrictEqual(decodedValue10, []);
@@ -522,7 +552,7 @@ describe("Loop evaluation failures", () => {
         assert.deepStrictEqual(first.failures, []);
         assert.strictEqual(first.submissions.length, 7);
         const saved = yield* Schema.decodeUnknownEffect(Schema.Struct({ cursor: PollCursor }))(
-          cursors.stored.get(`github-poll:${repository}`),
+          cursors.stored.get(`plugin:github:poll:${repository}`),
         );
         assert.deepStrictEqual(saved.cursor, advanced);
         const decodedValue3 = yield* storedUnfetchedItems(cursors);

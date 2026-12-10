@@ -4,6 +4,7 @@ import { Effect, Option, Schema } from "effect";
 import { UsineConfig } from "../src/factory.ts";
 import { InstancePath } from "../src/file.ts";
 import { makeConfigParser } from "../src/parser.ts";
+import { testStreamCatalog } from "./support/streams.ts";
 import { makeExpressionEngine } from "@usine/expression/marcbachmann-cel";
 import { LoadedInstance } from "../src/instance/instance.ts";
 import { LoopFile } from "../src/loop.ts";
@@ -17,7 +18,7 @@ import {
 } from "../src/project/operations.ts";
 import { configurationDiff, configurationEntities } from "../src/configuration/entities.ts";
 
-const parser = makeConfigParser(makeExpressionEngine());
+const parser = makeConfigParser(makeExpressionEngine(), testStreamCatalog);
 const legacy = (repositories: ReadonlyArray<string>, names: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const config = yield* Schema.decodeEffect(UsineConfig)({
@@ -34,7 +35,7 @@ const legacy = (repositories: ReadonlyArray<string>, names: ReadonlyArray<string
     const loops = yield* Effect.forEach(names, (name) =>
       parser.parseLoopFile(
         InstancePath.make(`loops/${name}.md`),
-        "---\ntrigger: { on: issue, if: 'true' }\nagent: developer\n---\nImplement.\n",
+        "---\ntrigger: { on: github.issue, if: 'true' }\nagent: developer\n---\nImplement.\n",
       ),
     );
     return LoadedInstance.make({

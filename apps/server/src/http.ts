@@ -8,7 +8,7 @@ import {
   configurationSummary,
   formKinds,
   pageOf,
-  streamViews,
+  streamView,
   workerKinds,
 } from "@usine/orchestrator/operator";
 import { ItemEntryCursor } from "@usine/api/task";
@@ -43,6 +43,7 @@ import { ceilingAdmits } from "./auth/model.ts";
 import { mcpRoutes } from "./mcp/http.ts";
 import { EFFORTS } from "@usine/core/agent/brain";
 import { BillingPools } from "@usine/core/agent/pool";
+import { StreamCatalog } from "@usine/config/stream";
 import { GitHubIdentity } from "@usine/github/identity";
 import { GitHubPolling } from "@usine/github/polling";
 import { configurationRepositories, configurationLabels } from "./configuration/catalog.ts";
@@ -396,6 +397,7 @@ const handlers = HttpApiBuilder.group(
   Effect.fn(function* (routes) {
     const changes = yield* Changes;
     const pools = yield* BillingPools;
+    const streams = yield* StreamCatalog;
     return routes
       .handleRaw("changes", () =>
         Effect.gen(function* () {
@@ -774,7 +776,7 @@ const handlers = HttpApiBuilder.group(
             efforts: EFFORTS,
             pools,
             formKinds,
-            streams: streamViews,
+            streams: streams.streams.map(streamView),
             workerKinds,
             keyedProviders: catalog.providers.providers
               .filter((provider) => provider.accepts("api-key"))

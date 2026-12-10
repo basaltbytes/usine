@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "../support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { webRequest } from "../../../../tooling/test/http.mts";
@@ -11,7 +12,7 @@ import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
 import { AgentFile } from "@usine/config/agent";
-import { IssueTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { LoopName } from "@usine/core/loop";
@@ -22,7 +23,6 @@ import { InstanceDirectory } from "@usine/core/instance";
 import { RunEngine } from "@usine/engine/engine";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Source } from "@usine/expression/expression-engine";
 import { GitHubApp } from "@usine/github/github-app";
 import { appIdentityKind, withAppIdentity } from "../support/github-app.ts";
@@ -45,9 +45,12 @@ import {
 import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
 import { LabelReconciler } from "../../src/label-reconciler.ts";
-import { PollingTriggers } from "../../src/polling-triggers.ts";
+import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
 import { alwaysHoldsLayer } from "../support/polling.ts";
 import { catalogPools } from "../support/pools.ts";
+import { celWithStreams } from "../support/streams.ts";
+import { issueStream } from "../support/streams.ts";
+import { intakeLayer } from "../support/intake.ts";
 
 const PositiveIntFromString = Schema.FiniteFromString.pipe(
   Schema.decodeTo(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
@@ -97,8 +100,8 @@ const makeInstance = (repository: RepositoryName, label: string) =>
     });
     const loop = LoopFile.make({
       name: LoopName.make("integration-label"),
-      trigger: IssueTrigger.make({
-        on: "issue",
+      trigger: Trigger.make({
+        on: issueStream.name,
         if: Source.make(`item.labels.nodes.exists(label, label.name == ${jsonKey(label)})`),
       }),
       selector: Option.some(
@@ -152,18 +155,23 @@ const runtimeLayer = (directory: InstanceDirectory, app: GitHubApp["Service"]) =
     Layer.provide(FetchHttpClient.layer),
   );
   const labelReconciler = LabelReconciler.layer.pipe(Layer.provide(labelWriter));
-  const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+  const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
   const dependencies = Layer.mergeAll(
     appIdentityKind,
     engine,
     labelReconciler,
-    MarcbachmannCelLayer,
+    celWithStreams,
     parser,
     polling,
   );
   return Layer.merge(
     dependencies,
-    PollingTriggers.layer.pipe(Layer.provide(idleCiMonitor), Layer.provide(dependencies)),
+    PollingTriggers.layer.pipe(
+      Layer.provide(gitHubHostOverStore),
+      Layer.provide(intakeLayer),
+      Layer.provide(idleCiMonitor),
+      Layer.provide(dependencies),
+    ),
   );
 };
 

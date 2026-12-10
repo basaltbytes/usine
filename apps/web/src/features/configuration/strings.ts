@@ -587,8 +587,6 @@ export const loopFormCopy = {
   agent: "Agent",
   cycles: "Cycle limit",
   permissions: "Permissions",
-  cron: "Cron",
-  timeZone: "Time zone",
   checking: "Checking…",
   checked: "No problems found",
   preview: "Preview",
@@ -607,7 +605,8 @@ export const loopFormCopy = {
   empty: "No stored items match this loop.",
   noData: (repositories: readonly string[]) =>
     `No stored items for this stream yet: ${repositories.join(", ")}.`,
-  schedule: "Schedule loops run on ticks. There are no polled items to preview.",
+  noItems: (stream: string) =>
+    `${stream} loops run without items. There are no polled items to preview.`,
   confirm: "Resume loop",
   resume: "Resume",
   cancel: "Cancel",
@@ -888,7 +887,6 @@ export const flowCopy = {
       more: "More settings",
     },
     runsOn: "Runs on",
-    streams: { issue: "Issues", pr: "Pull requests" },
     startsOn: "Starts on items with",
     skips: "Skips items with",
     condition: (optional: boolean) => (optional ? "Condition (CEL), optional" : "Condition (CEL)"),

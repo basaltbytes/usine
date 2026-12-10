@@ -31,6 +31,10 @@ type NeedItemProps = {
   readonly error?: string | null;
   readonly since?: string;
   readonly description?: string | null;
+  /** Shown before the title of an entry without an item, such as a severity icon. */
+  readonly icon?: ReactNode;
+  /** The row's detail, when it isn't the notice's sentence as it is. */
+  readonly detail?: string;
 };
 
 export const NeedItem = ({
@@ -45,11 +49,13 @@ export const NeedItem = ({
   error,
   since,
   description,
+  icon,
+  detail,
 }: NeedItemProps) => {
   const overview = useOverview();
   const now = useNow(15_000);
   const { repository, runId } = needContext(need);
-  const copy = { title: need.notice.title, detail: need.notice.message };
+  const copy = { title: need.notice.title, detail: detail ?? need.notice.message };
   const run = overview?.projects.flatMap(({ runs }) => runs ?? []).find(({ id }) => id === runId);
   const subject =
     item ??
@@ -68,9 +74,12 @@ export const NeedItem = ({
       <div className="flex min-w-0 items-center gap-2">
         <div className="min-w-0 flex-1">
           {subject === undefined ? (
-            <TextTooltip text={`${copy.title}: ${copy.detail}`}>
-              <p className="truncate font-medium">{title}</p>
-            </TextTooltip>
+            <div className="flex min-w-0 items-center gap-1.5">
+              {icon}
+              <TextTooltip text={`${copy.title}: ${copy.detail}`}>
+                <p className="truncate font-medium">{title}</p>
+              </TextTooltip>
+            </div>
           ) : (
             <a
               href={subject.url}

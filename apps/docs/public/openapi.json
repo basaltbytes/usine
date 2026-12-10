@@ -108812,11 +108812,7 @@
           },
           "stream": {
             "type": "string",
-            "enum": [
-              "issue",
-              "pr",
-              "schedule"
-            ]
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
           },
           "condition": {
             "anyOf": [
@@ -108845,20 +108841,13 @@
               "maxLength": 50
             }
           },
-          "cron": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "settings": {
+            "type": "object"
           },
-          "timeZone": {
+          "backfill": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "boolean"
               },
               {
                 "type": "null"
@@ -109108,8 +109097,8 @@
           "condition",
           "label",
           "without",
-          "cron",
-          "timeZone",
+          "settings",
+          "backfill",
           "selector",
           "repositories",
           "approval",
@@ -109510,16 +109499,15 @@
           },
           "stream": {
             "type": "string",
-            "enum": [
-              "issue",
-              "pr",
-              "schedule"
-            ]
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
           },
-          "cron": {
+          "settings": {
+            "type": "object"
+          },
+          "backfill": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "boolean"
               },
               {
                 "type": "null"
@@ -109552,7 +109540,8 @@
         "required": [
           "name",
           "stream",
-          "cron",
+          "settings",
+          "backfill",
           "agent",
           "approval",
           "paused"
@@ -110650,7 +110639,7 @@
           "streams": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/StreamViewEncoded"
+              "$ref": "#/components/schemas/_usine_orchestrator_StreamViewEncoded"
             }
           },
           "workerKinds": {
@@ -110700,282 +110689,170 @@
         ],
         "additionalProperties": false
       },
-      "StreamViewEncoded": {
+      "_usine_orchestrator_StreamViewEncoded": {
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
-            "enum": [
-              "issue",
-              "pr",
-              "schedule"
-            ]
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
           },
           "label": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
-          "pullRequests": {
-            "type": "boolean"
+          "settingFields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "default": {}
+              },
+              "required": [
+                "key",
+                "label",
+                "default"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "environment": {
+            "$ref": "#/components/schemas/_usine_expression_EnvironmentEncoded"
+          },
+          "condition": {
+            "type": "string",
+            "enum": [
+              "required",
+              "unless-labels"
+            ]
+          },
+          "subject": {
+            "type": "string",
+            "enum": [
+              "item",
+              "none"
+            ]
           },
           "labels": {
             "type": "boolean"
           },
-          "settings": {
+          "pullRequest": {
+            "type": "boolean"
+          },
+          "backfill": {
+            "type": "boolean"
+          },
+          "loopKeys": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/_usine_core_FieldEncoded"
+              "type": "string",
+              "enum": [
+                "labels",
+                "ci",
+                "check"
+              ]
             }
-          },
-          "environment": {
-            "type": "object",
-            "properties": {
-              "types": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "name": {
-                      "type": "string"
-                    },
-                    "fields": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string"
-                          },
-                          "type": {
-                            "type": "string"
-                          },
-                          "nullable": {
-                            "type": "boolean"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "type",
-                          "nullable"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "name",
-                    "fields"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "variables": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "name": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "name",
-                    "type"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            },
-            "required": [
-              "types",
-              "variables"
-            ],
-            "additionalProperties": false
           }
         },
         "required": [
           "name",
           "label",
-          "pullRequests",
+          "settingFields",
+          "environment",
+          "condition",
+          "subject",
           "labels",
-          "settings",
-          "environment"
+          "pullRequest",
+          "backfill",
+          "loopKeys"
         ],
         "additionalProperties": false
       },
-      "_usine_core_FieldEncoded": {
+      "_usine_expression_EnvironmentEncoded": {
         "type": "object",
         "properties": {
-          "key": {
-            "type": "string",
-            "minLength": 1
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_expression_ObjectTypeEncoded"
+            }
           },
-          "label": {
-            "type": "string",
-            "minLength": 1
-          },
-          "help": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "input": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "_tag": {
-                    "type": "string",
-                    "enum": [
-                      "Text"
-                    ]
-                  }
-                },
-                "required": [
-                  "_tag"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "_tag": {
-                    "type": "string",
-                    "enum": [
-                      "Secret"
-                    ]
-                  }
-                },
-                "required": [
-                  "_tag"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "_tag": {
-                    "type": "string",
-                    "enum": [
-                      "Number"
-                    ]
-                  }
-                },
-                "required": [
-                  "_tag"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "_tag": {
-                    "type": "string",
-                    "enum": [
-                      "Toggle"
-                    ]
-                  }
-                },
-                "required": [
-                  "_tag"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "_tag": {
-                    "type": "string",
-                    "enum": [
-                      "Choice"
-                    ]
-                  },
-                  "options": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "value": {
-                          "type": "string"
-                        },
-                        "label": {
-                          "type": "string",
-                          "minLength": 1
-                        }
-                      },
-                      "required": [
-                        "value",
-                        "label"
-                      ],
-                      "additionalProperties": false
-                    }
-                  }
-                },
-                "required": [
-                  "_tag",
-                  "options"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "_tag": {
-                    "type": "string",
-                    "enum": [
-                      "List"
-                    ]
-                  }
-                },
-                "required": [
-                  "_tag"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "_tag": {
-                    "type": "string",
-                    "enum": [
-                      "Expression"
-                    ]
-                  }
-                },
-                "required": [
-                  "_tag"
-                ],
-                "additionalProperties": false
-              }
-            ]
-          },
-          "required": {
-            "type": "boolean"
-          },
-          "default": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
+          "variables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_expression_VariableEncoded"
+            }
           }
         },
         "required": [
-          "key",
-          "label",
-          "help",
-          "input",
-          "required",
-          "default"
+          "types",
+          "variables"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_expression_VariableEncoded": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z_][A-Za-z0-9_.]*|list<[A-Za-z_][A-Za-z0-9_.]*>|map<[A-Za-z_][A-Za-z0-9_.]*,[A-Za-z_][A-Za-z0-9_.]*>)$"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_expression_ObjectTypeEncoded": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_expression_ObjectFieldEncoded"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_expression_ObjectFieldEncoded": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z_][A-Za-z0-9_.]*|list<[A-Za-z_][A-Za-z0-9_.]*>|map<[A-Za-z_][A-Za-z0-9_.]*,[A-Za-z_][A-Za-z0-9_.]*>)$"
+          },
+          "nullable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "nullable"
         ],
         "additionalProperties": false
       },
@@ -111630,11 +111507,7 @@
         "properties": {
           "stream": {
             "type": "string",
-            "enum": [
-              "issue",
-              "pr",
-              "schedule"
-            ]
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
           },
           "items": {
             "type": "array",
@@ -116911,13 +116784,7 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_RunFailureNeedEncoded"
                 },
                 {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PollFailureNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PreflightFindingNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_ScheduleFailureNeedEncoded"
+                  "$ref": "#/components/schemas/_usine_orchestrator_SourceFailureNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_ConfigFileNeedEncoded"
@@ -116987,13 +116854,7 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_RunFailureNeedEncoded"
                 },
                 {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PollFailureNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PreflightFindingNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_ScheduleFailureNeedEncoded"
+                  "$ref": "#/components/schemas/_usine_orchestrator_SourceFailureNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_ConfigFileNeedEncoded"
@@ -118354,517 +118215,291 @@
         ],
         "additionalProperties": false
       },
-      "_usine_orchestrator_ScheduleFailureNeedEncoded": {
+      "_usine_orchestrator_SourceFailureNeedEncoded": {
         "type": "object",
         "properties": {
           "_tag": {
             "type": "string",
             "enum": [
-              "ScheduleFailureNeed"
+              "SourceFailureNeed"
             ]
           },
           "id": {
             "type": "string"
           },
+          "source": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
           "failure": {
+            "$ref": "#/components/schemas/SourceFailureEncoded"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "dismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "undoDismissNeed": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "dismissNeed",
+              "undoDismissNeed"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "_tag",
+          "id",
+          "source",
+          "failure",
+          "attention",
+          "projects",
+          "notice",
+          "can"
+        ],
+        "additionalProperties": false
+      },
+      "SourceFailureEncoded": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "information",
+              "warning",
+              "error"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string"
+          },
+          "repository": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/_usine_orchestrator_ScheduleAgentFailureEncoded"
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
               },
               {
-                "$ref": "#/components/schemas/_usine_orchestrator_ScheduleCronFailureEncoded"
+                "type": "null"
+              }
+            ]
+          },
+          "loop": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
               },
               {
-                "$ref": "#/components/schemas/_usine_orchestrator_ScheduleTickFailureEncoded"
+                "type": "null"
               }
             ]
           },
-          "attention": {
-            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
-          },
-          "projects": {
+          "repairs": {
             "type": "array",
             "items": {
-              "type": "string",
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "Open"
+                      ]
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "label",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             }
           },
-          "notice": {
-            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
-          },
-          "can": {
-            "type": "object",
-            "properties": {
-              "dismissNeed": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          true
-                        ]
-                      }
-                    },
-                    "required": [
-                      "allowed"
-                    ],
-                    "additionalProperties": false
+          "cause": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "Failure"
+                    ]
                   },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          false
-                        ]
-                      },
-                      "reason": {
-                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
-                      }
-                    },
-                    "required": [
-                      "allowed",
-                      "reason"
-                    ],
-                    "additionalProperties": false
+                  "key": {
+                    "type": "string",
+                    "minLength": 1
                   }
-                ]
+                },
+                "required": [
+                  "_tag",
+                  "key"
+                ],
+                "additionalProperties": false
               },
-              "undoDismissNeed": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          true
-                        ]
-                      }
-                    },
-                    "required": [
-                      "allowed"
-                    ],
-                    "additionalProperties": false
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "Refusal"
+                    ]
                   },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          false
-                        ]
+                  "errorTag": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
                       },
-                      "reason": {
-                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      {
+                        "type": "null"
                       }
-                    },
-                    "required": [
-                      "allowed",
-                      "reason"
-                    ],
-                    "additionalProperties": false
+                    ]
                   }
-                ]
+                },
+                "required": [
+                  "_tag",
+                  "errorTag",
+                  "status"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "dismissNeed",
-              "undoDismissNeed"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "_tag",
-          "id",
-          "failure",
-          "attention",
-          "projects",
-          "notice",
-          "can"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_orchestrator_ScheduleTickFailureEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "ScheduleTickFailure"
             ]
-          },
-          "loop": {
-            "type": "string",
-            "minLength": 1
-          },
-          "repository": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
-          },
-          "scheduledAt": {
-            "type": "string"
-          },
-          "errorTag": {
-            "type": "string",
-            "minLength": 1
-          },
-          "message": {
-            "type": "string"
           }
         },
         "required": [
-          "_tag",
-          "loop",
+          "key",
+          "code",
+          "data",
+          "severity",
+          "title",
+          "message",
           "repository",
-          "scheduledAt",
-          "errorTag",
-          "message"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_orchestrator_ScheduleCronFailureEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "ScheduleCronFailure"
-            ]
-          },
-          "loop": {
-            "type": "string",
-            "minLength": 1
-          },
-          "cron": {
-            "type": "string"
-          },
-          "tz": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "_tag",
           "loop",
-          "cron",
-          "tz",
-          "message"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_orchestrator_ScheduleAgentFailureEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "ScheduleAgentFailure"
-            ]
-          },
-          "loop": {
-            "type": "string",
-            "minLength": 1
-          },
-          "agent": {
-            "type": "string",
-            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "_tag",
-          "loop",
-          "agent",
-          "message"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_orchestrator_PreflightFindingNeedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "PreflightFindingNeed"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "finding": {
-            "$ref": "#/components/schemas/_usine_orchestrator_LabelPreflightFindingEncoded"
-          },
-          "attention": {
-            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
-          },
-          "projects": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-            }
-          },
-          "notice": {
-            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
-          },
-          "can": {
-            "type": "object",
-            "properties": {
-              "dismissNeed": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          true
-                        ]
-                      }
-                    },
-                    "required": [
-                      "allowed"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          false
-                        ]
-                      },
-                      "reason": {
-                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
-                      }
-                    },
-                    "required": [
-                      "allowed",
-                      "reason"
-                    ],
-                    "additionalProperties": false
-                  }
-                ]
-              },
-              "undoDismissNeed": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          true
-                        ]
-                      }
-                    },
-                    "required": [
-                      "allowed"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          false
-                        ]
-                      },
-                      "reason": {
-                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
-                      }
-                    },
-                    "required": [
-                      "allowed",
-                      "reason"
-                    ],
-                    "additionalProperties": false
-                  }
-                ]
-              }
-            },
-            "required": [
-              "dismissNeed",
-              "undoDismissNeed"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "_tag",
-          "id",
-          "finding",
-          "attention",
-          "projects",
-          "notice",
-          "can"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_orchestrator_PollFailureNeedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "PollFailureNeed"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "failure": {
-            "$ref": "#/components/schemas/_usine_orchestrator_RepositoryPollFailureEncoded"
-          },
-          "attention": {
-            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
-          },
-          "projects": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-            }
-          },
-          "notice": {
-            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
-          },
-          "can": {
-            "type": "object",
-            "properties": {
-              "dismissNeed": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          true
-                        ]
-                      }
-                    },
-                    "required": [
-                      "allowed"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          false
-                        ]
-                      },
-                      "reason": {
-                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
-                      }
-                    },
-                    "required": [
-                      "allowed",
-                      "reason"
-                    ],
-                    "additionalProperties": false
-                  }
-                ]
-              },
-              "undoDismissNeed": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          true
-                        ]
-                      }
-                    },
-                    "required": [
-                      "allowed"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "allowed": {
-                        "type": "boolean",
-                        "enum": [
-                          false
-                        ]
-                      },
-                      "reason": {
-                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
-                      }
-                    },
-                    "required": [
-                      "allowed",
-                      "reason"
-                    ],
-                    "additionalProperties": false
-                  }
-                ]
-              }
-            },
-            "required": [
-              "dismissNeed",
-              "undoDismissNeed"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "_tag",
-          "id",
-          "failure",
-          "attention",
-          "projects",
-          "notice",
-          "can"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_orchestrator_RepositoryPollFailureEncoded": {
-        "type": "object",
-        "properties": {
-          "repository": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
-          },
-          "errorTag": {
-            "type": "string",
-            "minLength": 1
-          },
-          "message": {
-            "type": "string"
-          },
-          "status": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "repository",
-          "errorTag",
-          "message"
+          "repairs",
+          "cause"
         ],
         "additionalProperties": false
       },
@@ -121225,13 +120860,7 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_RunFailureNeedEncoded"
                 },
                 {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PollFailureNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PreflightFindingNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_ScheduleFailureNeedEncoded"
+                  "$ref": "#/components/schemas/_usine_orchestrator_SourceFailureNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_ConfigFileNeedEncoded"
@@ -121301,13 +120930,7 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_RunFailureNeedEncoded"
                 },
                 {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PollFailureNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PreflightFindingNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_ScheduleFailureNeedEncoded"
+                  "$ref": "#/components/schemas/_usine_orchestrator_SourceFailureNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_ConfigFileNeedEncoded"

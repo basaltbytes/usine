@@ -1,6 +1,6 @@
 ---
 trigger:
-  on: pr
+  on: github.pr
   if: >-
     item.state == "OPEN" &&
     !item.isDraft &&

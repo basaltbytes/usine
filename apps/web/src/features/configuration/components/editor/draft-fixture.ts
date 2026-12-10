@@ -80,7 +80,7 @@ export const storedValues = {
   loop: {
     name: "usine/start-dev",
     trigger: {
-      on: "issue",
+      on: "github.issue",
       if: "true",
     },
     selector: {
@@ -211,7 +211,7 @@ export const readDrafts = [
     value: {
       name: "usine/start-dev",
       trigger: {
-        on: "issue",
+        on: "github.issue",
         if: "true",
       },
       selector: {
@@ -363,7 +363,7 @@ export const readDrafts = [
     value: {
       name: "usine/start-dev",
       trigger: {
-        on: "issue",
+        on: "github.issue",
         if: "true",
       },
       selector: {
@@ -398,7 +398,7 @@ export const readDrafts = [
     value: {
       name: "usine/start-dev",
       trigger: {
-        on: "issue",
+        on: "github.issue",
         if: "true",
       },
       selector: {
@@ -429,7 +429,7 @@ export const readDrafts = [
     value: {
       name: "usine/start-dev",
       trigger: {
-        on: "issue",
+        on: "github.issue",
         if: "true",
       },
       selector: {
@@ -462,7 +462,7 @@ export const templateValues = {
   loop: {
     name: "usine/draft-loop",
     trigger: {
-      on: "issue",
+      on: "github.issue",
       if: 'item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "ready-for-agent")',
     },
     selector: {

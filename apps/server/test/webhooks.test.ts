@@ -89,10 +89,11 @@ it("verifies the raw body outside operator authentication and hints only current
       const routes = yield* endpoint(
         { get: Ref.get(current) },
         {
-          hint: (name) =>
+          refresh: (_plugin, hint) =>
             Effect.sync(() => {
-              hints.push(name);
+              hints.push(hint.repository);
             }),
+          signal: () => Effect.void,
         },
         health,
         {
@@ -176,7 +177,7 @@ it("requires a nonempty secret only in endpoint mode and keeps the endpoint avai
   Effect.runPromise(
     Effect.gen(function* () {
       const health = yield* WebhookHealth;
-      const polling = { hint: () => Effect.void };
+      const polling = { refresh: () => Effect.void, signal: () => Effect.void };
       for (const mode of ["off", "deliveries"] as const) {
         const decodedValue7 = yield* instance(mode);
         const routes = yield* endpoint({ get: Effect.succeed(decodedValue7) }, polling, health, {
@@ -232,7 +233,7 @@ it("bounds startup hook configuration and request bodies on the Node HTTP server
       const decodedValue4 = yield* instance("endpoint");
       const starting = yield* endpoint(
         { get: Effect.succeed(decodedValue4) },
-        { hint: () => Effect.void },
+        { refresh: () => Effect.void, signal: () => Effect.void },
         health,
         { configureWebhook: () => Effect.never },
       ).pipe(Effect.forkChild);
@@ -278,10 +279,11 @@ it("switches a running endpoint between modes and public URLs without rebuilding
       const routes = yield* webhookEndpoint(
         { get: SubscriptionRef.get(current), changes: SubscriptionRef.changes(current) },
         {
-          hint: (name) =>
+          refresh: (_plugin, hint) =>
             Effect.sync(() => {
-              hints.push(name);
+              hints.push(hint.repository);
             }),
+          signal: () => Effect.void,
         },
         health,
         {

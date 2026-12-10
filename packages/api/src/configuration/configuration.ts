@@ -22,6 +22,7 @@ export {
   RemovedWorkerView,
   RepositoryConfigurationView,
   SettingsView,
+  StreamView,
   StateLaneSourceView,
   WorkerCan,
   WorkerConfigurationView,
@@ -62,10 +63,4 @@ export {
   LoopPreviewItem,
   LoopPreviewRequest,
 } from "./loops.ts";
-export {
-  CelEnvironmentView,
-  CelFieldView,
-  ConfigurationCapabilitiesView,
-  KeyedProviderView,
-  StreamView,
-} from "./capabilities.ts";
+export { ConfigurationCapabilitiesView, KeyedProviderView } from "./capabilities.ts";

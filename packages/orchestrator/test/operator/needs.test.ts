@@ -25,6 +25,8 @@ import type { NoticeSeverity } from "@usine/core/display";
 import { ItemKey } from "@usine/core/item";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopName } from "@usine/core/loop";
+import { MessageCode } from "@usine/core/message";
+import { PluginName, SourceFailure } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -33,12 +35,7 @@ import { BotLogin, WorkerCredentialHolder, WorkerName } from "@usine/core/worker
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { BoardProjectionError, BoardView } from "@usine/api/board";
-import {
-  LabelPreflightFinding,
-  type NeedView,
-  RepositoryPollFailure,
-  ScheduleAgentFailure,
-} from "@usine/api/needs";
+import type { NeedView } from "@usine/api/needs";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { AgentFailureView, ConfigurationFailureView, QuestionFailureView } from "@usine/api/run";
 import { CiFixRun } from "@usine/core/run";
@@ -58,12 +55,10 @@ import {
   CycleBudgetFact,
   GitHubTokenFact,
   type NeedFact,
-  PollFailureFact,
   PoolLimitFact,
-  PreflightFindingFact,
   ProviderCapacityFact,
   RunFailureFact,
-  ScheduleFailureFact,
+  SourceFailureFact,
   UnconfiguredWorkerFact,
   UnconfirmedStopFact,
   UnresponsiveWorkerFact,
@@ -234,10 +229,9 @@ const severities = {
   WorkerGatewayNeed: "error",
   UnresponsiveWorkerNeed: "error",
   BoardProjectionNeed: "error",
-  PollFailureNeed: "error",
-  ScheduleFailureNeed: "error",
+  // A source failure's severity is the one its reporter set; the fixture's failure is an error.
+  SourceFailureNeed: "error",
   GitHubAccessCheckFailedNeed: "warning",
-  PreflightFindingNeed: "warning",
   WebhookSilenceNeed: "warning",
   CheckRunsWithheldNeed: "warning",
   WorkerQuotaNeed: "warning",
@@ -331,29 +325,30 @@ const everyKind = (): ReadonlyArray<NeedFact> => {
       loop,
       failure: AgentFailureView.make({ message: "The agent stopped." }),
     }),
-    PollFailureFact.make({
-      id: "poll",
-      failure: RepositoryPollFailure.make({
-        repository: alphaRepository,
-        errorTag: "GitHubApiError",
-        message: "Authorize at https://github.com/orgs/acme/sso.",
-      }),
-    }),
-    PreflightFindingFact.make({
-      id: "preflight",
-      finding: LabelPreflightFinding.make({
-        repository: alphaRepository,
-        label: GitHubLabelName.make("ready"),
-        errorTag: "GitHubApiError",
-        message: "Could not create label",
-      }),
-    }),
-    ScheduleFailureFact.make({
-      id: "schedule",
-      failure: ScheduleAgentFailure.make({
-        loop,
-        agent: AgentName.make("developer"),
-        message: "The agent didn't load.",
+    SourceFailureFact.make({
+      id: "source-failure:github:poll:acme/alpha",
+      source: PluginName.make("github"),
+      failure: SourceFailure.make({
+        key: "poll:acme/alpha",
+        code: "github.poll_failed",
+        data: {
+          repository: alphaRepository,
+          message: "Authorize at https://github.com/orgs/acme/sso.",
+        },
+        severity: "error",
+        title: "Polling acme/alpha failed",
+        message:
+          "GitHub refused the poll of acme/alpha: Authorize at https\\://github.com/orgs/acme/sso.",
+        repository: Option.some(alphaRepository),
+        loop: Option.none(),
+        repairs: [
+          {
+            _tag: "Open",
+            label: "Open github.com",
+            url: new URL("https://github.com/orgs/acme/sso"),
+          },
+        ],
+        cause: Option.none(),
       }),
     }),
     ConfigFileFact.make({
@@ -422,13 +417,13 @@ describe("needNotice", () => {
     }
   });
 
-  it("opens the fix of an access problem and the addresses of a poll failure", () => {
+  it("opens the fix of an access problem and the repairs of a source failure", () => {
     const needs = complete(everyKind());
     const actions = (tag: NeedView["_tag"]) =>
       needs
         .filter((need) => need._tag === tag)
         .flatMap(({ notice }) => notice.actions.map(({ label, url }) => [label, url.href]));
-    assert.deepStrictEqual(actions("PollFailureNeed"), [
+    assert.deepStrictEqual(actions("SourceFailureNeed"), [
       ["Open github.com", "https://github.com/orgs/acme/sso"],
     ]);
     assert.deepStrictEqual(actions("CycleBudgetNeed"), [
@@ -441,6 +436,73 @@ describe("needNotice", () => {
       needs.find(({ _tag }) => _tag === "GitHubAccessNeed")?.notice.code,
       "code_host.app_credentials_rejected",
     );
+  });
+});
+
+describe("the notice of a source failure", () => {
+  it("carries the code, data, severity, title, and Markdown sentence that the source built, and its project", () => {
+    const failure = SourceFailure.make({
+      key: "evaluation:plan:github:acme/alpha:28",
+      code: "usine.loop_evaluation_failed",
+      data: { loop: "plan", item: 28 },
+      severity: "warning",
+      title: "Loop evaluation failed",
+      message: 'Loop "plan": if: failed on issue \\#28: No such key: **title\\_text**',
+      repository: Option.some(alphaRepository),
+      loop: Option.some(LoopName.make("plan")),
+      repairs: [],
+      cause: Option.none(),
+    });
+    const [need] = complete([
+      SourceFailureFact.make({
+        id: "source-failure:usine:evaluation:plan:github:acme/alpha:28",
+        source: PluginName.make("usine"),
+        failure,
+      }),
+    ]);
+    assert.deepStrictEqual(
+      need === undefined
+        ? undefined
+        : {
+            code: need.notice.code,
+            data: need.notice.data,
+            severity: need.notice.severity,
+            title: need.notice.title,
+            message: need.notice.message,
+            actions: need.notice.actions,
+          },
+      {
+        code: MessageCode.make(failure.code),
+        data: failure.data,
+        severity: "warning",
+        title: "Loop evaluation failed",
+        message: failure.message,
+        actions: [],
+      },
+    );
+    assert.deepStrictEqual(need?.projects, [alpha]);
+  });
+
+  it("lists no project for a failure that names no repository", () => {
+    const [need] = complete([
+      SourceFailureFact.make({
+        id: "source-failure:schedule:cron:alpha/nightly",
+        source: PluginName.make("schedule"),
+        failure: SourceFailure.make({
+          key: "cron:alpha/nightly",
+          code: "schedule.cron_failed",
+          data: {},
+          severity: "error",
+          title: "Schedule not computed",
+          message: "The cron expression has no next run.",
+          repository: Option.none(),
+          loop: Option.some(LoopName.make("alpha/nightly")),
+          repairs: [],
+          cause: Option.none(),
+        }),
+      }),
+    ]);
+    assert.deepStrictEqual(need?.projects, []);
   });
 });
 

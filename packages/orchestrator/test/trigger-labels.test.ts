@@ -8,10 +8,8 @@ import { Harness } from "@usine/core/agent/brain";
 import { jsonKey } from "@usine/core/json-key";
 import { CycleGeneration } from "@usine/core/cycle-budget";
 import { RunId } from "@usine/core/run";
-import { Claimed, RunEngine, type Submission } from "@usine/engine/engine";
-import { ItemProjection } from "@usine/engine/item-projection";
+import { Claimed, type Submission } from "@usine/engine/engine";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import {
   EntityTag,
   GitHubPolling,
@@ -20,21 +18,22 @@ import {
   RepositoryNotModified,
 } from "@usine/github/polling";
 import { Effect, Layer, Option, Result, Schema } from "effect";
-import type { LoopEvaluationFailure } from "../src/polling/evaluation-failures.ts";
-import {
-  evaluateItem,
-  evaluateTrigger,
-  evaluateTriggerOnEach,
-} from "../src/polling/loop-evaluation.ts";
-import { PollingTriggers } from "../src/polling-triggers.ts";
-import { boardRepository, resolveTriggerLoop } from "../src/trigger-submission.ts";
+import type { LoopEvaluationFailure } from "@usine/plugin/source";
+import { evaluateTrigger, evaluateTriggerOnEach } from "../src/plugins/intake/evaluation.ts";
+import { gitHubLabels } from "../src/plugins/bundled/github/labels.ts";
+import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
+import { issueStream } from "../src/plugins/bundled/github/streams.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { emptyCycleBudgets } from "./support/polling.ts";
+import { intakeTestLayer, openGitHubIntake, unusedRunEngine } from "./support/intake.ts";
 import {
   memoryCursorStore,
   pollingTestLayer,
   repositoryLabelProjectionReaderLayer,
   unmovedBaseRefHead,
 } from "./support/polling.ts";
-import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
 
 interface Item {
   readonly number: number;
@@ -46,10 +45,17 @@ interface Item {
 // Each label carries a label event, so an `if:` can read `item.labelEvents` for its labels only.
 const payload = ({ number, state, labels }: Item) =>
   labels === "invalid"
-    ? { number, state, labels: { totalCount: 1, nodes: [{ name: " padded " }] }, labelEvents: {} }
+    ? {
+        number,
+        state,
+        updatedAt: "2026-12-01T10:00:00Z",
+        labels: { totalCount: 1, nodes: [{ name: " padded " }] },
+        labelEvents: {},
+      }
     : {
         number,
         state,
+        updatedAt: "2026-12-01T10:00:00Z",
         labels: { totalCount: labels.length, nodes: labels.map((name) => ({ name })) },
         labelEvents: Object.fromEntries(
           labels.map((name) => [name, { actor: null, createdAt: "2026-12-01T10:00:00Z" }]),
@@ -77,7 +83,7 @@ const instanceWith = (trigger: string) =>
     const parser = yield* ConfigParser;
     const loop = yield* parser.parseLoopFile(
       InstancePath.make("loops/develop.md"),
-      `---\ntrigger:\n  on: issue\n${trigger}agent: developer\n---\nImplement issue {{ item.number }}.`,
+      `---\ntrigger:\n  on: github.issue\n${trigger}agent: developer\n---\nImplement issue {{ item.number }}.`,
     );
     const agent = yield* Schema.decodeEffect(AgentFile)({
       name: "developer",
@@ -94,12 +100,12 @@ const instanceWith = (trigger: string) =>
       quarantinedLoops: [],
       warnings: [],
     });
-  }).pipe(Effect.provide(ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer))));
+  }).pipe(Effect.provide(ConfigParser.layer.pipe(Layer.provideMerge(celWithStreams))));
 
 const ConditionContext = Schema.Struct({ item: Schema.Struct({ number: Schema.Int }) });
 
 /**
- * Runs `evaluateItem` on each of `items` against an issue Loop with `trigger`, and returns the
+ * Hands each of `items` to the GitHub source's intake against an issue Loop with `trigger`, and returns the
  * numbers of the items it opened a run for, the lane of each of those runs, its evaluation failures, each item's `evaluateTrigger`
  * verdict, the preview's `evaluateTriggerOnEach` results, and the numbers of the items on which
  * the preview evaluated `if:`.
@@ -109,29 +115,8 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
     const instance = yield* instanceWith(trigger);
     const repository = instance.config.repos[0] ?? assert.fail("missing repository");
     const loop = instance.loops[0] ?? assert.fail("missing loop");
-    const resolved = yield* resolveTriggerLoop(instance, loop);
     const submissions: Array<Submission> = [];
-    const engine = Layer.succeed(RunEngine)({
-      awaitingCi: Effect.succeed([]),
-      settleCi: () => Effect.void,
-      resolveFailure: () => Effect.void,
-      pickOutcome: () => Effect.void,
-      intervene: () => Effect.void,
-      approve: () => Effect.die("unused"),
-      cancel: () => Effect.die("unused"),
-      discardLeftovers: () => Effect.die("unused"),
-      inspect: () => Effect.die("unused"),
-      reconcile: Effect.die("unused"),
-      admitCiFixes: Effect.die("unused"),
-      drain: Effect.void,
-      waitForUpgrade: () => Effect.void,
-      cancelUpgrade: Effect.void,
-      upgradeDrain: Effect.succeedNone,
-      capacityWaits: Effect.succeed([]),
-      retry: () => Effect.die("unused"),
-      runAgain: () => Effect.die("unused"),
-      revoke: () => Effect.succeed([]),
-      transcript: () => Effect.die("unused"),
+    const runs = unusedRunEngine({
       submit: (submission) =>
         Effect.sync(() => {
           submissions.push(submission);
@@ -144,22 +129,25 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
     const failures: Array<LoopEvaluationFailure> = [];
     const verdicts: Array<string> = [];
     for (const item of items) {
-      const projection = yield* Schema.decodeEffect(ItemProjection)({
-        repository: repository.name,
-        source: "issue",
-        number: item.number,
-        itemKey: `acme/demo/${item.number}`,
-        contentHash: String(item.number).padStart(64, "0"),
-        payload: payload(item),
-      });
-      const cycle = yield* evaluateItem(
-        repository,
-        boardRepository(instance.config, repository.name),
-        [resolved],
-        { projection, cycleGeneration: CycleGeneration.make(0) },
-      ).pipe(Effect.provide([engine, appIdentityKind]));
+      const cycle = yield* Effect.gen(function* () {
+        const intake = yield* openGitHubIntake(instance);
+        const observation = yield* gitHubObservation(
+          repository.name,
+          {
+            stream: issueStream.name,
+            item: gitHubItemKey(repository.name, item.number),
+            number: item.number,
+            contentHash: String(item.number).padStart(64, "0"),
+            payload: payload(item),
+          },
+          CycleGeneration.make(0),
+        );
+        return yield* intake.observe(observation);
+      }).pipe(Effect.provide(intakeTestLayer({ budgets: emptyCycleBudgets, runs })));
       failures.push(...cycle.failures);
-      const verdict = yield* Effect.result(evaluateTrigger(loop, repository, payload(item)));
+      const verdict = yield* Effect.result(
+        evaluateTrigger(loop, repository, payload(item), gitHubLabels),
+      );
       verdicts.push(Result.isSuccess(verdict) ? verdict.success : verdict.failure._tag);
     }
     const expressions = yield* ExpressionEngine;
@@ -188,7 +176,7 @@ const evaluated = (trigger: string, items: ReadonlyArray<Item>) =>
   }).pipe(
     Effect.provide(
       Layer.merge(
-        ConfigParser.layer.pipe(Layer.provideMerge(MarcbachmannCelLayer)),
+        ConfigParser.layer.pipe(Layer.provideMerge(celWithStreams)),
         repositoryLabelProjectionReaderLayer,
       ),
     ),
@@ -391,7 +379,7 @@ describe("trigger labels", () => {
 
 describe("poll watch key", () => {
   it.effect(
-    "re-polls from scratch when trigger labels change, and not for a trigger without them",
+    "re-polls from scratch when trigger labels or backfill change, and not for a trigger without them",
     () =>
       Effect.gen(function* () {
         const condition = 'item.state == "OPEN"';
@@ -399,6 +387,9 @@ describe("poll watch key", () => {
         const labelled = yield* instanceWith(`  label: a\n  if: '${condition}'\n`);
         const excluding = yield* instanceWith(
           `  label: a\n  without: [blocked]\n  if: '${condition}'\n`,
+        );
+        const backfilling = yield* instanceWith(
+          `  label: a\n  without: [blocked]\n  if: '${condition}'\n  backfill: true\n`,
         );
         const cursors = memoryCursorStore();
         const seen: Array<Option.Option<EntityTag>> = [];
@@ -427,13 +418,15 @@ describe("poll watch key", () => {
           // A trigger without labels keeps the watch key written before `label` and `without`.
           const stored = yield* Schema.decodeUnknownEffect(
             Schema.Struct({ watches: Schema.Array(Schema.String) }),
-          )(cursors.stored.get("github-poll:acme/demo"));
+          )(cursors.stored.get("plugin:github:poll:acme/demo"));
           assert.deepStrictEqual(stored.watches, [jsonKey(["develop", "issue", condition])]);
           yield* polling.poll(conditionOnly);
           yield* polling.poll(labelled);
           yield* polling.poll(labelled);
           yield* polling.poll(excluding);
           yield* polling.poll(excluding);
+          yield* polling.poll(backfilling);
+          yield* polling.poll(backfilling);
         }).pipe(Effect.provide(pollingTestLayer(github, [], undefined, undefined, cursors.store)));
         assert.deepStrictEqual(seen, [
           Option.none(),
@@ -444,6 +437,9 @@ describe("poll watch key", () => {
           // Changing only `without` resets it too, so open items it no longer excludes are evaluated.
           Option.none(),
           Option.some(EntityTag.make('W/"5"')),
+          // Setting `backfill` resets it too, so a loop that turns backfill on reads every item.
+          Option.none(),
+          Option.some(EntityTag.make('W/"7"')),
         ]);
       }),
   );

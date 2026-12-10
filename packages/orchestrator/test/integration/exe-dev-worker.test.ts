@@ -1,6 +1,5 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
@@ -28,6 +27,7 @@ import { testAppLayer } from "../support/github-app.ts";
 import { alwaysHoldsLayer } from "../support/polling.ts";
 import { hostLoginLockLayer } from "@usine/executor";
 import { catalogPools } from "../support/pools.ts";
+import { celWithSources } from "../support/sources.ts";
 
 const VmList = Schema.Struct({
   vms: Schema.Array(
@@ -118,7 +118,7 @@ describe("live exe.dev Worker", () => {
         database,
       ).pipe(
         Layer.provide(catalogPools),
-        Layer.provide(MarcbachmannCelLayer),
+        Layer.provide(celWithSources),
         Layer.provide(alwaysHoldsLayer),
         Layer.provide(LoopLabelWriter.none),
         Layer.provide(durableAttemptRuntimeLayer.pipe(Layer.provide(database))),

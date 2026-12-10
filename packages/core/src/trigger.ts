@@ -1,9 +1,5 @@
 import { Cron as EffectCron, DateTime, Option, Result, Schema } from "effect";
 
-/** The kind of payload a trigger evaluates: issue, pull request, or schedule. */
-export const Stream = Schema.Literals(["issue", "pr", "schedule"]);
-export type Stream = typeof Stream.Type;
-
 // Uses the scheduler's Cron parser. `Cron.prev` and `Cron.next` can still fail for an expression
 // that matches no date, such as `0 0 30 2 *`; the scheduler handles that per schedule.
 const isFiveFieldCron = (value: string): boolean =>

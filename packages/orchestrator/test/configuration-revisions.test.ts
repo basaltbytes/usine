@@ -12,7 +12,6 @@ import { ConfigurationFolder } from "@usine/config/folder-codec";
 import { memoryConfigurationLayer } from "@usine/config/memory";
 import { ConfigParser } from "@usine/config/parser";
 import { InstanceDirectory } from "@usine/core/instance";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import {
   Context,
   Deferred,
@@ -31,8 +30,9 @@ import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
 import { ConfigurationSaveId } from "@usine/api/configuration";
 import { writeInstanceFiles } from "./support/instance-folder.ts";
+import { celWithStreams } from "./support/streams.ts";
 
-const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
 const dependencies = Layer.mergeAll(memoryConfigurationLayer, ConfigurationFolder.layer).pipe(
   Layer.provideMerge(parser),
 );
@@ -52,7 +52,7 @@ it.live("applies committed agent brains and webhook settings live", () =>
       ],
       [
         "projects/acme-project/loops/implement.md",
-        "---\ntrigger: { on: issue, if: 'true' }\nagent: developer\n---\nImplement.\n",
+        "---\ntrigger: { on: github.issue, if: 'true' }\nagent: developer\n---\nImplement.\n",
       ],
     ]);
     const services = yield* Layer.build(dependencies);

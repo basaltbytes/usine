@@ -6,6 +6,7 @@ import { AttemptId, AttemptNumber, CapacityGroup } from "@usine/core/attempt";
 import { CheckRunName } from "@usine/core/check-run";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopLabelMoment, LoopName, OutcomeName } from "@usine/core/loop";
+import { PluginName, SourceFailure } from "@usine/core/plugin";
 import { CycleBudgetAsk } from "@usine/core/cycle-budget";
 import { EventId } from "@usine/core/event";
 import { RepositoryName } from "@usine/core/repository";
@@ -16,9 +17,6 @@ import { type Brand, Effect, Schema } from "effect";
 import { AttentionKey } from "@usine/core/attention";
 import { Notice } from "@usine/core/display";
 import { ProjectId } from "@usine/core/project";
-import { LabelPreflightFinding } from "./label-preflight.ts";
-import { RepositoryPollFailure } from "./polling.ts";
-import { ScheduleFailure } from "./schedule.ts";
 import { RunView } from "../run/view.ts";
 import { Can } from "@usine/core/can";
 import { FailureView } from "../run/attempt.ts";
@@ -203,27 +201,21 @@ export class RunFailureNeed extends Schema.TaggedClass<
   }),
 }) {}
 
-/** A repository poll failure that needs operator attention. */
-export class PollFailureNeed extends Schema.TaggedClass<
-  PollFailureNeed,
-  Brand.Brand<"@usine/api/needs/PollFailureNeed">
->("@usine/orchestrator/PollFailureNeed")("PollFailureNeed", {
-  /** The attention entry identity used to distinguish this condition from other entries. */
+/**
+ * A current failure of a plugin's source, or one that the core reported about a plugin, with the
+ * title and sentence that the server built from the catalog of its code. The core's own failures
+ * have the source `usine`.
+ */
+export class SourceFailureNeed extends Schema.TaggedClass<
+  SourceFailureNeed,
+  Brand.Brand<"@usine/api/needs/SourceFailureNeed">
+>("@usine/orchestrator/SourceFailureNeed")("SourceFailureNeed", {
+  /** `source-failure:<plugin>:<key>`, such as `source-failure:github:poll:acme/api:…`. */
   id: Schema.String,
-  /** The repository polling failure retained after sibling repositories continued. */
-  failure: RepositoryPollFailure,
-  ...completion,
-}) {}
-
-/** A declared repository label that couldn't be created or confirmed. */
-export class PreflightFindingNeed extends Schema.TaggedClass<
-  PreflightFindingNeed,
-  Brand.Brand<"@usine/api/needs/PreflightFindingNeed">
->("@usine/orchestrator/PreflightFindingNeed")("PreflightFindingNeed", {
-  /** The attention entry identity used to distinguish this condition from other entries. */
-  id: Schema.String,
-  /** The declared label that could not be created. */
-  finding: LabelPreflightFinding,
+  /** The plugin that reported the failure, or that the core reported it about. */
+  source: PluginName,
+  /** The failure, with its severity, its repairs, and what explains it. */
+  failure: SourceFailure,
   ...completion,
 }) {}
 
@@ -236,18 +228,6 @@ export class BoardProjectionNeed extends Schema.TaggedClass<
   id: Schema.String,
   /** The malformed stored item excluded from the board. */
   failure: BoardProjectionError,
-  ...completion,
-}) {}
-
-/** A schedule Loop that couldn't evaluate or submit its work. */
-export class ScheduleFailureNeed extends Schema.TaggedClass<
-  ScheduleFailureNeed,
-  Brand.Brand<"@usine/api/needs/ScheduleFailureNeed">
->("@usine/orchestrator/ScheduleFailureNeed")("ScheduleFailureNeed", {
-  /** The attention entry identity used to distinguish this condition from other entries. */
-  id: Schema.String,
-  /** The schedule failure retained after sibling loops continued. */
-  failure: ScheduleFailure,
   ...completion,
 }) {}
 
@@ -546,9 +526,7 @@ export const NeedView = Schema.Union([
   ApprovalNeed,
   BoardProjectionNeed,
   RunFailureNeed,
-  PollFailureNeed,
-  PreflightFindingNeed,
-  ScheduleFailureNeed,
+  SourceFailureNeed,
   ConfigFileNeed,
   UnconfiguredWorkerNeed,
   UnconfirmedStopNeed,

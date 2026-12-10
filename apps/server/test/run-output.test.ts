@@ -15,7 +15,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { apiRoutes } from "../src/http.ts";
 import { responseCompression } from "../src/compression.ts";
 import { operatorOpenApi } from "../src/openapi.ts";
-import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
+import { apiCatalogs } from "./streams.ts";
 
 const runId = RunId.make("run-walkthrough");
 const content = { format: 1, title: "Walk through the reader", sections: ["x".repeat(4_000)] };
@@ -45,7 +45,7 @@ const corrupt = {
 
 const app = HttpRouter.toWebHandler(
   Layer.merge(apiRoutes, responseCompression).pipe(
-    Layer.provide(catalogPools),
+    Layer.provide(apiCatalogs),
     HttpRouter.provideRequest(
       Layer.mock(Operator)({
         viewer: testViewer(),

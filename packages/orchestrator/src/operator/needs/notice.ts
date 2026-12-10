@@ -277,39 +277,15 @@ export const needNotice = (need: NeedFact): Notice =>
         "Item not shown on the board",
         failure.message,
       ),
-    PollFailureNeed: ({ failure }) =>
+    // The source built the title and the sentence from the catalog entry of the failure's code.
+    SourceFailureNeed: ({ failure }) =>
       notice(
-        "code_host.poll_failed",
-        "error",
-        { repository: failure.repository, errorTag: failure.errorTag, message: failure.message },
-        failure.errorTag,
+        failure.code,
+        failure.severity,
+        failure.data,
+        failure.title,
         failure.message,
-        addressActions(failure.message),
-      ),
-    PreflightFindingNeed: ({ finding }) =>
-      notice(
-        "code_host.label_preflight_failed",
-        "warning",
-        { repository: finding.repository, label: finding.label, message: finding.message },
-        "Label preflight failed",
-        `${finding.label}: ${finding.message}`,
-      ),
-    ScheduleFailureNeed: ({ failure }) =>
-      notice(
-        "usine.schedule_failed",
-        "error",
-        {
-          loop: failure.loop,
-          failure: failure._tag,
-          repository: failure._tag === "ScheduleTickFailure" ? failure.repository : null,
-          message: failure.message,
-        },
-        Match.valueTags(failure, {
-          ScheduleTickFailure: ({ errorTag }) => errorTag,
-          ScheduleAgentFailure: ({ loop }) => `${loop}: agent not loaded`,
-          ScheduleCronFailure: ({ loop }) => `${loop}: schedule not computed`,
-        }),
-        failure.message,
+        failure.repairs.map(({ label, url }) => OpenAction.make({ label, url })),
       ),
     ConfigFileNeed: ({ kind, error }) =>
       notice(

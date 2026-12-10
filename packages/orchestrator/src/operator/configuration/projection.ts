@@ -1,3 +1,7 @@
+import { loopEnvironment } from "@usine/config/payload-slices";
+import type { StreamDescriptor } from "@usine/plugin/stream";
+import { StreamView } from "@usine/api/configuration";
+import { Struct } from "effect";
 import { DateTime, Match, Option } from "effect";
 import type { PreflightCheck } from "../../worker-status.ts";
 import {
@@ -53,8 +57,8 @@ export const configurationSummary = (view: ConfigurationView): ConfigurationSumm
   ConfigurationSummaryView.make({
     projects: view.projects.map(({ id, name, repositories }) => ({ id, name, repositories })),
     repositories: view.repositories.map(({ name, tags }) => ({ name, tags })),
-    loops: view.loops.map(({ name, stream, cron, agent, approval, paused }) =>
-      LoopSummaryView.make({ name, stream, cron, agent, approval, paused }),
+    loops: view.loops.map(({ name, stream, settings, backfill, agent, approval, paused }) =>
+      LoopSummaryView.make({ name, stream, settings, backfill, agent, approval, paused }),
     ),
     quarantinedLoops: view.quarantinedLoops.map(({ name, file, error }) =>
       FileFailureView.make({ name, file, message: error.message }),
@@ -93,4 +97,11 @@ export const configurationRevisionView = (
       before: Option.getOrNull(change.before),
       after: Option.getOrNull(change.after),
     })),
+  });
+
+/** Returns the view of `descriptor`. */
+export const streamView = (descriptor: StreamDescriptor): StreamView =>
+  StreamView.make({
+    ...Struct.omit(descriptor, ["settings"]),
+    environment: loopEnvironment(descriptor.environment),
   });

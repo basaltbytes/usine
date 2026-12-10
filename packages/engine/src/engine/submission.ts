@@ -14,20 +14,6 @@ import { type Brand, Effect, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import { Hex } from "effect/encoding";
 
-export {
-  Claimed,
-  CycleBlocked,
-  Ignored,
-  IGNORED_REASONS,
-  IgnoreReason,
-  Queued,
-  Suppressed,
-  SubmissionResult,
-} from "@usine/core/run/submission";
-
-/** Revokes every event, or preserves CI fixes for an open PR's observed failing head. */
-export type RevokeScope = "all" | { readonly openCiHead: CommitSha };
-
 /** A matched Event with its Loop, Item, and Run settings. */
 export class Submission extends Schema.Class<
   Submission,

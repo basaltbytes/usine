@@ -30,6 +30,7 @@ import { entityQuery } from "~/features/configuration/queries";
 import { flowCopy } from "~/features/configuration/strings";
 import { navigationCopy } from "~/lib/configuration/strings";
 import { rejectionMessage } from "~/lib/api";
+import { streamNamed, useStreams } from "~/lib/configuration/capabilities";
 import { LoopsViewSwitch } from "~/features/configuration/components/loops/view-switch";
 import type { PauseLoop } from "~/features/configuration/components/loops/list";
 import { stringValue } from "~/features/configuration/lib/forms";
@@ -55,8 +56,10 @@ type LoopsFlowProps = {
  */
 export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => {
   const drafts = useLoopDrafts(project.id);
+  const streams = useStreams();
   const inProject = projectLoops(configuration, project);
-  const items = inProject.filter(({ stream }) => stream !== "schedule");
+  const subject = (stream: string) => streamNamed(streams, stream)?.subject;
+  const items = inProject.filter(({ stream }) => subject(stream) === "item");
   const reads = useQueries({
     queries: items.map(({ name }) => entityQuery(entityKey("loop", name))),
   });
@@ -68,7 +71,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
     (view, index): ReadonlyArray<StoredLoop & { readonly view: typeof view }> => {
       const read = reads[index]?.data;
       if (read === undefined) return [];
-      const loop = readFlowLoop(read.value);
+      const loop = readFlowLoop(read.value, streams);
       return Result.isSuccess(loop) && loop.success !== null
         ? [{ read, loop: loop.success, view }]
         : [];
@@ -78,7 +81,7 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
     const query = reads[index];
     if (query?.isError === true)
       return [{ name: view.name, message: rejectionMessage(query.error) }];
-    const loop = query?.data === undefined ? undefined : readFlowLoop(query.data.value);
+    const loop = query?.data === undefined ? undefined : readFlowLoop(query.data.value, streams);
     return loop !== undefined && Result.isFailure(loop)
       ? [{ name: view.name, message: loop.failure }]
       : [];
@@ -227,11 +230,11 @@ export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => 
               />
             </ReactFlowProvider>
           )}
-          {inProject.some(({ stream }) => stream === "schedule") && (
+          {inProject.some(({ stream }) => subject(stream) === "none") && (
             <ScheduleStrip
               project={project.id}
               loops={inProject
-                .filter(({ stream }) => stream === "schedule")
+                .filter(({ stream }) => subject(stream) === "none")
                 .map(({ name }) => name)}
             />
           )}

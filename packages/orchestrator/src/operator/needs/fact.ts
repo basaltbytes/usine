@@ -7,12 +7,10 @@ import {
   GitHubAccessCheckFailedNeed,
   GitHubAccessNeed,
   GitHubTokenNeed,
-  PollFailureNeed,
   PoolLimitNeed,
-  PreflightFindingNeed,
   ProviderCapacityNeed,
   RunFailureNeed,
-  ScheduleFailureNeed,
+  SourceFailureNeed,
   UnconfiguredWorkerNeed,
   UnconfirmedStopNeed,
   UnresponsiveWorkerNeed,
@@ -60,12 +58,8 @@ export const BoardProjectionFact = fact(BoardProjectionNeed.fields);
 export type BoardProjectionFact = typeof BoardProjectionFact.Type;
 export const RunFailureFact = fact(RunFailureNeed.fields);
 export type RunFailureFact = typeof RunFailureFact.Type;
-export const PollFailureFact = fact(PollFailureNeed.fields);
-export type PollFailureFact = typeof PollFailureFact.Type;
-export const PreflightFindingFact = fact(PreflightFindingNeed.fields);
-export type PreflightFindingFact = typeof PreflightFindingFact.Type;
-export const ScheduleFailureFact = fact(ScheduleFailureNeed.fields);
-export type ScheduleFailureFact = typeof ScheduleFailureFact.Type;
+export const SourceFailureFact = fact(SourceFailureNeed.fields);
+export type SourceFailureFact = typeof SourceFailureFact.Type;
 export const ConfigFileFact = fact(ConfigFileNeed.fields);
 export type ConfigFileFact = typeof ConfigFileFact.Type;
 export const UnconfiguredWorkerFact = fact(UnconfiguredWorkerNeed.fields);
@@ -101,9 +95,7 @@ export const NeedFact = Schema.Union([
   ApprovalFact,
   BoardProjectionFact,
   RunFailureFact,
-  PollFailureFact,
-  PreflightFindingFact,
-  ScheduleFailureFact,
+  SourceFailureFact,
   ConfigFileFact,
   UnconfiguredWorkerFact,
   UnconfirmedStopFact,
@@ -198,9 +190,7 @@ export const completeNeed = (fact: NeedFact, completion: NeedCompletion): NeedVi
           pickOutcome: need.outcomePick === undefined ? notOffered("pickOutcome") : allowed,
         },
       }),
-    PollFailureNeed: (need) => PollFailureNeed.make({ ...need, ...completion }),
-    PreflightFindingNeed: (need) => PreflightFindingNeed.make({ ...need, ...completion }),
-    ScheduleFailureNeed: (need) => ScheduleFailureNeed.make({ ...need, ...completion }),
+    SourceFailureNeed: (need) => SourceFailureNeed.make({ ...need, ...completion }),
     ConfigFileNeed: (need) => ConfigFileNeed.make({ ...need, ...completion }),
     // Leftovers can be discarded once no attempt runs on the worker.
     UnconfiguredWorkerNeed: (need) =>

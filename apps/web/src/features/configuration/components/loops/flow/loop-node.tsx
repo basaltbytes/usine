@@ -10,7 +10,7 @@ import { flowCopy } from "~/features/configuration/strings";
 import { cn } from "~/lib/utils";
 import { AgentBrain } from "~/components/agent-brain";
 import { TextTooltip } from "~/components/text-tooltip";
-import { triggerLabel } from "~/lib/strings";
+import { itemKindLabel } from "~/lib/strings";
 import { useFlow, type FlowAgent } from "./context";
 import { ItemKindIcon } from "./item-kind";
 import { FlowRow, LabelToken } from "./row";
@@ -79,10 +79,10 @@ export const LoopNode = ({ data }: NodeProps<LoopNodeType>) => {
               <span className="shrink-0 text-xs text-muted-foreground">{flowCopy.changedMark}</span>
             )
           )}
-          <TextTooltip text={flowCopy.runsOn(loop.stream)}>
+          <TextTooltip text={flowCopy.runsOn(loop.kind)}>
             <span className="ml-auto flex shrink-0 items-center gap-1 self-center text-xs text-muted-foreground">
-              <ItemKindIcon kind={loop.stream} label={null} />
-              {triggerLabel(loop.stream)}
+              <ItemKindIcon kind={loop.kind} label={null} />
+              {itemKindLabel(loop.kind)}
             </span>
           </TextTooltip>
         </span>

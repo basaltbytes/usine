@@ -43,7 +43,7 @@ import { StepResult } from "@usine/core/step/result";
 import { Array as EffectArray, Data, Match, Option, Result } from "effect";
 import type { RunSnapshot } from "../run-reader/model.ts";
 import type { CapacityWait } from "./capacity/state.ts";
-import type { IgnoreReason } from "./submission.ts";
+import type { IgnoreReason } from "@usine/core/run/submission";
 
 /** A Run and its Attempts, ordered by Attempt number. */
 interface RunProgress {

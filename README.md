@@ -57,7 +57,7 @@ A loop pairs a trigger with a task for an agent. This one starts work on every o
 ```markdown
 ---
 trigger:
-  on: issue
+  on: github.issue
   if: >-
     item.state == "OPEN" &&
     item.labels.nodes.exists(label, label.name == "ready-for-agent")
@@ -132,6 +132,7 @@ usine is a pnpm monorepo. The engine is published as separate packages under the
 | [`@usine/orchestrator`](./packages/orchestrator) | The full engine as an Effect layer that you can start in-process         |
 | [`@usine/engine`](./packages/engine)             | Event ledger, run scheduling, and restart recovery                       |
 | [`@usine/core`](./packages/core)                 | Domain model: events, runs, steps, attempts, run states, and failures    |
+| [`@usine/plugin`](./packages/plugin)             | The plugin contract: manifests, stream descriptors, sources, host services |
 | [`@usine/config`](./packages/config)             | Configuration validation, revisions, and import and export               |
 | [`@usine/expression`](./packages/expression)     | CEL expression checking and evaluation                                   |
 | [`@usine/github`](./packages/github)             | GitHub App authentication, polling, and scoped tokens                    |

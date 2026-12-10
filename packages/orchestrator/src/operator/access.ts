@@ -20,7 +20,7 @@ import {
   isInstanceLabelChange,
 } from "@usine/config/configuration";
 import { needRepositories, projectAttention } from "./attention.ts";
-import { withoutExplainedRefusals } from "./github-access/projection.ts";
+import { withoutExplainedFailures } from "./source-failures.ts";
 import { ReadyOverview } from "@usine/api/overview";
 import type { NeedView } from "@usine/api/needs";
 
@@ -53,8 +53,8 @@ const visibleNeed = (
   );
 };
 /**
- * Returns the part of `view` that the caller can read. A poll failure or label finding that a
- * GitHub access entry explains is left out only when the caller sees that entry.
+ * Returns the part of `view` that the caller can read. A source failure that another entry
+ * explains is left out only when the caller sees that entry.
  *
  * A project's status counts only the needs that the caller receives. A need that a member who
  * isn't an instance admin receives names only repositories that the member can read, so its
@@ -62,7 +62,7 @@ const visibleNeed = (
  */
 export const filterOverview = (instance: LoadedInstance, view: ReadyOverview) =>
   Effect.map(RequestPermissions, (grants) => {
-    if (permits(grants, "admin", InstanceScope.make())) return withoutExplainedRefusals(view);
+    if (permits(grants, "admin", InstanceScope.make())) return withoutExplainedFailures(view);
     const needsYou = view.needsYou.filter((need) => visibleNeed(instance, grants, need));
     const fields = {
       projects: projectAttention(
@@ -74,7 +74,7 @@ export const filterOverview = (instance: LoadedInstance, view: ReadyOverview) =>
       dismissedNeeds: view.dismissedNeeds.filter((need) => visibleNeed(instance, grants, need)),
       webPages: view.webPages,
     };
-    return withoutExplainedRefusals(ReadyOverview.make(fields));
+    return withoutExplainedFailures(ReadyOverview.make(fields));
   });
 export const visibleInstance = (instance: LoadedInstance) =>
   Effect.map(RequestPermissions, (grants) => {

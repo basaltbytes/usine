@@ -11,7 +11,7 @@ import type { ProjectedItem } from "../src/board/items.ts";
 import { ItemEntryCursor, type ItemView } from "@usine/api/task";
 import { itemPage } from "../src/operator/item/projection.ts";
 import { jsonBytes, PAGE_BYTES, pageOf } from "../src/operator/page.ts";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const author = (login: string) => ({ login });
@@ -20,7 +20,7 @@ const stored = (payload: ItemProjection["payload"]) =>
   ItemProjection.make({
     itemKey: gitHubItemKey(repository, 7),
     repository,
-    source: ItemProjectionSource.make("pr"),
+    source: ItemProjectionSource.make("github.pr"),
     number: ItemNumber.make(7),
     contentHash: ItemContentHash.make("hash"),
     payload,

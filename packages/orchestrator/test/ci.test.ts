@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, it } from "@effect/vitest";
@@ -15,7 +16,7 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, LoopLabels, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
-import { IssueTrigger, PullRequestTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
@@ -41,7 +42,6 @@ import { LoopControl } from "@usine/engine/loop-control";
 import { EnginePersistenceError, RunEngine, Submission } from "@usine/engine/engine";
 import { layer as engineLayer } from "@usine/engine/local-sqlite";
 import { type StepExecution, StepExecutor } from "@usine/engine/step-executor";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { ExpressionEngine, Source } from "@usine/expression/expression-engine";
 import {
   ActionsJobRef,
@@ -87,19 +87,25 @@ import {
 import { TestClock } from "effect/testing";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { triggerConditionLayer } from "../src/trigger-condition.ts";
+import { gitHubSourcesLayer } from "./support/sources.ts";
 import { fixedInstance } from "./support/current-instance.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import { CiMonitor } from "../src/ci.ts";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { CiMonitor } from "../src/ci/ci.ts";
+import { CiFixRecheck } from "../src/ci/fix-recheck.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import { noApprovalNotes } from "../src/approval.ts";
 import {
   CI_INSTRUCTIONS,
   triggerSubmission,
   withGeneratedInstructions,
 } from "../src/trigger-submission.ts";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import { inertLabelReconcilerLayer, unmovedBaseRefHead } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream, pullRequestStream } from "./support/streams.ts";
+import { intakeLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const head = CommitSha.make("a".repeat(40));
@@ -120,7 +126,7 @@ const agent = AgentFile.make({
 const loop = LoopFile.make({
   name: LoopName.make("fix"),
   maxCycles: CycleLimit.make(2),
-  trigger: PullRequestTrigger.make({ on: "pr", if: Source.make("false") }),
+  trigger: Trigger.make({ on: pullRequestStream.name, if: Source.make("false") }),
   selector: Option.none(),
   approval: "none",
   step: StepName.make("run"),
@@ -405,8 +411,10 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     ),
     Layer.provide(
       triggerConditionLayer.pipe(
+        Layer.provide(CiFixRecheck.layer),
+        Layer.provide(gitHubSourcesLayer),
         Layer.provide(polling),
-        Layer.provide(MarcbachmannCelLayer),
+        Layer.provide(celWithStreams),
         Layer.provide(
           Layer.succeed(CurrentInstance)({
             ...fixedInstance(selectedInstance),
@@ -416,15 +424,10 @@ const scenario = Effect.fn("test.ciScenario")(function* (
       ),
     ),
   );
-  const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
-  const dependencies = Layer.mergeAll(
-    engine,
-    checks,
-    writer,
-    polling,
-    parser,
-    MarcbachmannCelLayer,
-  ).pipe(Layer.provideMerge(appIdentityKind));
+  const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
+  const dependencies = Layer.mergeAll(engine, checks, writer, polling, parser, celWithStreams).pipe(
+    Layer.provideMerge(appIdentityKind),
+  );
   const runtime = CiMonitor.layer.pipe(Layer.provideMerge(dependencies));
   return {
     dependencies,
@@ -465,13 +468,16 @@ const openWaitOf = Effect.fn("test.openCiWaitOf")(function* (
   const engine = yield* RunEngine;
   const expressions = yield* ExpressionEngine;
 
-  const submission = yield* triggerSubmission(expressions, "app", {
+  const submission = yield* triggerSubmission(expressions, {
     loop: triggered,
     agent: agent.agent,
     dedupKey: DedupKey.make("ci-development"),
     cycleGeneration: CycleGeneration.make(0),
     itemKey: gitHubItemKey(repository, item),
     lanes: Option.none(),
+    labels: Option.none(),
+    stream: { labels: true, subject: "item" },
+    approvalNotes: noApprovalNotes,
     payload: itemPayload,
     receivedAt: yield* DateTime.now,
     repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),
@@ -532,7 +538,7 @@ const issueLoop = (green: LoopGreenLabels) =>
   LoopFile.make({
     ...loop,
     name: LoopName.make("development"),
-    trigger: IssueTrigger.make({ on: "issue", if: Source.make("false") }),
+    trigger: Trigger.make({ on: issueStream.name, if: Source.make("false") }),
     ci: Option.some(CiPolicy.make({ fixLoop: loop.name, timeoutSeconds: 3600 })),
     labels: greenLabels(green),
   });
@@ -747,6 +753,8 @@ it.live("reports CI observation failures after a repository is removed from conf
       }).pipe(
         Effect.provide(
           PollingTriggers.layer.pipe(
+            Layer.provide(gitHubHostOverStore),
+            Layer.provide(intakeLayer),
             Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
           ),
         ),
@@ -2316,13 +2324,16 @@ it.live("red CI observed after the deadline starts one budgeted fix with failure
         yield* engine.drain;
         const expressions = yield* ExpressionEngine;
 
-        const another = yield* triggerSubmission(expressions, "app", {
+        const another = yield* triggerSubmission(expressions, {
           loop: LoopFile.make({ ...loop, maxCycles: CycleLimit.make(1) }),
           agent: agent.agent,
           dedupKey: DedupKey.make("another-fix"),
           cycleGeneration: CycleGeneration.make(0),
           itemKey: gitHubItemKey(repository, 815),
           lanes: Option.none(),
+          labels: Option.none(),
+          stream: { labels: true, subject: "item" },
+          approvalNotes: noApprovalNotes,
           payload: fixturePayload,
           receivedAt: yield* DateTime.now,
           repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),
@@ -2895,8 +2906,8 @@ const blockedFixInstance = (approval: "none" | "required") =>
         LoopFile.make({
           ...loop,
           maxCycles: CycleLimit.make(1),
-          trigger: PullRequestTrigger.make({
-            on: "pr",
+          trigger: Trigger.make({
+            on: pullRequestStream.name,
             if: Source.make(
               'item.state == "OPEN" && !item.merged && item.labels.nodes.exists(label, label.name == "agent-review-findings")',
             ),
@@ -2911,6 +2922,8 @@ type CiScenario = Effect.Success<ReturnType<typeof scenario>>;
 
 const withPolling = (setup: CiScenario) =>
   PollingTriggers.layer.pipe(
+    Layer.provide(gitHubHostOverStore),
+    Layer.provide(intakeLayer),
     Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
   );
 
@@ -3207,6 +3220,8 @@ it.live.each([
         }).pipe(
           Effect.provide(
             PollingTriggers.layer.pipe(
+              Layer.provide(gitHubHostOverStore),
+              Layer.provide(intakeLayer),
               Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
             ),
           ),
@@ -3574,6 +3589,8 @@ it.live("polling revokes an approval-waiting CI fix after green checks", () =>
       }).pipe(
         Effect.provide(
           PollingTriggers.layer.pipe(
+            Layer.provide(gitHubHostOverStore),
+            Layer.provide(intakeLayer),
             Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
           ),
         ),
@@ -3603,13 +3620,16 @@ it.live.each([
         const sourceId = yield* openWait(setup.timeoutSeconds);
         const expressions = yield* ExpressionEngine;
 
-        const existing = yield* triggerSubmission(expressions, "app", {
+        const existing = yield* triggerSubmission(expressions, {
           loop,
           agent: agent.agent,
           dedupKey: DedupKey.make("existing-fix"),
           cycleGeneration: CycleGeneration.make(0),
           itemKey: gitHubItemKey(repository, 815),
           lanes: Option.none(),
+          labels: Option.none(),
+          stream: { labels: true, subject: "item" },
+          approvalNotes: noApprovalNotes,
           payload: fixturePayload,
           receivedAt: yield* DateTime.now,
           repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),

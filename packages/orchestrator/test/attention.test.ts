@@ -11,20 +11,19 @@ import {
 } from "@usine/core/agent/session";
 import { DateTime, Option, Schema } from "effect";
 import { assert, it } from "@effect/vitest";
-import { GitHubLabelName } from "@usine/core/label";
+import { PluginName, SourceFailure } from "@usine/core/plugin";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerCredentialHolder, WorkerName } from "@usine/core/worker";
 import { CapacityGroup } from "@usine/core/attempt";
 import { CapacityWait } from "@usine/engine/engine";
-import { LabelPreflightFinding } from "@usine/api/needs";
 import { capacityNeeds } from "../src/operator/capacity.ts";
 import type { NeedView } from "@usine/api/needs";
 import {
   type GitHubAccessFact,
   NeedFact,
   PoolLimitFact,
-  PreflightFindingFact,
+  SourceFailureFact,
 } from "../src/operator/needs/fact.ts";
 import type { AttentionKey } from "@usine/core/attention";
 import {
@@ -64,32 +63,44 @@ const partition = (
   return { needsYou: facts(needsYou), dismissedNeeds: facts(dismissedNeeds) };
 };
 
-it("shows a changed preflight finding again and ignores acknowledgements of a different entry", () => {
-  const original = PreflightFindingFact.make({
-    id: "preflight-finding",
-    finding: LabelPreflightFinding.make({
-      repository: RepositoryName.make("test/project"),
-      label: GitHubLabelName.make("ready"),
-      errorTag: "GitHubApiError",
-      message: "Could not create label",
-    }),
+it("shows a changed source failure again and ignores acknowledgements of a different entry", () => {
+  const failure = SourceFailure.make({
+    key: "label:test/project:ready",
+    code: "github.label_not_created",
+    data: { repository: "test/project", label: "ready", message: "Could not create label" },
+    severity: "warning",
+    title: "Label ready not created in test/project",
+    message: "usine couldn't create the label ready in test/project: Could not create label",
+    repository: Option.some(RepositoryName.make("test/project")),
+    loop: Option.none(),
+    repairs: [],
+    cause: Option.none(),
+  });
+  const original = SourceFailureFact.make({
+    id: "source-failure:github:label:test/project:ready",
+    source: PluginName.make("github"),
+    failure,
   });
   const acknowledged = [attentionKey(original)];
   assert.deepStrictEqual(partition([original], acknowledged), {
     needsYou: [],
     dismissedNeeds: [original],
   });
-  for (const finding of [
-    LabelPreflightFinding.make({ ...original.finding, label: GitHubLabelName.make("review") }),
-    LabelPreflightFinding.make({ ...original.finding, message: "Label permission denied" }),
+  for (const changed of [
+    SourceFailure.make({
+      ...failure,
+      data: { ...failure.data, message: "Label permission denied" },
+    }),
+    SourceFailure.make({ ...failure, message: "usine couldn't create the label ready: denied" }),
+    SourceFailure.make({ ...failure, severity: "error" }),
   ]) {
-    const changed = PreflightFindingFact.make({ ...original, finding });
-    assert.deepStrictEqual(partition([changed], acknowledged), {
-      needsYou: [changed],
+    const need = SourceFailureFact.make({ ...original, failure: changed });
+    assert.deepStrictEqual(partition([need], acknowledged), {
+      needsYou: [need],
       dismissedNeeds: [],
     });
   }
-  const other = PreflightFindingFact.make({ ...original, id: "another-finding" });
+  const other = SourceFailureFact.make({ ...original, id: "another-failure" });
   assert.deepStrictEqual(partition([other], acknowledged).needsYou, [other]);
   assert.deepStrictEqual(partition([original], []).needsYou, [original]);
 });

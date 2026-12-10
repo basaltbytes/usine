@@ -36,8 +36,7 @@ import {
   supervisorHarnesses,
 } from "../src/instance/admission.ts";
 import { LoadedInstance } from "../src/instance/instance.ts";
-import { GitHubLabelName } from "@usine/core/label";
-import { DeclaredLabel, GitHubLabelColor } from "../src/label.ts";
+import { DeclaredLabel, GitHubLabelColor, GitHubLabelName } from "@usine/core/label";
 import { Project } from "../src/project/project.ts";
 import { Settings, UsineConfig } from "../src/factory.ts";
 import {
@@ -47,6 +46,9 @@ import {
   RETIRED_CI_ON_GREEN_MESSAGE,
   RETIRED_OUTCOME_LABELS_MESSAGE,
 } from "../src/parser.ts";
+import { StreamCatalog } from "../src/stream/catalog.ts";
+import type { StreamDescriptor } from "@usine/plugin/stream";
+import { testParserLayer, testStreamCatalog, testStreams } from "./support/streams.ts";
 import { CI_WITHOUT_GREEN_LABELS_MESSAGE } from "../src/configuration/upgrade.ts";
 import { LoopFile, QuarantinedStoredLoop } from "../src/loop.ts";
 import { CycleLimit } from "@usine/core/cycle-budget";
@@ -79,8 +81,8 @@ import { LoopJson } from "../src/configuration/entities.ts";
 import { memoryConfigurationLayer } from "../src/configuration/memory.ts";
 import { sqliteConfigurationLayer } from "../src/configuration/sqlite/store.ts";
 
-const parser = makeConfigParser(makeExpressionEngine());
-const parserLayer = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+const parser = makeConfigParser(makeExpressionEngine(), testStreamCatalog);
+
 const metadata = {
   actor: Option.some(OperatorLogin.make("operator")),
   message: Option.some("Initial configuration"),
@@ -115,7 +117,7 @@ settings:
     InstancePath.make("loops/implement.md"),
     `---
 trigger:
-  on: issue
+  on: github.issue
   if: >-
     item.number > 0 &&
     item.title != "This title makes the expression long enough for the YAML writer to fold it"
@@ -452,11 +454,11 @@ describe("configuration domain without layers", () => {
 });
 
 const adapters = [
-  ["memory", memoryConfigurationLayer.pipe(Layer.provide(parserLayer))],
+  ["memory", memoryConfigurationLayer.pipe(Layer.provide(testParserLayer))],
   [
     "sqlite",
     sqliteConfigurationLayer.pipe(
-      Layer.provide(parserLayer),
+      Layer.provide(testParserLayer),
       Layer.provide(SqliteClient.layer({ filename: ":memory:" })),
     ),
   ],
@@ -514,7 +516,7 @@ for (const [name, layer] of adapters)
         Effect.scoped,
         Effect.provide(
           layer.pipe(
-            Layer.provideMerge(ConfigurationFolder.layer.pipe(Layer.provide(parserLayer))),
+            Layer.provideMerge(ConfigurationFolder.layer.pipe(Layer.provide(testParserLayer))),
             Layer.provideMerge(NodeServices.layer),
           ),
         ),
@@ -911,7 +913,7 @@ it.effect(
       Effect.scoped,
       Effect.provide(
         ConfigurationFolder.layer.pipe(
-          Layer.provide(parserLayer),
+          Layer.provide(testParserLayer),
           Layer.provideMerge(NodeServices.layer),
         ),
       ),
@@ -924,7 +926,7 @@ it.live("observes another SQLite connection and preserves history after reopenin
     const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
     const connection = () =>
       sqliteConfigurationLayer.pipe(
-        Layer.provide(parserLayer),
+        Layer.provide(testParserLayer),
         Layer.provide(SqliteClient.layer({ filename: `${directory}/configuration.sqlite` })),
       );
     const services = yield* Layer.build(connection());
@@ -958,7 +960,9 @@ it.live("quarantines a stored loop that declares outcome labels and runs the oth
     const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
     const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
     const open = Effect.map(
-      Layer.build(sqliteConfigurationLayer.pipe(Layer.provide(parserLayer), Layer.provide(sqlite))),
+      Layer.build(
+        sqliteConfigurationLayer.pipe(Layer.provide(testParserLayer), Layer.provide(sqlite)),
+      ),
       (services) => Context.get(services, ConfigurationStore),
     );
     const first = yield* open;
@@ -1107,6 +1111,69 @@ it.live("quarantines a stored loop that declares outcome labels and runs the oth
   }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
 );
 
+it.live(
+  "reads a stored loop's old stream name and quarantines a loop on an unregistered stream",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
+      const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
+      const open = (streams: ReadonlyArray<StreamDescriptor>) =>
+        Effect.map(
+          Layer.build(
+            sqliteConfigurationLayer.pipe(
+              Layer.provide(
+                ConfigParser.layer.pipe(
+                  Layer.provide(Layer.mergeAll(MarcbachmannCelLayer, StreamCatalog.make(streams))),
+                ),
+              ),
+              Layer.provide(sqlite),
+            ),
+          ),
+          (services) => Context.get(services, ConfigurationStore),
+        );
+      const first = yield* open(testStreams);
+      yield* first.commit({ expected: zero, changes: yield* initialChanges, ...metadata });
+
+      // An earlier version stored `implement` with the old name of its stream.
+      const sqlServices = yield* Layer.build(sqlite);
+      const sql = Context.get(sqlServices, SqlClient.SqlClient);
+      const StoredRow = Schema.fromJsonString(
+        Schema.Struct({ key: Schema.Json, value: Schema.JsonObject }),
+      );
+      const [row] = yield* sql<{
+        readonly value: string;
+      }>`SELECT value FROM usine_configuration_entities WHERE key = 'loop:implement'`;
+      if (row === undefined) return yield* Effect.die("missing loop:implement");
+      const entity = yield* Schema.decodeEffect(StoredRow)(row.value);
+      expect(entity.value.trigger).toMatchObject({ on: "github.issue" });
+      const legacy = yield* Schema.encodeEffect(StoredRow)({
+        ...entity,
+        value: { ...entity.value, trigger: { ...Object(entity.value.trigger), on: "issue" } },
+      });
+      yield* sql`UPDATE usine_configuration_entities SET value = ${legacy} WHERE key = 'loop:implement'`;
+
+      const aliased = yield* (yield* open(testStreams)).read;
+      assert(Option.isSome(aliased.instance));
+      expect(aliased.instance.value.loops.map(({ name, trigger }) => [name, trigger.on])).toEqual([
+        ["implement", "github.issue"],
+      ]);
+      const encoded = yield* Schema.encodeEffect(LoopJson)(aliased.instance.value.loops[0]!);
+      expect(encoded).toMatchObject({ trigger: { on: "github.issue" } });
+
+      const withoutGitHub = yield* (yield* open(
+        testStreams.filter(({ name }) => name === "schedule"),
+      )).read;
+      assert(Option.isSome(withoutGitHub.instance));
+      expect(withoutGitHub.instance.value.loops).toEqual([]);
+      const [quarantined] = withoutGitHub.instance.value.quarantinedLoops;
+      assert(quarantined?._tag === "QuarantinedStoredLoop");
+      expect(quarantined.file).toBe("loops/implement.md");
+      expect(quarantined.error.details?.map(({ path }) => path)).toEqual([["trigger", "on"]]);
+      expect(quarantined.error.message).toContain("Expected a registered stream: schedule");
+    }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
+);
+
 it.live.each([
   {
     stored: "ci.onGreen",
@@ -1127,7 +1194,7 @@ it.live.each([
       const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
       const open = Effect.map(
         Layer.build(
-          sqliteConfigurationLayer.pipe(Layer.provide(parserLayer), Layer.provide(sqlite)),
+          sqliteConfigurationLayer.pipe(Layer.provide(testParserLayer), Layer.provide(sqlite)),
         ),
         (services) => Context.get(services, ConfigurationStore),
       );
@@ -1253,7 +1320,9 @@ it.live("runs every stored loop that an earlier version wrote with empty outcome
     const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
     const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
     const open = Effect.map(
-      Layer.build(sqliteConfigurationLayer.pipe(Layer.provide(parserLayer), Layer.provide(sqlite))),
+      Layer.build(
+        sqliteConfigurationLayer.pipe(Layer.provide(testParserLayer), Layer.provide(sqlite)),
+      ),
       (services) => Context.get(services, ConfigurationStore),
     );
     const first = yield* open;
@@ -1422,7 +1491,9 @@ it.live("loads stored agents and settings that keep the removed coordinator and 
     const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
     const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
     const open = Effect.map(
-      Layer.build(sqliteConfigurationLayer.pipe(Layer.provide(parserLayer), Layer.provide(sqlite))),
+      Layer.build(
+        sqliteConfigurationLayer.pipe(Layer.provide(testParserLayer), Layer.provide(sqlite)),
+      ),
       (services) => Context.get(services, ConfigurationStore),
     );
     const store = yield* open;
@@ -1533,7 +1604,7 @@ const exeDevWorkerStore = Effect.gen(function* () {
   const directory = yield* fs.makeTempDirectoryScoped({ directory: sqliteTempDirectory() });
   const sqlite = SqliteClient.layer({ filename: `${directory}/configuration.sqlite` });
   const services = yield* Layer.build(
-    sqliteConfigurationLayer.pipe(Layer.provide(parserLayer), Layer.provideMerge(sqlite)),
+    sqliteConfigurationLayer.pipe(Layer.provide(testParserLayer), Layer.provideMerge(sqlite)),
   );
   const store = Context.get(services, ConfigurationStore);
   const sql = Context.get(services, SqlClient.SqlClient);

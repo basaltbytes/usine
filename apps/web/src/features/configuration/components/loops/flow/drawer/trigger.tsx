@@ -17,17 +17,26 @@ import {
 import { Problems } from "./field";
 import { ItemKindIcon } from "~/features/configuration/components/loops/flow/item-kind";
 import { LabelList } from "~/features/configuration/components/loops/flow/labels";
+import { streamNamed, useStream, useStreams } from "~/lib/configuration/capabilities";
+import { streamLabel } from "~/lib/strings";
+import type { StreamView } from "@usine/api/configuration";
 
 const copy = flowCopy.drawer;
 
-const streams = ["issue", "pr"] as const;
-
 type TriggerProps = { readonly entry: ShownLoop; readonly problems: ReadonlyArray<FormProblem> };
 
-/** Issues or pull requests, as two buttons. */
+/** The streams of items that a loop can run on, as buttons. */
 export const StreamField = ({ entry, problems }: TriggerProps) => {
   const { editable, setField } = useFlow();
   const id = useId();
+  const streams = useStreams().filter(({ subject }) => subject === "item");
+  const shown = (stream: StreamView) => (
+    <>
+      <ItemKindIcon kind={stream.pullRequest ? "pr" : "issue"} label={null} />
+      {streamLabel(stream)}
+    </>
+  );
+  const current = streamNamed(streams, entry.loop.stream);
   return (
     <div className="flex flex-col gap-1.5">
       <span id={id} className="text-xs font-medium">
@@ -40,26 +49,25 @@ export const StreamField = ({ entry, problems }: TriggerProps) => {
           size="sm"
           spacing={0}
           value={[entry.loop.stream]}
-          onValueChange={([kind]) => {
-            const next = streams.find((stream) => stream === kind);
+          onValueChange={([name]) => {
+            const next = streamNamed(streams, name);
             if (next === undefined) return;
-            setField(entry.loop.name, "trigger.on", next);
-            // Only a pull request loop posts a check run, and the field hides on any other one.
-            if (next !== "pr" && objectValue(entry.value.check)._tag === "Some")
+            setField(entry.loop.name, "trigger.on", next.name);
+            // Only a loop on a stream that lists `check` posts a check run, and the field hides on
+            // any other one.
+            if (!next.loopKeys.includes("check") && objectValue(entry.value.check)._tag === "Some")
               setField(entry.loop.name, "check", { _tag: "None" });
           }}
         >
-          {streams.map((kind) => (
-            <ToggleGroupItem key={kind} value={kind}>
-              <ItemKindIcon kind={kind} label={null} />
-              {copy.streams[kind]}
+          {streams.map((stream) => (
+            <ToggleGroupItem key={stream.name} value={stream.name}>
+              {shown(stream)}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
       ) : (
         <p aria-labelledby={id} className="flex items-center gap-1.5 text-sm">
-          <ItemKindIcon kind={entry.loop.stream} label={null} />
-          {copy.streams[entry.loop.stream]}
+          {current === undefined ? entry.loop.stream : shown(current)}
         </p>
       )}
       <Problems messages={messagesAt(problems, "trigger")} />
@@ -108,6 +116,7 @@ export const TriggerLabels = ({ entry }: TriggerLabelsProps) => {
 /** The trigger's `if` condition, with the payload fields of its stream. */
 export const ConditionField = ({ entry, problems }: TriggerProps) => {
   const { editable, setField } = useFlow();
+  const stream = useStream(entry.loop.stream);
   const label = copy.condition(entry.loop.label.length > 0);
   const condition = stringValue(fieldValue(entry.value, "trigger.if"));
   if (!editable)
@@ -131,7 +140,7 @@ export const ConditionField = ({ entry, problems }: TriggerProps) => {
       }}
       path="trigger.if"
       label={label}
-      stream={entry.loop.stream}
+      environment={stream?.environment}
     />
   );
 };
