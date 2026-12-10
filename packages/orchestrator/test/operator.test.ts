@@ -4221,6 +4221,35 @@ describe("what a member can do with a run", () => {
     }),
   );
 
+  it.effect("refuses cancel with access.denied on the next read after a member loses operate", () =>
+    Effect.gen(function* () {
+      const approved = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const moved = yield* Ref.make<ItemLabelMutation | null>(null);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
+      const instance = yield* projectLoopsInstance;
+      yield* Effect.gen(function* () {
+        const operator = yield* Operator;
+        const read = (grants: ReadonlyArray<PermissionGrant>) =>
+          operator
+            .personalize(waitingRun, { admits: () => true, member: true })
+            .pipe(Effect.provideService(RequestPermissions, grants));
+        const bound = yield* read(grantsOf("read", "operate"));
+        assert.deepStrictEqual(bound.can.cancel, { allowed: true });
+        // The operator binding is removed; a viewer binding stays.
+        const unbound = yield* read(grantsOf("read"));
+        assert(!unbound.can.cancel.allowed);
+        assert.strictEqual(unbound.can.cancel.reason.code, "access.denied");
+      }).pipe(
+        Effect.provide(
+          testLayer(approved, moved, reads, revision).pipe(
+            Layer.provide(fixedInstanceLayer(instance)),
+          ),
+        ),
+      );
+    }),
+  );
+
   it("refuses `approve` with the run's state", () => {
     const running = runStateCan({
       state: RunState.Running.make(),
