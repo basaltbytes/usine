@@ -2,7 +2,7 @@ import type { LoadedInstance } from "@usine/config/instance";
 import { Effect, Layer, Stream } from "effect";
 import { CurrentInstance } from "../../current-instance/current-instance.ts";
 import { PluginSettingsSource } from "../host/host.ts";
-import { gitHubPluginName } from "./github/source.ts";
+import { gitHubPluginName } from "@usine/github/items";
 
 /**
  * Gives the bundled plugins their settings from the instance's configuration until #1639 stores

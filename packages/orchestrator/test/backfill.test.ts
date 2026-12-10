@@ -41,15 +41,12 @@ import { TestClock } from "effect/testing";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { bundledStreams } from "../src/plugins/bundled/bundled.ts";
 import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
-import {
-  gitHubHandlers,
-  gitHubPluginName,
-  gitHubSourceStreams,
-} from "../src/plugins/bundled/github/source.ts";
+import { gitHubPluginName } from "@usine/github/items";
+import { gitHubSourceStreams } from "../src/plugins/bundled/github/source.ts";
 import { issueStream } from "../src/plugins/bundled/github/streams.ts";
 import { type SourceHandlers, TriggerIntakes } from "../src/plugins/intake/intake.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
-import { sourceStateLayer, unusedRunEngine } from "./support/intake.ts";
+import { gitHubItemKey } from "@usine/github/items";
+import { gitHubHandlers, sourceStateLayer, unusedRunEngine } from "./support/intake.ts";
 import {
   emptyCycleBudgets,
   repositoryLabelProjectionReaderLayer,

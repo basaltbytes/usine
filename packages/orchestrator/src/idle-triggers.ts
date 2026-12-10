@@ -3,7 +3,6 @@ import { Effect, Layer, Option } from "effect";
 import { CiMonitor } from "./ci/ci.ts";
 import { GitHubBackoff } from "./github-client/backoff.ts";
 import { GitHubTokenRecord } from "./github-client/token.ts";
-import { GitHubPollReports } from "./plugins/bundled/github/reports.ts";
 import { SourceStatus } from "./plugins/source/status.ts";
 import { TriggerSources } from "./plugins/supervisor.ts";
 
@@ -19,7 +18,6 @@ export const idleTriggersLayer = Layer.mergeAll(
   }),
   TriggerSources.empty,
   SourceStatus.layer,
-  GitHubPollReports.layer,
   GitHubBackoff.layer,
   GitHubTokenRecord.idle,
 );

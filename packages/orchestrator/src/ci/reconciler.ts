@@ -23,7 +23,8 @@ import {
   Semaphore,
 } from "effect";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
-import { GitHubAccess, isAccessRefusal } from "../github-access/github-access.ts";
+import { isAccessRefusal } from "@usine/github/failure";
+import { GitHubAccess } from "../github-access/github-access.ts";
 import { GitHubBackoff } from "../github-client/backoff.ts";
 import { GitHubTokenRecord } from "../github-client/token.ts";
 import { ciReconcileFailed, coreFailure } from "../plugins/core-messages.ts";

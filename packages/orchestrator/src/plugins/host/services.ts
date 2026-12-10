@@ -43,11 +43,29 @@ export const hostService = <Identifier, Service, FactsIdentifier = never, Facts 
   name: HostServiceName.make(name),
   tag,
   context: Context.make(tag, service),
-  facts: Option.map(Option.fromUndefinedOr(facts), (value) => ({
-    tag: value.tag,
-    compute: (config) =>
-      Effect.map(value.compute(config), (computed) => Context.make(value.tag, computed)),
-  })),
+  facts: Option.map(Option.fromUndefinedOr(facts), serviceFacts),
+});
+
+const serviceFacts = <Identifier, Facts>(facts: FactsOf<Identifier, Facts>): HostServiceFacts => ({
+  tag: facts.tag,
+  compute: (config) =>
+    Effect.map(facts.compute(config), (computed) => Context.make(facts.tag, computed)),
+});
+
+/**
+ * Returns the entry of the optional host service `name`, read under `tag`, without the service:
+ * for a registry whose plugins don't run, such as the one that checks a configuration, which knows
+ * the name and computes the facts. A plugin layer that reads `tag` from it doesn't build.
+ */
+export const unlentHostService = <Identifier, Service, FactsIdentifier, Facts>(
+  name: string,
+  tag: Context.Key<Identifier, Service>,
+  facts: FactsOf<FactsIdentifier, Facts>,
+): HostServiceEntry => ({
+  name: HostServiceName.make(name),
+  tag,
+  context: Context.empty(),
+  facts: Option.some(serviceFacts(facts)),
 });
 
 /**

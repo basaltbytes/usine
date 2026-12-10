@@ -18,10 +18,16 @@ import { GitHubPolling } from "@usine/github/polling";
 import { GitHubRest } from "@usine/github/rest";
 import { Effect, Exit, Layer, Option, Result, Schema } from "effect";
 import { HttpClientRequest } from "effect/http";
+import type { UsineConfig } from "@usine/config/factory";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
-import { GitHubAccess, isAccessRefusal } from "../github-access/github-access.ts";
-import { hostService } from "../plugins/host/services.ts";
-import { HostServices } from "../plugins/host/services.ts";
+import { isAccessRefusal } from "@usine/github/failure";
+import { GitHubAccess } from "../github-access/github-access.ts";
+import {
+  type HostServiceEntry,
+  HostServices,
+  hostService,
+  unlentHostService,
+} from "../plugins/host/services.ts";
 import { GitHubBackoff } from "./backoff.ts";
 import { GitHubTokenRecord } from "./token.ts";
 
@@ -255,6 +261,25 @@ export const pluginGitHubLayer: Layer.Layer<
   }),
 );
 
+/** The facts of the `github` host service: the kind of the identity a configuration sets. */
+const gitHubFacts = {
+  tag: GitHubFacts,
+  compute: (config: UsineConfig) => Effect.succeed({ kind: config.github.identity }),
+};
+
+/**
+ * Provides the name and the facts of the optional host service `github` without its client, for
+ * the registries that check configurations and don't run plugins.
+ */
+export const gitHubHostFacts: Layer.Layer<HostServices> = Layer.succeed(
+  HostServices,
+  HostServices.of({ entries: [unlentHostService("github", PluginGitHub, gitHubFacts)] }),
+);
+
+/** Returns the entry of the optional host service `github`, which lends `client`. */
+export const gitHubHostService = (client: PluginGitHub["Service"]): HostServiceEntry =>
+  hostService("github", PluginGitHub, client, gitHubFacts);
+
 /**
  * Provides the optional host service `github`: `PluginGitHub`, and the kind of the identity that a
  * candidate configuration sets as its facts.
@@ -263,12 +288,7 @@ export const gitHubHostServices: Layer.Layer<HostServices, never, PluginGitHub> 
   HostServices,
   Effect.map(PluginGitHub, (client) =>
     HostServices.of({
-      entries: [
-        hostService("github", PluginGitHub, client, {
-          tag: GitHubFacts,
-          compute: (config) => Effect.succeed({ kind: config.github.identity }),
-        }),
-      ],
+      entries: [gitHubHostService(client)],
     }),
   ),
 );

@@ -52,14 +52,15 @@ import {
 } from "effect";
 import { BoardLaneId, BoardMove } from "@usine/api/board";
 import { Operator } from "../src/operator/operator.ts";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { TestPolling, testPollingLayer } from "./support/polling.ts";
+import { gitHubItemKey, gitHubPluginName } from "@usine/github/items";
+import { SourceStatus } from "../src/plugins/source/status.ts";
 import { pollingSourcesLayer } from "./support/sources.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
 import { fixedInstance, fixedInstanceLayer } from "./support/current-instance.ts";
 import {
   alwaysHoldsLayer,
-  inertLabelReconcilerLayer,
+  inertGitHubLabelWriterLayer,
   unmovedBaseRefHead,
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
@@ -231,14 +232,14 @@ describe("Board self-writes", () => {
             celWithStreams,
             WorkerStatus.idle,
             ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
-            inertLabelReconcilerLayer,
+            inertGitHubLabelWriterLayer,
             Layer.succeed(GitHubPolling, github),
             Layer.succeed(GitHubItemHistory)({
               writerChanges: () => Effect.die("Board moves read no Item history"),
             }),
             noGitHubMerges,
           );
-          const pollingLayer = PollingTriggers.layer.pipe(
+          const pollingLayer = testPollingLayer().pipe(
             Layer.provideMerge(gitHubHostOverStore),
             Layer.provide(intakeLayer),
             Layer.provideMerge(idleCiMonitor),
@@ -253,12 +254,16 @@ describe("Board self-writes", () => {
             Layer.provide(catalogPools),
           );
           yield* Effect.gen(function* () {
-            const polling = yield* PollingTriggers;
+            const polling = yield* TestPolling;
             const operator = yield* Operator;
             const reader = yield* RunReader;
 
             const fiber = yield* polling.run(fixedInstance(fixtureInstance)).pipe(Effect.forkChild);
-            yield* awaitCondition(polling.latest, Option.isSome);
+            const status = yield* SourceStatus;
+            yield* awaitCondition(
+              Effect.map(status.report(gitHubPluginName), ({ repositories }) => repositories.size),
+              (size) => size > 0,
+            );
             assert.strictEqual(changeRequests, 1);
             const move = BoardMove.make({
               repository,

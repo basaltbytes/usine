@@ -1,7 +1,7 @@
 import type { Webhooks } from "@usine/config/factory";
 import type { AttentionAcknowledgements } from "@usine/engine/attention";
 import { DateTime, Effect } from "effect";
-import type { WebhookHealth } from "../plugins/bundled/github/webhooks.ts";
+import type { WebhookHealth } from "../webhook-health.ts";
 import { partitionNeeds } from "./attention.ts";
 import { WebhookSilenceNeed } from "@usine/api/needs";
 import { ReadyOverview } from "@usine/api/overview";

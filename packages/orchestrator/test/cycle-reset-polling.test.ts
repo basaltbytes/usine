@@ -19,7 +19,7 @@ import { StepExecutor } from "@usine/engine/step-executor";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { ChangedIssue, ContentHash, IssueSnapshot, type IssuePayload } from "@usine/github/polling";
 import { Effect, Deferred, Fiber, FileSystem, Layer, Schema, DateTime, Option } from "effect";
-import { alwaysHoldsLayer, inertLabelReconcilerLayer } from "./support/polling.ts";
+import { alwaysHoldsLayer, inertGitHubLabelWriterLayer } from "./support/polling.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
@@ -42,7 +42,7 @@ import {
   RepositoryNotModified,
 } from "@usine/github/polling";
 
-import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import { TestPolling, testPollingLayer } from "./support/polling.ts";
 import { attentionKey, partitionNeeds } from "../src/operator/attention.ts";
 import { CycleBudgetNeed } from "@usine/api/needs";
 import {
@@ -199,7 +199,7 @@ describe("cycle reset polling", () => {
           ciSeen: true,
         });
         const fixtureInstance = yield* instance;
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
 
         yield* polling.poll(fixtureInstance);
 
@@ -284,7 +284,7 @@ describe("cycle reset polling", () => {
         ciSeen: true,
       });
       const fixtureInstance = yield* instance;
-      const polling = yield* PollingTriggers;
+      const polling = yield* TestPolling;
       changed = [80, 81];
 
       yield* polling.poll(fixtureInstance);
@@ -350,7 +350,7 @@ describe("cycle reset polling", () => {
         const unseen = CycleBudgetReset.make({ ...seen, ciSeen: false });
         pending = [unseen];
         const fixtureInstance = yield* instance;
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
 
         yield* polling.poll(fixtureInstance);
         // No CI reconcile has admitted the CI fixes that the reset replayed yet.
@@ -437,7 +437,7 @@ describe("cycle reset polling", () => {
       const reset = yield* cycleBudgetReset("basaltbytes/retired", 7);
       pending = [reset];
       const fixtureInstance = yield* instance;
-      const polling = yield* PollingTriggers;
+      const polling = yield* TestPolling;
 
       const cycle = yield* polling.poll(fixtureInstance);
 
@@ -499,7 +499,7 @@ describe("cycle reset polling", () => {
       });
       pending = [reset];
       const fixtureInstance = yield* instance;
-      const polling = yield* PollingTriggers;
+      const polling = yield* TestPolling;
 
       const failed = yield* polling.poll(fixtureInstance);
       assert.deepStrictEqual(failed.failures, []);
@@ -650,19 +650,19 @@ it.live(
         engineLayer,
         controlledParser,
         celWithStreams,
-        inertLabelReconcilerLayer,
+        inertGitHubLabelWriterLayer,
         Layer.succeed(GitHubPolling)(github),
       );
       const runtime = Layer.merge(
         dependencies,
-        PollingTriggers.layer.pipe(
+        testPollingLayer().pipe(
           Layer.provide(gitHubHostOverStore),
           Layer.provide(intakeLayer),
           Layer.provide(dependencies),
         ),
       );
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const engine = yield* RunEngine;
         const budgets = yield* CycleBudgets;
         const decodedValue10 = yield* withLoop(loop);

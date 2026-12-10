@@ -24,12 +24,8 @@ import {
   accessProblemKey,
 } from "@usine/github/diagnosis";
 import { DateTime, Match, Option, Schema } from "effect";
-import {
-  type AccessCheckFailure,
-  isAccessRefusal,
-  type RefusalFacts,
-} from "../../github-access/github-access.ts";
-import { isTokenUnavailable } from "../../plugins/bundled/github/polling/token.ts";
+import { isAccessRefusal, isTokenUnavailable, type RefusalFacts } from "@usine/github/failure";
+import type { AccessCheckFailure } from "../../github-access/github-access.ts";
 import { GitHubAccessCheckFailedNeed, GitHubAccessNeed, type NeedView } from "@usine/api/needs";
 import { GitHubAccessView } from "@usine/api/github";
 

@@ -71,7 +71,7 @@ import { attachedSourcesLayer, celWithSources } from "./support/sources.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { RunningSources } from "../src/plugins/supervisor.ts";
 import { gitHubPlugin } from "../src/plugins/bundled/github/plugin.ts";
-import { gitHubLabels } from "../src/plugins/bundled/github/labels.ts";
+import { payloadLabels as gitHubLabels } from "@usine/github/items";
 import { gitHubSourceStreams } from "../src/plugins/bundled/github/source.ts";
 import { schedulePlugin } from "@usine/plugin-schedule";
 import type { TriggerSource } from "@usine/plugin/source";

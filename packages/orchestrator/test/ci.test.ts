@@ -98,15 +98,15 @@ import type { SourceFailure } from "@usine/core/plugin";
 import { SourceStatus } from "../src/plugins/source/status.ts";
 import { CiMonitor } from "../src/ci/ci.ts";
 import { CiFixRecheck } from "../src/ci/fix-recheck.ts";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import { TestPolling, testPollingLayer } from "./support/polling.ts";
 import { noApprovalNotes } from "../src/approval.ts";
 import {
   CI_INSTRUCTIONS,
   triggerSubmission,
   withGeneratedInstructions,
 } from "../src/trigger-submission.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
-import { inertLabelReconcilerLayer, unmovedBaseRefHead } from "./support/polling.ts";
+import { gitHubItemKey } from "@usine/github/items";
+import { inertGitHubLabelWriterLayer, unmovedBaseRefHead } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
 import { celWithStreams } from "./support/streams.ts";
@@ -2957,14 +2957,14 @@ type CiScenario = Effect.Success<ReturnType<typeof scenario>>;
 const pollAfterCi = (polled: LoadedInstance) =>
   Effect.gen(function* () {
     yield* (yield* CiMonitor).reconcile(polled, Option.none());
-    return yield* (yield* PollingTriggers).poll(polled);
+    return yield* (yield* TestPolling).poll(polled);
   });
 
 const withPolling = (setup: CiScenario) =>
-  PollingTriggers.layer.pipe(
+  testPollingLayer().pipe(
     Layer.provide(gitHubHostOverStore),
     Layer.provide(intakeLayer),
-    Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
+    Layer.provideMerge(Layer.merge(setup.runtime, inertGitHubLabelWriterLayer)),
   );
 
 // Blocks a CI fix on the item's one-cycle budget, polls without the trigger label, and resets the
@@ -3079,7 +3079,7 @@ it.live(
         yield* Effect.gen(function* () {
           const budgets = yield* CycleBudgets;
           const reader = yield* RunReader;
-          const polling = yield* PollingTriggers;
+          const polling = yield* TestPolling;
           const reset = yield* resetBlockedCiFix(setup, limited);
           const fixOf = reader.runForEvent(DedupKey.make(reset.blocked.eventId));
 
@@ -3303,10 +3303,10 @@ it.live.each([
           yield* engine.drain;
         }).pipe(
           Effect.provide(
-            PollingTriggers.layer.pipe(
+            testPollingLayer().pipe(
               Layer.provide(gitHubHostOverStore),
               Layer.provide(intakeLayer),
-              Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
+              Layer.provideMerge(Layer.merge(setup.runtime, inertGitHubLabelWriterLayer)),
             ),
           ),
         );
@@ -3671,10 +3671,10 @@ it.live("polling revokes an approval-waiting CI fix after green checks", () =>
         assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
       }).pipe(
         Effect.provide(
-          PollingTriggers.layer.pipe(
+          testPollingLayer().pipe(
             Layer.provide(gitHubHostOverStore),
             Layer.provide(intakeLayer),
-            Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
+            Layer.provideMerge(Layer.merge(setup.runtime, inertGitHubLabelWriterLayer)),
           ),
         ),
       );

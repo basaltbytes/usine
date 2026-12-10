@@ -1,7 +1,7 @@
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import type { ChangedItem } from "@usine/github/polling";
 import { Context, type DateTime, Effect, Layer, Option, Queue } from "effect";
-import { GitHubBackoff } from "../../../../github-client/backoff.ts";
+import { PluginGitHub } from "@usine/github/plugin";
 
 /** A repository or item to fetch early. The payload still comes from GitHub. */
 export interface ItemHint {
@@ -13,11 +13,11 @@ export interface ItemHint {
 const make = Effect.gen(function* () {
   const pending = new Set<string>();
   const queue = yield* Queue.make<ItemHint>({ capacity: 128, strategy: "dropping" });
-  const backoff = yield* GitHubBackoff;
+  const github = yield* PluginGitHub;
   const key = ({ repository, item }: ItemHint) =>
     `${canonicalRepositoryName(repository)}:${Option.match(item, { onNone: () => "*", onSome: (value) => String(value.number) })}`;
 
-  const defer = backoff.defer;
+  const defer = github.defer;
 
   const offer = Effect.fn("PollingTriggers.hint")(function* (
     repository: RepositoryName,
@@ -52,7 +52,7 @@ const make = Effect.gen(function* () {
       Effect.tap((hint) => Effect.sync(() => pending.delete(key(hint)))),
     ),
   );
-  const awaitBackoff = backoff.awaitBackoff;
+  const awaitBackoff = github.awaitBackoff;
 
   return { offer, take, defer, awaitBackoff };
 });

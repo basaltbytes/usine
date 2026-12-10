@@ -11,7 +11,7 @@ import { RunChecks } from "./run-checks.ts";
 import { OutputRetention } from "./output-retention.ts";
 import { CiMonitor } from "./ci/ci.ts";
 import { CiFixRecheck } from "./ci/fix-recheck.ts";
-import { WebhookHealth } from "./plugins/bundled/github/webhooks.ts";
+import { WebhookHealth } from "./webhook-health.ts";
 import type { RunDatabase, TranscriptCodec } from "@usine/engine/database";
 import type { EnginePersistenceError } from "@usine/engine/engine";
 import { AttentionAcknowledgements } from "@usine/engine/attention";
@@ -59,12 +59,15 @@ import {
 } from "./supervisor-placement.ts";
 import { supervisorSourcesLayer } from "./supervisor-sandbox.ts";
 import { idleTriggersLayer } from "./idle-triggers.ts";
-import { GitHubSourceAccess, gitHubPlugin } from "./plugins/bundled/github/plugin.ts";
+import { gitHubPlugin } from "./plugins/bundled/github/plugin.ts";
 import { GitHubBackoff } from "./github-client/backoff.ts";
-import { gitHubHostServices, pluginGitHubLayer } from "./github-client/github-client.ts";
+import {
+  gitHubHostFacts,
+  gitHubHostServices,
+  pluginGitHubLayer,
+} from "./github-client/github-client.ts";
 import { GitHubTokenRecord } from "./github-client/token.ts";
 import { GitHubRest } from "@usine/github/rest";
-import { GitHubPollReports } from "./plugins/bundled/github/reports.ts";
 import { bundledSettingsLayer } from "./plugins/bundled/settings.ts";
 import { HostServices } from "./plugins/host/services.ts";
 import { TriggerIntakes } from "./plugins/intake/intake.ts";
@@ -74,7 +77,6 @@ import { PluginSettingsChecks } from "./plugins/settings-check/settings-check.ts
 import { PluginSupervisor, TriggerSources } from "./plugins/supervisor.ts";
 import { SourceFailures } from "./plugins/source/failures.ts";
 import { SourceStatus } from "./plugins/source/status.ts";
-import { LabelReconciler } from "./label-reconciler.ts";
 import { OperatorConfiguration } from "./operator/configuration/configuration.ts";
 import { Operator, OperatorObservation } from "./operator/operator.ts";
 import { Orchestrator } from "./orchestrator.ts";
@@ -95,10 +97,11 @@ export const pluginRegistryLayer = <E, R>(hostServices: Layer.Layer<HostServices
   PluginRegistry.layer([gitHubPlugin, schedulePlugin]).pipe(Layer.provideMerge(hostServices));
 
 /**
- * Provides the registry of the bundled plugins without optional host services, for an instance
- * that doesn't act on GitHub yet and the configuration's stream catalog.
+ * Provides the registry of the bundled plugins without lending an optional host service, for an
+ * instance that doesn't act on GitHub yet and the configuration's stream catalog. The `github`
+ * service's name and facts are known, so a configuration's settings checks read them.
  */
-export const bundledPluginRegistry = pluginRegistryLayer(HostServices.none);
+export const bundledPluginRegistry = pluginRegistryLayer(gitHubHostFacts);
 
 /**
  * Provides observation, configuration, and attention acknowledgements while trigger credentials
@@ -319,7 +322,6 @@ export const runtimeLayer = (
     Layer.provide(externalHttpClientLayer),
     Layer.provide(NodeServices.layer),
   );
-  const labelReconciler = LabelReconciler.layer.pipe(Layer.provide(labelWriter));
   const parser = ConfigParser.layer.pipe(
     Layer.provide(MarcbachmannCelLayer),
     Layer.provide(registry),
@@ -327,14 +329,12 @@ export const runtimeLayer = (
   const dependencies = Layer.mergeAll(
     engine,
     itemWriter,
-    labelReconciler,
     MarcbachmannCelLayer,
     registry,
     parser,
     polling,
     SourceFailures.layer,
     SourceStatus.layer,
-    GitHubPollReports.layer,
     GitHubBackoff.layer,
     GitHubTokenRecord.layer,
   );
@@ -364,17 +364,6 @@ export const runtimeLayer = (
   );
   // Deletes the step output bodies of closed Items after `settings.output_retention_days`.
   const outputRetention = OutputRetention.layer.pipe(Layer.provide(dependencies));
-  // The orchestrator's services that the bundled GitHub source keeps reading until #1644, and the
-  // supervisor that builds and runs every plugin with its host services.
-  const sourceAccess = GitHubSourceAccess.layer.pipe(
-    Layer.provide(WebhookHealth.layer),
-    Layer.provide(intakes),
-    Layer.provide(dependencies),
-    Layer.provide(ci),
-    Layer.provide(github),
-    Layer.provide(githubAccess),
-    Layer.provide(optionalApp),
-  );
   // The plugins' settings checks, which the supervisor runs before it builds a plugin's layer.
   const settingsChecks = PluginSettingsChecks.layer.pipe(
     Layer.provide(dependencies),
@@ -388,7 +377,6 @@ export const runtimeLayer = (
   const triggers = Layer.merge(PluginSupervisor.layer, operations).pipe(
     Layer.provideMerge(sources),
     Layer.provideMerge(settingsChecks),
-    Layer.provide(sourceAccess),
     Layer.provide(intakes),
     Layer.provide(dependencies),
     Layer.provide(bundledSettingsLayer),

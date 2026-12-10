@@ -31,7 +31,7 @@ import { payloadLabels } from "../item-labels.ts";
 import { projectedItem, type ProjectedItem } from "./items.ts";
 import { taskCards } from "./tasks.ts";
 import type { StreamName } from "@usine/core/plugin";
-import { kindStream } from "../plugins/bundled/github/streams.ts";
+import { kindStream } from "@usine/github/items";
 import type { TriggerSources } from "../plugins/supervisor.ts";
 
 interface LaneDefinition {

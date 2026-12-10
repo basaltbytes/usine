@@ -43,8 +43,7 @@ import {
 import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
 import { gitHubCredentialLayer } from "../../src/credentials.ts";
-import { LabelReconciler } from "../../src/label-reconciler.ts";
-import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
+import { TestPolling, testPollingLayer } from "../support/polling.ts";
 import { CiFixRecheck } from "../../src/ci/fix-recheck.ts";
 import { triggerConditionLayer } from "../../src/trigger-condition.ts";
 import { gitHubSourcesLayer } from "../support/sources.ts";
@@ -254,19 +253,11 @@ const runtimeLayer = (
     Layer.provide(app),
     Layer.provide(FetchHttpClient.layer),
   );
-  const labelReconciler = LabelReconciler.layer.pipe(Layer.provide(labelWriter));
   const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
-  const dependencies = Layer.mergeAll(
-    app,
-    engine,
-    labelReconciler,
-    celWithStreams,
-    parser,
-    polling,
-  );
+  const dependencies = Layer.mergeAll(app, engine, labelWriter, celWithStreams, parser, polling);
   return Layer.merge(
     dependencies,
-    PollingTriggers.layer.pipe(
+    testPollingLayer().pipe(
       Layer.provide(gitHubHostOverStore),
       Layer.provide(intakeLayer),
       Layer.provide(idleCiMonitor),
@@ -276,7 +267,7 @@ const runtimeLayer = (
 };
 
 const waitForClaim = Effect.fn("agentIntegration.waitForClaim")(function* (
-  polling: PollingTriggers["Service"],
+  polling: TestPolling["Service"],
   instance: LoadedInstance,
 ) {
   for (let poll = 0; poll < instance.config.settings.pollInterval; poll += 1) {
@@ -351,7 +342,7 @@ describe("live agent loop", () => {
         );
         const app = Context.get(context, GitHubApp);
         const engine = Context.get(context, RunEngine);
-        const polling = Context.get(context, PollingTriggers);
+        const polling = Context.get(context, TestPolling);
         const api = repositoryApi(repository);
         const installationToken = yield* app.installationToken;
         const token = Redacted.value(installationToken.value);

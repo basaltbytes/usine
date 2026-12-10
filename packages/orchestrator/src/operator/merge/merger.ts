@@ -16,8 +16,7 @@ import {
   type MergeCandidate,
 } from "@usine/github/merge";
 import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
-import { gitHubItemKey } from "../../plugins/bundled/github/polling/repository-sync.ts";
-import { pullRequestStream } from "../../plugins/bundled/github/streams.ts";
+import { gitHubItemKey, pullRequestStreamName } from "@usine/github/items";
 import { TriggerSources } from "../../plugins/supervisor.ts";
 import { GitHubBackoff } from "../../github-client/backoff.ts";
 import { RefreshHint } from "@usine/plugin/source";
@@ -210,8 +209,12 @@ const makeMerger = Effect.gen(function* () {
     const branchDeleted = yield* deleteMergedBranch(repository, pullRequest, candidate, head);
     yield* sources
       .refreshStream(
-        pullRequestStream.name,
-        RefreshHint.Item({ repository, item: gitHubItemKey(repository, pullRequest) }),
+        pullRequestStreamName,
+        RefreshHint.Item({
+          repository,
+          stream: pullRequestStreamName,
+          item: gitHubItemKey(repository, pullRequest),
+        }),
       )
       .pipe(
         Effect.catchTag("SourceHandlerError", (error) =>

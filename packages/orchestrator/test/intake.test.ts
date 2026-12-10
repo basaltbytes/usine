@@ -21,11 +21,8 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
 import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
-import {
-  gitHubHandlers,
-  gitHubPluginName,
-  gitHubSourceStreams,
-} from "../src/plugins/bundled/github/source.ts";
+import { gitHubPluginName } from "@usine/github/items";
+import { gitHubSourceStreams } from "../src/plugins/bundled/github/source.ts";
 import { issueStream } from "../src/plugins/bundled/github/streams.ts";
 import { schedulePlugin, scheduleStream } from "@usine/plugin-schedule";
 import {
@@ -37,8 +34,8 @@ import {
 } from "../src/plugins/intake/intake.ts";
 import { SourceFailures } from "../src/plugins/source/failures.ts";
 import { lastHintAt, SourceStatus } from "../src/plugins/source/status.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
-import { intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
+import { gitHubItemKey } from "@usine/github/items";
+import { gitHubHandlers, intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
 import { emptyCycleBudgets } from "./support/polling.ts";
 
 const repository = RepositoryName.make("BasaltBytes/Usine");

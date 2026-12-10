@@ -3,9 +3,8 @@ import { canonicalRepositoryName, type RepositoryName } from "@usine/core/reposi
 import { type ChangedItem, ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import type { PendingReset } from "@usine/plugin/source";
 import { Effect, Option, Schema } from "effect";
-import type { SourceIntake } from "../../../intake/intake.ts";
-import { issueStream, pullRequestStream } from "../streams.ts";
-import { gitHubItemKey } from "./repository-sync.ts";
+import { gitHubItemKey, issueStreamName, pullRequestStreamName } from "@usine/github/items";
+import type { TriggerIntake } from "@usine/plugin/source";
 import type { UnfetchedItem } from "./unfetched-items.ts";
 
 /** The part of a stored Item payload needed to fetch the Item again. */
@@ -32,9 +31,9 @@ const resetItem = (reset: PendingReset): Option.Option<ChangedItem> =>
     Option.flatMap(
       Option.all([decodeItemKey(reset.item), decodeStoredItem(payload)]),
       ([[, , number], { updatedAt }]) =>
-        stream === issueStream.name
+        stream === issueStreamName
           ? Option.some<ChangedItem>(ChangedIssue.make({ number, updatedAt }))
-          : stream === pullRequestStream.name
+          : stream === pullRequestStreamName
             ? Option.some<ChangedItem>(ChangedPullRequest.make({ number, updatedAt }))
             : Option.none(),
     ),
@@ -74,7 +73,7 @@ export const planResetRefresh = Effect.fn("PollingTriggers.planResetRefresh")(fu
  * stays pending, so the next cycle refreshes the Item again.
  */
 export const acknowledgeResets = Effect.fn("PollingTriggers.acknowledgeResets")(function* (
-  intake: SourceIntake,
+  intake: TriggerIntake,
   repository: RepositoryName,
   resets: ReadonlyArray<PendingReset>,
   unfetched: ReadonlyArray<UnfetchedItem>,

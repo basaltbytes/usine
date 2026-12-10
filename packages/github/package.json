@@ -94,6 +94,14 @@
     "./rest": {
       "types": "./dist/rest.d.ts",
       "default": "./dist/rest.js"
+    },
+    "./items": {
+      "types": "./dist/items.d.ts",
+      "default": "./dist/items.js"
+    },
+    "./failure": {
+      "types": "./dist/failure.d.ts",
+      "default": "./dist/failure.js"
     }
   },
   "publishConfig": {

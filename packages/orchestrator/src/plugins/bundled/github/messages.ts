@@ -1,4 +1,5 @@
 import { MessageCode, MessageTemplate } from "@usine/core/message";
+import { LabelNotCreated, labelNotCreatedCode } from "@usine/github/items";
 import type { MessageDeclaration } from "@usine/plugin/message";
 import { Option, Schema } from "effect";
 
@@ -28,18 +29,26 @@ export const pollFailed = failure(
 );
 
 /** A label that the instance declares and that the poll couldn't create in a repository. */
-export const labelNotCreated = failure(
-  "github.label_not_created",
-  Schema.Struct({
-    repository: Schema.String,
-    label: Schema.String,
-    errorTag: Schema.String,
-    message: Schema.String,
-    status: Schema.NullOr(Schema.Int),
-  }),
-  "Label {label} not created in {repository}",
-  "usine couldn't create the label {label} in {repository}: {message}",
+export const labelNotCreated: MessageDeclaration<LabelNotCreated> = {
+  code: labelNotCreatedCode,
+  data: LabelNotCreated,
+  title: Option.some(MessageTemplate.make("Label {label} not created in {repository}")),
+  template: MessageTemplate.make(
+    "usine couldn't create the label {label} in {repository}: {message}",
+  ),
+};
+
+/** Webhook hints set with a personal identity, which can't receive them; `mode` is the setting. */
+export const webhooksNeedApp = failure(
+  "github.webhooks_need_app",
+  Schema.Struct({ mode: Schema.Literals(["deliveries", "endpoint"]) }),
+  "Webhooks need a GitHub App",
+  "github.identity: personal requires webhooks.mode: off, because webhook hints need a GitHub App.",
 );
 
 /** The catalog of the `github` plugin. */
-export const gitHubMessages: ReadonlyArray<MessageDeclaration> = [pollFailed, labelNotCreated];
+export const gitHubMessages: ReadonlyArray<MessageDeclaration> = [
+  pollFailed,
+  labelNotCreated,
+  webhooksNeedApp,
+];

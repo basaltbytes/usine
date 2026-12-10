@@ -1,9 +1,8 @@
-import type { LoadedInstance } from "@usine/config/instance";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import { DeliveryRefused, type WebhookDelivery } from "@usine/plugin/webhook";
 import { Effect, Option, Schema } from "effect";
-import type { WebhookHealth } from "./webhooks.ts";
 
+/** The parts of a GitHub webhook payload that the source reads. */
 const Payload = Schema.fromJsonString(
   Schema.Struct({
     repository: Schema.OptionFromOptionalKey(Schema.Struct({ full_name: RepositoryName })),
@@ -12,24 +11,21 @@ const Payload = Schema.fromJsonString(
 
 const decoder = new TextDecoder();
 
-/** What the GitHub source's `delivered` handler reads and calls. */
+/** What `gitHubDelivered` reads and calls. */
 export interface GitHubDeliveryDependencies {
-  readonly instances: { readonly get: Effect.Effect<LoadedInstance> };
-  readonly health: Pick<WebhookHealth["Service"], "received">;
-  /** Records that a delivery named `repository`. */
+  /** The registered repositories, as the source last read its subscriptions. */
+  readonly registered: Effect.Effect<ReadonlyArray<RepositoryName>>;
   readonly signal: (repository: RepositoryName) => Effect.Effect<void>;
-  /** Queues a re-read of `repository`. */
   readonly refresh: (repository: RepositoryName) => Effect.Effect<void>;
 }
 
 /**
- * Returns the GitHub source's `delivered` handler. It reads the event from `x-github-event` and
- * `repository.full_name` from the body, and queues a re-read of a registered repository; the
- * delivery's payload isn't kept. Fails with `DeliveryRefused` for a delivery without an event or
- * whose body isn't a GitHub payload.
+ * Returns the GitHub source's `delivered` handler: it reads the event and the repository of a
+ * verified delivery, and queues a re-read of a registered repository. Refuses a delivery without
+ * an event header or a JSON body.
  */
 export const gitHubDelivered =
-  ({ instances, health, signal, refresh }: GitHubDeliveryDependencies) =>
+  ({ registered, signal, refresh }: GitHubDeliveryDependencies) =>
   (delivery: WebhookDelivery) =>
     Effect.gen(function* () {
       const event = yield* Schema.decodeUnknownEffect(Schema.NonEmptyString)(
@@ -41,26 +37,24 @@ export const gitHubDelivered =
       const payload = yield* Schema.decodeEffect(Payload)(decoder.decode(delivery.body)).pipe(
         Effect.mapError(() => DeliveryRefused.make({ message: "Invalid webhook payload" })),
       );
-      yield* health.received;
       if (event === "ping" || Option.isNone(payload.repository)) {
         return yield* Effect.logInfo("Webhook delivery needs no repository refresh", { event });
       }
       const repository = payload.repository.value.full_name;
       yield* Effect.annotateCurrentSpan({ repository });
-      const instance = yield* instances.get;
-      const registered = instance.config.repos.find(
-        ({ name }) => canonicalRepositoryName(name) === canonicalRepositoryName(repository),
+      const known = (yield* registered).find(
+        (name) => canonicalRepositoryName(name) === canonicalRepositoryName(repository),
       );
-      if (registered === undefined) {
+      if (known === undefined) {
         return yield* Effect.logInfo("Webhook delivery ignored for an unregistered repository", {
           repository,
           event,
         });
       }
-      yield* signal(registered.name);
-      yield* refresh(registered.name);
+      yield* signal(known);
+      yield* refresh(known);
       yield* Effect.logInfo("Webhook delivery queued a re-read of the repository", {
-        repository: registered.name,
+        repository: known,
         event,
       });
     }).pipe(Effect.withSpan("GitHubSource.delivered"));

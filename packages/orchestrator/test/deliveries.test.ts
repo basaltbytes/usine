@@ -20,26 +20,21 @@ import {
   WebhookDelivery,
   WebhookDeliveryId,
 } from "@usine/github/github-app";
-import {
-  DateTime,
-  Deferred,
-  Effect,
-  Fiber,
-  FileSystem,
-  Layer,
-  Option,
-  Schema,
-  SubscriptionRef,
-} from "effect";
+import { DateTime, Deferred, Effect, Fiber, FileSystem, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WebhookDeliveries } from "../src/plugins/bundled/github/polling/deliveries.ts";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import type { GitHubSettings } from "../src/plugins/bundled/github/settings.ts";
+import { GitHubBackoff } from "../src/github-client/backoff.ts";
+import { TestPolling, testPluginGitHubLayer } from "./support/polling.ts";
 import { fixedInstance } from "./support/current-instance.ts";
 import {
   GitHubPolling,
   RepositoryNotModified,
   RepositoryLabelCatalog,
 } from "@usine/github/polling";
+import { PluginGitHub } from "@usine/github/plugin";
+import { PluginSettings } from "@usine/plugin/host";
 import { memoryCursorStore, pollingTestLayer, unmovedBaseRefHead } from "./support/polling.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
@@ -88,6 +83,26 @@ const appLayer = (deliveries: GitHubApp["Service"]["deliveries"]) =>
     deliveries,
   });
 
+/** The settings of the `github` plugin that reads the App's deliveries. */
+const deliveriesSettings = Layer.succeed(PluginSettings<GitHubSettings>(), {
+  pollInterval: 60,
+  webhooks: "deliveries",
+});
+
+/** The `github` host service over the App of `app`, which polls no repository. */
+const pluginGitHub = (app: Layer.Layer<GitHubApp>) =>
+  testPluginGitHubLayer.pipe(
+    Layer.provide(Layer.mergeAll(app, GitHubBackoff.layer, Layer.mock(GitHubPolling)({}))),
+  );
+
+/** The App's deliveries, as the `github` host service lends them. */
+const lentApp = Effect.flatMap(Effect.service(PluginGitHub), ({ app }) =>
+  Effect.fromOption(app),
+).pipe(Effect.orDie);
+
+/** The key of the newest delivery read, among the cursors. */
+const key = CursorKey.make("plugin:github:deliveries");
+
 describe("Webhook delivery polling", () => {
   it.live.each(["absent", "legacy number"])(
     "persists the exact newest ID and resumes after reopening SQLite with an initially %s cursor",
@@ -119,7 +134,6 @@ describe("Webhook delivery polling", () => {
               hints.push(name);
             }),
         });
-        const key = CursorKey.make(`plugin:github:deliveries:${installation.id}`);
         if (initialCursor === "legacy number") {
           yield* Effect.gen(function* () {
             yield* (yield* CursorStore).write(key, Schema.Int, 9);
@@ -128,8 +142,8 @@ describe("Webhook delivery polling", () => {
           );
         }
         const cycle = Effect.gen(function* () {
-          const decodedValue9 = yield* instance("deliveries");
-          yield* (yield* WebhookDeliveries).poll(decodedValue9, (name) =>
+          const lent = yield* lentApp;
+          yield* (yield* WebhookDeliveries).poll(lent, (name) =>
             Effect.sync(() => {
               signals.push(name);
             }),
@@ -141,8 +155,9 @@ describe("Webhook delivery polling", () => {
           Effect.provide(
             WebhookDeliveries.layer.pipe(
               Layer.provide(gitHubCursorsOverStore),
-              Layer.provideMerge(app),
+              Layer.provideMerge(pluginGitHub(app)),
               Layer.provideMerge(polling),
+              Layer.provide(deliveriesSettings),
               Layer.provideMerge(CursorStore.layer),
             ),
           ),
@@ -179,31 +194,38 @@ describe("Webhook delivery polling", () => {
         snapshot: () => Effect.die("no changed item"),
       };
       const polling = pollingTestLayer(github, [], undefined, undefined, cursors.store);
+      const app = appLayer((after) =>
+        Effect.gen(function* () {
+          return yield* Effect.succeed(
+            Option.isSome(after) ? [] : [yield* delivery("1", "issues", 99)],
+          );
+        }),
+      );
       const source = WebhookDeliveries.layer.pipe(
         Layer.provide(gitHubCursorsOverStore),
         Layer.provideMerge(polling),
-        Layer.provide(
-          appLayer((after) =>
-            Effect.gen(function* () {
-              return yield* Effect.succeed(
-                Option.isSome(after) ? [] : [yield* delivery("1", "issues", 99)],
-              );
-            }),
+        Layer.provide(deliveriesSettings),
+        Layer.provideMerge(
+          testPluginGitHubLayer.pipe(
+            Layer.provide(
+              Layer.mergeAll(app, GitHubBackoff.layer, Layer.succeed(GitHubPolling)(github)),
+            ),
           ),
         ),
         Layer.provide(Layer.succeed(CursorStore)(cursors.store)),
       );
       return Effect.gen(function* () {
-        const poller = yield* PollingTriggers;
+        const poller = yield* TestPolling;
         const deliveries = yield* WebhookDeliveries;
         const current = yield* instance("deliveries");
+        const lent = yield* lentApp;
         const fiber = yield* poller.run(fixedInstance(current)).pipe(Effect.forkChild);
         yield* TestClock.adjust("1 millis");
         assert.strictEqual(requests, 1);
-        yield* deliveries.poll(current, () => Effect.void);
+        yield* deliveries.poll(lent, () => Effect.void);
         yield* TestClock.adjust("1 millis");
         assert.strictEqual(requests, 2);
-        yield* deliveries.poll(current, () => Effect.void);
+        yield* deliveries.poll(lent, () => Effect.void);
         yield* TestClock.adjust("59997 millis");
         assert.strictEqual(requests, 2);
         yield* TestClock.adjust("1 millis");
@@ -233,10 +255,7 @@ describe("Webhook delivery polling", () => {
     const cursors = memoryCursorStore();
     return Effect.gen(function* () {
       const source = yield* WebhookDeliveries;
-      const decodedValue4 = yield* instance("deliveries");
-      const fiber = yield* source
-        .run(fixedInstance(decodedValue4), () => Effect.void)
-        .pipe(Effect.forkChild);
+      const fiber = yield* source.run(() => Effect.void).pipe(Effect.forkChild);
       yield* Deferred.await(started);
       yield* TestClock.adjust("29999 millis");
       assert.strictEqual(requests, 1);
@@ -248,80 +267,12 @@ describe("Webhook delivery polling", () => {
       Effect.provide(
         WebhookDeliveries.layer.pipe(
           Layer.provide(gitHubCursorsOverStore),
-          Layer.provideMerge(app),
+          Layer.provideMerge(pluginGitHub(app)),
           Layer.provideMerge(Layer.mock(PollingTriggers)({})),
+          Layer.provide(deliveriesSettings),
           Layer.provideMerge(Layer.succeed(CursorStore)(cursors.store)),
         ),
       ),
     );
   });
 });
-
-it.effect(
-  "interrupts an in-flight delivery request on a mode revision and resumes hints from its cursor",
-  () =>
-    Effect.gen(function* () {
-      const started = yield* Deferred.make<void>();
-      const stopped = yield* Deferred.make<void>();
-      const received = yield* Deferred.make<void>();
-      const decodedValue3 = yield* instance("deliveries");
-      const current = yield* SubscriptionRef.make(decodedValue3);
-      const cursors = memoryCursorStore();
-      let requests = 0;
-      const app = appLayer(() =>
-        Effect.suspend(() =>
-          Effect.gen(function* () {
-            requests += 1;
-            return yield* requests === 1
-              ? Deferred.succeed(started, undefined).pipe(
-                  Effect.andThen(Effect.never),
-                  Effect.ensuring(Deferred.succeed(stopped, undefined)),
-                )
-              : Effect.succeed([yield* delivery("42", "issues", 99)]);
-          }),
-        ),
-      );
-      yield* Effect.gen(function* () {
-        const source = yield* WebhookDeliveries;
-        const running = yield* source
-          .run(
-            { get: SubscriptionRef.get(current), changes: SubscriptionRef.changes(current) },
-            () => Effect.void,
-          )
-          .pipe(Effect.forkChild);
-        yield* Deferred.await(started);
-        const decodedValue2 = yield* instance("off");
-        yield* SubscriptionRef.set(current, decodedValue2);
-        yield* Deferred.await(stopped);
-        yield* TestClock.adjust("1 minute");
-        assert.strictEqual(requests, 1);
-        const decodedValue1 = yield* instance("deliveries");
-        yield* SubscriptionRef.set(current, decodedValue1);
-        yield* Deferred.await(received);
-        yield* TestClock.adjust("1 millis");
-        assert.strictEqual(requests, 2);
-        const snapshot = yield* cursors.store.read(
-          CursorKey.make(`plugin:github:deliveries:${installation.id}`),
-          WebhookDeliveryId,
-        );
-        assert.deepStrictEqual(snapshot, Option.some(WebhookDeliveryId.make("42")));
-        yield* Fiber.interrupt(running);
-      }).pipe(
-        Effect.provide(
-          WebhookDeliveries.layer.pipe(
-            Layer.provide(gitHubCursorsOverStore),
-            Layer.provideMerge(app),
-            Layer.provideMerge(
-              Layer.mock(PollingTriggers)({
-                hint: (hinted) => {
-                  assert.strictEqual(hinted, repository);
-                  return Deferred.succeed(received, undefined).pipe(Effect.asVoid);
-                },
-              }),
-            ),
-            Layer.provideMerge(Layer.succeed(CursorStore, cursors.store)),
-          ),
-        ),
-      );
-    }),
-);

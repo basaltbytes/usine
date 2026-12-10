@@ -23,7 +23,7 @@ import { mergeDecision, mergeMethod } from "../src/operator/merge/decision.ts";
 import { PullRequestMerger } from "../src/operator/merge/merger.ts";
 import { TaskReader } from "../src/operator/task/task.ts";
 import { RefreshHint } from "@usine/plugin/source";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { gitHubItemKey, pullRequestStreamName } from "@usine/github/items";
 import { refreshingSourcesLayer } from "./support/sources.ts";
 import { memoryMergeRecords } from "./support/merges.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
@@ -226,7 +226,11 @@ describe("PullRequestMerger", () => {
           [{ pullRequest, mergedBy: "octocat", commit: merged }],
         );
         assert.deepStrictEqual(hints, [
-          RefreshHint.Item({ repository, item: gitHubItemKey(repository, pullRequest) }),
+          RefreshHint.Item({
+            repository,
+            stream: pullRequestStreamName,
+            item: gitHubItemKey(repository, pullRequest),
+          }),
         ]);
       }),
   );

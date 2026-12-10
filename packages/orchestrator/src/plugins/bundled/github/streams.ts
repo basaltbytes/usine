@@ -5,8 +5,7 @@ import {
   TypeReference,
   Variable,
 } from "@usine/core/expression";
-import { StreamName } from "@usine/core/plugin";
-import { ItemProjectionSource } from "@usine/engine/item-projection";
+import { issueStreamName, pullRequestStreamName } from "@usine/github/items";
 import type { StreamDescriptor } from "@usine/plugin/stream";
 import { Schema } from "effect";
 
@@ -235,7 +234,7 @@ const NoSettings = Schema.Struct({});
 
 /** The issues of the registered repositories. */
 export const issueStream: StreamDescriptor<typeof NoSettings.Type> = {
-  name: StreamName.make("github.issue"),
+  name: issueStreamName,
   label: "issue",
   settings: NoSettings,
   settingFields: [],
@@ -250,7 +249,7 @@ export const issueStream: StreamDescriptor<typeof NoSettings.Type> = {
 
 /** The pull requests of the registered repositories. */
 export const pullRequestStream: StreamDescriptor<typeof NoSettings.Type> = {
-  name: StreamName.make("github.pr"),
+  name: pullRequestStreamName,
   label: "pull request",
   settings: NoSettings,
   settingFields: [],
@@ -265,17 +264,3 @@ export const pullRequestStream: StreamDescriptor<typeof NoSettings.Type> = {
 
 /** The streams of the bundled `github` plugin. */
 export const githubStreams: ReadonlyArray<StreamDescriptor> = [issueStream, pullRequestStream];
-
-/** Returns the source of the projection of an item of `stream`: the stream's name. */
-const projectionSource = (stream: StreamName): ItemProjectionSource =>
-  ItemProjectionSource.make(stream);
-
-/** The source of an issue's projection. */
-export const issueSource = projectionSource(issueStream.name);
-
-/** The source of a pull request's projection. */
-export const pullRequestSource = projectionSource(pullRequestStream.name);
-
-/** Returns the stream of a Board item of `kind`. */
-export const kindStream = (kind: "issue" | "pr"): StreamName =>
-  kind === "issue" ? issueStream.name : pullRequestStream.name;

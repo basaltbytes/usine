@@ -4,9 +4,7 @@ import type { GitHubServerError } from "@usine/github/github-app";
 import type { ChangedItem } from "@usine/github/polling";
 import { type Brand, Effect, Schema } from "effect";
 import { changedItem, FailingItem } from "./evaluation-failures.ts";
-import { RepositoryPollFailure } from "@usine/api/needs";
-import { repositoryFailureLogFields } from "./cycle.ts";
-import { failureStatus } from "../../../../github-access/github-access.ts";
+import { type PollFailure, pollFailure } from "./cycle.ts";
 
 /**
  * An Item that GitHub couldn't return in a cycle because of a server error. The poll cursor keeps
@@ -25,7 +23,7 @@ export class UnfetchedItem extends Schema.Class<
 interface Unfetched {
   readonly _tag: "Unfetched";
   readonly unfetched: UnfetchedItem;
-  readonly failure: RepositoryPollFailure;
+  readonly failure: PollFailure;
 }
 
 /** Logs `error` and returns the cursor entry that fetches `item` again in the next cycle. */
@@ -47,12 +45,7 @@ export const deferItem = Effect.fn("PollingTriggers.deferItem")(function* (
   );
   return {
     _tag: "Unfetched",
-    failure: RepositoryPollFailure.make({
-      repository,
-      errorTag: error._tag,
-      message: `${repositoryFailureLogFields(error).message} (item ${item.number})`,
-      ...failureStatus(error),
-    }),
+    failure: pollFailure(repository, error, ` (item ${item.number})`),
     unfetched: UnfetchedItem.make({
       stream: item._tag === "ChangedIssue" ? "issue" : "pr",
       number: ItemNumber.make(item.number),

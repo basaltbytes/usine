@@ -14,8 +14,9 @@ import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import { admitSupervisor, catalog } from "@usine/agents/harness";
 import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/supervisor";
 import { LabelPreflightFinding } from "@usine/api/needs";
-import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
-import { gitHubPluginName } from "../../plugins/bundled/github/source.ts";
+import { SourceFailures } from "../../plugins/source/failures.ts";
+import { labelPreflightFindings } from "../label-findings.ts";
+import { gitHubPluginName } from "@usine/github/items";
 import { lastHintAt, SourceStatus } from "../../plugins/source/status.ts";
 import { WorkerStatus } from "../../worker-status.ts";
 import { machineView, provisioningPauseView, provisionerView } from "../machines/projection.ts";
@@ -90,7 +91,12 @@ const makeOperatorConfiguration = Effect.gen(function* () {
   const controls = yield* LoopControl;
   const placement = yield* SupervisorPlacement;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
-  const polling = yield* GitHubPollReports;
+  // Without sources, as in setup mode, no plugin reports a label it couldn't create.
+  const sourceFailures = yield* Effect.serviceOption(SourceFailures);
+  const readFindings = Option.match(sourceFailures, {
+    onNone: () => Effect.succeed<ReadonlyArray<LabelPreflightFinding>>([]),
+    onSome: ({ current }) => Effect.map(current, labelPreflightFindings),
+  });
   const status = yield* SourceStatus;
   const workerStatus = yield* WorkerStatus;
 
@@ -162,10 +168,10 @@ const makeOperatorConfiguration = Effect.gen(function* () {
 
   const view = Effect.fn("OperatorConfiguration.view")(function* (instance: LoadedInstance) {
     const { config } = instance;
-    const [states, latestPoll, slots, preflights, inFlight, pauses, checking] = yield* Effect.all(
+    const [states, findings, slots, preflights, inFlight, pauses, checking] = yield* Effect.all(
       [
         controls.states,
-        polling.latest,
+        readFindings,
         workerStatus.slots,
         workerStatus.preflights,
         workerStatus.machines,
@@ -175,10 +181,6 @@ const makeOperatorConfiguration = Effect.gen(function* () {
       { concurrency: "unbounded" },
     );
     const paused = new Set(states.filter((state) => state.paused).map((state) => state.loop));
-    const findings = Option.match(latestPoll, {
-      onNone: () => [],
-      onSome: ({ preflightFindings }) => preflightFindings,
-    });
     const repositories = yield* Effect.forEach(
       config.repos,
       (repository) => repositoryView(instance, repository, findings),

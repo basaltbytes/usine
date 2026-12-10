@@ -3,18 +3,15 @@ import type { RepairAction } from "@usine/core/plugin";
 import { canonicalRepositoryName, type RepositoryName } from "@usine/core/repository";
 import { SourceFailureReport } from "@usine/plugin/host";
 import { Option } from "effect";
-import { isAccessRefusal } from "../../../github-access/github-access.ts";
-import type { LabelPreflightFinding } from "@usine/api/needs";
-import { isTokenUnavailable } from "./polling/token.ts";
-import { type PollCycle } from "./polling/cycle.ts";
-import { type RepositoryPollFailure } from "@usine/api/needs";
+import { isAccessRefusal, isTokenUnavailable } from "@usine/github/failure";
+import type { LabelFinding, PollCycle, PollFailure } from "./polling/cycle.ts";
 import { labelNotCreated, pollFailed } from "./messages.ts";
 
 /**
  * The refusal that GitHub gave a request, which an entry about the credential that sent it
  * explains: an access refusal of the App, or the personal token that can't be used.
  */
-const refusal = (failure: RepositoryPollFailure | LabelPreflightFinding) =>
+const refusal = (failure: PollFailure | LabelFinding) =>
   isAccessRefusal(failure) || isTokenUnavailable(failure)
     ? Option.some({
         _tag: "Refusal" as const,

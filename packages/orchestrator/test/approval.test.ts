@@ -24,7 +24,7 @@ import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { triggerSubmission } from "../src/trigger-submission.ts";
 import type { Source } from "@usine/core/expression";
-import { gitHubApprovalNotes } from "../src/plugins/bundled/github/approval.ts";
+import { gitHubApprovalNotes } from "@usine/github/items";
 import { issueStream } from "../src/plugins/bundled/github/streams.ts";
 import { declaredWorkers, runView } from "../src/operator/projection.ts";
 import { alwaysHoldsLayer } from "./support/polling.ts";

@@ -1,5 +1,6 @@
 import { GitHubItemKey } from "@usine/core/item";
-import { ChangedIssue, ChangedPullRequest, type GitHubPolling } from "@usine/github/polling";
+import type { PluginGitHub } from "@usine/github/plugin";
+import { ChangedIssue, ChangedPullRequest } from "@usine/github/polling";
 import { CurrentItem, type ObservedItem } from "@usine/plugin/source";
 import { Effect, Option, Schema } from "effect";
 import { repositoryFailureLogFields } from "./polling/cycle.ts";
@@ -13,7 +14,7 @@ const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
  * poll observes. Returns `Gone` when GitHub has no such item, and `Unknown` for an item key that
  * isn't a GitHub item's or when GitHub can't be read.
  */
-export const gitHubCurrent = (github: GitHubPolling["Service"]) =>
+export const gitHubCurrent = (github: PluginGitHub["Service"]["polling"]) =>
   Effect.fn("GitHubSource.current")(
     function* (observed: ObservedItem) {
       const fields = {

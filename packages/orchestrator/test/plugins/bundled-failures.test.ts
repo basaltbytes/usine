@@ -2,11 +2,13 @@ import { assert, describe, it } from "@effect/vitest";
 import { GitHubLabelName } from "@usine/core/label";
 import { RepositoryName } from "@usine/core/repository";
 import { Effect, Option } from "effect";
-import { LabelPreflightFinding } from "@usine/api/needs";
 import { pollCycleReports } from "../../src/plugins/bundled/github/failures.ts";
 import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
-import { PollCycle } from "../../src/plugins/bundled/github/polling-triggers.ts";
-import { RepositoryPollFailure } from "@usine/api/needs";
+import {
+  LabelFinding,
+  type PollCycle,
+  PollFailure,
+} from "../../src/plugins/bundled/github/polling/cycle.ts";
 import { pluginFailures } from "../../src/plugins/host/host.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
 
@@ -26,26 +28,26 @@ describe("The bundled plugins' failures", () => {
   it.effect("report a poll cycle's failures with the github catalog and their refusal", () =>
     Effect.gen(function* () {
       const store = yield* SourceFailures;
-      const cycle = PollCycle.make({
+      const cycle: PollCycle = {
         repositories: 1,
         changedItems: 0,
         submissions: [],
         revokedRuns: 0,
         failures: [
-          RepositoryPollFailure.make({
+          PollFailure.make({
             repository,
             errorTag: "GitHubApiError",
             message: sso,
             status: 403,
           }),
-          RepositoryPollFailure.make({
+          PollFailure.make({
             repository,
             errorTag: "InvalidGitHubResponseError",
             message: "list issues: unexpected body",
           }),
         ],
         preflightFindings: [
-          LabelPreflightFinding.make({
+          LabelFinding.make({
             repository,
             label: GitHubLabelName.make("ready"),
             errorTag: "GitHubApiError",
@@ -54,7 +56,7 @@ describe("The bundled plugins' failures", () => {
           }),
         ],
         nextPollAt: Option.none(),
-      });
+      };
       yield* pluginFailures(gitHubPlugin, store).replace(pollCycleReports(cycle));
       const failures = yield* stored("github");
       assert.deepStrictEqual(

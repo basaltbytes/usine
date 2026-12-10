@@ -9,7 +9,8 @@ import { LoadedInstance } from "@usine/config/instance";
 import { RepositoryName } from "@usine/core/repository";
 import { type GitHubApp, GitHubApiError } from "@usine/github/github-app";
 import type { CurrentInstance } from "@usine/orchestrator/current-instance";
-import { gitHubDelivered, gitHubPluginName } from "@usine/orchestrator/plugins/bundled";
+import { gitHubPluginName } from "@usine/github/items";
+import { gitHubDelivered } from "@usine/orchestrator/plugins/bundled";
 import { PluginRegistry } from "@usine/orchestrator/plugins/registry";
 import { bundledPluginRegistry } from "@usine/orchestrator/runtime";
 import { SourceHandlerError } from "@usine/orchestrator/plugins/supervisor";
@@ -95,7 +96,11 @@ const servicesOf = (
   Effect.gen(function* () {
     const bundled = yield* Layer.build(bundledPluginRegistry);
     const registry = Context.get(bundled, PluginRegistry);
-    const delivered = gitHubDelivered({ instances, health, signal: () => Effect.void, refresh });
+    const delivered = gitHubDelivered({
+      registered: Effect.map(instances.get, ({ config }) => config.repos.map(({ name }) => name)),
+      signal: () => Effect.void,
+      refresh,
+    });
     return {
       instances,
       registry,

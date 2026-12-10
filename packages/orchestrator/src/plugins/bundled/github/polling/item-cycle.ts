@@ -1,11 +1,11 @@
-import type { ManagedRepo } from "@usine/config/factory";
-import { ItemContentHash } from "@usine/engine/item-projection";
+import type { RepositoryName } from "@usine/core/repository";
 import { isServerError } from "@usine/github/github-app";
+import { gitHubItemKey } from "@usine/github/items";
 import type { ChangedItem, GitHubItemNotFoundError } from "@usine/github/polling";
+import type { TriggerIntake } from "@usine/plugin/source";
 import { Effect } from "effect";
-import type { SourceIntake } from "../../../intake/intake.ts";
 import { failingItem } from "./evaluation-failures.ts";
-import { changedItemStream, gitHubItemKey, observeChangedItem } from "./repository-sync.ts";
+import { changedItemStream, observeChangedItem } from "./repository-sync.ts";
 import { deferItem } from "./unfetched-items.ts";
 
 /** What the poll cursor knows about a changed Item before this cycle fetches it. */
@@ -21,31 +21,25 @@ export interface KeptItem {
  * unstarted Runs and marks its Board projection gone.
  */
 const dropMissingItem = Effect.fn("PollingTriggers.dropMissingItem")(function* (
-  intake: SourceIntake,
-  repository: ManagedRepo,
+  intake: TriggerIntake,
+  repository: RepositoryName,
   item: ChangedItem,
   kept: KeptItem,
   error: GitHubItemNotFoundError,
 ) {
-  yield* Effect.annotateCurrentSpan({ repository: repository.name, item: item.number });
-  const { revokedRuns, projectionMarkedGone } = yield* intake.gone(
-    changedItemStream(item),
-    repository.name,
-    gitHubItemKey(repository.name, item.number),
-  );
+  yield* Effect.annotateCurrentSpan({ repository, item: item.number });
+  yield* intake.gone(changedItemStream(item), repository, gitHubItemKey(repository, item.number));
   yield* Effect.logWarning(
     "GitHub no longer has an Item the poll cursor kept; it is dropped from the cursor",
     {
-      repository: repository.name,
+      repository,
       item: item.number,
       openPullRequest: kept.openPullRequest,
-      revokedRuns,
-      projectionMarkedGone,
       errorTag: error._tag,
       message: error.message,
     },
   );
-  return { _tag: "Missing", revokedRuns } as const;
+  return { _tag: "Missing" } as const;
 });
 
 /**
@@ -54,15 +48,20 @@ const dropMissingItem = Effect.fn("PollingTriggers.dropMissingItem")(function* (
  * longer has is dropped. Other failures fail the repository's cycle.
  */
 export const evaluateChangedItem = Effect.fn("PollingTriggers.evaluateChangedItem")(
-  function* (intake: SourceIntake, repository: ManagedRepo, item: ChangedItem, _kept: KeptItem) {
-    yield* Effect.annotateCurrentSpan({ repository: repository.name, item: item.number });
-    const { snapshot, cycle } = yield* observeChangedItem(intake, repository.name, item);
-    const failing = failingItem(item, ItemContentHash.make(snapshot.contentHash), cycle.failures);
+  function* (
+    intake: TriggerIntake,
+    repository: RepositoryName,
+    item: ChangedItem,
+    _kept: KeptItem,
+  ) {
+    yield* Effect.annotateCurrentSpan({ repository, item: item.number });
+    const { snapshot, cycle } = yield* observeChangedItem(intake, repository, item);
+    const failing = failingItem(item, snapshot.contentHash, cycle.failures);
     return { _tag: "Evaluated", item, snapshot, cycle, failing } as const;
   },
   (effect, intake, repository, item, kept) =>
     effect.pipe(
-      Effect.catchIf(isServerError, (error) => deferItem(repository.name, item, error)),
+      Effect.catchIf(isServerError, (error) => deferItem(repository, item, error)),
       // An Item kept only by the cursor may have been deleted or transferred, and must not stall
       // the repository. Other failures still interrupt the cycle, which retries next time.
       Effect.catchTag("GitHubItemNotFoundError", (error) =>

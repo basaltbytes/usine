@@ -79,10 +79,6 @@
       "types": "./dist/idle-triggers.d.ts",
       "default": "./dist/idle-triggers.js"
     },
-    "./label-reconciler": {
-      "types": "./dist/label-reconciler.d.ts",
-      "default": "./dist/label-reconciler.js"
-    },
     "./local": {
       "types": "./dist/local.d.ts",
       "default": "./dist/local.js"
@@ -160,8 +156,8 @@
       "default": "./dist/walkthrough-review/sqlite.js"
     },
     "./webhooks": {
-      "types": "./dist/plugins/bundled/github/webhooks.d.ts",
-      "default": "./dist/plugins/bundled/github/webhooks.js"
+      "types": "./dist/webhook-health.d.ts",
+      "default": "./dist/webhook-health.js"
     },
     "./worker-status": {
       "types": "./dist/worker-status.d.ts",

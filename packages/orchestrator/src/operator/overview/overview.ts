@@ -2,7 +2,7 @@ import { LoopLabelRecords } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { upgradeAttentionFor } from "../upgrade/projection.ts";
 import { capacityAttentionFor } from "../capacity.ts";
-import { WebhookHealth } from "../../plugins/bundled/github/webhooks.ts";
+import { WebhookHealth } from "../../webhook-health.ts";
 import { webhookAttentionFor } from "../webhooks.ts";
 import { checkRunAttentionFor } from "../check-runs.ts";
 import { GitHubIdentity } from "@usine/github/identity";
@@ -59,7 +59,7 @@ import { settledItemState } from "../../board/items.ts";
 import { projectBoard } from "../../board/projection.ts";
 import type { LabelPreflightFinding } from "@usine/api/needs";
 import { LoopMatches } from "../../loop-matches.ts";
-import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
+import { labelPreflightFindings } from "../label-findings.ts";
 import { type PluginSourceFailure, SourceFailures } from "../../plugins/source/failures.ts";
 import { GitHubTokenRecord, type TokenUnavailability } from "../../github-client/token.ts";
 import { TriggerSources } from "../../plugins/supervisor.ts";
@@ -175,7 +175,6 @@ const makeOverviewReader = Effect.gen(function* () {
   const controls = yield* LoopControl;
   const itemReader = yield* ItemProjectionReader;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
-  const polling = yield* GitHubPollReports;
   const tokens = yield* GitHubTokenRecord;
   // Without sources, as in setup mode, no source has failures.
   const sourceFailures = yield* Effect.serviceOption(SourceFailures);
@@ -662,7 +661,6 @@ const makeOverviewReader = Effect.gen(function* () {
       Effect.gen(function* () {
         const [
           revision,
-          latestPoll,
           sourcesReported,
           failuresOfSources,
           unconfirmedStops,
@@ -672,7 +670,6 @@ const makeOverviewReader = Effect.gen(function* () {
         ] = yield* Effect.all(
           [
             reader.revision,
-            polling.latest,
             readSourcesReported,
             readSourceFailures,
             stops.list,
@@ -684,14 +681,10 @@ const makeOverviewReader = Effect.gen(function* () {
         );
         const engineWaits = yield* readWaits;
         const reports = {
-          pollReported: Option.isSome(latestPoll),
           sourcesReported,
           accessReported: access.reported,
         };
-        const preflightFindings = Option.match(latestPoll, {
-          onNone: () => [],
-          onSome: ({ preflightFindings }) => preflightFindings,
-        });
+        const preflightFindings = labelPreflightFindings(failuresOfSources);
         // Without the invalidation singleton, staleness can't be detected, so the cache is
         // bypassed.
         const token = Option.map(revision, (value) =>
@@ -780,7 +773,7 @@ const makeOverviewReader = Effect.gen(function* () {
           Effect.flatMap((view) => webhookAttention(view, instance.config.webhooks)),
           Effect.flatMap((view) => checkRunAttention(view, instance.loops)),
           Effect.tap(({ needsYou, dismissedNeeds }) =>
-            reports.pollReported && reports.sourcesReported && reports.accessReported
+            reports.sourcesReported && reports.accessReported
               ? acknowledgements.prune([...needsYou, ...dismissedNeeds].map(attentionKey))
               : Effect.logDebug(
                   "Deferred attention pruning until trigger sources and the GitHub access check report",

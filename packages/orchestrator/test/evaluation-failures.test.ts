@@ -36,13 +36,12 @@ import {
 } from "@usine/github/polling";
 import { GitHubApiError } from "@usine/github/github-app";
 import { DateTime, Effect, Layer, Logger, Option, Schema } from "effect";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import { TestPolling, testPollingLayer } from "./support/polling.ts";
 import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
 import { SourceFailures } from "../src/plugins/source/failures.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { gitHubItemKey } from "@usine/github/items";
 import {
   inertGitHubLabelWriterLayer,
-  inertLabelReconcilerLayer,
   itemProjectionWriterLayer,
   itemProjectionReaderLayer,
   loopControlLayer,
@@ -194,9 +193,9 @@ const claimingRuns = Layer.succeed(RunEngine)({
   transcript: () => Effect.die("unused"),
 });
 
-/** A new PollingTriggers, as one `usine up` process builds it, over a shared cursor store. */
+/** A new TestPolling, as one `usine up` process builds it, over a shared cursor store. */
 const processLayer = (github: GitHubPolling["Service"], cursors: CursorStore["Service"]) =>
-  PollingTriggers.layer.pipe(
+  testPollingLayer().pipe(
     Layer.provide(gitHubHostOverStore),
     Layer.provideMerge(intakeLayer),
     Layer.provide(idleCiMonitor),
@@ -210,7 +209,7 @@ const processLayer = (github: GitHubPolling["Service"], cursors: CursorStore["Se
         repositoryLabelProjectionReaderLayer,
         repositoryLabelProjectionWriterLayer,
         inertGitHubLabelWriterLayer,
-        inertLabelReconcilerLayer,
+        inertGitHubLabelWriterLayer,
         claimingRuns,
         celWithStreams,
         ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
@@ -294,7 +293,7 @@ describe("Loop evaluation failures", () => {
         ]);
 
         yield* Effect.gen(function* () {
-          const polling = yield* PollingTriggers;
+          const polling = yield* TestPolling;
           const first = yield* polling.poll(instance);
           assert.deepStrictEqual(submissions.sort(), ["milestone", "ready", "ready"]);
           // The intake reports the failure, so the poll cycle doesn't.
@@ -371,7 +370,7 @@ describe("Loop evaluation failures", () => {
       ]);
 
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         yield* polling.poll(instance);
         const needs = yield* failureNeeds;
         assert.strictEqual(needs.length, 1);
@@ -424,7 +423,7 @@ describe("Loop evaluation failures", () => {
       const condition = 'item.labels.nodes.exists(label, label.name == "ready")';
 
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const broken = yield* instanceWith([
           loop("plan", condition, "Plan {{ item.milestone.title }}."),
         ]);
@@ -440,7 +439,7 @@ describe("Loop evaluation failures", () => {
 
       // The operator fixes the prompt and restarts; detection reports no change.
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const fixed = yield* instanceWith([
           loop(
             "plan",
@@ -493,7 +492,7 @@ describe("Loop evaluation failures", () => {
       ]);
 
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         yield* polling.poll(instance);
         const decodedValue8 = yield* storedFailingItems(cursors);
         assert.deepStrictEqual(decodedValue8, [28]);
@@ -501,7 +500,7 @@ describe("Loop evaluation failures", () => {
 
       deleted = true;
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const cycle = yield* polling.poll(instance);
         assert.deepStrictEqual(cycle.failures, []);
         const decodedValue7 = yield* storedFailingItems(cursors);
@@ -547,7 +546,7 @@ describe("Loop evaluation failures", () => {
       ]);
 
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         const first = yield* polling.poll(instance);
         assert.deepStrictEqual(first.failures, []);
         assert.strictEqual(first.submissions.length, 7);
@@ -623,7 +622,7 @@ describe("Loop evaluation failures", () => {
       ]);
 
       yield* Effect.gen(function* () {
-        const polling = yield* PollingTriggers;
+        const polling = yield* TestPolling;
         for (let attempt = 1; attempt <= 3; attempt += 1) {
           const cycle = yield* polling.poll(instance);
           assert.deepStrictEqual(

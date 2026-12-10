@@ -70,10 +70,10 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { UnconfirmedStopView } from "@usine/api/run";
-import { gitHubPluginName } from "../src/plugins/bundled/github/source.ts";
+import { gitHubPluginName } from "@usine/github/items";
 import type { DeskView } from "@usine/api/desk";
 import { SourceStatus } from "../src/plugins/source/status.ts";
-import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { gitHubItemKey } from "@usine/github/items";
 import { celWithSources, sourceReportsLayer } from "./support/sources.ts";
 import { type QueuedRun, WorkerStatus } from "../src/worker-status.ts";
 import {

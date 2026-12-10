@@ -1,7 +1,11 @@
 import { ItemNumber } from "@usine/core/item";
-import { ItemContentHash } from "@usine/engine/item-projection";
 import { LoopEvaluationFailure } from "@usine/plugin/source";
-import { ChangedIssue, type ChangedItem, ChangedPullRequest } from "@usine/github/polling";
+import {
+  ChangedIssue,
+  type ChangedItem,
+  ChangedPullRequest,
+  ContentHash,
+} from "@usine/github/polling";
 import { type Brand, Option, Schema } from "effect";
 
 /**
@@ -16,7 +20,7 @@ export class FailingItem extends Schema.Class<
   stream: Schema.Literals(["issue", "pr"]),
   number: ItemNumber,
   updatedAt: Schema.DateTimeUtcFromString,
-  contentHash: ItemContentHash,
+  contentHash: ContentHash,
   failures: Schema.NonEmptyArray(LoopEvaluationFailure),
 }) {}
 
@@ -31,7 +35,7 @@ export const changedItem = (
 /** Returns the failing Item that an evaluation leaves, or `None` if every Loop evaluated. */
 export const failingItem = (
   item: ChangedItem,
-  contentHash: ItemContentHash,
+  contentHash: ContentHash,
   failures: ReadonlyArray<LoopEvaluationFailure>,
 ): Option.Option<FailingItem> => {
   const [first, ...rest] = failures;

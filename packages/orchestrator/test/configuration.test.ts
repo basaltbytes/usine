@@ -44,8 +44,8 @@ import { idleTriggersLayer } from "../src/idle-triggers.ts";
 import { LabelPreflightFinding } from "@usine/api/needs";
 import { OperatorConfiguration } from "../src/operator/configuration/configuration.ts";
 import { ConfigurationView } from "@usine/api/configuration";
-import { PollCycle } from "../src/plugins/bundled/github/polling-triggers.ts";
-import { sourceReportsLayer } from "./support/sources.ts";
+import { LabelFinding } from "../src/plugins/bundled/github/polling/cycle.ts";
+import { cycleFailuresLayer, sourceReportsLayer } from "./support/sources.ts";
 import { supervisorPlacementBeforeStartLayer } from "../src/supervisor-placement.ts";
 import { supervisorSandboxLayer } from "../src/supervisor-sandbox.ts";
 import { recordPreflight, unchecked, WorkerStatus } from "../src/worker-status.ts";
@@ -240,19 +240,21 @@ const finding = LabelPreflightFinding.make({
   message: "GitHub returned HTTP status 403",
 });
 
-const polling = sourceReportsLayer({
-  poll: Effect.succeedSome(
-    PollCycle.make({
+// The GitHub plugin reports the label that it couldn't create as one of its failures.
+const polling = Layer.merge(
+  sourceReportsLayer(),
+  cycleFailuresLayer({
+    poll: Effect.succeedSome({
       repositories: 2,
       changedItems: 0,
       submissions: [],
       revokedRuns: 0,
       failures: [],
-      preflightFindings: [finding],
+      preflightFindings: [LabelFinding.make(finding)],
       nextPollAt: Option.none(),
     }),
-  ),
-});
+  }),
+);
 
 const controls = Layer.succeed(LoopControl)({
   awaitUnpaused: () => Effect.die("unused"),

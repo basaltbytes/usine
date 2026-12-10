@@ -59,7 +59,7 @@ import { catalogPools } from "./support/pools.ts";
 import { instance as fixtureInstance, walkthrough } from "./support/task.ts";
 import { celWithStreams } from "./support/streams.ts";
 import { reloadableInstanceLayer, writeInstanceFiles } from "./support/instance-folder.ts";
-import { gitHubLabels } from "../src/plugins/bundled/github/labels.ts";
+import { payloadLabels as gitHubLabels } from "@usine/github/items";
 import { gitHubPlugin } from "../src/plugins/bundled/github/plugin.ts";
 import { gitHubSourceStreams } from "../src/plugins/bundled/github/source.ts";
 import { RunningSources } from "../src/plugins/supervisor.ts";

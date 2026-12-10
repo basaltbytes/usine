@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentName, AgentPersona } from "@usine/core/agent";
+import { GitHubLabelName } from "@usine/core/label";
 import { RepositoryName } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
 import { AgentFile } from "@usine/config/agent";
@@ -10,11 +11,6 @@ import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { LoopName } from "@usine/core/loop";
 import { Selector } from "@usine/config/selector";
 import { UsineConfig } from "@usine/config/factory";
-import {
-  RepositoryLabel as StoredRepositoryLabel,
-  RepositoryLabelProjection,
-  RepositoryLabelProjectionReader,
-} from "@usine/engine/repository-label-projection";
 import { Source } from "@usine/expression/expression-engine";
 import { GitHubLabelWriter } from "@usine/github/label-writer";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
@@ -28,10 +24,15 @@ import {
   RepositoryNotModified,
   GitHubPolling,
 } from "@usine/github/polling";
-import { DateTime, Effect, Option, Schema } from "effect";
-import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import { TestPolling } from "./support/polling.ts";
 import { memoryCursorStore, pollingTestLayer, unmovedBaseRefHead } from "./support/polling.ts";
 import { issueStream } from "./support/streams.ts";
+import { gitHubPluginName, labelNotCreatedCode } from "@usine/github/items";
+import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
+import { labelPreflightFindings } from "../src/operator/label-findings.ts";
+import { SourceFailures } from "../src/plugins/source/failures.ts";
+import { sourceStateLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const agent = AgentFile.make({
@@ -86,7 +87,7 @@ const storedCatalogEntityTags = (stored: ReadonlyMap<string, Schema.Json>) =>
     Effect.map(decodeStoredCatalogEntityTag(cursor), ({ labelEntityTag }) => labelEntityTag),
   );
 
-describe("PollingTriggers label preflight", () => {
+describe("TestPolling label preflight", () => {
   it.effect("creates declarations before the first repository change poll", () => {
     const operations: Array<string> = [];
     const github: GitHubPolling["Service"] = {
@@ -119,7 +120,7 @@ describe("PollingTriggers label preflight", () => {
 
     return Effect.gen(function* () {
       const fixtureInstance = yield* instance;
-      const polling = yield* PollingTriggers;
+      const polling = yield* TestPolling;
 
       const cycle = yield* polling.poll(fixtureInstance);
 
@@ -127,6 +128,71 @@ describe("PollingTriggers label preflight", () => {
       assert.deepStrictEqual(cycle.preflightFindings, []);
     }).pipe(Effect.provide(pollingTestLayer(github, [], writer)));
   });
+
+  it.effect(
+    "reports a declared label that GitHub refuses to create as one need of the github plugin",
+    () => {
+      const github: GitHubPolling["Service"] = {
+        itemLabels: () => Effect.die("unused item labels"),
+        baseRefHead: unmovedBaseRefHead,
+        missingIssues: () => Effect.succeed([]),
+        labels: () => Effect.succeed(emptyCatalog),
+        changes: (_repository, cursor) =>
+          Effect.succeed(RepositoryNotModified.make({ cursor, nextPollAt: Option.none() })),
+        snapshot: () => Effect.die("an unchanged repository has no snapshots"),
+      };
+      const writer: GitHubLabelWriter["Service"] = {
+        create: () =>
+          Effect.fail(
+            GitHubApiError.make({
+              operation: "create-repository-label",
+              status: Option.some(403),
+              message: "GitHub returned HTTP status 403",
+            }),
+          ),
+      };
+
+      return Effect.gen(function* () {
+        const fixtureInstance = yield* instance;
+        const polling = yield* TestPolling;
+        yield* polling.poll(fixtureInstance);
+        yield* polling.poll(fixtureInstance);
+
+        const current = yield* (yield* SourceFailures).current;
+        assert.deepStrictEqual(
+          current.map(({ plugin, failure }) => ({
+            plugin,
+            code: failure.code,
+            key: failure.key,
+            cause: Option.map(failure.cause, ({ _tag }): string => _tag),
+          })),
+          [
+            {
+              plugin: gitHubPluginName,
+              code: labelNotCreatedCode,
+              key: "label:basaltbytes/usine:ready",
+              cause: Option.some("Refusal"),
+            },
+          ],
+        );
+        const needs = sourceFailureNeeds(current);
+        assert.strictEqual(needs.length, 1);
+        // The overview and the configuration read the core's findings from the same failure.
+        assert.deepStrictEqual(
+          labelPreflightFindings(current).map(({ repository, label, status }) => ({
+            repository,
+            label,
+            status,
+          })),
+          [{ repository, label: GitHubLabelName.make("ready"), status: 403 }],
+        );
+      }).pipe(
+        Effect.provide(
+          pollingTestLayer(github, [], writer).pipe(Layer.provideMerge(sourceStateLayer)),
+        ),
+      );
+    },
+  );
 
   it.effect("creates each project's labels in its own repositories and none elsewhere", () => {
     const created: Array<string> = [];
@@ -170,7 +236,7 @@ describe("PollingTriggers label preflight", () => {
           },
         ],
       });
-      const polling = yield* PollingTriggers;
+      const polling = yield* TestPolling;
 
       const cycle = yield* polling.poll(
         LoadedInstance.make({
@@ -220,7 +286,7 @@ describe("PollingTriggers label preflight", () => {
 
     return Effect.gen(function* () {
       const fixtureInstance = yield* instance;
-      const polling = yield* PollingTriggers;
+      const polling = yield* TestPolling;
 
       const cycle = yield* polling.poll(fixtureInstance);
 
@@ -264,7 +330,7 @@ describe("PollingTriggers label preflight", () => {
 
     return Effect.gen(function* () {
       const fixtureInstance = yield* instance;
-      const polling = yield* PollingTriggers;
+      const polling = yield* TestPolling;
 
       const decodedValue2 = yield* polling.poll(fixtureInstance);
       assert.deepStrictEqual(decodedValue2.failures, []);
@@ -289,54 +355,55 @@ describe("PollingTriggers label preflight", () => {
     }).pipe(Effect.provide(pollingTestLayer(github, [], writer)));
   });
 
-  it.effect("reconciles against the stored catalog when GitHub reports it unchanged", () => {
-    const operations: Array<string> = [];
+  it.effect("reconciles against the cursor's catalog when GitHub reports it unchanged", () => {
+    const cursors = memoryCursorStore();
+    const catalogRequests: Array<string> = [];
     const github: GitHubPolling["Service"] = {
       itemLabels: () => Effect.die("unused item labels"),
       baseRefHead: unmovedBaseRefHead,
       missingIssues: () => Effect.succeed([]),
-      labels: () => Effect.succeed(RepositoryLabelsNotModified.make()),
+      labels: (_repository, entityTag) =>
+        Effect.sync(() => {
+          catalogRequests.push(Option.getOrElse(entityTag, () => "none"));
+          return catalogRequests.length === 1
+            ? RepositoryLabelCatalog.make({
+                entityTag: Option.some(catalogEntityTag),
+                labels: [
+                  RepositoryLabel.make({
+                    name: RepositoryLabelName.make("ready"),
+                    color: RepositoryLabelColor.make("a2eeef"),
+                    description: Option.none(),
+                  }),
+                ],
+              })
+            : RepositoryLabelsNotModified.make();
+        }),
       changes: (_repository, cursor) =>
         Effect.succeed(RepositoryNotModified.make({ cursor, nextPollAt: Option.none() })),
       snapshot: () => Effect.die("an unchanged repository has no snapshots"),
     };
     const writer: GitHubLabelWriter["Service"] = {
       create: (_repository, label) =>
-        Effect.die(`${label.name} is already stored, so it must not be created again`),
-    };
-    const storedProjections: RepositoryLabelProjectionReader["Service"] = {
-      get: (name) =>
-        Effect.sync(() => {
-          operations.push("projection");
-          return Option.some(
-            RepositoryLabelProjection.make({
-              repository: name,
-              labels: [
-                StoredRepositoryLabel.make({
-                  name: "ready",
-                  color: Option.some("a2eeef"),
-                  description: Option.none(),
-                }),
-              ],
-            }),
-          );
-        }),
+        Effect.die(`${label.name} is already in the catalog, so it must not be created again`),
     };
 
     return Effect.gen(function* () {
       const fixtureInstance = yield* instance;
-      const polling = yield* PollingTriggers;
+      const polling = yield* TestPolling;
 
+      yield* polling.poll(fixtureInstance);
       const cycle = yield* polling.poll(fixtureInstance);
 
-      assert.deepStrictEqual(operations, ["projection"]);
+      assert.deepStrictEqual(catalogRequests, ["none", catalogEntityTag]);
       assert.deepStrictEqual(cycle.preflightFindings, []);
       assert.deepStrictEqual(cycle.failures, []);
-    }).pipe(Effect.provide(pollingTestLayer(github, [], writer, storedProjections)));
+      const entityTags = yield* storedCatalogEntityTags(cursors.stored);
+      assert.deepStrictEqual(entityTags, [catalogEntityTag]);
+    }).pipe(Effect.provide(pollingTestLayer(github, [], writer, undefined, cursors.store)));
   });
 
   it.effect(
-    "refetches the catalog when GitHub reports it unchanged but its projection is gone",
+    "refetches the catalog when GitHub reports it unchanged but the cursor holds no catalog",
     () => {
       const cursors = memoryCursorStore();
       const catalogRequests: Array<string> = [];
@@ -347,18 +414,7 @@ describe("PollingTriggers label preflight", () => {
         labels: (_repository, entityTag) =>
           Effect.sync(() => {
             catalogRequests.push(Option.getOrElse(entityTag, () => "none"));
-            return catalogRequests.length === 1
-              ? RepositoryLabelCatalog.make({
-                  entityTag: Option.some(catalogEntityTag),
-                  labels: [
-                    RepositoryLabel.make({
-                      name: RepositoryLabelName.make("ready"),
-                      color: RepositoryLabelColor.make("a2eeef"),
-                      description: Option.none(),
-                    }),
-                  ],
-                })
-              : RepositoryLabelsNotModified.make();
+            return RepositoryLabelsNotModified.make();
           }),
         changes: (_repository, cursor) =>
           Effect.succeed(RepositoryNotModified.make({ cursor, nextPollAt: Option.none() })),
@@ -366,28 +422,32 @@ describe("PollingTriggers label preflight", () => {
       };
       const writer: GitHubLabelWriter["Service"] = {
         create: (_repository, label) =>
-          Effect.die(`${label.name} already exists, so it must not be created`),
+          Effect.die(`${label.name} may exist, so it must not be created before a full read`),
       };
 
       return Effect.gen(function* () {
         const fixtureInstance = yield* instance;
-        const polling = yield* PollingTriggers;
-
+        const polling = yield* TestPolling;
         yield* polling.poll(fixtureInstance);
-        const decodedValue5 = yield* storedCatalogEntityTags(cursors.stored);
-        assert.deepStrictEqual(decodedValue5, [catalogEntityTag]);
+        // The cursor as an earlier version wrote it: it kept the catalog's ETag, not its labels.
+        for (const [key, value] of cursors.stored) {
+          const { labels: _labels, ...earlier } = yield* Schema.decodeUnknownEffect(
+            Schema.Record(Schema.String, Schema.Json),
+          )(value);
+          cursors.stored.set(key, { ...earlier, labelEntityTag: catalogEntityTag });
+        }
+        catalogRequests.length = 0;
 
-        // The stored catalog is gone while the cursor still has its ETag.
         const cycle = yield* polling.poll(fixtureInstance);
 
-        assert.deepStrictEqual(catalogRequests, ["none", catalogEntityTag]);
+        assert.deepStrictEqual(catalogRequests, [catalogEntityTag]);
         assert.deepStrictEqual(cycle.preflightFindings, []);
         assert.deepStrictEqual(cycle.failures, []);
-        const decodedValue4 = yield* storedCatalogEntityTags(cursors.stored);
-        assert.deepStrictEqual(decodedValue4, [null]);
+        const entityTags = yield* storedCatalogEntityTags(cursors.stored);
+        assert.deepStrictEqual(entityTags, [null]);
 
         yield* polling.poll(fixtureInstance);
-        assert.deepStrictEqual(catalogRequests, ["none", catalogEntityTag, "none"]);
+        assert.deepStrictEqual(catalogRequests, [catalogEntityTag, "none"]);
       }).pipe(Effect.provide(pollingTestLayer(github, [], writer, undefined, cursors.store)));
     },
   );
@@ -423,7 +483,7 @@ describe("PollingTriggers label preflight", () => {
 
     return Effect.gen(function* () {
       const fixtureInstance = yield* instance;
-      const polling = yield* PollingTriggers;
+      const polling = yield* TestPolling;
 
       const cycle = yield* polling.poll(fixtureInstance);
 

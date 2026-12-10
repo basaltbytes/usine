@@ -50,6 +50,7 @@ import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
 import {
   ItemContentHash,
   ItemProjection,
+  ItemProjectionSource,
   ItemProjectionWriter,
 } from "@usine/engine/item-projection";
 import {
@@ -80,14 +81,12 @@ import {
   type RepositoryPollError,
   latestPollAt,
   repositoryFailureLogFields,
-} from "../plugins/bundled/github/polling/cycle.ts";
+} from "../repository-failure.ts";
 import { RepositoryPollFailure } from "@usine/api/needs";
-import { failureStatus } from "../github-access/github-access.ts";
+import { failureStatus } from "@usine/github/failure";
 import type { RepositoryOutcome } from "@usine/github/failure-streaks";
-import { gitHubItemKey } from "../plugins/bundled/github/polling/repository-sync.ts";
-import { issueSource, pullRequestSource } from "../plugins/bundled/github/streams.ts";
-import { bundledApprovalNotes } from "../plugins/bundled/bundled.ts";
-import { payloadLabels } from "../item-labels.ts";
+import { gitHubItemKey, issueStreamName, pullRequestStreamName } from "@usine/github/items";
+import { itemApprovalNotes, payloadLabels } from "../item-labels.ts";
 import { StreamCatalog } from "@usine/config/stream";
 import {
   failuresAfterRunRead,
@@ -176,7 +175,9 @@ const observeItem = Effect.fn("CiMonitor.observeItem")(function* (
   const projection = ItemProjection.make({
     itemKey,
     repository,
-    source: changed._tag === "ChangedIssue" ? issueSource : pullRequestSource,
+    source: ItemProjectionSource.make(
+      changed._tag === "ChangedIssue" ? issueStreamName : pullRequestStreamName,
+    ),
     number: ItemNumber.make(changed.number),
     contentHash: ItemContentHash.make(snapshot.contentHash),
     payload: snapshot.payload,
@@ -692,7 +693,7 @@ export class CiMonitor extends Context.Service<
           stream: fixStream,
           labels,
           approvalNotes: (policy) =>
-            bundledApprovalNotes(identity.kind, fix.loop.trigger.on)(
+            itemApprovalNotes(identity.kind, fix.loop.trigger.on)(
               policy,
               observation.projection.payload,
             ),

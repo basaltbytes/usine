@@ -1,58 +1,44 @@
-import { RepositoryPollFailure } from "@usine/api/needs";
-import type { DeclaredLabel } from "@usine/config/label";
-import { GitHubItemKey, ItemKey, ItemNumber } from "@usine/core/item";
-import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
-import {
-  RepositoryLabel,
-  RepositoryLabelProjectionReader,
-} from "@usine/engine/repository-label-projection";
+import { type DeclaredLabel, RepositoryLabel } from "@usine/core/label";
+import type { StreamName } from "@usine/core/plugin";
+import type { RepositoryName } from "@usine/core/repository";
 import type { GitHubError } from "@usine/github/identity";
+import { gitHubItemKey, issueStreamName, pullRequestStreamName } from "@usine/github/items";
+import { PluginGitHub, type RepositoryNotRegisteredError } from "@usine/github/plugin";
 import {
   type ChangedItem,
   EntityTag,
-  GitHubPolling,
   RepositoryLabelCatalog,
   type RepositoryLabelDetection,
 } from "@usine/github/polling";
+import type { TriggerIntake } from "@usine/plugin/source";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
-import { type LabelReconciliation, LabelReconciler } from "../../../../label-reconciler.ts";
+import { gitHubObservation } from "../observation.ts";
 import {
   type InterruptedRepositoryCycle,
   latestPollAt,
+  type PollFailure,
+  pollFailure,
   repositoryFailureLogFields,
 } from "./cycle.ts";
-import { failureStatus } from "../../../../github-access/github-access.ts";
-import type { StreamName } from "@usine/core/plugin";
-import type { SourceIntake } from "../../../intake/intake.ts";
-import { gitHubObservation } from "../observation.ts";
-import { issueStream, pullRequestStream } from "../streams.ts";
+import { type LabelReconciliation, reconcileLabels } from "./label-reconciliation.ts";
 
-// The repository and item number are already validated before encoding.
-// @effect-diagnostics-next-line schemaSync:off
-const encodeGitHubItemKey = Schema.encodeSync(GitHubItemKey);
-
-/**
- * Returns the key of Item `number` of `repository`, as used by the Board projection and the Run
- * engine.
- */
-export const gitHubItemKey = (repository: RepositoryName, number: number): ItemKey =>
-  encodeGitHubItemKey([
-    "github",
-    RepositoryName.make(canonicalRepositoryName(repository)),
-    ItemNumber.make(number),
-  ]);
+/** The label catalog that a cycle starts from: its ETag and the labels it stands for. */
+export interface StoredLabelCatalog {
+  readonly entityTag: Option.Option<EntityTag>;
+  /** The labels of the catalog that `entityTag` stands for, or `None` before the first read. */
+  readonly labels: Option.Option<ReadonlyArray<RepositoryLabel>>;
+}
 
 /** The result of one repository's label catalog request in a cycle. */
-interface LabelCatalogCycle {
-  readonly labelEntityTag: Option.Option<EntityTag>;
+interface LabelCatalogCycle extends StoredLabelCatalog {
   /** Whether the ETag changed; the cursor persists it even if no Item changed. */
   readonly entityTagChanged: boolean;
   /**
-   * The catalog confirmed this cycle: a fresh body, or the stored projection on a 304. `None` if
+   * The catalog confirmed this cycle: a fresh body, or the stored catalog on a 304. `None` if
    * the request failed, so provisioning waits instead of re-creating existing labels.
    */
   readonly confirmedLabels: Option.Option<ReadonlyArray<RepositoryLabel>>;
-  readonly failures: ReadonlyArray<RepositoryPollFailure>;
+  readonly failures: ReadonlyArray<PollFailure>;
   readonly nextPollAt: Option.Option<DateTime.Utc>;
 }
 
@@ -65,19 +51,18 @@ const DEFERRED_RECONCILIATION: LabelReconciliation = {
 };
 
 /**
- * Refreshes the stored label catalog used by the Board and label preflight. On a failed request,
- * keeps the stored catalog and ETag and defers provisioning.
+ * Refreshes the label catalog that the intake stores for the Board and label preflight. On a
+ * failed request, keeps the stored catalog and ETag and defers provisioning.
  */
 const applyLabelCatalog = Effect.fn("PollingTriggers.applyLabelCatalog")(function* (
-  intake: SourceIntake,
+  intake: TriggerIntake,
   repository: RepositoryName,
-  labelEntityTag: Option.Option<EntityTag>,
-  result: Result.Result<RepositoryLabelDetection, GitHubError>,
+  stored: StoredLabelCatalog,
+  result: Result.Result<RepositoryLabelDetection, GitHubError | RepositoryNotRegisteredError>,
 ) {
   yield* Effect.annotateCurrentSpan({ repository });
-  const repositoryLabelReader = yield* RepositoryLabelProjectionReader;
   const unchanged = {
-    labelEntityTag,
+    ...stored,
     entityTagChanged: false,
     confirmedLabels: Option.none(),
     failures: [],
@@ -98,75 +83,56 @@ const applyLabelCatalog = Effect.fn("PollingTriggers.applyLabelCatalog")(functio
     }
     yield* Effect.logError(
       "Label catalog request failed; kept the stored catalog, deferred label provisioning, and evaluated items anyway",
-      {
-        repository,
-        ...repositoryFailureLogFields(error),
-      },
+      { repository, ...repositoryFailureLogFields(error) },
     );
-    return {
-      ...unchanged,
-      failures: [
-        RepositoryPollFailure.make({
-          repository,
-          errorTag: error._tag,
-          message: repositoryFailureLogFields(error).message,
-          ...failureStatus(error),
-        }),
-      ],
-    };
+    return { ...unchanged, failures: [pollFailure(repository, error)] };
   }
   const detection = result.success;
   if (!Schema.is(RepositoryLabelCatalog)(detection)) {
-    const projection = yield* repositoryLabelReader.get(repository);
-    if (Option.isNone(projection)) {
-      // The ETag refers to a projection that is no longer stored, so drop it and fetch the full
-      // catalog next cycle.
+    if (Option.isNone(stored.labels)) {
+      // The ETag stands for a catalog that the cursor doesn't hold, such as one that an earlier
+      // version stored elsewhere, so drop it and fetch the full catalog next cycle.
       yield* Effect.logWarning(
-        "Repository label catalog unchanged (304) but its projection is missing; refetching next cycle and deferring label provisioning",
+        "Repository label catalog unchanged (304) but the cursor holds no catalog; refetching next cycle and deferring label provisioning",
         { repository },
       );
-      return { ...unchanged, labelEntityTag: Option.none(), entityTagChanged: true };
+      return { ...unchanged, entityTag: Option.none(), entityTagChanged: true };
     }
-    yield* Effect.logDebug("Repository label catalog unchanged (304)", {
-      repository,
-    });
-    return { ...unchanged, confirmedLabels: Option.some(projection.value.labels) };
+    yield* Effect.logDebug("Repository label catalog unchanged (304)", { repository });
+    return { ...unchanged, confirmedLabels: stored.labels };
   }
-  const labels = detection.labels.map(({ name, color, description }) =>
-    RepositoryLabel.make({ name, color: Option.some(color), description }),
-  );
   yield* intake.labelCatalog(repository, detection.labels);
   return {
     ...unchanged,
-    labelEntityTag: detection.entityTag,
+    entityTag: detection.entityTag,
+    labels: Option.some(detection.labels),
     entityTagChanged: true,
-    confirmedLabels: Option.some(labels),
+    confirmedLabels: Option.some(detection.labels),
   };
 });
 
 /**
- * Refreshes and reconciles one repository's Board label catalog before change detection, and
- * returns the ETag to persist after Item processing. Fails on persistence errors.
+ * Refreshes and reconciles one repository's label catalog before change detection, and returns
+ * the catalog to persist after Item processing. Fails when the intake can't store the catalog.
  */
 export const synchronizeLabels = Effect.fn("PollingTriggers.synchronizeLabels")(function* (
-  intake: SourceIntake,
+  intake: TriggerIntake,
   repository: RepositoryName,
   declared: ReadonlyArray<DeclaredLabel>,
-  entityTag: Option.Option<EntityTag>,
+  stored: StoredLabelCatalog,
 ) {
   yield* Effect.annotateCurrentSpan({ repository });
-  const github = yield* GitHubPolling;
-  const labelReconciler = yield* LabelReconciler;
-  const result = yield* Effect.result(github.labels(repository, entityTag));
-  const catalog = yield* applyLabelCatalog(intake, repository, entityTag, result);
+  const github = yield* PluginGitHub;
+  const result = yield* Effect.result(github.polling.labels(repository, stored.entityTag));
+  const catalog = yield* applyLabelCatalog(intake, repository, stored, result);
   const reconciliation = yield* Option.match(catalog.confirmedLabels, {
     onNone: () => Effect.succeed(DEFERRED_RECONCILIATION),
-    onSome: (confirmed) => labelReconciler.reconcile(repository, declared, confirmed),
+    onSome: (confirmed) => reconcileLabels(github.labels, repository, declared, confirmed),
   });
   const preflight = {
-    labelEntityTag: reconciliation.catalogChanged
-      ? Option.none<EntityTag>()
-      : catalog.labelEntityTag,
+    catalog: reconciliation.catalogChanged
+      ? { entityTag: Option.none<EntityTag>(), labels: Option.some(reconciliation.labels) }
+      : { entityTag: catalog.entityTag, labels: catalog.labels },
     entityTagChanged: catalog.entityTagChanged || reconciliation.catalogChanged,
     failures: catalog.failures,
     preflightFindings: reconciliation.findings,
@@ -174,7 +140,7 @@ export const synchronizeLabels = Effect.fn("PollingTriggers.synchronizeLabels")(
   };
   if (reconciliation.catalogChanged) {
     yield* intake.labelCatalog(repository, reconciliation.labels).pipe(
-      // Provisioning may have reported failures before projection storage fails. Keep those
+      // Provisioning may have reported failures before the catalog's storage fails. Keep those
       // findings, as for a later Item failure.
       Effect.mapError((error): InterruptedRepositoryCycle => ({
         _tag: "InterruptedRepositoryCycle",
@@ -190,7 +156,7 @@ export const synchronizeLabels = Effect.fn("PollingTriggers.synchronizeLabels")(
 
 /** Returns the stream of a changed issue or pull request. */
 export const changedItemStream = (changed: ChangedItem): StreamName =>
-  changed._tag === "ChangedIssue" ? issueStream.name : pullRequestStream.name;
+  changed._tag === "ChangedIssue" ? issueStreamName : pullRequestStreamName;
 
 /**
  * Fetches a detected Item and hands it to `intake`, which stores its Board projection whether or
@@ -198,15 +164,15 @@ export const changedItemStream = (changed: ChangedItem): StreamName =>
  * fetch.
  */
 export const observeChangedItem = Effect.fn("PollingTriggers.observeChangedItem")(function* (
-  intake: SourceIntake,
+  intake: TriggerIntake,
   repository: RepositoryName,
   changed: ChangedItem,
 ) {
   yield* Effect.annotateCurrentSpan({ repository, item: changed.number });
-  const github = yield* GitHubPolling;
+  const github = yield* PluginGitHub;
   const itemKey = gitHubItemKey(repository, changed.number);
   const cycleGeneration = yield* intake.generation(itemKey);
-  const snapshot = yield* github.snapshot(repository, changed);
+  const snapshot = yield* github.polling.snapshot(repository, changed);
   const observation = yield* gitHubObservation(
     repository,
     {

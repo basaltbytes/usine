@@ -1,31 +1,24 @@
 import { assert, it } from "@effect/vitest";
-import { ManagedRepo } from "@usine/config/factory";
 import { GitHubLabelName } from "@usine/core/label";
-import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { EventId } from "@usine/core/event";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { Claimed } from "@usine/engine/engine";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
+import type { FailureStreak } from "@usine/github/failure-streaks";
 import { DateTime, Effect, Option, Ref } from "effect";
-import { TestClock } from "effect/testing";
-import { LabelPreflightFinding } from "@usine/api/needs";
 import {
   type InterruptedRepositoryCycle,
+  LabelFinding,
   latestPollAt,
-  PollCycle,
+  PollFailure,
   type RepositoryCycle,
-  RepositoryPoll,
 } from "../src/plugins/bundled/github/polling/cycle.ts";
-import { RepositoryPollFailure } from "@usine/api/needs";
-import type { FailureStreak } from "@usine/github/failure-streaks";
 import { pollAll } from "../src/plugins/bundled/github/polling/poll-all.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const sibling = RepositoryName.make("basaltbytes/sibling");
-const watched = [repository, sibling].map((name) => ({
-  repository: ManagedRepo.make({ name, tags: [], lanes: [] }),
-}));
+const watched = [repository, sibling].map((name) => ({ repository: name }));
 const submission = Claimed.make({ eventId: EventId.make("event"), runId: RunId.make("run") });
 const polled: RepositoryCycle = {
   _tag: "Polled",
@@ -37,247 +30,103 @@ const polled: RepositoryCycle = {
   nextPollAt: Option.none(),
 };
 
-const makeState = Effect.fn("test.makePollAllState")(function* () {
-  return {
-    latest: yield* Ref.make(Option.none<PollCycle>()),
-    completedPolls: yield* Ref.make<ReadonlyMap<string, RepositoryPoll>>(new Map()),
-    failureStreaks: yield* Ref.make<ReadonlyMap<string, FailureStreak<RepositoryPollFailure>>>(
-      new Map(),
-    ),
-  };
-});
+const makeStreaks = () => Ref.make<ReadonlyMap<string, FailureStreak<PollFailure>>>(new Map());
 
-it.effect(
-  "retains completion times across isolated failures and publishes attention changes once",
-  () =>
-    Effect.gen(function* () {
-      const state = yield* makeState();
-      const bus = yield* ChangeBus;
-      const failing = yield* Ref.make(false);
-      const dependencies = {
-        pollRepository: ({ repository: repo }: (typeof watched)[number]) =>
-          Effect.gen(function* () {
-            if (repo.name === repository && (yield* Ref.get(failing))) {
-              return yield* GitHubApiError.make({
-                operation: "poll-repository-changes",
-                status: Option.some(502),
-                message: "unavailable",
-              });
-            }
-            return polled;
-          }),
-        defer: () => Effect.void,
-        publish: bus.publish,
-        refused: Effect.void,
-      };
-      const first = yield* pollAll(watched, state, dependencies);
-      assert.strictEqual(first.repositories, 2);
-      assert.strictEqual(first.changedItems, 4);
-      assert.deepStrictEqual(first.submissions, [submission, submission]);
-      assert.strictEqual(first.revokedRuns, 2);
-      assert.strictEqual(first.repositoryPolls.length, 2);
-      assert.deepStrictEqual(first.failures, []);
-      assert.deepStrictEqual((yield* bus.open).history, []);
-
-      yield* Ref.set(failing, true);
-      yield* TestClock.adjust("1 minute");
-      assert.deepStrictEqual((yield* pollAll(watched, state, dependencies)).failures, []);
-      assert.deepStrictEqual((yield* pollAll(watched, state, dependencies)).failures, []);
-      const failed = yield* pollAll(watched, state, dependencies);
-      assert.strictEqual(failed.changedItems, 2);
-      assert.deepStrictEqual(failed.submissions, [submission]);
-      assert.strictEqual(failed.revokedRuns, 1);
-      assert.deepStrictEqual(
-        failed.failures.map(({ repository, errorTag }) => ({ repository, errorTag })),
-        [{ repository, errorTag: "GitHubApiError" }],
-      );
-      assert.deepStrictEqual(
-        failed.repositoryPolls.map(({ repository, completedAt }) => [
-          repository,
-          DateTime.toEpochMillis(completedAt),
-        ]),
-        [
-          [repository, 0],
-          [sibling, 60_000],
-        ],
-      );
-      const latest = yield* Ref.get(state.latest);
-      assert.deepStrictEqual(latest, Option.some(failed));
-      const notices = (yield* bus.open).history;
-      assert.deepStrictEqual(
-        notices.map(({ changes }) => changes),
-        [
-          [
-            {
-              audience: { _tag: "Repository", repository },
-              target: { kind: "attention", id: "instance" },
-            },
-          ],
-        ],
-      );
-      yield* pollAll(watched, state, dependencies);
-      assert.deepStrictEqual((yield* bus.open).history, notices);
-
-      yield* Ref.set(failing, false);
-      const recovered = yield* pollAll(watched, state, dependencies);
-      assert.deepStrictEqual(recovered.failures, []);
-      assert.strictEqual((yield* Ref.get(state.failureStreaks)).size, 0);
-      assert.strictEqual((yield* bus.open).history.length, 2);
-      const removed = yield* pollAll([], state, dependencies);
-      assert.strictEqual(removed.repositories, 0);
-      assert.deepStrictEqual(removed.repositoryPolls, []);
-    }).pipe(Effect.provide(changeBusLayer)),
-);
-
-it.effect(
-  "combines completed and interrupted preflight findings and defers the latest backoff",
-  () =>
-    Effect.gen(function* () {
-      const state = yield* makeState();
-      const finding = LabelPreflightFinding.make({
-        repository,
-        label: GitHubLabelName.make("ready"),
-        errorTag: "GitHubApiError",
-        message: "label creation failed",
-      });
-      const failure = RepositoryPollFailure.make({
-        repository,
-        errorTag: "ConfigFileError",
-        message: "invalid loop",
-      });
-      const requested = Option.some(DateTime.makeUnsafe(180_000));
-      const interrupted: InterruptedRepositoryCycle = {
-        _tag: "InterruptedRepositoryCycle",
-        error: GitHubRateLimitError.make({
-          operation: "poll-repository-changes",
-          retryAt: DateTime.makeUnsafe(120_000),
-          message: "rate limited",
-        }),
-        failures: [failure],
-        preflightFindings: [finding],
-        nextPollAt: requested,
-      };
-      const deferred = yield* Ref.make(Option.none<DateTime.Utc>());
-      const siblingFinding = LabelPreflightFinding.make({ ...finding, repository: sibling });
-      const cycle = yield* pollAll(watched, state, {
-        pollRepository: ({ repository: repo }) =>
-          repo.name === repository
-            ? Effect.fail(interrupted)
-            : Effect.succeed({
-                ...polled,
-                _tag: "RateLimited",
-                preflightFindings: [siblingFinding],
-                nextPollAt: Option.some(DateTime.makeUnsafe(60_000)),
-              } satisfies RepositoryCycle),
-        defer: (until) => Ref.update(deferred, (current) => latestPollAt([current, until])),
-        publish: () => Effect.void,
-        refused: Effect.void,
-      });
-      assert.deepStrictEqual(cycle.failures, [failure]);
-      assert.deepStrictEqual(cycle.preflightFindings, [finding, siblingFinding]);
-      assert.deepStrictEqual(cycle.nextPollAt, requested);
-      const requestedBackoff = yield* Ref.get(deferred);
-      assert.deepStrictEqual(requestedBackoff, requested);
-      assert.deepStrictEqual(
-        cycle.repositoryPolls.map(({ repository }) => repository),
-        [sibling],
-      );
-      assert.strictEqual(cycle.changedItems, 2);
-    }),
-);
-
-/** Asserts that `requests` counted `expected` access check requests. */
-const expectRequests = (requests: Ref.Ref<number>, expected: number) =>
-  Effect.map(Ref.get(requests), (count) => assert.strictEqual(count, expected));
-
-it.effect("asks for a GitHub access check once for a cycle with a refusal from GitHub", () =>
+it.effect("isolates a repository's failure and reports it after the streak rule", () =>
   Effect.gen(function* () {
-    const state = yield* makeState();
-    const requests = yield* Ref.make(0);
-    const failures = yield* Ref.make<ReadonlyArray<RepositoryPollFailure>>([]);
-    const cycle = () =>
-      pollAll(watched, state, {
-        pollRepository: ({ repository: repo }) =>
-          Effect.map(Ref.get(failures), (found) => ({
-            ...polled,
-            failures: found.map((failure) =>
-              RepositoryPollFailure.make({ ...failure, repository: repo.name }),
-            ),
-          })),
-        defer: () => Effect.void,
-        publish: () => Effect.void,
-        refused: Ref.update(requests, (count) => count + 1),
-      });
+    const streaks = yield* makeStreaks();
+    const failing = yield* Ref.make(false);
+    const dependencies = {
+      pollRepository: ({ repository: repo }: (typeof watched)[number]) =>
+        Effect.gen(function* () {
+          if (repo === repository && (yield* Ref.get(failing))) {
+            return yield* GitHubApiError.make({
+              operation: "poll-repository-changes",
+              status: Option.some(502),
+              message: "unavailable",
+            });
+          }
+          return polled;
+        }),
+      defer: () => Effect.void,
+    };
+    const first = yield* pollAll(watched, streaks, dependencies);
+    assert.strictEqual(first.repositories, 2);
+    assert.strictEqual(first.changedItems, 4);
+    assert.deepStrictEqual(first.submissions, [submission, submission]);
+    assert.strictEqual(first.revokedRuns, 2);
+    assert.deepStrictEqual(first.failures, []);
 
-    yield* cycle();
-    yield* expectRequests(requests, 0);
+    yield* Ref.set(failing, true);
+    assert.deepStrictEqual((yield* pollAll(watched, streaks, dependencies)).failures, []);
+    assert.deepStrictEqual((yield* pollAll(watched, streaks, dependencies)).failures, []);
+    const failed = yield* pollAll(watched, streaks, dependencies);
+    assert.strictEqual(failed.changedItems, 2);
+    assert.deepStrictEqual(failed.submissions, [submission]);
+    assert.strictEqual(failed.revokedRuns, 1);
+    assert.deepStrictEqual(
+      failed.failures.map(({ repository, errorTag, status }) => ({
+        repository,
+        errorTag,
+        status,
+      })),
+      [{ repository, errorTag: "GitHubApiError", status: 502 }],
+    );
 
-    yield* Ref.set(failures, [
-      RepositoryPollFailure.make({
-        repository,
-        errorTag: "ExpressionEvaluationError",
-        message: "Loop review-issue failed on issue #31",
-      }),
-    ]);
-    yield* cycle();
-    yield* expectRequests(requests, 0);
-
-    // A server error, a transport failure, and a validation error aren't refusals.
-    yield* Ref.set(failures, [
-      RepositoryPollFailure.make({
-        repository,
-        errorTag: "GitHubApiError",
-        message: "list-repository-labels: GitHub returned HTTP status 502",
-        status: 502,
-      }),
-      RepositoryPollFailure.make({
-        repository,
-        errorTag: "GitHubApiError",
-        message: "list-repository-labels: the request to GitHub failed",
-      }),
-      RepositoryPollFailure.make({
-        repository,
-        errorTag: "GitHubApiError",
-        message: "list-repository-labels: GitHub returned HTTP status 422",
-        status: 422,
-      }),
-    ]);
-    yield* cycle();
-    yield* expectRequests(requests, 0);
-
-    // Both repositories fail with 404, and the cycle asks once.
-    yield* Ref.set(failures, [
-      RepositoryPollFailure.make({
-        repository,
-        errorTag: "GitHubApiError",
-        message: "list-repository-labels: GitHub returned HTTP status 404",
-        status: 404,
-      }),
-    ]);
-    yield* cycle();
-    yield* expectRequests(requests, 1);
+    yield* Ref.set(failing, false);
+    const recovered = yield* pollAll(watched, streaks, dependencies);
+    assert.deepStrictEqual(recovered.failures, []);
+    assert.strictEqual((yield* Ref.get(streaks)).size, 0);
+    const removed = yield* pollAll([], streaks, dependencies);
+    assert.strictEqual(removed.repositories, 0);
   }),
 );
 
-it.effect("asks for a GitHub access check when a repository poll fails with a refusal", () =>
+it.effect("combines completed and interrupted label findings and defers the latest backoff", () =>
   Effect.gen(function* () {
-    const state = yield* makeState();
-    const requests = yield* Ref.make(0);
-    yield* pollAll(watched, state, {
-      pollRepository: ({ repository: repo }) =>
-        repo.name === repository
-          ? Effect.fail(
-              GitHubApiError.make({
-                operation: "poll-repository-changes",
-                status: Option.some(404),
-                message: "GitHub returned HTTP status 404",
-              }),
-            )
-          : Effect.succeed(polled),
-      defer: () => Effect.void,
-      publish: () => Effect.void,
-      refused: Ref.update(requests, (count) => count + 1),
+    const streaks = yield* makeStreaks();
+    const finding = LabelFinding.make({
+      repository,
+      label: GitHubLabelName.make("ready"),
+      errorTag: "GitHubApiError",
+      message: "label creation failed",
     });
-    yield* expectRequests(requests, 1);
+    const failure = PollFailure.make({
+      repository,
+      errorTag: "PluginError",
+      message: "the intake couldn't store the catalog",
+    });
+    const requested = Option.some(DateTime.makeUnsafe(180_000));
+    const interrupted: InterruptedRepositoryCycle = {
+      _tag: "InterruptedRepositoryCycle",
+      error: GitHubRateLimitError.make({
+        operation: "poll-repository-changes",
+        retryAt: DateTime.makeUnsafe(120_000),
+        message: "rate limited",
+      }),
+      failures: [failure],
+      preflightFindings: [finding],
+      nextPollAt: requested,
+    };
+    const deferred = yield* Ref.make(Option.none<DateTime.Utc>());
+    const siblingFinding = LabelFinding.make({ ...finding, repository: sibling });
+    const cycle = yield* pollAll(watched, streaks, {
+      pollRepository: ({ repository: repo }) =>
+        repo === repository
+          ? Effect.fail(interrupted)
+          : Effect.succeed({
+              ...polled,
+              _tag: "RateLimited",
+              preflightFindings: [siblingFinding],
+              nextPollAt: Option.some(DateTime.makeUnsafe(60_000)),
+            } satisfies RepositoryCycle),
+      defer: (until) => Ref.update(deferred, (current) => latestPollAt([current, until])),
+    });
+    assert.deepStrictEqual(cycle.failures, [failure]);
+    assert.deepStrictEqual(cycle.preflightFindings, [finding, siblingFinding]);
+    assert.deepStrictEqual(cycle.nextPollAt, requested);
+    const requestedBackoff = yield* Ref.get(deferred);
+    assert.deepStrictEqual(requestedBackoff, requested);
+    assert.strictEqual(cycle.changedItems, 2);
   }),
 );

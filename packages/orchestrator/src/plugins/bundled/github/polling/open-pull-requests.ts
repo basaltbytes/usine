@@ -4,9 +4,9 @@ import {
   BaseRefName,
   type ChangedItem,
   ChangedPullRequest,
-  GitHubPolling,
   type PayloadSnapshot,
 } from "@usine/github/polling";
+import { PluginGitHub } from "@usine/github/plugin";
 import { type Brand, Array as Arr, Effect, Option, Result, Schema } from "effect";
 import { repositoryFailureLogFields } from "./cycle.ts";
 
@@ -79,8 +79,10 @@ const readBaseRef = Effect.fn("PollingTriggers.readBaseRef")(function* (
   pullRequests: ReadonlyArray<number>,
 ) {
   yield* Effect.annotateCurrentSpan({ repository, baseRefName });
-  const github = yield* GitHubPolling;
-  const result = yield* Effect.result(github.baseRefHead(repository, baseRefName, recorded));
+  const github = yield* PluginGitHub;
+  const result = yield* Effect.result(
+    github.polling.baseRefHead(repository, baseRefName, recorded),
+  );
   if (Result.isFailure(result)) {
     const error = result.failure;
     // A rate limit interrupts the repository cycle, as for every other request, so the poll backs off.
