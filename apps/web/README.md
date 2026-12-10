@@ -475,7 +475,7 @@ Board cards use compact run summaries and aggregate counts and usage. The task l
 
 ## Data updates
 
-One server-sent events connection invalidates scoped queries. Disconnected screens revalidate active reads every minute and show connection status in the refresh indicator. Navigation uses compact task identities; attention, boards, workers, and task run history have separate queries. Settled lanes load 50 cards per page, and task run histories load 25 runs per page. Long lists virtualize their rows. Route intent preloading fetches task and run pages on hover or focus. See [Change notices](../../docs/architecture/operator-surfaces.mdx#change-notices).
+One server-sent events connection invalidates scoped queries. Each query with a `refreshLabel` names, in `meta.read`, the contract read it makes (a key of the `staleness` table of `@usine/api/changes`, such as `operator.detail`) and the path parameters that the table's rules name; `invalidateChanges` (`src/lib/changes.ts`) refreshes the queries that the table makes stale, and the UTC day rollover refreshes the reads that declare it. The web holds no rule of its own. Disconnected screens revalidate active reads every minute and show connection status in the refresh indicator. Navigation uses compact task identities; attention, boards, workers, and task run history have separate queries. Settled lanes load 50 cards per page, and task run histories load 25 runs per page. Long lists virtualize their rows. Route intent preloading fetches task and run pages on hover or focus. See [Change notices](../../docs/architecture/operator-surfaces.mdx#change-notices).
 
 ## Operator records
 

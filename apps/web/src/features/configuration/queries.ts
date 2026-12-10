@@ -1,4 +1,3 @@
-import { changes } from "~/lib/query-changes";
 import type { WorkerName } from "@usine/core/worker";
 import type { RepositoryName } from "@usine/core/repository";
 import {
@@ -50,7 +49,7 @@ export const upgradeQuery = () =>
   queryOptions({
     queryKey: ["upgrade"] as const,
     queryFn: () => api((client) => client.upgradeStatus({})),
-    meta: { refreshLabel: "Upgrades", changes: changes.kind("configuration") },
+    meta: { refreshLabel: "Upgrades", read: { operation: "operator.upgradeStatus" } },
     staleTime: 30_000,
     retry: 3,
   });
@@ -60,7 +59,7 @@ const configurationEditorKeys = ["configuration-editor"] as const;
 export const entityQuery = (key: ConfigurationEntityKey) =>
   queryOptions({
     queryKey: [...configurationEditorKeys, "entity", key.kind, key.identifier],
-    meta: { refreshLabel: "Configuration", changes: changes.kind("configuration") },
+    meta: { refreshLabel: "Configuration", read: { operation: "operator.configurationEntity" } },
     queryFn: () => api((client) => client.configurationEntity({ params: key })),
   });
 
@@ -71,7 +70,7 @@ export const entityQuery = (key: ConfigurationEntityKey) =>
 export const revisionsQuery = (key?: ConfigurationEntityKey, project?: ProjectId) =>
   infiniteQueryOptions({
     queryKey: [...configurationEditorKeys, "history", key?.kind, key?.identifier, project],
-    meta: { refreshLabel: "Configuration", changes: changes.kind("configuration") },
+    meta: { refreshLabel: "Configuration", read: { operation: "operator.configurationRevisions" } },
     initialPageParam: undefined,
     queryFn: ({ pageParam }: { readonly pageParam: ConfigurationRevisionNumber | undefined }) => {
       const filter = project === undefined ? { ...key } : { ...key, project };
@@ -90,7 +89,7 @@ export const revisionsQuery = (key?: ConfigurationEntityKey, project?: ProjectId
 export const latestRevisionQuery = (key: ConfigurationEntityKey) =>
   queryOptions({
     queryKey: [...configurationEditorKeys, "latest-revision", key.kind, key.identifier],
-    meta: { refreshLabel: "Configuration", changes: changes.kind("configuration") },
+    meta: { refreshLabel: "Configuration", read: { operation: "operator.configurationRevisions" } },
     queryFn: () => api((client) => client.configurationRevisions({ query: { ...key, limit: 1 } })),
   });
 
@@ -301,7 +300,10 @@ export const configurationWritesQuery = () =>
     queryFn: () => api((client) => client.configurationWrites({})),
     refetchInterval: 1000,
     staleTime: 0,
-    meta: { refreshLabel: "Configuration saves", changes: changes.kind("configuration") },
+    meta: {
+      refreshLabel: "Configuration saves",
+      read: { operation: "operator.configurationWrites" },
+    },
   });
 
 export const configurationHeadQuery = () =>
@@ -315,5 +317,5 @@ export const workersQuery = () =>
     queryKey: ["configuration", "workers"] as const,
     queryFn: () => api((client) => client.workers()),
     staleTime: 30_000,
-    meta: { refreshLabel: "Workers", changes: changes.kind("configuration", "worker") },
+    meta: { refreshLabel: "Workers", read: { operation: "operator.workers" } },
   });

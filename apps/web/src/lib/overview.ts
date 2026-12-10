@@ -1,4 +1,3 @@
-import { changes } from "~/lib/query-changes";
 import { ProjectId, repositoryProjectSlug } from "@usine/core/project";
 import { queryOptions } from "@tanstack/react-query";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
@@ -60,7 +59,7 @@ export const overviewQuery = () =>
     queryKey: ["overview"] as const,
     queryFn: () => api((client) => client.overview(), "shell"),
     staleTime: 60_000,
-    meta: { refreshLabel: "Overview", changes: changes.kind("navigation", "configuration") },
+    meta: { refreshLabel: "Overview", read: { operation: "operator.overview:shell" } },
   });
 
 export const projectId = (project: ProjectView): ProjectId =>
@@ -81,7 +80,7 @@ export const searchQuery = () =>
     staleTime: 60_000,
     meta: {
       refreshLabel: "Search",
-      changes: changes.kind("project", "configuration", "navigation"),
+      read: { operation: "operator.overview:full" },
     },
   });
 
@@ -91,5 +90,5 @@ export const attentionQuery = () =>
     queryKey: ["overview", "attention"] as const,
     queryFn: () => api((client) => client.overview(), "attention"),
     staleTime: 30_000,
-    meta: { refreshLabel: "Needs attention", changes: changes.kind("attention") },
+    meta: { refreshLabel: "Needs attention", read: { operation: "operator.overview:attention" } },
   });

@@ -1,3 +1,4 @@
+import { StaleOn } from "./changes.ts";
 import { GitHubIdentityKind } from "@usine/core/github-identity";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
@@ -115,6 +116,7 @@ export const SetupApi = HttpApiGroup.make("setup")
   .annotate(OpenApi.Title, "Setup")
   .add(
     HttpApiEndpoint.get("status", "/api/setup", { success: SetupState, error })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Read setup progress")
       .annotate(
         OpenApi.Description,
@@ -144,6 +146,7 @@ export const SetupApi = HttpApiGroup.make("setup")
       query: Schema.Struct({ state: Schema.String, code: Schema.String }),
       success: HttpApiSchema.Empty(302),
     })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Complete GitHub App creation")
       .annotate(
         OpenApi.Description,
@@ -175,6 +178,7 @@ export const SetupApi = HttpApiGroup.make("setup")
       success: Schema.Struct({ ready: Schema.Boolean }),
       error,
     })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Check runtime readiness")
       .annotate(OpenApi.Description, "Returns true when the instance serves the active runtime."),
   )

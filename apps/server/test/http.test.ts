@@ -21,7 +21,7 @@ import { Setup } from "../src/setup/control.ts";
 import { AuthApi } from "@usine/api/auth";
 import { securityMiddleware } from "../src/security.ts";
 import { registerSchema, unregisterSchema, validate } from "@hyperjump/json-schema/openapi-3-1";
-import { operationPermission, operatorOpenApi } from "../src/openapi.ts";
+import { operationPermission, operatorOpenApi, STALE_ON_EXTENSION } from "../src/openapi.ts";
 import { ProjectId } from "@usine/core/project";
 import { Project } from "@usine/config/project";
 import { authenticatedRoutes } from "../src/auth/http.ts";
@@ -140,7 +140,7 @@ import {
 import { OperatorApi, OperatorHttpError } from "@usine/api/operator";
 import { Context, DateTime, Effect, Layer, Option, Redacted, Schema, FileSystem } from "effect";
 import { HttpClient, HttpClientRequest, HttpRouter, FetchHttpClient } from "effect/http";
-import { HttpApiClient } from "effect/http-api";
+import { HttpApiClient, type OpenApi } from "effect/http-api";
 import { beforeAll, afterAll, assert, describe, it } from "@effect/vitest";
 import { boundedDesk, projectSummary, summaryOverview, taskSummary } from "../src/changes/reads.ts";
 import { Port, SERVER_HOST } from "../src/cli.ts";
@@ -601,6 +601,8 @@ it.live(
           assert.property(operation, "summary", `${method} ${path}`);
           assert.property(operation, "description", `${method} ${path}`);
           assert.isTrue(Option.isSome(operationPermission(operation)), `${method} ${path}`);
+          if (method === "get") assert.property(operation, STALE_ON_EXTENSION, `${method} ${path}`);
+          else assert.notProperty(operation, STALE_ON_EXTENSION, `${method} ${path}`);
           return [`${method.toUpperCase()} ${path}`];
         }),
       );
@@ -616,6 +618,27 @@ it.live(
       const createToken = generated.paths["/api/tokens"]?.post;
       assert.deepEqual(approve && operationPermission(approve), Option.some("operate"));
       assert.deepEqual(createToken && operationPermission(createToken), Option.some("tokens"));
+      const staleOnOf = (operation: OpenApi.OpenAPISpecOperation | undefined) =>
+        Object.entries(operation ?? {}).find(([key]) => key === STALE_ON_EXTENSION)?.[1];
+      assert.deepEqual(staleOnOf(generated.paths["/api/runs/{runId}"]?.get), {
+        on: [{ kind: "run", param: "runId" }, { kind: "configuration" }],
+        utcDayRollover: false,
+      });
+      assert.deepEqual(staleOnOf(generated.paths["/api/auth/session"]?.get), {
+        on: [],
+        utcDayRollover: false,
+      });
+      assert.deepEqual(staleOnOf(generated.paths["/api/overview"]?.get), {
+        views: {
+          shell: { on: [{ kind: "navigation" }, { kind: "configuration" }], utcDayRollover: false },
+          attention: { on: [{ kind: "attention" }], utcDayRollover: false },
+          full: {
+            on: [{ kind: "project" }, { kind: "configuration" }, { kind: "navigation" }],
+            utcDayRollover: false,
+          },
+        },
+        withoutView: "full",
+      });
       assert.deepEqual(generated.paths["/api/overview"]?.get?.security, [
         { bearer: [] },
         { session: [] },

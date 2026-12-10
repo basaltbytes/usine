@@ -1,4 +1,5 @@
 import { DocumentationApi, UsineApi } from "@usine/api";
+import { declaredStaleness } from "@usine/api/changes";
 import { AuthApi, AuthenticationError } from "@usine/api/auth";
 import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
@@ -30,6 +31,14 @@ export type OperationPermission = typeof OperationPermission.Type;
 
 /** The OpenAPI extension that names the permission of an operation. */
 export const PERMISSION_EXTENSION = "x-usine-permission";
+
+/**
+ * The OpenAPI extension that declares, on each GET operation, which change notices make its answer
+ * stale: `"never"`, `{ on, utcDayRollover }`, or for a read with views, `{ views, withoutView }`.
+ */
+export const STALE_ON_EXTENSION = "x-usine-stale-on";
+
+const staleOnByOperation = declaredStaleness(UsineApi);
 
 /** Reads the permission extension of a published operation. */
 export const operationPermission = (operation: OpenApi.OpenAPISpecOperation) =>
@@ -123,6 +132,8 @@ export const operatorOpenApi = () => {
       const permission = operationPermissions.get(operation.operationId);
       if (permission !== undefined)
         Object.assign(operation, { [PERMISSION_EXTENSION]: permission });
+      const staleOn = staleOnByOperation.get(operation.operationId);
+      if (staleOn !== undefined) Object.assign(operation, { [STALE_ON_EXTENSION]: staleOn });
       addForbiddenResponse(
         operation,
         CrossSiteRequestError,

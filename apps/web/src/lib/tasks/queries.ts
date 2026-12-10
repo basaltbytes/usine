@@ -1,4 +1,3 @@
-import { changes } from "~/lib/query-changes";
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import type { ItemNumber } from "@usine/core/item";
 import type { ProjectId } from "@usine/core/project";
@@ -16,7 +15,7 @@ export const projectTasksQuery = (project: ProjectId) =>
     meta: {
       refreshLabel: "Tasks",
       projectId: project,
-      changes: changes.any(changes.project(project), changes.kind("configuration")),
+      read: { operation: "operator.project", params: { project } },
     },
   });
 
@@ -29,7 +28,7 @@ export const taskQuery = (repository: RepositoryName, number: ItemNumber) => {
     staleTime: 30_000,
     meta: {
       refreshLabel: "Task",
-      changes: changes.repository(repository),
+      read: { operation: "operator.task", params: { owner, repository: name } },
     },
   });
 };
@@ -41,7 +40,7 @@ export const taskHistoryQuery = (repository: RepositoryName, number: ItemNumber)
     staleTime: 30_000,
     meta: {
       refreshLabel: "Task",
-      changes: changes.repository(repository),
+      read: { operation: "operator.task", params: { owner, repository: name } },
     },
     queryKey: ["task", repository, number, "history"] as const,
     queryFn: () =>
@@ -59,6 +58,9 @@ export const itemQuery = (repository: RepositoryName, number: ItemNumber) => {
         client.item({ params: { owner, repository: name, item: number }, query: {} }),
       ),
     staleTime: 30_000,
-    meta: { refreshLabel: "Task", changes: changes.repository(repository) },
+    meta: {
+      refreshLabel: "Task",
+      read: { operation: "operator.item", params: { owner, repository: name } },
+    },
   });
 };
