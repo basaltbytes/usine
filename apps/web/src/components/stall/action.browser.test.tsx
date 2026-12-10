@@ -16,7 +16,7 @@ import {
 } from "@usine/api/run";
 import { BoardItemLink } from "@usine/api/board";
 import { ConfigurationHeldView, RunFailedView, StalledItemView } from "@usine/api/desk";
-import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
+import { GitHubItemKey } from "@usine/core/item";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";

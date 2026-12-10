@@ -48,7 +48,7 @@ import {
   RunFailedView,
 } from "@usine/api/desk";
 import { LoopView, ProjectView } from "@usine/api/overview";
-import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
+import { GitHubItemKey } from "@usine/core/item";
 import { Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";

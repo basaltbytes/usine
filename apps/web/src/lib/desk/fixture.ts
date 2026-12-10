@@ -80,7 +80,7 @@ import {
   WorkerQueueWaitView,
   WorkerUtilizationView,
 } from "@usine/api/statistics";
-import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
+import { GitHubItemKey } from "@usine/core/item";
 import { Schema } from "effect";
 
 const deskRepository = RepositoryName.make("basaltbytes/usine");

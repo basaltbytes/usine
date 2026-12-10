@@ -32,7 +32,7 @@ import {
 } from "@usine/api/board";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { TaskCommentView, TaskItemView, TaskLaneView, TaskView } from "@usine/api/task";
-import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
+import { GitHubItemKey } from "@usine/core/item";
 import { Option, Schema } from "effect";
 import { taskUsageOf } from "~/lib/projects/fixture";
 

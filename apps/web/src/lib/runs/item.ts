@@ -2,7 +2,7 @@ import type { LaneItemState, SettledItemState } from "@usine/config/board";
 import type { ItemNumber } from "@usine/core/item";
 import type { TaskIdentityView, FactoryOverview } from "@usine/api/overview";
 import type { RunView } from "@usine/api/run";
-import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
+import { GitHubItemKey } from "@usine/core/item";
 import { Option, Schema } from "effect";
 import { cardIdentity, pullRequestAt, taskCard } from "~/components/item/identity";
 import type { ItemRef } from "~/components/item/mark";

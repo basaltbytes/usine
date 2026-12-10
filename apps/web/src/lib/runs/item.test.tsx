@@ -69,7 +69,7 @@ import {
 } from "@usine/api/board";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { TranscriptEventView } from "@usine/api/transcript";
-import { GitHubItemKey } from "@usine/orchestrator/polling-triggers";
+import { GitHubItemKey } from "@usine/core/item";
 import { DateTime, Option, Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
