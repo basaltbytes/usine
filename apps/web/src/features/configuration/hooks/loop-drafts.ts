@@ -31,6 +31,7 @@ import type { FlowLane } from "~/features/configuration/lib/flow/lanes";
 import type { DraftFailure, SaveResult } from "~/features/configuration/lib/flow/save";
 import { entityQuery, useSaveEntities } from "~/features/configuration/queries";
 import { flowCopy, type FlowCounts } from "~/features/configuration/strings";
+import { useStreams } from "~/lib/configuration/capabilities";
 import { configurationQuery } from "~/lib/configuration/queries";
 
 const failureOf = (result: SaveResult): DraftFailure | null =>
@@ -89,13 +90,14 @@ export const useLoopDrafts = (project: ProjectId) => {
   const [lanes, setLanes] = useState<LanesDraft | null>(null);
   const [created, setCreated] = useState(0);
   const [summary, setSummary] = useState<string | null>(null);
+  const streams = useStreams();
   const edit = (stored: StoredLoop, change: DraftChange) => {
     setSummary(null);
     setDrafts((current) =>
       withDraft(
         current,
         stored.loop.name,
-        editDraft(current.get(stored.loop.name), stored, change),
+        editDraft(current.get(stored.loop.name), stored, change, streams),
       ),
     );
   };
@@ -115,7 +117,7 @@ export const useLoopDrafts = (project: ProjectId) => {
   };
   const save = () => {
     const before = countsOf(drafts, labels, lanes);
-    write.mutate(flowSaves(project, labels, lanes, [...drafts.values()]), {
+    write.mutate(flowSaves(project, labels, lanes, [...drafts.values()], streams), {
       onSuccess: (results) => {
         const loops = loopsAfterSave(drafts, results);
         const nextLabels = labelsAfterSave(labels, results);
@@ -149,7 +151,7 @@ export const useLoopDrafts = (project: ProjectId) => {
     void client.fetchQuery({ ...entityQuery(entityKey("loop", loop)), staleTime: 0 }).then(
       (read) => {
         setSummary(null);
-        setDrafts((current) => withDraft(current, loop, reloadedDraft(read, renames)));
+        setDrafts((current) => withDraft(current, loop, reloadedDraft(read, renames, streams)));
       },
       // The conflict's own read of the loop shows the error, and the draft stays as it was.
       () => undefined,
@@ -172,7 +174,7 @@ export const useLoopDrafts = (project: ProjectId) => {
         });
         if (rename === null || rename.saved) return;
         const back = { from: rename.to, to: rename.from };
-        setDrafts((current) => renameInDrafts(current, back));
+        setDrafts((current) => renameInDrafts(current, back, streams));
         setLanes((current) => revertLanes(current, rename));
       },
       () => undefined,

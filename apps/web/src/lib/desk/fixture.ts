@@ -401,13 +401,13 @@ export const deskFixture = (now: number) => {
     loops: [
       LoopView.make({
         name: LoopName.make("start-dev"),
-        trigger: "issue",
+        trigger: "github.issue",
         agent: AgentName.make("developer"),
         paused: false,
       }),
       LoopView.make({
         name: LoopName.make("review-fix"),
-        trigger: "pr",
+        trigger: "github.pr",
         agent: AgentName.make("reviewer"),
         paused: true,
       }),

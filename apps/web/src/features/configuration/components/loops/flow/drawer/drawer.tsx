@@ -17,7 +17,7 @@ import type { DraftFailure } from "~/features/configuration/lib/flow/save";
 import { useLoopCheck } from "~/features/configuration/hooks/loop-check";
 import { rejectionMessage } from "~/lib/api";
 import { flowCopy } from "~/features/configuration/strings";
-import { triggerLabel } from "~/lib/strings";
+import { itemKindLabel } from "~/lib/strings";
 import {
   messagesAt,
   useFlow,
@@ -183,10 +183,10 @@ export const LoopDrawer = ({
             >
               {shortName(entry.loop.name)}
             </h2>
-            <TextTooltip text={flowCopy.runsOn(entry.loop.stream)}>
+            <TextTooltip text={flowCopy.runsOn(entry.loop.kind)}>
               <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                <ItemKindIcon kind={entry.loop.stream} label={null} />
-                {triggerLabel(entry.loop.stream)}
+                <ItemKindIcon kind={entry.loop.kind} label={null} />
+                {itemKindLabel(entry.loop.kind)}
               </span>
             </TextTooltip>
             <Button

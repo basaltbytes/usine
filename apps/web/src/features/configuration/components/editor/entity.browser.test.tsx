@@ -1019,7 +1019,7 @@ it("saves a loop trigger that starts on declared labels without a condition", as
   const [request] = await commands.configurationEditorRequests();
   expect(request).toMatchObject({
     method: "PUT",
-    payload: { value: { trigger: { on: "issue", label: ["ready"] } } },
+    payload: { value: { trigger: { on: "github.issue", label: ["ready"] } } },
   });
   expect(request?.payload).not.toHaveProperty("value.trigger.if");
   expect(request?.payload).not.toHaveProperty("value.trigger.without");
@@ -1046,7 +1046,7 @@ it("saves the labels chosen under Without as the trigger's without list", async 
   expect(request).toMatchObject({
     method: "PUT",
     payload: {
-      value: { trigger: { on: "issue", if: 'item.state == "OPEN"', without: ["ready"] } },
+      value: { trigger: { on: "github.issue", if: 'item.state == "OPEN"', without: ["ready"] } },
     },
   });
   expect(request?.payload).not.toHaveProperty("value.trigger.label");
@@ -1089,7 +1089,7 @@ it("offers a check run only on a pull request loop and saves the name it's given
   await button("Continue").click();
   const check = page.getByRole("textbox", { name: "Check run", exact: true });
   await expect.element(check).not.toBeInTheDocument();
-  await page.getByRole("combobox", { name: "Stream", exact: true }).selectOptions("pr");
+  await page.getByRole("combobox", { name: "Stream", exact: true }).selectOptions("github.pr");
   await check.fill("usine/walkthrough");
   await page
     .getByRole("textbox", { name: "Prompt (Markdown)", exact: true })
@@ -1097,7 +1097,7 @@ it("offers a check run only on a pull request loop and saves the name it's given
   await button("Save").click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
   const [request] = await commands.configurationEditorRequests();
-  expect(request?.payload).toHaveProperty("value.trigger.on", "pr");
+  expect(request?.payload).toHaveProperty("value.trigger.on", "github.pr");
   expect(request?.payload).toHaveProperty("value.check", {
     _tag: "Some",
     value: "usine/walkthrough",
@@ -1110,16 +1110,16 @@ it("drops the check run of a loop that switches from pull requests to issues", a
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("draft-loop");
   await button("Continue").click();
   const stream = page.getByRole("combobox", { name: "Stream", exact: true });
-  await stream.selectOptions("pr");
+  await stream.selectOptions("github.pr");
   await page.getByRole("textbox", { name: "Check run", exact: true }).fill("usine/walkthrough");
-  await stream.selectOptions("issue");
+  await stream.selectOptions("github.issue");
   await page
     .getByRole("textbox", { name: "Prompt (Markdown)", exact: true })
     .fill("Walk through {{ item.title }}.");
   await button("Save").click();
   await expect.poll(async () => (await commands.configurationEditorRequests()).length).toBe(1);
   const [request] = await commands.configurationEditorRequests();
-  expect(request?.payload).toHaveProperty("value.trigger.on", "issue");
+  expect(request?.payload).toHaveProperty("value.trigger.on", "github.issue");
   expect(request?.payload).toHaveProperty("value.check", { _tag: "None" });
 });
 

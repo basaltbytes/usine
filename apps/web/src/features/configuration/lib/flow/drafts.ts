@@ -1,5 +1,6 @@
 import type { GitHubLabelName } from "@usine/core/label";
 import type { LoopName } from "@usine/core/loop";
+import type { StreamView } from "@usine/orchestrator/operator";
 import type { ConfigurationEntityView } from "@usine/orchestrator/operator/http";
 import { Result, type Schema } from "effect";
 import { withField } from "~/features/configuration/lib/forms";
@@ -33,13 +34,17 @@ type DraftForm = { readonly value: Schema.JsonObject; readonly loop: FlowLoop };
  * longer reads as an issue or pull request loop, such as one with a blank prompt, keeps the last
  * loop that it read as, so that the canvas and the label editors stay.
  */
-const applyChange = ({ value, loop }: DraftForm, change: DraftChange): DraftForm => {
+const applyChange = (
+  { value, loop }: DraftForm,
+  change: DraftChange,
+  streams: ReadonlyArray<StreamView>,
+): DraftForm => {
   if (change._tag === "Labels") {
     const next = applyEdit(loop, change.edit);
     return { value: writeFlowLoop(value, next), loop: next };
   }
   const next = withField(value, change.path, change.value);
-  const read = readFlowLoop(next);
+  const read = readFlowLoop(next, streams);
   return {
     value: next,
     loop: Result.isSuccess(read) && read.success !== null ? read.success : loop,
@@ -48,12 +53,14 @@ const applyChange = ({ value, loop }: DraftForm, change: DraftChange): DraftForm
 
 /**
  * Returns the draft of `stored` after `change`, or `null` when the loop no longer differs from its
- * read. A draft that a save found stale stays, with its failure, until it is reloaded.
+ * read. A draft that a save found stale stays, with its failure, until it is reloaded. `streams`
+ * tells which stream a changed `trigger.on` names.
  */
 export const editDraft = (
   draft: LoopDraft | undefined,
   stored: StoredLoop,
   change: DraftChange,
+  streams: ReadonlyArray<StreamView>,
 ): LoopDraft | null => {
   const current = draft ?? {
     ...stored,
@@ -61,7 +68,7 @@ export const editDraft = (
     failure: null,
   };
   const stale = current.failure?._tag === "Stale" ? current.failure : null;
-  const next = { ...current, ...applyChange(current, change), failure: stale };
+  const next = { ...current, ...applyChange(current, change, streams), failure: stale };
   return stale === null && sameJson(next.value, current.read.value) ? null : next;
 };
 
@@ -81,12 +88,13 @@ const renameChange = ({ from, to }: Rename): DraftChange => ({
 export const reloadedDraft = (
   read: ConfigurationEntityView,
   renames: ReadonlyArray<Rename>,
+  streams: ReadonlyArray<StreamView>,
 ): LoopDraft | null => {
-  const loop = readFlowLoop(read.value);
+  const loop = readFlowLoop(read.value, streams);
   if (Result.isFailure(loop) || loop.success === null) return null;
   const stored = { read, loop: loop.success };
   return renames.reduce<LoopDraft | null>(
-    (draft, rename) => editDraft(draft ?? undefined, stored, renameChange(rename)),
+    (draft, rename) => editDraft(draft ?? undefined, stored, renameChange(rename), streams),
     null,
   );
 };
@@ -98,10 +106,11 @@ export const reloadedDraft = (
 export const renameInDrafts = (
   drafts: ReadonlyMap<LoopName, LoopDraft>,
   rename: Rename,
+  streams: ReadonlyArray<StreamView>,
 ): ReadonlyMap<LoopName, LoopDraft> =>
   new Map(
     [...drafts].flatMap(([name, draft]) => {
-      const next = editDraft(draft, draft, renameChange(rename));
+      const next = editDraft(draft, draft, renameChange(rename), streams);
       return next === null ? [] : [[name, next] as const];
     }),
   );

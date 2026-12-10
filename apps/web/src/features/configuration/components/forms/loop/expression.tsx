@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import type { Stream } from "@usine/config/trigger";
+import type { Environment } from "@usine/core/expression";
 import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
 import {
@@ -15,21 +15,22 @@ import { PayloadFieldsHint } from "./payload-fields";
 type ExpressionFieldProps = FormFieldsProps & {
   readonly path: string;
   readonly label: string;
-  readonly stream: Stream;
+  /** The CEL environment of the loop's stream, or `undefined` until the streams load. */
+  readonly environment: Environment | undefined;
   /** Text before the hint about fields, such as the values the field takes. */
   readonly hint?: string;
   /** One line high, for an expression that is often a number. */
   readonly short?: boolean;
 };
 
-/** A CEL expression, with the payload fields of `stream` to insert at the cursor. */
+/** A CEL expression, with the payload fields of `environment` to insert at the cursor. */
 export const ExpressionField = ({
   value,
   onChange,
   problems,
   path,
   label,
-  stream,
+  environment,
   hint,
   short = false,
 }: ExpressionFieldProps) => {
@@ -65,7 +66,7 @@ export const ExpressionField = ({
       />
       <PayloadFieldsHint
         id={`${id}-help`}
-        stream={stream}
+        environment={environment}
         open={open}
         onOpenChange={setOpen}
         prefix={completionAt(text, cursor).prefix}

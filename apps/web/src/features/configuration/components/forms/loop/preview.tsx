@@ -14,6 +14,8 @@ import { Button } from "~/components/ui/button";
 import { Table, TableBody, TableCell, TableRow } from "~/components/ui/table";
 import { loopPreviewQuery } from "~/features/configuration/queries";
 import { loopFormCopy } from "~/features/configuration/strings";
+import { useStream } from "~/lib/configuration/capabilities";
+import { streamLabel } from "~/lib/strings";
 
 type LoopPreviewProps = { readonly name: LoopName; readonly value: Schema.Json };
 export const LoopPreview = ({ name, value }: LoopPreviewProps) => {
@@ -25,6 +27,7 @@ export const LoopPreview = ({ name, value }: LoopPreviewProps) => {
       LoopPreviewRequest.make(itemKey === undefined ? input : { ...input, itemKey }),
     ),
   );
+  const stream = useStream(preview.data?.stream);
   if (preview.isPending) return <p role="status">{loopFormCopy.previewing}</p>;
   if (preview.isError) return <ErrorAlert message={preview.error.message} />;
   const data = preview.data;
@@ -33,8 +36,8 @@ export const LoopPreview = ({ name, value }: LoopPreviewProps) => {
       <h3 className="font-semibold" aria-live="polite">
         {loopFormCopy.count(data.total, data.items.length)}
       </h3>
-      {data.stream === "schedule" ? (
-        <p>{loopFormCopy.schedule}</p>
+      {stream?.subject === "none" ? (
+        <p>{loopFormCopy.noItems(streamLabel(stream))}</p>
       ) : (
         data.total === 0 && <p>{loopFormCopy.empty}</p>
       )}

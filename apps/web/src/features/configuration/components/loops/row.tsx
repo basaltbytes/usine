@@ -8,7 +8,8 @@ import { type PauseLoop } from "~/features/configuration/components/loops/list";
 import { PauseButton } from "~/features/configuration/components/loops/pause-button";
 import { OpeningRow, rowLinkClass } from "~/components/opening-row";
 import { approvalLabel, triggerConditionEntries } from "~/features/configuration/strings";
-import { triggerLabel } from "~/lib/strings";
+import { useStream } from "~/lib/configuration/capabilities";
+import { streamLabel } from "~/lib/strings";
 import { TextTooltip } from "~/components/text-tooltip";
 
 type LoopRowProps = {
@@ -24,6 +25,7 @@ export const LoopRow = ({ loop, pause, project }: LoopRowProps) => {
     .join(" · ");
   const navigate = useNavigate();
   const params = loopParams(loop.name, project);
+  const stream = useStream(loop.stream);
   return (
     <OpeningRow open={() => void navigate({ to: "/projects/$project/loops/$loop", params })}>
       <TableCell size="roomy">
@@ -36,7 +38,7 @@ export const LoopRow = ({ loop, pause, project }: LoopRowProps) => {
           {loop.name.split("/").at(-1)}
         </Link>
       </TableCell>
-      <TableCell>{triggerLabel(loop.stream)}</TableCell>
+      <TableCell>{stream === undefined ? loop.stream : streamLabel(stream)}</TableCell>
       <FillCell className="hidden lg:table-cell">
         <TextTooltip text={trigger} repeats>
           <code className="block truncate font-mono text-xs text-muted-foreground ligatures-none">

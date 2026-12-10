@@ -6,6 +6,7 @@ import { Fact, Facts, Unset } from "~/features/configuration/components/section"
 import { approvalLabel, permissionsLabel } from "~/features/configuration/strings";
 import { BrainLine } from "~/components/brain-line";
 import { useShowsView } from "~/hooks/use-web-pages";
+import { useStream } from "~/lib/configuration/capabilities";
 
 const labelMoments = [
   { key: "onStart", label: "When an attempt starts" },
@@ -51,6 +52,7 @@ type LoopFactsProps = {
 export const LoopFacts = ({ loop, configuration }: LoopFactsProps) => {
   const project = configuration.projects.find((project) => loop.name.startsWith(`${project.id}/`));
   const agent = configuration.agents.find(({ name }) => name === loop.agent);
+  const stream = useStream(loop.stream);
   // The essential pages hide the project's Settings and the agent pages, so the names aren't links.
   const linked = useShowsView("configuration");
   return (
@@ -112,7 +114,7 @@ export const LoopFacts = ({ loop, configuration }: LoopFactsProps) => {
         <Unset>runs per item before a reset</Unset>
       </Fact>
       <Fact label="Permissions">{permissionsLabel[loop.permissions]}</Fact>
-      {loop.stream === "pr" && (
+      {stream?.loopKeys.includes("check") === true && (
         <Fact label="Check run">
           {loop.check === null ? (
             <Unset>None</Unset>

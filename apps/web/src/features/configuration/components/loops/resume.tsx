@@ -13,6 +13,8 @@ import {
 import { entityKey } from "~/features/configuration/lib/entities";
 import { entityQuery, loopPreviewQuery } from "~/features/configuration/queries";
 import { loopFormCopy } from "~/features/configuration/strings";
+import { useStream } from "~/lib/configuration/capabilities";
+import { streamLabel } from "~/lib/strings";
 import type { PauseLoop } from "./list";
 
 type ResumeLoopProps = {
@@ -26,6 +28,7 @@ export const ResumeLoop = ({ name, pause, close }: ResumeLoopProps) => {
     ...loopPreviewQuery(LoopPreviewRequest.make({ name, value: entity.data?.value ?? null })),
     enabled: entity.isSuccess && !entity.isFetching,
   });
+  const stream = useStream(preview.data?.stream);
   const ready = entity.isSuccess && !entity.isFetching && preview.isSuccess && !preview.isFetching;
   return (
     <Dialog
@@ -48,7 +51,7 @@ export const ResumeLoop = ({ name, pause, close }: ResumeLoopProps) => {
         {ready && (
           <div className="space-y-2">
             <p>{loopFormCopy.count(preview.data.total, preview.data.total)}</p>
-            {preview.data.stream === "schedule" && <p>{loopFormCopy.schedule}</p>}
+            {stream?.subject === "none" && <p>{loopFormCopy.noItems(streamLabel(stream))}</p>}
             {preview.data.repositoriesWithoutItems.length > 0 && (
               <p>{loopFormCopy.noData(preview.data.repositoriesWithoutItems)}</p>
             )}

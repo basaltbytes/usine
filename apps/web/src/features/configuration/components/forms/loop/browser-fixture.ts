@@ -12,7 +12,7 @@ export const loopEditorResponses = async (
   let paused = true;
   let value: Schema.JsonObject = {
     name: "usine/draft-loop",
-    trigger: { on: "issue", if: "true" },
+    trigger: { on: "github.issue", if: "true" },
     selector: { _tag: "None" },
     priority: { _tag: "None" },
     approval: "none",
@@ -23,7 +23,7 @@ export const loopEditorResponses = async (
     body: "Implement {{ item.title }}.",
   };
   const text =
-    '---\ntrigger: { on: issue, if: "true" }\nagent: developer\n---\nImplement {{ item.title }}.';
+    '---\ntrigger: { on: github.issue, if: "true" }\nagent: developer\n---\nImplement {{ item.title }}.';
   await page.route("**/api/configuration/entities/loop/usine%2Fdraft-loop", async (route) => {
     if (route.request().method() === "PUT") {
       const body = Schema.decodeUnknownSync(Schema.Struct({ value: Schema.JsonObject }))(
@@ -101,7 +101,7 @@ export const loopEditorResponses = async (
     await route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
-        stream: "issue",
+        stream: "github.issue",
         total: 2,
         items: [1, 2].map((number) => ({
           itemKey: `github:basaltbytes/usine#${number}`,

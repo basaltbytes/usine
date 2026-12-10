@@ -11,7 +11,7 @@ import {
 } from "~/features/configuration/lib/flow/model";
 import { includesLabel } from "~/features/configuration/lib/flow/graph";
 import { flowCopy } from "~/features/configuration/strings";
-import { triggerLabel } from "~/lib/strings";
+import { itemKindLabel } from "~/lib/strings";
 import { cn } from "~/lib/utils";
 import { problemsAt, useFlow } from "./context";
 import { ItemKindIcon } from "./item-kind";
@@ -95,10 +95,10 @@ const RowContent = ({ loop, moment, problems }: RowContentProps) => {
         >
           {momentText(moment).title}
         </span>
-        {item !== loop.stream && (
+        {item !== loop.kind && (
           <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
             <ItemKindIcon kind={item} label={null} />
-            {triggerLabel(item)}
+            {itemKindLabel(item)}
           </span>
         )}
       </span>

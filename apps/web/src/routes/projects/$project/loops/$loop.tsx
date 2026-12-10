@@ -8,6 +8,7 @@ import {
 } from "~/features/configuration/configuration.page";
 import { LoopDetail } from "~/features/configuration/components/loops/detail";
 import { loopFromParams } from "~/lib/configuration/loops";
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { configurationQuery } from "~/lib/configuration/queries";
 
 const Loop = () => {
@@ -35,7 +36,12 @@ const Loop = () => {
 };
 
 export const Route = createFileRoute("/projects/$project/loops/$loop")({
-  loader: ({ context }) => context.queryClient.ensureQueryData(configurationQuery()),
+  // The loop's editor and facts read its stream from the capabilities.
+  loader: ({ context }) =>
+    Promise.all([
+      context.queryClient.ensureQueryData(configurationQuery()),
+      context.queryClient.ensureQueryData(capabilitiesQuery()),
+    ]),
   pendingComponent: ConfigurationPending,
   errorComponent: ConfigurationUnavailable,
   component: Loop,

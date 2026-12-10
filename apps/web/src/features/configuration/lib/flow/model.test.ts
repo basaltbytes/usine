@@ -3,7 +3,7 @@ import { OutcomeName } from "@usine/core/loop";
 import { Result } from "effect";
 import { expect, it } from "vitest";
 import { applyEdit, labelEdit } from "./edits";
-import { dogfoodFlowLoop, dogfoodLoopNames, dogfoodLoopValue } from "./fixture";
+import { dogfoodFlowLoop, dogfoodLoopNames, dogfoodLoopValue, flowStreams } from "./fixture";
 import { lines, moments, problemPlace, readFlowLoop, rows, writeFlowLoop } from "./model";
 
 it("draws one line for each label that the dogfood loops add, and no other line", () => {
@@ -25,6 +25,19 @@ it("draws one line for each label that the dogfood loops add, and no other line"
   ]);
 });
 
+it("reads an item loop's kind from its stream, and no loop on a stream without items", () => {
+  expect(dogfoodFlowLoop("usine/start-dev")).toMatchObject({
+    stream: "github.issue",
+    kind: "issue",
+  });
+  expect(dogfoodFlowLoop("usine/review-pr")).toMatchObject({ stream: "github.pr", kind: "pr" });
+  const value = dogfoodLoopValue("usine/start-dev");
+  const scheduled = { ...value, trigger: { on: "schedule", if: "true", cron: "0 9 * * *" } };
+  expect(Result.getOrThrow(readFlowLoop(scheduled, flowStreams))).toBeNull();
+  // Until the streams load, no loop reads as an item loop.
+  expect(Result.getOrThrow(readFlowLoop(value, []))).toBeNull();
+});
+
 it("hides the rows that change no label", () => {
   expect(rows(dogfoodFlowLoop("usine/rebase-pr")).map(({ id }) => id)).toEqual(["blocked"]);
   expect(rows(dogfoodFlowLoop("usine/start-dev")).map(({ id }) => id)).toEqual([
@@ -41,7 +54,7 @@ it.each(dogfoodLoopNames)("writes %s back to the stored value it read", (name) =
 
 it("writes a loop that declared no labels without labels after an edit is undone", () => {
   const value = { ...dogfoodLoopValue("usine/review-pr"), labels: { _tag: "None" } };
-  const loop = Result.getOrThrow(readFlowLoop(value));
+  const loop = Result.getOrThrow(readFlowLoop(value, flowStreams));
   if (loop === null) throw new Error("Expected an item loop");
   const label = GitHubLabelName.make("agent-in-progress");
   const slot = { kind: "moment", moment: { kind: "start" }, key: "add" } as const;

@@ -15,7 +15,7 @@ Create a loop that runs an agent on open issues labeled `ready-for-agent` and re
 ## Procedure
 
 1. Open **Loops** under your project and select **New loop**. Enter `start-dev` as the loop name and select **Continue**.
-2. In the **Triggers** section, choose **Issues**, add `ready-for-agent` under **Starts on items with**, and enter this CEL condition:
+2. In the **Triggers** section, choose **Issue**, add `ready-for-agent` under **Starts on items with**, and enter this CEL condition:
 
    ```cel
    item.state == "OPEN" &&

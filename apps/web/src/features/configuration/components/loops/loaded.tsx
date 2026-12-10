@@ -1,4 +1,5 @@
 import { WarningIcon } from "@phosphor-icons/react";
+import { Schema } from "effect";
 import type {
   ConfigurationView,
   LoopFileView,
@@ -18,8 +19,11 @@ import { plural, triggerConditionEntries } from "~/features/configuration/string
 const triggerEntries = (loop: LoopFileView): ReadonlyArray<readonly [string, string]> => [
   ["on", loop.stream],
   ...triggerConditionEntries(loop),
-  ...(loop.cron === null ? [] : [["cron", loop.cron] as const]),
-  ...(loop.timeZone === null ? [] : [["tz", loop.timeZone] as const]),
+  ...(loop.backfill === null ? [] : [["backfill", String(loop.backfill)] as const]),
+  ...Object.entries(loop.settings).map(
+    ([key, value]) =>
+      [key, Schema.is(Schema.String)(value) ? value : JSON.stringify(value)] as const,
+  ),
 ];
 
 const selectorEntries = ({

@@ -1,5 +1,4 @@
-import { environmentFor } from "@usine/config/payload-slices";
-import type { Stream } from "@usine/config/trigger";
+import type { Environment } from "@usine/core/expression";
 
 export const completionAt = (text: string, cursor: number) => {
   const prefix = /(?:item|repo)[\w.[\]]*$/u.exec(text.slice(0, cursor))?.[0] ?? "";
@@ -9,11 +8,10 @@ export const completionAt = (text: string, cursor: number) => {
 export type PayloadGroup = { readonly heading: string; readonly fields: readonly string[] };
 
 /**
- * The payload paths under headings: one per variable for its plain fields, and one per field of a
- * variable that has fields of its own, such as `item.labels`.
+ * The payload paths of `environment` under headings: one per variable for its plain fields, and
+ * one per field of a variable that has fields of its own, such as `item.labels`.
  */
-export const payloadGroups = (stream: Stream): readonly PayloadGroup[] => {
-  const environment = environmentFor(stream);
+export const payloadGroups = (environment: Environment): readonly PayloadGroup[] => {
   // Paths into the stream payload; list members use an index that the author can replace.
   const paths: string[] = [];
   const visit = (path: string, type: string) => {

@@ -179,7 +179,7 @@ export const labelItems = (
 ): ReadonlyArray<ItemKind> => {
   const kinds = new Set(
     loops.flatMap((loop): ReadonlyArray<ItemKind> => [
-      ...(includesLabel(loop.label, name) ? [loop.stream] : []),
+      ...(includesLabel(loop.label, name) ? [loop.kind] : []),
       ...moments(loop)
         .filter(
           ({ change }) => includesLabel(change.add, name) || includesLabel(change.remove, name),
