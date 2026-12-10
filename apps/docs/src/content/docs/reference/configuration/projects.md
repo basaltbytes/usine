@@ -83,7 +83,7 @@ color: "0e8a16"
 description: Ready for an agent
 ```
 
-usine creates missing labels during polling and warns on mismatched colors or descriptions, but never modifies or deletes existing GitHub labels. In exported `usine.yaml`, each project lists its declared labels under `projects[].labels`:
+usine creates missing labels during polling and warns on mismatched colors or descriptions, but never modifies or deletes existing GitHub labels. A declared label that usine can't create shows in **Needs attention**, such as **Label ready not created in acme/api**, with GitHub's reason and a **Labels** button that opens the repository's labels on GitHub; triggers keep running. In exported `usine.yaml`, each project lists its declared labels under `projects[].labels`:
 
 ```yaml
 projects:
