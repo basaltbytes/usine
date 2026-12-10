@@ -43,7 +43,8 @@ it.effect.each([
     expect(formatted).toContain("max_cycles: 7");
     expect(formatted).toContain("priority:");
     expect(formatted).not.toContain("outcomes");
-    expect(yield* parseConfigurationForm(key, formatted)).toEqual(value);
+    const reread1 = yield* parseConfigurationForm(key, formatted);
+    expect(reread1).toEqual(value);
   }),
 );
 
@@ -54,7 +55,8 @@ it.effect("keeps a project's repository order and lanes through value → text �
       key,
       "id: product\nname: Product\nrepositories: [acme/api, acme/web]\nlanes: [{ name: Ready, sources: [{ label: ready }] }]\n",
     );
-    expect(yield* parseConfigurationForm(key, formatConfigurationForm(key, value))).toEqual(value);
+    const reread2 = yield* parseConfigurationForm(key, formatConfigurationForm(key, value));
+    expect(reread2).toEqual(value);
   }),
 );
 
@@ -88,7 +90,8 @@ it.effect("keeps a pull request loop's named outcomes when another field changes
     const formatted = formatConfigurationForm(key, edited);
     expect(formatted).toContain("outcomes:");
     expect(formatted).toContain("findings:");
-    expect(yield* parseConfigurationForm(key, formatted)).toEqual(edited);
+    const reread3 = yield* parseConfigurationForm(key, formatted);
+    expect(reread3).toEqual(edited);
   }),
 );
 
@@ -104,25 +107,29 @@ it.effect("keeps an issue loop's declared label changes when another field chang
     expect(formatted).toContain("on_start:");
     expect(formatted).toContain("on_question:");
     expect(formatted).not.toContain("onStart");
-    expect(yield* parseConfigurationForm(key, formatted)).toEqual(edited);
+    const reread4 = yield* parseConfigurationForm(key, formatted);
+    expect(reread4).toEqual(edited);
   }),
 );
 
-it.effect("a pull-request loop keeps labels.on_green.pull_request through value → text → value", () =>
-  Effect.gen(function* () {
-    const key = entityKey("loop", "implement");
-    const value = yield* parseConfigurationForm(
-      key,
-      "---\ntrigger: { on: issue, if: 'true' }\nagent: developer\nci: { fix_loop: widgets/fix, timeout_seconds: 3600 }\nlabels:\n  on_green:\n    remove: [agent-in-progress]\n    pull_request: { add: [ready-for-review] }\n---\nImplement the issue.\n",
-    );
-    const edited = withKey(value, "maxCycles", 5);
-    const formatted = formatConfigurationForm(key, edited);
-    expect(formatted).toContain("on_green:");
-    expect(formatted).toContain("pull_request:");
-    expect(formatted).not.toContain("onGreen");
-    expect(formatted).not.toContain("pullRequest");
-    expect(yield* parseConfigurationForm(key, formatted)).toEqual(edited);
-  }),
+it.effect(
+  "a pull-request loop keeps labels.on_green.pull_request through value → text → value",
+  () =>
+    Effect.gen(function* () {
+      const key = entityKey("loop", "implement");
+      const value = yield* parseConfigurationForm(
+        key,
+        "---\ntrigger: { on: issue, if: 'true' }\nagent: developer\nci: { fix_loop: widgets/fix, timeout_seconds: 3600 }\nlabels:\n  on_green:\n    remove: [agent-in-progress]\n    pull_request: { add: [ready-for-review] }\n---\nImplement the issue.\n",
+      );
+      const edited = withKey(value, "maxCycles", 5);
+      const formatted = formatConfigurationForm(key, edited);
+      expect(formatted).toContain("on_green:");
+      expect(formatted).toContain("pull_request:");
+      expect(formatted).not.toContain("onGreen");
+      expect(formatted).not.toContain("pullRequest");
+      const reread5 = yield* parseConfigurationForm(key, formatted);
+      expect(reread5).toEqual(edited);
+    }),
 );
 
 it.effect("keeps an agent's decision brain through value → text → value", () =>
@@ -132,7 +139,8 @@ it.effect("keeps an agent's decision brain through value → text → value", ()
       key,
       "---\nharness: codex\nmodel: gpt-5.6-sol\neffort: high\ndecision:\n  model: gpt-5.6-terra\n  effort: low\n---\nImplement the issue.\n",
     );
-    expect(yield* parseConfigurationForm(key, formatConfigurationForm(key, value))).toEqual(value);
+    const reread6 = yield* parseConfigurationForm(key, formatConfigurationForm(key, value));
+    expect(reread6).toEqual(value);
     expect(formatConfigurationForm(key, withKey(value, "decision", undefined))).not.toContain(
       "decision:",
     );
@@ -148,10 +156,11 @@ it.effect("writes a pull request loop's check run and drops a cleared one", () =
     );
     const formatted = formatConfigurationForm(key, value);
     expect(formatted).toContain("check: usine/walkthrough");
-    expect(yield* parseConfigurationForm(key, formatted)).toEqual(value);
-    expect(
-      formatConfigurationForm(key, withKey(value, "check", { _tag: "None" })),
-    ).not.toContain("check:");
+    const reread7 = yield* parseConfigurationForm(key, formatted);
+    expect(reread7).toEqual(value);
+    expect(formatConfigurationForm(key, withKey(value, "check", { _tag: "None" }))).not.toContain(
+      "check:",
+    );
   }),
 );
 

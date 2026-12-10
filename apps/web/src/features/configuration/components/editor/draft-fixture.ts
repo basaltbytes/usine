@@ -1,3 +1,5 @@
+import type { Schema } from "effect";
+
 /**
  * The form JSON that the server reads from the texts that the configuration editor's tests show
  * or type, so that the mocked draft endpoint answers as the server would.
@@ -118,7 +120,7 @@ export const storedValues = {
 } as const;
 
 /** Texts with the form JSON that the server reads from them. */
-export const readDrafts: ReadonlyArray<{ readonly text: string; readonly value: object }> = [
+export const readDrafts = [
   {
     text: "name: local\nkind: local\nmax_concurrent_attempts: 2\n",
     value: {
@@ -453,7 +455,7 @@ export const readDrafts: ReadonlyArray<{ readonly text: string; readonly value: 
       body: "Implement.",
     },
   },
-];
+] satisfies ReadonlyArray<{ readonly text: string; readonly value: Schema.JsonObject }>;
 
 /** The form JSON of a new loop and a new agent, named `usine/draft-loop` and `beta`. */
 export const templateValues = {

@@ -520,14 +520,18 @@ export class ConfigurationEditor extends Context.Service<
                 beforeText: text(change.before, change.key),
                 afterText: text(change.after, change.key),
               }).pipe(
-                Effect.map(({ beforeText, afterText }) => ({
-                  key: change.key,
-                  before: Option.getOrNull(change.before),
-                  after: Option.getOrNull(change.after),
-                  ...(change.position === undefined ? {} : { position: change.position }),
-                  beforeText,
-                  afterText,
-                })),
+                Effect.map(({ beforeText, afterText }) => {
+                  const shown = {
+                    key: change.key,
+                    before: Option.getOrNull(change.before),
+                    after: Option.getOrNull(change.after),
+                    beforeText,
+                    afterText,
+                  };
+                  return change.position === undefined
+                    ? shown
+                    : { ...shown, position: change.position };
+                }),
               ),
             );
             return ConfigurationRevisionDetailView.make({

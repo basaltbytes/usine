@@ -49,7 +49,7 @@ export const bindingEditorResponses = async (
       const value = Schema.is(Schema.JsonObject)(draft.value)
         ? draft.value
         : (written.get(String(draft.text)) ?? null);
-      const draftText = typeof draft.text === "string" ? draft.text : yamlText(value ?? {});
+      const draftText = Schema.is(Schema.String)(draft.text) ? draft.text : yamlText(value ?? {});
       if (value !== null) written.set(draftText, value);
       return route.fulfill({
         json: { key: { kind: "binding", identifier: name }, value, text: draftText, problems: [] },
@@ -64,8 +64,6 @@ export const bindingEditorResponses = async (
           problems: [],
         },
       });
-    // The configuration editor's responses answer the capabilities.
-    if (identifier === "capabilities") return route.fallback();
     if (identifier === "head") return route.fulfill({ json: { number } });
     if (identifier === "revisions")
       return route.fulfill({ json: { revisions: [...revisions].reverse(), nextBefore: null } });

@@ -39,7 +39,9 @@ export const configurationHistoryResponses = async (
   { page }: { readonly page: Page },
   json: string,
 ) => {
-  const revisions = Schema.decodeSync(LoggedRevision.pipe(Schema.Array, Schema.fromJsonString))(json);
+  const revisions = Schema.decodeSync(LoggedRevision.pipe(Schema.Array, Schema.fromJsonString))(
+    json,
+  );
   await page.route("**/api/configuration/revisions**", (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const url = new URL(route.request().url());
@@ -73,15 +75,13 @@ export const configurationHistoryResponses = async (
     });
     return route.fulfill({
       json: {
-        revisions: selected
-          .slice(0, limit)
-          .map(({ number, actor, time, message, entities }) => ({
-            number,
-            actor,
-            time,
-            message,
-            entities,
-          })),
+        revisions: selected.slice(0, limit).map(({ number, actor, time, message, entities }) => ({
+          number,
+          actor,
+          time,
+          message,
+          entities,
+        })),
         nextBefore: selected.length > limit ? (selected[limit - 1]?.number ?? null) : null,
       },
     });

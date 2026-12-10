@@ -68,7 +68,7 @@ export const dogfoodLoopNames: ReadonlyArray<DogfoodLoop> = [
 ];
 
 /** The form JSON of each dogfood loop, as the server reads its file. */
-const dogfoodLoopValues: { readonly [L in DogfoodLoop]: Schema.JsonObject } = {
+const dogfoodLoopValues = {
   "usine/start-dev": {
     name: "usine/start-dev",
     trigger: {
@@ -267,7 +267,7 @@ const dogfoodLoopValues: { readonly [L in DogfoodLoop]: Schema.JsonObject } = {
     agent: "finisher",
     body: "Merge the base branch into the pull request.\n",
   },
-};
+} satisfies { readonly [L in DogfoodLoop]: Schema.JsonObject };
 
 /** Returns the stored form JSON of the dogfood loop `name`. */
 export const dogfoodLoopValue = (name: DogfoodLoop): Schema.JsonObject => dogfoodLoopValues[name];

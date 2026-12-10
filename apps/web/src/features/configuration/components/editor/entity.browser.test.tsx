@@ -1,3 +1,9 @@
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import {
+  capabilitiesFixture,
+  configurationFixture,
+  configurationJson,
+} from "~/lib/configuration/fixture";
 import { Harness } from "@usine/core/agent/brain";
 import { capabilitiesJson } from "~/lib/configuration/capabilities-json";
 import { projectQuery } from "~/features/projects/queries";
@@ -28,7 +34,6 @@ import { entityKey } from "~/features/configuration/lib/entities";
 import { entityQuery } from "~/features/configuration/queries";
 import { agentCopy, editorCopy, workerFormCopy } from "~/features/configuration/strings";
 import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture";
-import { configurationFixture, configurationJson } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
 import { routeTree } from "~/route-tree.gen";
@@ -71,6 +76,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   client.setQueryData(configurationQuery().queryKey, configurationFixture());
   client.setQueryData(
     overviewQuery().queryKey,

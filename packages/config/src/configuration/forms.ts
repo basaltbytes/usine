@@ -198,10 +198,13 @@ const loopFile = (value: Schema.JsonObject): string => {
     frontmatter = { ...frontmatter, selector: objectValue(selected.value) };
   if (ranked._tag === "Some") frontmatter = { ...frontmatter, priority: ranked.value ?? 1 };
   if (configured._tag === "Some")
-    frontmatter = { ...frontmatter, ci: renamed(objectValue(configured.value), {
+    frontmatter = {
+      ...frontmatter,
+      ci: renamed(objectValue(configured.value), {
         fixLoop: "fix_loop",
         timeoutSeconds: "timeout_seconds",
-      }), };
+      }),
+    };
   if (named._tag === "Some") frontmatter = { ...frontmatter, check: named.value ?? "" };
   if (declared._tag === "Some")
     frontmatter = { ...frontmatter, labels: labelsFile(objectValue(declared.value)) };

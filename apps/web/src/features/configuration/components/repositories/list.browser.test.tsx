@@ -1,3 +1,9 @@
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import {
+  capabilitiesFixture,
+  configurationFixture,
+  configurationJson,
+} from "~/lib/configuration/fixture";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { administratorPermissions } from "@usine/core/access";
@@ -10,7 +16,6 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
-import { configurationFixture, configurationJson } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery, attentionQuery, projectId } from "~/lib/overview";
 import { routeTree } from "~/route-tree.gen";
@@ -29,6 +34,7 @@ it.each([{ device: "phone", width: 390, height: 844, theme: "light" }])(
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
+    client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
     client.setQueryData(
       configurationQuery().queryKey,
       ConfigurationView.make({ ...configurationFixture(), repositories: [] }),

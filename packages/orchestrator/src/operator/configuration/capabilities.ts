@@ -12,7 +12,13 @@ export const formKinds = ConfigurationFormKind.literals;
 /** The worker kinds that a worker's `kind` can name. */
 export const workerKinds = WORKER_KINDS;
 
-const text = (key: string, label: string, required: boolean, help: string, fallback: string | null) =>
+const text = (
+  key: string,
+  label: string,
+  required: boolean,
+  help: string,
+  fallback: string | null,
+) =>
   Field.make({
     key,
     label,
@@ -24,7 +30,7 @@ const text = (key: string, label: string, required: boolean, help: string, fallb
 
 type StreamFacts = Pick<StreamView, "label" | "pullRequests" | "labels" | "settings">;
 
-const streams: { readonly [S in Stream]: StreamFacts } = {
+const streams = {
   issue: { label: "Issues", pullRequests: false, labels: true, settings: [] },
   pr: { label: "Pull requests", pullRequests: true, labels: true, settings: [] },
   schedule: {
@@ -32,11 +38,17 @@ const streams: { readonly [S in Stream]: StreamFacts } = {
     pullRequests: false,
     labels: false,
     settings: [
-      text("cron", "Cron", true, "Five fields: minute, hour, day of month, month, day of week.", null),
+      text(
+        "cron",
+        "Cron",
+        true,
+        "Five fields: minute, hour, day of month, month, day of week.",
+        null,
+      ),
       text("tz", "Time zone", false, "An IANA time zone, such as Europe/Paris.", "UTC"),
     ],
   },
-};
+} satisfies { readonly [S in Stream]: StreamFacts };
 
 /**
  * The streams that the loop parser accepts, each with its settings and the CEL environment of a

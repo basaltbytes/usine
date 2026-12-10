@@ -35,15 +35,17 @@ const FieldList = ({ stream, prefix, onChoose }: FieldListProps) => {
       />
       <CommandList className="max-h-64">
         <CommandEmpty variant="compact">{copy.none}</CommandEmpty>
-        {(environment === undefined ? [] : payloadGroups(environment)).map(({ heading, fields }) => (
-          <CommandGroup key={heading} heading={heading}>
-            {fields.map((field) => (
-              <CommandItem key={field} value={field} size="code" onSelect={() => onChoose(field)}>
-                {field}
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        ))}
+        {(environment === undefined ? [] : payloadGroups(environment)).map(
+          ({ heading, fields }) => (
+            <CommandGroup key={heading} heading={heading}>
+              {fields.map((field) => (
+                <CommandItem key={field} value={field} size="code" onSelect={() => onChoose(field)}>
+                  {field}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ),
+        )}
       </CommandList>
     </Command>
   );

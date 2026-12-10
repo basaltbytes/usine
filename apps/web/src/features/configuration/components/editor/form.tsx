@@ -120,28 +120,24 @@ const EditorForm = ({
   };
   const readDraft = (from: EditorDraft) =>
     client.fetchQuery({ ...entityDraftQuery(entity, draftPayload(from)), staleTime: 0 });
-  const switchMode = () => {
+  const switchMode = async () => {
     setSwitching(null);
     setSwitchProblems([]);
-    void readDraft(editor).then(
-      (answer) => {
-        if (editor.mode === "form") {
-          // An unchanged value keeps the text that it was loaded with.
-          changeDraft({ mode: "text", text: changed ? answer.text : base.text });
-          return;
-        }
-        if (answer.value === null) {
-          setSwitchProblems(
-            answer.problems.length > 0
-              ? answer.problems
-              : [{ path: [], message: editorCopy.unreadable }],
-          );
-          return;
-        }
-        changeDraft({ mode: "form", value: answer.value });
-      },
-      (error: unknown) => setSwitching(rejectionMessage(error)),
-    );
+    try {
+      const answer = await readDraft(editor);
+      if (editor.mode === "form") {
+        // An unchanged value keeps the text that it was loaded with.
+        changeDraft({ mode: "text", text: changed ? answer.text : base.text });
+      } else if (answer.value === null)
+        setSwitchProblems(
+          answer.problems.length > 0
+            ? answer.problems
+            : [{ path: [], message: editorCopy.unreadable }],
+        );
+      else changeDraft({ mode: "form", value: answer.value });
+    } catch (error) {
+      setSwitching(rejectionMessage(error));
+    }
   };
   const stale = Schema.is(StaleRevisionRefusal)(write.error);
   const refused = Schema.is(ConfigurationInvalidRefusal)(write.error)
@@ -176,7 +172,7 @@ const EditorForm = ({
           variant="ghost"
           className="self-start"
           disabled={write.isPending}
-          onClick={switchMode}
+          onClick={() => void switchMode()}
         >
           {editor.mode === "form" ? formCopy.text : formCopy.form}
         </CommandButton>

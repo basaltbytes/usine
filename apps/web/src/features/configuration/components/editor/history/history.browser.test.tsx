@@ -1,3 +1,5 @@
+import { capabilitiesQuery } from "~/lib/configuration/capabilities";
+import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import {
@@ -17,7 +19,6 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import { configurationFixture } from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { overviewQuery, attentionQuery } from "~/lib/overview";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
@@ -54,6 +55,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
   client.setQueryData(configurationQuery().queryKey, configuration);
   const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" });
   client.setQueryData(overviewQuery().queryKey, overview);
@@ -333,9 +335,9 @@ it("shows and reverts a revision whose stored loop the current rules reject", as
             before: { ...storedLoop, outcomeLabels: ["Ready"] },
             after: storedLoop,
             beforeText:
-              "name: start-dev\ntrigger:\n  on: issue\n  if: \"true\"\noutcomeLabels:\n  - Ready\nbody: |\n  Start the work.\n",
+              'name: start-dev\ntrigger:\n  on: issue\n  if: "true"\noutcomeLabels:\n  - Ready\nbody: |\n  Start the work.\n',
             afterText:
-              "---\ntrigger:\n  on: issue\n  if: \"true\"\nagent: developer\nmax_cycles: 3\n---\nStart the work.\n",
+              '---\ntrigger:\n  on: issue\n  if: "true"\nagent: developer\nmax_cycles: 3\n---\nStart the work.\n',
           },
         ],
       },

@@ -1127,13 +1127,16 @@ it("lists at GET /capabilities each stream that the loop parser accepts, with it
       expect(capabilities.streams.map(({ name }) => name)).toEqual(Stream.literals);
       for (const stream of capabilities.streams) {
         // A stream without an environment leaves the loop editor without completion.
-        expect(stream.environment.variables.map(({ name }) => name), stream.name).toEqual(
-          expect.arrayContaining(["item", "repo"]),
-        );
+        expect(
+          stream.environment.variables.map(({ name }) => name),
+          stream.name,
+        ).toEqual(expect.arrayContaining(["item", "repo"]));
         expect(stream.environment.types.length, stream.name).toBeGreaterThan(0);
       }
       expect(
-        capabilities.streams.find(({ name }) => name === "schedule")?.settings.map(({ key }) => key),
+        capabilities.streams
+          .find(({ name }) => name === "schedule")
+          ?.settings.map(({ key }) => key),
       ).toEqual(["cron", "tz"]);
       expect(capabilities.formKinds).toEqual(expect.arrayContaining(["loop", "worker"]));
       expect(capabilities.formKinds).not.toContain("label");

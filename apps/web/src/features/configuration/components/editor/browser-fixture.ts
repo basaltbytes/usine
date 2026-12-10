@@ -1,6 +1,5 @@
 import { type Brand, Effect, FileSystem, Path, Schema } from "effect";
 import type { Page, Route } from "playwright";
-import { capabilitiesJson } from "../../../../lib/configuration/capabilities-json.ts";
 import { readDrafts, storedValues, templateValues } from "./draft-fixture.ts";
 import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture.ts";
 
@@ -110,24 +109,29 @@ export const configurationDraftAnswers = ({ page }: { readonly page: Page }, jso
 export const configurationDraftRequests = ({ page }: { readonly page: Page }) =>
   draftRequests.get(page) ?? [];
 
+/** A text with the form JSON that the server reads from it. */
+type ReadDraft = { readonly text: string; readonly value: Schema.JsonObject };
+
+const isObject = Schema.is(Schema.JsonObject);
+const isList = Schema.is(Schema.Array(Schema.Json));
+const isString = Schema.is(Schema.String);
+
 /** Returns `value` with every object's keys in order, to compare JSON values. */
-const sorted = (value: unknown): unknown =>
-  Array.isArray(value)
+const sorted = (value: Schema.Json): Schema.Json =>
+  isList(value)
     ? value.map(sorted)
-    : value !== null && typeof value === "object"
+    : isObject(value)
       ? Object.fromEntries(
           Object.entries(value)
             .sort(([a], [b]) => a.localeCompare(b))
             .map(([key, field]) => [key, sorted(field)]),
         )
       : value;
-const same = (left: unknown, right: unknown) =>
+const same = (left: Schema.Json, right: Schema.Json) =>
   JSON.stringify(sorted(left)) === JSON.stringify(sorted(right));
 
-const scalar = (value: unknown) =>
-  typeof value === "string" &&
-  /^[A-Za-z/_.][\w./ -]*$/u.test(value) &&
-  !/^(true|false|null)$/u.test(value)
+const scalar = (value: Schema.Json) =>
+  isString(value) && /^[A-Za-z/_.][\w./ -]*$/u.test(value) && !/^(true|false|null)$/u.test(value)
     ? value
     : JSON.stringify(value);
 
@@ -135,14 +139,38 @@ const scalar = (value: unknown) =>
  * Writes a JSON object as block YAML for the tests' texts: nested objects as blocks, lists in
  * flow style. The server writes the real text; this only has to read back as the same value here.
  */
-const yamlText = (value: object, indent = ""): string =>
+const yamlText = (value: Schema.JsonObject, indent = ""): string =>
   Object.entries(value)
-    .map(([key, field]: [string, unknown]) =>
-      field !== null && typeof field === "object" && !Array.isArray(field)
+    .map(([key, field]) =>
+      isObject(field)
         ? `${indent}${key}:\n${yamlText(field, `${indent}  `)}`
-        : `${indent}${key}: ${Array.isArray(field) ? JSON.stringify(field) : scalar(field)}\n`,
+        : `${indent}${key}: ${isList(field) ? JSON.stringify(field) : scalar(field)}\n`,
     )
     .join("");
+
+/** Returns the form JSON that a new entity of `kind` named `identifier` starts from. */
+const templateValue = (kind: string, identifier: string): Schema.JsonObject | null => {
+  switch (kind) {
+    case "worker":
+      return { name: identifier, kind: "local", max_concurrent_attempts: 1 };
+    case "project":
+      return { id: identifier, name: identifier, repositories: [], lanes: [] };
+    case "repository":
+      return { name: identifier };
+    case "binding":
+      return { name: identifier, role: "viewer" };
+    case "loop":
+      return { ...templateValues.loop, name: identifier };
+    case "agent":
+      return { ...templateValues.agent, name: identifier.slice(identifier.indexOf("/") + 1) };
+    default:
+      return null;
+  }
+};
+
+/** Returns the stored value of the entity of `kind` that the mocked API serves. */
+const storedValue = (kind: string): Schema.JsonObject =>
+  Object.entries(storedValues).find(([entry]) => entry === kind)?.[1] ?? {};
 
 export const configurationEditorRequests = ({ page }: { readonly page: Page }) =>
   requests.get(page) ?? [];
@@ -183,11 +211,11 @@ export const configurationEditorResponses = async (
   requests.set(page, writes);
   let number = 2;
   let text = "name: local\nkind: local\nmax_concurrent_attempts: 2\n";
-  let workerValue: object = storedValues.worker;
+  let slots = 2;
   draftRequests.set(page, []);
   answers.set(page, []);
   // Texts that the mocked server read or wrote, with their value.
-  const known = [...readDrafts];
+  const known: Array<ReadDraft> = [...readDrafts];
   let exists = true;
   const key = { kind: "worker", identifier: "local" };
   const revision = (number: number) => ({
@@ -271,16 +299,7 @@ export const configurationEditorResponses = async (
     }
     if (url.pathname.startsWith("/api/configuration/templates/")) {
       const identifier = decodeURIComponent(last);
-      const name = identifier.slice(identifier.indexOf("/") + 1);
-      const values: Record<string, object> = {
-        worker: { name: identifier, kind: "local", max_concurrent_attempts: 1 },
-        project: { id: identifier, name: identifier, repositories: [], lanes: [] },
-        repository: { name: identifier },
-        binding: { name: identifier, role: "viewer" },
-        loop: { ...templateValues.loop, name: identifier },
-        agent: { ...templateValues.agent, name },
-      };
-      const value = values[kind ?? ""] ?? null;
+      const value = templateValue(kind ?? "", identifier);
       const written = value === null ? "" : yamlText(value);
       if (value !== null && kind !== "loop" && kind !== "agent")
         known.push({ text: written, value });
@@ -296,7 +315,7 @@ export const configurationEditorResponses = async (
         if (refusal.status === 409) {
           number++;
           text = "name: local\nkind: local\nmax_concurrent_attempts: 4\n";
-          workerValue = { ...storedValues.worker, max_concurrent_attempts: 4 };
+          slots = 4;
         }
         await route.fulfill({
           status: refusal.status,
@@ -315,10 +334,6 @@ export const configurationEditorResponses = async (
     }
     if (last === "head") {
       await route.fulfill({ json: { number } });
-      return;
-    }
-    if (last === "capabilities") {
-      await route.fulfill({ json: capabilitiesJson });
       return;
     }
     if (url.pathname === "/api/configuration/repositories") {
@@ -417,8 +432,8 @@ export const configurationEditorResponses = async (
         key: { kind, identifier: last },
         value:
           kind === "worker"
-            ? workerValue
-            : (storedValues[(kind ?? "") as keyof typeof storedValues] ?? {}),
+            ? { ...storedValues.worker, max_concurrent_attempts: slots }
+            : storedValue(kind ?? ""),
         text: entityText.get(kind ?? "") ?? text,
         number,
       }),
