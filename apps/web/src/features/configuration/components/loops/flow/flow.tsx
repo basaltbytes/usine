@@ -30,7 +30,6 @@ import { entityQuery } from "~/features/configuration/queries";
 import { flowCopy } from "~/features/configuration/strings";
 import { navigationCopy } from "~/lib/configuration/strings";
 import { rejectionMessage } from "~/lib/api";
-import { overviewQuery } from "~/lib/overview";
 import { LoopsViewSwitch } from "~/features/configuration/components/loops/view-switch";
 import type { PauseLoop } from "~/features/configuration/components/loops/list";
 import { stringValue } from "~/features/configuration/lib/forms";
@@ -55,25 +54,16 @@ type LoopsFlowProps = {
  * Save writes entity by entity.
  */
 export const LoopsFlow = ({ configuration, project, pause }: LoopsFlowProps) => {
-  // The Flow view edits the project's loops and labels, so it is editable to a member who may
-  // create them.
-  const canEdit =
-    useQuery({
-      ...overviewQuery(),
-      select: (overview) =>
-        overview.projects.find((entry) => entry.id === project.id)?.can.createEntity.loop.allowed,
-    }).data === true;
   const drafts = useLoopDrafts(project.id);
   const inProject = projectLoops(configuration, project);
   const items = inProject.filter(({ stream }) => stream !== "schedule");
   const reads = useQueries({
     queries: items.map(({ name }) => entityQuery(entityKey("loop", name))),
   });
-  // The project's lanes are what a label's lane changes.
-  const projectRead = useQuery({
-    ...entityQuery(entityKey("project", project.id)),
-    enabled: canEdit,
-  });
+  // The project's lanes are what a label's lane changes. A member who may replace the project
+  // edits its loops, labels, and lanes in the Flow view.
+  const projectRead = useQuery(entityQuery(entityKey("project", project.id)));
+  const canEdit = projectRead.data?.can.replaceConfigurationEntity.allowed === true;
   const stored = items.flatMap(
     (view, index): ReadonlyArray<StoredLoop & { readonly view: typeof view }> => {
       const read = reads[index]?.data;

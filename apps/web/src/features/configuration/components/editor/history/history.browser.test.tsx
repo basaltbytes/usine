@@ -1,3 +1,6 @@
+import { allowed, refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
+import type { ConfigurationRevisionDetailView } from "@usine/api/configuration";
 import { accessOf, adminGrants, sessionJsonOf, sessionOf } from "~/lib/testing/access";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
@@ -217,7 +220,21 @@ it("keeps a URL filter on a deleted entity visible and replaceable", async () =>
   expect(router.state.location.search).toMatchObject({ kind: "agent", identifier: "developer" });
 });
 
-const projectRevision = (entities: "project" | "project-and-worker") =>
+/** A refused revert, as the server answers a member who doesn't maintain every entity. */
+const revertRefused: ConfigurationRevisionDetailView["can"] = {
+  revertConfigurationRevision: refused(
+    Message.make({
+      code: MessageCode.make("access.denied"),
+      data: { needs: "admin" },
+      message: "You need the admin permission on the instance.",
+    }),
+  ),
+};
+
+const projectRevision = (
+  entities: "project" | "project-and-worker",
+  can: ConfigurationRevisionDetailView["can"] = { revertConfigurationRevision: allowed },
+) =>
   JSON.stringify([
     {
       number: 2,
@@ -249,6 +266,7 @@ const projectRevision = (entities: "project" | "project-and-worker") =>
             ]
           : []),
       ],
+      can,
     },
   ]);
 const maintainer = RoleBinding.make({
@@ -280,7 +298,7 @@ it("keeps mixed-entity revision reverts restricted to admins", async () => {
   await mount(
     "/projects/usine/history?kind=project&identifier=usine",
     maintainer,
-    projectRevision("project-and-worker"),
+    projectRevision("project-and-worker", revertRefused),
   );
   await expect.element(page.getByText("+name: Factory", { exact: false })).toBeVisible();
   await expect.element(button("Revert")).not.toBeInTheDocument();
@@ -293,7 +311,11 @@ it("keeps history reachable for a reader without edit access", async () => {
     role: "viewer",
     scope: ProjectScope.make({ project: ProjectId.make("usine") }),
   }).permissions;
-  const router = await mount("/projects/usine/settings", viewer, projectRevision("project"));
+  const router = await mount(
+    "/projects/usine/settings",
+    viewer,
+    projectRevision("project", revertRefused),
+  );
   await page.getByRole("link", { name: "View history for project:usine", exact: true }).click();
   expect(router.state.location.pathname).toBe("/projects/usine/history");
   await expect.element(page.getByText("+name: Factory", { exact: false })).toBeVisible();

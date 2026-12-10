@@ -6,7 +6,7 @@ import { ResumeLoop } from "~/features/configuration/components/loops/resume";
 import { LoopState } from "~/features/configuration/components/loops/state";
 import { flowCopy } from "~/features/configuration/strings";
 import { useQuery } from "@tanstack/react-query";
-import { overviewQuery } from "~/lib/overview";
+import { configurationQuery } from "~/lib/configuration/queries";
 
 type RunStateProps = {
   readonly loop: LoopName;
@@ -21,8 +21,8 @@ type RunStateProps = {
  */
 export const RunState = ({ loop, paused, pause }: RunStateProps) => {
   const can = useQuery({
-    ...overviewQuery(),
-    select: (overview) => overview.loops.find(({ name }) => name === loop)?.can,
+    ...configurationQuery(),
+    select: (configuration) => configuration.loops.find(({ name }) => name === loop)?.can,
   }).data;
   const permitted = (paused ? can?.unpause : can?.pause)?.allowed === true;
   const [resuming, setResuming] = useState(false);

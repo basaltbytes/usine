@@ -108,10 +108,33 @@ export const loopFlowResponses = async (
   const projects = new Map<string, unknown>(
     shown.projects.map(({ labels: _labels, ...project }) => [project.id, project]),
   );
+  // As the server personalizes reads: a member who maintains no project here may change none.
+  const { permissions } = Schema.decodeUnknownSync(
+    Schema.Struct({ permissions: Schema.Array(Schema.Struct({ permission: Schema.String })) }),
+  )(JSON.parse(store.session));
+  const readOnly = !permissions.some(
+    ({ permission }) => permission === "admin" || permission === "maintain",
+  );
+  const refusedEntry = {
+    allowed: false,
+    reason: { code: "access.denied", data: {}, message: "You need the maintain permission." },
+  };
+  const parsed = Schema.decodeUnknownSync(JsonRecord)(JSON.parse(store.configuration));
+  const loops = Schema.decodeUnknownSync(Schema.Array(JsonRecord))(parsed["loops"] ?? []);
+  const loopCan = readOnly
+    ? { pause: refusedEntry, unpause: refusedEntry }
+    : { pause: { allowed: true }, unpause: { allowed: true } };
+  const entityCan = readOnly
+    ? { replaceConfigurationEntity: refusedEntry, deleteConfigurationEntity: refusedEntry }
+    : {
+        replaceConfigurationEntity: { allowed: true },
+        deleteConfigurationEntity: { allowed: true },
+      };
   /** The configuration view, with the projects that the store has now, each with its labels. */
   const configuration = () =>
     JSON.stringify({
-      ...Schema.decodeUnknownSync(JsonRecord)(JSON.parse(store.configuration)),
+      ...parsed,
+      loops: loops.map((loop) => ({ ...loop, can: loopCan })),
       projects: [...projects].map(([id, project]) => ({
         ...Schema.decodeUnknownSync(JsonRecord)(project),
         labels: [...labels].flatMap(([key, label]) => (key.startsWith(`${id}/`) ? [label] : [])),
@@ -150,7 +173,15 @@ export const loopFlowResponses = async (
         await route.fulfill(
           found === undefined
             ? notFound
-            : { json: { key: { kind, identifier }, value: found, text: "", number: head } },
+            : {
+                json: {
+                  key: { kind, identifier },
+                  value: found,
+                  text: "",
+                  number: head,
+                  can: entityCan,
+                },
+              },
         );
         return;
       }

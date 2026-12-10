@@ -20,6 +20,8 @@ const LoggedRevision = Schema.Struct({
   message: Schema.NullOr(Schema.String),
   entities: Schema.Array(Key),
   changes: Schema.Array(LoggedChange),
+  /** What the reader may do with the revision, as the server answers it. */
+  can: Schema.optionalKey(Schema.Json),
 });
 
 /** Returns `revision` as the revision API answers it, without the test's `projects`. */

@@ -1,9 +1,11 @@
+import { Message, MessageCode } from "@usine/core/message";
+import { refused } from "@usine/core/can";
 import { accessOf, adminGrants, sessionJsonOf, sessionOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { PermissionGrant, ProjectScope } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
-import { ConfigurationView } from "@usine/api/configuration";
+import { ConfigurationView, LoopFileView } from "@usine/api/configuration";
 import { ReadyOverview } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
@@ -180,9 +182,29 @@ const mount = async (
   client.setQueryData(overviewQuery().queryKey, overview);
   client.setQueryData(attentionQuery().queryKey, overview);
   client.setQueryData(sessionQuery().queryKey, sessionOf(permissions));
+  const configuration = Schema.decodeUnknownSync(ConfigurationView)(
+    JSON.parse(flowStore.configuration),
+  );
+  // As the server answers: pausing a loop needs operate, which only the admin here has.
+  const operates = permissions.some(({ permission }) => permission === "admin");
+  const pauseRefused = refused(
+    Message.make({
+      code: MessageCode.make("access.denied"),
+      data: { needs: "operate" },
+      message: "You need the operate permission on usine.",
+    }),
+  );
   client.setQueryData(
     configurationQuery().queryKey,
-    Schema.decodeUnknownSync(ConfigurationView)(JSON.parse(flowStore.configuration)),
+    ConfigurationView.make({
+      ...configuration,
+      loops: configuration.loops.map((loop) =>
+        LoopFileView.make({
+          ...loop,
+          can: operates ? loop.can : { pause: pauseRefused, unpause: pauseRefused },
+        }),
+      ),
+    }),
   );
   const router = createRouter({
     routeTree,
