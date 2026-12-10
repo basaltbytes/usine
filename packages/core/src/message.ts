@@ -364,3 +364,42 @@ export const renderMessage = Effect.fn("renderMessage")(function* <Data>(
     title: Option.flatMap(title, Result.getSuccess),
   };
 });
+
+/**
+ * Builds the sentence, and the title when the entry has one, of the entry of `code` in `catalog`
+ * from its encoded data, as {@link renderMessage} does. Fails when `code` isn't in `catalog`,
+ * `data` doesn't decode with its entry's schema, or a template doesn't render.
+ */
+export const renderFromCatalog = Effect.fn("renderFromCatalog")(function* (
+  catalog: ReadonlyArray<MessageEntry>,
+  code: string,
+  data: Schema.JsonObject,
+) {
+  const entry = catalog.find((candidate) => candidate.code === code);
+  if (entry === undefined) {
+    return yield* MessageRenderError.make({
+      code,
+      message: `The code ${code} isn't in the catalog`,
+    });
+  }
+  return yield* renderMessage(entry, data);
+});
+
+/**
+ * Builds the title and the sentence of the entry of `code` in `catalog` from its encoded data.
+ * Fails as {@link renderFromCatalog} does, and when the entry has no title.
+ */
+export const renderTitledFromCatalog = Effect.fn("renderTitledFromCatalog")(function* (
+  catalog: ReadonlyArray<MessageEntry>,
+  code: string,
+  data: Schema.JsonObject,
+) {
+  const rendered = yield* renderFromCatalog(catalog, code, data);
+  if (Option.isNone(rendered.title)) {
+    return yield* MessageRenderError.make({
+      code,
+      message: `The catalog entry of ${code} has no title`,
+    });
+  }
+  return { title: rendered.title.value, message: rendered.message };
+});

@@ -1,5 +1,5 @@
 import type { UsineConfig } from "@usine/config/factory";
-import { renderMessage } from "@usine/core/message";
+import { renderTitledFromCatalog } from "@usine/core/message";
 import type { PluginName } from "@usine/core/plugin";
 import type { SettingsProblem } from "@usine/plugin/settings-check";
 import {
@@ -57,27 +57,12 @@ export type SettingsCheckResult = Data.TaggedEnum<{
 
 export const SettingsCheckResult = Data.taggedEnum<SettingsCheckResult>();
 
-/** Builds `problem` from `plugin`'s catalog, or returns why it can't. */
+/** Builds `problem` with the title and sentence of its entry in `plugin`'s catalog. */
 const checkedProblem = (plugin: AnyPlugin, problem: SettingsProblem) =>
-  Effect.gen(function* () {
-    const entry = plugin.messages.find(({ code }) => code === problem.code);
-    if (entry === undefined) {
-      return yield* Effect.fail(`the code ${problem.code} isn't in the plugin's catalog`);
-    }
-    if (Option.isNone(entry.title)) {
-      return yield* Effect.fail(`the catalog entry of ${problem.code} has no title`);
-    }
-    yield* Schema.decodeEffect(entry.data)(problem.data).pipe(
-      Effect.mapError((error) => `the data of ${problem.code} doesn't decode: ${error.message}`),
-    );
-    const rendered = yield* renderMessage(entry, problem.data).pipe(
-      Effect.mapError((error) => `${problem.code} doesn't render: ${error.message}`),
-    );
-    const title = yield* Effect.fromOption(rendered.title).pipe(
-      Effect.mapError(() => `the catalog entry of ${problem.code} has no title`),
-    );
-    return { ...problem, title, message: rendered.message } satisfies CheckedProblem;
-  });
+  Effect.map(
+    renderTitledFromCatalog(plugin.messages, problem.code, problem.data),
+    (rendered): CheckedProblem => ({ ...problem, ...rendered }),
+  );
 
 const make = Effect.gen(function* () {
   const { entries } = yield* HostServices;
@@ -166,7 +151,7 @@ const make = Effect.gen(function* () {
       checkedProblem(plugin, problem),
     ).pipe(Effect.result);
     if (problems._tag === "Failure") {
-      return yield* unchecked(plugin.name, "invalid", problems.failure);
+      return yield* unchecked(plugin.name, "invalid", problems.failure.message);
     }
     yield* failures.clear(plugin.name, [UNCHECKED_KEY]);
     yield* Effect.logInfo("Checked a plugin's settings", {

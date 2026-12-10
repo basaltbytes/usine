@@ -1,5 +1,5 @@
 import { CursorKey } from "@usine/core/cursor";
-import { type MessageEntry, renderMessage } from "@usine/core/message";
+import type { MessageEntry } from "@usine/core/message";
 import { type PluginName, SourceFailure } from "@usine/core/plugin";
 import type { CursorStore } from "@usine/engine/cursor";
 import { PluginError } from "@usine/plugin";
@@ -79,26 +79,9 @@ const buildFailure = Effect.fn("PluginFailures.buildFailure")(function* (
   { messages, operations }: Pick<HostedPlugin, "messages" | "operations">,
   report: SourceFailureReport,
 ) {
-  yield* checkFailureReport(messages, report);
+  const rendered = yield* checkFailureReport(messages, report);
   yield* checkRepairs(operations, report);
-  const entry = messages.find(({ code }) => code === report.code);
-  if (entry === undefined) {
-    return yield* PluginError.make({ message: `The code ${report.code} isn't in the catalog` });
-  }
-  const rendered = yield* renderMessage(entry, report.data).pipe(
-    Effect.mapError((error) =>
-      PluginError.make({
-        message: `The failure ${report.key} doesn't render: ${error.message}`,
-        cause: error,
-      }),
-    ),
-  );
-  const title = yield* Effect.fromOption(rendered.title).pipe(
-    Effect.mapError(() =>
-      PluginError.make({ message: `The entry of ${report.code} has no title to render` }),
-    ),
-  );
-  return SourceFailure.make({ ...report, title, message: rendered.message });
+  return SourceFailure.make({ ...report, ...rendered });
 });
 
 /**

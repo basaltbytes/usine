@@ -96,7 +96,7 @@ describe("checkReportedCodes", () => {
       Effect.gen(function* () {
         yield* refresh;
         const error = yield* Effect.flip(checkReportedCodes(plugin));
-        expect(error.message).toContain("test.unknown, which isn't in the plugin's catalog");
+        expect(error.message).toContain("The code test.unknown isn't in the catalog");
       }),
     );
   });

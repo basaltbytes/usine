@@ -1,5 +1,5 @@
 import type { CursorKey } from "@usine/core/cursor";
-import type { MessageEntry } from "@usine/core/message";
+import { type MessageEntry, renderTitledFromCatalog } from "@usine/core/message";
 import { SourceFailure } from "@usine/core/plugin";
 import { type Brand, Context, Effect, Option, type Redacted, Schema, Struct } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
@@ -158,29 +158,20 @@ export type Host<Settings> =
   | PluginFailures;
 
 /**
- * Checks a failure report against a plugin's catalog. Fails when its code isn't in `messages`,
- * when that entry has no title, or when the report's data doesn't decode with the entry's schema.
+ * Checks a failure report against a plugin's catalog, and returns the title and the sentence that
+ * its catalog entry renders. Fails when its code isn't in `messages`, that entry has no title, or
+ * the report's data doesn't decode with the entry's schema or doesn't render.
  */
 export const checkFailureReport = Effect.fn("checkFailureReport")(function* (
   messages: ReadonlyArray<MessageEntry>,
   report: SourceFailureReport,
 ) {
   yield* Effect.annotateCurrentSpan({ code: report.code, key: report.key });
-  const entry = messages.find(({ code }) => code === report.code);
-  if (entry === undefined) {
-    return yield* PluginError.make({
-      message: `The failure ${report.key} has the code ${report.code}, which isn't in the plugin's catalog`,
-    });
-  }
-  if (Option.isNone(entry.title)) {
-    return yield* PluginError.make({
-      message: `The failure ${report.key} has the code ${report.code}, whose catalog entry has no title`,
-    });
-  }
-  yield* Schema.decodeEffect(entry.data)(report.data).pipe(
+  return yield* renderTitledFromCatalog(messages, report.code, report.data).pipe(
     Effect.mapError((error) =>
       PluginError.make({
-        message: `The data of the failure ${report.key} doesn't decode for ${report.code}: ${error.message}`,
+        message: `The failure ${report.key} doesn't render from the plugin's catalog: ${error.message}`,
+        cause: error,
       }),
     ),
   );
