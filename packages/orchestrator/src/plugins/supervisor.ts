@@ -1,4 +1,3 @@
-import { labelsForRepository } from "@usine/config/project";
 import type { Source } from "@usine/core/expression";
 import type { GitHubLabelName } from "@usine/core/label";
 import { InvalidItemLabelsError } from "@usine/core/label";
@@ -12,10 +11,8 @@ import {
   type CurrentItem,
   type ObservedItem,
   type RefreshHint,
-  type SourceContext,
   Sources,
   type SubscribedLoop,
-  type TriggerIntake,
   type TriggerSource,
 } from "@usine/plugin/source";
 import type { DeliveryRefused, WebhookDelivery } from "@usine/plugin/webhook";
@@ -51,9 +48,10 @@ import {
 } from "./core-messages.ts";
 import { hostContext, PluginSettingsSource } from "./host/host.ts";
 import { type HostServiceEntry, HostServices } from "./host/services.ts";
-import { type IntakeSubscriptions, type SourceHandlers, TriggerIntakes } from "./intake/intake.ts";
+import { type SourceHandlers, TriggerIntakes } from "./intake/intake.ts";
 import { type AnyPlugin, PluginRegistry } from "./registry.ts";
 import { type CheckedProblem, PluginSettingsChecks } from "./settings-check/settings-check.ts";
+import { openSourceContext } from "./source/context.ts";
 import { SourceFailures } from "./source/failures.ts";
 import { SourceStatus } from "./source/status.ts";
 
@@ -213,11 +211,6 @@ const unavailable = (
   handler: SourceHandler,
   message: string,
 ) => SourceHandlerError.make({ ...target, handler, reason: "unavailable", message });
-
-const isPluginError = Schema.is(PluginError);
-
-const toPluginError = (error: { readonly message: string }): PluginError =>
-  isPluginError(error) ? error : PluginError.make({ message: error.message, cause: error });
 
 /**
  * Calls the handlers of the sources that the supervisor attaches while their plugins run, and
@@ -548,67 +541,10 @@ const makeSupervisor = Effect.gen(function* () {
   const captured = Context.omit(Scope.Scope)(ambientAtBuild);
 
   /** What the core gives `plugin`'s source: its subscriptions and its intake. */
-  const sourceContext = Effect.fn("PluginSupervisor.sourceContext")(function* (
-    plugin: AnyPlugin,
-    source: TriggerSource,
-  ) {
-    const latest = yield* Ref.make(Option.none<IntakeSubscriptions>());
-    const read = Effect.gen(function* () {
-      const instance = yield* instances.get;
-      const paused = new Set(
-        (yield* loops.states).filter((state) => state.paused).map((state) => state.loop),
-      );
-      const subscriptions = yield* intakes.reconcile(plugin.name, source.streams, {
-        instance,
-        paused,
-      });
-      yield* Ref.set(latest, Option.some(subscriptions));
-      return subscriptions;
-    }).pipe(Effect.mapError(toPluginError));
-    const intake = Effect.gen(function* () {
-      const last = yield* Ref.get(latest);
-      const subscriptions = yield* Option.match(last, {
-        onNone: () => read,
-        onSome: Effect.succeed,
-      });
-      return intakes.make(plugin.name, sources.handlers(plugin.name), subscriptions).contract;
-    });
-    const contract: TriggerIntake = {
-      generation: (item) => Effect.flatMap(intake, (value) => value.generation(item)),
-      observe: (observation) => Effect.flatMap(intake, (value) => value.observe(observation)),
-      gone: (stream, repository, item) =>
-        Effect.flatMap(intake, (value) => value.gone(stream, repository, item)),
-      unsettled: (stream, repository) =>
-        Effect.flatMap(intake, (value) => value.unsettled(stream, repository)),
-      resets: Effect.flatMap(intake, (value) => value.resets),
-      acknowledge: (resets) => Effect.flatMap(intake, (value) => value.acknowledge(resets)),
-      labelCatalog: (repository, catalog) =>
-        Effect.flatMap(intake, (value) => value.labelCatalog(repository, catalog)),
-      completed: (repository) =>
-        Effect.flatMap(intake, (value) => value.completed(repository)).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not record the source's full read", {
-              plugin: plugin.name,
-              repository,
-              message: error.message,
-            }),
-          ),
-        ),
-      signal: (repository) => status.signal(plugin.name, repository),
-    };
-    return {
-      subscriptions: read.pipe(
-        Effect.map(({ instance, loops: subscribed }) => ({
-          loops: subscribed,
-          repositories: instance.config.repos.map(({ name }) => ({
-            repository: name,
-            labels: labelsForRepository(instance.config, name),
-          })),
-        })),
-      ),
-      intake: contract,
-    } satisfies SourceContext;
-  });
+  const sourceContext = (plugin: AnyPlugin, source: TriggerSource) =>
+    openSourceContext({ intakes, instances, loops, status }, plugin.name, source.streams, () =>
+      sources.handlers(plugin.name),
+    );
 
   /** Builds `plugin`'s layer in `scope`, lending it the optional host services it lists. */
   const build = <Settings>(plugin: AnyPlugin, scope: Scope.Scope, settings: Settings) => {

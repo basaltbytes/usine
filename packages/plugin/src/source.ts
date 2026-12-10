@@ -190,6 +190,12 @@ export interface TriggerIntake {
 export interface SourceContext {
   /** The loops and repositories to read for, read again each cycle. */
   readonly subscriptions: Effect.Effect<Subscriptions, PluginError>;
+  /**
+   * Completes once the subscriptions may differ from the last `subscriptions` read, when the
+   * instance's configuration is loaded again, so that a waiting source reads them again. Completes
+   * at once before the first read.
+   */
+  readonly changed: Effect.Effect<void>;
   readonly intake: TriggerIntake;
 }
 
