@@ -1116,7 +1116,10 @@ it.live("a workflow run still queued at the deadline names the run and how to re
           failure.message,
           "test (web) has been running for 31 min; its last successful run took 6 min.",
         );
-        assert.strictEqual(runView(stalled, new Set(), declaredWorkers([])).canApplyCiLabels, true);
+        assert.strictEqual(
+          runView(stalled, new Set(), declaredWorkers([])).can.applyCiLabels.allowed,
+          true,
+        );
         assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
         assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
       }).pipe(Effect.provide(setup.runtime));
@@ -1920,7 +1923,7 @@ it.live("a later green run on the same head applies the recorded labels and reso
         const resolved = yield* engine.inspect(runId);
         assert.isTrue(Option.contains(resolved.resolvedFailureAttemptId, attemptId));
         const view = runView(resolved, new Set(), declaredWorkers([]));
-        assert.strictEqual(view.canApplyCiLabels, false);
+        assert.strictEqual(view.can.applyCiLabels.allowed, false);
         assert.strictEqual(runNeedsAttention(view, false), false);
         assert.deepStrictEqual(
           (yield* Ref.get(setup.mutations)).map(({ item, mutation }) => ({

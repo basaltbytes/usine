@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import { administratorPermissions } from "@usine/core/access";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
@@ -76,11 +77,16 @@ const run = RunSummaryView.make({
   approval: null,
   runAgain: null,
   pullRequestUrl: null,
-  canApprove: false,
-  canRetry: true,
-  canResolveFailure: true,
-  canCancel: false,
-  canRunAgain: false,
+  failureUnresolved: true,
+  can: runCan({
+    approve: false,
+    retry: true,
+    retryWithCurrentAgent: true,
+    editAndRetry: true,
+    resolveFailure: true,
+    cancel: false,
+    runAgain: false,
+  }),
 });
 
 // The HTTP client keeps the first `fetch` it reads, so one stub serves every test in the file.

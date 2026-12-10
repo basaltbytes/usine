@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { administratorPermissions } from "@usine/core/access";
@@ -121,11 +122,17 @@ const runView = (id: RunId, attempts: ReadonlyArray<AttemptView>) =>
     runAgain: null,
     resultMessage: null,
     pullRequestUrl: null,
-    canApprove: false,
-    canRetry: false,
-    canResolveFailure: false,
-    canCancel: true,
-    canRunAgain: false,
+    failureUnresolved: false,
+    can: runCan({
+      approve: false,
+      retry: false,
+      retryWithCurrentAgent: false,
+      editAndRetry: false,
+      resolveFailure: false,
+      cancel: true,
+      intervene: true,
+      runAgain: false,
+    }),
   });
 let host: HTMLDivElement;
 let root: Root;

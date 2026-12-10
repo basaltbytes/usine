@@ -1,3 +1,4 @@
+import { isOpenTag } from "@usine/core/run/state";
 import { LoopName } from "@usine/core/loop";
 import { isSettledItemState } from "@usine/config/board";
 import { RunStateTag, RunSummaryView } from "@usine/api/run";
@@ -20,8 +21,8 @@ export const boardRunSummary = (
         (run) =>
           attentionRuns.has(run.id) ||
           run.id === latest?.id ||
-          run.canCancel ||
-          (run.canResolveFailure && !settled.has(run.itemKey)),
+          isOpenTag(run.state) ||
+          (run.failureUnresolved && !settled.has(run.itemKey)),
       )
       .map((run) => [run.id, run]),
   );

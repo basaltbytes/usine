@@ -10,7 +10,7 @@ import { failureMessage } from "~/lib/runs/strings";
  * unresolved, and the Run's Item isn't closed or merged.
  */
 export const failureNeedsYou = (item: BoardTaskView, run: RunSummaryView): boolean =>
-  run.canResolveFailure &&
+  run.failureUnresolved &&
   !item.items.some(({ itemKey, state }) => itemKey === run.itemKey && isSettledItemState(state));
 
 /** A failed Run that needs attention, with the message of its latest failed Attempt. */

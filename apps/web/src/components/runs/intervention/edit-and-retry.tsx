@@ -34,10 +34,8 @@ const editCopy = {
 } as const satisfies Record<EditIntent, { title: string; note: string; submit: string }>;
 
 /** Returns whether the Run still allows `intent`. */
-export const editApplies = (
-  run: Pick<RunSummaryView, "canRetry" | "canRunAgain">,
-  intent: EditIntent,
-): boolean => (intent === "retry" ? run.canRetry : run.canRunAgain);
+export const editApplies = (run: Pick<RunSummaryView, "can">, intent: EditIntent): boolean =>
+  (intent === "retry" ? run.can.editAndRetry : run.can.runAgain).allowed;
 
 const useRetryWith = (run: RunView, close: () => void) => {
   const queryClient = useQueryClient();

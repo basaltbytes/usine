@@ -354,7 +354,7 @@ const makeOverviewReader = Effect.gen(function* () {
     const managedRuns: Array<(typeof views)[number]> = [];
     for (const run of allRuns.values()) {
       if (managed.has(canonicalRepositoryName(run.repository))) managedRuns.push(run);
-      else if (run.state === "Waiting" || run.canResolveFailure)
+      else if (run.state === "Waiting" || run.failureUnresolved)
         yield* Effect.logDebug(
           "Run's repository is not in usine.yaml; left out of Needs attention",
           { runId: run.id, repository: run.repository, state: run.state },
@@ -362,7 +362,7 @@ const makeOverviewReader = Effect.gen(function* () {
     }
     const failedItems = new Set(
       managedRuns.flatMap((run) =>
-        run.state !== "Waiting" && run.canResolveFailure ? [run.itemKey] : [],
+        run.state !== "Waiting" && run.failureUnresolved ? [run.itemKey] : [],
       ),
     );
     // The Items of failed Runs that are closed, merged, or gone, with their state.
@@ -445,11 +445,11 @@ const makeOverviewReader = Effect.gen(function* () {
       Effect.provideService(ItemProjectionReader, itemReader),
     );
     const fixRuns = yield* reader.ciFixRuns(
-      managedRuns.filter(({ canResolveFailure }) => canResolveFailure).map(({ id }) => id),
+      managedRuns.filter(({ failureUnresolved }) => failureUnresolved).map(({ id }) => id),
     );
-    const failedAttemptIds = managedRuns.flatMap(({ canResolveFailure, attempts }) => {
+    const failedAttemptIds = managedRuns.flatMap(({ failureUnresolved, attempts }) => {
       const last = attempts.at(-1);
-      return canResolveFailure && last !== undefined ? [last.id] : [];
+      return failureUnresolved && last !== undefined ? [last.id] : [];
     });
     // Oldest first, so the newest refused change of each Attempt wins.
     const refusedLabels = new Map(
@@ -479,7 +479,7 @@ const makeOverviewReader = Effect.gen(function* () {
             item: approvalItems.get(run.itemKey) ?? null,
           }),
         );
-      } else if (run.canResolveFailure) {
+      } else if (run.failureUnresolved) {
         const attempt = run.attempts.at(-1);
         if (attempt?.outcome?._tag !== "Failed") {
           return yield* Effect.die(new Error(`Failed run ${run.id} has no failed attempt`));
@@ -506,7 +506,7 @@ const makeOverviewReader = Effect.gen(function* () {
           fixRun: fixRuns.get(run.id) ?? null,
         };
         // The keys stay absent for other failures, so their attention revisions don't change.
-        const withCi = run.canApplyCiLabels
+        const withCi = run.can.applyCiLabels.allowed
           ? { ...failed, unfinishedCiAttemptId: attempt.id }
           : failed;
         const labelChangeFailure = refusedLabels.get(attempt.id);

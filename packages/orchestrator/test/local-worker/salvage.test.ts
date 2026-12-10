@@ -100,7 +100,7 @@ describe("local worker salvage", () => {
             const contents = yield* fs.readFileString(`${attempt.salvage.value.path}/progress.txt`);
             assert.strictEqual(contents, "keep this work\n");
             const view = runView(snapshot, new Set(), declaredWorkers([]));
-            assert.isTrue(view.canResolveFailure);
+            assert.isTrue(view.can.resolveFailure.allowed);
             const outcome = view.attempts[0]?.outcome;
             assert(outcome?._tag === "Failed" && outcome.failure._tag === "GitHubPushFailure");
             assert.strictEqual(outcome.failure.message, failure.message);

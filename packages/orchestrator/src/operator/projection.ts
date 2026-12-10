@@ -6,6 +6,7 @@ import { AttemptFailure } from "@usine/core/attempt/failure";
 import { AttemptOutcome } from "@usine/core/attempt/outcome";
 import { LoopName, type OutcomeName } from "@usine/core/loop";
 import * as RunState from "@usine/core/run/state";
+import { runStateCan } from "./can.ts";
 import { type CredentialHolderOf, SshDestination, type WorkerName } from "@usine/core/worker";
 import {
   type RunSnapshot,
@@ -306,7 +307,7 @@ export const runSummaryView = (
   waits: ReadonlyMap<RunId, MachineQuotaWait> = new Map(),
   { upgrade, capacity }: EngineWaits = noEngineWaits,
 ): RunSummaryView => {
-  const { canPickOutcome, ...actions } = RunState.operatorActions(snapshot.run.state);
+  const open = RunState.isOpen(snapshot.run.state);
   const providerRetry = providerRetryOf(snapshot, capacity, workers.holderOf);
   const unresolved = !Option.contains(
     snapshot.resolvedFailureAttemptId,
@@ -323,12 +324,10 @@ export const runSummaryView = (
     handoff: snapshot.run.state._tag === "HandedOff" ? snapshot.run.state : null,
     ciWait: snapshot.run.state._tag === "AwaitingCi" ? snapshot.run.state.handoff : null,
     upgradeWait:
-      Boolean(actions.canCancel) && upgrade !== null && upgrade.runIds.includes(snapshot.run.id)
-        ? upgrade.wait
-        : null,
+      open && upgrade !== null && upgrade.runIds.includes(snapshot.run.id) ? upgrade.wait : null,
     providerRetry: Option.getOrNull(providerRetry),
     loopPaused: pausedLoops.has(snapshot.run.loop),
-    machineWait: actions.canCancel ? (waits.get(snapshot.run.id) ?? null) : null,
+    machineWait: open ? (waits.get(snapshot.run.id) ?? null) : null,
     openedAt: DateTime.formatIso(snapshot.run.openedAt),
     closedAt: Option.match(snapshot.closedAt, { onNone: () => null, onSome: DateTime.formatIso }),
     attempts: snapshot.attempts.map((attempt) => attemptSummaryView(attempt, workers.accesses)),
@@ -343,15 +342,16 @@ export const runSummaryView = (
     }),
     runAgain: Option.getOrNull(snapshot.runAgain),
     pullRequestUrl: snapshot.pullRequestUrl,
-    ...actions,
-    // A retry of a Run that waits after a capacity refusal starts its next Attempt now.
-    canRetry: actions.canRetry || Option.isSome(providerRetry),
-    canResolveFailure: actions.canResolveFailure && unresolved,
-    canApplyCiLabels: actions.canApplyCiLabels && unresolved,
+    failureUnresolved: snapshot.run.state._tag === "Failed" && unresolved,
+    can: runStateCan({
+      state: snapshot.run.state,
+      unresolved,
+      waitingForCapacity: Option.isSome(providerRetry),
+    }),
   };
   // The key stays absent for other runs, so Run lists stay small.
   const pickable =
-    canPickOutcome && unresolved && snapshot.run.state._tag === "Failed"
+    unresolved && snapshot.run.state._tag === "Failed"
       ? snapshot.run.state.pickableOutcomes
       : Option.none();
   if (Option.isNone(pickable)) return RunSummaryView.make(fields);

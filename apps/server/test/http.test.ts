@@ -1,3 +1,4 @@
+import { runCan } from "./support/can.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { fileURLToPath } from "node:url";
 import { webRequest } from "../../../tooling/test/http.mts";
@@ -191,11 +192,7 @@ const run = RunView.make({
   runAgain: null,
   resultMessage: null,
   pullRequestUrl: null,
-  canApprove: true,
-  canRetry: false,
-  canResolveFailure: false,
-  canCancel: false,
-  canRunAgain: false,
+  can: runCan(["approve"]),
 });
 const detail = RunDetailView.make({
   agentDefinitionChanged: false,
@@ -204,7 +201,7 @@ const detail = RunDetailView.make({
   run: RunView.make({
     ...run,
     state: "Queued",
-    canApprove: false,
+    can: runCan([]),
     runAgain: RunAgain.make({
       from: RunId.make("run-0"),
       requestedBy: Option.some(OperatorLogin.make("Philippe")),
@@ -428,6 +425,7 @@ const configurationView = ConfigurationView.make({
 });
 const observation: OperatorObservation["Service"] = {
   overview: Effect.succeed(overview),
+  personalize: (value) => Effect.succeed(value),
   desk: Effect.succeed(desk),
   statistics: (window) => Effect.succeed(statisticsOf(window)),
   runStatistics: (window) => Effect.succeed(runStatisticsOf(window)),

@@ -186,7 +186,7 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
   const reason = stalled.reason;
   switch (reason._tag) {
     case "AwaitingApproval":
-      return reason.run.canApprove ? (
+      return reason.run.can.approve.allowed ? (
         <RunAction
           appearance={appearance}
           run={reason.run}
@@ -196,7 +196,7 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
       ) : null;
     case "SuppressedForOperator": {
       const attempt = reason.run.attempts.at(-1);
-      if (!reason.run.canResolveFailure || attempt === undefined) return null;
+      if (!reason.run.can.resolveFailure.allowed || attempt === undefined) return null;
       const question =
         attempt.outcome?._tag === "Failed" && attempt.outcome.failure._tag === "QuestionFailure";
       return (
@@ -210,7 +210,7 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
     }
     case "ConfigurationHeld":
       // The Agent is unchanged, so only a harness update on the worker makes Retry succeed.
-      return reason.run.canRetry ? (
+      return reason.run.can.retry.allowed ? (
         <RunAction
           appearance={appearance}
           run={reason.run}
@@ -221,24 +221,25 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
     case "CycleBudgetUsedUp":
       return <ResetBudgetAction appearance={appearance} reason={reason} />;
     case "RunFailed":
-      if (!reason.run.canRetry) return null;
-      return reason.agentChangedSinceConfigurationFailure ? (
-        <RunAction
-          appearance={appearance}
-          run={reason.run}
-          request={{ action: "retryWithCurrentAgent" }}
-          label={runActionLabel.retryWithCurrentAgent}
-        />
-      ) : (
+      if (reason.agentChangedSinceConfigurationFailure)
+        return reason.run.can.retryWithCurrentAgent.allowed ? (
+          <RunAction
+            appearance={appearance}
+            run={reason.run}
+            request={{ action: "retryWithCurrentAgent" }}
+            label={runActionLabel.retryWithCurrentAgent}
+          />
+        ) : null;
+      return reason.run.can.retry.allowed ? (
         <RunAction
           appearance={appearance}
           run={reason.run}
           request={{ action: "retry" }}
           label={runActionLabel.retry}
         />
-      );
+      ) : null;
     case "ClosedUnchanged":
-      return reason.run.canRunAgain ? (
+      return reason.run.can.runAgain.allowed ? (
         <RunAgainAction appearance={appearance} run={reason.run} />
       ) : null;
     case "LoopPaused":

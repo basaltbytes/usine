@@ -105,6 +105,6 @@ export const settledItemState = Effect.fn("settledItemState")(function* (itemKey
  * `itemSettled` is false. An Item is settled when it's closed, merged, or gone from GitHub.
  */
 export const runNeedsAttention = (
-  run: Pick<RunSummaryView, "canApprove" | "canResolveFailure">,
+  run: Pick<RunSummaryView, "state" | "failureUnresolved">,
   itemSettled: boolean,
-): boolean => run.canApprove || (run.canResolveFailure && !itemSettled);
+): boolean => run.state === "Waiting" || (run.failureUnresolved && !itemSettled);

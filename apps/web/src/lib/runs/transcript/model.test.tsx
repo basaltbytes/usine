@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import { BillingPool } from "@usine/core/agent/pool";
 import type { ReactNode } from "react";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
@@ -754,11 +755,16 @@ describe("run transcript", () => {
         runAgain: null,
         resultMessage: null,
         pullRequestUrl: null,
-        canApprove: false,
-        canRetry: false,
-        canResolveFailure: false,
-        canCancel: true,
-        canRunAgain: false,
+        failureUnresolved: false,
+        can: runCan({
+          approve: false,
+          retry: false,
+          retryWithCurrentAgent: false,
+          editAndRetry: false,
+          resolveFailure: false,
+          cancel: true,
+          runAgain: false,
+        }),
       }),
       eventDedupKey: "issue:31",
       eventPayload: { number: 31 },
@@ -773,7 +779,7 @@ describe("run transcript", () => {
         attempts: [AttemptView.make({ ...liveAttempt, outcome: SucceededAttemptView.make() })],
         approval: null,
         resultMessage: "Delivered",
-        canCancel: false,
+        can: runCan({ cancel: false }, stale.run.can),
       }),
       transcript: [event(2, "Latest message")],
       earlierTranscript: [cursor],
@@ -815,11 +821,16 @@ describe("run transcript", () => {
         runAgain: null,
         resultMessage: "All work complete",
         pullRequestUrl: null,
-        canApprove: false,
-        canRetry: false,
-        canResolveFailure: false,
-        canCancel: false,
-        canRunAgain: false,
+        failureUnresolved: false,
+        can: runCan({
+          approve: false,
+          retry: false,
+          retryWithCurrentAgent: false,
+          editAndRetry: false,
+          resolveFailure: false,
+          cancel: false,
+          runAgain: false,
+        }),
       }),
       eventDedupKey: "issue:31",
       eventPayload: { number: 31 },
@@ -850,7 +861,7 @@ describe("run transcript", () => {
         attempts: [liveAttempt],
         approval: null,
         resultMessage: null,
-        canCancel: true,
+        can: runCan({ cancel: true }, detail.run.can),
       }),
     });
     const onePoll = await fetchRunDetail(
@@ -862,7 +873,7 @@ describe("run transcript", () => {
         }),
     );
     assert.deepStrictEqual(onePoll.transcript, transcript.slice(0, 1));
-    assert.strictEqual(onePoll.run.canCancel, true);
+    assert.strictEqual(onePoll.run.can.cancel.allowed, true);
 
     const cold = RunDetailView.make({
       ...detail,

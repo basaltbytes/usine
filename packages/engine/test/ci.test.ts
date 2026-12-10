@@ -385,10 +385,7 @@ it.live.each([1, 2])(
                 fixLoop: policy.fixLoop,
               }),
             );
-            assert.strictEqual(
-              RunState.operatorActions(settled.run.state).canResolveFailure,
-              false,
-            );
+            assert.strictEqual(RunState.operatorActions(settled.run.state).resolveFailure, false);
             assert.strictEqual(
               Option.getOrNull(settled.attempts[0]?.outcome ?? Option.none())?._tag,
               "HandedOff",
@@ -402,9 +399,9 @@ it.live.each([1, 2])(
             yield* waitFor(engine, fix.runId, ({ run }) => run.state._tag === "Succeeded");
           } else {
             assert.strictEqual(settled.run.state._tag, "Failed");
-            assert.strictEqual(RunState.operatorActions(settled.run.state).canResolveFailure, true);
+            assert.strictEqual(RunState.operatorActions(settled.run.state).resolveFailure, true);
             // Red CI isn't unfinished CI, so no completion labels wait for a later green run.
-            assert.strictEqual(RunState.operatorActions(settled.run.state).canApplyCiLabels, false);
+            assert.strictEqual(RunState.operatorActions(settled.run.state).applyCiLabels, false);
             assert.strictEqual((yield* (yield* CycleBudgets).asks).length, 1);
           }
         }).pipe(Effect.provide(engineLayer(directory, worker.executor)));

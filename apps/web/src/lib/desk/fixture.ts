@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import { BillingPool } from "@usine/core/agent/pool";
 import { AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
@@ -163,12 +164,17 @@ export const deskFixture = (now: number) => {
       runAgain: null,
       pullRequestUrl:
         pullRequest === null ? null : `https://github.com/${deskRepository}/pull/${pullRequest}`,
-      canApprove: state === "Waiting",
-      canRetry: state === "Failed",
-      canResolveFailure: state === "Failed",
-      canCancel:
-        state === "Pending" || state === "Waiting" || state === "Queued" || state === "Running",
-      canRunAgain: state === "Succeeded" || state === "Canceled",
+      failureUnresolved: state === "Failed",
+      can: runCan({
+        approve: state === "Waiting",
+        retry: state === "Failed",
+        retryWithCurrentAgent: state === "Failed",
+        editAndRetry: state === "Failed",
+        resolveFailure: state === "Failed",
+        cancel:
+          state === "Pending" || state === "Waiting" || state === "Queued" || state === "Running",
+        runAgain: state === "Succeeded" || state === "Canceled",
+      }),
     });
 
   const desk403 = link(403, "Operator desk replaces the Projects home");

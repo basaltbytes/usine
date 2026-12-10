@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CommitSha } from "@usine/core/repository";
@@ -26,22 +27,20 @@ it("keeps a handed-off task in flight with the fix run status and link", () => {
     loop: LoopName.make("fix"),
     state: "Running",
     closedAt: null,
-    canCancel: true,
-    canResolveFailure: false,
-    canApprove: false,
+    failureUnresolved: false,
+    can: runCan({ cancel: true, resolveFailure: false, approve: false }, base.can),
   });
   const source = RunSummaryView.make({
     ...base,
     state: "HandedOff",
-    canCancel: false,
-    canResolveFailure: false,
-    canApprove: false,
     handoff: HandedOff.make({
       reason: "CI failed: ci.",
       head: CommitSha.make("a".repeat(40)),
       fixLoop: fix.loop,
       fixRunId: fix.id,
     }),
+    failureUnresolved: false,
+    can: runCan({ cancel: false, resolveFailure: false, approve: false }, base.can),
   });
   const item = BoardTaskView.make({
     ...task,

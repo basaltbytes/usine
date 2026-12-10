@@ -320,7 +320,7 @@ export const claimOperations = Effect.gen(function* () {
         const current = yield* tx.snapshot(runId);
         const { loop } = current.run;
         const { itemKey } = current;
-        if (!RunState.operatorActions(current.run.state).canRunAgain) {
+        if (!RunState.operatorActions(current.run.state).runAgain) {
           yield* Effect.logInfo("Run again rejected; only a succeeded or canceled Run runs again", {
             runId,
             state: current.run.state._tag,

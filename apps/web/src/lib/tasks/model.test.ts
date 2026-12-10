@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
@@ -220,7 +221,8 @@ describe("Tasks list model", () => {
         openedAt: minutesAgo(200),
         closedAt: minutesAgo(190),
         attempts: [],
-        canResolveFailure: false,
+        failureUnresolved: false,
+        can: runCan({ resolveFailure: false }, review.can),
       });
     const withAudit = (overview: ReturnType<typeof boardOverview>) =>
       changeTasks(overview, (task) => {
@@ -285,7 +287,12 @@ describe("Tasks list model", () => {
             ...cardRuns(
               boardTaskRuns(task).map((run) =>
                 run.state === "Running"
-                  ? RunSummaryView.make({ ...run, state: "Queued", attempts: [], canCancel: true })
+                  ? RunSummaryView.make({
+                      ...run,
+                      state: "Queued",
+                      attempts: [],
+                      can: runCan({ cancel: true }, run.can),
+                    })
                   : run,
               ),
               task.run,
@@ -303,8 +310,7 @@ describe("Tasks list model", () => {
       itemKey: issue.itemKey,
       loop: LoopName.make("plan"),
       state: "Succeeded",
-      canCancel: false,
-      canRunAgain: true,
+      can: runCan({ cancel: false, runAgain: true }, implement.can),
     });
     const stall = (loop: string, item: typeof issue, reason: StalledItemView["reason"]) =>
       StalledItemView.make({

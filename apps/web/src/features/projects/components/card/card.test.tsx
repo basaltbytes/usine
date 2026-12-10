@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
 import { CardFrame } from "./frame";
 import { administratorPermissions } from "@usine/core/access";
@@ -124,11 +125,16 @@ const runOnItem = (state: "Failed" | "Succeeded", attempts: ReadonlyArray<Attemp
     approval: null,
     runAgain: null,
     pullRequestUrl: null,
-    canApprove: false,
-    canRetry: state === "Failed",
-    canResolveFailure: state === "Failed",
-    canCancel: false,
-    canRunAgain: false,
+    failureUnresolved: state === "Failed",
+    can: runCan({
+      approve: false,
+      retry: state === "Failed",
+      retryWithCurrentAgent: state === "Failed",
+      editAndRetry: state === "Failed",
+      resolveFailure: state === "Failed",
+      cancel: false,
+      runAgain: false,
+    }),
   });
 
 const itemWithRun = (
@@ -176,7 +182,11 @@ describe("Board Run failure copy", () => {
       ),
       "new review failure",
     );
-    const resolved = RunSummaryView.make({ ...review, canResolveFailure: false });
+    const resolved = RunSummaryView.make({
+      ...review,
+      failureUnresolved: false,
+      can: runCan({ resolveFailure: false }, review.can),
+    });
     assert.strictEqual(
       itemFailure(
         BoardTaskView.make({
@@ -230,7 +240,7 @@ describe("Runs without a Board card", () => {
       itemKey: ItemKey.make('["github","basaltbytes/usine"]'),
       loop: LoopName.make("nightly"),
       state: "Running",
-      canCancel: true,
+      can: runCan({ cancel: true }, cardedRun.can),
     });
     const project = ProjectView.make({
       repository: RepositoryName.make("basaltbytes/usine"),
@@ -408,7 +418,7 @@ describe("Board card stall note", () => {
     itemKey: canceledLink.itemKey,
     loop: LoopName.make("start-dev"),
     state: "Canceled",
-    canRunAgain: true,
+    can: runCan({ runAgain: true }, runOnItem("Succeeded", [attempt(1, null)]).can),
   });
   const canceled = BoardTaskView.make({
     ...suppressed,
@@ -663,7 +673,12 @@ describe("Board card Run line", () => {
       currentRun(
         BoardTaskView.make({
           ...card,
-          run: RunSummaryView.make({ ...runOnItem("Failed", [failed]), state, canResolveFailure }),
+          run: RunSummaryView.make({
+            ...runOnItem("Failed", [failed]),
+            state,
+            failureUnresolved: canResolveFailure,
+            can: runCan({ resolveFailure: canResolveFailure }, runOnItem("Failed", [failed]).can),
+          }),
         }),
       )?.state ?? null;
     assert.strictEqual(shown("Failed", true), "Failed");

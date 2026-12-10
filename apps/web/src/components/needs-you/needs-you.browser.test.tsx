@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { administratorPermissions } from "@usine/core/access";
@@ -99,13 +100,22 @@ const waiting = RunView.make({
   runAgain: null,
   resultMessage: null,
   pullRequestUrl: null,
-  canApprove: true,
-  canCancel: true,
-  canRunAgain: false,
-  canRetry: false,
-  canResolveFailure: false,
+  failureUnresolved: false,
+  can: runCan({
+    approve: true,
+    cancel: true,
+    runAgain: false,
+    retry: false,
+    retryWithCurrentAgent: false,
+    editAndRetry: false,
+    resolveFailure: false,
+  }),
 });
-const running = RunView.make({ ...waiting, state: "Running", canApprove: false });
+const running = RunView.make({
+  ...waiting,
+  state: "Running",
+  can: runCan({ approve: false }, waiting.can),
+});
 const approvalOf = (id: RunId, number: number, title: string) =>
   ApprovalNeed.make({
     id: `approval-${id}`,

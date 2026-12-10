@@ -1,3 +1,4 @@
+import { isOpenTag } from "@usine/core/run/state";
 import { AttentionKey, AttentionRevision } from "@usine/core/attention";
 import { jsonKey } from "@usine/core/json-key";
 import { InstanceScope } from "@usine/core/access";
@@ -124,7 +125,7 @@ export const projectAttention = (
       ...project,
       status: [project.repository, ...project.repositories].some((name) => repositories.has(name))
         ? "needs-you"
-        : (project.runs ?? []).some(({ canCancel }) => canCancel)
+        : (project.runs ?? []).some(({ state }) => isOpenTag(state))
           ? "active"
           : "clear",
       board: BoardView.make({

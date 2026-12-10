@@ -48,7 +48,7 @@ export const operatorActions = Effect.gen(function* () {
         const current = yield* tx.snapshot(runId);
         const latest = current.attempts.at(-1);
         if (
-          !RunState.operatorActions(current.run.state).canResolveFailure ||
+          !RunState.operatorActions(current.run.state).resolveFailure ||
           latest?.id !== attemptId
         ) {
           yield* Effect.logInfo("Failure resolution rejected; Run or Attempt changed", {

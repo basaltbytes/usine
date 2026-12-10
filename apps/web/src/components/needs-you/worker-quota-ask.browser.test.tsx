@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
 import { AttemptTask } from "@usine/core/attempt";
 import { AttemptView, RunView } from "@usine/api/run";
@@ -48,8 +49,8 @@ const fixture = () => {
     ...previousRun,
     id: RunId.make("approval-run"),
     state: "Running",
-    canApprove: false,
     machineWait: MachineQuotaWait.make({ worker: need.worker, message: need.message }),
+    can: runCan({ approve: false }, previousRun.can),
   });
   const card = BoardTaskView.make({
     ...template,

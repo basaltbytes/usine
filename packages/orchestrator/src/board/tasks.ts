@@ -1,3 +1,4 @@
+import { isOpenTag } from "@usine/core/run/state";
 import { isSettledItemState } from "@usine/config/board";
 import type { PoolDescriptor } from "@usine/core/agent/pool";
 import type { ItemKey } from "@usine/core/item";
@@ -118,7 +119,7 @@ export const taskCards = (
         ({ run: a }, { run: b }) =>
           b.openedAt.localeCompare(a.openedAt) || b.id.localeCompare(a.id),
       );
-    const active = history.find(({ run }) => run.canCancel);
+    const active = history.find(({ run }) => isOpenTag(run.state));
     const prs = members
       .filter(({ item }) => item.kind === "pr")
       .sort(

@@ -1,6 +1,12 @@
 import { jsonKey } from "@usine/core/json-key";
-import { AccessDenied, InstanceScope, requirePermission } from "@usine/core/access";
+import {
+  AccessDenied,
+  InstanceScope,
+  RequestPermissions,
+  requirePermission,
+} from "@usine/core/access";
 import { filterOverview, loopScope, repositoryScope } from "./access.ts";
+import { personalize as personalizeFor } from "./can.ts";
 import {
   type SameTargetErrors,
   type TargetErrors,
@@ -291,10 +297,20 @@ const makeOperatorObservation = Effect.gen(function* () {
     return view;
   });
 
+  const personalize = Effect.fn("Operator.personalize")(function* <A>(
+    value: A,
+    admits: (operation: string) => boolean,
+  ) {
+    const instance = yield* instances.get;
+    const grants = yield* RequestPermissions;
+    return personalizeFor({ grants, admits, instance }, value);
+  });
+
   return {
     overview: Effect.flatMap(instances.get, (instance) =>
       overview(instance).pipe(Effect.flatMap((view) => filterOverview(instance, view))),
     ),
+    personalize,
     detail: (runId: RunId, request?: TranscriptRequest) =>
       Effect.flatMap(instances.get, (instance) => pages.detail(instance, runId, request)),
     brief: (runId: RunId) =>
@@ -345,6 +361,12 @@ export class OperatorObservation extends Context.Service<
      * Attempts' token usage.
      */
     readonly overview: Effect.Effect<ReadyOverview, OperatorObservationError>;
+    /**
+     * Returns `value`, a response of the operator API, with each `can` that it holds for the
+     * caller: an action stays as the object's state allows it only when the caller has its
+     * permission on the object's scope and `admits` the operation's ID, such as `operator.retry`.
+     */
+    readonly personalize: <A>(value: A, admits: (operation: string) => boolean) => Effect.Effect<A>;
     /**
      * Reads one Run and a bounded transcript page, where `request` selects the latest, newer, or
      * earlier activity.

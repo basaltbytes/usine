@@ -240,7 +240,7 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
               }),
             ),
           );
-    return yield* decoded.pipe(
+    const result = yield* decoded.pipe(
       Effect.catch((error): Effect.Effect<never, OperatorHttpError | Types.unhandled> => {
         if (!HttpApiError.HttpApiSchemaError.is(error)) return Effect.fail(error);
         const responseEncoding = error.kind === "Body" || error.kind === "ResponseHeaders";
@@ -258,6 +258,12 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
         );
       }),
     );
+    // Each `can` in a response answers for the caller; a raw response holds none.
+    if (requirement === "public" || HttpServerResponse.isHttpServerResponse(result)) return result;
+    const operator = yield* Effect.serviceOption(Operator);
+    return Option.isNone(operator)
+      ? result
+      : yield* operator.value.personalize(result, (id) => ceilingAdmits(ceiling, id));
   }),
 );
 

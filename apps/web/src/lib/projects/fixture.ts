@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
 import { catalog } from "@usine/agents/harness";
 import { BillingPool, declaredPool } from "@usine/core/agent/pool";
@@ -133,11 +134,16 @@ const run = (
     approval: null,
     runAgain: null,
     pullRequestUrl: null,
-    canApprove: state === "Waiting",
-    canRetry: state === "Failed",
-    canResolveFailure: state === "Failed",
-    canCancel: state === "Waiting" || state === "Queued" || state === "Running",
-    canRunAgain: state === "Succeeded" || state === "Canceled",
+    failureUnresolved: state === "Failed",
+    can: runCan({
+      approve: state === "Waiting",
+      retry: state === "Failed",
+      retryWithCurrentAgent: state === "Failed",
+      editAndRetry: state === "Failed",
+      resolveFailure: state === "Failed",
+      cancel: state === "Waiting" || state === "Queued" || state === "Running",
+      runAgain: state === "Succeeded" || state === "Canceled",
+    }),
   });
 
 /** Returns one billing pool's tokens, priced dollars, and whether some usage has no price. */
@@ -219,8 +225,8 @@ const task = (
   const state = extra.state ?? (current.kind === "pr" ? "pr-open" : "issue-open");
   // As the server does, a failed Run on a closed or merged Item doesn't need the operator.
   const needsYou = (run: RunSummaryView) =>
-    run.canApprove ||
-    (run.canResolveFailure &&
+    run.can.approve.allowed ||
+    (run.can.resolveFailure.allowed &&
       !members.some(({ itemKey, state }) => itemKey === run.itemKey && isSettledItemState(state)));
   const preferred = [...runs].reverse().find(needsYou) ?? runs.at(-1);
   return BoardTaskView.make({
@@ -458,7 +464,11 @@ export const boardOverviewResolved = () =>
   changeTasks(boardOverview(), (task) => {
     if (task.itemKey !== pinned.itemKey) return task;
     const runs = boardTaskRuns(task).map((run) =>
-      RunSummaryView.make({ ...run, canResolveFailure: false }),
+      RunSummaryView.make({
+        ...run,
+        failureUnresolved: false,
+        can: runCan({ resolveFailure: false }, run.can),
+      }),
     );
     return BoardTaskView.make({
       ...task,

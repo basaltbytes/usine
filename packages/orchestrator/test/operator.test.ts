@@ -180,7 +180,7 @@ import {
   EarlierTranscriptRequest,
   TailTranscriptRequest,
 } from "@usine/api/transcript";
-import { FailureView, LocalWorkerAccess, SshWorkerAccess } from "@usine/api/run";
+import { FailureView, LocalWorkerAccess, RunView, SshWorkerAccess } from "@usine/api/run";
 import {
   GitHubAccessCheckFailedNeed,
   LabelChangeFailureView,
@@ -232,6 +232,8 @@ import { TokenUnavailability } from "../src/polling/cycle.ts";
 import { ScheduleCycle, ScheduleTriggers } from "../src/schedule-triggers.ts";
 import { ScheduleAgentFailure, ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
 import { declaredWorkers, failureView, runDuration, runView } from "../src/operator/projection.ts";
+import { personalize, runStateCan } from "../src/operator/can.ts";
+import { Message, MessageCode } from "@usine/core/message";
 import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { noCycleBudgets } from "./support/polling.ts";
@@ -1468,7 +1470,7 @@ describe("Operator", () => {
 
           const detail = yield* operator.detail(runId);
           assert.strictEqual(detail.run.state, "Waiting");
-          assert.strictEqual(detail.run.canApprove, true);
+          assert.strictEqual(detail.run.can.approve.allowed, true);
           const approvedState = yield* Ref.get(approved);
           assert.deepStrictEqual(approvedState, []);
           const approval = before.needsYou.find((need) => need._tag === "ApprovalNeed");
@@ -2274,8 +2276,8 @@ describe("Operator", () => {
           assert.strictEqual(overview.projects[0]?.status, "needs-you");
 
           const detail = yield* operator.detail(runId);
-          assert.strictEqual(detail.run.canResolveFailure, needsAttention);
-          assert.strictEqual(detail.run.canRetry, true);
+          assert.strictEqual(detail.run.can.resolveFailure.allowed, needsAttention);
+          assert.strictEqual(detail.run.can.retry.allowed, true);
           assert.strictEqual(detail.run.state, "Failed");
           const failureNeed = overview.needsYou.find((need) => need._tag === "RunFailureNeed");
           if (failureNeed !== undefined) {
@@ -2296,7 +2298,7 @@ describe("Operator", () => {
             assert(!dismissed.needsYou.some((need) => need._tag === "RunFailureNeed"));
 
             const decodedValue19 = yield* operator.detail(runId);
-            assert.strictEqual(decodedValue19.run.canResolveFailure, true);
+            assert.strictEqual(decodedValue19.run.can.resolveFailure.allowed, true);
           }
         }).pipe(
           Effect.provide(
@@ -3181,8 +3183,8 @@ describe("Operator", () => {
           const run = overview.projects[0]?.runs?.[0];
           assert(run !== undefined);
           assert.strictEqual(run.state, "Queued");
-          assert.strictEqual(run.canApprove, false);
-          assert.strictEqual(run.canCancel, true);
+          assert.strictEqual(run.can.approve.allowed, false);
+          assert.strictEqual(run.can.cancel.allowed, true);
           // The overview and the detail both show who approved, when, and from where.
           const shown = ApprovalView.make({
             approvedAt: DateTime.formatIso(now),
@@ -3851,11 +3853,11 @@ it.effect(
           view.projects.flatMap(({ runs }) =>
             (runs ?? [])
               .filter(({ id }) => id === current.run.id)
-              .map(({ providerRetry, canRetry }) => ({
+              .map(({ providerRetry, can }) => ({
                 retryAt: Option.map(Option.fromNullishOr(providerRetry), ({ retryAt }) =>
                   DateTime.toEpochMillis(retryAt),
                 ),
-                canRetry,
+                canRetry: can.retry.allowed,
               })),
           ),
         );
@@ -4021,13 +4023,13 @@ it.effect("shows the group's next try on a Run that waits for it without an Atte
         (runs ?? []).filter(({ id }) => id === current.run.id),
       );
       assert.deepStrictEqual(
-        runs.map(({ providerRetry, canRetry }) => ({
+        runs.map(({ providerRetry, can }) => ({
           nextAttempt: providerRetry?.nextAttempt,
           retryAt: Option.map(Option.fromNullishOr(providerRetry), ({ retryAt }) =>
             DateTime.toEpochMillis(retryAt),
           ),
           message: providerRetry?.message,
-          canRetry,
+          canRetry: can.retry.allowed,
         })),
         [
           {
@@ -4087,17 +4089,11 @@ it.effect(
           probes,
           runIds: [current.run.id],
         });
-        const { providerRetry, canRetry } = runView(
-          current,
-          new Set(),
-          declaredWorkers([]),
-          new Map(),
-          {
-            upgrade: null,
-            capacity: [wait],
-          },
-        );
-        return { tested: providerRetry?.testedByAnotherRun ?? null, canRetry };
+        const { providerRetry, can } = runView(current, new Set(), declaredWorkers([]), new Map(), {
+          upgrade: null,
+          capacity: [wait],
+        });
+        return { tested: providerRetry?.testedByAnotherRun ?? null, canRetry: can.retry.allowed };
       };
       assert.deepStrictEqual(view(waiting, [RunId.make("other-run")]), {
         tested: true,
@@ -4182,6 +4178,74 @@ it.effect("filters cached project lists by the caller's project bindings", () =>
     );
   }),
 );
+
+describe("what a member can do with a run", () => {
+  /** The fixture's waiting run, as the operator reads it, in project alpha. */
+  const waitingRun = runView(snapshot, new Set(), declaredWorkers([]));
+  const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
+  /** Grants of `permissions` on project alpha only; `permits` doesn't rank permissions. */
+  const grantsOf = (...permissions: ReadonlyArray<"read" | "operate" | "maintain">) =>
+    permissions.map((permission) => PermissionGrant.make({ permission, scope: alpha }));
+
+  it.effect("`maintain` on project A gives no `can.cancel` on A's runs", () =>
+    Effect.gen(function* () {
+      const instance = yield* projectLoopsInstance;
+      assert.isTrue(waitingRun.can.cancel.allowed);
+      const viewer = (grants: ReadonlyArray<PermissionGrant>) => ({
+        grants,
+        admits: () => true,
+        instance,
+      });
+      const maintained = personalize(viewer(grantsOf("read", "maintain")), waitingRun);
+      assert.deepStrictEqual(maintained.can.cancel, {
+        allowed: false,
+        reason: Message.make({
+          code: MessageCode.make("access.denied"),
+          data: { needs: "operate", project: "alpha" },
+          message: "You need the operate permission on alpha.",
+        }),
+      });
+      assert.instanceOf(maintained, RunView);
+      const operated = personalize(viewer(grantsOf("read", "operate")), waitingRun);
+      assert.deepStrictEqual(operated.can.cancel, { allowed: true });
+      assert.deepStrictEqual(operated.can.approve, { allowed: true });
+      // The permission comes before the state: a closed run names the missing permission.
+      assert(!maintained.can.runAgain.allowed);
+      assert.strictEqual(maintained.can.runAgain.reason.code, "access.denied");
+    }),
+  );
+
+  it("refuses `approve` with the run's state", () => {
+    const running = runStateCan({
+      state: RunState.Running.make(),
+      unresolved: false,
+      waitingForCapacity: false,
+    });
+    assert.deepStrictEqual(running.approve, {
+      allowed: false,
+      reason: Message.make({
+        code: MessageCode.make("run.not_waiting"),
+        data: { state: "Running" },
+        message: "This run isn't waiting for approval; it is Running.",
+      }),
+    });
+    assert.deepStrictEqual(running.cancel, { allowed: true });
+  });
+
+  it.effect("refuses a token whose operation ceiling leaves the operation out", () =>
+    Effect.gen(function* () {
+      const instance = yield* projectLoopsInstance;
+      const personal = personalize(
+        { grants: grantsOf("read", "operate"), admits: (id) => id !== "operator.cancel", instance },
+        [waitingRun],
+      );
+      const [run] = personal;
+      assert(run !== undefined && !run.can.cancel.allowed);
+      assert.strictEqual(run.can.cancel.reason.message, "This token can't call operator.cancel.");
+      assert.deepStrictEqual(run.can.approve, { allowed: true });
+    }),
+  );
+});
 
 // Loops in two Projects: `deploy` and `triage` are unique short names, and `review` is ambiguous.
 const projectLoopsInstance = Effect.gen(function* () {

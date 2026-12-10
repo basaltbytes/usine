@@ -139,7 +139,7 @@ const keepsInFlight = ({ reason }: StalledItemView): boolean =>
     SuppressedForOperator: () => true,
     ConfigurationHeld: () => true,
     CycleBudgetUsedUp: () => true,
-    RunFailed: ({ run }) => run.canResolveFailure,
+    RunFailed: ({ run }) => run.failureUnresolved,
     ClosedUnchanged: () => false,
     LoopPaused: () => false,
     AwaitingPoll: () => false,

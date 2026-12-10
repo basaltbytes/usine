@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import { cardRuns } from "~/lib/testing/card";
 import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
 import { LabelLaneSource, LaneName, StateLaneSource } from "@usine/core/project";
@@ -94,7 +95,7 @@ const run = (
   openedAt: string,
   attempts: ReadonlyArray<AttemptSummaryView>,
   extra: Partial<
-    Pick<RunSummaryView, "approval" | "runAgain" | "pullRequestUrl" | "canResolveFailure">
+    Pick<RunSummaryView, "approval" | "runAgain" | "pullRequestUrl" | "failureUnresolved">
   > = {},
 ) =>
   RunSummaryView.make({
@@ -115,11 +116,16 @@ const run = (
     approval: extra.approval ?? null,
     runAgain: extra.runAgain ?? null,
     pullRequestUrl: extra.pullRequestUrl ?? null,
-    canApprove: state === "Waiting",
-    canRetry: state === "Failed",
-    canResolveFailure: extra.canResolveFailure ?? state === "Failed",
-    canCancel: state === "Waiting" || state === "Queued" || state === "Running",
-    canRunAgain: state === "Succeeded" || state === "Canceled",
+    failureUnresolved: extra.failureUnresolved ?? state === "Failed",
+    can: runCan({
+      approve: state === "Waiting",
+      retry: state === "Failed",
+      retryWithCurrentAgent: state === "Failed",
+      editAndRetry: state === "Failed",
+      resolveFailure: extra.failureUnresolved ?? state === "Failed",
+      cancel: state === "Waiting" || state === "Queued" || state === "Running",
+      runAgain: state === "Succeeded" || state === "Canceled",
+    }),
   });
 
 const issue = item(40, "issue", "Rework the conversation reader", "issue-open", ["bug"]);

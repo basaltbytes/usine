@@ -1,3 +1,4 @@
+import { runCan } from "~/lib/testing/run-can";
 import { projectQuery } from "~/features/projects/queries";
 import { projectTasksQuery } from "~/lib/tasks/queries";
 import { administratorPermissions } from "@usine/core/access";
@@ -142,11 +143,16 @@ const run = RunView.make({
   runAgain: null,
   resultMessage: null,
   pullRequestUrl: null,
-  canApprove: false,
-  canCancel: false,
-  canRunAgain: false,
-  canRetry: true,
-  canResolveFailure: true,
+  failureUnresolved: true,
+  can: runCan({
+    approve: false,
+    cancel: false,
+    runAgain: false,
+    retry: true,
+    retryWithCurrentAgent: true,
+    editAndRetry: true,
+    resolveFailure: true,
+  }),
 });
 const unrelated = ApprovalNeed.make({
   id: "other-approval",
@@ -184,7 +190,11 @@ it("resolves a failure from Needs attention while retaining unrelated attention,
     loops: [],
     needsYou: [RunFailureNeed.make({ id: "failure", repository, runId, loop, failure }), unrelated],
   });
-  const resolvedRun = RunView.make({ ...run, canResolveFailure: false });
+  const resolvedRun = RunView.make({
+    ...run,
+    failureUnresolved: false,
+    can: runCan({ resolveFailure: false }, run.can),
+  });
   const after = ReadyOverview.make({
     ...before,
     needsYou: [unrelated],
@@ -449,8 +459,11 @@ it("refreshes an open queued run during machine preparation and quota backoff", 
     state: "Queued",
     closedAt: null,
     attempts: [],
-    canRetry: false,
-    canResolveFailure: false,
+    failureUnresolved: false,
+    can: runCan(
+      { retry: false, retryWithCurrentAgent: false, editAndRetry: false, resolveFailure: false },
+      run.can,
+    ),
   });
   const machine = MachineView.make({
     worker: WorkerName.make("pool"),
@@ -853,8 +866,11 @@ const passedRun = (id: RunId) =>
     attempts: run.attempts.map((attempt) =>
       AttemptView.make({ ...attempt, outcome: SucceededAttemptView.make({}) }),
     ),
-    canRetry: false,
-    canResolveFailure: false,
+    failureUnresolved: false,
+    can: runCan(
+      { retry: false, retryWithCurrentAgent: false, editAndRetry: false, resolveFailure: false },
+      run.can,
+    ),
   });
 
 /**

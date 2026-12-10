@@ -15,6 +15,7 @@ import { RunAgain } from "@usine/core/run/again";
 import { ApprovalSource } from "@usine/core/run/approval";
 import * as RunState from "@usine/core/run/state";
 import { WorkerName } from "@usine/core/worker";
+import { Can } from "@usine/core/can";
 import { type Brand, Effect, Schema, Struct } from "effect";
 import { AttemptSummaryView, AttemptView } from "./attempt.ts";
 import { MachineView, MachineQuotaWait } from "../workers.ts";
@@ -27,6 +28,24 @@ export const RunStateTag = Schema.Literals(RunState.STATE_TAGS);
 export type RunStateTag = typeof RunStateTag.Type;
 
 const NullableString = Schema.NullOr(Schema.String);
+
+/**
+ * What a member may do with a run now, by the ID of the operation each entry answers for. A
+ * refused permission comes before a refused state.
+ */
+export const RunCan = Schema.Struct({
+  approve: Can,
+  retry: Can,
+  retryWithCurrentAgent: Can,
+  editAndRetry: Can,
+  resolveFailure: Can,
+  applyCiLabels: Can,
+  pickOutcome: Can,
+  cancel: Can,
+  runAgain: Can,
+  intervene: Can,
+});
+export type RunCan = typeof RunCan.Type;
 
 /**
  * The operator's replacement task and roster Agent. The server derives the Agent's persona and
@@ -141,35 +160,19 @@ export class RunView extends Schema.Class<RunView, Brand.Brand<"@usine/api/run/R
   resultMessage: NullableString,
   /** The pull request URL reported by a successful attempt, or null without one. */
   pullRequestUrl: NullableString,
-  /** Whether the run is waiting for approval. */
-  canApprove: Schema.Boolean,
-  /** Whether the run can accept an operator retry. */
-  canRetry: Schema.Boolean,
-  /**
-   * Whether the latest failed Attempt still requests attention, independent of retry availability.
-   */
-  canResolveFailure: Schema.Boolean,
-  /**
-   * Whether the latest unresolved failure ended a CI wait whose CI didn't finish, so the operator
-   * can apply its completion labels after CI on its head passes.
-   */
-  canApplyCiLabels: Schema.Boolean.pipe(
+  /** Whether the run failed and nobody resolved its latest failure, which keeps it needing a person. */
+  failureUnresolved: Schema.Boolean.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(false)),
     Schema.withConstructorDefault(Effect.succeed(false)),
   ),
+  /** Whether this member may act on the run now, by operation ID, and why not when refused. */
+  can: RunCan,
   /**
    * The Loop's outcomes that the operator can pick to close the run as succeeded, when its latest
    * unresolved failure is a successful report without an outcome that usine could apply. Absent
    * for other runs, so Run lists stay small.
    */
   pickableOutcomes: OutcomeName.pipe(Schema.NonEmptyArray, Schema.optionalKey),
-  /** Whether the run is still open and can be canceled. */
-  canCancel: Schema.Boolean,
-  /**
-   * Whether the Run succeeded or was canceled, so the operator can open a new Run for its Item
-   * state.
-   */
-  canRunAgain: Schema.Boolean,
 }) {}
 
 /** Run metadata for polling views; prompts and result text are available on run detail. */
