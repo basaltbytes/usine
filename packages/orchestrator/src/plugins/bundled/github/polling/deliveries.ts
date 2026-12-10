@@ -5,18 +5,26 @@ import { GitHubApp, WebhookDeliveryId } from "@usine/github/github-app";
 import { Clock, Context, DateTime, Duration, Effect, Equal, Layer, Option, Stream } from "effect";
 import type { WatchedInstance } from "../../../../reloads.ts";
 import { PollingTriggers } from "./polling.ts";
-import { gitHubPluginName } from "../source.ts";
-import { SourceStatus } from "../../../source-status.ts";
+import type { RepositoryName } from "@usine/core/repository";
 
 const INTERVAL_MS = 10_000;
+
+/** Tells the core that a delivery named `repository`: the intake's `signal`. */
+type Signal = (repository: RepositoryName) => Effect.Effect<void>;
 
 const make = Effect.gen(function* () {
   const app = yield* Effect.serviceOption(GitHubApp);
   const cursors = yield* PluginCursors;
   const polling = yield* PollingTriggers;
-  const status = yield* SourceStatus;
 
-  const poll = Effect.fn("WebhookDeliveries.poll")(function* (instance: LoadedInstance) {
+  /**
+   * Reads the deliveries since the stored cursor, and calls `signal` for each registered
+   * repository that one of them names before it asks the poll to read the repository.
+   */
+  const poll = Effect.fn("WebhookDeliveries.poll")(function* (
+    instance: LoadedInstance,
+    signal: Signal,
+  ) {
     if (Option.isNone(app)) {
       yield* Effect.logDebug("Read no webhook deliveries: the instance has no GitHub App");
       return;
@@ -53,7 +61,7 @@ const make = Effect.gen(function* () {
       ),
     );
     for (const repository of repositories) {
-      yield* status.signal(gitHubPluginName, repository);
+      yield* signal(repository);
       yield* polling.hint(repository);
     }
     let newest = after;
@@ -74,7 +82,7 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const source = (instances: WatchedInstance, startup: LoadedInstance) =>
+  const source = (instances: WatchedInstance, startup: LoadedInstance, signal: Signal) =>
     Effect.gen(function* () {
       if (startup.config.webhooks.mode !== "deliveries") {
         yield* Effect.logInfo("Webhook delivery polling disabled", {
@@ -92,7 +100,7 @@ const make = Effect.gen(function* () {
       yield* Effect.logInfo("Webhook delivery polling started", { intervalMs: INTERVAL_MS });
       return yield* Effect.gen(function* () {
         const instance = yield* instances.get;
-        const delay = yield* poll(instance).pipe(
+        const delay = yield* poll(instance, signal).pipe(
           Effect.timeout("30 seconds"),
           Effect.as(INTERVAL_MS),
           Effect.catch((error) =>
@@ -117,14 +125,14 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.forever);
     });
 
-  const run = (instances: WatchedInstance): Effect.Effect<never> =>
+  const run = (instances: WatchedInstance, signal: Signal): Effect.Effect<never> =>
     instances.changes.pipe(
       Stream.changesWith((before, after) =>
         Equal.equals(before.config.webhooks, after.config.webhooks),
       ),
       Stream.switchMap((instance) =>
         Stream.fromEffect(
-          source(instances, instance).pipe(
+          source(instances, instance, signal).pipe(
             Effect.onInterrupt(() =>
               Effect.logInfo("Webhook hint source stopped", {
                 mode: instance.config.webhooks.mode,

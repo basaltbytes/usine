@@ -92,6 +92,8 @@ import { type PollCycle } from "../src/plugins/bundled/github/polling-triggers.t
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { SourceFailures } from "../src/plugins/source-failures.ts";
 import { CiFixRecheck } from "../src/ci.ts";
+import { SourceStatus } from "../src/plugins/source-status.ts";
+import { gitHubPluginName } from "../src/plugins/bundled/github/source.ts";
 import { gitHubSourcesLayer } from "./support/sources.ts";
 import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import {
@@ -1592,7 +1594,19 @@ describe("PollingTriggers", () => {
           ["basaltbytes/failing", "1970-01-01T00:01:00.000Z"],
           ["basaltbytes/healthy", "1970-01-01T00:02:00.000Z"],
         ]);
-      }).pipe(Effect.provide(layer));
+        // Each full read is reported to the core, which the desk reads.
+        const report = yield* (yield* SourceStatus).report(gitHubPluginName);
+        assert.deepStrictEqual(
+          [...report.repositories.values()].map(({ repository, completedAt }) => [
+            repository,
+            Option.getOrNull(Option.map(completedAt, DateTime.formatIso)),
+          ]),
+          [
+            ["basaltbytes/healthy", "1970-01-01T00:02:00.000Z"],
+            ["basaltbytes/failing", "1970-01-01T00:01:00.000Z"],
+          ],
+        );
+      }).pipe(Effect.provide(Layer.merge(layer, SourceStatus.layer)));
     }),
   );
 

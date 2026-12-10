@@ -41,7 +41,6 @@ import {
   RepositoryLabelCatalog,
 } from "@usine/github/polling";
 import { memoryCursorStore, pollingTestLayer, unmovedBaseRefHead } from "./support/polling.ts";
-import { sourceStateLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const installation = Installation.make({
@@ -100,6 +99,7 @@ describe("Webhook delivery polling", () => {
         });
         const directory = InstanceDirectory.make(currentDirectory);
         const hints: Array<RepositoryName> = [];
+        const signals: Array<RepositoryName> = [];
         const seen: Array<Option.Option<WebhookDeliveryId>> = [];
         const app = appLayer((after) =>
           Effect.gen(function* () {
@@ -129,7 +129,11 @@ describe("Webhook delivery polling", () => {
         }
         const cycle = Effect.gen(function* () {
           const decodedValue9 = yield* instance("deliveries");
-          yield* (yield* WebhookDeliveries).poll(decodedValue9);
+          yield* (yield* WebhookDeliveries).poll(decodedValue9, (name) =>
+            Effect.sync(() => {
+              signals.push(name);
+            }),
+          );
 
           const stored = yield* (yield* CursorStore).read(key, Schema.String);
           assert.deepStrictEqual(stored, Option.some("3851199271760044123"));
@@ -137,7 +141,6 @@ describe("Webhook delivery polling", () => {
           Effect.provide(
             WebhookDeliveries.layer.pipe(
               Layer.provide(gitHubCursorsOverStore),
-              Layer.provide(sourceStateLayer),
               Layer.provideMerge(app),
               Layer.provideMerge(polling),
               Layer.provideMerge(CursorStore.layer),
@@ -146,8 +149,10 @@ describe("Webhook delivery polling", () => {
         );
         yield* cycle.pipe(Effect.provide(localSqliteLayer(directory)));
         assert.deepStrictEqual(hints, [repository]);
+        assert.deepStrictEqual(signals, [repository]);
         yield* cycle.pipe(Effect.provide(localSqliteLayer(directory)));
         assert.deepStrictEqual(hints, [repository]);
+        assert.deepStrictEqual(signals, [repository]);
         assert.deepStrictEqual(seen, [
           Option.none(),
           Option.some(WebhookDeliveryId.make("3851199271760044123")),
@@ -176,7 +181,6 @@ describe("Webhook delivery polling", () => {
       const polling = pollingTestLayer(github, [], undefined, undefined, cursors.store);
       const source = WebhookDeliveries.layer.pipe(
         Layer.provide(gitHubCursorsOverStore),
-        Layer.provide(sourceStateLayer),
         Layer.provideMerge(polling),
         Layer.provide(
           appLayer((after) =>
@@ -196,10 +200,10 @@ describe("Webhook delivery polling", () => {
         const fiber = yield* poller.run(fixedInstance(current)).pipe(Effect.forkChild);
         yield* TestClock.adjust("1 millis");
         assert.strictEqual(requests, 1);
-        yield* deliveries.poll(current);
+        yield* deliveries.poll(current, () => Effect.void);
         yield* TestClock.adjust("1 millis");
         assert.strictEqual(requests, 2);
-        yield* deliveries.poll(current);
+        yield* deliveries.poll(current, () => Effect.void);
         yield* TestClock.adjust("59997 millis");
         assert.strictEqual(requests, 2);
         yield* TestClock.adjust("1 millis");
@@ -230,7 +234,9 @@ describe("Webhook delivery polling", () => {
     return Effect.gen(function* () {
       const source = yield* WebhookDeliveries;
       const decodedValue4 = yield* instance("deliveries");
-      const fiber = yield* source.run(fixedInstance(decodedValue4)).pipe(Effect.forkChild);
+      const fiber = yield* source
+        .run(fixedInstance(decodedValue4), () => Effect.void)
+        .pipe(Effect.forkChild);
       yield* Deferred.await(started);
       yield* TestClock.adjust("29999 millis");
       assert.strictEqual(requests, 1);
@@ -242,7 +248,6 @@ describe("Webhook delivery polling", () => {
       Effect.provide(
         WebhookDeliveries.layer.pipe(
           Layer.provide(gitHubCursorsOverStore),
-          Layer.provide(sourceStateLayer),
           Layer.provideMerge(app),
           Layer.provideMerge(Layer.mock(PollingTriggers)({})),
           Layer.provideMerge(Layer.succeed(CursorStore)(cursors.store)),
@@ -279,7 +284,10 @@ it.effect(
       yield* Effect.gen(function* () {
         const source = yield* WebhookDeliveries;
         const running = yield* source
-          .run({ get: SubscriptionRef.get(current), changes: SubscriptionRef.changes(current) })
+          .run(
+            { get: SubscriptionRef.get(current), changes: SubscriptionRef.changes(current) },
+            () => Effect.void,
+          )
           .pipe(Effect.forkChild);
         yield* Deferred.await(started);
         const decodedValue2 = yield* instance("off");
@@ -302,7 +310,6 @@ it.effect(
         Effect.provide(
           WebhookDeliveries.layer.pipe(
             Layer.provide(gitHubCursorsOverStore),
-            Layer.provide(sourceStateLayer),
             Layer.provideMerge(app),
             Layer.provideMerge(
               Layer.mock(PollingTriggers)({

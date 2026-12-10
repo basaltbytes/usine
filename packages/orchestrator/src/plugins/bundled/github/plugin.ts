@@ -76,8 +76,8 @@ const gitHubSource = Layer.effect(
     return {
       source: Option.some({
         streams: gitHubSourceStreams,
-        run: () =>
-          Effect.all([polling.run(instances), deliveries.run(instances)], {
+        run: (context) =>
+          Effect.all([polling.run(instances), deliveries.run(instances, context.intake.signal)], {
             concurrency: "unbounded",
             discard: true,
           }).pipe(Effect.andThen(Effect.never)),
