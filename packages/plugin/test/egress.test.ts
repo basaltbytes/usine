@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { HostPattern, restrictEgress } from "../src/host.ts";
+import { allowsHost, HostPattern, restrictEgress } from "../src/host.ts";
 
 /** A request that the fake `fetch` received. */
 interface Sent {
@@ -79,4 +79,22 @@ describe("restrictEgress", () => {
       ]);
     }),
   );
+});
+
+describe("allowsHost", () => {
+  const wildcard = [HostPattern.make("*.sentry.io")];
+  const exact = [HostPattern.make("api.example.com")];
+  it.each([
+    { egress: wildcard, host: "a.sentry.io", allowed: true },
+    { egress: wildcard, host: "a.b.sentry.io", allowed: true },
+    { egress: wildcard, host: "A.Sentry.IO", allowed: true },
+    { egress: wildcard, host: "sentry.io", allowed: false },
+    { egress: wildcard, host: "evilsentry.io", allowed: false },
+    { egress: wildcard, host: "a.sentry.io.evil.net", allowed: false },
+    { egress: exact, host: "api.example.com", allowed: true },
+    { egress: exact, host: "x.api.example.com", allowed: false },
+    { egress: exact, host: "api.example.com.evil.net", allowed: false },
+  ])("answers $allowed for $host against $egress", ({ egress: patterns, host, allowed }) => {
+    expect(allowsHost(patterns, host)).toBe(allowed);
+  });
 });

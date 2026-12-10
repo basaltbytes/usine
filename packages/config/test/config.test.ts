@@ -27,7 +27,7 @@ import {
 } from "../src/parser.ts";
 import { makeExpressionEngine } from "@usine/expression/marcbachmann-cel";
 import { makeStreamCatalog } from "../src/stream/catalog.ts";
-import { testParserLayer } from "./support/streams.ts";
+import { testParserLayer, testStreams } from "./support/streams.ts";
 import { matchesSelector } from "../src/selector.ts";
 import { updateFrontmatter, updateYaml, YamlEdit } from "../src/yaml/writer.ts";
 
@@ -1950,6 +1950,29 @@ Triage.`,
       expect(Option.isSome(scheduled.ci)).toBe(true);
       expect(scheduled.labels).toStrictEqual(Option.none());
     }).pipe(Effect.provide(testParserLayer)),
+  );
+
+  it.effect("rejects a CI policy on a stream that doesn't list ci", () =>
+    Effect.gen(function* () {
+      const [issue] = testStreams;
+      assert(issue !== undefined);
+      const catalog = yield* makeStreamCatalog([
+        ...testStreams,
+        { ...issue, name: StreamName.make("test.ticket"), label: "ticket", loopKeys: [] },
+      ]);
+      const parser = makeConfigParser(makeExpressionEngine(), catalog);
+      const failure = yield* parser
+        .parseLoopFile(
+          InstancePath.make("loops/develop.md"),
+          "---\ntrigger: { on: test.ticket, if: 'true' }\nagent: developer\nci:\n  fix_loop: fix\n  timeout_seconds: 60\n---\nDevelop.",
+        )
+        .pipe(Effect.flip);
+      expect(failure.stage).toBe("schema");
+      expect(failure.message).toContain(
+        "Expected no CI policy on a ticket loop, whose runs push nothing that CI checks",
+      );
+      expect(failure.details?.map(({ path }) => path)).toEqual([["ci"]]);
+    }),
   );
 
   it.effect("rejects a CI policy without labels.on_green and on_green without one", () =>

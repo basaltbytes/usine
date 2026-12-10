@@ -20,6 +20,7 @@ import { PluginError } from "@usine/plugin";
 import { Sources, type SubscribedLoop } from "@usine/plugin/source";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
+import { SourceFailures } from "../../src/plugins/source-failures.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { positionFor } from "../../src/scheduler/position.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
@@ -81,6 +82,26 @@ const subscribedOn = (stream: StreamName): SubscribedLoop => ({
   key: stream,
   backfill: false,
   since: DateTime.makeUnsafe(0),
+});
+
+describe("TriggerSources.labels", () => {
+  it.effect("returns labels that don't decode as the item's error, not a failure of the plugin", () =>
+    Effect.gen(function* () {
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([ticketPlugin], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const sources = yield* TriggerSources;
+        const labels = yield* sources.labels(ticketStream, { tags: ["ready"] });
+        assert.deepStrictEqual(labels, ["ready"]);
+        const error = yield* Effect.flip(sources.labels(ticketStream, { tags: 3 }));
+        assert.strictEqual(error._tag, "InvalidItemLabelsError");
+        const failures = yield* SourceFailures.use(({ current }) => current);
+        assert.deepStrictEqual(failures, []);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
 });
 
 describe("TriggerSources.approval", () => {

@@ -26,6 +26,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Option,
   Predicate,
@@ -113,6 +114,24 @@ type HandlerOutcome =
       readonly plugin: PluginName;
       readonly handler: SourceHandler;
     };
+
+/** Interrupts `fiber` without waiting for it to stop. */
+const interruptDetached = <A, E>(fiber: Fiber.Fiber<A, E>) =>
+  Fiber.interrupt(fiber).pipe(Effect.forkDetach, Effect.asVoid);
+
+/**
+ * Runs `effect` in its own fiber and returns its answer, or `None` after `HANDLER_TIMEOUT`. On a
+ * timeout, or when the caller is interrupted, it interrupts that fiber without waiting for it, so
+ * a handler that runs uninterruptibly doesn't hold the caller past the limit.
+ */
+const answerWithin = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<Option.Option<A>, E> =>
+  Effect.flatMap(Effect.forkDetach(effect), (fiber) =>
+    Fiber.join(fiber).pipe(
+      Effect.timeoutOption(HANDLER_TIMEOUT),
+      Effect.tap((answer) => (Option.isNone(answer) ? interruptDetached(fiber) : Effect.void)),
+      Effect.onInterrupt(() => interruptDetached(fiber)),
+    ),
+  );
 
 /** Returns a sentence for the first failure or defect in `cause`. */
 const reasonOf = (cause: Cause.Cause<unknown>): string => {
@@ -232,7 +251,7 @@ const makeSources = Effect.gen(function* () {
     isAnswer: (error: E) => boolean = () => false,
   ): Effect.Effect<A, E | SourceHandlerError> =>
     Effect.gen(function* () {
-      const exit = yield* Effect.exit(Effect.timeoutOption(effect, HANDLER_TIMEOUT));
+      const exit = yield* Effect.exit(answerWithin(effect));
       if (Exit.isSuccess(exit)) {
         if (Option.isSome(exit.value)) {
           yield* failures.clear(plugin, [handlerKey(handler)]);

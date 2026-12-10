@@ -81,7 +81,11 @@ describe("PluginSupervisor", () => {
           );
           const steadyFailures = yield* failuresOf("steady");
           assert.deepStrictEqual(steadyFailures, []);
-        }).pipe(Effect.provide(layer));
+        }).pipe(
+          // The server's own context has the service too, as it has GitHub's: only the plugin's
+          // `uses` lends it.
+          Effect.provide(layer.pipe(Layer.provideMerge(Layer.succeed(Pager)({ page: "server" })))),
+        );
       }).pipe(Effect.scoped),
   );
 
@@ -175,47 +179,55 @@ describe("PluginSupervisor", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("gives a typed timeout and reports a failure for a handler that never returns", () =>
-    Effect.gen(function* () {
-      const hanging = testPlugin("hanging", {
-        streams: [{ ...pingStream("hanging.ping"), subject: "item" }],
-        layer: Layer.succeed(Sources, {
-          source: Option.some(
-            testSource([StreamName.make("hanging.ping")], () => Effect.never, {
-              current: Option.some(() => Effect.never),
-            }),
-          ),
-        }),
-      });
-      const instance = yield* instanceWith([]);
-      const { layer } = supervisedRuntime([hanging], instance);
-      yield* Effect.gen(function* () {
-        yield* Effect.forkScoped((yield* PluginSupervisor).run);
-        yield* settle;
-        const sources = yield* TriggerSources;
-        const read = yield* sources
-          .current({
-            stream: StreamName.make("hanging.ping"),
-            repository,
-            item: ItemKey.make("hanging:1"),
-            observedAt: DateTime.makeUnsafe(0),
-          })
-          .pipe(Effect.flip, Effect.forkChild);
-        yield* settle;
-        yield* TestClock.adjust("5 seconds");
-        const error = yield* Fiber.join(read);
-        assert.strictEqual(error.reason, "timeout");
-        assert.strictEqual(error.handler, "current");
-        const [failure] = yield* failuresOf("hanging");
-        assert.strictEqual(failure?.code, "usine.plugin_handler_failed");
-        assert.deepStrictEqual(failure?.data, {
-          plugin: "hanging",
-          handler: "current",
-          reason: "it didn't answer within 5s",
+  for (const hang of [
+    { case: "never returns", current: () => Effect.never },
+    {
+      case: "never returns and can't be interrupted",
+      current: () => Effect.uninterruptible(Effect.never),
+    },
+  ]) {
+    it.effect(`gives a typed timeout and reports a failure for a handler that ${hang.case}`, () =>
+      Effect.gen(function* () {
+        const hanging = testPlugin("hanging", {
+          streams: [{ ...pingStream("hanging.ping"), subject: "item" }],
+          layer: Layer.succeed(Sources, {
+            source: Option.some(
+              testSource([StreamName.make("hanging.ping")], () => Effect.never, {
+                current: Option.some(hang.current),
+              }),
+            ),
+          }),
         });
-      }).pipe(Effect.provide(layer));
-    }).pipe(Effect.scoped),
-  );
+        const instance = yield* instanceWith([]);
+        const { layer } = supervisedRuntime([hanging], instance);
+        yield* Effect.gen(function* () {
+          yield* Effect.forkScoped((yield* PluginSupervisor).run);
+          yield* settle;
+          const sources = yield* TriggerSources;
+          const read = yield* sources
+            .current({
+              stream: StreamName.make("hanging.ping"),
+              repository,
+              item: ItemKey.make("hanging:1"),
+              observedAt: DateTime.makeUnsafe(0),
+            })
+            .pipe(Effect.flip, Effect.forkChild);
+          yield* settle;
+          yield* TestClock.adjust("5 seconds");
+          const error = yield* Fiber.join(read);
+          assert.strictEqual(error.reason, "timeout");
+          assert.strictEqual(error.handler, "current");
+          const [failure] = yield* failuresOf("hanging");
+          assert.strictEqual(failure?.code, "usine.plugin_handler_failed");
+          assert.deepStrictEqual(failure?.data, {
+            plugin: "hanging",
+            handler: "current",
+            reason: "it didn't answer within 5s",
+          });
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+    );
+  }
 
   it.effect("doesn't start a plugin whose item stream has no current handler", () =>
     Effect.gen(function* () {
