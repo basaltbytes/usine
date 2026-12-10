@@ -66,7 +66,7 @@ import { bundledSettingsLayer } from "./plugins/bundled/settings.ts";
 import { HostServices } from "./plugins/host-services.ts";
 import { TriggerIntakes } from "./plugins/intake/intake.ts";
 import { PluginRegistry } from "./plugins/registry.ts";
-import { PluginSupervisor } from "./plugins/supervisor.ts";
+import { PluginSupervisor, TriggerSources } from "./plugins/supervisor.ts";
 import { SourceFailures } from "./plugins/source-failures.ts";
 import { SourceStatus } from "./plugins/source-status.ts";
 import { LabelReconciler } from "./label-reconciler.ts";
@@ -224,6 +224,10 @@ export const runtimeLayer = (
   );
   // The plugins that the server bundles, checked once, and the catalog of their streams.
   const registry = bundledPluginRegistry;
+  // The handlers of the sources that the supervisor runs, which the engine's recheck reads.
+  const sources = TriggerSources.layer.pipe(
+    Layer.provide(Layer.mergeAll(registry, SourceFailures.layer, SourceStatus.layer)),
+  );
   const itemChecks = engineItemChecksLayer(
     Layer.mergeAll(itemHistory, itemWriter, polling, github),
   ).pipe(Layer.provide(registry));
@@ -327,6 +331,7 @@ export const runtimeLayer = (
     Layer.provide(optionalApp),
   );
   const triggers = PluginSupervisor.layer.pipe(
+    Layer.provideMerge(sources),
     Layer.provide(sourceAccess),
     Layer.provide(intakes),
     Layer.provide(dependencies),

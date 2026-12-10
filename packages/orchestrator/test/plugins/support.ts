@@ -35,7 +35,7 @@ import type { HostServiceEntry } from "../../src/plugins/host-services.ts";
 import { HostServices } from "../../src/plugins/host-services.ts";
 import { PluginSettingsSource } from "../../src/plugins/host.ts";
 import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
-import { PluginSupervisor } from "../../src/plugins/supervisor.ts";
+import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
 import { intakeLayer, unusedRunEngine } from "../support/intake.ts";
 import {
@@ -210,6 +210,7 @@ export const supervisedRuntime = (
     ),
   );
   const layer = PluginSupervisor.layer.pipe(
+    Layer.provideMerge(TriggerSources.layer),
     Layer.provideMerge(intakes),
     Layer.provideMerge(registry),
     Layer.provide(

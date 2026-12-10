@@ -167,21 +167,14 @@ const isPluginError = Schema.is(PluginError);
 const toPluginError = (error: { readonly message: string }): PluginError =>
   isPluginError(error) ? error : PluginError.make({ message: error.message, cause: error });
 
-const makeSupervisor = Effect.gen(function* () {
+/**
+ * Calls the handlers of the sources that the supervisor attaches while their plugins run, and
+ * reports each handler that gives no answer as a failure of its plugin.
+ */
+const makeSources = Effect.gen(function* () {
   const registry = yield* PluginRegistry;
-  const { entries } = yield* HostServices;
-  const settingsSource = yield* PluginSettingsSource;
-  const cursors = yield* CursorStore;
   const failures = yield* SourceFailures;
   const status = yield* SourceStatus;
-  const http = yield* HttpClient.HttpClient;
-  const intakes = yield* TriggerIntakes;
-  const instances = yield* CurrentInstance;
-  const loops = yield* LoopControl;
-  // A plugin's layer is built with the services this layer was built with, so that a bundled
-  // plugin reaches the orchestrator's own services through its access service.
-  const ambientAtBuild = yield* Effect.context<never>();
-  const captured = Context.omit(Scope.Scope)(ambientAtBuild);
   const running = new Map<PluginName, RunningPlugin>();
   const handlerFailures = yield* Queue.unbounded<HandlerFailure>();
 
@@ -356,6 +349,47 @@ const makeSupervisor = Effect.gen(function* () {
     };
   };
 
+  const owner = (stream: StreamName) => Option.map(registry.owner(stream), ({ name }) => name);
+
+  // An approval handler is synchronous, so its failures are reported from this fiber.
+  yield* Queue.take(handlerFailures).pipe(
+    Effect.flatMap(reportHandlerFailure),
+    Effect.forever,
+    Effect.forkScoped,
+  );
+
+  const attach = (plugin: AnyPlugin, source: Option.Option<TriggerSource>) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        running.set(plugin.name, { plugin, source });
+      }),
+      () => Effect.sync(() => running.delete(plugin.name)),
+    ).pipe(Effect.asVoid);
+
+  return Context.make(
+    TriggerSources,
+    TriggerSources.of({ owner, refresh, refreshStream, signal, current, labels, handlers }),
+  ).pipe(Context.add(RunningSources, RunningSources.of({ attach })));
+});
+
+const makeSupervisor = Effect.gen(function* () {
+  const registry = yield* PluginRegistry;
+  const { entries } = yield* HostServices;
+  const settingsSource = yield* PluginSettingsSource;
+  const cursors = yield* CursorStore;
+  const failures = yield* SourceFailures;
+  const status = yield* SourceStatus;
+  const http = yield* HttpClient.HttpClient;
+  const intakes = yield* TriggerIntakes;
+  const instances = yield* CurrentInstance;
+  const loops = yield* LoopControl;
+  const sources = yield* TriggerSources;
+  const { attach } = yield* RunningSources;
+  // A plugin's layer is built with the services this layer was built with, so that a bundled
+  // plugin reaches the orchestrator's own services through its access service.
+  const ambientAtBuild = yield* Effect.context<never>();
+  const captured = Context.omit(Scope.Scope)(ambientAtBuild);
+
   /** What the core gives `plugin`'s source: its subscriptions and its intake. */
   const sourceContext = Effect.fn("PluginSupervisor.sourceContext")(function* (
     plugin: AnyPlugin,
@@ -380,7 +414,7 @@ const makeSupervisor = Effect.gen(function* () {
         onNone: () => read,
         onSome: Effect.succeed,
       });
-      return intakes.make(plugin.name, handlers(plugin.name), subscriptions).contract;
+      return intakes.make(plugin.name, sources.handlers(plugin.name), subscriptions).contract;
     });
     const contract: TriggerIntake = {
       generation: (item) => Effect.flatMap(intake, (value) => value.generation(item)),
@@ -457,8 +491,7 @@ const makeSupervisor = Effect.gen(function* () {
       const source = Context.get(exit.value, Sources).source;
       const unserved = unservedStreams(plugin, source);
       if (Option.isSome(unserved)) return { _tag: "Refused", reason: unserved.value } as const;
-      running.set(plugin.name, { plugin, source });
-      yield* Effect.addFinalizer(() => Effect.sync(() => running.delete(plugin.name)));
+      yield* attach(plugin, source);
       yield* failures.clear(plugin.name, [STOPPED_KEY]);
       yield* Effect.logInfo("Plugin started", {
         plugin: plugin.name,
@@ -535,31 +568,13 @@ const makeSupervisor = Effect.gen(function* () {
     yield* Effect.logInfo("Supervising plugins", {
       plugins: registry.plugins.map(({ name }) => name),
     });
-    yield* Queue.take(handlerFailures).pipe(
-      Effect.flatMap(reportHandlerFailure),
-      Effect.forever,
-      Effect.forkScoped,
-    );
     return yield* Effect.forEach(registry.plugins, supervise, {
       concurrency: "unbounded",
       discard: true,
     }).pipe(Effect.andThen(Effect.never));
-  }).pipe(Effect.scoped);
+  });
 
-  const owner = (stream: StreamName) => Option.map(registry.owner(stream), ({ name }) => name);
-
-  return {
-    supervisor: PluginSupervisor.of({ run }),
-    sources: TriggerSources.of({
-      owner,
-      refresh,
-      refreshStream,
-      signal,
-      current,
-      labels,
-      handlers,
-    }),
-  };
+  return PluginSupervisor.of({ run });
 });
 
 /**
@@ -599,6 +614,17 @@ export class TriggerSources extends Context.Service<
     readonly handlers: (plugin: PluginName) => SourceHandlers;
   }
 >()("@usine/orchestrator/plugins/supervisor/TriggerSources") {
+  /**
+   * Provides the handlers of the sources that `PluginSupervisor` runs, and `RunningSources`, where
+   * the supervisor attaches them. It needs no engine service, so the engine's trigger recheck can
+   * read sources that the supervisor, which needs the engine, starts later.
+   */
+  static readonly layer: Layer.Layer<
+    TriggerSources | RunningSources,
+    never,
+    PluginRegistry | SourceFailures | SourceStatus
+  > = Layer.effectContext(makeSources);
+
   /** Calls no source: every call fails as `unavailable`. */
   static readonly empty: Layer.Layer<TriggerSources> = Layer.succeed(TriggerSources, {
     owner: () => Option.none(),
@@ -643,6 +669,21 @@ export class TriggerSources extends Context.Service<
   });
 }
 
+/**
+ * Where the supervisor attaches the source of each plugin it starts, for `TriggerSources` to call
+ * while the plugin runs.
+ */
+export class RunningSources extends Context.Service<
+  RunningSources,
+  {
+    /** Attaches `plugin`'s source until the current scope closes. */
+    readonly attach: (
+      plugin: AnyPlugin,
+      source: Option.Option<TriggerSource>,
+    ) => Effect.Effect<void, never, Scope.Scope>;
+  }
+>()("@usine/orchestrator/plugins/supervisor/RunningSources") {}
+
 /** Builds and runs each registered plugin, each in its own scope and fiber. */
 export class PluginSupervisor extends Context.Service<
   PluginSupervisor,
@@ -654,10 +695,6 @@ export class PluginSupervisor extends Context.Service<
     readonly run: Effect.Effect<never>;
   }
 >()("@usine/orchestrator/plugins/supervisor/PluginSupervisor") {
-  /** Provides the supervisor and the handlers of the sources it runs. */
-  static readonly layer = Layer.effectContext(
-    Effect.map(makeSupervisor, ({ supervisor, sources }) =>
-      Context.make(PluginSupervisor, supervisor).pipe(Context.add(TriggerSources, sources)),
-    ),
-  );
+  /** Provides the supervisor, which attaches each source it starts to `TriggerSources`. */
+  static readonly layer = Layer.effect(PluginSupervisor, makeSupervisor);
 }
