@@ -7,6 +7,7 @@ import { Sources } from "@usine/plugin/source";
 import { Deferred, Effect, Layer, Option } from "effect";
 import { PluginSupervisor } from "../../src/plugins/supervisor.ts";
 import { SourceFailures } from "../../src/plugins/source-failures.ts";
+import { sourceFailureNeeds } from "../../src/operator/source-failures.ts";
 import {
   instanceWith,
   pongLoop,
@@ -19,7 +20,7 @@ import {
 const ping = StreamName.make("test.ping");
 
 describe("A test plugin", () => {
-  it.effect("opens a run for its stream and records a failure through the host", () =>
+  it.effect("opens a run for its stream and shows its failure as a need", () =>
     Effect.gen(function* () {
       const delivered = yield* Deferred.make<void>();
       const plugin = testPlugin("test", {
@@ -84,6 +85,10 @@ describe("A test plugin", () => {
         assert.deepStrictEqual(
           failures.map(({ plugin: name, failure }) => [name, failure.title, failure.severity]),
           [["test", "pager.example is unreachable", "warning"]],
+        );
+        assert.deepStrictEqual(
+          sourceFailureNeeds(failures).map(({ id, failure }) => [id, failure.severity]),
+          [["source-failure:test:reach:pager.example", "warning"]],
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
