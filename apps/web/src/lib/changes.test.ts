@@ -1,5 +1,4 @@
 import { ConfigurationEntityId, ConfigurationEntityKey } from "@usine/core/configuration";
-import { changes } from "~/lib/query-changes";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { GitHubItemKey, ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
@@ -146,7 +145,7 @@ it("retains a pending refresh when the ongoing read fails", async () => {
     queryKey,
     initialData: 0,
     staleTime: Infinity,
-    meta: { refreshLabel: "Board", changes: changes.kind("project") },
+    meta: { refreshLabel: "Board", read: { operation: "operator.project", params: { project: "one" } } },
     queryFn: async () => {
       reads++;
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -186,7 +185,7 @@ it.each([false, true])(
       queryKey,
       initialData: 0,
       staleTime: Infinity,
-      meta: { refreshLabel: "Board", changes: changes.kind("project") },
+      meta: { refreshLabel: "Board", read: { operation: "operator.project", params: { project: "one" } } },
       queryFn: async () => {
         reads++;
         const snapshot = current;

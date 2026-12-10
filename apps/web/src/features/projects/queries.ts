@@ -1,4 +1,3 @@
-import { changes } from "~/lib/query-changes";
 import {
   infiniteQueryOptions,
   keepPreviousData,
@@ -17,7 +16,7 @@ export const projectQuery = (project: ProjectId) =>
     meta: {
       refreshLabel: "Board",
       projectId: project,
-      changes: changes.any(changes.project(project), changes.kind("configuration")),
+      read: { operation: "operator.project", params: { project } },
     },
   });
 
@@ -35,7 +34,7 @@ export const laneItemsQuery = (project: ProjectId, lane: BoardLaneId) =>
     meta: {
       refreshLabel: "Board",
       projectId: project,
-      changes: changes.any(changes.project(project), changes.kind("configuration")),
+      read: { operation: "operator.boardLaneItems", params: { project } },
     },
   });
 
@@ -47,7 +46,7 @@ export const loadedLaneItemsQuery = (project: ProjectId, lane: BoardLaneId) =>
     meta: {
       refreshLabel: "Board",
       projectId: project,
-      changes: changes.any(changes.project(project), changes.kind("configuration")),
+      read: { operation: "operator.boardLaneItems", params: { project } },
     },
     select: (data: InfiniteData<{ readonly items: ReadonlyArray<BoardTaskView> }>) =>
       data.pages.flatMap(({ items }) => items),

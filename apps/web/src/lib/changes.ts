@@ -4,8 +4,36 @@ import {
   queryOptions,
   skipToken,
 } from "@tanstack/react-query";
-import { ChangeNotice } from "@usine/api/changes";
+import { UsineApi } from "@usine/api";
+import { ChangeNotice, isStaleAfter, type ReadKey, staleness } from "@usine/api/changes";
+import type { ProjectId } from "@usine/core/project";
 import { Schema } from "effect";
+
+/**
+ * The contract read of a query: its operation, as a key of the contract's staleness table, and
+ * the path parameters that the table's rules name.
+ */
+export interface QueryRead {
+  readonly operation: ReadKey<typeof UsineApi>;
+  readonly params?: Readonly<Record<string, string>>;
+}
+
+type QueryMeta = { readonly projectId?: ProjectId } & (
+  | { readonly refreshLabel: string; readonly read: QueryRead }
+  | { readonly refreshLabel?: never; readonly read?: never }
+);
+
+declare module "@tanstack/react-query" {
+  interface Register {
+    queryMeta: QueryMeta;
+  }
+}
+
+const table = staleness(UsineApi);
+
+/** Returns what makes the read of a query stale, or undefined for a query that names none. */
+const stalenessOf = (read: QueryRead | undefined) =>
+  read === undefined ? undefined : table.get(read.operation);
 
 export type ConnectionState = "connecting" | "connected" | "disconnected";
 
@@ -34,13 +62,13 @@ const refreshQueries = (client: QueryClient, filters: QueryFilters) =>
       }),
   );
 
-/** Invalidates only projections identified by a decoded notice. */
+/** Invalidates the queries whose contract read the notice makes stale. */
 export const invalidateChanges = (client: QueryClient, notice: ChangeNotice) =>
   refreshQueries(client, {
     predicate: (query) => {
-      if (query.meta?.refreshLabel === undefined) return false;
-      if (notice.reset) return true;
-      return notice.changes.some((target) => query.meta?.changes?.(target) === true);
+      const read = query.meta?.read;
+      const entry = stalenessOf(read);
+      return entry !== undefined && isStaleAfter(entry, read?.params ?? {}, notice);
     },
   });
 
@@ -62,7 +90,12 @@ export const connectChanges = (
     const now = new Date();
     const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
     return setTimeout(() => {
-      void refreshQueries(client, { predicate: (query) => query.meta?.utcDayRollover === true });
+      void refreshQueries(client, {
+        predicate: (query) => {
+          const entry = stalenessOf(query.meta?.read);
+          return entry !== undefined && entry !== "never" && entry.utcDayRollover;
+        },
+      });
       rollover = scheduleRollover();
     }, midnight - now.getTime());
   };

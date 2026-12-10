@@ -1,7 +1,6 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import type { StatisticsWindow } from "@usine/api/statistics";
 import { api } from "~/lib/api";
-import { changes } from "~/lib/query-changes";
 
 /** The time statistics stay fresh, in milliseconds. */
 export const STATISTICS_REFRESH_MS = 60_000;
@@ -14,8 +13,7 @@ export const statisticsQuery = (window: StatisticsWindow) =>
     staleTime: STATISTICS_REFRESH_MS,
     meta: {
       refreshLabel: "Statistics",
-      changes: changes.kind("run", "activity"),
-      utcDayRollover: true,
+      read: { operation: "operator.statistics" },
     },
     placeholderData: keepPreviousData,
   });

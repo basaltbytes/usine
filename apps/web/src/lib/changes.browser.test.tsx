@@ -35,7 +35,7 @@ const board = (id: string) =>
     staleTime: Infinity,
     meta: {
       refreshLabel: "Board",
-      changes: (target) => target.kind === "project" && target.id === id,
+      read: { operation: "operator.project", params: { project: id } },
     },
   });
 const Boards = () => {

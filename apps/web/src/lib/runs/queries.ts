@@ -1,4 +1,3 @@
-import { changes } from "~/lib/query-changes";
 import { keepPreviousData, queryOptions, type QueryClient } from "@tanstack/react-query";
 import type { RunId } from "@usine/core/run";
 import {
@@ -53,7 +52,7 @@ export const runDetailQuery = (queryClient: QueryClient, runId: RunId) => {
     structuralSharing: RUN_DETAIL_CACHE_STRUCTURAL_SHARING,
     meta: {
       refreshLabel: "Run",
-      changes: changes.any(changes.run(runId), changes.kind("configuration")),
+      read: { operation: "operator.detail", params: { runId } },
     },
   });
 };
@@ -82,7 +81,7 @@ export const runTextQuery = (runId: RunId, part: "result" | "task") =>
       return text;
     },
     staleTime: 30_000,
-    meta: { refreshLabel: "Run", changes: changes.run(runId) },
+    meta: { refreshLabel: "Run", read: { operation: "operator.runText", params: { runId } } },
   });
 
 const LIVE_REFRESH_MILLIS = 30_000;
@@ -98,7 +97,10 @@ export const runGitHubChangesQuery = (run: Pick<RunView, "id" | "attempts">) => 
     queryFn: () => api((client) => client.githubChanges({ params: { runId: run.id } })),
     placeholderData: keepPreviousData,
     staleTime: LIVE_REFRESH_MILLIS,
-    meta: { refreshLabel: "GitHub changes", changes: changes.run(run.id) },
+    meta: {
+      refreshLabel: "GitHub changes",
+      read: { operation: "operator.githubChanges", params: { runId: run.id } },
+    },
     retry: 1,
   });
 };

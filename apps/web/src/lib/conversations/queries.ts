@@ -7,7 +7,6 @@ import type {
 } from "@usine/core/conversation";
 import { type ConversationsView, EVENTS_PAGE } from "@usine/api/conversation";
 import { conversationApi } from "~/lib/api";
-import { changes } from "~/lib/query-changes";
 
 /** Whether the supervisor takes messages on this instance, and why not. */
 export const conversationStatusQuery = () =>
@@ -15,7 +14,7 @@ export const conversationStatusQuery = () =>
     queryKey: ["conversation-status"],
     queryFn: () => conversationApi((client) => client.conversationStatus()),
     staleTime: 60_000,
-    meta: { refreshLabel: "Supervisor status", changes: changes.kind("configuration") },
+    meta: { refreshLabel: "Supervisor status", read: { operation: "conversation.conversationStatus" } },
   });
 
 export type ConversationList = typeof ConversationsView.Type;
@@ -30,7 +29,7 @@ export const conversationsQuery = () =>
     queryKey: ["conversations"],
     queryFn: () => conversationApi((client) => client.conversations({ query: {} })),
     staleTime: 30_000,
-    meta: { refreshLabel: "Conversations", changes: changes.kind("conversation") },
+    meta: { refreshLabel: "Conversations", read: { operation: "conversation.conversations" } },
   });
 
 /** Returns how many conversations of `list` have unread activity. */
@@ -57,7 +56,10 @@ export const conversationQuery = (id: ConversationId) =>
     queryFn: () =>
       conversationApi((client) => client.conversation({ params: { conversation: id } })),
     staleTime: 30_000,
-    meta: { refreshLabel: "Conversation", changes: changes.conversation(id) },
+    meta: {
+      refreshLabel: "Conversation",
+      read: { operation: "conversation.conversation", params: { conversation: id } },
+    },
   });
 
 /** The standing grants in the projects that the member can read, oldest first. */
@@ -66,7 +68,7 @@ export const grantsQuery = () =>
     queryKey: ["supervisor-grants"],
     queryFn: () => conversationApi((client) => client.supervisorGrants()),
     staleTime: 30_000,
-    meta: { refreshLabel: "Standing grants", changes: changes.kind("permission") },
+    meta: { refreshLabel: "Standing grants", read: { operation: "conversation.supervisorGrants" } },
   });
 
 /** The calls that members allowed or standing grants covered, latest answer first. */
@@ -75,7 +77,7 @@ export const allowedCallsQuery = () =>
     queryKey: ["supervisor-actions"],
     queryFn: () => conversationApi((client) => client.supervisorActions()),
     staleTime: 30_000,
-    meta: { refreshLabel: "Allowed calls", changes: changes.kind("permission") },
+    meta: { refreshLabel: "Allowed calls", read: { operation: "conversation.supervisorActions" } },
   });
 
 const conversationEventsKey = (id: ConversationId) => ["conversation-events", id] as const;
@@ -101,6 +103,9 @@ export const conversationEventsQuery = (queryClient: QueryClient, id: Conversati
       }
     },
     staleTime: 30_000,
-    meta: { refreshLabel: "Conversation events", changes: changes.conversation(id) },
+    meta: {
+      refreshLabel: "Conversation events",
+      read: { operation: "conversation.conversationEvents", params: { conversation: id } },
+    },
   });
 };
