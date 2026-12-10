@@ -42,6 +42,7 @@ describe("standing grants", () => {
     assert.isTrue(isGrantable(call("retry")));
     assert.isTrue(isGrantable(call("retryWithCurrentAgent")));
     assert.isTrue(isGrantable(call("checkLoop")));
+    assert.isTrue(isGrantable(call("draftConfigurationEntity")));
     assert.isFalse(isGrantable(call("retry", InstanceScope.make())), "outside a project");
   });
 

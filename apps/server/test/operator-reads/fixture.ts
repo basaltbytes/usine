@@ -411,6 +411,10 @@ const NOT_CALLED = new Map([
     "configurationEntity",
     "It needs the configuration editor; one entity's value and text aren't paged, so a long prompt can be cut.",
   ],
+  [
+    "configurationTemplate",
+    "It needs the configuration editor; a template is one short entity's value and text.",
+  ],
 ]);
 
 /**

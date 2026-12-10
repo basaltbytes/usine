@@ -33,6 +33,8 @@ import { ConfigurationEntityRequest } from "@usine/api/configuration";
 export interface ConfigurationInputs {
   /** The loop that the draft names. */
   readonly checkLoop: LoopName;
+  /** The entity that the draft is of; the draft is stored nowhere. */
+  readonly draftConfigurationEntity: ConfigurationEntityRequest;
   readonly replaceConfigurationEntity: ConfigurationEntityRequest;
   readonly deleteConfigurationEntity: ConfigurationEntityRequest;
   /** A supervisor turn can't request a revert, so nothing decides its target. */
@@ -194,6 +196,8 @@ export const configurationDeclarations: ConfigurationDeclarations = {
       );
     }),
   },
+  // A draft stores nothing, so a grant of it lets a turn check drafts without asking each time.
+  draftConfigurationEntity: { ...entityWrite, grantable: true },
   replaceConfigurationEntity: { ...entityWrite, grantable: false },
   deleteConfigurationEntity: { ...entityWrite, grantable: false },
   revertConfigurationRevision: {

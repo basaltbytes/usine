@@ -31,12 +31,14 @@ import { GitHubAccessView } from "../github/access.ts";
 import { ProjectId } from "@usine/core/project";
 import { ProjectView } from "../overview.ts";
 import { LoopDraft, LoopCheck, LoopPreviewRequest, LoopPreview } from "../configuration/loops.ts";
-import { Harness, Effort } from "@usine/core/agent/brain";
-import { PoolDescriptor } from "@usine/core/agent/pool";
 import { RepositoryLabel } from "@usine/core/label";
+import { ConfigurationCapabilitiesView } from "../configuration/capabilities.ts";
 import {
+  ConfigurationDraft,
+  ConfigurationDraftView,
   ConfigurationEntityView,
   ConfigurationReplacement,
+  ConfigurationRevisionDetailView,
   ConfigurationRevisionPage,
   ConfigurationRevisionView,
   ConfigurationWrite,
@@ -50,7 +52,7 @@ import {
   PullRequestMergePayload,
 } from "../task/merge.ts";
 import { AttemptId, TranscriptSequence } from "@usine/core/attempt";
-import { AgentName, HarnessPresentation } from "@usine/core/agent";
+import { AgentName } from "@usine/core/agent";
 import { ItemNumber } from "@usine/core/item";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -895,19 +897,26 @@ export const OperatorApi = operatorApi.add(
           "Returns each configuration save that runs now, by the `save` ID that its client sent with the write and the revision it expects, with the step it runs: `wait` while another configuration change runs, then `read`, `parse`, `restart`, `worker-preflight`, `store`, and `apply`.",
         ),
       HttpApiEndpoint.get("configurationCapabilities", "/api/configuration/capabilities", {
-        success: Schema.Struct({
-          harnesses: Schema.Array(Harness),
-          harnessDetails: Schema.Array(HarnessPresentation),
-          /** The harnesses, in catalog order, that saving `settings.supervisor` admits. */
-          supervisorHarnesses: Schema.Array(Harness),
-          efforts: Schema.Array(Effort),
-          pools: Schema.Array(PoolDescriptor),
-        }),
+        success: ConfigurationCapabilitiesView,
       })
         .annotate(OpenApi.Summary, "List configuration capabilities")
         .annotate(
           OpenApi.Description,
-          "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, and the billing pools that the harnesses declare.",
+          "Returns supported harnesses, the harnesses that can run the supervisor, reasoning efforts, the billing pools that the harnesses declare, the entity kinds that have a form, the streams that a loop can listen to with their settings and CEL environment, the worker kinds, and the providers that take an API key.",
+        ),
+      HttpApiEndpoint.get(
+        "configurationTemplate",
+        "/api/configuration/templates/:kind/:identifier",
+        {
+          params: entityParams,
+          success: ConfigurationDraftView,
+          error: configurationWriteErrors,
+        },
+      )
+        .annotate(OpenApi.Summary, "Read a new entity's template")
+        .annotate(
+          OpenApi.Description,
+          "Returns the draft that a new entity of the kind starts from, named identifier, as form JSON and text. It stores nothing; create the entity with replaceConfigurationEntity.",
         ),
       HttpApiEndpoint.get("configurationRepositories", "/api/configuration/repositories", {
         success: Schema.Array(RepositoryName),
@@ -953,13 +962,16 @@ export const OperatorApi = operatorApi.add(
         ),
       HttpApiEndpoint.get("configurationRevision", "/api/configuration/revisions/:number", {
         params: revisionParams,
-        success: ConfigurationRevisionView,
+        query: Schema.Struct({
+          project: Schema.optionalKey(queryValue.pipe(Schema.decodeTo(ProjectId))),
+        }),
+        success: ConfigurationRevisionDetailView,
         error: configurationWriteErrors,
       })
         .annotate(OpenApi.Summary, "Read a configuration revision")
         .annotate(
           OpenApi.Description,
-          "Returns each changed entity with its values before and after the revision.",
+          "Returns each changed entity with its values before and after the revision, and their text: the entity's file, or YAML of the stored JSON for a value that today's rules refuse. project returns only the changes to that project, as configurationRevisions selects them, or every change when none is.",
         ),
       HttpApiEndpoint.get("configurationEntity", "/api/configuration/entities/:kind/:identifier", {
         params: entityParams,
@@ -970,6 +982,21 @@ export const OperatorApi = operatorApi.add(
         .annotate(
           OpenApi.Description,
           "Returns the current JSON value, export-format text, and revision number.",
+        ),
+      HttpApiEndpoint.post(
+        "draftConfigurationEntity",
+        "/api/configuration/entities/:kind/:identifier/draft",
+        {
+          params: entityParams,
+          payload: ConfigurationDraft,
+          success: ConfigurationDraftView,
+          error: configurationWriteErrors,
+        },
+      )
+        .annotate(OpenApi.Summary, "Check a configuration entity draft")
+        .annotate(
+          OpenApi.Description,
+          "Reads a draft of the entity, as text or as form JSON, and returns it in both forms with the problems that its form schema finds. It stores nothing and doesn't check CEL or references; a loop draft is checked in full with checkLoop. A value that the schema refuses is still written as text.",
         ),
       HttpApiEndpoint.put(
         "replaceConfigurationEntity",

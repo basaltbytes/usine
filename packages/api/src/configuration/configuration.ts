@@ -35,11 +35,14 @@ export {
   WorkerSummaryView,
 } from "./summary.ts";
 export {
+  ConfigurationDraft,
+  ConfigurationDraftView,
   ConfigurationEntityRequest,
   ConfigurationEntityView,
   ConfigurationReplacement,
   ConfigurationRevisionPage,
   ConfigurationRevisionQuery,
+  ConfigurationRevisionDetailView,
   ConfigurationRevisionSummary,
   ConfigurationRevisionView,
   ConfigurationWrite,
@@ -51,3 +54,10 @@ export {
   RevisionStep,
 } from "./instance.ts";
 export { LoopCheck, LoopDraft, LoopPreview, LoopPreviewItem, LoopPreviewRequest } from "./loops.ts";
+export {
+  CelEnvironmentView,
+  CelFieldView,
+  ConfigurationCapabilitiesView,
+  KeyedProviderView,
+  StreamView,
+} from "./capabilities.ts";

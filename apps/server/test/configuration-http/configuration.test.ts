@@ -11,7 +11,14 @@ import { KeptAdministrator } from "@usine/orchestrator/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { GitHubPolling, RepositoryLabelCatalog } from "@usine/github/polling";
 import { expect, it } from "vitest";
-import { ConfigurationStoreError, ConfigurationRevisionNumber } from "@usine/config/configuration";
+import {
+  ConfigurationEntityKey,
+  ConfigurationStoreError,
+  ConfigurationRevisionNumber,
+} from "@usine/config/configuration";
+import { ConfigurationCapabilitiesView } from "@usine/api/configuration";
+import { Stream } from "@usine/core/trigger";
+import { WORKER_KINDS } from "@usine/core/worker";
 
 import { LoopName } from "@usine/core/loop";
 import { RETIRED_OUTCOME_LABELS_MESSAGE } from "@usine/config/parser";
@@ -1108,5 +1115,150 @@ it("preserves lanes across repository casing, scopes project previews, and refus
         },
       });
       expect(fourthResponse).toMatchObject({ status: 422 });
+    }).pipe(Effect.scoped),
+  ));
+
+it("lists at GET /capabilities each stream that the loop parser accepts, with its settings and CEL environment", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request } = yield* harness();
+      const { body } = yield* request("GET", "/capabilities");
+      const capabilities = yield* Schema.decodeUnknownEffect(ConfigurationCapabilitiesView)(body);
+      expect(capabilities.streams.map(({ name }) => name)).toEqual(Stream.literals);
+      for (const stream of capabilities.streams) {
+        // A stream without an environment leaves the loop editor without completion.
+        expect(stream.environment.variables.map(({ name }) => name), stream.name).toEqual(
+          expect.arrayContaining(["item", "repo"]),
+        );
+        expect(stream.environment.types.length, stream.name).toBeGreaterThan(0);
+      }
+      expect(
+        capabilities.streams.find(({ name }) => name === "schedule")?.settings.map(({ key }) => key),
+      ).toEqual(["cron", "tz"]);
+      expect(capabilities.formKinds).toEqual(expect.arrayContaining(["loop", "worker"]));
+      expect(capabilities.formKinds).not.toContain("label");
+      expect(capabilities.workerKinds).toEqual(WORKER_KINDS);
+      expect(capabilities.keyedProviders).toEqual(
+        catalog.providers.providers
+          .filter((provider) => provider.accepts("api-key"))
+          .map(({ id, label }) => ({ id, label })),
+      );
+    }).pipe(Effect.scoped),
+  ));
+
+it("checks a draft at POST /entities/:kind/:identifier/draft without storing it", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request } = yield* harness();
+      const draft = (path: string, body: Schema.Json) =>
+        request("POST", `/entities/${path}/draft`, body);
+      const head = yield* request("GET", "/head");
+      const invalid = { name: "local", kind: "local", max_concurrent_attempts: "two" };
+      const refused = yield* draft("worker/local", { value: invalid });
+      expect(refused).toEqual({
+        status: 200,
+        body: {
+          key: { kind: "worker", identifier: "local" },
+          value: invalid,
+          text: "name: local\nkind: local\nmax_concurrent_attempts: two\n",
+          problems: [expect.objectContaining({ path: ["max_concurrent_attempts"] })],
+        },
+      });
+      const text = "name: local\nkind: local\nmax_concurrent_attempts: 3\n";
+      const parsed = yield* draft("worker/local", { text });
+      expect(parsed).toMatchObject({
+        status: 200,
+        body: {
+          value: { name: "local", kind: "local", max_concurrent_attempts: 3 },
+          text,
+          problems: [],
+        },
+      });
+      const broken = yield* draft("worker/local", { text: "name: [local\n" });
+      expect(broken).toMatchObject({ status: 200, body: { value: null, text: "name: [local\n" } });
+      // A label has no form, and its draft is checked against the label schema.
+      const label = yield* draft("label/acme-project%2Fready", {
+        value: { name: "ready", color: "red" },
+      });
+      expect(label).toMatchObject({
+        status: 200,
+        body: { value: null, problems: [expect.objectContaining({ path: ["color"] })] },
+      });
+      const after = yield* request("GET", "/head");
+      expect(after).toEqual(head);
+    }).pipe(Effect.scoped),
+  ));
+
+it("returns at GET /templates/:kind/:identifier the draft that a new entity starts from", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request } = yield* harness();
+      const loop = yield* request("GET", "/templates/loop/acme-project%2Ftriage");
+      expect(loop).toMatchObject({
+        status: 200,
+        body: {
+          key: { kind: "loop", identifier: "acme-project/triage" },
+          value: { agent: "developer", trigger: { on: "issue" } },
+          text: expect.stringContaining("agent: developer"),
+          problems: [],
+        },
+      });
+      const worker = yield* request("GET", "/templates/worker/spare");
+      expect(worker).toMatchObject({
+        status: 200,
+        body: { value: { name: "spare", kind: "local", max_concurrent_attempts: 1 }, problems: [] },
+      });
+      const label = yield* request("GET", "/templates/label/acme-project%2Fready");
+      expect(label).toMatchObject({
+        status: 200,
+        body: { value: null, text: 'name: ready\ncolor: "808080"\n', problems: [] },
+      });
+    }).pipe(Effect.scoped),
+  ));
+
+it("returns a revision's text, and YAML of the stored JSON for a loop that current rules refuse", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { request, sql } = yield* harness(undefined, undefined, "sqlite");
+      // An earlier version stored the loop with outcome labels, which current rules refuse.
+      yield* sql`UPDATE usine_configuration_entities SET value = json_set(value, '$.value.outcomeLabels', json('["review"]')) WHERE key = 'loop:acme-project/implement'`;
+      const rewritten = yield* request("PUT", "/entities/loop/implement", {
+        expected: 1,
+        text: loopText,
+      });
+      expect(rewritten.status).toBe(200);
+      const response = yield* request("GET", "/revisions/2");
+      expect(response).toMatchObject({
+        status: 200,
+        body: {
+          changes: [
+            {
+              key: { kind: "loop", identifier: "acme-project/implement" },
+              afterText: expect.stringContaining("Implement."),
+            },
+          ],
+        },
+      });
+      const { changes } = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ changes: Schema.Array(Schema.Struct({ beforeText: Schema.String })) }),
+      )(response.body);
+      // The stored JSON as YAML, which keeps the field that the loop file no longer takes.
+      expect(changes[0]?.beforeText).toContain("outcomeLabels:\n  - review");
+
+      const first = yield* request("GET", "/revisions/1?project=acme-other");
+      const { changes: other } = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({
+          changes: Schema.Array(
+            Schema.Struct({ key: ConfigurationEntityKey, afterText: Schema.String }),
+          ),
+        }),
+      )(first.body);
+      expect(other.map(({ key }) => key.key).sort()).toEqual([
+        "project:acme-other",
+        "repository:acme/other",
+      ]);
+      expect(other.find(({ key }) => key.kind === "repository")?.afterText).toContain(
+        "name: acme/other",
+      );
     }).pipe(Effect.scoped),
   ));

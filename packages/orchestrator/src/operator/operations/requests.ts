@@ -11,6 +11,7 @@ import type { ConfigurationInputs } from "../configuration/declarations.ts";
 import { LoopDraft } from "@usine/api/configuration";
 import {
   ConfigurationEntityRequest,
+  ConfigurationDraft,
   ConfigurationReplacement,
   ConfigurationWrite,
 } from "@usine/api/configuration";
@@ -206,6 +207,7 @@ type CallInputDecoders = { readonly [K in CallOperation]: Decode<CallInputs[K]> 
 const callInputs: CallInputDecoders = {
   ...writeInputs,
   checkLoop: (raw) => Effect.map(loopDraftOf(raw), (draft) => draft.name),
+  draftConfigurationEntity: entityRequestWith(ConfigurationDraft),
   replaceConfigurationEntity: entityRequestWith(ConfigurationReplacement),
   deleteConfigurationEntity: entityRequestWith(ConfigurationWrite),
   // A supervisor turn can't request a revert; its arguments decide nothing.
@@ -245,6 +247,7 @@ const entityIdentifier = (request: ConfigurationEntityRequest) => ({
 const resolvedParameters: ResolvedParameters = {
   pause: (loop) => ({ loop }),
   unpause: (loop) => ({ loop }),
+  draftConfigurationEntity: entityIdentifier,
   replaceConfigurationEntity: entityIdentifier,
   deleteConfigurationEntity: entityIdentifier,
 };
