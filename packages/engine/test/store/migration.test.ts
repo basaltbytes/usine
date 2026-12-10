@@ -43,6 +43,7 @@ import { InstanceDirectory } from "@usine/core/instance";
 import { RunStore } from "../../src/store/store.ts";
 import { ItemProjectionReader } from "../../src/item-projection/item-projection.ts";
 import { ItemProjectionSource } from "../../src/item-projection/model.ts";
+import { CursorKey, CursorStore } from "../../src/cursor/cursor.ts";
 
 import { testAgent, lifecycleSubmission, withRunStore } from "./support.ts";
 import { undeclaredPools } from "../support.ts";
@@ -1070,6 +1071,80 @@ describe("Stream name migration", () => {
       }).pipe(
         Effect.provide(ItemProjectionReader.layer.pipe(Layer.provide(localSqliteLayer(directory)))),
       );
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+  );
+});
+
+describe("Plugin cursor migration", () => {
+  it.live("moves the GitHub poll and delivery cursors under plugin:github:", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const currentDirectory = yield* fs.makeTempDirectoryScoped({
+        directory: sqliteTempDirectory(),
+        prefix: "usine-plugin-cursors-upgrade-",
+      });
+      const directory = InstanceDirectory.make(currentDirectory);
+      const historical = yield* fs.makeTempDirectoryScoped({
+        directory: sqliteTempDirectory(),
+        prefix: "usine-plugin-cursors-migrations-",
+      });
+      const source = fileURLToPath(new URL("../../drizzle", import.meta.url));
+      for (const name of yield* fs.readDirectory(source)) {
+        if (name >= "20261210112403_plugin_cursors") continue;
+        yield* fs.copy(`${source}/${name}`, `${historical}/${name}`);
+      }
+      yield* fs.makeDirectory(`${directory}/.usine`);
+      const previousDatabase = Layer.effect(
+        RunDatabase,
+        Effect.gen(function* () {
+          const database = yield* SQLiteDrizzle.makeWithDefaults();
+          yield* migrate(database, {
+            migrationsFolder: historical,
+            migrationsTable: "usine_migrations",
+          });
+          return database;
+        }),
+      ).pipe(
+        Layer.provideMerge(SqliteClient.layer({ filename: `${directory}/.usine/runtime.sqlite` })),
+      );
+      const poll = { cursor: { etag: 'W/"repository"' }, watches: ["plan"] };
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          for (const [key, value] of [
+            ["github-poll:basaltbytes/usine", jsonKey(poll)],
+            ["github-deliveries:42", jsonKey("9001")],
+            ["github-access", jsonKey({ checkedAt: 1 })],
+          ] as const) {
+            yield* sql`INSERT INTO usine_cursors (cursor_key, value_json) VALUES (${key}, ${value})`;
+          }
+        }).pipe(Effect.provide(previousDatabase)),
+      );
+      yield* Effect.gen(function* () {
+        const cursors = yield* CursorStore;
+        const Poll = Schema.Struct({
+          cursor: Schema.Struct({ etag: Schema.String }),
+          watches: Schema.Array(Schema.String),
+        });
+        // The repository's poll resumes from the cursor it stored before the upgrade.
+        const resumed = yield* cursors.read(
+          CursorKey.make("plugin:github:poll:basaltbytes/usine"),
+          Poll,
+        );
+        assert.deepStrictEqual(resumed, Option.some(poll));
+        const deliveries = yield* cursors.read(
+          CursorKey.make("plugin:github:deliveries:42"),
+          Schema.String,
+        );
+        assert.deepStrictEqual(deliveries, Option.some("9001"));
+        const earlier = yield* cursors.read(CursorKey.make("github-poll:basaltbytes/usine"), Poll);
+        assert.deepStrictEqual(earlier, Option.none());
+        const unrelated = yield* cursors.read(
+          CursorKey.make("github-access"),
+          Schema.Struct({ checkedAt: Schema.Int }),
+        );
+        assert.deepStrictEqual(unrelated, Option.some({ checkedAt: 1 }));
+      }).pipe(Effect.provide(CursorStore.layer.pipe(Layer.provide(localSqliteLayer(directory)))));
     }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 });
