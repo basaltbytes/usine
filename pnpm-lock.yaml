@@ -219,6 +219,9 @@ importers:
       '@usine/orchestrator':
         specifier: workspace:*
         version: link:../../packages/orchestrator
+      '@usine/plugin':
+        specifier: workspace:*
+        version: link:../../packages/plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.7

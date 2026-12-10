@@ -736,7 +736,7 @@ describe("operator MCP endpoint", () => {
       });
       const webhooks = yield* webhookEndpoint(
         { get: Effect.succeed(loaded), changes: Stream.never },
-        { hint: () => Effect.void },
+        { refresh: () => Effect.void, signal: () => Effect.void },
         WebhookHealth.of({
           startedAt: yield* DateTime.now,
           reset: Effect.void,

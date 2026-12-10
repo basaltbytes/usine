@@ -12,7 +12,7 @@ import { memberAccessLayer } from "./auth/access.ts";
 import { Setup } from "./setup/control.ts";
 import { webhookEndpoint } from "./webhooks.ts";
 import { WebhookHealth } from "@usine/orchestrator/webhooks";
-import { PollingTriggers } from "@usine/orchestrator/polling-triggers";
+import { TriggerSources } from "@usine/orchestrator/plugins/supervisor";
 import { Authentication, authenticationLayer, enrollAtStart } from "./auth/authentication.ts";
 import { GitHubSignIn, githubSignInLayer } from "./auth/github.ts";
 import { AuthStore } from "./auth/store.ts";
@@ -51,6 +51,7 @@ import {
   personalGitHubLayer,
   operatorObservationLayer,
   runtimeLayer,
+  bundledPluginRegistry,
 } from "@usine/orchestrator/runtime";
 import { InstanceOrigin } from "@usine/orchestrator/run-checks";
 import {
@@ -78,11 +79,11 @@ import { InstanceRecord, ProcessId, currentLaunch, instanceFiles } from "./insta
 import { configuredLaunchdService, supervisingLaunchdService } from "./instance/launchd.ts";
 import { currentSystemService } from "./instance/systemd.ts";
 import { reloadOnHangup } from "./reload-signal.ts";
+import { logUnhandledRejections } from "./unhandled-rejection.ts";
 import { withGracefulShutdown } from "./shutdown.ts";
 import { warnIfSystemSleeps } from "./system-sleep.ts";
 import { tracingLayer } from "./tracing.ts";
 import { monitorEventLoop } from "./event-loop.ts";
-import { bundledStreamCatalog } from "@usine/orchestrator/plugins/bundled";
 
 // Untraced: a span around a server that never returns would parent every request span.
 const serve = Effect.fnUntraced(function* (options: {
@@ -284,7 +285,7 @@ const start = Effect.fnUntraced(function* (
       onSome: ({ app }) =>
         webhookEndpoint(
           instances,
-          Context.get(context, PollingTriggers),
+          Context.get(context, TriggerSources),
           Context.get(context, WebhookHealth),
           app,
         ),
@@ -391,12 +392,13 @@ export const up = (command: UpCommand) =>
         Layer.mergeAll(
           changeBusLayer,
           Layer.succeed(BillingPools)(catalog.pools),
-          bundledStreamCatalog,
+          bundledPluginRegistry,
         ).pipe(Layer.provideMerge(NodeServices.layer)),
       );
       return yield* Effect.gen(function* () {
         const { port, origin } = command;
         yield* monitorEventLoop;
+        yield* logUnhandledRejections;
         const directory = InstanceDirectory.make(process.cwd());
         yield* admitInstanceDirectory(directory, command.allowVolatileInstance);
         const configuredService = yield* configuredLaunchdService;
@@ -435,7 +437,7 @@ export const up = (command: UpCommand) =>
           ConfigurationEditor.layer.pipe(
             Layer.provide(ItemProjectionReader.layer.pipe(Layer.provide(database))),
             Layer.provide(MarcbachmannCelLayer),
-            Layer.provide(bundledStreamCatalog),
+            Layer.provide(bundledPluginRegistry),
             Layer.provide(Layer.succeed(CurrentInstance, instances)),
             Layer.provide(Layer.succeedContext(configurationContext)),
           ),
