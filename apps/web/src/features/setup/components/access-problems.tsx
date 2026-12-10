@@ -1,5 +1,6 @@
 import { ArrowSquareOutIcon } from "@phosphor-icons/react";
-import { type AccessProblem, accessProblemCopy, accessProblemKey } from "@usine/github/diagnosis";
+import type { AccessProblem } from "@usine/api/github";
+import { accessProblemCopy, accessProblemKey } from "~/lib/github-access";
 import { Option } from "effect";
 import type { ReactNode } from "react";
 import { ButtonAnchor } from "~/components/button-link";

@@ -1,13 +1,13 @@
 import type { ItemNumber } from "@usine/core/item";
 import type { CommitSha, RepositoryName } from "@usine/core/repository";
-import type { FileChangesQuery } from "@usine/github/file-changes";
+import type { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/core/files";
 import { changes } from "~/lib/query-changes";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { ProjectId } from "@usine/core/project";
 import type { RunId } from "@usine/core/run";
 import type { StepOutputName } from "@usine/core/step/output";
 import { splitRepositoryName } from "@usine/core/repository";
-import type { TaskView } from "@usine/orchestrator/operator";
+import type { TaskView } from "@usine/api/task";
 import { api } from "~/lib/api";
 
 export const taskRunsQuery = (task: TaskView) => {
@@ -62,7 +62,7 @@ export const pullRequestFilesQuery = (
   project: ProjectId,
   repository: RepositoryName,
   item: ItemNumber,
-  selection: FileChangesQuery,
+  selection: PullRequestFilesQuery | CommitRangeFilesQuery,
 ) =>
   queryOptions({
     queryKey: ["pull-request-files", project, repository, item, selection] as const,

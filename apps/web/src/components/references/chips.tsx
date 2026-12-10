@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, linkOptions } from "@tanstack/react-router";
 import type { ProjectId } from "@usine/core/project";
-import type { BoardTaskView, RunSummaryView } from "@usine/orchestrator/operator";
+import type { BoardTaskView } from "@usine/api/board";
+import type { RunSummaryView } from "@usine/api/run";
 import type { TitledItem } from "~/components/item/identity";
 import { ItemMark } from "~/components/item/mark";
 import { StateMark, StatusBadge } from "~/components/status-badge";

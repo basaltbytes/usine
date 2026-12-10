@@ -1,7 +1,7 @@
 import type { RepositoryName } from "@usine/core/repository";
 import { GitHubIdentity } from "@usine/github/identity";
 import { GitHubPolling } from "@usine/github/polling";
-import { OperatorHttpError } from "@usine/orchestrator/operator/http";
+import { OperatorHttpError } from "@usine/api/operator";
 import { Effect, Option } from "effect";
 
 const unavailable = () =>

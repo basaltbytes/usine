@@ -1,10 +1,11 @@
-import type { LoginProvider, ProviderTarget } from "@usine/gateway/credentials";
+import type { ProviderTarget } from "@usine/api/providers";
+import type { SubscriptionLogin } from "@usine/core/agent/provider";
 
 export const providersTitle = "Provider connections";
 export const providersHelp = "Connect the plans or API keys that your harnesses use.";
 /** The name of each subscription login. */
 const loginNames = { claude: "Claude", chatgpt: "ChatGPT" } as const satisfies Record<
-  LoginProvider,
+  SubscriptionLogin,
   string
 >;
 /** Returns a provider's name: its subscription login's, or its display name without one. */

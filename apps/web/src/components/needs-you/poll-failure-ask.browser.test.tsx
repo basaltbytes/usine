@@ -1,7 +1,7 @@
 import { administratorPermissions } from "@usine/core/access";
 import { RepositoryName } from "@usine/core/repository";
-import { GitHubTokenNeed, PollFailureNeed } from "@usine/orchestrator/operator";
-import { RepositoryPollFailure } from "@usine/orchestrator/polling-triggers";
+import { GitHubTokenNeed, PollFailureNeed } from "@usine/api/needs";
+import { RepositoryPollFailure } from "@usine/api/needs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";

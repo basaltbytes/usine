@@ -1,14 +1,9 @@
 import { selectProvider } from "@usine/core/agent/provider";
 import { Context, Effect, Fiber, Layer, Redacted, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
-import {
-  type LoginProvider,
-  type ProviderLoginView,
-  ProviderCredentialError,
-  type ProviderStatus,
-  StaticKey,
-} from "@usine/gateway/credentials";
-import { listedSelectors } from "./api.ts";
+import { type LoginProvider, ProviderCredentialError, StaticKey } from "@usine/gateway/credentials";
+import type { ProviderLoginView, ProviderStatus } from "@usine/api/providers";
+import { listedSelectors } from "./selectors.ts";
 import { ProviderTargets } from "./targets.ts";
 import { ProviderLoginRunner, type LoginProcess } from "./runner.ts";
 

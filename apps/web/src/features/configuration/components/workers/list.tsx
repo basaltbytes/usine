@@ -1,4 +1,4 @@
-import type { ConfigurationView } from "@usine/orchestrator/operator";
+import type { ConfigurationView } from "@usine/api/configuration";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { ConfigurationPage } from "~/features/configuration/components/section";
 import { WorkerRow } from "~/features/configuration/components/workers/row";

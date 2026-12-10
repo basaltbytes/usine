@@ -22,11 +22,10 @@ import {
 import {
   type CallRequest,
   callParameters,
-  ConfigurationEntityRequest,
-  ConfigurationWrite,
   decodeCallRequest,
   type RawWriteRequest,
 } from "@usine/orchestrator/operator/http";
+import { ConfigurationEntityRequest, ConfigurationWrite } from "@usine/api/configuration";
 import { Effect, Exit, Option, Result } from "effect";
 import { agentText, harness, loopText } from "./support.ts";
 

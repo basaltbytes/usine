@@ -32,7 +32,7 @@ import {
   Posted,
   ReadMarker,
 } from "@usine/orchestrator/conversation/store";
-import { OperatorApi } from "@usine/orchestrator/operator/http";
+import { OperatorApi } from "@usine/api/operator";
 import { Context, DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { Authentication } from "../../src/auth/authentication.ts";

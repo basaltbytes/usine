@@ -1,4 +1,4 @@
-import type { LabelView } from "@usine/orchestrator/operator";
+import type { LabelView } from "@usine/api/board";
 import { Badge } from "~/components/ui/badge";
 
 const channel = (hex: string, offset: number): number =>

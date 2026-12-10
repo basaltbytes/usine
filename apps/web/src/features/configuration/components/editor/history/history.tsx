@@ -4,10 +4,10 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type {
   ConfigurationEntityKey,
   ConfigurationRevisionNumber,
-} from "@usine/config/configuration";
+} from "@usine/core/configuration";
 import type { ProjectId } from "@usine/core/project";
-import type { ConfigurationView } from "@usine/orchestrator/operator";
-import type { ConfigurationRevisionPage } from "@usine/orchestrator/operator/http";
+import type { ConfigurationView } from "@usine/api/configuration";
+import type { ConfigurationRevisionPage } from "@usine/api/configuration";
 import { format, isSameYear, isToday, isYesterday } from "date-fns";
 import { DateTime } from "effect";
 import { Fragment, useId, useState } from "react";

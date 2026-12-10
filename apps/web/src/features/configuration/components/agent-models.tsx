@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import type { AgentFileView, StatisticsWindow } from "@usine/orchestrator/operator";
+import type { AgentFileView } from "@usine/api/configuration";
+import type { StatisticsWindow } from "@usine/api/statistics";
 import { useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { ModelComparison } from "~/components/statistics/models/comparison";

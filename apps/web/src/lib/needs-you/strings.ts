@@ -9,8 +9,8 @@ import type {
   ProviderCapacityNeed,
   RunFailureNeed,
   UnresponsiveWorkerNeed,
-} from "@usine/orchestrator/operator";
-import { accessProblemCopy } from "@usine/github/diagnosis";
+} from "@usine/api/needs";
+import { accessProblemCopy } from "~/lib/github-access";
 import { DateTime, Match, Option } from "effect";
 import { timestampLabel } from "~/lib/strings";
 import { failureMessage, failureReason } from "~/lib/runs/strings";

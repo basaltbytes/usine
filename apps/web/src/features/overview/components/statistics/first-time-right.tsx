@@ -1,4 +1,4 @@
-import type { StatisticsView, TaskPeriodView } from "@usine/orchestrator/operator";
+import type { StatisticsView, TaskPeriodView } from "@usine/api/statistics";
 import type { ReactNode } from "react";
 import {
   memoryKillsLine,

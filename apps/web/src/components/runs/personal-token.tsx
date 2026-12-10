@@ -1,5 +1,5 @@
 import { KeyIcon } from "@phosphor-icons/react";
-import type { PersonalTokenView } from "@usine/orchestrator/operator";
+import type { PersonalTokenView } from "@usine/api/run";
 import { personalTokenLine, readByHookLine } from "~/lib/runs/strings";
 
 type PersonalTokenLineProps = { readonly token: PersonalTokenView | null };

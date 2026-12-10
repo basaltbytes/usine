@@ -3,12 +3,9 @@ import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { HandedOff } from "@usine/core/run/state";
 import { LoopName } from "@usine/core/loop";
-import {
-  boardTaskRuns,
-  boardRunSummary,
-  BoardTaskView,
-  RunSummaryView,
-} from "@usine/orchestrator/operator";
+import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
+import { BoardTaskView } from "@usine/api/board";
+import { RunSummaryView } from "@usine/api/run";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, it } from "vitest";
 import { boardOverview } from "~/lib/projects/fixture";

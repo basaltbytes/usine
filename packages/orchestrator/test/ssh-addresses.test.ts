@@ -2,7 +2,7 @@ import { jsonKey } from "@usine/core/json-key";
 import { assert, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { ConfigProvider, Effect, Option, Redacted, Schema } from "effect";
-import { provisionerView } from "../src/operator/machines.ts";
+import { provisionerView } from "../src/operator/machines/projection.ts";
 import { sshWorkerAddressesOf } from "../src/ssh.ts";
 
 it.effect("passes min_free_disk_gib 0 from config to the SSH executor address", () =>

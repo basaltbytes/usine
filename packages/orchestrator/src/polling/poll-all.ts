@@ -5,19 +5,19 @@ import { canonicalRepositoryName } from "@usine/core/repository";
 import { Array as Arr, DateTime, Effect, Option, Ref, Result } from "effect";
 import type { CiMonitor } from "../ci.ts";
 import { failureStatus, isAccessRefusal } from "../github-access/github-access.ts";
-import type { LabelPreflightFinding } from "../label-reconciler.ts";
+import type { LabelPreflightFinding } from "@usine/api/needs";
 import {
   type InterruptedRepositoryCycle,
-  isTokenUnavailable,
   latestPollAt,
   PollCycle,
   type RepositoryCycle,
   RepositoryPoll,
   type RepositoryPollError,
-  RepositoryPollFailure,
   repositoryFailureLogFields,
   TokenUnavailability,
 } from "./cycle.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
+import { isTokenUnavailable } from "./token.ts";
 import {
   advance,
   decisionLogFields,

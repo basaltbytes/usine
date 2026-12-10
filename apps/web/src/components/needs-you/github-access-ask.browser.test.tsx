@@ -1,14 +1,9 @@
 import { administratorPermissions, PermissionGrant, ProjectScope } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
-import { GitHubAccount } from "@usine/github/account";
-import { AppIdentity, AppOwnedByOtherAccount } from "@usine/github/diagnosis";
-import { AppSlug } from "@usine/github/github-app";
-import {
-  GitHubAccessCheckFailedNeed,
-  GitHubAccessNeed,
-  GitHubAccessView,
-} from "@usine/orchestrator/operator";
+import { AppIdentity, AppOwnedByOtherAccount, AppSlug, GitHubAccount } from "@usine/api/github";
+import { GitHubAccessCheckFailedNeed, GitHubAccessNeed } from "@usine/api/needs";
+import { GitHubAccessView } from "@usine/api/github";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";

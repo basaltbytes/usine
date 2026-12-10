@@ -48,10 +48,9 @@ import {
   ProviderConnections,
   ProviderCredential,
   providerEntry,
-  type ProviderStatus,
-  type ProviderTarget,
   reportedConnections,
 } from "@usine/gateway/credentials";
+import type { ProviderStatus, ProviderTarget } from "@usine/api/providers";
 
 const quoteCurl = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 const Json = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json));

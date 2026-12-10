@@ -1,4 +1,4 @@
-import { TranscriptSequence } from "@usine/engine/transcript";
+import { TranscriptSequence } from "@usine/core/attempt";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, it } from "vitest";
 import { ErrorControls } from "~/components/runs/transcript/navigation/errors";

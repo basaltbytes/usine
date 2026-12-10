@@ -5,18 +5,18 @@ import { generateKeyPairSync } from "node:crypto";
 import { NodeServices, NodeHttpServer } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { RepositoryName } from "@usine/core/repository";
-import { GitHubAccount } from "@usine/github/account";
 import {
   AppCredentialsRejected,
+  AppId,
   AppIdentity,
   AppNotInstalled,
   AppOwnedByOtherAccount,
   AppRepositoryNotSelected,
-} from "@usine/github/diagnosis";
+  AppSlug,
+  GitHubAccount,
+} from "@usine/api/github";
 import {
   APP_REPOSITORY_PERMISSIONS,
-  AppId,
-  AppSlug,
   REQUIRED_REPOSITORY_PERMISSIONS,
 } from "@usine/github/github-app";
 import { GITHUB_APP_SECRETS_PATH, loadLocalSecrets } from "@usine/github/local-secrets";
@@ -32,7 +32,7 @@ import { InstanceScope, permits, RequestPermissions } from "@usine/core/access";
 import { ActingMember, localActor, OperatorLogin, type OperatorActor } from "@usine/core/operator";
 import { WorkerName } from "@usine/core/worker";
 import { ConfigurationEditor } from "@usine/orchestrator/operator";
-import { ConfigurationEntityView } from "@usine/orchestrator/operator/http";
+import { ConfigurationEntityView } from "@usine/api/configuration";
 import {
   ConfigProvider,
   Context,
@@ -53,7 +53,6 @@ import { GitHubSignIn, githubSignInLayer } from "../../src/auth/github.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { Setup, type SetupCaller, type SetupConfiguration } from "../../src/setup/control.ts";
 import { securityMiddleware } from "../../src/security.ts";
-import { setupRoutes } from "../../src/setup/http.ts";
 import { alice, authFixture, bob, localSecret } from "../auth/fixture.ts";
 
 const pem = generateKeyPairSync("rsa", { modulusLength: 2048 })
@@ -286,13 +285,10 @@ const fixture = Effect.gen(function* () {
   const resume = Layer.build(setupLayer("setup")).pipe(
     Effect.map((context) => Context.get(context, Setup)),
   );
-  const routes = setupRoutes(setup, auth.authentication.origin);
-  const secured = authenticatedRoutes(auth);
   const transportRoutes = Layer.mergeAll(
     securityMiddleware(auth.authentication),
-    routes.callback,
-    routes.protected.pipe(Layer.provide(secured.guard.layer)),
-  );
+    authenticatedRoutes(auth).routes,
+  ).pipe(HttpRouter.provideRequest(Layer.succeed(Setup, setup)));
   const app = HttpRouter.toWebHandler(transportRoutes, { disableLogger: true });
   yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
   const request = (
@@ -324,7 +320,14 @@ const fixture = Effect.gen(function* () {
     )(responseBody);
     const state = new URL(result.action).searchParams.get("state");
     assert.ok(state);
-    return { ...result, state, cookie: `usine_app_state=${state}` };
+    // The callback request carries the cookie that the manifest answer sets.
+    const [cookie, ...others] = response.headers.getSetCookie();
+    assert.deepEqual(others, []);
+    assert.equal(
+      cookie,
+      `usine_app_state=${state}; Max-Age=600; Path=/api/setup; HttpOnly; Secure; SameSite=Lax`,
+    );
+    return { ...result, state, cookie: cookie?.split("; ")[0] ?? "" };
   });
   return {
     fs,

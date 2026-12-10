@@ -1,5 +1,5 @@
 import { canonicalLabelName } from "@usine/core/label";
-import type { DeclaredLabel } from "@usine/config/label";
+import type { DeclaredLabel } from "@usine/core/label";
 import { Option } from "effect";
 import { LabelBadge } from "~/components/label-badge";
 import { Checkbox } from "~/components/ui/checkbox";

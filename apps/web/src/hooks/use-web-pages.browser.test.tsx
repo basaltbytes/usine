@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { InstanceScope, PermissionGrant } from "@usine/core/access";
-import { ReadyOverview } from "@usine/orchestrator/operator";
+import { ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";

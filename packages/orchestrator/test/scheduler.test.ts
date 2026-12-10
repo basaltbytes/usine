@@ -52,7 +52,8 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import { ReloadPreflightRefusal, reloadRefusal } from "../src/operator/http.ts";
+import { reloadRefusal } from "../src/operator/http.ts";
+import { ReloadPreflightRefusal } from "@usine/api/operator";
 import { stepExecutorLayer } from "../src/scheduler/scheduler.ts";
 import { CloudflareWorkers, type CloudflareWorkerAddress } from "@usine/executor/cloudflare";
 import { cloudflareStepExecutorLayer } from "../src/cloudflare.ts";

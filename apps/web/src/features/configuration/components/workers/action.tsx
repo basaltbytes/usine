@@ -1,4 +1,4 @@
-import type { WorkerConfigurationView } from "@usine/orchestrator/operator";
+import type { WorkerConfigurationView } from "@usine/api/configuration";
 import { CommandButton } from "~/components/command-palette/button";
 import { Spinner } from "~/components/ui/spinner";
 import { useWorkerPreflight } from "~/features/configuration/queries";

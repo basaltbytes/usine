@@ -1,19 +1,18 @@
 import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
+import { boardTaskRuns, boardRunSummary } from "@usine/orchestrator/operator";
 import {
-  boardTaskRuns,
-  boardRunSummary,
   AwaitingPollView,
-  BoardTaskView,
   ClosedUnchangedView,
   ConfigurationHeldView,
   LoopPausedView,
   QueuedForWorkerView,
   RunFailedView,
-  RunSummaryView,
   StalledItemView,
   SuppressedForOperatorView,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/desk";
+import { BoardTaskView } from "@usine/api/board";
+import { RunSummaryView } from "@usine/api/run";
 import { Option } from "effect";
 import { assert, describe, it } from "vitest";
 import { attemptsDuration, type TaskRow, taskCounts, taskRows } from "~/lib/tasks/model";

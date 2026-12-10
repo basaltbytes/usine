@@ -71,3 +71,12 @@ export const UpgradeRecord: Schema.Codec<
   typeof upgradeRecord.Encoded
 > = upgradeRecord;
 export type UpgradeRecord = typeof UpgradeRecord.Type;
+
+/** An idle upgrade that defers new attempts until restart or cancellation. */
+export class UpgradeWait extends Schema.Class<
+  UpgradeWait,
+  Brand.Brand<"@usine/core/upgrade/UpgradeWait">
+>("@usine/engine/UpgradeWait")({
+  target: ReleaseVersion,
+  since: Schema.DateTimeUtcFromString,
+}) {}

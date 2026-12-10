@@ -9,7 +9,7 @@ import { ProjectBoard } from "~/features/projects/board.page";
 import { deskQuery } from "~/lib/desk/queries";
 import { overviewQuery } from "~/lib/overview";
 import { useOpenRun } from "~/hooks/use-open-run";
-import { OperatorHttpError } from "@usine/orchestrator/operator/http";
+import { OperatorHttpError } from "@usine/api/operator";
 
 const BoardRoute = () => {
   const { project: slug } = Route.useParams();

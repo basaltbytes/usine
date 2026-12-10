@@ -9,7 +9,7 @@ import { RunReader } from "@usine/engine/run-reader";
 import { TranscriptAllQuery } from "@usine/engine/transcript";
 import { Effect, FileSystem, Option } from "effect";
 import { readTranscript } from "../../src/operator/projection.ts";
-import { ColdTranscriptRequest } from "../../src/operator/transcript.ts";
+import { ColdTranscriptRequest } from "@usine/api/transcript";
 import { LIVE_TEST_TIMEOUT, TOKEN, submission, waitFor, withLocalEngine } from "./support.ts";
 
 describe("transcript scrubbing", () => {

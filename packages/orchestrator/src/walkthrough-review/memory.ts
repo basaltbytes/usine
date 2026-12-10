@@ -1,10 +1,7 @@
 import { jsonKey } from "@usine/core/json-key";
 import { Effect, Layer, Option, Ref } from "effect";
-import {
-  type WalkthroughReviewKey,
-  type WalkthroughReviewState,
-  WalkthroughReviewStore,
-} from "./store.ts";
+import { type WalkthroughReviewKey, WalkthroughReviewStore } from "./store.ts";
+import type { WalkthroughReviewState } from "@usine/api/operator";
 
 /** Provides an empty walkthrough review store in memory. Each layer build has its own state. */
 export const memoryWalkthroughReviewStoreLayer = Layer.effect(

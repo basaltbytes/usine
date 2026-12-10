@@ -3,12 +3,8 @@ import { SalvagePushed, SalvageRef } from "@usine/core/attempt/salvage";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
-import {
-  FailedAttemptView,
-  InfraFailureView,
-  MachineQuotaWait,
-  UnconfirmedStopView,
-} from "@usine/orchestrator/operator";
+import { FailedAttemptView, InfraFailureView, UnconfirmedStopView } from "@usine/api/run";
+import { MachineQuotaWait } from "@usine/api/workers";
 import { DateTime } from "effect";
 import { assert, describe, it } from "vitest";
 import { conflictingSalvageMessage, runStateLine } from "~/lib/runs/strings";

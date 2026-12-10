@@ -13,6 +13,7 @@ import {
   ProviderProtocol,
   RoutePattern,
   WireProtocol,
+  providerEntry,
 } from "@usine/core/agent/provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -23,7 +24,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import { ProviderConnections } from "./connections";
 import { TextTooltipProvider } from "~/components/text-tooltip";
 import { timestampLabel } from "~/lib/strings";
-import { providerEntry, type ProviderStatus } from "@usine/gateway/credentials";
+import type { ProviderStatus } from "@usine/api/providers";
 import "~/index.css";
 
 it.each([{ width: 390, height: 844, device: "phone" }])(
@@ -306,7 +307,7 @@ it("connects the API key of a provider without a subscription login, with no sig
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     if (String(input).endsWith("/api/providers/key")) {
-      const body = Schema.decodeUnknownSync(KeyRequest)(JSON.parse(String(init?.body)));
+      const body = Schema.decodeUnknownSync(KeyRequest)(await new Response(init?.body).json());
       sent.push({ method: init?.method, body });
       keyed.add(body.provider);
       return Response.json({ ok: true });

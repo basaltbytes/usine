@@ -3,7 +3,7 @@ import { useCanOperateRepository } from "~/lib/permissions";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import type { AttemptId } from "@usine/core/attempt";
 import { ChildTarget, ParentTarget } from "@usine/core/attempt/channel";
-import type { RunDetailView } from "@usine/orchestrator/operator";
+import type { RunDetailView } from "@usine/api/run";
 import { Option } from "effect";
 import { useId, useRef, useState } from "react";
 import { cn } from "~/lib/utils";

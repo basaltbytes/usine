@@ -1,6 +1,6 @@
 import { loopParams } from "~/lib/configuration/loops";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { LoopFileView } from "@usine/orchestrator/operator";
+import type { LoopFileView } from "@usine/api/configuration";
 import { FillCell } from "~/components/fill-cell";
 import { TableCell } from "~/components/ui/table";
 import { LoopState } from "~/features/configuration/components/loops/state";

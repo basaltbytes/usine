@@ -4,7 +4,9 @@ import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { boardTaskRuns, DeskView, ProjectView, ReadyOverview } from "@usine/orchestrator/operator";
+import { boardTaskRuns } from "@usine/orchestrator/operator";
+import { DeskView } from "@usine/api/desk";
+import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -22,7 +24,7 @@ import {
   boardStalled,
 } from "~/lib/projects/fixture";
 import "~/index.css";
-import { ChangeNotice } from "@usine/orchestrator/operator/http";
+import { ChangeNotice } from "@usine/api/changes";
 import { invalidateChanges } from "~/lib/changes";
 import { LinkedRow } from "~/features/tasks/components/section";
 

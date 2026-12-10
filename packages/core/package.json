@@ -179,9 +179,41 @@
       "types": "./dist/json-key.d.ts",
       "default": "./dist/json-key.js"
     },
+    "./checks": {
+      "types": "./dist/checks.d.ts",
+      "default": "./dist/checks.js"
+    },
     "./step/output": {
       "types": "./dist/step/output.d.ts",
       "default": "./dist/step/output.js"
+    },
+    "./attention": {
+      "types": "./dist/attention.d.ts",
+      "default": "./dist/attention.js"
+    },
+    "./run/submission": {
+      "types": "./dist/run/submission.d.ts",
+      "default": "./dist/run/submission.js"
+    },
+    "./configuration": {
+      "types": "./dist/configuration.d.ts",
+      "default": "./dist/configuration.js"
+    },
+    "./expression": {
+      "types": "./dist/expression.d.ts",
+      "default": "./dist/expression.js"
+    },
+    "./trigger": {
+      "types": "./dist/trigger.d.ts",
+      "default": "./dist/trigger.js"
+    },
+    "./files": {
+      "types": "./dist/files.d.ts",
+      "default": "./dist/files.js"
+    },
+    "./pull-request": {
+      "types": "./dist/pull-request.d.ts",
+      "default": "./dist/pull-request.js"
     }
   },
   "publishConfig": {

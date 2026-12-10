@@ -2,7 +2,7 @@ import { DndContext } from "@dnd-kit/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { administratorPermissions } from "@usine/core/access";
 import { ProjectId } from "@usine/core/project";
-import { type BoardLaneView, ReadOnlyBoardLaneView } from "@usine/orchestrator/operator";
+import { type BoardLaneView, ReadOnlyBoardLaneView } from "@usine/api/board";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";

@@ -1,6 +1,6 @@
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
-import { SetupState } from "@usine/orchestrator/operator";
+import { SetupState } from "@usine/api/setup";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { Suspense } from "react";
@@ -12,15 +12,16 @@ import { Harness } from "@usine/core/agent/brain";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
-import { GitHubAccount } from "@usine/github/account";
 import {
   AppCredentialsRejected,
+  AppId,
   AppIdentity,
   AppNotInstalled,
   AppOwnedByOtherAccount,
   AppRepositoryNotSelected,
-} from "@usine/github/diagnosis";
-import { AppId, AppSlug } from "@usine/github/github-app";
+  AppSlug,
+  GitHubAccount,
+} from "@usine/api/github";
 import { capabilitiesFixture, configurationJson } from "~/lib/configuration/fixture";
 import { conversationStatusQuery } from "~/lib/conversations/queries";
 import { TextTooltipProvider } from "~/components/text-tooltip";
@@ -934,7 +935,10 @@ describe("the Supervisor section", () => {
     respond = (request) =>
       request.url.endsWith("/api/setup/activate")
         ? Promise.resolve(
-            Response.json({ message: "Activation refused by the test." }, { status: 503 }),
+            Response.json(
+              { error: "AuthenticationError", message: "Activation refused by the test." },
+              { status: 503 },
+            ),
           )
         : instanceServer(request);
     await page.getByRole("button", { name: "Open usine" }).click();

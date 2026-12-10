@@ -29,14 +29,10 @@ import { AppSlug } from "@usine/github/github-app";
 import { AppWriter, GitHubIdentity } from "@usine/github/identity";
 import { CurrentInstance } from "@usine/orchestrator/current-instance";
 import { idleTriggersLayer } from "@usine/orchestrator/idle-triggers";
-import {
-  DeskView,
-  FactoryOverview,
-  Operator,
-  OperatorObservation,
-  WorkerPreflightView,
-  ConfigurationView,
-} from "@usine/orchestrator/operator";
+import { Operator, OperatorObservation } from "@usine/orchestrator/operator";
+import { DeskView } from "@usine/api/desk";
+import { FactoryOverview } from "@usine/api/overview";
+import { WorkerPreflightView, ConfigurationView } from "@usine/api/configuration";
 import { stepExecutorLayer } from "@usine/orchestrator/scheduler";
 import {
   DateTime,

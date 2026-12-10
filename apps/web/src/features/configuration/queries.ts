@@ -2,10 +2,10 @@ import { changes } from "~/lib/query-changes";
 import type { WorkerName } from "@usine/core/worker";
 import type { RepositoryName } from "@usine/core/repository";
 import {
-  ConfigurationEntity,
   type ConfigurationEntityKey,
   type ConfigurationRevisionNumber,
-} from "@usine/config/configuration";
+} from "@usine/core/configuration";
+import { ConfigurationEntity } from "@usine/config/configuration";
 import { formatRevisionEntity } from "@usine/config/folder-codec";
 import {
   type ConfigurationReplacement,
@@ -13,8 +13,8 @@ import {
   type LoopDraft,
   LoopPreviewRequest,
   ConfigurationWrite,
-  OperatorHttpError,
-} from "@usine/orchestrator/operator/http";
+} from "@usine/api/configuration";
+import { OperatorHttpError } from "@usine/api/operator";
 import { Effect, Schema } from "effect";
 import { agentsQuery } from "~/lib/configuration/queries";
 import { deskQuery } from "~/lib/desk/queries";

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { MachineView } from "@usine/orchestrator/operator";
+import type { MachineView } from "@usine/api/workers";
 import { Unset } from "~/features/configuration/components/section";
 
 type MachineForProps = { readonly machine: MachineView };

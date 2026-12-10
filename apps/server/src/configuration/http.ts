@@ -4,15 +4,18 @@ import {
   ConfigurationEntityKey,
   ConfigurationEntityKind,
 } from "@usine/config/configuration";
-import { ConfigurationEditor, type ConfigurationEditorError } from "@usine/orchestrator/operator";
+import {
+  ConfigurationEditor,
+  type ConfigurationEditorError,
+  configurationRevisionView,
+} from "@usine/orchestrator/operator";
+import { reloadRefusal } from "@usine/orchestrator/operator/http";
 import {
   ConfigurationInvalidRefusal,
-  ConfigurationRevisionView,
   ConfigurationRevertRefusal,
   OperatorHttpError,
   StaleRevisionRefusal,
-  reloadRefusal,
-} from "@usine/orchestrator/operator/http";
+} from "@usine/api/operator";
 import { Array as Arr, Effect, Option, Schema } from "effect";
 
 const problemEntity = (file: string) => {
@@ -110,4 +113,4 @@ export const fromConfigurationRevision = (
   use: (
     editor: ConfigurationEditor["Service"],
   ) => Effect.Effect<ConfigurationRevision, ConfigurationEditorError>,
-) => fromConfiguration(use).pipe(Effect.map(ConfigurationRevisionView.fromRevision));
+) => fromConfiguration(use).pipe(Effect.map(configurationRevisionView));

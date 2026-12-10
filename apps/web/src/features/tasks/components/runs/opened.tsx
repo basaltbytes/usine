@@ -1,4 +1,4 @@
-import type { RunSummaryView } from "@usine/orchestrator/operator";
+import type { RunSummaryView } from "@usine/api/run";
 import { dayTimeLabel, timestampLabel } from "~/lib/strings";
 import { TextTooltip } from "~/components/text-tooltip";
 

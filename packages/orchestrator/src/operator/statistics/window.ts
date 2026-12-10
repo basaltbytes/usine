@@ -1,6 +1,6 @@
 import type { RunSummary } from "@usine/engine/run-reader";
 import { Array as EffectArray, DateTime, Option, Order } from "effect";
-import type { StatisticsBucket, StatisticsWindow } from "./view.ts";
+import type { StatisticsBucket, StatisticsWindow } from "@usine/api/statistics";
 
 export const DAY = 86_400_000;
 const WEEK = 7 * DAY;

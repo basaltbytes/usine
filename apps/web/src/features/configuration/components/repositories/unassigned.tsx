@@ -1,4 +1,4 @@
-import type { ConfigurationView } from "@usine/orchestrator/operator";
+import type { ConfigurationView } from "@usine/api/configuration";
 import { useState } from "react";
 import { CommandButton } from "~/components/command-palette/button";
 import { CreationForm } from "~/features/configuration/components/editor/create";

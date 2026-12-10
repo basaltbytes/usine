@@ -3,9 +3,11 @@ import { ProjectId } from "@usine/core/project";
 import { Effect, Layer, Redacted } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { assert, it } from "@effect/vitest";
-import { AuthApi, authPermissions } from "../../src/auth/api.ts";
+import { AuthApi } from "@usine/api/auth";
+import { authPermissions } from "../../src/auth/permissions.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
-import { SetupApi, setupPermissions } from "../../src/setup/api.ts";
+import { SetupApi } from "@usine/api/setup";
+import { setupPermissions } from "../../src/setup/permissions.ts";
 import { alice, authFixture } from "./fixture.ts";
 
 it.live("applies the credential and role matrix to every auth and setup endpoint", () =>

@@ -502,3 +502,10 @@ export const pendingProviderRetry = (
     }),
   );
 };
+
+/** The global append order of the stored transcript; distinct from `AttemptChannel.Sequence`. */
+export const TranscriptSequence = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+  Schema.brand("TranscriptSequence"),
+);
+
+export type TranscriptSequence = typeof TranscriptSequence.Type;

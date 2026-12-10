@@ -1,7 +1,7 @@
 import { Option } from "effect";
 import type { AgentSession, AgentSessionEvent, HarnessSession } from "@usine/core/agent/session";
 import type { AttemptId } from "@usine/core/attempt";
-import type { TranscriptEventView } from "@usine/orchestrator/operator";
+import type { TranscriptEventView } from "@usine/api/transcript";
 
 /** A delivery receipt for an operator input, at the first receipt's position with the newest payload. */
 export type InterventionRecord = TranscriptEventView & {

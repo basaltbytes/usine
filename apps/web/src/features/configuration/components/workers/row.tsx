@@ -1,6 +1,6 @@
 import { PreflightAction } from "./action";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { WorkerConfigurationView } from "@usine/orchestrator/operator";
+import type { WorkerConfigurationView } from "@usine/api/configuration";
 import { FillCell } from "~/components/fill-cell";
 import { TableCell } from "~/components/ui/table";
 import { PreflightState } from "~/features/configuration/components/workers/preflight";

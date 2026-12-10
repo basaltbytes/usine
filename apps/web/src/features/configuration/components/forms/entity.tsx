@@ -1,5 +1,5 @@
 import { LoopFields } from "~/features/configuration/components/forms/loop/fields";
-import type { ConfigurationEntityKey } from "@usine/config/configuration";
+import type { ConfigurationEntityKey } from "@usine/core/configuration";
 import { ProjectFields } from "~/features/configuration/components/forms/project/fields";
 import type { FormFieldsProps } from "~/features/configuration/lib/forms";
 import { BindingFields } from "~/features/configuration/components/forms/binding/fields";

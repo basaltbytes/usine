@@ -17,7 +17,8 @@ export const BindingFields = (fields: FormFieldsProps) => {
   const scope = objectValue(value.scope);
   const instance = scope._tag === "Instance";
   const member = stringValue(value.member);
-  const choices = members.data?.map(({ id, login }) => ({ value: String(id), label: login })) ?? [];
+  const choices: Array<{ value: string; label: string }> =
+    members.data?.map(({ id, login }) => ({ value: String(id), label: login })) ?? [];
   if (member !== "" && members.isSuccess && !choices.some(({ value }) => value === member))
     choices.push({ value: member, label: bindingCopy.unenrolledMember });
   return (

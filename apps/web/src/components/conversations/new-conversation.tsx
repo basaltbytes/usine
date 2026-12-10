@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AccessScope } from "@usine/core/access";
 import { type ConversationId, defaultFormat, MessageBody } from "@usine/core/conversation";
 import type { ProjectId } from "@usine/core/project";
-import { OperatorHttpError } from "@usine/orchestrator/operator/http";
+import { OperatorHttpError } from "@usine/api/operator";
 import { Schema } from "effect";
 import { type RefObject, useId, useState } from "react";
 import { ErrorAlert } from "~/components/error-alert";

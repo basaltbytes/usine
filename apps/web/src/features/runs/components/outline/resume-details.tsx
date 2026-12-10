@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { TerminalWindowIcon } from "@phosphor-icons/react";
-import type { AttemptView } from "@usine/orchestrator/operator";
+import type { AttemptView } from "@usine/api/run";
 import { Option } from "effect";
 import { SessionHandoff } from "~/components/runs/transcript/handoff";
 import { Button } from "~/components/ui/button";

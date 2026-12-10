@@ -1,0 +1,103 @@
+import { MessageBody, MessageSequence, type Turn } from "@usine/core/conversation";
+import { Option, Schema } from "effect";
+import { isGrantable } from "../operator/operations/permissions.ts";
+import type { GrantEntry, RequestEntry } from "./permissions/permissions.ts";
+import { type ConversationSummary, lastActivity, type ReadMarker } from "./model.ts";
+import {
+  TurnView,
+  PREVIEW_LENGTH,
+  ConversationSummaryView,
+  ReadMarkerView,
+  PermissionRequestView,
+  StandingGrantView,
+} from "@usine/api/conversation";
+
+/** Returns the API view of `turn`. */
+export const turnView = (turn: Turn): typeof TurnView.Type => ({
+  id: turn.id,
+  conversation: turn.conversation,
+  member: turn.member,
+  message: turn.message,
+  reply: turn.reply,
+  queuedAt: turn.queuedAt,
+  state: turn.state,
+});
+
+const isText = Schema.is(Schema.String);
+
+/**
+ * Returns `body` as one line of plain text, at most `PREVIEW_LENGTH` characters, or an empty
+ * string for a body that isn't text.
+ */
+const previewOf = (body: MessageBody): string => {
+  const text = (isText(body) ? body : "")
+    .replaceAll(/!?\[([^\]]*)\]\([^)]*\)/gu, "$1")
+    .replaceAll(/[*_`#>~]+/gu, "")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+  return text.length <= PREVIEW_LENGTH ? text : `${text.slice(0, PREVIEW_LENGTH - 1).trimEnd()}…`;
+};
+
+/** Returns the list row of `summary`. */
+export const summaryView = (summary: ConversationSummary): typeof ConversationSummaryView.Type => ({
+  conversation: summary.conversation,
+  lastTurn: Option.getOrNull(Option.map(summary.lastTurn, turnView)),
+  lastMessage: Option.match(summary.lastMessage, {
+    onNone: () => MessageSequence.make(1),
+    onSome: ({ sequence }) => sequence,
+  }),
+  lastActivity: lastActivity(summary),
+  preview: Option.match(summary.lastMessage, {
+    onNone: () => "",
+    onSome: ({ body }) => previewOf(body),
+  }),
+  unread: Option.getOrNull(summary.unread),
+});
+
+/** Returns the API view of `marker`, without the member it belongs to. */
+export const readMarkerView = (marker: ReadMarker): typeof ReadMarkerView.Type => ({
+  conversation: marker.conversation,
+  through: marker.through,
+  readAt: marker.at,
+});
+
+/** Returns the API view of `request`. */
+export const requestView = ({
+  request,
+  answerable,
+}: RequestEntry): typeof PermissionRequestView.Type => ({
+  id: request.id,
+  conversation: request.conversation,
+  turn: request.turn,
+  toolCall: Option.getOrNull(request.toolCall),
+  operation: request.call.operation,
+  summary: request.call.summary,
+  arguments: request.call.arguments,
+  target: request.call.target,
+  project: request.call.scope._tag === "Project" ? request.call.scope.project : null,
+  permission: request.call.permission,
+  grantable: isGrantable(request.call),
+  requestedAt: request.requestedAt,
+  state: request.state,
+  reportedIn: Option.getOrNull(request.reportedIn),
+  answerable,
+});
+
+/** Returns the API view of `entry`. */
+export const grantView = ({
+  grant,
+  applies,
+  revocable,
+}: GrantEntry): typeof StandingGrantView.Type => ({
+  id: grant.id,
+  operation: grant.operation,
+  summary: grant.summary,
+  project: grant.project,
+  member: grant.member,
+  request: grant.request,
+  createdAt: grant.createdAt,
+  lastUsedAt: Option.getOrNull(grant.lastUsedAt),
+  revoked: Option.getOrNull(grant.revoked),
+  applies,
+  revocable,
+});

@@ -6,19 +6,20 @@ import {
   permits,
   InstanceScope,
 } from "@usine/core/access";
-import { Schema } from "effect";
+import { CreateToken, TokenScopes as TokenScopesPayload } from "@usine/api/auth";
+import type { TokenId } from "@usine/core/access";
+import { Effect, Schema } from "effect";
 import { useId, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { ErrorAlert } from "~/components/error-alert";
-import { Acknowledged, authRequest } from "~/lib/auth";
 import { usePermissions, sessionQuery } from "~/lib/permissions";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { tokensQuery } from "~/features/tokens/queries";
 import { scopeCopy } from "~/features/tokens/strings";
-import { rejectionMessage } from "~/lib/api";
+import { authApi, rejectionMessage } from "~/lib/api";
 
 const grantKey = (grant: PermissionGrant) =>
   `${grant.permission}:${grant.scope._tag === "Instance" ? "instance" : grant.scope.project}`;
@@ -28,20 +29,20 @@ export const scopeLabel = (grant: PermissionGrant) =>
     : `${scopeCopy[grant.permission]} · ${grant.scope._tag === "Instance" ? "Instance" : grant.scope.project}`;
 type TokenScopesProps = {
   readonly token?: {
-    readonly id: string;
+    readonly id: TokenId;
     readonly scopes: ReadonlyArray<PermissionGrant>;
     readonly operations?: ReadonlyArray<string>;
   };
   readonly close?: () => void;
 };
-/** The body of `POST /api/tokens`. */
+/** The encoded body of `createToken`. */
 type TokenCreation = {
   readonly name: string;
   readonly scopes: ReadonlyArray<typeof PermissionGrant.Encoded>;
   operations?: ReadonlyArray<string>;
   expiresAt?: number;
 };
-/** The body of `PUT /api/tokens/:id/scopes`; null `operations` removes the ceiling. */
+/** The encoded body of `setScopes`; null `operations` removes the ceiling. */
 type ScopeEdit = {
   readonly scopes: ReadonlyArray<typeof PermissionGrant.Encoded>;
   operations?: ReadonlyArray<string> | null;
@@ -90,10 +91,11 @@ export const TokenScopes = ({ token, close }: TokenScopesProps) => {
         const body: TokenCreation = { name, scopes };
         if (ceiling.length > 0) body.operations = ceiling;
         if (expires !== "") body.expiresAt = new Date(expires).getTime();
-        const issued = await authRequest("/api/tokens", Schema.Struct({ token: Schema.String }), {
-          method: "POST",
-          body,
-        });
+        const issued = await authApi((client) =>
+          Schema.decodeEffect(CreateToken)(body).pipe(
+            Effect.flatMap((payload) => client.createToken({ payload })),
+          ),
+        );
         setSecret(issued.token);
       } else {
         const body: ScopeEdit = { scopes };
@@ -102,10 +104,11 @@ export const TokenScopes = ({ token, close }: TokenScopesProps) => {
           if (ceiling.length > 0) body.operations = ceiling;
           else body.operations = null;
         }
-        await authRequest(`/api/tokens/${encodeURIComponent(token.id)}/scopes`, Acknowledged, {
-          method: "PUT",
-          body,
-        });
+        await authApi((client) =>
+          Schema.decodeEffect(TokenScopesPayload)(body).pipe(
+            Effect.flatMap((payload) => client.setScopes({ params: { id: token.id }, payload })),
+          ),
+        );
       }
       await Promise.all([
         client.invalidateQueries(tokensQuery()),

@@ -5,7 +5,13 @@ import { BrainSpec } from "@usine/core/agent/brain";
 import { ChildSessionBudget } from "@usine/core/agent/session";
 import { GitHubIdentityKind } from "@usine/core/github-identity";
 import { OperatorLogin } from "@usine/core/operator";
-import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
+import {
+  canonicalRepositoryName,
+  RegistryTag,
+  RepositoryName,
+  uniqueRepositoryNames,
+} from "@usine/core/repository";
+import { WebPages } from "@usine/core/configuration";
 import {
   ProvisionerTimings,
   ProvisionerReuse,
@@ -52,16 +58,12 @@ import {
   SchemaTransformation,
 } from "effect";
 import { IpNetwork } from "effect/net";
-import { nonBlankString, uniqueRepositoryNames } from "./checks.ts";
+import { nonBlankString } from "@usine/core/checks";
 import { Lanes, ProjectFromYaml } from "./project/project.ts";
 import { MergeMethod } from "@usine/core/merge";
 
-/** A repository tag that loop selectors match. */
-export const RegistryTag = nonBlankString("Expected a non-blank registry tag").pipe(
-  Schema.brand("RegistryTag"),
-);
-
-export type RegistryTag = typeof RegistryTag.Type;
+export { RegistryTag } from "@usine/core/repository";
+export { WebPages } from "@usine/core/configuration";
 
 const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
@@ -658,14 +660,6 @@ const TrustedProxy = Schema.String.pipe(
     }),
   ),
 );
-
-/**
- * The pages the web UI shows: `all`, or `essential` for Overview without statistics, each
- * project's board, Tasks list, and Loops pages, task pages, and run pages. The operator API is
- * the same for both.
- */
-export const WebPages = Schema.Literals(["all", "essential"]);
-export type WebPages = typeof WebPages.Type;
 
 /**
  * Instance-wide defaults for polling, upgrades, agent attempts, step output retention, and the web

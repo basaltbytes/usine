@@ -1,4 +1,4 @@
-import type { WorkerSlotsView } from "@usine/orchestrator/operator";
+import type { WorkerSlotsView } from "@usine/api/configuration";
 import { cn } from "~/lib/utils";
 
 type SlotCellsProps = { readonly slots: WorkerSlotsView };

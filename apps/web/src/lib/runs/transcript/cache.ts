@@ -1,10 +1,7 @@
 import type { BillingPool } from "@usine/core/agent/pool";
 import type { RateLimitWindow } from "@usine/core/agent/session";
-import {
-  RunDetailView,
-  type TranscriptEventView,
-  type TranscriptPageCursor,
-} from "@usine/orchestrator/operator";
+import { RunDetailView } from "@usine/api/run";
+import { type TranscriptEventView, type TranscriptPageCursor } from "@usine/api/transcript";
 import { Array as Arr } from "effect";
 
 /** `false`, so earlier-page cursors written with `setQueryData` are stored unchanged. */

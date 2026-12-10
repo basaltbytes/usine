@@ -1,11 +1,11 @@
 import {
+  accessProblemView,
   ConfigurationEditor,
   type ConfigurationEditorError,
-  type PersonalOption,
-  type SetupIdentityOutcome,
-  type SetupState,
+  gitHubAccountView,
 } from "@usine/orchestrator/operator";
-import { ConfigurationEntityRequest } from "@usine/orchestrator/operator/http";
+import type { PersonalOption, SetupIdentityOutcome, SetupState } from "@usine/api/setup";
+import { ConfigurationEntityRequest } from "@usine/api/configuration";
 import { ConfigurationEntityId } from "@usine/config/configuration";
 import { type Webhooks, personalIdentityRefusal } from "@usine/config/factory";
 import { administratorPermissions, RequestPermissions } from "@usine/core/access";
@@ -64,7 +64,8 @@ import {
 } from "../auth/model.ts";
 import { randomSecret, secretHash } from "../auth/crypto.ts";
 import { personalAccount, personalFailure } from "../github-identity.ts";
-import { AppManifest, ManifestRequest, ManifestResponse } from "./model.ts";
+import type { ManifestRequest } from "@usine/api/setup";
+import { AppManifest, ManifestResponse } from "./model.ts";
 import { SETUP_MARKER_PATH, hasReplacedApp, setAsideApp } from "./replace-app.ts";
 
 /** Why setup can't replace the App while the runtime uses it. */
@@ -211,7 +212,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
       logins: owners.map(({ login }) => login),
       types: owners.map(({ type }) => type),
     });
-    return { owners, repositories };
+    return { owners: owners.map(gitHubAccountView), repositories };
   });
   const marker = path.join(directory, SETUP_MARKER_PATH);
   const origin = auth.authentication.origin;
@@ -477,7 +478,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
         const context = yield* Layer.build(inspectorLayer(loaded.success));
         const repositories = yield* registry;
         const report = yield* Context.get(context, GitHubAccessInspector).inspect(repositories);
-        const { problems } = report;
+        const problems = Arr.map(report.problems, accessProblemView);
         const signIn = (yield* auth.store.members).length === 0;
         const state: SetupState =
           stopsSetup(report, repositories) && Arr.isReadonlyArrayNonEmpty(problems)
@@ -488,7 +489,7 @@ const makeSetup = Effect.fn("Setup.make")(function* (
         yield* Effect.logInfo("GitHub App setup inspected access", {
           appId: loaded.success.appId,
           state: state._tag,
-          problems: problems.map(accessProblemKey),
+          problems: report.problems.map(accessProblemKey),
           covered: report.covered.length,
         });
         return state;

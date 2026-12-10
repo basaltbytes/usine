@@ -3,15 +3,9 @@ import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanst
 import { TurnSource } from "@usine/core/conversation";
 import { ProjectId } from "@usine/core/project";
 import { CommitSha } from "@usine/core/repository";
-import {
-  BoardItemLink,
-  boardRunSummary,
-  BoardTaskView,
-  boardTaskRuns,
-  DeskView,
-  RunFailedView,
-  StalledItemView,
-} from "@usine/orchestrator/operator";
+import { boardRunSummary, boardTaskRuns } from "@usine/orchestrator/operator";
+import { BoardItemLink, BoardTaskView } from "@usine/api/board";
+import { DeskView, RunFailedView, StalledItemView } from "@usine/api/desk";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, assert, beforeEach, expect, it } from "vitest";

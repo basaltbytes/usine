@@ -1,6 +1,6 @@
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
-import { ProjectView } from "@usine/orchestrator/operator";
+import { ProjectView } from "@usine/api/overview";
 import { expect, it } from "vitest";
 import { boardOverview } from "~/lib/projects/fixture";
 import { projectForRepository, projectParams } from "./overview";

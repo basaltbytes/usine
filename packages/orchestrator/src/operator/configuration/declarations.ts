@@ -1,3 +1,4 @@
+import { ConfigurationEntityId, ConfigurationEntityKey } from "@usine/core/configuration";
 import {
   AccessDenied,
   type AccessScope,
@@ -7,8 +8,6 @@ import {
 } from "@usine/core/access";
 import {
   type ConfigurationEntity,
-  ConfigurationEntityId,
-  ConfigurationEntityKey,
   loopKeyCandidates,
   resolveConfigurationEntityKey,
 } from "@usine/config/configuration";
@@ -25,7 +24,7 @@ import {
   findable,
   readable,
 } from "../operations/resolution.ts";
-import { ConfigurationEntityRequest } from "./model.ts";
+import { ConfigurationEntityRequest } from "@usine/api/configuration";
 
 /**
  * The input that decides the target of each configuration write: the operations of the operator

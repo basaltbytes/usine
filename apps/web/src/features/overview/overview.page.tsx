@@ -1,7 +1,8 @@
 import { useCan } from "~/lib/permissions";
 import { DismissedNeeds } from "~/features/overview/components/dismissed-needs";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import type { NeedView, RepositoryPollView } from "@usine/orchestrator/operator";
+import type { NeedView } from "@usine/api/needs";
+import type { RepositoryPollView } from "@usine/api/desk";
 import { ErrorAlert } from "~/components/error-alert";
 import { Page, PageHeading } from "~/components/page";
 import { Link } from "@tanstack/react-router";

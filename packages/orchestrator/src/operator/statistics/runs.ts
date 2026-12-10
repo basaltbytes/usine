@@ -8,7 +8,8 @@ import type { WorkerName } from "@usine/core/worker";
 import type { RunSummary } from "@usine/engine/run-reader";
 import { Array as EffectArray, DateTime, Option } from "effect";
 import { type WorkerCapacity, workerSlotMillis } from "./workers.ts";
-import { poolGroups, type RunUsageView, type SessionUsageView } from "../usage/view.ts";
+import type { RunUsageView, SessionUsageView } from "@usine/api/run";
+import { poolGroups } from "../usage/projection.ts";
 import {
   AgentStatisticsView,
   AttemptCountView,
@@ -27,7 +28,7 @@ import {
   UsageSummaryView,
   WorkerQueueWaitView,
   WorkerUtilizationView,
-} from "./view.ts";
+} from "@usine/api/statistics";
 import {
   epoch,
   median,

@@ -6,8 +6,8 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { ErrorAlert } from "~/components/error-alert";
-import { Acknowledged, authRequest } from "~/lib/auth";
-import { rejectionMessage } from "~/lib/api";
+import type { TokenId } from "@usine/core/access";
+import { authApi, rejectionMessage } from "~/lib/api";
 import { tokensQuery } from "./queries";
 import {
   title,
@@ -32,13 +32,11 @@ export const TokensPage = () => {
   const [selected, setSelected] = useState<string>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const remove = async (id: string) => {
+  const remove = async (id: TokenId) => {
     setPending(true);
     setError(undefined);
     try {
-      await authRequest(`/api/tokens/${encodeURIComponent(id)}`, Acknowledged, {
-        method: "DELETE",
-      });
+      await authApi((client) => client.revokeToken({ params: { id } }));
       setSelected(undefined);
       await queryClient.invalidateQueries(tokensQuery());
     } catch (cause) {

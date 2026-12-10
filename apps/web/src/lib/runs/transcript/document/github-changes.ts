@@ -1,5 +1,6 @@
 import type { AttemptId } from "@usine/core/attempt";
-import type { GitHubChangeView, LabelView } from "@usine/orchestrator/operator";
+import type { GitHubChangeView } from "@usine/api/run";
+import type { LabelView } from "@usine/api/board";
 import { Match, Option } from "effect";
 import type { TranscriptTool } from "~/lib/runs/transcript/model";
 import {

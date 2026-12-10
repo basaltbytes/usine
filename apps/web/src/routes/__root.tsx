@@ -40,7 +40,7 @@ import {
 } from "@tanstack/react-router";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
-import type { FactoryOverview, ProjectView } from "@usine/orchestrator/operator";
+import type { FactoryOverview, ProjectView } from "@usine/api/overview";
 import { Schema } from "effect";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { runDetailQuery } from "~/lib/runs/queries";

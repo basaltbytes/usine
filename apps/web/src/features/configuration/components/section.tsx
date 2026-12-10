@@ -3,7 +3,7 @@ import { Page, PageHeading } from "~/components/page";
 import { StatusBadge } from "~/components/status-badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { cn } from "~/lib/utils";
-import type { ConfigurationEntityKey, ConfigurationEntityKind } from "@usine/config/configuration";
+import type { ConfigurationEntityKey, ConfigurationEntityKind } from "@usine/core/configuration";
 import { ConfigurationHeader } from "~/features/configuration/components/header";
 import { EntityHistoryLink } from "~/features/configuration/components/editor/history/link";
 import { EntityEditor } from "~/features/configuration/components/editor/entity";

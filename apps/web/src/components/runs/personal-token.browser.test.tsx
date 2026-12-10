@@ -1,5 +1,5 @@
 import { OperatorLogin } from "@usine/core/operator";
-import { PersonalTokenView } from "@usine/orchestrator/operator";
+import { PersonalTokenView } from "@usine/api/run";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";

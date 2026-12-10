@@ -2,7 +2,7 @@ import { InstanceScope } from "@usine/core/access";
 import { ChangeBus } from "@usine/core/changes";
 import type { Settings } from "@usine/config/factory";
 import { ReleaseVersion, UpgradeChannel, type UpgradeRecord } from "@usine/core/upgrade";
-import { UpgradeRequest, UpgradeView } from "@usine/orchestrator/operator/http";
+import { UpgradeRequest, UpgradeView } from "@usine/api/upgrade";
 import {
   type Brand,
   Context,

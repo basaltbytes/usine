@@ -1,4 +1,4 @@
-import type { LabelStateView } from "@usine/orchestrator/operator";
+import type { LabelStateView } from "@usine/api/configuration";
 
 type LabelStandingProps = { readonly label: LabelStateView };
 

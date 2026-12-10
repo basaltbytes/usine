@@ -6,7 +6,7 @@ import {
   IssueClosedIcon,
   IssueOpenedIcon,
 } from "@primer/octicons-react";
-import type { LaneItemState } from "@usine/config/board";
+import type { LaneItemState } from "@usine/core/project";
 import { TextTooltip } from "~/components/text-tooltip";
 import { cn } from "~/lib/utils";
 

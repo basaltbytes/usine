@@ -1,5 +1,5 @@
 import { csrfToken } from "./auth";
-import { OperatorApi } from "@usine/orchestrator/operator/http";
+import { UsineApi } from "@usine/api";
 import { Effect } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
@@ -10,8 +10,18 @@ import { HttpApiClient } from "effect/http-api";
  */
 type View = "shell" | "board" | "task" | "attention" | "full";
 
+/**
+ * Whether a 401 answer to the absolute `url` sends the browser to sign-in: for the session read and
+ * for every path outside `/api/auth/`. Sign-in steps, such as consuming a link, answer 401 with a
+ * reason that the sign-in page shows.
+ */
+export const redirectsToSignIn = (url: string) => {
+  const path = new URL(url).pathname;
+  return path === "/api/auth/session" || !path.startsWith("/api/auth/");
+};
+
 const makeClient = (view?: View) =>
-  HttpApiClient.make(OperatorApi, {
+  HttpApiClient.make(UsineApi, {
     baseUrl: globalThis.location.origin,
     transformClient: (client) =>
       client.pipe(
@@ -25,7 +35,8 @@ const makeClient = (view?: View) =>
         ),
         HttpClient.tap((response) =>
           Effect.sync(() => {
-            if (response.status === 401) window.location.replace("/sign-in");
+            if (response.status === 401 && redirectsToSignIn(response.request.url))
+              window.location.replace("/sign-in");
           }),
         ),
       ),
@@ -44,6 +55,9 @@ const run = <A, E>(
       // No exporter sees the browser's spans, so a trace header would give each request span a
       // parent that no collector has.
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+      // The default keeps the first `fetch` that it sees; this one reads `globalThis.fetch` on each
+      // request, so a page that replaces it, such as a test, sees every request.
+      Effect.provideService(FetchHttpClient.Fetch, (input, init) => globalThis.fetch(input, init)),
       Effect.provide(FetchHttpClient.layer),
     ),
     signal === undefined ? undefined : { signal },
@@ -77,6 +91,21 @@ export const walkthroughApi = <A, E>(
     Effect.flatMap(makeClient(), (client) => request(client.walkthrough)),
     signal,
   );
+
+/** Runs a request of the sign-in and members group, as `api` does. */
+export const authApi = <A, E>(
+  request: (client: Clients["authentication"]) => Effect.Effect<A, E>,
+): Promise<A> => run(Effect.flatMap(makeClient(), (client) => request(client.authentication)));
+
+/** Runs a request of the setup group, as `api` does. */
+export const setupApi = <A, E>(
+  request: (client: Clients["setup"]) => Effect.Effect<A, E>,
+): Promise<A> => run(Effect.flatMap(makeClient(), (client) => request(client.setup)));
+
+/** Runs a request of the provider connections group, as `api` does. */
+export const providersApi = <A, E>(
+  request: (client: Clients["providers"]) => Effect.Effect<A, E>,
+): Promise<A> => run(Effect.flatMap(makeClient(), (client) => request(client.providers)));
 
 /** Returns the message of the value an `api` request rejected with. */
 export const rejectionMessage = (cause: unknown): string =>

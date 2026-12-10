@@ -1,4 +1,4 @@
-import type { WorkerConfigurationView } from "@usine/orchestrator/operator";
+import type { WorkerConfigurationView } from "@usine/api/configuration";
 import { Fact, Facts, Unset } from "~/features/configuration/components/section";
 import { Variable } from "~/features/configuration/components/workers/variable";
 import { providerLabel } from "~/lib/workers/strings";

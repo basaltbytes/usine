@@ -1,6 +1,6 @@
 import { CiWaitLine } from "~/components/runs/ci";
 import { machineWaitLine } from "~/lib/runs/strings";
-import type { RunSummaryView } from "@usine/orchestrator/operator";
+import type { RunSummaryView } from "@usine/api/run";
 import { StateMark } from "~/components/status-badge";
 import { useNow } from "~/hooks/use-now";
 import { runLineSince } from "~/lib/projects/card";

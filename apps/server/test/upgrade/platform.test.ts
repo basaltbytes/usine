@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { ReleaseVersion } from "@usine/core/upgrade";
-import { UpgradeRequest } from "@usine/orchestrator/operator/http";
+import { UpgradeRequest } from "@usine/api/upgrade";
 import { DateTime, Effect, Option, Ref, Result } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { assert, expect, it } from "@effect/vitest";

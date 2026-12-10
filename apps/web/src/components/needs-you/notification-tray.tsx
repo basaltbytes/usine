@@ -1,6 +1,6 @@
 import { BellIcon } from "@phosphor-icons/react";
 import { Link, useLocation } from "@tanstack/react-router";
-import type { NeedView } from "@usine/orchestrator/operator";
+import type { NeedView } from "@usine/api/needs";
 import { useState } from "react";
 import { NeedsYou } from "./needs-you";
 import { Badge } from "~/components/ui/badge";

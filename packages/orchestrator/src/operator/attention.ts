@@ -1,27 +1,32 @@
+import { AttentionKey, AttentionRevision } from "@usine/core/attention";
 import { jsonKey } from "@usine/core/json-key";
 import { InstanceScope } from "@usine/core/access";
 import type { ChangeAudience } from "@usine/core/changes";
 import { declaredPool, type PoolDescriptor } from "@usine/core/agent/pool";
 import type { PoolRateLimitsUpdated } from "@usine/core/agent/session";
-import {
-  AttentionKey,
-  AttentionRevision,
-  type AttentionAcknowledgements,
-} from "@usine/engine/attention";
+import { type AttentionAcknowledgements } from "@usine/engine/attention";
 import type { RunReader } from "@usine/engine/run-reader";
-import { problemRepositories } from "@usine/github/diagnosis";
 import { DateTime, Effect, Match, Option, Schema, Struct } from "effect";
 import {
-  boardTaskRuns,
   BoardTaskView,
   BoardView,
   ReadOnlyBoardLaneView,
   WritableBoardLaneView,
-} from "./board.ts";
-import { accessNeedRevision, accessRevisionRepositories } from "./github-access.ts";
-import { NeedView, PoolLimitNeed, POOL_LIMIT_WARNING_PERCENT, RunFailureNeed } from "./need.ts";
-import type { RunSummaryView } from "./run.ts";
-import { ProjectView, ReadyOverview } from "./overview/view.ts";
+} from "@usine/api/board";
+import { boardTaskRuns } from "./board/projection.ts";
+import {
+  accessNeedRevision,
+  accessRevisionRepositories,
+  problemRepositories,
+} from "./github-access/projection.ts";
+import {
+  NeedView,
+  PoolLimitNeed,
+  POOL_LIMIT_WARNING_PERCENT,
+  RunFailureNeed,
+} from "@usine/api/needs";
+import type { RunSummaryView } from "@usine/api/run";
+import { ProjectView, ReadyOverview } from "@usine/api/overview";
 
 // The need is already validated; attention keys are derived synchronously.
 // @effect-diagnostics-next-line schemaSync:off

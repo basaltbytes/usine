@@ -1,5 +1,5 @@
 import type { LoopName } from "@usine/core/loop";
-import type { LoopShareView } from "@usine/orchestrator/operator";
+import type { LoopShareView } from "@usine/api/statistics";
 import { useState } from "react";
 import { shareLabel } from "~/features/overview/strings";
 import { cn } from "~/lib/utils";

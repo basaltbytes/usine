@@ -2,8 +2,9 @@ import { changes } from "~/lib/query-changes";
 import { ProjectId, repositoryProjectSlug } from "@usine/core/project";
 import { queryOptions } from "@tanstack/react-query";
 import { RepositoryName, canonicalRepositoryName } from "@usine/core/repository";
-import { problemRepositories } from "@usine/github/diagnosis";
-import type { NeedView, ProjectView } from "@usine/orchestrator/operator";
+import { problemRepositories } from "~/lib/github-access";
+import type { NeedView } from "@usine/api/needs";
+import type { ProjectView } from "@usine/api/overview";
 import { api } from "~/lib/api";
 import { needCopy } from "~/lib/needs-you/strings";
 

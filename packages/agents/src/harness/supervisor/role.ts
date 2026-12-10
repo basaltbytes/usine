@@ -1,26 +1,13 @@
-import { AgentName } from "@usine/core/agent";
+import { AgentName, SupervisorTools } from "@usine/core/agent";
 import type { BrainSpec } from "@usine/core/agent/brain";
 import { RoleName } from "@usine/core/agent/session";
-import { Option, Schema } from "effect";
+import { Option } from "effect";
 import { admitBrain, AdmissionContext } from "../admission.ts";
 import type { CredentialRoute } from "../capability.ts";
 import type { HarnessCatalog } from "../harness.ts";
 import { RoleCredentials, RolePlacements, RoleSpec } from "../role.ts";
 
-/**
- * Where supervisor turns run: `host` on the orchestrator host, as local attempts run, or
- * `container` in the supervisor sandbox.
- */
-export const SupervisorPlacementKind = Schema.Literals(["host", "container"]);
-export type SupervisorPlacementKind = typeof SupervisorPlacementKind.Type;
-
-/**
- * The harness's own tools that a supervisor session keeps: `read`, its read and search tools, or,
- * on a harness that can't list only those, all its tools in the read-only supervisor sandbox;
- * `all`, every tool, as an attempt's session has them.
- */
-export const SupervisorTools = Schema.Literals(["read", "all"]);
-export type SupervisorTools = typeof SupervisorTools.Type;
+export { SupervisorPlacementKind, SupervisorTools } from "@usine/core/agent";
 
 /**
  * The supervisor: observes and operates the factory for a member, through the operator tools that

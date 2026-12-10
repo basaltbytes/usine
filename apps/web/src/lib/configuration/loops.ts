@@ -1,4 +1,4 @@
-import type { ConfigurationView } from "@usine/orchestrator/operator";
+import type { ConfigurationView } from "@usine/api/configuration";
 
 /**
  * Returns the route params of the page of the loop `name`. A loop named `<project>/<loop>` opens

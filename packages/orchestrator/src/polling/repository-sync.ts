@@ -29,9 +29,9 @@ import { type LabelReconciliation, LabelReconciler } from "../label-reconciler.t
 import {
   type InterruptedRepositoryCycle,
   latestPollAt,
-  RepositoryPollFailure,
   repositoryFailureLogFields,
 } from "./cycle.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
 import { failureStatus } from "../github-access/github-access.ts";
 
 // The repository and item number are already validated before encoding.

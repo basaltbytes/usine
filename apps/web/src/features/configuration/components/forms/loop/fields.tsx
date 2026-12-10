@@ -1,4 +1,4 @@
-import { Stream } from "@usine/config/trigger";
+import { Stream } from "@usine/core/trigger";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { LOOP_PERMISSIONS, LoopName } from "@usine/core/loop";

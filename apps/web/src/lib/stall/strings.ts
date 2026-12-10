@@ -1,4 +1,5 @@
-import type { RunSummaryView, StalledItemView } from "@usine/orchestrator/operator";
+import type { RunSummaryView } from "@usine/api/run";
+import type { StalledItemView } from "@usine/api/desk";
 import type { Harness } from "@usine/core/agent/brain";
 import { Match } from "effect";
 import { agoLabel } from "~/lib/strings";

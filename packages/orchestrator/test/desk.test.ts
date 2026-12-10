@@ -69,7 +69,7 @@ import { Source } from "@usine/expression/expression-engine";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { OperatorObservation } from "../src/operator/operator.ts";
-import { UnconfirmedStopView } from "../src/operator/run.ts";
+import { UnconfirmedStopView } from "@usine/api/run";
 import { PollCycle, PollingTriggers, RepositoryPoll } from "../src/polling-triggers.ts";
 import { gitHubItemKey } from "../src/polling/repository-sync.ts";
 import { ScheduleTriggers } from "../src/schedule-triggers.ts";

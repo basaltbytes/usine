@@ -1,6 +1,6 @@
 import { changes } from "~/lib/query-changes";
 import { queryOptions } from "@tanstack/react-query";
-import { ConfigurationView } from "@usine/orchestrator/operator";
+import { ConfigurationView } from "@usine/api/configuration";
 import { Effect, Schema } from "effect";
 import { api } from "~/lib/api";
 

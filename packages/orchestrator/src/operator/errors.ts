@@ -1,0 +1,145 @@
+import { ItemNumber } from "@usine/core/item";
+import { RepositoryName } from "@usine/core/repository";
+import { type Brand, Schema } from "effect";
+import { BoardLaneId } from "@usine/api/board";
+import { MergeRefusal, mergeRefusalMessage } from "@usine/core/merge";
+import { RunId } from "@usine/core/run";
+import { StepOutputName } from "@usine/core/step/output";
+import { AgentName } from "@usine/core/agent";
+import { LoopName } from "@usine/core/loop";
+import { AttemptId } from "@usine/core/attempt";
+import type { EnginePersistenceError, RunStoreError } from "@usine/engine/engine";
+
+/** The requested Project isn't in the operator overview. */
+export class BoardProjectNotFoundError extends Schema.TaggedError<
+  BoardProjectNotFoundError,
+  Brand.Brand<"@usine/orchestrator/operator/errors/BoardProjectNotFoundError">
+>("@usine/orchestrator/BoardProjectNotFoundError")("BoardProjectNotFoundError", {
+  /** The managed repo, in `owner/name` form. */
+  repository: RepositoryName,
+}) {
+  override get message() {
+    return `Project "${this.repository}" was not found.`;
+  }
+}
+
+/** The requested Item isn't on the Project's Board. */
+export class BoardItemNotFoundError extends Schema.TaggedError<
+  BoardItemNotFoundError,
+  Brand.Brand<"@usine/orchestrator/operator/errors/BoardItemNotFoundError">
+>("@usine/orchestrator/BoardItemNotFoundError")("BoardItemNotFoundError", {
+  /** The managed repo, in `owner/name` form. */
+  repository: RepositoryName,
+  /** The requested GitHub item number absent from the board. */
+  item: ItemNumber,
+}) {
+  override get message() {
+    return `Item ${this.repository}#${this.item} was not found on the board.`;
+  }
+}
+
+/** The requested destination lane isn't on the Project's Board. */
+export class BoardLaneNotFoundError extends Schema.TaggedError<
+  BoardLaneNotFoundError,
+  Brand.Brand<"@usine/orchestrator/operator/errors/BoardLaneNotFoundError">
+>("@usine/orchestrator/BoardLaneNotFoundError")("BoardLaneNotFoundError", {
+  /** The managed repo, in `owner/name` form. */
+  repository: RepositoryName,
+  /** The requested destination lane ID. */
+  lane: BoardLaneId,
+}) {
+  override get message() {
+    return `Lane "${this.lane}" was not found on the board.`;
+  }
+}
+
+/** The requested destination lane doesn't accept label-based moves. */
+export class BoardLaneReadOnlyError extends Schema.TaggedError<
+  BoardLaneReadOnlyError,
+  Brand.Brand<"@usine/orchestrator/operator/errors/BoardLaneReadOnlyError">
+>("@usine/orchestrator/BoardLaneReadOnlyError")("BoardLaneReadOnlyError", {
+  /** The managed repo, in `owner/name` form. */
+  repository: RepositoryName,
+  /** The requested destination lane ID. */
+  lane: BoardLaneId,
+}) {
+  override get message() {
+    return `Lane "${this.lane}" is read-only. To move items, configure label-backed lanes in usine.yaml.`;
+  }
+}
+
+/** usine refuses to merge the pull request, for the reason in `refusal`. */
+export class MergeRefusedError extends Schema.TaggedError<
+  MergeRefusedError,
+  Brand.Brand<"@usine/orchestrator/operator/errors/MergeRefusedError">
+>("@usine/orchestrator/MergeRefusedError")("MergeRefusedError", {
+  repository: RepositoryName,
+  pullRequest: ItemNumber,
+  refusal: MergeRefusal,
+}) {
+  override get message() {
+    return `usine can't merge ${this.repository}#${this.pullRequest}: ${mergeRefusalMessage(this.refusal)}`;
+  }
+}
+
+/**
+ * No succeeded Attempt of the Run stored an output of that name, or the caller can't read the Run.
+ * Both answer alike, so a caller can't tell a Run of a Project it can't read from a missing one.
+ */
+export class StepOutputNotFoundError extends Schema.TaggedError<
+  StepOutputNotFoundError,
+  Brand.Brand<"@usine/orchestrator/operator/errors/StepOutputNotFoundError">
+>("@usine/orchestrator/StepOutputNotFoundError")("StepOutputNotFoundError", {
+  /** The Run that was read. */
+  runId: RunId,
+  /** The name of the output that was read. */
+  output: StepOutputName,
+}) {}
+
+/** The requested Agent isn't in the loaded roster. */
+export class RosterAgentNotFoundError extends Schema.TaggedError<
+  RosterAgentNotFoundError,
+  Brand.Brand<"@usine/orchestrator/operator/errors/RosterAgentNotFoundError">
+>("@usine/orchestrator/RosterAgentNotFoundError")("RosterAgentNotFoundError", {
+  /** The referenced agent name. */
+  agent: AgentName,
+  /** The diagnostic text to show to the operator. */
+  message: Schema.String,
+}) {}
+
+/** The Run's Loop isn't in the loaded instance, so a new Run of it can't be opened. */
+export class LoopNotFoundError extends Schema.TaggedError<
+  LoopNotFoundError,
+  Brand.Brand<"@usine/orchestrator/operator/errors/LoopNotFoundError">
+>("@usine/orchestrator/LoopNotFoundError")("LoopNotFoundError", {
+  /** The project-qualified loop name. */
+  loop: LoopName,
+  /** The diagnostic text to show to the operator. */
+  message: Schema.String,
+}) {}
+
+/** The requested Attempt isn't in the Run whose transcript is being read. */
+export class TranscriptAttemptNotFoundError extends Schema.TaggedError<
+  TranscriptAttemptNotFoundError,
+  Brand.Brand<"@usine/orchestrator/operator/errors/TranscriptAttemptNotFoundError">
+>("@usine/orchestrator/TranscriptAttemptNotFoundError")("TranscriptAttemptNotFoundError", {
+  /** The run associated with this entry. */
+  runId: RunId,
+  /** The attempt associated with this entry. */
+  attemptId: AttemptId,
+}) {}
+
+export class ConfigurationNotFound extends Schema.TaggedError<
+  ConfigurationNotFound,
+  Brand.Brand<"@usine/orchestrator/operator/errors/ConfigurationNotFound">
+>()("ConfigurationNotFound", { message: Schema.String }) {}
+
+/**
+ * A task lookup failure caused by storage, an unknown repository, or an item outside the projected
+ * board.
+ */
+export type TaskReadError =
+  | RunStoreError
+  | EnginePersistenceError
+  | BoardProjectNotFoundError
+  | BoardItemNotFoundError;

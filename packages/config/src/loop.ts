@@ -4,21 +4,21 @@ import { AgentName } from "@usine/core/agent";
 import { CycleLimit, DEFAULT_CYCLE_LIMIT } from "@usine/core/cycle-budget";
 import { canonicalLabelName, type GitHubLabelName } from "@usine/core/label";
 import {
-  LoopName,
-  ApprovalRequirement,
+  LoopApproval,
+  LoopFileName,
   LoopGreenLabels,
+  type LoopName,
   LoopLabelChange,
   type LoopStageMoment,
   LoopOutcomes,
   LoopPermissions,
+  LoopPriority,
+  PriorityValue,
+  PromptTemplate,
 } from "@usine/core/loop";
 import { StepName } from "@usine/core/step";
 import { type Brand, Effect, Option, Predicate, Schema } from "effect";
-import {
-  ExpressionEngine,
-  ExpressionEvaluationError,
-  Source,
-} from "@usine/expression/expression-engine";
+import { ExpressionEngine, ExpressionEvaluationError } from "@usine/expression/expression-engine";
 import { environmentFor } from "./payload-slices.ts";
 import { InstancePath, ConfigFileError } from "./file.ts";
 import { ConfigurationEntity } from "./configuration/entity.ts";
@@ -27,38 +27,19 @@ import {
   ciOutcomesOnPullRequestLoops,
   ciWithGreenLabels,
   disjointLabelChanges,
-  nonBlankString,
   pullRequestGreenLabels,
   scheduleWithoutLabels,
 } from "./checks.ts";
 import { ValidSelector } from "./selector.ts";
 import { Trigger } from "./trigger.ts";
 
-const KebabCase = Schema.isPattern(/^(?:[a-z0-9]+(?:-[a-z0-9]+)*\/)?[a-z0-9]+(?:-[a-z0-9]+)*$/u, {
-  message: "Expected a loop name or project/loop identifier",
-});
-
-const LoopFileName = LoopName.check(KebabCase);
-
-/** The loop's Markdown task template, with CEL expressions inside `{{ ... }}`. */
-export const PromptTemplate = nonBlankString("Expected a non-blank Markdown prompt").pipe(
-  Schema.brand("PromptTemplate"),
-);
-
-export type PromptTemplate = typeof PromptTemplate.Type;
-
-/** A queue priority that can be represented exactly in JSON, higher first. */
-export const PriorityValue = Schema.Int.pipe(Schema.brand("PriorityValue"));
-export type PriorityValue = typeof PriorityValue.Type;
-
-/** A literal queue priority or a CEL expression with an `int` result. */
-export const LoopPriority = Schema.Union([PriorityValue, Source]);
-
-export type LoopPriority = typeof LoopPriority.Type;
-
-/** A fixed approval requirement or a CEL condition whose true result requires approval. */
-export const LoopApproval = Schema.Union([ApprovalRequirement, Source]);
-export type LoopApproval = typeof LoopApproval.Type;
+export {
+  LoopApproval,
+  LoopFileName,
+  LoopPriority,
+  PriorityValue,
+  PromptTemplate,
+} from "@usine/core/loop";
 
 const OptionalLabelChange = Schema.OptionFromOptionalKey(LoopLabelChange).pipe(
   Schema.withConstructorDefault(Effect.succeedNone),

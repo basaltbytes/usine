@@ -5,7 +5,7 @@ import { PreflightAction } from "./action";
 import { preflightTiming } from "~/features/configuration/strings";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { Link } from "@tanstack/react-router";
-import type { ConfigurationView, WorkerSlotsView } from "@usine/orchestrator/operator";
+import type { ConfigurationView, WorkerSlotsView } from "@usine/api/configuration";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { CheckRow } from "~/features/configuration/components/workers/check-row";
 import { PreflightFindings } from "~/features/configuration/components/workers/findings";

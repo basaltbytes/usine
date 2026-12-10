@@ -10,15 +10,15 @@ import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
 import { GitHubTokenUnavailableError } from "@usine/github/identity";
 import { DateTime, Effect, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
-import { LabelPreflightFinding } from "../src/label-reconciler.ts";
+import { LabelPreflightFinding } from "@usine/api/needs";
 import {
   type InterruptedRepositoryCycle,
   latestPollAt,
   PollCycle,
   type RepositoryCycle,
   RepositoryPoll,
-  RepositoryPollFailure,
 } from "../src/polling/cycle.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
 import type { PollFailureStreak, RepositoryOutcome } from "../src/polling/failure-streaks.ts";
 import { pollAll } from "../src/polling/poll-all.ts";
 

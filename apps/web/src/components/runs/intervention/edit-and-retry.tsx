@@ -2,11 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AgentName } from "@usine/core/agent";
 import { AttemptTask } from "@usine/core/attempt";
 import type { RunId } from "@usine/core/run";
-import {
-  EditAndRetry as Amendment,
-  type RunSummaryView,
-  type RunView,
-} from "@usine/orchestrator/operator";
+import { EditAndRetry as Amendment, type RunSummaryView, type RunView } from "@usine/api/run";
 import { useId, useState } from "react";
 import { overviewQuery } from "~/lib/overview";
 import { agentsQuery } from "~/lib/configuration/queries";

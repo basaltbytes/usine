@@ -1,6 +1,6 @@
 import type { BlobSha, RepositoryName } from "@usine/core/repository";
 import { GitHubBlobs } from "@usine/github/blobs";
-import { OperatorHttpError } from "@usine/orchestrator/operator/http";
+import { OperatorHttpError } from "@usine/api/operator";
 import { Clock, DateTime, Effect, Option } from "effect";
 import { HttpServerResponse } from "effect/http";
 

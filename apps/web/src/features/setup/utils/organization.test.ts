@@ -1,5 +1,5 @@
 import { RepositoryName } from "@usine/core/repository";
-import { type AccountType, GitHubAccount } from "@usine/github/account";
+import { type AccountType, GitHubAccount } from "@usine/api/github";
 import { Option } from "effect";
 import { assert, describe, it } from "vitest";
 import { organizationGuidance, suggestedOrganization } from "./organization";

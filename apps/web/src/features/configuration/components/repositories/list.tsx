@@ -1,4 +1,4 @@
-import type { RepositoryConfigurationView } from "@usine/orchestrator/operator";
+import type { RepositoryConfigurationView } from "@usine/api/configuration";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { RepositoryRow } from "~/features/configuration/components/repositories/row";
 

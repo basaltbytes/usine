@@ -29,6 +29,7 @@ import {
   MemoryKilledProcess,
   OutOfMemoryKills,
   totalOutOfMemoryKills,
+  TranscriptSequence,
 } from "@usine/core/attempt";
 import { ContainerId, ContainerMemoryMib, WorkerName } from "@usine/core/worker";
 import { ItemKey } from "@usine/core/item";
@@ -37,30 +38,31 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepResult } from "@usine/core/step/result";
 import { Option, type Schema } from "effect";
-import { TranscriptSequence } from "@usine/engine/transcript";
 import {
   AgentFailureView,
   AttemptView,
   BoardMovedView,
   CanceledAttemptView,
-  ColdTranscriptRequest,
   CommentedView,
   LabelAddedView,
   LabelRemovedView,
-  LabelView,
-  FailedTranscriptView,
   RunDetailView,
   RunView,
   SucceededAttemptView,
+  LocalWorkerAccess,
+} from "@usine/api/run";
+import {
+  ColdTranscriptRequest,
+  FailedTranscriptView,
   TailTranscriptRequest,
   TranscriptEventView,
   TranscriptPageCursor,
-  LocalWorkerAccess,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/transcript";
+import { LabelView } from "@usine/api/board";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
-import { LaneName } from "@usine/config/board";
+import { LaneName } from "@usine/core/project";
 import { GitHubLabelName } from "@usine/core/label";
 import { runDetailKey, runDetailKeys } from "~/lib/runs/queries";
 import {

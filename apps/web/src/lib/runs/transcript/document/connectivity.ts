@@ -1,4 +1,4 @@
-import type { TranscriptEventView } from "@usine/orchestrator/operator";
+import type { TranscriptEventView } from "@usine/api/transcript";
 import { DateTime } from "effect";
 
 /** A Worker that has not answered the executor's probe since `lastAnsweredAt`. */

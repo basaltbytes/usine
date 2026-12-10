@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { boundaryProblems, workspacePackages } from "./package-boundaries.mjs";
+
+const repository = fileURLToPath(new URL("../..", import.meta.url));
+const changesets = JSON.parse(readFileSync(`${repository}/.changeset/config.json`, "utf8"));
+
+const pkg = (path, manifest) => ({ path, manifest: { name: path, ...manifest } });
+const tooling = pkg("tooling/tsconfig", { name: "@usine/tsconfig" });
+const api = (dependencies) =>
+  pkg("packages/api", { dependencies, peerDependencies: { effect: "catalog:" } });
+const problems = (packages, options = {}) =>
+  boundaryProblems({
+    packages: [tooling, ...packages],
+    changesets: { fixed: [["@usine/server", "create-usine"]] },
+    clientExceptions: {},
+    ...options,
+  });
+
+test("the repository's package manifests keep the public surface", () => {
+  assert.deepEqual(boundaryProblems({ packages: workspacePackages(repository), changesets }), []);
+});
+
+test("accepts a contract that depends on @usine/core, and a client that names core, api and tooling", () => {
+  assert.deepEqual(
+    problems([
+      api({ "@usine/core": "workspace:*" }),
+      pkg("apps/web", {
+        dependencies: { "@usine/api": "workspace:*", "@usine/core": "workspace:*", react: "19" },
+        devDependencies: { "@usine/tsconfig": "workspace:*" },
+      }),
+    ]),
+    [],
+  );
+});
+
+test("refuses a contract package that depends on a server package", () => {
+  assert.deepEqual(
+    problems([api({ "@usine/core": "workspace:*", "@usine/engine": "workspace:*" })]),
+    ["packages/api depends on @usine/engine; it may depend only on @usine/core and effect"],
+  );
+  assert.deepEqual(
+    problems([pkg("packages/plugin", { dependencies: { "@usine/github": "workspace:*" } })]),
+    ["packages/plugin depends on @usine/github; it may depend only on @usine/core and effect"],
+  );
+});
+
+test("refuses a client package that names an internal package outside its exceptions", () => {
+  const web = pkg("apps/web", {
+    dependencies: { "@usine/api": "workspace:*", "@usine/orchestrator": "workspace:*" },
+  });
+  assert.deepEqual(problems([web]), [
+    "apps/web names @usine/orchestrator; a client names only @usine/core and @usine/api",
+  ]);
+  assert.deepEqual(
+    problems([web], { clientExceptions: { "apps/web": ["@usine/orchestrator"] } }),
+    [],
+  );
+  assert.deepEqual(
+    problems([pkg("apps/desktop", { devDependencies: { "@usine/server": "workspace:*" } })]),
+    ["apps/desktop names @usine/server; a client names only @usine/core and @usine/api"],
+  );
+});
+
+test("refuses an exception for a package that the client no longer names", () => {
+  assert.deepEqual(
+    problems([pkg("apps/web", { dependencies: {} })], {
+      clientExceptions: { "apps/web": ["@usine/engine"] },
+    }),
+    ["apps/web no longer names @usine/engine; remove it from CLIENT_EXCEPTIONS"],
+  );
+});
+
+test("refuses a plugin package that names @usine/api or a server package", () => {
+  assert.deepEqual(
+    problems([
+      pkg("packages/plugin-sentry", {
+        dependencies: {
+          "@usine/api": "workspace:*",
+          "@usine/core": "workspace:*",
+          "@usine/github": "workspace:*",
+          "@usine/orchestrator": "workspace:*",
+          "@usine/plugin": "workspace:*",
+        },
+      }),
+    ]),
+    [
+      "packages/plugin-sentry names @usine/api; a plugin names only @usine/core, @usine/plugin, and the package of each host service it declares",
+      "packages/plugin-sentry names @usine/orchestrator; a plugin names only @usine/core, @usine/plugin, and the package of each host service it declares",
+    ],
+  );
+});
+
+test("refuses @usine/api in a fixed or linked group of the changeset configuration", () => {
+  assert.deepEqual(
+    problems([], { changesets: { fixed: [["@usine/server", "create-usine", "@usine/api"]] } }),
+    [".changeset/config.json puts @usine/api in a fixed group; its version is the API's own"],
+  );
+  assert.deepEqual(problems([], { changesets: { linked: [["@usine/api", "@usine/core"]] } }), [
+    ".changeset/config.json puts @usine/api in a linked group; its version is the API's own",
+  ]);
+});

@@ -1,8 +1,8 @@
 import { loopParams } from "~/lib/configuration/loops";
-import type { Project } from "@usine/config/project";
+import type { Project } from "@usine/core/project";
 import { projectCopy } from "~/features/configuration/strings";
 import { Link } from "@tanstack/react-router";
-import type { RepositoryConfigurationView } from "@usine/orchestrator/operator";
+import type { RepositoryConfigurationView } from "@usine/api/configuration";
 import { Fact, Facts, Unset } from "~/features/configuration/components/section";
 
 type RepositoryFactsProps = {

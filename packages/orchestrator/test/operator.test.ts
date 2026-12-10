@@ -173,21 +173,21 @@ import {
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { LabelPreflightFinding } from "../src/label-reconciler.ts";
-import { BoardLaneId, BoardMove } from "../src/operator/board.ts";
+import { LabelPreflightFinding } from "@usine/api/needs";
+import { BoardLaneId, BoardMove } from "@usine/api/board";
 import {
   ColdTranscriptRequest,
   EarlierTranscriptRequest,
   TailTranscriptRequest,
-} from "../src/operator/transcript.ts";
-import { FailureView, LocalWorkerAccess, SshWorkerAccess } from "../src/operator/attempt.ts";
+} from "@usine/api/transcript";
+import { FailureView, LocalWorkerAccess, SshWorkerAccess } from "@usine/api/run";
 import {
   GitHubAccessCheckFailedNeed,
   LabelChangeFailureView,
   type NeedView,
   OutcomePickView,
   PoolLimitNeed,
-} from "../src/operator/need.ts";
+} from "@usine/api/needs";
 import {
   type AccessProblem,
   AccessReport,
@@ -196,6 +196,7 @@ import {
   AppOwnedByOtherAccount,
 } from "@usine/github/diagnosis";
 import { GitHubAccess } from "../src/github-access/github-access.ts";
+import { accessProblemView } from "../src/operator/github-access/projection.ts";
 import {
   accessReport,
   fixedGitHubAccess,
@@ -205,7 +206,6 @@ import {
 } from "./support/github-access.ts";
 import {
   BackendUnavailableError,
-  GitHubAccessView,
   boardTaskRuns,
   isWriteOperation,
   Operator,
@@ -213,28 +213,25 @@ import {
   type WriteInputs,
   type WriteOperation,
   type CallResolution,
-  PullRequestMerge,
 } from "../src/operator/operator.ts";
+import { GitHubAccessView } from "@usine/api/github";
+import { PullRequestMerge } from "@usine/api/task";
 import { writeDeclarations } from "../src/operator/operations/declarations.ts";
 import { decodeWriteRequest, type RawWriteRequest } from "../src/operator/operations/requests.ts";
 import { jsonBytes, PAGE_BYTES } from "../src/operator/page.ts";
-import type { RunTextPageView, RunTranscriptPageView } from "../src/operator/run-pages/view.ts";
-import { type FactoryOverview, ReadyOverview } from "../src/operator/overview/view.ts";
+import type { RunTextPageView, RunTranscriptPageView } from "@usine/api/run";
+import { type FactoryOverview, ReadyOverview } from "@usine/api/overview";
 import {
   ApprovalView,
   EditAndRetry,
   SessionIntervention,
   UnconfirmedStopView,
-} from "../src/operator/run.ts";
-import { PollCycle, PollingTriggers, RepositoryPollFailure } from "../src/polling-triggers.ts";
+} from "@usine/api/run";
+import { PollCycle, PollingTriggers } from "../src/polling-triggers.ts";
+import { RepositoryPollFailure } from "@usine/api/needs";
 import { TokenUnavailability } from "../src/polling/cycle.ts";
-import {
-  ScheduleAgentFailure,
-  ScheduleCronFailure,
-  ScheduleCycle,
-  ScheduleTickFailure,
-  ScheduleTriggers,
-} from "../src/schedule-triggers.ts";
+import { ScheduleCycle, ScheduleTriggers } from "../src/schedule-triggers.ts";
+import { ScheduleAgentFailure, ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
 import { declaredWorkers, failureView, runDuration, runView } from "../src/operator/projection.ts";
 import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
@@ -4534,7 +4531,7 @@ describe("GitHub access in Needs attention", () => {
       );
       const [first] = overview.needsYou;
       assert(first?._tag === "GitHubAccessNeed");
-      assert.deepStrictEqual(first.problem, incident);
+      assert.deepStrictEqual(first.problem, accessProblemView(incident));
       assert.deepStrictEqual(tags(overview.needsYou), [
         "github-access:app-owner:basaltbytes",
         `poll ${repository} GitHubApiError 502`,
@@ -4891,7 +4888,10 @@ describe("GitHub access in Needs attention", () => {
         );
         const later = yield* operator.overview;
         assert.deepStrictEqual(problems(later.needsYou), []);
-        assert.deepStrictEqual(problems(later.dismissedNeeds), [incident, resuspended]);
+        assert.deepStrictEqual(
+          problems(later.dismissedNeeds),
+          [incident, resuspended].map(accessProblemView),
+        );
 
         // The problem changes: it now names a second repository.
         const changed = AppOwnedByOtherAccount.make({
@@ -4900,8 +4900,8 @@ describe("GitHub access in Needs attention", () => {
         });
         yield* Ref.set(latest, Option.some(accessReport([changed, resuspended])));
         const after = yield* operator.overview;
-        assert.deepStrictEqual(problems(after.needsYou), [changed]);
-        assert.deepStrictEqual(problems(after.dismissedNeeds), [resuspended]);
+        assert.deepStrictEqual(problems(after.needsYou), [accessProblemView(changed)]);
+        assert.deepStrictEqual(problems(after.dismissedNeeds), [accessProblemView(resuspended)]);
       }).pipe(
         Effect.provide(
           testLayer(approved, moved, reads, revision).pipe(
@@ -4934,7 +4934,10 @@ describe("GitHub access in Needs attention", () => {
         const checked = yield* read(Option.some(accessReport([incident])).pipe(fixedGitHubAccess));
         assert.deepStrictEqual(
           checked,
-          GitHubAccessView.make({ checkedAt: "1970-01-01T00:00:00.000Z", problems: [incident] }),
+          GitHubAccessView.make({
+            checkedAt: "1970-01-01T00:00:00.000Z",
+            problems: [accessProblemView(incident)],
+          }),
         );
         // A check of this monitor dies, so the read doesn't check.
         const before = yield* read(Option.none<AccessReport>().pipe(fixedGitHubAccess));
@@ -4963,7 +4966,10 @@ describe("GitHub access in Needs attention", () => {
       );
       assert.deepStrictEqual(
         checked,
-        GitHubAccessView.make({ checkedAt: "1970-01-01T00:00:00.000Z", problems: [incident] }),
+        GitHubAccessView.make({
+          checkedAt: "1970-01-01T00:00:00.000Z",
+          problems: [accessProblemView(incident)],
+        }),
       );
       const refused = yield* Effect.flatMap(
         Operator,

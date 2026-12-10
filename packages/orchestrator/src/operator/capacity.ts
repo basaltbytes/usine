@@ -3,8 +3,8 @@ import { capacityGroupKey } from "@usine/core/attempt";
 import type { CapacityWait } from "@usine/engine/engine";
 import { DateTime, Effect } from "effect";
 import { partitionNeeds } from "./attention.ts";
-import { ProviderCapacityNeed } from "./need.ts";
-import { ReadyOverview } from "./overview/view.ts";
+import { ProviderCapacityNeed } from "@usine/api/needs";
+import { ReadyOverview } from "@usine/api/overview";
 
 /** Returns one attention entry for each capacity group at capacity, in place of a failure per Run. */
 export const capacityNeeds = (

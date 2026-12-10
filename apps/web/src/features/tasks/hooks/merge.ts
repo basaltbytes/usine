@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ItemNumber } from "@usine/core/item";
 import { type CommitSha, splitRepositoryName } from "@usine/core/repository";
-import { TaskItemView, TaskView } from "@usine/orchestrator/operator";
+import { TaskItemView, TaskView } from "@usine/api/task";
 import { Array as EffectArray } from "effect";
 import { mergeCheckKey } from "~/features/tasks/queries";
 import { api } from "~/lib/api";

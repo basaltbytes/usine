@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import type { FactoryOverview } from "@usine/orchestrator/operator";
+import type { FactoryOverview } from "@usine/api/overview";
 import { Option } from "effect";
 import { useInstancePages, useProjectPages } from "~/components/configuration/navigation";
 import { navigationCopy } from "~/lib/configuration/strings";

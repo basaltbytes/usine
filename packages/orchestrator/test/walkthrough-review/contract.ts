@@ -5,9 +5,9 @@ import { StepOutputName } from "@usine/core/step/output";
 import { Effect, type Layer, Option, type Scope } from "effect";
 import {
   WalkthroughReviewKey,
-  type WalkthroughReviewState,
   WalkthroughReviewStore,
 } from "../../src/walkthrough-review/store.ts";
+import type { WalkthroughReviewState } from "@usine/api/operator";
 
 export interface StoreFixture {
   /** Opens the same store in a fresh scope, preserving committed records. */

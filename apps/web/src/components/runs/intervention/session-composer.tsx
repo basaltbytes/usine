@@ -8,7 +8,7 @@ import {
   type SessionTarget,
 } from "@usine/core/attempt/channel";
 import type { RunId } from "@usine/core/run";
-import { SessionIntervention } from "@usine/orchestrator/operator";
+import { SessionIntervention } from "@usine/api/run";
 import { useId, useState } from "react";
 import { runDetailKey } from "~/lib/runs/queries";
 import { api } from "~/lib/api";

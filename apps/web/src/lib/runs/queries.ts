@@ -3,11 +3,10 @@ import { keepPreviousData, queryOptions, type QueryClient } from "@tanstack/reac
 import type { RunId } from "@usine/core/run";
 import {
   ColdTranscriptRequest,
-  RunDetailView,
-  type RunView,
   TailTranscriptRequest,
   type TranscriptRequest,
-} from "@usine/orchestrator/operator";
+} from "@usine/api/transcript";
+import { RunDetailView, type RunView } from "@usine/api/run";
 import { Effect, Schema } from "effect";
 import { api, type Client } from "~/lib/api";
 import { mergeTranscript, RUN_DETAIL_CACHE_STRUCTURAL_SHARING } from "~/lib/runs/transcript/cache";

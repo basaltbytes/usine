@@ -7,7 +7,7 @@ import type { RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import type { RunSummary } from "@usine/engine/run-reader";
 import { Array as EffectArray, DateTime, Option } from "effect";
-import type { RunUsageView } from "../usage/view.ts";
+import type { RunUsageView } from "@usine/api/run";
 import { agentModelsView, firstTimeRight, type OutcomeTask, type TaskUsage } from "./models.ts";
 import { attemptMillis, operatorRetry } from "./runs.ts";
 import {
@@ -21,7 +21,7 @@ import {
   TaskTimeView,
   TaskTokensView,
   UntimedTasksView,
-} from "./view.ts";
+} from "@usine/api/statistics";
 import {
   DAY,
   epoch,

@@ -1,6 +1,6 @@
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { TokenCount, UsdAmount } from "@usine/core/agent/session";
-import { ModelOutcomeView, TaskCostView } from "@usine/orchestrator/operator";
+import { ModelOutcomeView, TaskCostView } from "@usine/api/statistics";
 import { expect, it } from "vitest";
 import { comparisonLine, modelLines } from "./models";
 

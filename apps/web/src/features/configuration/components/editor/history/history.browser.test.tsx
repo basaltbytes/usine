@@ -8,9 +8,10 @@ import {
   RoleBinding,
   type PermissionGrant,
 } from "@usine/core/access";
-import { ConfigurationEntityKind } from "@usine/config/configuration";
+import { ConfigurationEntityKind } from "@usine/core/configuration";
 import { ProjectId } from "@usine/core/project";
-import { ConfigurationView, ReadyOverview } from "@usine/orchestrator/operator";
+import { ConfigurationView } from "@usine/api/configuration";
+import { ReadyOverview } from "@usine/api/overview";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
