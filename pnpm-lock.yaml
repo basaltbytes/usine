@@ -544,6 +544,9 @@ importers:
       '@usine/expression':
         specifier: workspace:*
         version: link:../expression
+      '@usine/plugin':
+        specifier: workspace:*
+        version: link:../plugin
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.6(@cloudflare/workers-types@5.20261128.1)(@effect/sql-sqlite-node@4.1.7(effect@4.1.7))(effect@4.1.7)(typebox@1.3.27)(zod@4.6.7)
@@ -877,6 +880,9 @@ importers:
       '@usine/github':
         specifier: workspace:*
         version: link:../github
+      '@usine/plugin':
+        specifier: workspace:*
+        version: link:../plugin
     devDependencies:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'

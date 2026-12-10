@@ -56,9 +56,9 @@
       "types": "./dist/loop.d.ts",
       "default": "./dist/loop.js"
     },
-    "./trigger": {
-      "types": "./dist/trigger.d.ts",
-      "default": "./dist/trigger.js"
+    "./stream": {
+      "types": "./dist/stream/stream.d.ts",
+      "default": "./dist/stream/stream.js"
     },
     "./agent": {
       "types": "./dist/agent.d.ts",
@@ -102,6 +102,7 @@
     "@usine/agents": "workspace:*",
     "@usine/core": "workspace:*",
     "@usine/expression": "workspace:*",
+    "@usine/plugin": "workspace:*",
     "drizzle-orm": "catalog:",
     "yaml": "2.9.1"
   },

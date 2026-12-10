@@ -3,7 +3,7 @@ import { SqliteClient } from "@effect/sql-sqlite-node";
 import { assert, expect, it } from "@effect/vitest";
 import { OperatorLogin } from "@usine/core/operator";
 import { RepositoryName } from "@usine/core/repository";
-import { makeExpressionEngine, MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
+import { makeExpressionEngine } from "@usine/expression/marcbachmann-cel";
 import { Context, DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
@@ -30,11 +30,12 @@ import {
 } from "../src/configuration/store.ts";
 import { InstancePath } from "../src/file.ts";
 import { LoadedInstance } from "../src/instance/instance.ts";
-import { ConfigParser, makeConfigParser } from "../src/parser.ts";
+import { makeConfigParser } from "../src/parser.ts";
+import { testParserLayer, testStreamCatalog } from "./support/streams.ts";
 import { labelsForRepository, migrateProjects } from "../src/project/operations.ts";
 
-const parser = makeConfigParser(makeExpressionEngine());
-const parserLayer = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+const parser = makeConfigParser(makeExpressionEngine(), testStreamCatalog);
+
 const metadata = {
   actor: Option.some(OperatorLogin.make("operator")),
   message: Option.some("Initial configuration"),
@@ -72,11 +73,11 @@ projects:
     );
     const fix = yield* parser.parseLoopFile(
       InstancePath.make("projects/alpha/loops/fix.md"),
-      "---\ntrigger: { on: issue, label: bug }\nagent: developer\n---\nFix it.\n",
+      "---\ntrigger: { on: github.issue, label: bug }\nagent: developer\n---\nFix it.\n",
     );
     const triage = yield* parser.parseLoopFile(
       InstancePath.make("projects/beta/loops/triage.md"),
-      "---\ntrigger:\n  on: issue\n  if: \"item.labels.nodes.exists(label, label.name == 'Ready')\"\nagent: developer\n---\nTriage it.\n",
+      "---\ntrigger:\n  on: github.issue\n  if: \"item.labels.nodes.exists(label, label.name == 'Ready')\"\nagent: developer\n---\nTriage it.\n",
     );
     const loops = [fix, triage];
     const warnings = yield* parser.configWarnings(config, loops);
@@ -386,7 +387,9 @@ const earlierStore = (stored: LoadedInstance, labels: ReadonlyArray<Schema.JsonO
       filename: `${directory}/configuration.sqlite`,
     });
     const open = Effect.map(
-      Layer.build(sqliteConfigurationLayer.pipe(Layer.provide(parserLayer), Layer.provide(sqlite))),
+      Layer.build(
+        sqliteConfigurationLayer.pipe(Layer.provide(testParserLayer), Layer.provide(sqlite)),
+      ),
       (services) => Context.get(services, ConfigurationStore),
     );
     const store = yield* open;
@@ -619,7 +622,7 @@ it.live("adds the project of a quarantined loop to a used label, and narrows no 
       value: {
         ...row.value,
         outcomeLabels: ["shipped"],
-        trigger: { on: "issue", if: "item.labels.nodes.exists(l, l.name == 'bug')" },
+        trigger: { on: "github.issue", if: "item.labels.nodes.exists(l, l.name == 'bug')" },
       },
     });
     yield* sql`UPDATE usine_configuration_entities SET value = ${quarantined} WHERE key = 'loop:beta/triage'`;
@@ -657,7 +660,7 @@ const versionOne = (selector: string) =>
     );
     const loop = yield* parser.parseLoopFile(
       InstancePath.make("loops/fix.md"),
-      `---\ntrigger: { on: issue, label: bug }\nagent: developer\nselector: ${selector}\n---\nFix it.\n`,
+      `---\ntrigger: { on: github.issue, label: bug }\nagent: developer\nselector: ${selector}\n---\nFix it.\n`,
     );
     const warnings = yield* parser.configWarnings(config, [loop]);
     return LoadedInstance.make({
