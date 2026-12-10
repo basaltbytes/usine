@@ -4,7 +4,20 @@ import { MessageCode } from "@usine/core/message";
 import { HostServiceName, OperationName, StreamName } from "@usine/core/plugin";
 import { Operations } from "@usine/plugin/operation";
 import { CurrentItem, RefreshHint, Sources } from "@usine/plugin/source";
-import { Context, DateTime, Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from "effect";
+import {
+  Context,
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Ref,
+  Schema,
+  SubscriptionRef,
+} from "effect";
+import { PluginSettings } from "@usine/plugin/host";
+import { PluginSettingsSource } from "../../src/plugins/host/host.ts";
 import { TestClock } from "effect/testing";
 import { hostService } from "../../src/plugins/host/services.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
@@ -613,6 +626,59 @@ describe("TriggerSources.refresh", () => {
         assert.strictEqual(calls, 1);
         const after = yield* hintAt;
         assert.deepStrictEqual(after, Option.some("1970-01-01T00:01:00.000Z"));
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("starts a running plugin again at once with its new settings when they change", () =>
+    Effect.gen(function* () {
+      const Settings = Schema.Struct({ level: Schema.Int });
+      const levels = yield* Ref.make<ReadonlyArray<number>>([]);
+      const leveled = testPlugin("leveled", {
+        settings: Settings,
+        layer: Layer.effect(
+          Sources,
+          Effect.gen(function* () {
+            const { level } = yield* PluginSettings<typeof Settings.Type>();
+            return {
+              source: Option.some(
+                testSource([StreamName.make("leveled.ping")], () =>
+                  Ref.update(levels, (seen) => [...seen, level]).pipe(Effect.andThen(Effect.never)),
+                ),
+              ),
+            };
+          }),
+        ),
+      });
+      const encoded = yield* SubscriptionRef.make<Schema.JsonObject>({ level: 1 });
+      const settings = Layer.succeed(PluginSettingsSource, {
+        settings: () => SubscriptionRef.get(encoded),
+        changes: () => SubscriptionRef.changes(encoded),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([leveled], instance, [], undefined, settings);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const first = yield* Ref.get(levels);
+        yield* SubscriptionRef.set(encoded, { level: 1 });
+        yield* settle;
+        const unchanged = yield* Ref.get(levels);
+
+        yield* SubscriptionRef.set(encoded, { level: 2 });
+        yield* settle;
+        const changed = yield* Ref.get(levels);
+        // A change of settings isn't a failure, and the restart doesn't wait for a backoff.
+        const failures = yield* failuresOf("leveled");
+        assert.deepStrictEqual(
+          { first, unchanged, changed, failures },
+          {
+            first: [1],
+            unchanged: [1],
+            changed: [1, 2],
+            failures: [],
+          },
+        );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );

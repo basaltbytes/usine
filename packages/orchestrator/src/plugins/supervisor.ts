@@ -107,6 +107,8 @@ const settingsKey = (path: ReadonlyArray<string | number>) => `settings:${path.j
 /** Why a plugin's run ended. */
 type Stopped =
   | { readonly _tag: "Failed"; readonly reason: string }
+  /** The running plugin's settings changed; it starts again with the new ones at once. */
+  | { readonly _tag: "Resettled" }
   | { readonly _tag: "Refused"; readonly reason: string }
   | { readonly _tag: "Undeclared"; readonly service: string }
   | {
@@ -619,13 +621,21 @@ const makeSupervisor = Effect.gen(function* () {
         streams: plugin.streams.map(({ name }) => name),
         source: Option.isSome(source),
       });
-      if (Option.isNone(source)) return yield* Effect.never;
+      // A plugin reads its settings when its layer is built, so a change starts it again.
+      const resettled = settingsSource.changes(plugin.name).pipe(
+        Stream.filter((next) => jsonKey(next) !== jsonKey(encoded)),
+        Stream.runHead,
+        Effect.as<Stopped>({ _tag: "Resettled" }),
+      );
+      if (Option.isNone(source)) return yield* resettled;
       const context = yield* sourceContext(plugin, source.value);
-      const stopped = yield* Effect.exit(source.value.run(context));
-      return {
-        _tag: "Failed",
-        reason: Exit.isFailure(stopped) ? reasonOf(stopped.cause) : "its source returned",
-      } as const;
+      const running = Effect.exit(source.value.run(context)).pipe(
+        Effect.map((stopped): Stopped => ({
+          _tag: "Failed",
+          reason: Exit.isFailure(stopped) ? reasonOf(stopped.cause) : "its source returned",
+        })),
+      );
+      return yield* Effect.raceFirst(running, resettled);
     });
 
   /** Reports why `plugin` isn't started, and keeps it stopped. */
@@ -714,6 +724,12 @@ const makeSupervisor = Effect.gen(function* () {
         if (stopped._tag === "Unsettled") {
           yield* awaitSettled(plugin, stopped, shown);
           delay = FIRST_RESTART;
+          continue;
+        }
+        if (stopped._tag === "Resettled") {
+          yield* Effect.logInfo("The plugin's settings changed; the supervisor starts it again", {
+            plugin: plugin.name,
+          });
           continue;
         }
         if (stopped._tag !== "Failed") {
