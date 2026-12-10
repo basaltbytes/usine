@@ -1,6 +1,6 @@
 ---
 trigger:
-  on: issue
+  on: github.issue
   label: ready-for-agent
   if: >-
     item.state == "OPEN" &&

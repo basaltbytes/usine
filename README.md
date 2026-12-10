@@ -57,7 +57,7 @@ A loop pairs a trigger with a task for an agent. This one starts work on every o
 ```markdown
 ---
 trigger:
-  on: issue
+  on: github.issue
   if: >-
     item.state == "OPEN" &&
     item.labels.nodes.exists(label, label.name == "ready-for-agent")

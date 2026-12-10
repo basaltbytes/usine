@@ -25,7 +25,7 @@ Field names below match the text editor and [Import and export format](/referenc
 | `ci` | CI policy | omitted | CI wait settings and fix loop after an agent pushes. Requires `labels.on_green` on issue and pull request loops. |
 | `check` | check run name | omitted | GitHub check run posted on the triggering pull request's head (such as `usine/walkthrough`). Pull request loops only. See [Check run](#check-run). |
 
-Example prompt (with `on: issue`, `label: ready-for-agent`, `if: item.state == "OPEN"`, and `labels.on_start.remove: [ready-for-agent]`):
+Example prompt (with `on: github.issue`, `label: ready-for-agent`, `if: item.state == "OPEN"`, and `labels.on_start.remove: [ready-for-agent]`):
 
 ```text
 Complete issue #{{ item.number }}: {{ item.title }}.
@@ -37,18 +37,20 @@ Run the repository checks and push before finishing. Do not merge.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `on` | `issue`, `pr`, or `schedule` | required | Stream evaluated by the trigger. |
+| `on` | `github.issue`, `github.pr`, or `schedule` | required | Stream evaluated by the trigger. usine also reads the earlier names `issue` and `pr`, and writes the new name the next time it saves the loop. |
 | `label` | label name or list | omitted | Match items that have at least one listed label (not allowed on `schedule`). |
 | `without` | list of label names | omitted | Skip items that have any listed label (not allowed on `schedule`). |
 | `if` | boolean CEL expression | required unless `label` is set | Condition evaluated against `item` and `repo`. |
 | `cron` | five-field cron string | required for `schedule` | Recurring schedule (accepted only with `on: schedule`). |
 | `tz` | IANA time zone | `UTC` | Time zone for `cron`. |
 
+Every other key of a trigger is a setting of its stream, and a key that the stream doesn't declare fails validation at that key: `cron` on a `github.issue` loop fails at `trigger.cron`. A loop on a stream that no plugin registers is quarantined, with a problem at `trigger.on` that lists the registered streams.
+
 An issue or pull request trigger matches when the item satisfies `label` (case-insensitive, at least one present), `without` (none present), and `if` (evaluated only after the label checks pass). A label cannot appear in both `label` and `without`, and a trigger with neither `label` nor `if` fails validation:
 
 ```yaml
 trigger:
-  on: pr
+  on: github.pr
   label: ready-for-review
   without: [review-passed, ready-to-merge]
   if: item.state == "OPEN" && !item.isDraft && item.mergeable != "CONFLICTING"
