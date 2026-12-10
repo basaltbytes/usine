@@ -28,7 +28,7 @@ import { BrainSpec } from "@usine/core/agent/brain";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import { PullRequest, StepResult } from "@usine/core/step/result";
-import { CommitSha } from "@usine/core/repository";
+import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunApproval, ApprovalSource } from "@usine/core/run/approval";
 
 import { DateTime, Effect, FileSystem, Layer, Option, Result, Schema } from "effect";
@@ -41,6 +41,7 @@ import { TranscriptAllQuery } from "../../src/transcript.ts";
 import { InstanceDirectory } from "@usine/core/instance";
 
 import { RunStore } from "../../src/store/store.ts";
+import { ItemProjectionReader } from "../../src/item-projection/item-projection.ts";
 
 import { testAgent, lifecycleSubmission, withRunStore } from "./support.ts";
 import { undeclaredPools } from "../support.ts";
@@ -985,5 +986,83 @@ describe("Transcript read model migration", () => {
           assert.strictEqual((yield* sql`PRAGMA foreign_keys`)[0]?.foreign_keys, 1);
         }).pipe(Effect.provide(localSqliteLayer(directory)));
       }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+  );
+});
+
+describe("Stream name migration", () => {
+  it.live("renames the GitHub item sources, and the open-issue check returns the same items", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const currentDirectory = yield* fs.makeTempDirectoryScoped({
+        directory: sqliteTempDirectory(),
+        prefix: "usine-stream-names-upgrade-",
+      });
+      const directory = InstanceDirectory.make(currentDirectory);
+      const historical = yield* fs.makeTempDirectoryScoped({
+        directory: sqliteTempDirectory(),
+        prefix: "usine-stream-names-migrations-",
+      });
+      const source = fileURLToPath(new URL("../../drizzle", import.meta.url));
+      for (const name of yield* fs.readDirectory(source)) {
+        if (name >= "20261210094057_github_stream_names") continue;
+        yield* fs.copy(`${source}/${name}`, `${historical}/${name}`);
+      }
+      yield* fs.makeDirectory(`${directory}/.usine`);
+      const previousDatabase = Layer.effect(
+        RunDatabase,
+        Effect.gen(function* () {
+          const database = yield* SQLiteDrizzle.makeWithDefaults();
+          yield* migrate(database, {
+            migrationsFolder: historical,
+            migrationsTable: "usine_migrations",
+          });
+          return database;
+        }),
+      ).pipe(
+        Layer.provideMerge(SqliteClient.layer({ filename: `${directory}/.usine/runtime.sqlite` })),
+      );
+      const repository = RepositoryName.make("basaltbytes/usine");
+      const openBefore = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          for (const [source, number, state, goneAt] of [
+            ["issue", 12, "OPEN", null],
+            ["issue", 28, "OPEN", null],
+            ["issue", 29, "CLOSED", null],
+            ["issue", 31, "OPEN", "2026-12-01T00:00:00.000Z"],
+            ["pr", 30, "OPEN", null],
+          ] as const) {
+            const payload = jsonKey({ number, state });
+            yield* sql`INSERT INTO usine_item_projections (item_key, repository, source, item_number, content_hash, payload_json, gone_at)
+              VALUES (${`github:${repository}:${number}`}, ${repository}, ${source}, ${number}, ${`content-${number}`}, ${payload}, ${goneAt})`;
+          }
+          // The open-issue check of the earlier version.
+          const rows = yield* sql<{ readonly item_number: number }>`SELECT item_number
+            FROM usine_item_projections
+            WHERE repository = ${repository} AND source = 'issue' AND gone_at IS NULL
+              AND json_extract(payload_json, '$.state') = 'OPEN'
+            ORDER BY item_number`;
+          return rows.map(({ item_number }) => item_number);
+        }).pipe(Effect.provide(previousDatabase)),
+      );
+      assert.deepStrictEqual(openBefore, [12, 28]);
+      yield* Effect.gen(function* () {
+        const reader = yield* ItemProjectionReader;
+        const openAfter = yield* reader.openIssues(repository);
+        assert.deepStrictEqual(Array.from(openAfter, Number), openBefore);
+        const sources = (yield* reader.list(repository, { limit: 10 })).map(
+          ({ number, source }) => [number, source],
+        );
+        assert.deepStrictEqual(sources, [
+          [31, "github.issue"],
+          [30, "github.pr"],
+          [29, "github.issue"],
+          [28, "github.issue"],
+          [12, "github.issue"],
+        ]);
+      }).pipe(
+        Effect.provide(ItemProjectionReader.layer.pipe(Layer.provide(localSqliteLayer(directory)))),
+      );
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 });

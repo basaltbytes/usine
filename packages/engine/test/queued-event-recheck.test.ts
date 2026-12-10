@@ -172,7 +172,7 @@ describe("queued Event trigger re-check", () => {
               ItemProjection.make({
                 itemKey: ItemKey.make("item-1"),
                 repository,
-                source: ItemProjectionSource.make("issue"),
+                source: ItemProjectionSource.make("github.issue"),
                 number: ItemNumber.make(1),
                 contentHash: ItemContentHash.make("issue-1:open"),
                 payload: { state: "OPEN" },

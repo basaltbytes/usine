@@ -24,7 +24,7 @@ export const itemProjectionContract = (adapter: PersistenceAdapter) => {
         const item = ItemProjection.make({
           itemKey: ItemKey.make("github:basaltbytes/usine:33"),
           repository,
-          source: ItemProjectionSource.make("issue"),
+          source: ItemProjectionSource.make("github.issue"),
           number: ItemNumber.make(33),
           contentHash: ItemContentHash.make("content-1"),
           payload: { number: 33, title: "Board lanes" },
@@ -63,7 +63,7 @@ export const itemProjectionContract = (adapter: PersistenceAdapter) => {
         const item = ItemProjection.make({
           itemKey: ItemKey.make("github:basaltbytes/usine:28"),
           repository,
-          source: ItemProjectionSource.make("pr"),
+          source: ItemProjectionSource.make("github.pr"),
           number: ItemNumber.make(28),
           contentHash: ItemContentHash.make("content-28"),
           payload: { number: 28, state: "OPEN" },
@@ -108,7 +108,7 @@ export const itemProjectionContract = (adapter: PersistenceAdapter) => {
         const fixture = yield* adapter.fixture;
         const repository = RepositoryName.make("basaltbytes/usine");
         const projection = (
-          source: "issue" | "pr",
+          source: "github.issue" | "github.pr",
           number: number,
           state: string,
           owner: RepositoryName = repository,
@@ -126,12 +126,12 @@ export const itemProjectionContract = (adapter: PersistenceAdapter) => {
           const reader = yield* ItemProjectionReader;
           const writer = yield* ItemProjectionWriter;
           for (const stored of [
-            projection("issue", 28, "OPEN"),
-            projection("issue", 12, "OPEN"),
-            projection("issue", 29, "CLOSED"),
-            projection("pr", 30, "OPEN"),
-            projection("issue", 31, "OPEN"),
-            projection("issue", 32, "OPEN", RepositoryName.make("basaltbytes/other")),
+            projection("github.issue", 28, "OPEN"),
+            projection("github.issue", 12, "OPEN"),
+            projection("github.issue", 29, "CLOSED"),
+            projection("github.pr", 30, "OPEN"),
+            projection("github.issue", 31, "OPEN"),
+            projection("github.issue", 32, "OPEN", RepositoryName.make("basaltbytes/other")),
           ]) {
             yield* writer.upsert(stored);
           }

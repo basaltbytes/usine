@@ -85,7 +85,7 @@ const makeReader = Effect.gen(function* () {
         .where(
           and(
             eq(itemProjections.repository, repository),
-            eq(itemProjections.source, "issue"),
+            eq(itemProjections.source, "github.issue"),
             isNull(itemProjections.goneAt),
             sql`${jsonExtract(itemProjections.payloadJson, "$.state")} = 'OPEN'`,
           ),
