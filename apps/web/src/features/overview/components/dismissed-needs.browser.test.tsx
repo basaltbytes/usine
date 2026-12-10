@@ -108,9 +108,7 @@ it.each([
         .element(page.getByText("ChatGPT plan: rate window at 85%", { exact: true }))
         .toBeVisible();
       await expect
-        .element(
-          page.getByText("operator@example.com · primary window", { exact: true }),
-        )
+        .element(page.getByText("operator@example.com · primary window", { exact: true }))
         .toBeVisible();
       await expect.element(page.getByText(/^Resets /u)).toBeVisible();
     }

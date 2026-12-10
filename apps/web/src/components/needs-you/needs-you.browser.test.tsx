@@ -529,10 +529,9 @@ it("opens cycle-budget loop counts from Overview and the tray with the keyboard"
     await expect.element(details).toBeVisible();
     await expect
       .element(
-        details.getByText(
-          "2 completed rounds. start-dev: 3 runs; review-pr: 1 run",
-          { exact: true },
-        ),
+        details.getByText("2 completed rounds. start-dev: 3 runs; review-pr: 1 run", {
+          exact: true,
+        }),
       )
       .toBeVisible();
     expect(details.element().scrollWidth).toBeLessThanOrEqual(details.element().clientWidth);

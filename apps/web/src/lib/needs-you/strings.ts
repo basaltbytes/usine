@@ -77,4 +77,5 @@ export const needActionsLabel = (title: string) => `Actions for ${title}`;
 export const nextTryLabel = (at: string) => `Next try ${timestampLabel(at)}`;
 
 /** Says when a pool's rate window resets, for example `Resets 14:05`. */
-export const resetsLabel = (at: DateTime.Utc) => `Resets ${at.pipe(DateTime.formatIso, timestampLabel)}`;
+export const resetsLabel = (at: DateTime.Utc) =>
+  `Resets ${at.pipe(DateTime.formatIso, timestampLabel)}`;

@@ -55,7 +55,11 @@ export const checkRunAttentionFor = (
       CheckRunsWithheldFact.make({ id: `check-runs-withheld:${loop}`, loop, check, reason, login }),
     );
     const storedAcknowledgements = yield* acknowledgements.list;
-    const { needsYou, dismissedNeeds } = partitionNeeds(needs, storedAcknowledgements, overview.projects);
+    const { needsYou, dismissedNeeds } = partitionNeeds(
+      needs,
+      storedAcknowledgements,
+      overview.projects,
+    );
     return ReadyOverview.make({
       ...overview,
       needsYou: [...overview.needsYou, ...needsYou],

@@ -17,7 +17,9 @@ export const projectForRepository = (
   );
 
 /** Returns the number of `needs` that list each project; a need that lists none isn't counted. */
-export const projectNeedCounts = (needs: ReadonlyArray<NeedView>): ReadonlyMap<ProjectId, number> => {
+export const projectNeedCounts = (
+  needs: ReadonlyArray<NeedView>,
+): ReadonlyMap<ProjectId, number> => {
   const counts = new Map<ProjectId, number>();
   for (const project of needs.flatMap(({ projects }) => projects))
     counts.set(project, (counts.get(project) ?? 0) + 1);

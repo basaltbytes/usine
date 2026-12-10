@@ -34,7 +34,11 @@ export const capacityAttentionFor = (
       groups: needs.map(({ id, waitingRuns, nextTryAt }) => ({ id, waitingRuns, nextTryAt })),
     });
     const storedAcknowledgements = yield* acknowledgements.list;
-    const { needsYou, dismissedNeeds } = partitionNeeds(needs, storedAcknowledgements, overview.projects);
+    const { needsYou, dismissedNeeds } = partitionNeeds(
+      needs,
+      storedAcknowledgements,
+      overview.projects,
+    );
     return ReadyOverview.make({
       ...overview,
       needsYou: [...overview.needsYou, ...needsYou],

@@ -28,7 +28,8 @@ import {
 /** Whether installing the App, or an owner approving its installation, fixes every problem. */
 const installs = (problems: ReadonlyArray<AccessProblemEntry>): boolean =>
   problems.every(
-    ({ problem }) => problem._tag === "AppNotInstalled" || problem._tag === "AppInstallationRequested",
+    ({ problem }) =>
+      problem._tag === "AppNotInstalled" || problem._tag === "AppInstallationRequested",
   );
 
 type SetupPageProps = { readonly error?: string | undefined };

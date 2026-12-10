@@ -709,7 +709,9 @@ it.live(
 
         assert.deepStrictEqual((yield* attention).needsYou, []);
 
-        assert.deepStrictEqual((yield* attention).dismissedNeeds, [attentionKey(needFor(refused.ask))]);
+        assert.deepStrictEqual((yield* attention).dismissedNeeds, [
+          attentionKey(needFor(refused.ask)),
+        ]);
         hash = "c";
         const decodedValue6 = yield* withLoop(sibling);
         const changed = (yield* polling.poll(decodedValue6)).submissions[0];

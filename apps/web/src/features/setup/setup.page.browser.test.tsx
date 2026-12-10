@@ -746,7 +746,6 @@ describe("GitHub App access", () => {
     expect(page.getByRole("button", { name: "Create another App" }).elements()).toHaveLength(0);
   });
 
-
   /** Answers the request that sets the App aside with `answer`, and records it. */
   const answerReplace = (answer: () => Response) => {
     const replaced: Array<string> = [];

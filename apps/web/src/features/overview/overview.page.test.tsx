@@ -349,7 +349,8 @@ describe("Desk with each web pages setting", () => {
       message: "No Docker",
       ...completion("worker-preflight:eu-1", {
         title: "eu-1: preflight failed",
-        message: "No Docker This worker takes no new attempts while preflight retries automatically.",
+        message:
+          "No Docker This worker takes no new attempts while preflight retries automatically.",
       }),
     }),
     UnconfiguredWorkerNeed.make({

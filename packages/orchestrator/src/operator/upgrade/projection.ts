@@ -25,7 +25,11 @@ export const upgradeAttentionFor = (
       deferredRuns: drain.runIds.length,
     });
     const storedAcknowledgements = yield* acknowledgements.list;
-    const { needsYou, dismissedNeeds } = partitionNeeds([need], storedAcknowledgements, overview.projects);
+    const { needsYou, dismissedNeeds } = partitionNeeds(
+      [need],
+      storedAcknowledgements,
+      overview.projects,
+    );
     return ReadyOverview.make({
       ...overview,
       needsYou: [...overview.needsYou, ...needsYou],

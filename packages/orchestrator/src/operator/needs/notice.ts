@@ -54,8 +54,7 @@ const notice = (
   title: string,
   message: string,
   actions: ReadonlyArray<Action> = [],
-): Notice =>
-  Notice.make({ code: MessageCode.make(code), severity, data, title, message, actions });
+): Notice => Notice.make({ code: MessageCode.make(code), severity, data, title, message, actions });
 
 const failureTitle = (failure: FailureView): string =>
   Match.valueTags(failure, {
@@ -139,9 +138,7 @@ const runFailureNotice = ({
     ...(fixRun === null
       ? []
       : [`Fix run ${fixRun.runId.slice(0, 8)} ${fixRunProgress[fixRun.state]}.`]),
-    ...(labelChangeFailure === undefined
-      ? []
-      : [sentence(labelChangeStatus(labelChangeFailure))]),
+    ...(labelChangeFailure === undefined ? [] : [sentence(labelChangeStatus(labelChangeFailure))]),
     sentence(failureMessage(failure)),
   ];
   return notice(

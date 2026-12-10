@@ -15,11 +15,7 @@ import {
 import { CommandButton } from "~/components/command-palette/button";
 import { api } from "~/lib/api";
 import { toast } from "~/components/ui/toast";
-import {
-  needDetailsLabel,
-  needOpenItemLabel,
-  replayedCiFixes,
-} from "~/lib/needs-you/strings";
+import { needDetailsLabel, needOpenItemLabel, replayedCiFixes } from "~/lib/needs-you/strings";
 import { overviewQuery } from "~/lib/overview";
 import { NeedItem } from "~/components/needs-you/need-item";
 

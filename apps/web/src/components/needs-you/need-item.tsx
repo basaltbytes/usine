@@ -50,9 +50,7 @@ export const NeedItem = ({
   const now = useNow(15_000);
   const { repository, runId } = needContext(need);
   const copy = { title: need.notice.title, detail: need.notice.message };
-  const run = overview?.projects
-    .flatMap(({ runs }) => runs ?? [])
-    .find(({ id }) => id === runId);
+  const run = overview?.projects.flatMap(({ runs }) => runs ?? []).find(({ id }) => id === runId);
   const subject =
     item ??
     Option.getOrUndefined(

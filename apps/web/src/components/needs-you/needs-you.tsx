@@ -165,12 +165,7 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
       );
     case "PoolLimitNeed":
       return (
-        <NoticeNeed
-          need={need}
-          dismiss={dismiss}
-          titled
-          description={resetsLabel(need.resetsAt)}
-        />
+        <NoticeNeed need={need} dismiss={dismiss} titled description={resetsLabel(need.resetsAt)} />
       );
     case "UpgradeDrainNeed":
       return (

@@ -23,7 +23,11 @@ export const webhookAttentionFor = (
       publicUrl: webhooks.publicUrl.href,
     });
     const storedAcknowledgements = yield* acknowledgements.list;
-    const { needsYou, dismissedNeeds } = partitionNeeds([need], storedAcknowledgements, overview.projects);
+    const { needsYou, dismissedNeeds } = partitionNeeds(
+      [need],
+      storedAcknowledgements,
+      overview.projects,
+    );
     return ReadyOverview.make({
       ...overview,
       needsYou: [...overview.needsYou, ...needsYou],

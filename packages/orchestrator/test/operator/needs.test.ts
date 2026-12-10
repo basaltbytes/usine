@@ -40,11 +40,7 @@ import {
   ScheduleAgentFailure,
 } from "@usine/api/needs";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
-import {
-  AgentFailureView,
-  ConfigurationFailureView,
-  QuestionFailureView,
-} from "@usine/api/run";
+import { AgentFailureView, ConfigurationFailureView, QuestionFailureView } from "@usine/api/run";
 import { CiFixRun } from "@usine/core/run";
 import { LabelChangeFailureView } from "@usine/api/needs";
 import { DateTime, Effect, Option, Schema } from "effect";
@@ -106,9 +102,7 @@ const token = GitHubTokenFact.make({
 });
 const [credentialsRejected] = accessNeeds(
   Option.some(
-    accessReport([
-      AppCredentialsRejected.make({ appId: AppId.make(42), status: 401, reason: "" }),
-    ]),
+    accessReport([AppCredentialsRejected.make({ appId: AppId.make(42), status: 401, reason: "" })]),
   ),
 );
 const [betaNotSelected] = accessNeeds(
@@ -441,10 +435,7 @@ describe("needNotice", () => {
       ["Open item", "https://github.com/acme/alpha/issues/7"],
     ]);
     assert.deepStrictEqual(actions("GitHubAccessNeed"), [
-      [
-        "Open guide",
-        "https://docs.usine.dev/guides/fix-github-access/#rejected-app-credentials",
-      ],
+      ["Open guide", "https://docs.usine.dev/guides/fix-github-access/#rejected-app-credentials"],
     ]);
     assert.strictEqual(
       needs.find(({ _tag }) => _tag === "GitHubAccessNeed")?.notice.code,

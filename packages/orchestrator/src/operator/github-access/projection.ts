@@ -37,11 +37,7 @@ import type { RepositoryPollFailure } from "@usine/api/needs";
 import { isTokenUnavailable } from "../../polling/token.ts";
 import { ReadyOverview } from "@usine/api/overview";
 import { AccessProblemEntry, GitHubAccessView } from "@usine/api/github";
-import {
-  GitHubAccessCheckFailedFact,
-  GitHubAccessFact,
-  type NeedFact,
-} from "../needs/fact.ts";
+import { GitHubAccessCheckFailedFact, GitHubAccessFact, type NeedFact } from "../needs/fact.ts";
 
 /** The failed checks in a row after which Needs attention says that checks fail. */
 const FAILING_AFTER = 3;

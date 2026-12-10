@@ -34,8 +34,8 @@ export const completion = (
     severity: text.severity ?? "error",
     title: text.title,
     message: text.message,
-    actions: (text.actions ?? []).map(
-      ([label, url]): Action => OpenAction.make({ label, url: new URL(url) }),
+    actions: (text.actions ?? []).map(([label, url]): Action =>
+      OpenAction.make({ label, url: new URL(url) }),
     ),
   }),
 });

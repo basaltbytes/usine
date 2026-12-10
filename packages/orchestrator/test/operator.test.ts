@@ -195,10 +195,7 @@ import {
   AppOwnedByOtherAccount,
 } from "@usine/github/diagnosis";
 import { GitHubAccess } from "../src/github-access/github-access.ts";
-import {
-  accessProblemEntry,
-  accessProblemView,
-} from "../src/operator/github-access/projection.ts";
+import { accessProblemEntry, accessProblemView } from "../src/operator/github-access/projection.ts";
 import {
   accessReport,
   fixedGitHubAccess,
@@ -1157,7 +1154,11 @@ describe("Operator", () => {
           yield* operator.undoDismissNeed(attentionKey(need));
           const nextAttentionNeeds = yield* needs;
           assert.deepStrictEqual(
-            nextAttentionNeeds.map(({ id, usedPercent, notice }) => [id, usedPercent, notice.title]),
+            nextAttentionNeeds.map(({ id, usedPercent, notice }) => [
+              id,
+              usedPercent,
+              notice.title,
+            ]),
             [[need.id, 89, "ChatGPT plan: rate window at 89%"]],
           );
 

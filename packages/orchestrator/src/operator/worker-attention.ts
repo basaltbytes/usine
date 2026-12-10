@@ -117,7 +117,11 @@ export const workerAttentionFor = (
     }
     if (needs.length === 0) return overview;
     const storedAcknowledgements = yield* acknowledgements.list;
-    const { needsYou, dismissedNeeds } = partitionNeeds(needs, storedAcknowledgements, overview.projects);
+    const { needsYou, dismissedNeeds } = partitionNeeds(
+      needs,
+      storedAcknowledgements,
+      overview.projects,
+    );
     const visible = [...overview.needsYou, ...needsYou];
     yield* Effect.logDebug("Refreshed worker attention", {
       workers: [...unresponsive.keys()],
