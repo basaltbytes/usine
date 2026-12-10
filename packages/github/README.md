@@ -136,6 +136,12 @@ Enable the App webhook to record deliveries. A delivery with a failed HTTP statu
 
 `GitHubApp.configureWebhook(url)` uses the App JWT to PATCH `/app/hook/config` with the full delivery URL and JSON content type. It preserves the App's webhook secret, active flag, and subscribed events. Enable the webhook in the App settings before using endpoint mode.
 
+## The client that plugins borrow
+
+`@usine/github/plugin` declares `PluginGitHub`, the GitHub client that the usine server lends to a plugin that lists `github` in its manifest's `uses`. It sends requests as the instance's identity and never returns its token. `polling`, `items` and `labels` are the methods of `GitHubPolling`, `GitHubItemWriter` and `GitHubLabelWriter`; each fails with `RepositoryNotRegisteredError`, and sends nothing, for a repository outside the instance's registry. `rest(repository, request)` sends a request whose URL is a path under `https://api.github.com/repos/<owner>/<name>/`, and refuses an absolute URL or a path that leaves that root. `app` is `None` with a personal identity; with the App, `app.deliveries(after)` returns the deliveries that name a registered repository as `RepositoryDelivery` values, with `newest`, the ID to pass as the next `after`. `awaitBackoff` waits for the instance's GitHub backoff, which a rate limit of any request moves, and `defer` moves it to a deadline that an answer carries. A plugin's settings check reads `GitHubFacts`, the kind of the identity that the configuration being checked sets.
+
+`GitHubRest` from `/rest` sends a REST request under `https://api.github.com/` with the identity's token. It returns every response except a rate limit, which fails with `GitHubRateLimitError`. `GitHubRest.layer` needs `GitHubIdentity` and an Effect HTTP client.
+
 ## Setup credentials
 
 `GitHubApp.installationUrl` returns the App's installation page, including before its first installation. It reads the authenticated App metadata and uses the same typed errors as other App requests.

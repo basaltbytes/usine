@@ -59,7 +59,7 @@ export class HostServices extends Context.Service<
   HostServices,
   { readonly entries: ReadonlyArray<HostServiceEntry> }
 >()("@usine/orchestrator/plugins/host/services/HostServices") {
-  /** Provides no optional host service; #1644 adds `github`. */
+  /** Provides no optional host service, for an instance that doesn't act on GitHub yet. */
   static readonly none: Layer.Layer<HostServices> = Layer.succeed(HostServices, { entries: [] });
 
   /** Provides `entries`. */
