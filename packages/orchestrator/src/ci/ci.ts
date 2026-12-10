@@ -83,7 +83,7 @@ import {
 } from "../plugins/bundled/github/polling/cycle.ts";
 import { RepositoryPollFailure } from "@usine/api/needs";
 import { failureStatus } from "../github-access/github-access.ts";
-import type { RepositoryOutcome } from "../plugins/bundled/github/polling/failure-streaks.ts";
+import type { RepositoryOutcome } from "@usine/github/failure-streaks";
 import { gitHubItemKey } from "../plugins/bundled/github/polling/repository-sync.ts";
 import { issueSource, pullRequestSource } from "../plugins/bundled/github/streams.ts";
 import { bundledApprovalNotes } from "../plugins/bundled/bundled.ts";
@@ -203,7 +203,7 @@ export class CiMonitor extends Context.Service<
     ) => Effect.Effect<
       {
         /** Settled observations and paused repositories with persisted CI waits. */
-        readonly outcomes: ReadonlyArray<RepositoryOutcome>;
+        readonly outcomes: ReadonlyArray<RepositoryOutcome<RepositoryPollFailure>>;
         readonly failures: ReadonlyArray<RepositoryPollFailure>;
         readonly nextPollAt: Option.Option<DateTime.Utc>;
       },
@@ -846,20 +846,33 @@ export class CiMonitor extends Context.Service<
       });
 
       // A cycle reset returns blocked CI fixes to the queue; admitting them here spares them the
-      // wait for the periodic reconcile.
+      // wait for the periodic reconcile. Polling acknowledges a reset only once it is seen, so the
+      // fixes are admitted before the reset's item is read again. A reset is marked seen even when
+      // the admission fails: the engine's periodic reconcile retries it.
       const admitReplayedCiFixes = Effect.gen(function* () {
-        const resets = yield* budgets.pendingResets;
-        if (resets.length === 0) return;
-        const opened = yield* engine.admitCiFixes;
-        yield* Effect.logDebug("Admitted the queued CI fixes while cycle resets are pending", {
-          itemKeys: resets.map(({ itemKey }) => itemKey),
-          openedRunIds: opened,
-        });
+        const unseen = (yield* budgets.pendingResets).filter(({ ciSeen }) => !ciSeen);
+        if (unseen.length === 0) return;
+        const itemKeys = unseen.map(({ itemKey }) => itemKey).join(", ");
+        yield* engine.admitCiFixes.pipe(
+          Effect.tap((opened) =>
+            Effect.logDebug("Admitted the queued CI fixes of the cycle resets that are pending", {
+              itemKeys,
+              openedRunIds: opened.join(", "),
+            }),
+          ),
+          Effect.catch((error) =>
+            Effect.logWarning(
+              "Could not admit the CI fixes replayed by a cycle reset; the periodic reconcile retries them",
+              { itemKeys, errorTag: error._tag },
+            ),
+          ),
+        );
+        yield* budgets.markResetsSeen(unseen);
       }).pipe(
         Effect.tapError((error) =>
           Effect.logWarning(
-            "Could not admit the CI fixes replayed by a cycle reset; the periodic reconcile retries them",
-            { errorTag: error._tag },
+            "Could not record that the CI reconcile has seen the pending cycle resets; the next reconcile retries",
+            { errorTag: error._tag, message: error.message },
           ),
         ),
         Effect.ignore,
@@ -918,9 +931,8 @@ export class CiMonitor extends Context.Service<
                 ...new Map(
                   waits.map((wait) => [canonicalRepositoryName(wait.repository), wait.repository]),
                 ).entries(),
-              ].map(([key, repository]): RepositoryOutcome => ({
+              ].map(([key, repository]): RepositoryOutcome<RepositoryPollFailure> => ({
                 _tag: polled.has(key) ? "Polled" : "RateLimited",
-                source: "Ci",
                 repository,
                 failures: failures.filter(
                   (failure) => canonicalRepositoryName(failure.repository) === key,

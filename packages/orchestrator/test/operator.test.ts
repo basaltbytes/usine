@@ -3141,6 +3141,7 @@ describe("Operator", () => {
         answeredAskRepository: () => Effect.succeedNone,
         pendingResets: Effect.succeed([]),
         acknowledgeReset: () => Effect.die("unused"),
+        markResetsSeen: () => Effect.die("unused"),
         close: () => Effect.die("unused"),
         reset: (id, event) =>
           Effect.gen(function* () {

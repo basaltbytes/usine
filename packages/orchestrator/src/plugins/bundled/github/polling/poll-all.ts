@@ -3,7 +3,6 @@ import type { ScopedChange } from "@usine/core/changes";
 import { jsonKey } from "@usine/core/json-key";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import { DateTime, Effect, Option, Ref, Result } from "effect";
-import type { CiMonitor } from "../../../../ci/ci.ts";
 import { failureStatus, isAccessRefusal } from "../../../../github-access/github-access.ts";
 import type { LabelPreflightFinding } from "@usine/api/needs";
 import {
@@ -19,9 +18,9 @@ import { RepositoryPollFailure } from "@usine/api/needs";
 import {
   advance,
   decisionLogFields,
-  type PollFailureStreak,
+  type FailureStreak,
   type RepositoryOutcome,
-} from "./failure-streaks.ts";
+} from "@usine/github/failure-streaks";
 
 /** The number of repositories polled in parallel, kept low for GitHub's per-token limits. */
 const REPOSITORY_CONCURRENCY = 4;
@@ -29,12 +28,11 @@ const REPOSITORY_CONCURRENCY = 4;
 interface PollAllState {
   readonly latest: Ref.Ref<Option.Option<PollCycle>>;
   readonly completedPolls: Ref.Ref<ReadonlyMap<string, RepositoryPoll>>;
-  readonly failureStreaks: Ref.Ref<ReadonlyMap<string, PollFailureStreak>>;
+  readonly failureStreaks: Ref.Ref<ReadonlyMap<string, FailureStreak<RepositoryPollFailure>>>;
 }
 
 /**
- * Settles repository polls and CI observations, retaining failures and publishing attention
- * changes. Runs `refused` once when GitHub refused a request of the cycle with 401, 403, or 404,
+ * Settles repository polls, retaining failures and publishing attention changes. Runs `refused` once when GitHub refused a request of the cycle with 401, 403, or 404,
  * or the App's installation or permissions refused one, so that the GitHub access check runs soon.
  */
 export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
@@ -42,7 +40,6 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
   R,
 >(
   watched: ReadonlyArray<Watched>,
-  ciCycle: Effect.Success<ReturnType<CiMonitor["Service"]["reconcile"]>>,
   { latest, completedPolls, failureStreaks }: PollAllState,
   {
     pollRepository,
@@ -61,9 +58,8 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
   yield* Effect.annotateCurrentSpan({
     repositories: watched.map(({ repository }) => repository.name),
   });
-  yield* defer(ciCycle.nextPollAt);
   const settled = yield* Effect.forEach(
-    Option.isSome(ciCycle.nextPollAt) ? [] : watched,
+    watched,
     (repository) =>
       Effect.result(pollRepository(repository)).pipe(
         Effect.map((result) => ({ repository, result }) as const),
@@ -72,26 +68,15 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
   );
 
   const cycles: Array<RepositoryCycle> = [];
-  const backoffs: Array<Option.Option<DateTime.Utc>> = [ciCycle.nextPollAt];
+  const backoffs: Array<Option.Option<DateTime.Utc>> = [];
   const preflightFindings: Array<LabelPreflightFinding> = [];
   const completedAt = yield* DateTime.now;
-  const outcomes: Array<RepositoryOutcome> = [...ciCycle.outcomes];
-  if (Option.isSome(ciCycle.nextPollAt)) {
-    outcomes.push(
-      ...watched.map(({ repository }): RepositoryOutcome => ({
-        _tag: "RateLimited",
-        repository: repository.name,
-        source: "Polling",
-        failures: [],
-      })),
-    );
-  }
+  const outcomes: Array<RepositoryOutcome<RepositoryPollFailure>> = [];
   for (const { repository, result } of settled) {
     if (Result.isSuccess(result)) {
       outcomes.push({
         _tag: result.success._tag,
         repository: repository.repository.name,
-        source: "Polling",
         failures: result.success.failures,
       });
       cycles.push(result.success);
@@ -115,7 +100,6 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
     if (error._tag === "GitHubRateLimitError") {
       outcomes.push({
         _tag: "RateLimited",
-        source: "Polling",
         repository: repository.repository.name,
         failures,
       });
@@ -135,7 +119,6 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
     });
     outcomes.push({
       _tag: "Failed",
-      source: "Polling",
       repository: repository.repository.name,
       failures,
       failure: RepositoryPollFailure.make({
@@ -165,10 +148,7 @@ export const pollAll = Effect.fn("PollingTriggers.pollAll")(function* <
   const failureStreaksState = yield* Ref.get(failureStreaks);
   const reported = advance(
     failureStreaksState,
-    [
-      ...watched.map(({ repository }) => repository.name),
-      ...ciCycle.outcomes.map(({ repository }) => repository),
-    ],
+    watched.map(({ repository }) => repository.name),
     outcomes,
   );
   yield* Ref.set(failureStreaks, reported.streaks);

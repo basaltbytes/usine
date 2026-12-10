@@ -43,6 +43,19 @@ export const loopEvaluationFailed = entry(
   'Loop "{loop}": {part} failed on {streamLabel} {reference}: {error}',
 );
 
+/** A repository whose CI waits the core couldn't reconcile, after the streak rule. */
+export const ciReconcileFailed = entry(
+  "usine.ci_reconcile_failed",
+  Schema.Struct({
+    repository: Schema.String,
+    errorTag: Schema.String,
+    message: Schema.String,
+    status: Schema.NullOr(Schema.Int),
+  }),
+  "CI of {repository} not read",
+  "usine couldn't read CI of the pull requests that wait for it in {repository}: {message}",
+);
+
 /** A plugin whose layer failed to build, or whose source stopped; the supervisor starts it again. */
 export const pluginFailed = entry(
   "usine.plugin_failed",

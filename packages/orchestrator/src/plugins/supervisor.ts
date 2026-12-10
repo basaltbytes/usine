@@ -329,7 +329,7 @@ const makeSources = Effect.gen(function* () {
   ) {
     yield* Effect.annotateCurrentSpan({ plugin, hint: hint._tag, repository: hint.repository });
     const { source } = yield* runningSource(plugin, "refresh");
-    yield* status.refreshed(plugin);
+    yield* status.refreshed(plugin, hint.repository);
     yield* supervised(plugin, "refresh", source.refresh(hint));
   });
 

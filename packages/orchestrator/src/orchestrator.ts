@@ -1,20 +1,28 @@
 import { Context, Effect, Layer } from "effect";
+import { CiReconciler } from "./ci/reconciler.ts";
 import { PluginSupervisor } from "./plugins/supervisor.ts";
 
-/** Runs the factory's plugins, whose sources produce the trigger events. */
+/** Runs the factory's plugins, whose sources produce the trigger events, and the CI reconcile. */
 export class Orchestrator extends Context.Service<
   Orchestrator,
   {
     /**
-     * Runs every registered plugin until interrupted. A plugin that fails is reported and started
-     * again after a delay; the other plugins and the server keep running.
+     * Runs every registered plugin and the core's CI reconcile until interrupted. A plugin that
+     * fails is reported and started again after a delay; the other plugins, the CI reconcile and
+     * the server keep running.
      */
     readonly run: Effect.Effect<never>;
   }
 >()("@usine/orchestrator/orchestrator") {
-  /** Provides the coordinator over the plugin supervisor. */
+  /** Provides the coordinator over the plugin supervisor and the CI reconcile. */
   static readonly layer = Layer.effect(
     Orchestrator,
-    Effect.map(PluginSupervisor, ({ run }) => ({ run })),
+    Effect.gen(function* () {
+      const supervisor = yield* PluginSupervisor;
+      const ci = yield* CiReconciler;
+      return {
+        run: Effect.raceAll([supervisor.run, ci.run]),
+      };
+    }),
   );
 }

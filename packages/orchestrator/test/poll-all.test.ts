@@ -3,7 +3,7 @@ import { ManagedRepo } from "@usine/config/factory";
 import { GitHubLabelName } from "@usine/core/label";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { EventId } from "@usine/core/event";
-import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
+import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { Claimed } from "@usine/engine/engine";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
@@ -18,10 +18,7 @@ import {
   RepositoryPoll,
 } from "../src/plugins/bundled/github/polling/cycle.ts";
 import { RepositoryPollFailure } from "@usine/api/needs";
-import type {
-  PollFailureStreak,
-  RepositoryOutcome,
-} from "../src/plugins/bundled/github/polling/failure-streaks.ts";
+import type { FailureStreak } from "@usine/github/failure-streaks";
 import { pollAll } from "../src/plugins/bundled/github/polling/poll-all.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
@@ -29,7 +26,6 @@ const sibling = RepositoryName.make("basaltbytes/sibling");
 const watched = [repository, sibling].map((name) => ({
   repository: ManagedRepo.make({ name, tags: [], lanes: [] }),
 }));
-const idleCi = { outcomes: [], failures: [], nextPollAt: Option.none<DateTime.Utc>() };
 const submission = Claimed.make({ eventId: EventId.make("event"), runId: RunId.make("run") });
 const polled: RepositoryCycle = {
   _tag: "Polled",
@@ -45,7 +41,9 @@ const makeState = Effect.fn("test.makePollAllState")(function* () {
   return {
     latest: yield* Ref.make(Option.none<PollCycle>()),
     completedPolls: yield* Ref.make<ReadonlyMap<string, RepositoryPoll>>(new Map()),
-    failureStreaks: yield* Ref.make<ReadonlyMap<string, PollFailureStreak>>(new Map()),
+    failureStreaks: yield* Ref.make<ReadonlyMap<string, FailureStreak<RepositoryPollFailure>>>(
+      new Map(),
+    ),
   };
 });
 
@@ -72,7 +70,7 @@ it.effect(
         publish: bus.publish,
         refused: Effect.void,
       };
-      const first = yield* pollAll(watched, idleCi, state, dependencies);
+      const first = yield* pollAll(watched, state, dependencies);
       assert.strictEqual(first.repositories, 2);
       assert.strictEqual(first.changedItems, 4);
       assert.deepStrictEqual(first.submissions, [submission, submission]);
@@ -83,9 +81,9 @@ it.effect(
 
       yield* Ref.set(failing, true);
       yield* TestClock.adjust("1 minute");
-      assert.deepStrictEqual((yield* pollAll(watched, idleCi, state, dependencies)).failures, []);
-      assert.deepStrictEqual((yield* pollAll(watched, idleCi, state, dependencies)).failures, []);
-      const failed = yield* pollAll(watched, idleCi, state, dependencies);
+      assert.deepStrictEqual((yield* pollAll(watched, state, dependencies)).failures, []);
+      assert.deepStrictEqual((yield* pollAll(watched, state, dependencies)).failures, []);
+      const failed = yield* pollAll(watched, state, dependencies);
       assert.strictEqual(failed.changedItems, 2);
       assert.deepStrictEqual(failed.submissions, [submission]);
       assert.strictEqual(failed.revokedRuns, 1);
@@ -117,85 +115,18 @@ it.effect(
           ],
         ],
       );
-      yield* pollAll(watched, idleCi, state, dependencies);
+      yield* pollAll(watched, state, dependencies);
       assert.deepStrictEqual((yield* bus.open).history, notices);
 
       yield* Ref.set(failing, false);
-      const recovered = yield* pollAll(watched, idleCi, state, dependencies);
+      const recovered = yield* pollAll(watched, state, dependencies);
       assert.deepStrictEqual(recovered.failures, []);
       assert.strictEqual((yield* Ref.get(state.failureStreaks)).size, 0);
       assert.strictEqual((yield* bus.open).history.length, 2);
-      const removed = yield* pollAll([], idleCi, state, dependencies);
+      const removed = yield* pollAll([], state, dependencies);
       assert.strictEqual(removed.repositories, 0);
       assert.deepStrictEqual(removed.repositoryPolls, []);
     }).pipe(Effect.provide(changeBusLayer)),
-);
-
-it.effect(
-  "CI backoff skips polling, preserves poll streaks, and counts CI-only repository failures",
-  () =>
-    Effect.gen(function* () {
-      const state = yield* makeState();
-      const prior = RepositoryPollFailure.make({
-        repository,
-        errorTag: "GitHubApiError",
-        message: "prior",
-      });
-      const completion = RepositoryPoll.make({ repository, completedAt: DateTime.makeUnsafe(0) });
-      yield* Ref.set(
-        state.completedPolls,
-        new Map([[canonicalRepositoryName(repository), completion]]),
-      );
-      yield* Ref.set(
-        state.failureStreaks,
-        new Map([
-          [
-            canonicalRepositoryName(repository),
-            {
-              consecutiveFailures: 3,
-              failures: [prior],
-            },
-          ],
-        ]),
-      );
-      const ciFailure = RepositoryPollFailure.make({
-        repository: sibling,
-        errorTag: "GitHubApiError",
-        message: "CI unavailable",
-      });
-      const outcome: RepositoryOutcome = {
-        _tag: "Failed",
-        repository: sibling,
-        source: "Ci",
-        failures: [],
-        failure: ciFailure,
-      };
-      const nextPollAt = Option.some(DateTime.makeUnsafe(60_000));
-      const deferred = yield* Ref.make(Option.none<DateTime.Utc>());
-      const ci = { outcomes: [outcome], failures: [], nextPollAt };
-      const dependencies = {
-        pollRepository: () => Effect.die("CI backoff must prevent repository requests"),
-        defer: (until: Option.Option<DateTime.Utc>) => Ref.set(deferred, until),
-        publish: () => Effect.void,
-        refused: Effect.void,
-      };
-      const active = watched.slice(0, 1);
-      yield* pollAll(active, ci, state, dependencies);
-      yield* pollAll(active, ci, state, dependencies);
-      const cycle = yield* pollAll(active, ci, state, dependencies);
-      assert.strictEqual(cycle.repositories, 1);
-      assert.strictEqual(cycle.changedItems, 0);
-      assert.deepStrictEqual(cycle.repositoryPolls, [completion]);
-      assert.deepStrictEqual(cycle.failures, [prior, ciFailure]);
-      assert.deepStrictEqual(cycle.nextPollAt, nextPollAt);
-      const requestedBackoff = yield* Ref.get(deferred);
-      assert.deepStrictEqual(requestedBackoff, nextPollAt);
-      assert.strictEqual(
-        (yield* Ref.get(state.failureStreaks)).get(canonicalRepositoryName(repository))
-          ?.consecutiveFailures,
-        3,
-      );
-    }),
 );
 
 it.effect(
@@ -228,7 +159,7 @@ it.effect(
       };
       const deferred = yield* Ref.make(Option.none<DateTime.Utc>());
       const siblingFinding = LabelPreflightFinding.make({ ...finding, repository: sibling });
-      const cycle = yield* pollAll(watched, idleCi, state, {
+      const cycle = yield* pollAll(watched, state, {
         pollRepository: ({ repository: repo }) =>
           repo.name === repository
             ? Effect.fail(interrupted)
@@ -265,7 +196,7 @@ it.effect("asks for a GitHub access check once for a cycle with a refusal from G
     const requests = yield* Ref.make(0);
     const failures = yield* Ref.make<ReadonlyArray<RepositoryPollFailure>>([]);
     const cycle = () =>
-      pollAll(watched, idleCi, state, {
+      pollAll(watched, state, {
         pollRepository: ({ repository: repo }) =>
           Effect.map(Ref.get(failures), (found) => ({
             ...polled,
@@ -332,7 +263,7 @@ it.effect("asks for a GitHub access check when a repository poll fails with a re
   Effect.gen(function* () {
     const state = yield* makeState();
     const requests = yield* Ref.make(0);
-    yield* pollAll(watched, idleCi, state, {
+    yield* pollAll(watched, state, {
       pollRepository: ({ repository: repo }) =>
         repo.name === repository
           ? Effect.fail(

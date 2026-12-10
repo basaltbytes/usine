@@ -78,6 +78,7 @@ import { LabelReconciler } from "./label-reconciler.ts";
 import { OperatorConfiguration } from "./operator/configuration/configuration.ts";
 import { Operator, OperatorObservation } from "./operator/operator.ts";
 import { Orchestrator } from "./orchestrator.ts";
+import { CiReconciler } from "./ci/reconciler.ts";
 import { triggerConditionLayer } from "./trigger-condition.ts";
 import { workerEngineLayer } from "./worker-engine.ts";
 
@@ -346,6 +347,12 @@ export const runtimeLayer = (
       GitHubChecks.layer.pipe(Layer.provide(github), Layer.provide(externalHttpClientLayer)),
     ),
   );
+  // The core's CI reconcile, which runs in its own fiber whether or not the github plugin runs.
+  const ciReconciler = CiReconciler.layer.pipe(
+    Layer.provide(ci),
+    Layer.provide(dependencies),
+    Layer.provide(githubAccess),
+  );
   // Check runs of Loops that name one, posted with the App's shared token as each Run changes.
   const runChecks = RunChecks.layer.pipe(
     Layer.provide(dependencies),
@@ -408,6 +415,7 @@ export const runtimeLayer = (
         dependencies,
         triggers,
         ci,
+        ciReconciler,
         itemHistory,
         github,
         merges,

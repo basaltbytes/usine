@@ -1,5 +1,3 @@
-import { idleCiMonitor } from "./ci.ts";
-import type { CiMonitor } from "../../src/ci/ci.ts";
 import { CycleGeneration } from "@usine/core/cycle-budget";
 import { ConfigParser } from "@usine/config/parser";
 import { CursorStore } from "@usine/engine/cursor";
@@ -95,6 +93,7 @@ export const emptyCycleBudgets: CycleBudgets["Service"] = {
   reset: () => Effect.die("unused cycle reset"),
   close: () => Effect.die("unused cycle ask closure"),
   acknowledgeReset: () => Effect.die("unused cycle reset acknowledgement"),
+  markResetsSeen: () => Effect.void,
 };
 
 export const noCycleBudgets = Layer.succeed(CycleBudgets)(emptyCycleBudgets);
@@ -193,7 +192,6 @@ export const pollingTestLayer = (
   cursorStore: CursorStore["Service"] = forgetfulCursorStore,
   cycleBudgets: CycleBudgets["Service"] = emptyCycleBudgets,
   itemProjections: ItemProjectionReader["Service"] = noItemProjections,
-  ciMonitor: Layer.Layer<CiMonitor> = idleCiMonitor,
 ) => {
   const cursors = Layer.succeed(CursorStore)(cursorStore);
   const expressions = Layer.succeed(ExpressionEngine)({
@@ -254,7 +252,6 @@ export const pollingTestLayer = (
   return PollingTriggers.layer.pipe(
     Layer.provide(intakeLayer),
     Layer.provide(gitHubHostLayer(cursorStore)),
-    Layer.provide(ciMonitor),
     Layer.provide(dependencies),
   );
 };

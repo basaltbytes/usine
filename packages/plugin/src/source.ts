@@ -171,7 +171,11 @@ export interface TriggerIntake {
     stream: StreamName,
     repository: RepositoryName,
   ) => Effect.Effect<ReadonlyArray<ItemKey>, PluginError>;
-  /** The pending cycle-budget resets of the source's items. */
+  /**
+   * The pending cycle-budget resets of the source's items that the core has finished its own work
+   * on, such as admitting the CI fixes that a reset replayed. A reset that isn't returned yet is
+   * returned by a later read.
+   */
   readonly resets: Effect.Effect<ReadonlyArray<PendingReset>, PluginError>;
   /** Clears the resets whose items the source observed again, for their generation only. */
   readonly acknowledge: (resets: ReadonlyArray<PendingReset>) => Effect.Effect<void, PluginError>;

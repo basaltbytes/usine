@@ -766,8 +766,19 @@ const makeIntakes = Effect.gen(function* () {
       const registered = new Set(
         subscriptions.instance.config.repos.map(({ name }) => canonicalRepositoryName(name)),
       );
+      // A reset is handed to the source, or acknowledged for a repository that is no longer
+      // registered, once the core's CI reconcile has seen it, so that the CI fixes it replayed are
+      // admitted first.
       const pending = yield* budgets.pendingResets;
-      const unregistered = pending.filter(
+      const unseen = pending.filter(({ ciSeen }) => !ciSeen);
+      if (unseen.length > 0) {
+        yield* Effect.logDebug("Cycle budget resets wait for the CI reconcile", {
+          plugin,
+          itemKeys: unseen.map(({ itemKey }) => itemKey).join(", "),
+        });
+      }
+      const seen = pending.filter(({ ciSeen }) => ciSeen);
+      const unregistered = seen.filter(
         (reset) => !registered.has(canonicalRepositoryName(reset.repository)),
       );
       if (unregistered.length > 0) {
@@ -790,7 +801,7 @@ const makeIntakes = Effect.gen(function* () {
         );
       }
       return yield* Effect.forEach(
-        pending.filter((reset) => registered.has(canonicalRepositoryName(reset.repository))),
+        seen.filter((reset) => registered.has(canonicalRepositoryName(reset.repository))),
         (reset) =>
           projections.get(reset.itemKey).pipe(
             Effect.map((projection): PendingReset => ({
@@ -812,8 +823,9 @@ const makeIntakes = Effect.gen(function* () {
       yield* Effect.forEach(
         acknowledged,
         ({ item, repository, generation }) =>
+          // The intake hands out only resets that the CI reconcile has seen.
           budgets.acknowledgeReset(
-            CycleBudgetReset.make({ itemKey: item, repository, generation }),
+            CycleBudgetReset.make({ itemKey: item, repository, generation, ciSeen: true }),
           ),
         { discard: true },
       );

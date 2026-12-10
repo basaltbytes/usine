@@ -90,6 +90,12 @@ import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import { gitHubSourcesLayer } from "./support/sources.ts";
 import { fixedInstance } from "./support/current-instance.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
+import { CiReconciler } from "../src/ci/reconciler.ts";
+import { GitHubBackoff } from "../src/github-client/backoff.ts";
+import { GitHubTokenRecord } from "../src/github-client/token.ts";
+import { SourceFailures } from "../src/plugins/source/failures.ts";
+import type { SourceFailure } from "@usine/core/plugin";
+import { SourceStatus } from "../src/plugins/source/status.ts";
 import { CiMonitor } from "../src/ci/ci.ts";
 import { CiFixRecheck } from "../src/ci/fix-recheck.ts";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
@@ -679,88 +685,115 @@ it.live.each([
     ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("reports CI observation failures after a repository is removed from configuration", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const fixtureInstance = yield* instance;
-      const setup = yield* scenario(3600);
-      const removed = LoadedInstance.make({
-        ...fixtureInstance,
-        config: UsineConfig.make({ ...fixtureInstance.config, repos: [] }),
-      });
-      const failure = GitHubApiError.make({
-        operation: "read-ci-checks",
-        status: Option.some(403),
-        message: "GitHub returned HTTP status 403",
-      });
-      yield* Effect.gen(function* () {
-        const runId = yield* openWait(setup.timeoutSeconds);
-        const polling = yield* PollingTriggers;
-        yield* Ref.set(setup.observationFailure, Option.some(failure));
+it.live(
+  "reports a repository's failed CI reads under usine after the streak rule, after the repository is removed",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixtureInstance = yield* instance;
+        const setup = yield* scenario(3600);
+        const removed = LoadedInstance.make({
+          ...fixtureInstance,
+          config: UsineConfig.make({ ...fixtureInstance.config, repos: [] }),
+        });
+        const failure = GitHubApiError.make({
+          operation: "read-ci-checks",
+          status: Option.some(403),
+          message: "GitHub returned HTTP status 403",
+        });
+        yield* Effect.gen(function* () {
+          const runId = yield* openWait(setup.timeoutSeconds);
+          const ci = yield* CiReconciler;
+          const sourceFailures = yield* SourceFailures;
+          const backoff = yield* GitHubBackoff;
+          const reconciled = Effect.gen(function* () {
+            yield* ci.reconcile(Option.none());
+            return (yield* sourceFailures.current).flatMap(({ plugin, failure: reported }) =>
+              plugin === "usine" ? [reported] : [],
+            );
+          });
+          const expectReported = (expected: ReadonlyArray<SourceFailure>) =>
+            Effect.map(reconciled, (reported) => assert.deepStrictEqual(reported, expected));
+          yield* Ref.set(setup.observationFailure, Option.some(failure));
 
-        assert.deepStrictEqual((yield* polling.poll(removed)).failures, []);
+          yield* expectReported([]);
+          yield* expectReported([]);
+          const third = yield* reconciled;
+          assert.deepStrictEqual(
+            third.map(({ key, code, repository: named, cause }) => [key, code, named, cause]),
+            [
+              [
+                "ci:basaltbytes/usine",
+                "usine.ci_reconcile_failed",
+                Option.some(repository),
+                Option.some({
+                  _tag: "Refusal" as const,
+                  errorTag: "GitHubApiError",
+                  status: Option.some(403),
+                }),
+              ],
+            ],
+          );
+          assert.include(third[0]?.message ?? "", failure.operation);
+          yield* expectReported(third);
 
-        assert.deepStrictEqual((yield* polling.poll(removed)).failures, []);
-        const third = yield* polling.poll(removed);
-        assert.strictEqual(third.failures.length, 1);
-        assert.strictEqual(third.failures[0]?.repository, repository);
-        assert.strictEqual(third.failures[0]?.errorTag, "GitHubApiError");
-        assert.include(third.failures[0]?.message ?? "", failure.operation);
+          // A rate limit keeps the streak and the failure, and delays the instance's requests.
+          const now = yield* DateTime.now;
+          const retryAt = DateTime.add(now, { milliseconds: 50 });
+          yield* Ref.set(
+            setup.observationFailure,
+            Option.some(
+              GitHubRateLimitError.make({
+                operation: failure.operation,
+                message: "secondary rate limit",
+                retryAt,
+              }),
+            ),
+          );
+          yield* expectReported(third);
+          const until = yield* backoff.until;
+          assert.strictEqual(until, DateTime.toEpochMillis(retryAt));
+          yield* Ref.set(setup.observationFailure, Option.none());
 
-        assert.deepStrictEqual((yield* polling.poll(removed)).failures, third.failures);
+          yield* expectReported([]);
+          const engine = yield* RunEngine;
+          const waiting = yield* engine.inspect(runId);
+          assert.strictEqual(waiting.run.state._tag, "AwaitingCi");
 
-        yield* Ref.set(
-          setup.observationFailure,
-          Option.some(
-            GitHubRateLimitError.make({
-              operation: failure.operation,
-              message: "secondary rate limit",
-              retryAt: yield* DateTime.now,
-            }),
+          yield* Ref.set(setup.observationFailure, Option.some(failure));
+          yield* expectReported([]);
+          yield* expectReported([]);
+          const again = yield* reconciled;
+          assert.strictEqual(again.length, 1);
+          yield* Ref.set(setup.observationFailure, Option.none());
+          yield* Ref.set(
+            setup.observed,
+            CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
+          );
+
+          yield* expectReported([]);
+          const settled = yield* engine.inspect(runId);
+          assert.strictEqual(settled.run.state._tag, "Succeeded");
+          // Without a CI wait, the repository has no failure to report.
+          yield* expectReported([]);
+        }).pipe(
+          Effect.provide(
+            CiReconciler.layer.pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(
+                  SourceFailures.layer,
+                  SourceStatus.layer,
+                  GitHubBackoff.layer,
+                  GitHubTokenRecord.layer,
+                  Layer.succeed(CurrentInstance)(fixedInstance(removed)),
+                ),
+              ),
+              Layer.provideMerge(setup.runtime),
+            ),
           ),
         );
-        const paused = yield* polling.poll(removed);
-        assert.deepStrictEqual(
-          paused.failures.filter(({ errorTag }) => errorTag === "GitHubApiError"),
-          third.failures,
-        );
-        yield* Ref.set(setup.observationFailure, Option.none());
-
-        assert.deepStrictEqual((yield* polling.poll(removed)).failures, []);
-
-        const decodedValue9 = yield* (yield* RunEngine).inspect(runId);
-        assert.strictEqual(decodedValue9.run.state._tag, "AwaitingCi");
-
-        yield* Ref.set(setup.observationFailure, Option.some(failure));
-
-        assert.deepStrictEqual((yield* polling.poll(removed)).failures, []);
-
-        assert.deepStrictEqual((yield* polling.poll(removed)).failures, []);
-
-        assert.strictEqual((yield* polling.poll(removed)).failures.length, 1);
-        yield* Ref.set(setup.observationFailure, Option.none());
-        yield* Ref.set(
-          setup.observed,
-          CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
-        );
-
-        assert.deepStrictEqual((yield* polling.poll(removed)).failures, []);
-
-        const decodedValue14 = yield* (yield* RunEngine).inspect(runId);
-        assert.strictEqual(decodedValue14.run.state._tag, "Succeeded");
-
-        assert.deepStrictEqual((yield* polling.poll(removed)).failures, []);
-      }).pipe(
-        Effect.provide(
-          PollingTriggers.layer.pipe(
-            Layer.provide(gitHubHostOverStore),
-            Layer.provide(intakeLayer),
-            Layer.provideMerge(Layer.merge(setup.runtime, inertLabelReconcilerLayer)),
-          ),
-        ),
-      );
-    }),
-  ).pipe(Effect.provide(NodeServices.layer)),
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("polling an open CI wait releases response bodies across six simulated hours", () =>
@@ -2917,6 +2950,16 @@ const blockedFixInstance = (approval: "none" | "required") =>
 
 type CiScenario = Effect.Success<ReturnType<typeof scenario>>;
 
+/**
+ * Reconciles CI for `polled`, as the core's CI fiber does, then polls it, as the GitHub source
+ * does, so that the CI fixes replayed by a reset are admitted before the poll reads the reset.
+ */
+const pollAfterCi = (polled: LoadedInstance) =>
+  Effect.gen(function* () {
+    yield* (yield* CiMonitor).reconcile(polled, Option.none());
+    return yield* (yield* PollingTriggers).poll(polled);
+  });
+
 const withPolling = (setup: CiScenario) =>
   PollingTriggers.layer.pipe(
     Layer.provide(gitHubHostOverStore),
@@ -2943,7 +2986,7 @@ const resetBlockedCiFix = (setup: CiScenario, limited: LoadedInstance) =>
       receivedAt: yield* DateTime.now,
       payload: {},
     });
-    assert.deepStrictEqual((yield* (yield* PollingTriggers).poll(limited)).failures, []);
+    assert.deepStrictEqual((yield* pollAfterCi(limited)).failures, []);
     yield* budgets.reset(ask.id, answer);
     return { ask, blocked, answer };
   });
@@ -2988,7 +3031,7 @@ it.live.each(["CLOSED", "gone"] as const)(
           );
           yield* Ref.set(setup.itemState, state);
 
-          assert.deepStrictEqual((yield* (yield* PollingTriggers).poll(limited)).failures, []);
+          assert.deepStrictEqual((yield* pollAfterCi(limited)).failures, []);
           yield* answerResetAgain(setup, limited, reset, 1);
           const revoked = yield* engine.inspect(fixId.value);
           assert(revoked.run.state._tag === "Canceled");
@@ -3017,10 +3060,54 @@ it.live(
             }),
           );
 
-          assert.deepStrictEqual((yield* (yield* PollingTriggers).poll(limited)).failures, []);
+          assert.deepStrictEqual((yield* pollAfterCi(limited)).failures, []);
           yield* answerResetAgain(setup, limited, reset, 1);
           const fixId = yield* (yield* RunReader).runForEvent(DedupKey.make(reset.blocked.eventId));
           assert(Option.isNone(fixId));
+        }).pipe(Effect.provide(withPolling(setup)));
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "polling reads a cycle reset only after a CI reconcile has admitted the CI fix it replayed",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const limited = yield* blockedFixInstance("none");
+        const setup = yield* scenario(3600, limited);
+        yield* Effect.gen(function* () {
+          const budgets = yield* CycleBudgets;
+          const reader = yield* RunReader;
+          const polling = yield* PollingTriggers;
+          const reset = yield* resetBlockedCiFix(setup, limited);
+          const fixOf = reader.runForEvent(DedupKey.make(reset.blocked.eventId));
+
+          // No CI reconcile has run since the reset: the poll leaves it pending.
+          const before = yield* polling.poll(limited);
+          assert.deepStrictEqual(before.failures, []);
+          const unseen = yield* budgets.pendingResets;
+          assert.deepStrictEqual(
+            unseen.map(({ ciSeen }) => ciSeen),
+            [false],
+          );
+          const unadmitted = yield* fixOf;
+          assert(Option.isNone(unadmitted));
+
+          // The reconcile admits the replayed fix, then marks the reset seen.
+          yield* (yield* CiMonitor).reconcile(limited, Option.none());
+          const admitted = yield* fixOf;
+          assert(Option.isSome(admitted));
+          const seen = yield* budgets.pendingResets;
+          assert.deepStrictEqual(
+            seen.map(({ ciSeen }) => ciSeen),
+            [true],
+          );
+
+          const after = yield* polling.poll(limited);
+          assert.deepStrictEqual(after.failures, []);
+          const remaining = yield* budgets.pendingResets;
+          assert.deepStrictEqual(remaining, []);
         }).pipe(Effect.provide(withPolling(setup)));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
@@ -3036,7 +3123,7 @@ it.live("a cycle reset opens a replayed CI fix without a trigger label once it i
         const reader = yield* RunReader;
         const reset = yield* resetBlockedCiFix(setup, limited);
 
-        assert.deepStrictEqual((yield* (yield* PollingTriggers).poll(limited)).failures, []);
+        assert.deepStrictEqual((yield* pollAfterCi(limited)).failures, []);
         const fixId = yield* reader.runForEvent(DedupKey.make(reset.blocked.eventId));
         assert(Option.isSome(fixId));
         const waiting = yield* engine.inspect(fixId.value).pipe(
@@ -3087,7 +3174,7 @@ it.live("a cycle reset keeps a replayed CI fix queued while its loop is paused",
         const reset = yield* resetBlockedCiFix(setup, limited);
         yield* controls.pause(loop.name);
 
-        assert.deepStrictEqual((yield* (yield* PollingTriggers).poll(limited)).failures, []);
+        assert.deepStrictEqual((yield* pollAfterCi(limited)).failures, []);
         assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
         for (const pending of yield* budgets.pendingResets)
           yield* budgets.acknowledgeReset(pending);
@@ -3179,7 +3266,7 @@ it.live.each([
             yield* Ref.set(setup.snapshotFailure, Option.none());
             yield* engine.reconcile;
           } else {
-            const cycle = yield* (yield* PollingTriggers).poll(edited);
+            const cycle = yield* pollAfterCi(edited);
             assert.deepStrictEqual(cycle.failures, []);
           }
 
@@ -3540,7 +3627,6 @@ it.live("polling revokes an approval-waiting CI fix after green checks", () =>
       yield* Effect.gen(function* () {
         const engine = yield* RunEngine;
         const budgets = yield* CycleBudgets;
-        const polling = yield* PollingTriggers;
         yield* openWait(setup.timeoutSeconds, true);
         yield* Ref.set(
           setup.observed,
@@ -3558,7 +3644,7 @@ it.live("polling revokes an approval-waiting CI fix after green checks", () =>
             payload: {},
           }),
         );
-        assert.deepStrictEqual((yield* polling.poll(limited)).failures, []);
+        assert.deepStrictEqual((yield* pollAfterCi(limited)).failures, []);
         const reader = yield* RunReader;
         const fixId = yield* reader.runForEvent(DedupKey.make(blocked.eventId));
         assert(Option.isSome(fixId));
@@ -3575,7 +3661,7 @@ it.live("polling revokes an approval-waiting CI fix after green checks", () =>
           setup.observed,
           CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
         );
-        assert.deepStrictEqual((yield* polling.poll(limited)).failures, []);
+        assert.deepStrictEqual((yield* pollAfterCi(limited)).failures, []);
         yield* engine.reconcile;
         const revoked = yield* engine.inspect(fixId.value);
         assert.strictEqual(revoked.run.state._tag, "Canceled");

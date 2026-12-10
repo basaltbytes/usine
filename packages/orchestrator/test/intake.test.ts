@@ -306,7 +306,7 @@ describe("TriggerIntake", () => {
 
       yield* github.completed(repository);
       yield* github.contract.signal(repository);
-      yield* status.refreshed(gitHubPluginName);
+      yield* status.refreshed(gitHubPluginName, repository);
       const report = yield* status.report(gitHubPluginName);
       const read = report.repositories.get("basaltbytes/usine");
       assert(read !== undefined && Option.isSome(read.completedAt) && Option.isSome(read.signalAt));
@@ -315,7 +315,10 @@ describe("TriggerIntake", () => {
       assert.strictEqual(unreported.repositories.size, 0);
 
       const githubResets = yield* github.resets;
-      assert.strictEqual(githubResets.length, 1);
+      assert.deepStrictEqual(
+        githubResets.map(({ item }) => item),
+        [gitHubItemKey(repository, 28)],
+      );
       const scheduleResets = yield* schedule.resets;
       assert.deepStrictEqual(scheduleResets, []);
     }).pipe(
@@ -326,6 +329,13 @@ describe("TriggerIntake", () => {
             pendingResets: Effect.succeed([
               CycleBudgetReset.make({
                 itemKey: gitHubItemKey(repository, 28),
+                repository,
+                generation: CycleGeneration.make(1),
+                ciSeen: true,
+              }),
+              // No CI reconcile has seen this reset yet, so the source doesn't get it.
+              CycleBudgetReset.make({
+                itemKey: gitHubItemKey(repository, 29),
                 repository,
                 generation: CycleGeneration.make(1),
               }),
@@ -356,7 +366,7 @@ describe("TriggerIntake", () => {
       assert.deepStrictEqual(signalled, Option.some("1970-01-01T00:01:00.000Z"));
 
       yield* TestClock.adjust("1 minute");
-      yield* status.refreshed(gitHubPluginName);
+      yield* status.refreshed(gitHubPluginName, repository);
       yield* status.signal(schedulePluginName, repository);
       const refreshed = yield* hintAt;
       assert.deepStrictEqual(refreshed, Option.some("1970-01-01T00:02:00.000Z"));

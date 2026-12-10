@@ -2,7 +2,6 @@ import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { Harness } from "@usine/core/agent/brain";
 import { jsonKey } from "@usine/core/json-key";
-import { idleCiMonitor } from "./support/ci.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
 import { AgentFile } from "@usine/config/agent";
@@ -43,7 +42,6 @@ import {
   RepositoryNotModified,
 } from "@usine/github/polling";
 
-import { CiMonitor } from "../src/ci/ci.ts";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { attentionKey, partitionNeeds } from "../src/operator/attention.ts";
 import { CycleBudgetNeed } from "@usine/api/needs";
@@ -80,7 +78,7 @@ const instance = Effect.gen(function* () {
 });
 
 /**
- * Reads the GitHub source's pending resets, as a poll does after its CI reconcile, with only
+ * Reads the GitHub source's pending resets, as a poll does, with only
  * `registered` registered.
  */
 const readResetsRegistering = (registered: RepositoryName, budgets: CycleBudgets["Service"]) =>
@@ -106,6 +104,7 @@ const cycleBudgetReset = (name: string, number: number) =>
     itemKey: ItemKey.make(jsonKey(["github", name, number])),
     repository: RepositoryName.make(name),
     generation: 1,
+    ciSeen: true,
   });
 
 const issuePayload = (number: number, labels: ReadonlyArray<string> = []): IssuePayload => ({
@@ -197,6 +196,7 @@ describe("cycle reset polling", () => {
           itemKey: ItemKey.make("pr-72"),
           repository,
           generation: 1,
+          ciSeen: true,
         });
         const fixtureInstance = yield* instance;
         const polling = yield* PollingTriggers;
@@ -281,6 +281,7 @@ describe("cycle reset polling", () => {
         itemKey: storedIssue(72).itemKey,
         repository,
         generation: 1,
+        ciSeen: true,
       });
       const fixtureInstance = yield* instance;
       const polling = yield* PollingTriggers;
@@ -322,62 +323,50 @@ describe("cycle reset polling", () => {
     );
   });
 
-  it.effect("runs the CI reconcile before it acknowledges an unwatched repository's reset", () => {
-    let pending: ReadonlyArray<CycleBudgetReset> = [];
-    const seenByCi: Array<ReadonlyArray<CycleBudgetReset>> = [];
-    const budgets: CycleBudgets["Service"] = {
-      ...emptyCycleBudgets,
-      pendingResets: Effect.sync(() => pending),
-      acknowledgeReset: (value) =>
-        Effect.sync(() => {
-          pending = pending.filter((reset) => reset !== value);
-        }),
-    };
-    const recordingCiMonitor = Layer.succeed(CiMonitor)({
-      reconcile: () =>
-        Effect.sync(() => {
-          seenByCi.push(pending);
-          return { outcomes: [], failures: [], nextPollAt: Option.none() };
-        }),
-      applyLabelsAfterGreen: () => Effect.die("unused CI labels"),
-    });
-    const github: GitHubPolling["Service"] = {
-      itemLabels: () => Effect.die("unused item labels"),
-      baseRefHead: unmovedBaseRefHead,
-      missingIssues: () => Effect.succeed([]),
-      labels: () =>
-        Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
-      snapshot: () => Effect.die("no Item changed"),
-      changes: (_repository, cursor) =>
-        Effect.succeed(RepositoryNotModified.make({ cursor, nextPollAt: Option.none() })),
-    };
-    return Effect.gen(function* () {
-      const reset = yield* cycleBudgetReset("basaltbytes/retired", 7);
-      pending = [reset];
-      const fixtureInstance = yield* instance;
-      const polling = yield* PollingTriggers;
+  it.effect(
+    "acknowledges an unwatched repository's reset once the CI reconcile has seen it",
+    () => {
+      let pending: ReadonlyArray<CycleBudgetReset> = [];
+      const budgets: CycleBudgets["Service"] = {
+        ...emptyCycleBudgets,
+        pendingResets: Effect.sync(() => pending),
+        acknowledgeReset: (value) =>
+          Effect.sync(() => {
+            pending = pending.filter((reset) => reset.itemKey !== value.itemKey);
+          }),
+      };
+      const github: GitHubPolling["Service"] = {
+        itemLabels: () => Effect.die("unused item labels"),
+        baseRefHead: unmovedBaseRefHead,
+        missingIssues: () => Effect.succeed([]),
+        labels: () =>
+          Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
+        snapshot: () => Effect.die("no Item changed"),
+        changes: (_repository, cursor) =>
+          Effect.succeed(RepositoryNotModified.make({ cursor, nextPollAt: Option.none() })),
+      };
+      return Effect.gen(function* () {
+        const seen = yield* cycleBudgetReset("basaltbytes/retired", 7);
+        const unseen = CycleBudgetReset.make({ ...seen, ciSeen: false });
+        pending = [unseen];
+        const fixtureInstance = yield* instance;
+        const polling = yield* PollingTriggers;
 
-      const cycle = yield* polling.poll(fixtureInstance);
+        yield* polling.poll(fixtureInstance);
+        // No CI reconcile has admitted the CI fixes that the reset replayed yet.
+        assert.deepStrictEqual(pending, [unseen]);
 
-      assert.deepStrictEqual(cycle.failures, []);
-      // The CI reconcile still saw the reset, so it admitted the CI fixes the reset replayed.
-      assert.deepStrictEqual(seenByCi, [[reset]]);
-      assert.deepStrictEqual(pending, []);
-    }).pipe(
-      Effect.provide(
-        pollingTestLayer(
-          github,
-          [],
-          undefined,
-          undefined,
-          memoryCursorStore().store,
-          budgets,
-          undefined,
-          recordingCiMonitor,
+        pending = [seen];
+        const cycle = yield* polling.poll(fixtureInstance);
+        assert.deepStrictEqual(cycle.failures, []);
+        assert.deepStrictEqual(pending, []);
+      }).pipe(
+        Effect.provide(
+          pollingTestLayer(github, [], undefined, undefined, memoryCursorStore().store, budgets),
         ),
-      ),
-    );
-  });
+      );
+    },
+  );
 
   it.effect("keeps the resets of a watched repository whose name differs in case", () => {
     let pending: ReadonlyArray<CycleBudgetReset> = [];
@@ -506,6 +495,7 @@ describe("cycle reset polling", () => {
         itemKey: storedIssue(72).itemKey,
         repository,
         generation: 1,
+        ciSeen: true,
       });
       pending = [reset];
       const fixtureInstance = yield* instance;
@@ -668,7 +658,6 @@ it.live(
         PollingTriggers.layer.pipe(
           Layer.provide(gitHubHostOverStore),
           Layer.provide(intakeLayer),
-          Layer.provide(idleCiMonitor),
           Layer.provide(dependencies),
         ),
       );
@@ -764,7 +753,10 @@ it.live(
         const stale = yield* Fiber.join(inFlight);
         assert.strictEqual(stale.submissions[0]?._tag, "Ignored");
 
-        assert.strictEqual((yield* budgets.pendingResets).length, 1);
+        const resets = yield* budgets.pendingResets;
+        assert.strictEqual(resets.length, 1);
+        // The core's CI reconcile has its turn before polling reads the reset.
+        yield* budgets.markResetsSeen(resets);
         const updated = yield* makeLoop("Updated task {{ item.number }}.", "required");
         const decodedValue4 = yield* withLoop(updated);
         const noMatch = yield* polling.poll(decodedValue4);

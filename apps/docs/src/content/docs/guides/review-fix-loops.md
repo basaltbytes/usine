@@ -76,11 +76,13 @@ When the reviewer reports findings, `act-on-findings` runs. After the developer 
 
 ## CI wait behavior
 
+usine reads CI of the pull requests that wait for it every [`settings.poll_interval`](/reference/configuration/settings/) seconds, and at once for a repository when GitHub tells usine that it changed. These reads don't depend on the GitHub plugin: CI waits complete while the plugin restarts. When the reads of a repository's CI fail three times in a row, **Needs attention** shows **CI of acme/api not read** until a read succeeds.
+
 - **Pushed head verification**: usine verifies that the open pull request's head matches the commit pushed by the attempt. A newer push supersedes the active wait; merging the pull request ends the wait as passed, and closing it without merging cancels the run.
 - **Merge conflicts**: GitHub does not run pull request checks on conflicting branches. When the recorded head has no checks and reports `CONFLICTING`, usine starts the fix loop with instructions to resolve conflicts and push.
 - **Timeouts and partial GitHub Actions runs**: If checks do not finish before the timeout, or if GitHub Actions concludes a workflow run as `failure` or `cancelled` while leaving jobs queued or without any failed job, the wait fails in **Needs attention** as an infrastructure failure rather than triggering a developer fix loop. The diagnostic lists pending or incomplete workflow runs and job durations so you can rerun them or push a new commit.
 - **Queued CI fixes**: CI fixes bypass the fix loop's `if` condition and remain eligible as long as the pull request is open at the failed head (or conflicting with no checks). A newer push or passing checks revoke queued fixes automatically; pausing the fix loop keeps them queued until you resume it.
-- **Cycle budget resets**: If a loop exhausts its cycle budget, resetting the budget from **Overview** replays blocked CI fixes using the fix loop's current agent, approval, permissions, labels, and CI policy.
+- **Cycle budget resets**: If a loop exhausts its cycle budget, resetting the budget from **Overview** replays blocked CI fixes using the fix loop's current agent, approval, permissions, labels, and CI policy. The next CI read admits the replayed fixes before GitHub polling reads the item again.
 
 ### Apply the CI labels after a rerun
 

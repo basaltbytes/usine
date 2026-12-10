@@ -1,6 +1,5 @@
 import { jsonKey } from "@usine/core/json-key";
 import { ChangeBus } from "@usine/core/changes";
-import { CiMonitor } from "../../../../ci/ci.ts";
 import { GitHubAccess } from "../../../../github-access/github-access.ts";
 import type { DeclaredLabel } from "@usine/config/label";
 import type { LoadedInstance } from "@usine/config/instance";
@@ -54,7 +53,8 @@ import {
   type RepositoryCycle,
   repositoryFailureLogFields,
 } from "./cycle.ts";
-import type { PollFailureStreak } from "./failure-streaks.ts";
+import type { FailureStreak } from "@usine/github/failure-streaks";
+import type { RepositoryPollFailure } from "@usine/api/needs";
 import { pollAll } from "./poll-all.ts";
 import { changedItem, FailingItem } from "./evaluation-failures.ts";
 import { evaluateChangedItem } from "./item-cycle.ts";
@@ -211,7 +211,6 @@ export class PollingTriggers extends Context.Service<
     PollingTriggers,
     Effect.gen(function* () {
       const bus = yield* ChangeBus;
-      const ci = yield* CiMonitor;
       const cursors = yield* PluginCursors;
       const failures = yield* PluginFailures;
       const reports = yield* GitHubPollReports;
@@ -230,7 +229,9 @@ export class PollingTriggers extends Context.Service<
       const latest = yield* Effect.flatMap(reports.latest, Ref.make);
       // Kept across cycles, so a repository whose poll fails keeps its last completion time.
       const completedPolls = yield* Ref.make<ReadonlyMap<string, RepositoryPoll>>(new Map());
-      const failureStreaks = yield* Ref.make<ReadonlyMap<string, PollFailureStreak>>(new Map());
+      const failureStreaks = yield* Ref.make<
+        ReadonlyMap<string, FailureStreak<RepositoryPollFailure>>
+      >(new Map());
       const hints = yield* ItemHints;
       const ownership = yield* Semaphore.make(1);
       // A failing Item is fetched again only on its repository's first completed cycle in a process
@@ -577,14 +578,13 @@ export class PollingTriggers extends Context.Service<
           const resolved = (yield* resolveTriggerLoops(instance)).filter(
             ({ loop }) => !paused.has(loop.name),
           );
-          const ciCycle = yield* ci.reconcile(instance, Option.none());
-          // After the CI reconcile, which rechecks the CI fixes replayed by the resets pending when
-          // it starts. The read also acknowledges the resets of unregistered repositories.
+          // The intake returns the resets that the core's CI reconcile has seen, so the CI fixes
+          // they replayed are admitted first. The read also acknowledges the resets of unregistered
+          // repositories.
           const resets = yield* readResets(intake);
           const watched = watchedRepositories(instance, resolved, intake, resets);
           const cycle = yield* pollAll(
             watched,
-            ciCycle,
             { latest, completedPolls, failureStreaks },
             { pollRepository, defer: hints.defer, publish: bus.publish, refused },
           );
@@ -639,9 +639,6 @@ export class PollingTriggers extends Context.Service<
             });
             return;
           }
-          const ciCycle = yield* ci.reconcile(instance, Option.some(hint.repository));
-          yield* hints.defer(ciCycle.nextPollAt);
-          if (Option.isSome(ciCycle.nextPollAt)) return;
           if (Option.isNone(hint.item)) {
             const cycle = yield* pollRepository(watched).pipe(
               Effect.catchTag("InterruptedRepositoryCycle", (failure) =>
