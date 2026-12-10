@@ -8,9 +8,12 @@ import { test } from "node:test";
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const probePlugin = `packages/plugin-probe-${process.pid}`;
 
-/** Lints `source` as a file in `folder`, which is created for the probe when it doesn't exist. */
+/**
+ * Lints `source` as an `.mjs` file in `folder`, which is created for the probe when it doesn't
+ * exist. A package's build compiles no `.mjs` file of its `src` folder.
+ */
 const lint = (folder, source) => {
-  const probe = join(root, folder, `plugin-import-probe-${process.pid}.ts`);
+  const probe = join(root, folder, `plugin-import-probe-${process.pid}.mjs`);
   const created = mkdirSync(dirname(probe), { recursive: true });
   writeFileSync(probe, source, { flag: "wx" });
   try {
