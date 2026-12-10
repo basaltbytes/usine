@@ -187,9 +187,13 @@ export const loopFlowResponses = async (
           number: head,
         };
   };
-  // Registered first, so every route below takes precedence: no request leaves the test.
-  await page.route("**/api/**", (route) =>
-    route.fulfill({ status: 404, json: { error: "NotFound", message: "Not in this test" } }),
+  // Registered first, so every route below takes precedence: no request leaves the test. It matches
+  // the path, not a `**/api/**` glob, which would also catch module URLs such as
+  // `/@fs/…/packages/api/dist/…` and fail the imports of later test files on this page.
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    (route) =>
+      route.fulfill({ status: 404, json: { error: "NotFound", message: "Not in this test" } }),
   );
   await page.route("**/api/auth/session", (route) =>
     route.fulfill({
