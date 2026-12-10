@@ -583,7 +583,16 @@ const makeIntakes = Effect.gen(function* () {
           ? yield* readBoardLanes(boardRepository(subscriptions.instance.config, repository.name))
           : Option.none(),
         labels: stream.labels
-          ? yield* Effect.option(labelsReader(stream.name, payload))
+          ? yield* labelsReader(stream.name, payload).pipe(
+              Effect.tapError((error) =>
+                Effect.logWarning("Could not read the item's labels; its run gets no lane", {
+                  ...fields,
+                  stream: stream.name,
+                  message: error.message,
+                }),
+              ),
+              Effect.option,
+            )
           : Option.none(),
         stream,
         approvalNotes: approvalNotes(subscription, payload),
@@ -658,7 +667,7 @@ const makeIntakes = Effect.gen(function* () {
         ) {
           // The item hasn't changed since the loop became subscribed, and the loop doesn't
           // backfill: it evaluates the item when the item next changes.
-          yield* Effect.logDebug("Item last changed before its loop was subscribed; skipped", {
+          yield* Effect.logInfo("Item last changed before its loop was subscribed; skipped", {
             plugin,
             repository: observation.repository,
             loop: loop.name,

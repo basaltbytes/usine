@@ -1,5 +1,5 @@
 import { jsonKey } from "@usine/core/json-key";
-import type { PluginName, SourceFailureCause } from "@usine/core/plugin";
+import type { PluginName, SourceFailure, SourceFailureCause } from "@usine/core/plugin";
 import { Match, Option } from "effect";
 import type { RefusalFacts } from "../github-access/github-access.ts";
 import type { PluginSourceFailure } from "../plugins/source-failures.ts";
@@ -33,20 +33,45 @@ const refusalFacts = ({
 /**
  * Returns whether an entry among `needs` explains a need: a source failure whose `Failure` cause
  * names another failure of the same plugin among `needs`, or whose `Refusal` cause a GitHub access
- * or GitHub token entry among `needs` explains. A cause that `needs` doesn't hold explains nothing.
+ * or GitHub token entry among `needs` explains. A cause that `needs` doesn't hold explains nothing,
+ * and neither does a `Failure` cause that leads back to the need, so every failure on a cycle of
+ * causes stays shown.
  */
 const explainedBy = (needs: ReadonlyArray<NeedView>): ((need: NeedView) => boolean) => {
-  const listed = new Set(
+  const failures = new Map(
     needs.flatMap((need) =>
-      need._tag === "SourceFailureNeed" ? [listedKey(need.source, need.failure.key)] : [],
+      need._tag === "SourceFailureNeed"
+        ? [[listedKey(need.source, need.failure.key), need.failure] as const]
+        : [],
     ),
   );
+  /** The listed failure of `source` that `failure`'s `Failure` cause names, if any. */
+  const causeOf = (source: PluginName, failure: SourceFailure) =>
+    Option.flatMap(failure.cause, (cause) =>
+      cause._tag === "Failure" && failures.has(listedKey(source, cause.key))
+        ? Option.some(listedKey(source, cause.key))
+        : Option.none(),
+    );
+  /** Whether following `Failure` causes from `start` comes back to `start`. */
+  const onCycle = (source: PluginName, start: string) => {
+    const visited = new Set<string>();
+    let next = Option.some(start);
+    while (Option.isSome(next) && !visited.has(next.value)) {
+      visited.add(next.value);
+      const failure = failures.get(next.value);
+      next = failure === undefined ? Option.none() : causeOf(source, failure);
+      if (Option.contains(next, start)) return true;
+    }
+    return false;
+  };
   const refusals = refusalsExplainedBy(needs);
   return (need) =>
     need._tag === "SourceFailureNeed" &&
     Option.exists(need.failure.cause, (cause) =>
       Match.valueTags(cause, {
-        Failure: ({ key }) => key !== need.failure.key && listed.has(listedKey(need.source, key)),
+        Failure: () =>
+          Option.isSome(causeOf(need.source, need.failure)) &&
+          !onCycle(need.source, listedKey(need.source, need.failure.key)),
         Refusal: (refusal) =>
           Option.exists(refusals, (explains) =>
             explains(refusalFacts(refusal), need.failure.repository),

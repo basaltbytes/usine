@@ -7,7 +7,7 @@ import { Context, Effect, Layer, Option, Ref, Schema } from "effect";
 import { HostServices, hostService } from "../../src/plugins/host-services.ts";
 import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
 import { bundledPluginRegistry } from "../../src/runtime.ts";
-import { pingStream, testPlugin } from "./support.ts";
+import { pingStream, testPlugin, unreachableMessage } from "./support.ts";
 
 class Echo extends Context.Service<Echo, { readonly echo: string }>()(
   "@usine/orchestrator/test/plugins/registry.test/Echo",
@@ -116,6 +116,23 @@ describe("PluginRegistry", () => {
         code.message,
         "The message code beta.unreachable of alpha doesn't start with alpha.",
       );
+    }),
+  );
+
+  it.effect("refuses two catalog entries with the same code", () =>
+    Effect.gen(function* () {
+      const refused = yield* refusal([
+        testPlugin("alpha", {
+          messages: [
+            unreachableMessage("alpha.unreachable"),
+            unreachableMessage("alpha.unreachable"),
+          ],
+        }),
+      ]);
+      assert.deepStrictEqual(refused, {
+        plugin: "alpha",
+        message: "Two catalog entries of alpha have the code alpha.unreachable",
+      });
     }),
   );
 

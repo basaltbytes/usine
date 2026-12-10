@@ -27,7 +27,12 @@ import {
   gitHubSourceStreams,
 } from "../src/plugins/bundled/github/source.ts";
 import { issueStream } from "../src/plugins/bundled/github/streams.ts";
-import { schedulePluginName, scheduleHandlers } from "../src/plugins/bundled/schedule/source.ts";
+import {
+  scheduleHandlers,
+  schedulePluginName,
+  scheduleSourceStreams,
+} from "../src/plugins/bundled/schedule/source.ts";
+import { scheduleStream } from "../src/plugins/bundled/schedule/streams.ts";
 import {
   evaluationFailureKey,
   type IntakeInstance,
@@ -359,6 +364,71 @@ describe("TriggerIntake", () => {
       assert.deepStrictEqual(refreshed, Option.some("1970-01-01T00:02:00.000Z"));
     }).pipe(Effect.provide(SourceStatus.layer)),
   );
+
+  it.effect("revokes no queued run of a schedule loop when a tick doesn't match it", () => {
+    const { submitted, runs: claiming } = claimingRuns();
+    const revoked: Array<readonly [LoopName, ItemKey]> = [];
+    const runs = unusedRunEngine({
+      submit: claiming.submit,
+      revoke: (loop, item) =>
+        Effect.sync(() => {
+          revoked.push([loop, item]);
+          return [RunId.make("run-queued")];
+        }),
+    });
+    const scheduleLoop = (name: string, condition: string) =>
+      LoopFile.make({
+        name: LoopNameSchema.make(name),
+        trigger: Trigger.make({
+          on: scheduleStream.name,
+          if: Source.make(condition),
+          settings: { cron: "0 9 * * *", tz: "UTC" },
+        }),
+        selector: Option.none(),
+        approval: "none",
+        step: StepName.make("run"),
+        agent: agent.name,
+        body: PromptTemplate.make("Run maintenance."),
+      });
+    return Effect.gen(function* () {
+      const intakes = yield* TriggerIntakes;
+      const current = yield* subscriptions([
+        scheduleLoop("nightly", "true"),
+        scheduleLoop("weekly", "false"),
+      ]);
+      const subscribed = yield* intakes.reconcile(
+        schedulePluginName,
+        scheduleSourceStreams,
+        current,
+      );
+      const intake = intakes.make(schedulePluginName, scheduleHandlers, subscribed);
+      const result = yield* intake.observe({
+        stream: scheduleStream.name,
+        repository,
+        item: ItemKey.make('["github","basaltbytes/usine"]'),
+        cycleGeneration: CycleGeneration.make(0),
+        payload: {
+          tick: {
+            scheduledAt: "2026-08-31T09:00:00.000Z",
+            scheduledAtLocal: "2026-08-31T09:00:00.000+00:00[UTC]",
+            cron: "0 9 * * *",
+            tz: "UTC",
+          },
+        },
+        changedAt: Option.none(),
+        fingerprint: [repository, "2026-08-31T09:00:00.000Z"],
+        revision: Option.none(),
+        loops: Option.none(),
+        revokeScope: "all",
+      });
+      assert.deepStrictEqual(
+        submitted.map(({ loop }) => loop),
+        ["nightly"],
+      );
+      assert.deepStrictEqual(revoked, []);
+      assert.strictEqual(result.revokedRuns, 0);
+    }).pipe(Effect.provide(intakeTestLayer({ budgets: emptyCycleBudgets, runs })));
+  });
 
   it.effect("refuses an observation on an unregistered stream", () =>
     Effect.gen(function* () {

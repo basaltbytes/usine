@@ -166,13 +166,14 @@ export interface Recorded {
 
 /**
  * Provides the registry of `plugins`, the supervisor and the sources' handlers, over an engine that
- * records each submission, in-memory cursors, the CEL engine and the parser, `instance`, and the
- * optional host services `services`.
+ * records each submission, in-memory cursors, the CEL engine and the parser, `instance`, the
+ * optional host services `services`, and `http`, which by default fails every request.
  */
 export const supervisedRuntime = (
   plugins: ReadonlyArray<AnyPlugin>,
   instance: LoadedInstance,
   services: ReadonlyArray<HostServiceEntry> = [],
+  http: Layer.Layer<HttpClient.HttpClient> = Layer.succeed(HttpClient.HttpClient, unreachable),
 ) => {
   const submitted: Array<Submission> = [];
   const runs = unusedRunEngine({
@@ -217,7 +218,7 @@ export const supervisedRuntime = (
       Layer.mergeAll(
         PluginSettingsSource.empty,
         Layer.succeed(CursorStore)(memoryCursorStore().store),
-        Layer.succeed(HttpClient.HttpClient, unreachable),
+        http,
         fixedInstanceLayer(instance),
         loopControlLayer(),
       ),

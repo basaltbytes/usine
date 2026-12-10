@@ -265,6 +265,32 @@ describe("Bundled streams", () => {
     }).pipe(Effect.provide(parserLayer)),
   );
 
+  it.effect("rejects a schedule loop with a misspelled setting instead of running it in UTC", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const failure = yield* parser
+        .parseLoopFile(
+          InstancePath.make("loops/paris-schedule.md"),
+          [
+            "---",
+            "trigger:",
+            "  on: schedule",
+            "  if: 'true'",
+            "  cron: '0 9 * * *'",
+            "  timezone: Europe/Paris",
+            "agent: developer",
+            "---",
+            "Run scheduled maintenance.",
+          ].join("\n"),
+        )
+        .pipe(Effect.flip);
+
+      expect(failure.stage).toBe("schema");
+      expect(failure.details?.map(({ path }) => path)).toEqual([["trigger", "timezone"]]);
+      expect(failure.message).toContain("Expected no excess property");
+    }).pipe(Effect.provide(parserLayer)),
+  );
+
   it.effect("selects App-set labels for approval in pr loops and checks provenance fields", () =>
     Effect.gen(function* () {
       const engine = yield* ExpressionEngine;

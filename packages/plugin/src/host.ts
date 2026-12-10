@@ -2,7 +2,7 @@ import type { CursorKey } from "@usine/core/cursor";
 import type { MessageEntry } from "@usine/core/message";
 import { SourceFailure } from "@usine/core/plugin";
 import { type Brand, Context, Effect, Option, type Redacted, Schema, Struct } from "effect";
-import { HttpClient, HttpClientError } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 import { PluginError } from "./error.ts";
 
 /**
@@ -26,17 +26,30 @@ export const allowsHost = (egress: ReadonlyArray<HostPattern>, host: string): bo
   );
 };
 
+/** The most redirects that a client from {@link restrictEgress} follows for one request. */
+const MAX_REDIRECTS = 10;
+
 /**
  * Returns a client that sends a request to a host of `egress` through `client`, and fails any
  * other request with a `TransportError` before it leaves the process.
+ *
+ * The returned client follows redirects itself, up to 10 per request, and checks the host of each
+ * `Location` before it sends the next request, so a redirect can't carry the request's headers
+ * outside `egress`. It tells `fetch` not to follow redirects with `FetchHttpClient.RequestInit`;
+ * `client` must not follow redirects in any other way.
  */
 export const restrictEgress = (
   client: HttpClient.HttpClient,
   egress: ReadonlyArray<HostPattern>,
 ): HttpClient.HttpClient =>
-  HttpClient.make((request, url) =>
+  HttpClient.make((request, url, _signal, fiber) =>
     allowsHost(egress, url.hostname)
-      ? client.execute(request)
+      ? client.execute(request).pipe(
+          Effect.provideService(FetchHttpClient.RequestInit, {
+            ...Context.getOrUndefined(fiber.context, FetchHttpClient.RequestInit),
+            redirect: "manual",
+          }),
+        )
       : Effect.logWarning("Refused a plugin request outside its egress", {
           host: url.hostname,
         }).pipe(
@@ -51,7 +64,7 @@ export const restrictEgress = (
             ),
           ),
         ),
-  );
+  ).pipe(HttpClient.followRedirects(MAX_REDIRECTS));
 
 /** The ID of a secret that a plugin declares, such as `token`. */
 export const SecretId = Schema.String.check(

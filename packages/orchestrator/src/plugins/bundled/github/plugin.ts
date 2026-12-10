@@ -58,7 +58,7 @@ const gitHubSource = Layer.effect(
         Effect.orElseSucceed(Option.none),
       );
       if (Option.isNone(number) || Option.isNone(stored)) {
-        yield* Effect.logDebug("Hinted item unknown; refreshing its repository", {
+        yield* Effect.logInfo("Hinted item unknown; refreshing its repository", {
           repository: hint.repository,
           item: hint.item,
         });

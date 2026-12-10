@@ -2,7 +2,7 @@ import { labelsForRepository } from "@usine/config/project";
 import type { Source } from "@usine/core/expression";
 import type { GitHubLabelName } from "@usine/core/label";
 import { InvalidItemLabelsError } from "@usine/core/label";
-import type { PluginName, StreamName } from "@usine/core/plugin";
+import { PluginName, StreamName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
 import { CursorStore } from "@usine/engine/cursor";
 import { LoopControl } from "@usine/engine/loop-control";
@@ -57,15 +57,18 @@ export const SourceHandler = Schema.Literals(["current", "labels", "approval", "
 export type SourceHandler = typeof SourceHandler.Type;
 
 /**
- * A call into a plugin's handler that gave no answer: its plugin isn't running or has no such
- * handler (`unavailable`), or the handler timed out, failed, or died. The supervisor reports the
- * last three as a failure of the plugin.
+ * A call into a plugin's handler that gave no answer: no plugin declares the stream, its plugin
+ * isn't running, or it has no such handler (`unavailable`), or the handler timed out, failed, or
+ * died. The supervisor reports the last three as a failure of the plugin.
  */
 export class SourceHandlerError extends Schema.TaggedError<
   SourceHandlerError,
   Brand.Brand<"@usine/orchestrator/plugins/supervisor/SourceHandlerError">
 >()("SourceHandlerError", {
-  plugin: Schema.String,
+  /** The plugin whose handler was called; `None` when no plugin declares `stream`. */
+  plugin: Schema.Option(PluginName),
+  /** The stream that the caller named; `None` for a call addressed to a plugin. */
+  stream: Schema.Option(StreamName),
   handler: SourceHandler,
   reason: Schema.Literals(["unavailable", "timeout", "failure", "defect"]),
   message: Schema.String,
@@ -98,6 +101,18 @@ interface HandlerFailure {
   readonly handler: SourceHandler;
   readonly reason: string;
 }
+
+/**
+ * What a synchronous handler did, for the supervisor's own fiber to record: it failed, or it
+ * answered after it had failed.
+ */
+type HandlerOutcome =
+  | ({ readonly _tag: "Failed" } & HandlerFailure)
+  | {
+      readonly _tag: "Recovered";
+      readonly plugin: PluginName;
+      readonly handler: SourceHandler;
+    };
 
 /** Returns a sentence for the first failure or defect in `cause`. */
 const reasonOf = (cause: Cause.Cause<unknown>): string => {
@@ -162,6 +177,13 @@ interface RunningPlugin {
   readonly source: Option.Option<TriggerSource>;
 }
 
+/** The `unavailable` error of a call to `handler` of the plugin or stream that `target` names. */
+const unavailable = (
+  target: Pick<SourceHandlerError, "plugin" | "stream">,
+  handler: SourceHandler,
+  message: string,
+) => SourceHandlerError.make({ ...target, handler, reason: "unavailable", message });
+
 const isPluginError = Schema.is(PluginError);
 
 const toPluginError = (error: { readonly message: string }): PluginError =>
@@ -176,7 +198,9 @@ const makeSources = Effect.gen(function* () {
   const failures = yield* SourceFailures;
   const status = yield* SourceStatus;
   const running = new Map<PluginName, RunningPlugin>();
-  const handlerFailures = yield* Queue.unbounded<HandlerFailure>();
+  const handlerOutcomes = yield* Queue.unbounded<HandlerOutcome>();
+  // The plugins whose approval handler failed and hasn't answered since.
+  const failedApprovals = new Set<PluginName>();
 
   const reportHandlerFailure = Effect.fn("PluginSupervisor.reportHandlerFailure")(function* ({
     plugin,
@@ -216,7 +240,13 @@ const makeSources = Effect.gen(function* () {
         }
         const message = `it didn't answer within ${Duration.format(HANDLER_TIMEOUT)}`;
         yield* reportHandlerFailure({ plugin, handler, reason: message });
-        return yield* SourceHandlerError.make({ plugin, handler, reason: "timeout", message });
+        return yield* SourceHandlerError.make({
+          plugin: Option.some(plugin),
+          stream: Option.none(),
+          handler,
+          reason: "timeout",
+          message,
+        });
       }
       const failure = Cause.findErrorOption(exit.cause);
       if (Option.isSome(failure) && isAnswer(failure.value))
@@ -224,29 +254,44 @@ const makeSources = Effect.gen(function* () {
       const message = reasonOf(exit.cause);
       yield* reportHandlerFailure({ plugin, handler, reason: message });
       return yield* SourceHandlerError.make({
-        plugin,
+        plugin: Option.some(plugin),
+        stream: Option.none(),
         handler,
         reason: Option.isSome(failure) ? "failure" : "defect",
         message,
       });
     });
 
-  const unavailable = (plugin: string, handler: SourceHandler, message: string) =>
-    SourceHandlerError.make({ plugin, handler, reason: "unavailable", message });
-
   /** The running source of the plugin that declares `stream`. */
   const sourceOf = (stream: StreamName, handler: SourceHandler) =>
     Option.match(registry.owner(stream), {
-      onNone: () => Effect.fail(unavailable(stream, handler, `No plugin declares ${stream}`)),
-      onSome: (plugin) => runningSource(plugin.name, handler),
+      onNone: () =>
+        Effect.fail(
+          unavailable(
+            { plugin: Option.none(), stream: Option.some(stream) },
+            handler,
+            `No plugin declares ${stream}`,
+          ),
+        ),
+      onSome: (plugin) => runningSource(plugin.name, handler, Option.some(stream)),
     });
 
-  const runningSource = (plugin: PluginName, handler: SourceHandler) =>
+  const runningSource = (
+    plugin: PluginName,
+    handler: SourceHandler,
+    stream: Option.Option<StreamName> = Option.none(),
+  ) =>
     Option.match(
       Option.flatMap(Option.fromUndefinedOr(running.get(plugin)), ({ source }) => source),
       {
         onNone: () =>
-          Effect.fail(unavailable(plugin, handler, `The ${plugin} plugin isn't running`)),
+          Effect.fail(
+            unavailable(
+              { plugin: Option.some(plugin), stream },
+              handler,
+              `The ${plugin} plugin isn't running`,
+            ),
+          ),
         onSome: (source) => Effect.succeed({ plugin, source }),
       },
     );
@@ -266,7 +311,13 @@ const makeSources = Effect.gen(function* () {
     hint: RefreshHint,
   ) {
     const plugin = yield* Effect.fromOption(registry.owner(stream)).pipe(
-      Effect.mapError(() => unavailable(stream, "refresh", `No plugin declares ${stream}`)),
+      Effect.mapError(() =>
+        unavailable(
+          { plugin: Option.none(), stream: Option.some(stream) },
+          "refresh",
+          `No plugin declares ${stream}`,
+        ),
+      ),
     );
     yield* refresh(plugin.name, hint);
   });
@@ -282,7 +333,13 @@ const makeSources = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan({ stream: item.stream, item: item.item });
     const { plugin, source } = yield* sourceOf(item.stream, "current");
     const read = yield* Effect.fromOption(source.current).pipe(
-      Effect.mapError(() => unavailable(plugin, "current", `${plugin} has no current handler`)),
+      Effect.mapError(() =>
+        unavailable(
+          { plugin: Option.some(plugin), stream: Option.some(item.stream) },
+          "current",
+          `${plugin} has no current handler`,
+        ),
+      ),
     );
     return yield* supervised(plugin, "current", read(item));
   });
@@ -294,7 +351,13 @@ const makeSources = Effect.gen(function* () {
     Effect.gen(function* () {
       const { plugin, source } = yield* sourceOf(stream, "labels");
       const read = yield* Effect.fromOption(source.labels).pipe(
-        Effect.mapError(() => unavailable(plugin, "labels", `${plugin} has no labels handler`)),
+        Effect.mapError(() =>
+          unavailable(
+            { plugin: Option.some(plugin), stream: Option.some(stream) },
+            "labels",
+            `${plugin} has no labels handler`,
+          ),
+        ),
       );
       return yield* supervised(
         plugin,
@@ -317,9 +380,15 @@ const makeSources = Effect.gen(function* () {
     );
     if (Option.isNone(approval)) return { required: Option.none(), notes: [] };
     const answered = Result.try(() => approval.value(loop, policy, payload));
-    if (Result.isSuccess(answered)) return answered.success;
+    if (Result.isSuccess(answered)) {
+      if (failedApprovals.delete(plugin)) {
+        Queue.offerUnsafe(handlerOutcomes, { _tag: "Recovered", plugin, handler: "approval" });
+      }
+      return answered.success;
+    }
     const reason = reasonOf(Cause.die(answered.failure));
-    Queue.offerUnsafe(handlerFailures, { plugin, handler: "approval", reason });
+    failedApprovals.add(plugin);
+    Queue.offerUnsafe(handlerOutcomes, { _tag: "Failed", plugin, handler: "approval", reason });
     return {
       required: Option.some(`The approval handler of the ${plugin} plugin failed: ${reason}`),
       notes: [],
@@ -351,9 +420,16 @@ const makeSources = Effect.gen(function* () {
 
   const owner = (stream: StreamName) => Option.map(registry.owner(stream), ({ name }) => name);
 
-  // An approval handler is synchronous, so its failures are reported from this fiber.
-  yield* Queue.take(handlerFailures).pipe(
-    Effect.flatMap(reportHandlerFailure),
+  // An approval handler is synchronous, so its failures are reported and cleared from this fiber.
+  yield* Queue.take(handlerOutcomes).pipe(
+    Effect.flatMap((outcome) =>
+      outcome._tag === "Failed"
+        ? reportHandlerFailure(outcome)
+        : Effect.logInfo("A plugin's handler answered again; its failure is cleared", {
+            plugin: outcome.plugin,
+            handler: outcome.handler,
+          }).pipe(Effect.andThen(failures.clear(outcome.plugin, [handlerKey(outcome.handler)]))),
+    ),
     Effect.forever,
     Effect.forkScoped,
   );
@@ -639,40 +715,36 @@ export class TriggerSources extends Context.Service<
     owner: () => Option.none(),
     refresh: (plugin) =>
       Effect.fail(
-        SourceHandlerError.make({
-          plugin,
-          handler: "refresh",
-          reason: "unavailable",
-          message: "No plugin runs",
-        }),
+        unavailable(
+          { plugin: Option.some(plugin), stream: Option.none() },
+          "refresh",
+          "No plugin runs",
+        ),
       ),
     refreshStream: (stream) =>
       Effect.fail(
-        SourceHandlerError.make({
-          plugin: stream,
-          handler: "refresh",
-          reason: "unavailable",
-          message: "No plugin runs",
-        }),
+        unavailable(
+          { plugin: Option.none(), stream: Option.some(stream) },
+          "refresh",
+          "No plugin runs",
+        ),
       ),
     signal: () => Effect.void,
     current: (item) =>
       Effect.fail(
-        SourceHandlerError.make({
-          plugin: item.stream,
-          handler: "current",
-          reason: "unavailable",
-          message: "No plugin runs",
-        }),
+        unavailable(
+          { plugin: Option.none(), stream: Option.some(item.stream) },
+          "current",
+          "No plugin runs",
+        ),
       ),
     labels: (stream) =>
       Effect.fail(
-        SourceHandlerError.make({
-          plugin: stream,
-          handler: "labels",
-          reason: "unavailable",
-          message: "No plugin runs",
-        }),
+        unavailable(
+          { plugin: Option.none(), stream: Option.some(stream) },
+          "labels",
+          "No plugin runs",
+        ),
       ),
     handlers: () => ({ labels: Option.none(), approval: Option.none() }),
   });

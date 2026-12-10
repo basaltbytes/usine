@@ -331,7 +331,7 @@ const eventLane = Effect.fn("TriggerRouting.eventLane")(function* (
     return Option.none();
   }
   if (Option.isNone(options.labels)) {
-    yield* Effect.logDebug(
+    yield* Effect.logInfo(
       "Event stored without a lane; the Item's labels couldn't be read",
       fields,
     );
