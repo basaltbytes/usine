@@ -26,7 +26,8 @@ export const pullRequestFilesRead = HttpApiEndpoint.get(
     query: PagedFileChangesQuery,
     success: FileChanges,
   },
-).annotate(StaleOn, "never")
+)
+  .annotate(StaleOn, "never")
   .annotate(OpenApi.Summary, "Read pull request or attempt changes")
   .annotate(
     OpenApi.Description,
@@ -82,7 +83,8 @@ export const projectBlobRead = HttpApiEndpoint.get(
     params: Schema.Struct({ project: ProjectId, repository: RepositoryName, sha: BlobSha }),
     success: Schema.String.pipe(HttpApiSchema.asText({ contentType: "text/plain; charset=utf-8" })),
   },
-).annotate(StaleOn, "never")
+)
+  .annotate(StaleOn, "never")
   .annotate(OpenApi.Summary, "Read a file version by blob SHA")
   .annotate(
     OpenApi.Description,

@@ -13,7 +13,8 @@ export const DocumentationApi = HttpApiGroup.make("documentation").add(
       title: "OpenAPI document",
       description: "OpenAPI 3.1 description of the instance HTTP API.",
     }),
-  }).annotate(StaleOn, "never")
+  })
+    .annotate(StaleOn, "never")
     .annotate(OpenApi.Summary, "Read the API schema")
     .annotate(
       OpenApi.Description,

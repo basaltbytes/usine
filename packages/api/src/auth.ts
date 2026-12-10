@@ -184,7 +184,8 @@ export const AuthApi = HttpApiGroup.make("authentication")
         ok: Schema.Literal(true),
         sqliteReader: Schema.optionalKey(SqliteReaderState),
       }),
-    }).annotate(StaleOn, "never")
+    })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Check server health")
       .annotate(
         OpenApi.Description,
@@ -192,7 +193,8 @@ export const AuthApi = HttpApiGroup.make("authentication")
       ),
     HttpApiEndpoint.get("info", "/api/auth/info", {
       success: Schema.Struct({ github: Schema.Boolean }),
-    }).annotate(StaleOn, "never")
+    })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Read sign-in availability")
       .annotate(OpenApi.Description, "Reports whether GitHub sign-in is configured."),
     HttpApiEndpoint.get("session", "/api/auth/session", {
@@ -204,7 +206,8 @@ export const AuthApi = HttpApiGroup.make("authentication")
         refusal: Schema.optionalKey(Schema.String),
       }),
       error,
-    }).annotate(StaleOn, staleOn())
+    })
+      .annotate(StaleOn, staleOn())
       .annotate(OpenApi.Summary, "Read the current session")
       .annotate(
         OpenApi.Description,
@@ -229,7 +232,8 @@ export const AuthApi = HttpApiGroup.make("authentication")
         OpenApi.Description,
         "Consumes the one-time token and sets browser session and CSRF cookies.",
       ),
-    HttpApiEndpoint.get("github", "/api/auth/github", { success: HttpApiSchema.Empty(302), error }).annotate(StaleOn, "never")
+    HttpApiEndpoint.get("github", "/api/auth/github", { success: HttpApiSchema.Empty(302), error })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Start GitHub web sign-in")
       .annotate(
         OpenApi.Description,
@@ -238,7 +242,8 @@ export const AuthApi = HttpApiGroup.make("authentication")
     HttpApiEndpoint.get("callback", "/api/auth/callback", {
       query: Schema.Struct({ state: Schema.String, code: Schema.String }),
       success: HttpApiSchema.Empty(302),
-    }).annotate(StaleOn, "never")
+    })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Complete GitHub web sign-in")
       .annotate(
         OpenApi.Description,
@@ -275,7 +280,8 @@ export const AuthApi = HttpApiGroup.make("authentication")
     HttpApiEndpoint.post("signOut", "/api/auth/sign-out", { success: acknowledged, error })
       .annotate(OpenApi.Summary, "Sign out")
       .annotate(OpenApi.Description, "Revokes the current credential and expires browser cookies."),
-    HttpApiEndpoint.get("members", "/api/members", { success: Schema.Array(Member), error }).annotate(StaleOn, "never")
+    HttpApiEndpoint.get("members", "/api/members", { success: Schema.Array(Member), error })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "List members")
       .annotate(
         OpenApi.Description,
@@ -304,7 +310,8 @@ export const AuthApi = HttpApiGroup.make("authentication")
     HttpApiEndpoint.get("tokens", "/api/tokens", {
       success: Schema.Array(TokenView),
       error,
-    }).annotate(StaleOn, "never")
+    })
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "List member tokens")
       .annotate(
         OpenApi.Description,

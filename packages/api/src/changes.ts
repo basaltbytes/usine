@@ -140,9 +140,12 @@ const entries = (
 export const staleness = <Id extends string, Groups extends HttpApiGroup.Constraint>(
   api: HttpApi.HttpApi<Id, Groups>,
 ): ReadonlyMap<ReadKey<HttpApi.HttpApi<Id, Groups>>, Staleness> =>
-  new Map(
-    [...declaredStaleness(api)].flatMap(([id, entry]) => entries(id, entry)),
-  ) as ReadonlyMap<ReadKey<HttpApi.HttpApi<Id, Groups>>, Staleness>;
+  // SAFETY: each key is the operation ID of a GET endpoint of `api`, as `reads` builds it the way
+  // the OpenAPI document does, or that ID and a view name, which is what `ReadKey` spells.
+  new Map([...declaredStaleness(api)].flatMap(([id, entry]) => entries(id, entry))) as ReadonlyMap<
+    ReadKey<HttpApi.HttpApi<Id, Groups>>,
+    Staleness
+  >;
 
 const decodeItemKey = Schema.decodeUnknownOption(GitHubItemKey);
 const decodeRepository = Schema.decodeUnknownOption(RepositoryName);

@@ -300,7 +300,10 @@ export const configurationWritesQuery = () =>
     queryFn: () => api((client) => client.configurationWrites({})),
     refetchInterval: 1000,
     staleTime: 0,
-    meta: { refreshLabel: "Configuration saves", read: { operation: "operator.configurationWrites" } },
+    meta: {
+      refreshLabel: "Configuration saves",
+      read: { operation: "operator.configurationWrites" },
+    },
   });
 
 export const configurationHeadQuery = () =>

@@ -14,7 +14,10 @@ export const conversationStatusQuery = () =>
     queryKey: ["conversation-status"],
     queryFn: () => conversationApi((client) => client.conversationStatus()),
     staleTime: 60_000,
-    meta: { refreshLabel: "Supervisor status", read: { operation: "conversation.conversationStatus" } },
+    meta: {
+      refreshLabel: "Supervisor status",
+      read: { operation: "conversation.conversationStatus" },
+    },
   });
 
 export type ConversationList = typeof ConversationsView.Type;

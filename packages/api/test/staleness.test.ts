@@ -17,8 +17,7 @@ const entry = (key: Parameters<typeof table.get>[0]) => {
   if (found === undefined) throw new Error(`No staleness for ${key}`);
   return found;
 };
-const itemKey = (repository: string, number: number) =>
-  JSON.stringify(["github", repository, number]);
+const itemKey = (repository: string, number: number) => `["github","${repository}",${number}]`;
 
 describe("staleness", () => {
   it("is declared by every GET endpoint of the contract", () => {
@@ -64,7 +63,11 @@ describe("staleness", () => {
     expect(isStaleAfter(entry("authentication.session"), {}, reset)).toBe(true);
     expect(isStaleAfter(entry("operator.configurationCapabilities"), {}, reset)).toBe(false);
     expect(
-      isStaleAfter(entry("authentication.session"), {}, { reset: false, changes: [{ kind: "run", id: "a" }] }),
+      isStaleAfter(
+        entry("authentication.session"),
+        {},
+        { reset: false, changes: [{ kind: "run", id: "a" }] },
+      ),
     ).toBe(false);
   });
 

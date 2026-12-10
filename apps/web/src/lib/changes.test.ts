@@ -145,7 +145,10 @@ it("retains a pending refresh when the ongoing read fails", async () => {
     queryKey,
     initialData: 0,
     staleTime: Infinity,
-    meta: { refreshLabel: "Board", read: { operation: "operator.project", params: { project: "one" } } },
+    meta: {
+      refreshLabel: "Board",
+      read: { operation: "operator.project", params: { project: "one" } },
+    },
     queryFn: async () => {
       reads++;
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -185,7 +188,10 @@ it.each([false, true])(
       queryKey,
       initialData: 0,
       staleTime: Infinity,
-      meta: { refreshLabel: "Board", read: { operation: "operator.project", params: { project: "one" } } },
+      meta: {
+        refreshLabel: "Board",
+        read: { operation: "operator.project", params: { project: "one" } },
+      },
       queryFn: async () => {
         reads++;
         const snapshot = current;

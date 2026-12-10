@@ -78,7 +78,8 @@ export const ProviderApi = HttpApiGroup.make("providers")
     HttpApiEndpoint.get("status", "/api/providers", {
       success: ProviderStatus,
       error,
-    }).annotate(StaleOn, staleOn({ kind: "configuration" }, { kind: "worker" }))
+    })
+      .annotate(StaleOn, staleOn({ kind: "configuration" }, { kind: "worker" }))
       .annotate(OpenApi.Summary, "Read provider connections")
       .annotate(
         OpenApi.Description,
