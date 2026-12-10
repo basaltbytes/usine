@@ -1,3 +1,4 @@
+import { testViewer } from "../support/viewer.ts";
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
@@ -190,6 +191,7 @@ const makeFixture = () =>
       return Redacted.value(issued.secret);
     });
     const operator = Layer.mock(Operator)({
+      viewer: testViewer(),
       approve: (runId) =>
         runId === "run-slow"
           ? Effect.never

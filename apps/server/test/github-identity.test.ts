@@ -1,3 +1,4 @@
+import { testViewer } from "./support/viewer.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { IssueTrigger } from "@usine/config/trigger";
@@ -395,7 +396,7 @@ describe("GET /api/github", () => {
           HttpRouter.provideRequest(
             Layer.mergeAll(
               Option.getOrElse(identity, () => Layer.empty),
-              Layer.mock(Operator)({}),
+              Layer.mock(Operator)({ viewer: testViewer() }),
               Layer.succeed(RequestPermissions, administratorPermissions),
             ),
           ),

@@ -13,14 +13,22 @@ import {
   converseEntry,
   createEntityEntry,
   entryFor,
+  instanceEntry,
   operationNotGranted,
 } from "@usine/orchestrator/operator";
 import { Option } from "effect";
 import type { Access } from "./authentication.ts";
 import { ceilingAdmits } from "./model.ts";
-import type { authPermissions } from "./permissions.ts";
+import { authPermissions } from "./permissions.ts";
 
 const instance = InstanceScope.make();
+
+/** A sign-in or member operation that needs admin on the instance. */
+type AdminOperation = {
+  readonly [K in keyof typeof authPermissions]: (typeof authPermissions)[K] extends "admin"
+    ? K
+    : never;
+}[keyof typeof authPermissions];
 
 /** Returns what the credential of `access` may do on the instance now, by operation ID. */
 export const instanceCan = (access: Access): InstanceCan => {
@@ -28,8 +36,8 @@ export const instanceCan = (access: Access): InstanceCan => {
     grants: access.permissions,
     admits: (operation: string) => ceilingAdmits(access.operations, operation),
   };
-  const auth = (operation: keyof typeof authPermissions & string): Can =>
-    entryFor(who, `authentication.${operation}`, "admin", instance, allowed);
+  const auth = (operation: AdminOperation): Can =>
+    entryFor(who, `authentication.${operation}`, authPermissions[operation], instance, allowed);
   // A device token manages tokens only for an admin; any member manages them from a browser.
   const tokens = (operation: "tokens" | "createToken" | "setScopes" | "revokeToken"): Can =>
     Option.exists(access.token, ({ kind }) => kind === "device") &&
@@ -52,18 +60,6 @@ export const instanceCan = (access: Access): InstanceCan => {
         : who.admits(`authentication.${operation}`)
           ? allowed
           : refused(operationNotGranted(`authentication.${operation}`));
-  const operator = (
-    operation:
-      | "upgradeStatus"
-      | "requestUpgrade"
-      | "cancelUpgrade"
-      | "checkGitHubAccess"
-      | "githubAccess"
-      | "workers"
-      | "configurationRepositories",
-  ): Can =>
-    // Each of these operations reads or changes the instance, which needs admin.
-    entryFor(who, `operator.${operation}`, "admin", instance, allowed);
   const none = Option.none<ProjectId>();
   return {
     members: auth("members"),
@@ -73,13 +69,13 @@ export const instanceCan = (access: Access): InstanceCan => {
     createToken: tokens("createToken"),
     setScopes: tokens("setScopes"),
     revokeToken: tokens("revokeToken"),
-    upgradeStatus: operator("upgradeStatus"),
-    requestUpgrade: operator("requestUpgrade"),
-    cancelUpgrade: operator("cancelUpgrade"),
-    checkGitHubAccess: operator("checkGitHubAccess"),
-    githubAccess: operator("githubAccess"),
-    workers: operator("workers"),
-    configurationRepositories: operator("configurationRepositories"),
+    upgradeStatus: instanceEntry(who, "upgradeStatus"),
+    requestUpgrade: instanceEntry(who, "requestUpgrade"),
+    cancelUpgrade: instanceEntry(who, "cancelUpgrade"),
+    checkGitHubAccess: instanceEntry(who, "checkGitHubAccess"),
+    githubAccess: instanceEntry(who, "githubAccess"),
+    workers: instanceEntry(who, "workers"),
+    configurationRepositories: instanceEntry(who, "configurationRepositories"),
     setup: entryFor(who, "setup.activate", "admin", instance, allowed),
     createEntity: {
       settings: createEntityEntry(who, "settings", none),

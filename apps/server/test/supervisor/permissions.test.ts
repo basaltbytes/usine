@@ -1,3 +1,4 @@
+import { testViewer } from "../support/viewer.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -124,6 +125,7 @@ const fixture = (
       Layer.merge(memoryConversationStoreLayer, memoryPermissionStoreLayer),
     );
     const operator = Layer.mock(Operator)({
+      viewer: testViewer(),
       approve: (runId) =>
         Effect.map(ActingMember, (actor) => {
           approvals.push({ runId, actor });

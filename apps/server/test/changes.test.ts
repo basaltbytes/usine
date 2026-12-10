@@ -1,3 +1,4 @@
+import { testViewer } from "./support/viewer.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
@@ -93,6 +94,7 @@ it.effect("keeps a connected stream idle for 30 seconds without reading projecti
         reads[key]++;
       }).pipe(Effect.andThen(unused()));
     const operator = Layer.mock(Operator)({
+      viewer: testViewer(),
       overview: failRead("overview"),
       desk: failRead("desk"),
       configuration: failRead("configuration"),

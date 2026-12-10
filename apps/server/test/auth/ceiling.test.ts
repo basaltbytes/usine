@@ -1,3 +1,4 @@
+import { testViewer } from "../support/viewer.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { administratorPermissions, InstanceScope, PermissionGrant } from "@usine/core/access";
 import { jsonKey } from "@usine/core/json-key";
@@ -69,7 +70,9 @@ const fixture = Effect.gen(function* () {
     ),
     authenticated.routes,
   ).pipe(
-    HttpRouter.provideRequest(Layer.mergeAll(Layer.mock(Operator)({}), upgrades, logins, setup)),
+    HttpRouter.provideRequest(
+      Layer.mergeAll(Layer.mock(Operator)({ viewer: testViewer() }), upgrades, logins, setup),
+    ),
   );
   const app = HttpRouter.toWebHandler(routes, { disableLogger: true });
   yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));

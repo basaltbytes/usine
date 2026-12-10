@@ -10,6 +10,7 @@ import {
   type MergeMethod,
   MergeMethodNotAllowed,
   mergeRefusalReason,
+  NoMethod,
   ReleasePullRequest,
 } from "@usine/core/merge";
 import { ProjectId } from "@usine/core/project";
@@ -134,6 +135,13 @@ describe("mergeDecision", () => {
       }),
     );
     assert.deepStrictEqual(refusal, MergeMethodNotAllowed.make({ method: "merge" }));
+  });
+
+  it("refuses with NoMethod when nothing is configured and the repository allows no method", () => {
+    const refusal = refusalOf(mergeDecision(candidate({ methods: [] }), context));
+    assert.deepStrictEqual(refusal, NoMethod.make({}));
+    assert(refusal !== undefined);
+    assert.strictEqual(mergeRefusalReason(refusal).code, "merge.no_method");
   });
 });
 
@@ -476,6 +484,24 @@ describe("PullRequestMerger", () => {
         checked.result.can.merge.reason,
       );
       assert.strictEqual(checked.result.can.merge.reason.code, "merge.head_moved");
+    }),
+  );
+
+  it.effect("gives merge.no_method from the check and the merge when no method is allowed", () =>
+    Effect.gen(function* () {
+      const methodless = candidate({ methods: [] });
+      const checked = yield* withMerger({ candidate: methodless }, (merger, loaded) =>
+        merger.check(loaded, repository, pullRequest, Option.some(head)),
+      );
+      const merged = yield* withMerger({ candidate: methodless }, (merger, loaded) =>
+        Effect.flip(merger.merge(loaded, request)),
+      );
+      assert.strictEqual(checked.result.method, null);
+      assert(!checked.result.can.merge.allowed);
+      assert.strictEqual(checked.result.can.merge.reason.code, "merge.no_method");
+      assert(merged.result._tag === "MergeRefusedError");
+      assert.deepStrictEqual(merged.result.refusal, NoMethod.make({}));
+      assert.deepStrictEqual(merged.merges, []);
     }),
   );
 

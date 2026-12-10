@@ -6,7 +6,7 @@ import {
   requirePermission,
 } from "@usine/core/access";
 import { filterOverview, loopScope, repositoryScope } from "./access.ts";
-import { type Caller, personalize as personalizeFor } from "./can.ts";
+import type { Caller, Viewer } from "./can.ts";
 import {
   type SameTargetErrors,
   type TargetErrors,
@@ -297,17 +297,17 @@ const makeOperatorObservation = Effect.gen(function* () {
     return view;
   });
 
-  const personalize = Effect.fn("Operator.personalize")(function* <A>(value: A, caller: Caller) {
+  const viewer = Effect.fn("Operator.viewer")(function* (caller: Caller) {
     const instance = yield* instances.get;
     const grants = yield* RequestPermissions;
-    return personalizeFor({ ...caller, grants, instance }, value);
+    return { ...caller, grants, instance } satisfies Viewer;
   });
 
   return {
     overview: Effect.flatMap(instances.get, (instance) =>
       overview(instance).pipe(Effect.flatMap((view) => filterOverview(instance, view))),
     ),
-    personalize,
+    viewer,
     detail: (runId: RunId, request?: TranscriptRequest) =>
       Effect.flatMap(instances.get, (instance) => pages.detail(instance, runId, request)),
     brief: (runId: RunId) =>
@@ -359,12 +359,10 @@ export class OperatorObservation extends Context.Service<
      */
     readonly overview: Effect.Effect<ReadyOverview, OperatorObservationError>;
     /**
-     * Returns `value`, a response of the operator API, with each `can` that it holds for the
-     * caller: an action stays as the object's state allows it only when the caller has its
-     * permission on the object's scope and the caller's credential admits the operation's ID, such
-     * as `operator.retry`.
+     * Returns the member who reads a response through `caller`: their grants and the instance,
+     * which the `personal*` functions of `can.ts` read to answer each `can` for them.
      */
-    readonly personalize: <A>(value: A, caller: Caller) => Effect.Effect<A>;
+    readonly viewer: (caller: Caller) => Effect.Effect<Viewer>;
     /**
      * Reads one Run and a bounded transcript page, where `request` selects the latest, newer, or
      * earlier activity.
@@ -1442,7 +1440,22 @@ export {
   converseEntry,
   createEntityEntry,
   entryFor,
+  instanceEntry,
   operationNotGranted,
+  personalCards,
+  personalConfiguration,
+  personalDesk,
+  personalEntity,
+  personalMergeCheck,
+  personalOverview,
+  personalProject,
+  personalRevision,
+  personalRunBrief,
+  personalRunDetail,
+  personalRuns,
+  personalTask,
+  personalWorkers,
+  type Viewer,
 } from "./can.ts";
 export {
   BoardProjectNotFoundError,

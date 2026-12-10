@@ -23,6 +23,7 @@ export {
   RepositoryConfigurationView,
   SettingsView,
   StateLaneSourceView,
+  WorkerCan,
   WorkerConfigurationView,
   WorkerPreflightView,
   WorkerSlotsView,

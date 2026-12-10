@@ -110,6 +110,12 @@ export class MergeMethodNotAllowed extends Schema.TaggedClass<
   method: MergeMethod,
 }) {}
 
+/** The repository setting names no merge method, and the repository allows none that usine uses. */
+export class NoMethod extends Schema.TaggedClass<
+  NoMethod,
+  Brand.Brand<"@usine/core/merge/NoMethod">
+>("MergeRefusal/NoMethod")("NoMethod", {}) {}
+
 /** Why usine refuses to merge a pull request. */
 export const MergeRefusal = Schema.Union([
   HeadMoved,
@@ -123,6 +129,7 @@ export const MergeRefusal = Schema.Union([
   ChecksFailed,
   AttemptRunning,
   MergeMethodNotAllowed,
+  NoMethod,
 ]);
 export type MergeRefusal = typeof MergeRefusal.Type;
 
@@ -155,6 +162,8 @@ export const mergeRefusalMessage = (refusal: MergeRefusal): string => {
         : `An attempt is running on the task, in run ${refusal.runId}.`;
     case "MergeMethodNotAllowed":
       return `The repository setting names the ${refusal.method} method, which the repository doesn't allow.`;
+    case "NoMethod":
+      return "The repository allows no merge method that usine can use.";
   }
 };
 
@@ -172,10 +181,3 @@ export const mergeRefusalReason = (refusal: MergeRefusal): Message => {
     message: mergeRefusalMessage(refusal),
   });
 };
-
-/** Why usine refuses a merge when the repository allows no method that it can use. */
-export const noMergeMethod: Message = Message.make({
-  code: MessageCode.make("merge.no_method"),
-  data: {},
-  message: "The repository allows no merge method that usine can use.",
-});

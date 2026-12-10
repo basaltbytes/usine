@@ -108170,6 +108170,53 @@
             "items": {
               "type": "string"
             }
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "runPreflight": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "reason": {
+                        "$ref": "#/components/schemas/_usine_core_MessageEncoded"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "runPreflight"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -108190,7 +108237,8 @@
           "prerequisites",
           "preflightRunning",
           "harnesses",
-          "findings"
+          "findings",
+          "can"
         ],
         "additionalProperties": false
       },

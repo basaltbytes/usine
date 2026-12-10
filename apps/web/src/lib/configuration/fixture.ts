@@ -63,6 +63,21 @@ const unprovisioned = {
   provisioning: null,
 };
 
+/** The `can` entry of an idle Worker of a running scheduler. */
+const idle = { runPreflight: { allowed: true } };
+
+/** Returns the `can` entry that the server gives a Worker with `running` Attempts. */
+const attemptsRunning = (worker: string, running: number) => ({
+  runPreflight: {
+    allowed: false,
+    reason: {
+      code: "worker.attempts_running",
+      data: { worker, running },
+      message: `Attempts still run on worker ${worker}. Run preflight after they end.`,
+    },
+  },
+});
+
 /**
  * The configuration view JSON, with loaded and quarantined Loops, a roster with an invalid Agent, a
  * local Worker, two SSH Workers with a destination, a Hetzner Worker with machines in flight and a
@@ -201,6 +216,7 @@ export const configurationJson = {
       containerLimits: null,
       ...unprovisioned,
       slots: { capacity: 2, leased: 1 },
+      can: attemptsRunning("local", 1),
       prerequisites: { _tag: "Passed", checkedAt: "2026-10-20T08:00:00.000Z" },
       harnesses: [
         {
@@ -244,6 +260,7 @@ export const configurationJson = {
       containerLimits: null,
       ...unprovisioned,
       slots: { capacity: 3, leased: 0 },
+      can: idle,
       prerequisites: null,
       harnesses: [],
     },
@@ -267,6 +284,7 @@ export const configurationJson = {
       containerLimits: null,
       ...unprovisioned,
       slots: { capacity: 1, leased: 0 },
+      can: idle,
       prerequisites: {
         _tag: "Degraded",
         checkedAt: "2026-10-20T08:00:00.000Z",
@@ -360,6 +378,7 @@ export const configurationJson = {
         blocked: true,
       },
       slots: { capacity: 3, leased: 2 },
+      can: attemptsRunning("hz-pool", 2),
       prerequisites: { _tag: "Passed", checkedAt: "2026-10-20T08:00:00.000Z" },
       harnesses: [deferredHarness("claude", "2026-10-20T08:00:00.000Z")],
     },
@@ -385,6 +404,7 @@ export const configurationJson = {
       machines: [],
       provisioning: null,
       slots: { capacity: 2, leased: 0 },
+      can: idle,
       prerequisites: { _tag: "Passed", checkedAt: "2026-10-20T08:00:00.000Z" },
       harnesses: [deferredHarness("claude", "2026-10-20T09:30:00.000Z")],
     },
@@ -415,6 +435,7 @@ export const configurationJson = {
       machines: [],
       provisioning: null,
       slots: { capacity: 2, leased: 0 },
+      can: idle,
       prerequisites: { _tag: "Passed", checkedAt: "2026-10-20T08:00:00.000Z" },
       harnesses: [deferredHarness("claude", "2026-10-20T09:30:00.000Z")],
     },

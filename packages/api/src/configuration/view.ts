@@ -318,6 +318,16 @@ export class ContainerView extends Schema.Class<
   tmpfsSizeMib: Schema.NullOr(ContainerScratchMib),
 }) {}
 
+/** What a member may do with a Worker now. */
+export const WorkerCan = Schema.Struct({
+  /**
+   * Refused while a preflight runs, while an Attempt runs on the Worker, and while the scheduler
+   * runs no Attempts, as in setup mode.
+   */
+  runPreflight: Can,
+});
+export type WorkerCan = typeof WorkerCan.Type;
+
 /** A Worker as declared in `usine.yaml`, with its slot usage and last preflight. */
 export class WorkerConfigurationView extends Schema.Class<
   WorkerConfigurationView,
@@ -380,6 +390,8 @@ export class WorkerConfigurationView extends Schema.Class<
    * without, such as a kernel log that the SSH user can't read; empty before one.
    */
   findings: Schema.Array(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
+  /** Whether this member may run preflight on the Worker now. */
+  can: WorkerCan,
 }) {}
 
 /** A Worker removed by a reload that still runs Attempts. It's removed when the last one ends. */

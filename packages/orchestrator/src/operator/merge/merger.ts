@@ -7,7 +7,7 @@ import {
 } from "@usine/core/access";
 import { allowed, refused } from "@usine/core/can";
 import type { ItemNumber } from "@usine/core/item";
-import { mergeRefusalReason, noMergeMethod } from "@usine/core/merge";
+import { mergeRefusalReason } from "@usine/core/merge";
 import { localActor, requestActor } from "@usine/core/operator";
 import {
   canonicalRepositoryName,
@@ -168,7 +168,7 @@ const makeMerger = Effect.gen(function* () {
       can: {
         merge: Option.match(refusal, {
           onSome: (refusal) => refused(mergeRefusalReason(refusal)),
-          onNone: () => (Option.isNone(method) ? refused(noMergeMethod) : allowed),
+          onNone: () => allowed,
         }),
       },
     });

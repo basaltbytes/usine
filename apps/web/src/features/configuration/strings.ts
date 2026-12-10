@@ -662,9 +662,6 @@ export const upgradeCancel = "Cancel pending upgrade";
 export const upgradeTarget = (version: string): string => `Requested version: ${version}`;
 export const runPreflightLabel = "Run preflight";
 export const runningPreflightLabel = "Running preflight…";
-export const preflightBusyReason = "Available after all attempts end";
-export const preflightSetupReason = "Available after GitHub App setup";
-export const preflightRunningReason = "A preflight is already running";
 export const preflightCommand = (worker: string) => `Run preflight on ${worker}`;
 
 export const grantCopy = {

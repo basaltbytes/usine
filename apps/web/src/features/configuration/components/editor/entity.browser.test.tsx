@@ -26,7 +26,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { entityKey } from "~/features/configuration/lib/entities";
-import { entityQuery } from "~/features/configuration/queries";
+import { entityDraftQuery, entityQuery } from "~/features/configuration/queries";
 import { agentCopy, editorCopy, workerFormCopy } from "~/features/configuration/strings";
 import { quarantinedLoopMessage, quarantinedLoopText } from "./quarantined-fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
@@ -660,20 +660,38 @@ it("typing an invalid value in a worker form shows the problem at its field with
   await expect.element(slots).not.toHaveAttribute("aria-invalid", "true");
 });
 
-it("an answer that arrives for an older draft changes nothing on screen", async () => {
+it("shows no problems of an older draft while a newer draft waits for its answer", async () => {
   await mount();
   await commands.configurationDraftAnswers(
-    JSON.stringify([{ value: localWorker(-1), problems: [slotsProblem], delayMs: 1500 }]),
+    JSON.stringify([
+      { value: localWorker(-1), problems: [slotsProblem] },
+      { value: localWorker(3), problems: [], delayMs: 1500 },
+    ]),
   );
   await button("Edit").click();
   const slots = page.getByRole("spinbutton", { name: "Concurrent attempts" });
   await slots.fill("-1");
-  await expect.poll(async () => (await commands.configurationDraftRequests()).length).toBe(1);
+  await expect.element(slots).toHaveAttribute("aria-invalid", "true");
   await slots.fill("3");
+  // Read at once, without a retry: for the 300 ms before 3 is sent, the answer for -1 is still the
+  // query's data.
+  expect(slots.element().getAttribute("aria-invalid")).not.toBe("true");
   await expect.poll(async () => (await commands.configurationDraftRequests()).length).toBe(2);
-  // The answer for -1 comes after the one for 3, and the field stays valid.
-  await new Promise((resolve) => setTimeout(resolve, 1800));
-  await expect.element(slots).not.toHaveAttribute("aria-invalid", "true");
+  // The answer for 3 is held for 1.5 s.
+  expect(slots.element().getAttribute("aria-invalid")).not.toBe("true");
+  // Back on -1 once its answer is stale, as the app's 500 ms staleTime makes it, the cached answer
+  // shows only once the new check of -1 answers.
+  await client.invalidateQueries({
+    queryKey: entityDraftQuery(entityKey("worker", "local"), { value: localWorker(-1) }).queryKey,
+    refetchType: "none",
+  });
+  await commands.configurationDraftAnswers(
+    JSON.stringify([{ value: localWorker(-1), problems: [slotsProblem], delayMs: 1500 }]),
+  );
+  await slots.fill("-1");
+  await expect.poll(async () => (await commands.configurationDraftRequests()).length).toBe(3);
+  expect(slots.element().getAttribute("aria-invalid")).not.toBe("true");
+  await expect.element(slots, { timeout: 5000 }).toHaveAttribute("aria-invalid", "true");
 });
 
 it("keeps invalid text when returning to the form", async () => {

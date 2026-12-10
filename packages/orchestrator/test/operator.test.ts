@@ -181,7 +181,13 @@ import {
   EarlierTranscriptRequest,
   TailTranscriptRequest,
 } from "@usine/api/transcript";
-import { FailureView, LocalWorkerAccess, RunView, SshWorkerAccess } from "@usine/api/run";
+import {
+  AttemptSummaryView,
+  FailureView,
+  LocalWorkerAccess,
+  RunSummaryView,
+  SshWorkerAccess,
+} from "@usine/api/run";
 import {
   GitHubAccessCheckFailedNeed,
   LabelChangeFailureView,
@@ -232,7 +238,7 @@ import { TokenUnavailability } from "../src/polling/cycle.ts";
 import { ScheduleCycle, ScheduleTriggers } from "../src/schedule-triggers.ts";
 import { ScheduleAgentFailure, ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
 import { declaredWorkers, failureView, runDuration, runView } from "../src/operator/projection.ts";
-import { personalize, runStateCan } from "../src/operator/can.ts";
+import { personalRuns, runStateCan, type Viewer } from "../src/operator/can.ts";
 import { Message, MessageCode } from "@usine/core/message";
 import { type ProvisioningPause, WorkerStatus } from "../src/worker-status.ts";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
@@ -4196,6 +4202,16 @@ describe("what a member can do with a run", () => {
   /** Grants of `permissions` on project alpha only; `permits` doesn't rank permissions. */
   const grantsOf = (...permissions: ReadonlyArray<"read" | "operate" | "maintain">) =>
     permissions.map((permission) => PermissionGrant.make({ permission, scope: alpha }));
+  const waitingSummary = RunSummaryView.make({
+    ...waitingRun,
+    attempts: waitingRun.attempts.map((attempt) => AttemptSummaryView.make(attempt)),
+  });
+  /** Returns the waiting run with its `can` for `viewer`. */
+  const personalRun = (viewer: Viewer): RunSummaryView => {
+    const [run] = personalRuns(viewer, [waitingSummary]);
+    assert(run !== undefined);
+    return run;
+  };
 
   it.effect("`maintain` on project A gives no `can.cancel` on A's runs", () =>
     Effect.gen(function* () {
@@ -4207,7 +4223,7 @@ describe("what a member can do with a run", () => {
         member: true,
         instance,
       });
-      const maintained = personalize(viewer(grantsOf("read", "maintain")), waitingRun);
+      const maintained = personalRun(viewer(grantsOf("read", "maintain")));
       assert.deepStrictEqual(maintained.can.cancel, {
         allowed: false,
         reason: Message.make({
@@ -4216,8 +4232,8 @@ describe("what a member can do with a run", () => {
           message: "You need the operate permission on alpha.",
         }),
       });
-      assert.instanceOf(maintained, RunView);
-      const operated = personalize(viewer(grantsOf("read", "operate")), waitingRun);
+      assert.instanceOf(maintained, RunSummaryView);
+      const operated = personalRun(viewer(grantsOf("read", "operate")));
       assert.deepStrictEqual(operated.can.cancel, { allowed: true });
       assert.deepStrictEqual(operated.can.approve, { allowed: true });
       // The permission comes before the state: a closed run names the missing permission.
@@ -4237,8 +4253,8 @@ describe("what a member can do with a run", () => {
         const operator = yield* Operator;
         const read = (grants: ReadonlyArray<PermissionGrant>) =>
           operator
-            .personalize(waitingRun, { admits: () => true, member: true })
-            .pipe(Effect.provideService(RequestPermissions, grants));
+            .viewer({ admits: () => true, member: true })
+            .pipe(Effect.map(personalRun), Effect.provideService(RequestPermissions, grants));
         const bound = yield* read(grantsOf("read", "operate"));
         assert.deepStrictEqual(bound.can.cancel, { allowed: true });
         // The operator binding is removed; a viewer binding stays.
@@ -4275,17 +4291,13 @@ describe("what a member can do with a run", () => {
   it.effect("refuses a token whose operation ceiling leaves the operation out", () =>
     Effect.gen(function* () {
       const instance = yield* projectLoopsInstance;
-      const personal = personalize(
-        {
-          grants: grantsOf("read", "operate"),
-          admits: (id) => id !== "operator.cancel",
-          member: true,
-          instance,
-        },
-        [waitingRun],
-      );
-      const [run] = personal;
-      assert(run !== undefined && !run.can.cancel.allowed);
+      const run = personalRun({
+        grants: grantsOf("read", "operate"),
+        admits: (id) => id !== "operator.cancel",
+        member: true,
+        instance,
+      });
+      assert(!run.can.cancel.allowed);
       assert.strictEqual(run.can.cancel.reason.message, "This token can't call operator.cancel.");
       assert.deepStrictEqual(run.can.approve, { allowed: true });
     }),

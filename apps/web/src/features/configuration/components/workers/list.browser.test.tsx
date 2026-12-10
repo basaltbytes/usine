@@ -6,6 +6,8 @@ import { projectTasksQuery } from "~/lib/tasks/queries";
 import { workersQuery } from "~/features/configuration/queries";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { Schema } from "effect";
+import { refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { ConfigurationView, WorkerConfigurationView } from "@usine/api/configuration";
@@ -188,7 +190,11 @@ it("disables preflight for a busy worker and shows the reason", async () => {
   await mount("/configuration/workers");
   const busy = page.getByRole("button", { name: "Run preflight on local", exact: true });
   await expect.element(busy).toBeDisabled();
-  await expect.element(busy).toHaveAccessibleDescription("Available after all attempts end");
+  await expect
+    .element(busy)
+    .toHaveAccessibleDescription(
+      "Attempts still run on worker local. Run preflight after they end.",
+    );
   await expect
     .element(page.getByRole("button", { name: "Run preflight on eu-1", exact: true }))
     .toBeEnabled();
@@ -198,14 +204,29 @@ it("disables preflight for a busy worker and shows the reason", async () => {
       ...configuration,
       workers: configuration.workers.map((worker) =>
         worker.name === "eu-1"
-          ? WorkerConfigurationView.make({ ...worker, preflightRunning: true })
+          ? WorkerConfigurationView.make({
+              ...worker,
+              preflightRunning: true,
+              can: {
+                runPreflight: refused(
+                  Message.make({
+                    code: MessageCode.make("worker.preflight_running"),
+                    data: { worker: "eu-1" },
+                    message: "A preflight is already running on worker eu-1.",
+                  }),
+                ),
+              },
+            })
           : worker,
       ),
     }),
   );
   const checking = page.getByRole("button", { name: "Run preflight on eu-1", exact: true });
   await expect.element(checking).toBeDisabled();
-  await expect.element(checking).toHaveAccessibleDescription("A preflight is already running");
+  await expect.element(checking).toHaveTextContent("Running preflight…");
+  await expect
+    .element(checking)
+    .toHaveAccessibleDescription("A preflight is already running on worker eu-1.");
 });
 
 it.each([

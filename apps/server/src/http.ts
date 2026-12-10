@@ -54,6 +54,20 @@ import {
   type ConfigurationEditor,
   Operator,
   type OperatorError,
+  personalCards,
+  personalConfiguration,
+  personalDesk,
+  personalEntity,
+  personalMergeCheck,
+  personalOverview,
+  personalProject,
+  personalRevision,
+  personalRunBrief,
+  personalRunDetail,
+  personalRuns,
+  personalTask,
+  personalWorkers,
+  type Viewer,
 } from "@usine/orchestrator/operator";
 import {
   gitHubIdentityView,
@@ -252,7 +266,7 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
               }),
             ),
           );
-    const result = yield* decoded.pipe(
+    return yield* decoded.pipe(
       Effect.catch((error): Effect.Effect<never, OperatorHttpError | Types.unhandled> => {
         if (!HttpApiError.HttpApiSchemaError.is(error)) return Effect.fail(error);
         const responseEncoding = error.kind === "Body" || error.kind === "ResponseHeaders";
@@ -270,21 +284,32 @@ const policy = Layer.succeed(OperatorHttpPolicy)((handler, { endpoint, group }) 
         );
       }),
     );
-    // Each `can` in a response answers for the caller; a raw response holds none.
-    if (requirement === "public" || HttpServerResponse.isHttpServerResponse(result)) return result;
-    const operator = yield* Effect.serviceOption(Operator);
-    const member = yield* RequestMember;
-    return Option.isNone(operator)
-      ? result
-      : yield* operator.value.personalize(result, {
-          admits: (id) => ceilingAdmits(ceiling, id),
-          member: Option.isSome(member),
-        });
   }),
 );
 
 const acknowledge = <E, R>(effect: Effect.Effect<void, E, R>) =>
   Effect.as(effect, { ok: true } as const);
+
+/**
+ * Returns `value` with each `can` that it holds for the caller, by `personal`: an entry keeps what
+ * the object's state gives only when the caller has the operation's permission on the object's
+ * scope and their credential may call the operation. Without an Operator, as in setup mode,
+ * returns `value` as it is.
+ */
+const forCaller =
+  <A>(personal: (viewer: Viewer, value: A) => A) =>
+  (value: A) =>
+    Effect.gen(function* () {
+      const operator = yield* Effect.serviceOption(Operator);
+      if (Option.isNone(operator)) return value;
+      const ceiling = yield* RequestOperations;
+      const member = yield* RequestMember;
+      const viewer = yield* operator.value.viewer({
+        admits: (id) => ceilingAdmits(ceiling, id),
+        member: Option.isSome(member),
+      });
+      return personal(viewer, value);
+    });
 
 const fromOperator = <A>(use: (operator: Operator["Service"]) => Effect.Effect<A, OperatorError>) =>
   Effect.flatMap(Operator, use).pipe(Effect.mapError(operatorFailure));
@@ -308,7 +333,9 @@ const taskRepresentation = (repository: RepositoryName, item: ItemNumber) =>
   Effect.gen(function* () {
     const view = yield* requestedView;
     const depth = view === "task" || view === "full" ? "results" : "summary";
-    const task = yield* fromOperator((operator) => operator.task(repository, item, depth));
+    const task = yield* fromOperator((operator) => operator.task(repository, item, depth)).pipe(
+      Effect.flatMap(forCaller(personalTask)),
+    );
     return view === "task" ? taskPage(task) : view === "full" ? task : taskSummary(task);
   });
 
@@ -390,13 +417,19 @@ const handlers = HttpApiBuilder.group(
       .handle("githubAccess", () => fromOperator((operator) => operator.githubAccess))
       .handle("workers", () =>
         fromOperator((operator) => operator.configuration).pipe(
-          Effect.map(({ workers, removedWorkers }) => ({ workers, removedWorkers })),
+          Effect.flatMap(({ workers, removedWorkers }) =>
+            forCaller(personalWorkers)(workers).pipe(
+              Effect.map((personal) => ({ workers: personal, removedWorkers })),
+            ),
+          ),
         ),
       )
       .handle("overview", () =>
         Effect.gen(function* () {
           const view = yield* requestedView;
-          const overview = yield* fromOperator((operator) => operator.overview);
+          const overview = yield* fromOperator((operator) => operator.overview).pipe(
+            Effect.flatMap(forCaller(personalOverview)),
+          );
           return view === "shell"
             ? shellOverview(overview)
             : view === "attention"
@@ -417,12 +450,15 @@ const handlers = HttpApiBuilder.group(
                     message: `Project ${params.project} was not found.`,
                   }),
                 )
-              : Effect.map(requestedView, (view) =>
-                  view === "board"
-                    ? pagedBoard(project)
-                    : view === "full"
-                      ? project
-                      : projectSummary(project),
+              : Effect.zipWith(
+                  requestedView,
+                  forCaller(personalProject)(project),
+                  (view, personal) =>
+                    view === "board"
+                      ? pagedBoard(personal)
+                      : view === "full"
+                        ? personal
+                        : projectSummary(personal),
                 );
           }),
         ),
@@ -441,11 +477,11 @@ const handlers = HttpApiBuilder.group(
                 }),
               );
             const page = pageOf(lane.items, query.offset ?? 0, LANE_PAGE_CARDS);
-            return Effect.succeed({
-              items: page.entries,
+            return Effect.map(forCaller(personalCards)(page.entries), (items) => ({
+              items,
               total: page.total,
               nextOffset: page.nextOffset,
-            });
+            }));
           }),
         ),
       )
@@ -559,14 +595,18 @@ const handlers = HttpApiBuilder.group(
       .handle("detail", ({ params, query }) =>
         Effect.gen(function* () {
           if ((yield* requestedView) === "full")
-            return yield* fromOperator((operator) => operator.detail(params.runId, query));
+            return yield* fromOperator((operator) => operator.detail(params.runId, query)).pipe(
+              Effect.flatMap(forCaller(personalRunDetail)),
+            );
           if (query._tag !== "ColdTranscriptRequest")
             return yield* OperatorHttpError.make({
               error: "InvalidRequestError",
               message:
                 "The transcript cursors of detail need `X-Usine-View: full`. Read a transcript page by page with runTranscript.",
             });
-          return yield* fromOperator((operator) => operator.brief(params.runId));
+          return yield* fromOperator((operator) => operator.brief(params.runId)).pipe(
+            Effect.flatMap(forCaller(personalRunBrief)),
+          );
         }),
       )
       .handle("runTranscript", ({ params, query }) =>
@@ -649,7 +689,7 @@ const handlers = HttpApiBuilder.group(
           yield* Effect.annotateCurrentSpan({ repository, item: params.item });
           return yield* fromOperator((operator) =>
             operator.mergeCheck(repository, params.item, Option.fromUndefinedOr(query.head)),
-          );
+          ).pipe(Effect.flatMap(forCaller(personalMergeCheck)));
         }),
       )
       .handle(
@@ -689,7 +729,8 @@ const handlers = HttpApiBuilder.group(
             operator.task(repository, params.item, "summary"),
           );
           const page = pageOf(task.runs, query.offset ?? 0, TASK_RUNS_PAGE);
-          return { runs: page.entries, total: page.total, nextOffset: page.nextOffset };
+          const runs = yield* forCaller(personalRuns)(page.entries);
+          return { runs, total: page.total, nextOffset: page.nextOffset };
         }),
       )
       .handle(
@@ -771,10 +812,12 @@ const handlers = HttpApiBuilder.group(
       .handle("configurationRevision", ({ params, query }) =>
         fromConfiguration((editor) =>
           editor.revisionDetail(params.number, Option.fromUndefinedOr(query.project)),
-        ),
+        ).pipe(Effect.flatMap(forCaller(personalRevision))),
       )
       .handle("configurationEntity", ({ params }) =>
-        fromConfiguration((editor) => editor.entity(ConfigurationEntityRequest.make(params))),
+        fromConfiguration((editor) => editor.entity(ConfigurationEntityRequest.make(params))).pipe(
+          Effect.flatMap(forCaller(personalEntity)),
+        ),
       )
       .handle("draftConfigurationEntity", ({ params, payload }) =>
         fromConfiguration((editor) =>
@@ -796,7 +839,9 @@ const handlers = HttpApiBuilder.group(
       )
       .handle("configuration", () =>
         Effect.gen(function* () {
-          const configuration = yield* fromOperator((operator) => operator.configuration);
+          const configuration = yield* fromOperator((operator) => operator.configuration).pipe(
+            Effect.flatMap(forCaller(personalConfiguration)),
+          );
           return (yield* requestedView) === "full"
             ? configuration
             : configurationSummary(configuration);
@@ -804,7 +849,9 @@ const handlers = HttpApiBuilder.group(
       )
       .handle("desk", () =>
         Effect.gen(function* () {
-          const desk = yield* fromOperator((operator) => operator.desk);
+          const desk = yield* fromOperator((operator) => operator.desk).pipe(
+            Effect.flatMap(forCaller(personalDesk)),
+          );
           return (yield* requestedView) === "full" ? desk : boundedDesk(desk);
         }),
       )

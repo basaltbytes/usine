@@ -1,3 +1,4 @@
+import { testViewer } from "../support/viewer.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
@@ -236,6 +237,7 @@ export const harness = (
     );
     const views = Context.get(viewContext, OperatorConfiguration);
     const operator = Layer.mock(Operator)({
+      viewer: testViewer(current.get),
       configuration: current.get.pipe(Effect.flatMap(views.view)),
     });
     const app = HttpRouter.toWebHandler(

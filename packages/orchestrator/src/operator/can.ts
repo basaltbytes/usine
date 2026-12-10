@@ -10,24 +10,40 @@ import { type Can, allowed, refused } from "@usine/core/can";
 import { Message, MessageCode } from "@usine/core/message";
 import type { RepositoryName } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
-import { type RunCan, RunSummaryView, RunView } from "@usine/api/run";
-import { PullRequestMergeCheckView } from "@usine/api/task";
-import { BoardTaskView } from "@usine/api/board";
-import { StalledItemView, type StallReasonView } from "@usine/api/desk";
-import { NeedView } from "@usine/api/needs";
-import { LoopView, ProjectView } from "@usine/api/overview";
+import { RunBriefView, type RunCan, RunDetailView, RunSummaryView, RunView } from "@usine/api/run";
+import { PullRequestMergeCheckView, TaskView } from "@usine/api/task";
+import { BoardTaskView, BoardView } from "@usine/api/board";
+import {
+  ClosedRunView,
+  DeskView,
+  RunningAttemptView,
+  StalledItemView,
+  type StallReasonView,
+} from "@usine/api/desk";
+import type { NeedView } from "@usine/api/needs";
+import {
+  type FactoryOverview,
+  LoopView,
+  NeedsSetupOverview,
+  ProjectView,
+  ReadyOverview,
+} from "@usine/api/overview";
 import type { ConfigurationEntityKey, ConfigurationEntityKind } from "@usine/core/configuration";
 import {
   ConfigurationEntityView,
   ConfigurationRevisionDetailView,
+  ConfigurationView,
   LoopFileView,
+  type WorkerCan,
+  WorkerConfigurationView,
 } from "@usine/api/configuration";
+import type { WorkerName } from "@usine/core/worker";
 import type { ProjectId } from "@usine/core/project";
 import { conversationPermissions } from "./http.ts";
 import type { LoadedInstance } from "@usine/config/instance";
-import { Option, Predicate, Record, Schema } from "effect";
+import { Option, Record, type Schema } from "effect";
 import { entityRequirement, loopScope, repositoryScope } from "./access.ts";
-import { isWriteOperation, writeDeclarations } from "./operations/declarations.ts";
+import { type WriteOperation, writeDeclarations } from "./operations/declarations.ts";
 
 const message = (code: string, data: Schema.JsonObject, sentence: string) =>
   Message.make({ code: MessageCode.make(code), data, message: sentence });
@@ -84,6 +100,22 @@ export const entryFor = (
   if (!viewer.admits(operation)) return refused(operationNotGranted(operation));
   return state;
 };
+
+/**
+ * Returns whether `who` may call `operation`, an operation on the instance, now: refused unless
+ * they hold its declared permission on the instance.
+ */
+export const instanceEntry = (
+  who: Pick<Viewer, "grants" | "admits">,
+  operation: WriteOperation,
+): Can =>
+  entryFor(
+    who,
+    `operator.${operation}`,
+    writeDeclarations[operation].permission,
+    InstanceScope.make(),
+    allowed,
+  );
 
 /**
  * Returns whether `who` may create a configuration entity of `kind` now: a loop or a label needs
@@ -146,7 +178,7 @@ const stateData = (state: RunState.RunState) => ({ state: state._tag });
 
 /**
  * Returns what a run's state allows, by operation ID, before any member's permission. Every
- * member reads the same entries; {@link personalize} adds the member's permission.
+ * member reads the same entries; the `personal*` functions add the member's permission.
  */
 export const runStateCan = ({ state, unresolved, waitingForCapacity }: RunFacts): RunCan => {
   const actions = RunState.operatorActions(state);
@@ -208,131 +240,107 @@ export const runStateCan = ({ state, unresolved, waitingForCapacity }: RunFacts)
   };
 };
 
+/** The Worker facts that decide whether preflight can run on it now. */
+export interface WorkerFacts {
+  readonly name: WorkerName;
+  /** Whether a preflight is queued or running on the Worker. */
+  readonly preflightRunning: boolean;
+  /** The Worker's occupied slots, or none while the scheduler runs no Attempts. */
+  readonly leased: Option.Option<number>;
+}
+
+/**
+ * Returns what a Worker's state allows, before any member's permission: preflight runs on an idle
+ * Worker of a running scheduler, one at a time.
+ */
+export const workerStateCan = ({ name, preflightRunning, leased }: WorkerFacts): WorkerCan => ({
+  runPreflight: preflightRunning
+    ? refused(
+        message(
+          "worker.preflight_running",
+          { worker: name },
+          `A preflight is already running on worker ${name}.`,
+        ),
+      )
+    : Option.match(leased, {
+        onNone: () =>
+          refused(
+            message(
+              "worker.preflight_unavailable",
+              { worker: name },
+              "Preflight is available after the GitHub App is set up.",
+            ),
+          ),
+        onSome: (running) =>
+          running > 0
+            ? refused(
+                message(
+                  "worker.attempts_running",
+                  { worker: name, running },
+                  `Attempts still run on worker ${name}. Run preflight after they end.`,
+                ),
+              )
+            : allowed,
+      }),
+});
+
 const runScope = (viewer: Viewer, repository: RepositoryName) =>
   repositoryScope(viewer.instance, repository);
 
-/** Returns `can` with each entry for `viewer`, on an object of `scope`. */
-const personalCan = <Operation extends string>(
+/**
+ * Returns `can` with each entry for `viewer`: refused unless they hold the operation's declared
+ * permission on the scope that `scope` gives the operation.
+ */
+const personalCan = <Operation extends WriteOperation>(
   viewer: Viewer,
   can: { readonly [K in Operation]: Can },
-  scope: AccessScope,
-  permission: (operation: Operation) => Permission,
-  operationId: (operation: Operation) => string,
+  scope: (operation: NoInfer<Operation>) => AccessScope,
 ): { readonly [K in Operation]: Can } =>
   Record.map(can, (entry, operation) =>
-    entryFor(viewer, operationId(operation), permission(operation), scope, entry),
+    entryFor(
+      viewer,
+      `operator.${operation}`,
+      writeDeclarations[operation].permission,
+      scope(operation),
+      entry,
+    ),
   );
 
-const runCanFor = (viewer: Viewer, run: Pick<RunSummaryView, "can" | "repository">): RunCan =>
-  personalCan(
-    viewer,
-    run.can,
-    runScope(viewer, run.repository),
-    (operation) => writeDeclarations[operation].permission,
-    (operation) => `operator.${operation}`,
-  );
-
-/** A value of an operator response: a primitive, a list, or a part. */
-type ResponseValue =
-  | string
-  | number
-  | bigint
-  | boolean
-  | null
-  | undefined
-  | ResponsePart
-  | PersonalView
-  | ReadonlyArray<ResponseValue>;
-
-/** A view that holds a `can`, which {@link personalPart} builds again for the viewer. */
-type PersonalView =
-  | RunView
-  | RunSummaryView
-  | PullRequestMergeCheckView
-  | BoardTaskView
-  | StalledItemView
-  | NeedView
-  | LoopView
-  | ProjectView
-  | ConfigurationEntityView
-  | ConfigurationRevisionDetailView
-  | LoopFileView;
-
-/** A part of an operator response: a view, or an object inside one. */
-interface ResponsePart {
-  readonly [key: string]: ResponseValue;
-}
-
-const isPart = (value: ResponseValue): value is ResponsePart =>
-  Predicate.isObject(value) && !Array.isArray(value);
+const runCanFor = (viewer: Viewer, run: Pick<RunSummaryView, "can" | "repository">): RunCan => {
+  const scope = runScope(viewer, run.repository);
+  return personalCan(viewer, run.can, () => scope);
+};
 
 const mergeOperation = "operator.mergePullRequest";
 
-const isOpaque = (part: ResponsePart) =>
-  part instanceof Date || part instanceof URL || part instanceof Map || part instanceof Set;
-
 /** Returns a copy of `part`, an instance of a class of `Schema`, with `fields` replaced. */
-const withFields = (part: ResponsePart, fields: ResponsePart): ResponsePart => {
+const withFields = <A extends object>(part: A, fields: Partial<A>): A => {
   // SAFETY: the copy gets `part`'s prototype and every own field of `part`, as `part` has.
-  const copy = Object.create(Object.getPrototypeOf(part) as ResponsePart | null) as ResponsePart;
+  const copy: A = Object.create(Object.getPrototypeOf(part));
   return Object.assign(copy, part, fields);
 };
-
-const isRunSummary = Schema.is(RunSummaryView);
-const isRun = Schema.is(RunView);
-const isMergeCheck = Schema.is(PullRequestMergeCheckView);
-const isCard = Schema.is(BoardTaskView);
-const isStall = Schema.is(StalledItemView);
-const isNeed = Schema.is(NeedView);
-const isLoop = Schema.is(LoopView);
-const isEntity = Schema.is(ConfigurationEntityView);
-const isLoopFile = Schema.is(LoopFileView);
-const isRevision = Schema.is(ConfigurationRevisionDetailView);
-const isProject = Schema.is(ProjectView);
 
 const personalRun = (viewer: Viewer, run: RunSummaryView) =>
   RunSummaryView.make({ ...run, can: runCanFor(viewer, run) });
 
-/** Returns `part`, an instance of a class of `Schema`, with `fields` replaced. */
-const replaced = <A extends ResponsePart | StallReasonView | NeedView>(
-  part: A,
-  fields: Partial<A>,
-): A => {
-  // SAFETY: the copy gets `part`'s prototype and every own field of `part`, as `part` has.
-  const copy = Object.create(Object.getPrototypeOf(part) as A | null) as A;
-  return Object.assign(copy, part, fields);
-};
+/** Returns a run with its `can` for `viewer`. */
+const personalRunView = (viewer: Viewer, run: RunView) =>
+  RunView.make({ ...run, can: runCanFor(viewer, run) });
 
 /** Returns a stalled item with the run of its reason, and the action that unblocks it, for `viewer`. */
 const personalStall = (viewer: Viewer, stall: StalledItemView): StalledItemView => {
   const reason = stall.reason;
   const next: StallReasonView =
     reason._tag === "LoopPaused"
-      ? replaced(reason, {
-          can: {
-            unpause: entryFor(
-              viewer,
-              "operator.unpause",
-              writeDeclarations.unpause.permission,
-              loopScope(stall.loop),
-              reason.can.unpause,
-            ),
-          },
+      ? withFields(reason, {
+          can: personalCan(viewer, reason.can, () => loopScope(stall.loop)),
         })
       : reason._tag === "CycleBudgetUsedUp"
-        ? replaced(reason, {
-            can: {
-              resetCycleBudget: entryFor(
-                viewer,
-                "operator.resetCycleBudget",
-                writeDeclarations.resetCycleBudget.permission,
-                runScope(viewer, stall.repository),
-                reason.can.resetCycleBudget,
-              ),
-            },
+        ? withFields(reason, {
+            can: personalCan(viewer, reason.can, () => runScope(viewer, stall.repository)),
           })
         : "run" in reason
-          ? replaced(reason, { run: personalRun(viewer, reason.run) })
+          ? withFields(reason, { run: personalRun(viewer, reason.run) })
           : reason;
   return StalledItemView.make({ ...stall, reason: next });
 };
@@ -350,44 +358,16 @@ const entityEntry = (viewer: Viewer, operation: string, key: ConfigurationEntity
 
 /** Returns the `pause` and `unpause` entries of a loop for `viewer`. */
 const loopCan = (viewer: Viewer, loop: Pick<LoopView, "name" | "paused">) => {
-  const scope = loopScope(loop.name);
   const state = (paused: boolean, code: string, sentence: string): Can =>
     paused === loop.paused ? allowed : refused(message(code, { loop: loop.name }, sentence));
-  return {
-    pause: entryFor(
-      viewer,
-      "operator.pause",
-      writeDeclarations.pause.permission,
-      scope,
-      state(false, "loop.paused", `Loop ${loop.name} is already paused.`),
-    ),
-    unpause: entryFor(
-      viewer,
-      "operator.unpause",
-      writeDeclarations.unpause.permission,
-      scope,
-      state(true, "loop.not_paused", `Loop ${loop.name} isn't paused.`),
-    ),
-  };
-};
-
-/** Returns a project with what `viewer` may create in it and whether they may talk in its scope. */
-const personalProject = (viewer: Viewer, project: ProjectView): ProjectView => {
-  const id = Option.fromUndefinedOr(project.id);
-  const scope = Option.match(id, {
-    onNone: () => runScope(viewer, project.repository),
-    onSome: (id) => ProjectScope.make({ project: id }),
-  });
-  return ProjectView.make({
-    ...project,
-    can: {
-      createEntity: {
-        loop: createEntityEntry(viewer, "loop", id),
-        label: createEntityEntry(viewer, "label", id),
-      },
-      converse: converseEntry(viewer, scope, viewer.member),
+  return personalCan(
+    viewer,
+    {
+      pause: state(false, "loop.paused", `Loop ${loop.name} is already paused.`),
+      unpause: state(true, "loop.not_paused", `Loop ${loop.name} isn't paused.`),
     },
-  });
+    () => loopScope(loop.name),
+  );
 };
 
 /**
@@ -395,33 +375,34 @@ const personalProject = (viewer: Viewer, project: ProjectView): ProjectView => {
  * its run or cycle-budget ask on the scope of their repository.
  */
 const personalNeed = (viewer: Viewer, need: NeedView): NeedView => {
-  const subject =
-    need._tag === "CycleBudgetNeed"
-      ? runScope(viewer, need.ask.repository)
-      : need._tag === "UnconfiguredWorkerNeed"
+  const onSubject =
+    (subject: AccessScope) =>
+    (operation: WriteOperation): AccessScope =>
+      operation === "dismissNeed" || operation === "undoDismissNeed"
         ? InstanceScope.make()
-        : "repository" in need
-          ? runScope(viewer, need.repository)
-          : InstanceScope.make();
-  const entries: ReadonlyArray<readonly [string, Can]> = Object.entries(need.can);
-  const can = Object.fromEntries(
-    entries.map(([operation, entry]) => [
-      operation,
-      isWriteOperation(operation)
-        ? entryFor(
-            viewer,
-            `operator.${operation}`,
-            writeDeclarations[operation].permission,
-            operation === "dismissNeed" || operation === "undoDismissNeed"
-              ? InstanceScope.make()
-              : subject,
-            entry,
-          )
-        : entry,
-    ]),
-  );
-  // SAFETY: `can` has the keys of `need.can`, each an entry, so it has the shape of `need.can`.
-  return replaced<NeedView>(need, { can: can as NeedView["can"] });
+        : subject;
+  switch (need._tag) {
+    case "ApprovalNeed":
+      return withFields(need, {
+        can: personalCan(viewer, need.can, onSubject(runScope(viewer, need.repository))),
+      });
+    case "RunFailureNeed":
+      return withFields(need, {
+        can: personalCan(viewer, need.can, onSubject(runScope(viewer, need.repository))),
+      });
+    case "CycleBudgetNeed":
+      return withFields(need, {
+        can: personalCan(viewer, need.can, onSubject(runScope(viewer, need.ask.repository))),
+      });
+    case "UnconfiguredWorkerNeed":
+      return withFields(need, {
+        can: personalCan(viewer, need.can, onSubject(InstanceScope.make())),
+      });
+    default:
+      return withFields(need, {
+        can: personalCan(viewer, need.can, onSubject(InstanceScope.make())),
+      });
+  }
 };
 
 /** Returns a board card with its runs and its `move` for `viewer`. */
@@ -441,82 +422,164 @@ const personalCard = (viewer: Viewer, card: BoardTaskView) =>
     },
   });
 
-/** Returns `part` with its `can` for `viewer`, or none when `part` holds no `can` of its own. */
-const personalPart = (viewer: Viewer, part: ResponsePart): Option.Option<PersonalView> => {
-  if (isRun(part)) return Option.some(RunView.make({ ...part, can: runCanFor(viewer, part) }));
-  if (isRunSummary(part)) return Option.some(personalRun(viewer, part));
-  if (isCard(part)) return Option.some(personalCard(viewer, part));
-  if (isStall(part)) return Option.some(personalStall(viewer, part));
-  if (isNeed(part)) return Option.some(personalNeed(viewer, part));
-  if (isLoop(part)) return Option.some(LoopView.make({ ...part, can: loopCan(viewer, part) }));
-  if (isLoopFile(part))
-    return Option.some(LoopFileView.make({ ...part, can: loopCan(viewer, part) }));
-  if (isEntity(part))
-    return Option.some(
-      ConfigurationEntityView.make({
-        ...part,
-        can: {
-          replaceConfigurationEntity: entityEntry(viewer, "replaceConfigurationEntity", part.key),
-          deleteConfigurationEntity: entityEntry(viewer, "deleteConfigurationEntity", part.key),
-        },
-      }),
-    );
-  if (isRevision(part))
-    return Option.some(
-      ConfigurationRevisionDetailView.make({
-        ...part,
-        can: {
-          revertConfigurationRevision:
-            part.entities
-              .map((key) => entityEntry(viewer, "revertConfigurationRevision", key))
-              .find(({ allowed }) => !allowed) ?? part.can.revertConfigurationRevision,
-        },
-      }),
-    );
-  // The merge check already answers for the member's permission, before it reads GitHub.
-  if (isMergeCheck(part) && !viewer.admits(mergeOperation))
-    return Option.some(
-      PullRequestMergeCheckView.make({
-        ...part,
-        can: { merge: refused(operationNotGranted(mergeOperation)) },
-      }),
-    );
-  return Option.none();
-};
+/** Returns board cards, such as a page of a lane, each with its `can` for `viewer`. */
+export const personalCards = (
+  viewer: Viewer,
+  cards: ReadonlyArray<BoardTaskView>,
+): ReadonlyArray<BoardTaskView> => cards.map((card) => personalCard(viewer, card));
 
-const personalValue = (viewer: Viewer, current: ResponseValue): ResponseValue => {
-  if (Array.isArray(current)) {
-    let changed = false;
-    const next = current.map((element: ResponseValue) => {
-      const mapped = personalValue(viewer, element);
-      if (mapped !== element) changed = true;
-      return mapped;
-    });
-    return changed ? next : current;
-  }
-  if (!isPart(current) || isOpaque(current)) return current;
-  const own = personalPart(viewer, current);
-  if (Option.isSome(own)) return own.value;
-  const changes: Array<readonly [string, ResponseValue]> = [];
-  for (const [key, child] of Object.entries(current)) {
-    const mapped = personalValue(viewer, child);
-    if (mapped !== child) changes.push([key, mapped]);
-  }
-  const walked = changes.length === 0 ? current : withFields(current, Object.fromEntries(changes));
-  // A project holds cards and runs, which are personal too, so it is personalized after them.
-  return isProject(walked) ? personalProject(viewer, walked) : walked;
-};
+/** Returns runs, such as a page of a task's runs, each with its `can` for `viewer`. */
+export const personalRuns = (
+  viewer: Viewer,
+  runs: ReadonlyArray<RunSummaryView>,
+): ReadonlyArray<RunSummaryView> => runs.map((run) => personalRun(viewer, run));
 
 /**
- * Returns `value`, a response of the operator API, with each `can` that it holds for `viewer`:
- * an entry stays as the object's state gives it only when the viewer has the operation's
- * permission on the object's scope and their credential may call it. Shares every part that
- * holds no `can`.
+ * Returns a project with its runs and cards, what `viewer` may create in it, and whether they may
+ * talk in its scope.
  */
-export const personalize = <A>(viewer: Viewer, value: A): A => {
-  // SAFETY: an operator response is data that its endpoint's schema built: primitives, lists, and
-  // objects. `personalValue` keeps the shape of every part and replaces only `can` entries.
-  const personal = personalValue(viewer, value as ResponseValue);
-  // SAFETY: as above, the result has the shape of `value`.
-  return personal as A;
+export const personalProject = (viewer: Viewer, project: ProjectView): ProjectView => {
+  const id = Option.fromUndefinedOr(project.id);
+  const scope = Option.match(id, {
+    onNone: () => runScope(viewer, project.repository),
+    onSome: (id) => ProjectScope.make({ project: id }),
+  });
+  const personal = ProjectView.make({
+    ...project,
+    board: BoardView.make({
+      ...project.board,
+      lanes: project.board.lanes.map((lane) =>
+        withFields(lane, { items: personalCards(viewer, lane.items) }),
+      ),
+    }),
+    can: {
+      createEntity: {
+        loop: createEntityEntry(viewer, "loop", id),
+        label: createEntityEntry(viewer, "label", id),
+      },
+      converse: converseEntry(viewer, scope, viewer.member),
+    },
+  });
+  return project.runs === undefined
+    ? personal
+    : ProjectView.make({ ...personal, runs: personalRuns(viewer, project.runs) });
 };
+
+/** Returns an overview with its projects, loops, and needs, each with its `can` for `viewer`. */
+export const personalOverview = (viewer: Viewer, overview: FactoryOverview): FactoryOverview => {
+  const personal = {
+    projects: overview.projects.map((project) => personalProject(viewer, project)),
+    loops: overview.loops.map((loop) => LoopView.make({ ...loop, can: loopCan(viewer, loop) })),
+    needsYou: overview.needsYou.map((need) => personalNeed(viewer, need)),
+    dismissedNeeds: overview.dismissedNeeds.map((need) => personalNeed(viewer, need)),
+  };
+  return overview._tag === "Ready"
+    ? ReadyOverview.make({ ...overview, ...personal })
+    : NeedsSetupOverview.make({ ...overview, ...personal });
+};
+
+/** Returns the desk with the runs and stalled items it holds, each with its `can` for `viewer`. */
+export const personalDesk = (viewer: Viewer, desk: DeskView): DeskView =>
+  DeskView.make({
+    ...desk,
+    running: desk.running.map((running) =>
+      RunningAttemptView.make({ ...running, run: personalRun(viewer, running.run) }),
+    ),
+    notMoving: desk.notMoving.map((stall) => personalStall(viewer, stall)),
+    lastOutcomes: desk.lastOutcomes.map((closed) =>
+      ClosedRunView.make({ ...closed, run: personalRun(viewer, closed.run) }),
+    ),
+  });
+
+/** Returns a task with its runs, each with its `can` for `viewer`. */
+export const personalTask = (viewer: Viewer, task: TaskView): TaskView =>
+  TaskView.make({ ...task, runs: personalRuns(viewer, task.runs) });
+
+/** Returns a run's detail with the run's `can` for `viewer`. */
+export const personalRunDetail = (viewer: Viewer, detail: RunDetailView): RunDetailView =>
+  RunDetailView.make({ ...detail, run: personalRunView(viewer, detail.run) });
+
+/** Returns a run's brief with the run's `can` for `viewer`. */
+export const personalRunBrief = (viewer: Viewer, brief: RunBriefView): RunBriefView =>
+  RunBriefView.make({ ...brief, run: personalRun(viewer, brief.run) });
+
+/** Returns a Worker with whether `viewer` may run its preflight now. */
+const personalWorker = (viewer: Viewer, worker: WorkerConfigurationView) =>
+  WorkerConfigurationView.make({
+    ...worker,
+    can: {
+      runPreflight: entryFor(
+        viewer,
+        "operator.runWorkerPreflight",
+        writeDeclarations.runWorkerPreflight.permission,
+        InstanceScope.make(),
+        worker.can.runPreflight,
+      ),
+    },
+  });
+
+/** Returns Workers, each with whether `viewer` may run its preflight now. */
+export const personalWorkers = (
+  viewer: Viewer,
+  workers: ReadonlyArray<WorkerConfigurationView>,
+): ReadonlyArray<WorkerConfigurationView> =>
+  workers.map((worker) => personalWorker(viewer, worker));
+
+/** Returns the configuration view with its loop files and Workers, each with its `can` for `viewer`. */
+export const personalConfiguration = (
+  viewer: Viewer,
+  configuration: ConfigurationView,
+): ConfigurationView =>
+  ConfigurationView.make({
+    ...configuration,
+    loops: configuration.loops.map((loop) =>
+      LoopFileView.make({ ...loop, can: loopCan(viewer, loop) }),
+    ),
+    workers: personalWorkers(viewer, configuration.workers),
+  });
+
+/** Returns a configuration entity with whether `viewer` may replace or delete it now. */
+export const personalEntity = (
+  viewer: Viewer,
+  entity: ConfigurationEntityView,
+): ConfigurationEntityView =>
+  ConfigurationEntityView.make({
+    ...entity,
+    can: {
+      replaceConfigurationEntity: entityEntry(viewer, "replaceConfigurationEntity", entity.key),
+      deleteConfigurationEntity: entityEntry(viewer, "deleteConfigurationEntity", entity.key),
+    },
+  });
+
+/**
+ * Returns a configuration revision with whether `viewer` may revert it now: they may write every
+ * entity it changed.
+ */
+export const personalRevision = (
+  viewer: Viewer,
+  revision: ConfigurationRevisionDetailView,
+): ConfigurationRevisionDetailView =>
+  ConfigurationRevisionDetailView.make({
+    ...revision,
+    can: {
+      revertConfigurationRevision:
+        revision.entities
+          .map((key) => entityEntry(viewer, "revertConfigurationRevision", key))
+          .find(({ allowed }) => !allowed) ?? revision.can.revertConfigurationRevision,
+    },
+  });
+
+/**
+ * Returns a merge check that `viewer`'s credential may act on. The check already answers for the
+ * member's permission, before it reads GitHub.
+ */
+export const personalMergeCheck = (
+  viewer: Viewer,
+  check: PullRequestMergeCheckView,
+): PullRequestMergeCheckView =>
+  viewer.admits(mergeOperation)
+    ? check
+    : PullRequestMergeCheckView.make({
+        ...check,
+        can: { merge: refused(operationNotGranted(mergeOperation)) },
+      });

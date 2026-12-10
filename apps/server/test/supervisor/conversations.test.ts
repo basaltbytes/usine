@@ -1,3 +1,4 @@
+import { testViewer } from "../support/viewer.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   administratorPermissions,
@@ -149,7 +150,7 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
     ).pipe(
       HttpRouter.provideRequest(
         Layer.mergeAll(
-          Layer.mock(Operator)({}),
+          Layer.mock(Operator)({ viewer: testViewer() }),
           conversations,
           Layer.mock(Permissions)({ ofConversation: () => Effect.succeed([]) }),
         ),
@@ -166,7 +167,7 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
       turnAccessLayer.pipe(
         Layer.provide(Layer.succeed(HttpRouter.HttpRouter, router)),
         Layer.provide(Layer.succeed(Authentication, services.authentication)),
-        Layer.provide(Layer.mock(Operator)({})),
+        Layer.provide(Layer.mock(Operator)({ viewer: testViewer() })),
         Layer.provide(Layer.mock(ConfigurationEditor)({})),
       ),
     ).pipe(Effect.map((context) => Context.get(context, TurnAccess)));

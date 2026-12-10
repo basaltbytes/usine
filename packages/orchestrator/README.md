@@ -143,7 +143,7 @@ The overview and run detail show a waiting-for-stop reason when an unconfirmed p
 
 ## What a member can do
 
-`operator/can.ts` builds every `can` entry. The views carry the entries that an object's state gives (`runStateCan` for a run, `dismissalCan` and the completion of a need for a need, `mergeRefusalReason` for the merge check), and `personalize` rebuilds each entry of a response for the caller: a missing permission refuses it with `access.denied` before the state does, and a token's operation ceiling refuses it too. The server calls `Operator.personalize` from its operator HTTP policy on every response, so a cached overview is shared by every member and personalized per request. `entryFor`, `createEntityEntry`, and `converseEntry` give the same entries for the session's instance `can`.
+`operator/can.ts` builds every `can` entry. The views carry the entries that an object's state gives (`runStateCan` for a run, `workerStateCan` for a Worker, `dismissalCan` and the completion of a need for a need, `mergeRefusalReason` for the merge check), and one `personal*` function per response (`personalOverview`, `personalProject`, `personalDesk`, `personalConfiguration`, and so on) rebuilds each entry of that response for a `Viewer`: a missing permission refuses it with `access.denied` before the state does, and a token's operation ceiling refuses it too. `Operator.viewer` gives the request's `Viewer`, and each read handler of the server personalizes its answer before the server encodes it, so a cached overview is shared by every member and personalized per request. `entryFor`, `instanceEntry`, `createEntityEntry`, and `converseEntry` give the same entries for the session's instance `can`.
 
 ## Operator HTTP
 
