@@ -1,4 +1,5 @@
 import { BillingPool } from "@usine/core/agent/pool";
+import { completion } from "~/lib/needs-you/fixture";
 import { AgentName } from "@usine/core/agent";
 import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { ProviderRetries, TokenCount, UsdAmount } from "@usine/core/agent/session";
@@ -415,6 +416,11 @@ export const deskFixture = (now: number) => {
         runId: waitingRun.id,
         loop: waitingRun.loop,
         item: approval,
+        ...completion("approval:run-approval-410", {
+          title: `${waitingRun.loop}: approval needed`,
+          message: approval.title,
+          severity: "information",
+        }),
       }),
       RunFailureNeed.make({
         id: "run-failure:run-question-367",
@@ -424,12 +430,22 @@ export const deskFixture = (now: number) => {
         failure: QuestionFailureView.make({
           question: "Should Done and Unmapped stay lanes or become filters?",
         }),
+        ...completion("run-failure:run-question-367", {
+          title: `Question from ${questionRun.loop}`,
+          message: "Should Done and Unmapped stay lanes or become filters?",
+        }),
       }),
       CycleBudgetNeed.make({
         id: `cycle-budget:${ask.id}`,
         ask,
         itemLabel: `${deskRepository}#355`,
         itemUrl: budget.url,
+        ...completion(`cycle-budget:${ask.id}`, {
+          title: `Cycle budget exhausted on ${deskRepository}#355`,
+          message: "3 completed rounds. start-dev: 3 runs",
+          severity: "information",
+          actions: [["Open item", budget.url]],
+        }),
       }),
     ],
   });

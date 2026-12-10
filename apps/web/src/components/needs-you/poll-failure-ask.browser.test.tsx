@@ -1,4 +1,5 @@
 import { administratorPermissions } from "@usine/core/access";
+import { completion } from "~/lib/needs-you/fixture";
 import { RepositoryName } from "@usine/core/repository";
 import { GitHubTokenNeed, PollFailureNeed } from "@usine/api/needs";
 import { RepositoryPollFailure } from "@usine/api/needs";
@@ -41,6 +42,12 @@ it("opens the SAML authorization link of a poll failure from its details", async
       message,
       status: 403,
     }),
+    ...completion("poll-failure:saml", {
+      code: "code_host.poll_failed",
+      title: "GitHubApiError",
+      message,
+      actions: [["Open github.com", authorize]],
+    }),
   });
   flushSync(() =>
     root.render(
@@ -58,7 +65,7 @@ it("opens the SAML authorization link of a poll failure from its details", async
   await page.getByRole("menuitem", { name: "Details", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "GitHubApiError" });
   const link = dialog.getByRole("link", {
-    name: `${authorize} (opens in a new tab)`,
+    name: "Open github.com (opens in a new tab)",
     exact: true,
   });
   await expect.element(link).toHaveAttribute("href", authorize);
@@ -74,7 +81,12 @@ it("shows the GitHub token entry with since when and the whole message in its de
   const signedOut =
     "gh isn't signed in to github.com. Run gh auth login as the user that runs usine.";
   const since = new Date(Date.now() - 5 * 60_000).toISOString();
-  const need = GitHubTokenNeed.make({ id: "github-token", message: signedOut, since });
+  const need = GitHubTokenNeed.make({
+    id: "github-token",
+    message: signedOut,
+    since,
+    ...completion("github-token", { title: "GitHub token unavailable", message: signedOut }),
+  });
   flushSync(() =>
     root.render(
       <PermissionsContext.Provider value={administratorPermissions}>

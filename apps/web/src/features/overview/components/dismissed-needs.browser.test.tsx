@@ -1,9 +1,9 @@
 import { BillingPool } from "@usine/core/agent/pool";
+import { completion } from "~/lib/needs-you/fixture";
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanstack/react-router";
-import { projectAttention } from "@usine/orchestrator/operator";
 import { ApprovalNeed, PoolLimitNeed } from "@usine/api/needs";
 import { FactoryOverview, ReadyOverview } from "@usine/api/overview";
 import { LoopName } from "@usine/core/loop";
@@ -47,6 +47,11 @@ it.each([
       repository: RepositoryName.make("test/project"),
       loop: LoopName.make("implement"),
       item: null,
+      ...completion("approval:run", {
+        severity: "information",
+        title: "implement: approval needed",
+        message: "Open the run for the task text",
+      }),
     }),
   },
   {
@@ -59,13 +64,17 @@ it.each([
       window: "primary",
       usedPercent: 85,
       resetsAt: DateTime.makeUnsafe("2026-10-29T15:00:00Z"),
+      ...completion("pool-limit:chatgptPlan:primary", {
+        severity: "warning",
+        title: "ChatGPT plan: rate window at 85%",
+        message: "operator@example.com · primary window",
+      }),
     }),
   },
 ])("dismisses a $kind across refreshes and restores it with Undo", async ({ need }) => {
   const before = ReadyOverview.make({ projects: [], loops: [], needsYou: [need], webPages: "all" });
   const after = ReadyOverview.make({
     ...before,
-    projects: projectAttention(before.projects, []),
     needsYou: [],
     dismissedNeeds: [need],
   });
@@ -100,12 +109,10 @@ it.each([
         .toBeVisible();
       await expect
         .element(
-          page.getByText(
-            "operator@example.com · primary window · resets 2026-10-29T15:00:00.000Z",
-            { exact: true },
-          ),
+          page.getByText("operator@example.com · primary window", { exact: true }),
         )
         .toBeVisible();
+      await expect.element(page.getByText(/^Resets /u)).toBeVisible();
     }
     await page.getByRole("button", { name: /^Actions for/ }).click();
     await page.getByRole("menuitem", { name: "Dismiss", exact: true }).click();

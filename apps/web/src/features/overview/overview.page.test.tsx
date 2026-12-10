@@ -1,4 +1,5 @@
 import { administratorPermissions } from "@usine/core/access";
+import { completion } from "~/lib/needs-you/fixture";
 import { PermissionsContext } from "~/lib/permissions";
 import { PriorityValue } from "@usine/core/loop";
 import { attentionQuery, overviewQuery } from "~/lib/overview";
@@ -172,6 +173,11 @@ describe("Desk", () => {
           model: ModelId.make("gpt-6.2-astra"),
           message: 'Codex CLI has no model "gpt-6.2-astra".',
         }),
+        ...completion("run-failure:refused", {
+          title: "start-dev: Codex refused agent developer",
+          message:
+            'Agent developer (Codex · gpt-6.2-astra): Codex CLI has no model "gpt-6.2-astra". Edit agent developer and select Retry with current agent, or update Codex on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.',
+        }),
       }),
       ProviderCapacityNeed.make({
         id: "provider-capacity:local",
@@ -184,6 +190,12 @@ describe("Desk", () => {
         since: "2026-10-20T09:00:00.000Z",
         nextTryAt: "2026-10-20T10:30:00.000Z",
         waitingRuns: 2,
+        ...completion("provider-capacity:local", {
+          severity: "warning",
+          title: "Claude Code claude-sonnet-4-6 on local: at capacity",
+          message:
+            "2 runs wait without failing; retry a run to try now. This request would exceed your account's rate limit.",
+        }),
       }),
     ];
     const markup = render(<DeskNeedsYou needs={needs} polls={desk.polls} now={now} />);
@@ -191,7 +203,8 @@ describe("Desk", () => {
     assert.include(markup, 'aria-description="start-dev: Codex refused agent developer: ');
     assert.include(visible, "Agent developer (Codex · gpt-6.2-astra)");
     assert.include(visible, "or update Codex on the worker and select Retry");
-    assert.include(visible, "Claude Code claude-sonnet-4-6 on local: at capacity since");
+    assert.include(visible, "Claude Code claude-sonnet-4-6 on local: at capacity");
+    assert.include(visible, "Next try");
   });
 
   it("offers no action on stalled Items while the factory needs setup", () => {
@@ -313,14 +326,42 @@ describe("Desk with each web pages setting", () => {
         since: DateTime.makeUnsafe(now),
       }),
       deferredRuns: 1,
+      ...completion("upgrade-drain", {
+        severity: "warning",
+        title: "Upgrade to 1.2.3 is deferring runs",
+        message:
+          "1 run waits for the upgrade restart. Cancel the pending upgrade in Settings to resume attempts.",
+      }),
     }),
-    WorkerQuotaNeed.make({ id: "worker-quota:eu-1", worker, message: "Quota exceeded" }),
-    WorkerPreflightNeed.make({ id: "worker-preflight:eu-1", worker, message: "No Docker" }),
+    WorkerQuotaNeed.make({
+      id: "worker-quota:eu-1",
+      worker,
+      message: "Quota exceeded",
+      ...completion("worker-quota:eu-1", {
+        severity: "warning",
+        title: "eu-1: cloud quota reached",
+        message: "Quota exceeded",
+      }),
+    }),
+    WorkerPreflightNeed.make({
+      id: "worker-preflight:eu-1",
+      worker,
+      message: "No Docker",
+      ...completion("worker-preflight:eu-1", {
+        title: "eu-1: preflight failed",
+        message: "No Docker This worker takes no new attempts while preflight retries automatically.",
+      }),
+    }),
     UnconfiguredWorkerNeed.make({
       id: "unconfigured-worker:eu-1",
       worker,
       attempts: 1,
       running: 0,
+      ...completion("unconfigured-worker:eu-1", {
+        title: "Worker not configured",
+        message:
+          "eu-1 is not in Instance > Workers. Startup does not reconcile the 1 recorded attempt on it. Add the worker back and restart usine up, or discard the leftovers.",
+      }),
     }),
   ];
 

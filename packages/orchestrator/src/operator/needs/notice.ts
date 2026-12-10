@@ -18,6 +18,9 @@ const harnessLabel = (harness: Harness): string =>
 
 const plural = (count: number, one: string, other: string) => (count === 1 ? one : other);
 
+/** Returns `text` with a final period, unless it already ends a sentence. */
+const sentence = (text: string): string => (/[.?!]$/u.test(text) ? text : `${text}.`);
+
 const HTTPS_ADDRESS = /https:\/\/\S+/gu;
 /** Punctuation that ends a sentence after an address rather than belonging to it. */
 const TRAILING_PUNCTUATION = /[.,;:!?)\]]+$/u;
@@ -131,14 +134,15 @@ const runFailureNotice = ({
         : failure._tag === "ConfigurationFailure"
           ? `${loop}: ${harnessLabel(failure.harness)} refused agent ${failure.agent}`
           : `${loop}: ${failureTitle(failure).toLowerCase()}`;
+  // Where the work stands comes first, so a row that shows the start of the sentence shows it.
   const parts = [
-    failureMessage(failure).replace(/\.?$/u, "."),
     ...(fixRun === null
       ? []
       : [`Fix run ${fixRun.runId.slice(0, 8)} ${fixRunProgress[fixRun.state]}.`]),
     ...(labelChangeFailure === undefined
       ? []
-      : [labelChangeStatus(labelChangeFailure).replace(/\.?$/u, ".")]),
+      : [sentence(labelChangeStatus(labelChangeFailure))]),
+    sentence(failureMessage(failure)),
   ];
   return notice(
     `run.${failure._tag === "QuestionFailure" ? "question" : failure._tag === "BlockedFailure" ? "blocked" : "failed"}`,

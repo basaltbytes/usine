@@ -1,6 +1,5 @@
 import { useCan } from "~/lib/permissions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { attentionKey, projectAttention } from "@usine/orchestrator/operator";
 import { type FactoryOverview, ReadyOverview, NeedsSetupOverview } from "@usine/api/overview";
 import { type NeedView } from "@usine/api/needs";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
@@ -14,10 +13,14 @@ type DismissNeedProps = {
   readonly action: "dismissNeed" | "undoDismissNeed";
 };
 
+/**
+ * Dismisses `need`, or undoes its dismissal, by the attention key that the server gave it. The
+ * entry moves at once; the project badges follow the overview read that the change triggers.
+ */
 export const DismissNeed = ({ need, action }: DismissNeedProps) => {
   const admin = useCan("admin");
   const queries = useQueryClient();
-  const key = attentionKey(need);
+  const key = need.attention;
   const mutation = useMutation({
     mutationFn: () => api((client) => client[action]({ payload: key })),
     onSuccess: async () => {
@@ -28,18 +31,14 @@ export const DismissNeed = ({ need, action }: DismissNeedProps) => {
           if (overview === undefined) return overview;
           const source = action === "dismissNeed" ? overview.needsYou : overview.dismissedNeeds;
           const matching = source.filter(
-            (entry) => entry.id === key.id && attentionKey(entry).revision === key.revision,
+            ({ attention }) => attention.id === key.id && attention.revision === key.revision,
           );
           const remaining = source.filter((entry) => !matching.includes(entry));
           const needsYou =
             action === "dismissNeed" ? remaining : [...overview.needsYou, ...matching];
           const dismissedNeeds =
             action === "dismissNeed" ? [...overview.dismissedNeeds, ...matching] : remaining;
-          const fields = {
-            needsYou,
-            dismissedNeeds,
-            projects: projectAttention(overview.projects, needsYou),
-          };
+          const fields = { needsYou, dismissedNeeds };
           return overview._tag === "Ready"
             ? ReadyOverview.make({ ...overview, ...fields })
             : NeedsSetupOverview.make({ ...overview, ...fields });

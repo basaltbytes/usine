@@ -1,4 +1,5 @@
 import { administratorPermissions } from "@usine/core/access";
+import { completion } from "~/lib/needs-you/fixture";
 import { PermissionsContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WorkerName } from "@usine/core/worker";
@@ -27,6 +28,13 @@ const removedWorker = (running: number) =>
     worker: WorkerName.make("usine-worker-2"),
     attempts: 3,
     running,
+    ...completion("unconfigured-worker:usine-worker-2", {
+      title: "Worker not configured",
+      message:
+        running > 0
+          ? `usine-worker-2 is not in Instance > Workers. ${running} attempts still running on it. Discard the leftovers after they end.`
+          : "usine-worker-2 is not in Instance > Workers. Startup does not reconcile the 3 recorded attempts on it. Add the worker back and restart usine up, or discard the leftovers.",
+    }),
   });
 
 const renderNeeds = (need: UnconfiguredWorkerNeed) =>
@@ -62,7 +70,7 @@ it("says how many attempts still run on a removed worker and offers no discard u
   await expect
     .element(
       needs().getByText(
-        "usine-worker-2 is not in Instance > Workers. 2 attempts still running on it. Discard the leftovers after they end",
+        "usine-worker-2 is not in Instance > Workers. 2 attempts still running on it. Discard the leftovers after they end.",
         { exact: true },
       ),
     )

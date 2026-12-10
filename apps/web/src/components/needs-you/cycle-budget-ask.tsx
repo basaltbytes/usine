@@ -16,15 +16,12 @@ import { CommandButton } from "~/components/command-palette/button";
 import { api } from "~/lib/api";
 import { toast } from "~/components/ui/toast";
 import {
-  cycleBudgetCounts,
-  needCopy,
   needDetailsLabel,
   needOpenItemLabel,
   replayedCiFixes,
 } from "~/lib/needs-you/strings";
 import { overviewQuery } from "~/lib/overview";
 import { NeedItem } from "~/components/needs-you/need-item";
-import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type CycleBudgetAskProps = {
   readonly need: CycleBudgetNeed;
@@ -33,7 +30,6 @@ type CycleBudgetAskProps = {
 
 /** Renders the cycle budget Ask of an Item; resetting the budget does not create a Run. */
 export const CycleBudgetAsk = ({ need, dismiss }: CycleBudgetAskProps) => {
-  const harnessLabel = useHarnessLabel();
   const permitted = useCanOperateRepository(need.ask.repository);
   const [showDetails, setShowDetails] = useState(false);
   const queries = useQueryClient();
@@ -49,14 +45,11 @@ export const CycleBudgetAsk = ({ need, dismiss }: CycleBudgetAskProps) => {
   const item = Option.flatMap(taskCard(useOverview(), need.ask.itemKey), ({ items }) =>
     Option.fromNullishOr(items.find(({ itemKey }) => itemKey === need.ask.itemKey)),
   );
-  const copy = needCopy(need, harnessLabel);
+  const { notice } = need;
   return (
     <>
       <NeedItem
-        copy={Option.match(item, {
-          onNone: () => copy,
-          onSome: () => ({ ...copy, detail: cycleBudgetCounts(need.ask) }),
-        })}
+        need={need}
         item={Option.getOrUndefined(item)}
         loop={need.ask.blockedLoop}
         dismiss={dismiss}
@@ -90,8 +83,8 @@ export const CycleBudgetAsk = ({ need, dismiss }: CycleBudgetAskProps) => {
       <Dialog open={showDetails} onOpenChange={setShowDetails}>
         <DialogContent className="max-h-[70dvh] overflow-y-auto wrap-anywhere">
           <DialogHeader>
-            <DialogTitle>{copy.title}</DialogTitle>
-            <DialogDescription>{copy.detail}</DialogDescription>
+            <DialogTitle>{notice.title}</DialogTitle>
+            <DialogDescription>{notice.message}</DialogDescription>
           </DialogHeader>
         </DialogContent>
       </Dialog>

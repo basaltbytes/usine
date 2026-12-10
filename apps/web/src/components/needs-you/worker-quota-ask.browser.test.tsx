@@ -20,7 +20,7 @@ import { expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { boardOverview } from "~/lib/projects/fixture";
 import { emptyStatisticsFixture, emptyRunStatisticsFixture } from "~/lib/desk/fixture";
-import { needCopy } from "~/lib/needs-you/strings";
+import { completion } from "~/lib/needs-you/fixture";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -38,11 +38,17 @@ const fixture = () => {
     previousRun === undefined
   )
     throw new Error("Missing ready board fixture");
+  const message =
+    "Hetzner refused machine creation: status 403 resource_limit_exceeded: shared core limit exceeded.";
   const need = WorkerQuotaNeed.make({
     id: "worker-quota:hetzner-pool",
     worker: WorkerName.make("hetzner-pool"),
-    message:
-      "Hetzner refused machine creation: status 403 resource_limit_exceeded: shared core limit exceeded.",
+    message,
+    ...completion("worker-quota:hetzner-pool", {
+      severity: "warning",
+      title: "hetzner-pool: cloud quota reached",
+      message: `${message} Request a limit increase in the provider console, choose a smaller server_type (size on Boat), or free capacity. Machine creation retries automatically.`,
+    }),
   });
   const run = RunSummaryView.make({
     ...previousRun,
@@ -145,10 +151,10 @@ it.each([390])(
         await actions.click();
         await page.getByRole("menuitem", { name: "Details", exact: true }).click();
         const dialog = page.getByRole("dialog", {
-          name: needCopy(need, (harness) => harness).title,
+          name: need.notice.title,
           exact: true,
         });
-        const description = dialog.getByText(needCopy(need, (harness) => harness).detail, {
+        const description = dialog.getByText(need.notice.message, {
           exact: true,
         });
         await expect.element(description).toBeVisible();

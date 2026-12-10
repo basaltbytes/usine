@@ -75,7 +75,7 @@ import { loadShowsConversations, showsView, useSupervisorReady } from "~/hooks/u
 import { rejectionMessage } from "~/lib/api";
 import {
   attentionQuery,
-  needsYouByProject,
+  projectNeedCounts,
   overviewQuery,
   projectId,
   projectName,
@@ -340,7 +340,7 @@ const Shell = () => {
           projects={data.projects}
           view={view}
           project={project === undefined ? undefined : projectId(project)}
-          needsYou={needsYouByProject(needs, data.projects)}
+          needsYou={projectNeedCounts(needs)}
           needsYouTotal={needs.length}
           runningTotal={
             new Set(

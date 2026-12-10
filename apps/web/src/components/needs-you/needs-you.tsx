@@ -23,9 +23,10 @@ import { Button } from "~/components/ui/button";
 import { itemIdentity, useOverview } from "~/components/item/identity";
 import { useOpenRun } from "~/hooks/use-open-run";
 import {
-  needCopy,
   needKindLabel,
   needSettingsLabel,
+  nextTryLabel,
+  resetsLabel,
   workerAttemptLabel,
 } from "~/lib/needs-you/strings";
 import { runActionLabel, runActionProgress } from "~/lib/runs/strings";
@@ -36,7 +37,7 @@ import { NeedItem } from "~/components/needs-you/need-item";
 import { UnconfiguredWorkerAsk } from "~/components/needs-you/unconfigured-worker-ask";
 import { GitHubAccessAsk } from "~/components/needs-you/github-access-ask";
 import { PollFailureAsk } from "~/components/needs-you/poll-failure-ask";
-import { useHarnessLabel } from "~/lib/configuration/capabilities";
+import { NoticeNeed } from "~/components/needs-you/notice-need";
 
 type ApprovalAskProps = {
   readonly need: ApprovalNeed;
@@ -48,7 +49,6 @@ type ApprovalAskProps = {
  * because the Run changed state, shows no error.
  */
 const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
-  const harnessLabel = useHarnessLabel();
   const permitted = useCanOperateRepository(need.repository);
   const openRun = useOpenRun();
   const action = useRunAction();
@@ -56,7 +56,6 @@ const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
   const sent = usePendingRunAction(need.runId);
   const overview = useOverview();
   const origin = need.item === null ? undefined : itemIdentity(overview, need.item).origin;
-  const copy = needCopy(need, harnessLabel);
   const subject = origin === undefined ? need.runId.slice(0, 8) : itemName(origin);
   usePageCommands(
     !permitted || sent !== undefined || confirmingCancel
@@ -75,7 +74,7 @@ const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
   return (
     <>
       <NeedItem
-        copy={copy}
+        need={need}
         description={need.approvalReason}
         loop={need.loop}
         heading={need.loop}
@@ -140,7 +139,6 @@ type NeedEntryProps = {
 };
 
 const NeedEntry = ({ need }: NeedEntryProps) => {
-  const harnessLabel = useHarnessLabel();
   const openRun = useOpenRun();
   const configuration = useShowsView("configuration");
   const dismiss = <DismissNeed need={need} action="dismissNeed" />;
@@ -152,16 +150,32 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
     case "GitHubTokenNeed":
       return <PollFailureAsk need={need} dismiss={dismiss} />;
     case "WebhookSilenceNeed":
+      return <NoticeNeed need={need} dismiss={dismiss} titled since={need.startedAt} />;
     case "CheckRunsWithheldNeed":
+      return <NoticeNeed need={need} dismiss={dismiss} titled />;
     case "ProviderCapacityNeed":
-    case "PoolLimitNeed": {
-      const copy = needCopy(need, harnessLabel);
-      return <NeedItem copy={copy} heading={copy.title} dismiss={dismiss} />;
-    }
+      return (
+        <NoticeNeed
+          need={need}
+          dismiss={dismiss}
+          titled
+          since={need.since}
+          description={nextTryLabel(need.nextTryAt)}
+        />
+      );
+    case "PoolLimitNeed":
+      return (
+        <NoticeNeed
+          need={need}
+          dismiss={dismiss}
+          titled
+          description={resetsLabel(need.resetsAt)}
+        />
+      );
     case "UpgradeDrainNeed":
       return (
         <NeedItem
-          copy={needCopy(need, harnessLabel)}
+          need={need}
           dismiss={dismiss}
           actions={
             configuration ? (
@@ -188,7 +202,7 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
     case "WorkerPausedNeed":
       return (
         <NeedItem
-          copy={needCopy(need, harnessLabel)}
+          need={need}
           heading={need.worker}
           dismiss={dismiss}
           actions={<OpenWorker worker={need.worker} />}
@@ -197,7 +211,7 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
     case "WorkerPreflightNeed":
       return (
         <NeedItem
-          copy={needCopy(need, harnessLabel)}
+          need={need}
           heading={`${need.worker} · ${need.message}`}
           dismiss={dismiss}
           actions={<OpenWorker worker={need.worker} />}
@@ -209,7 +223,7 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
       return (
         <NeedItem
           since={need.lastAnsweredAt}
-          copy={needCopy(need, harnessLabel)}
+          need={need}
           dismiss={dismiss}
           heading={need.worker}
           actions={<OpenWorker worker={need.worker} />}
@@ -220,18 +234,8 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
           ))}
         />
       );
-    default: {
-      const copy = needCopy(need, harnessLabel);
-      const runId = copy.runId;
-      return (
-        <NeedItem
-          copy={copy}
-          loop={"loop" in need ? need.loop : undefined}
-          dismiss={dismiss}
-          open={runId === null ? undefined : () => openRun(runId)}
-        />
-      );
-    }
+    default:
+      return <NoticeNeed need={need} dismiss={dismiss} />;
   }
 };
 

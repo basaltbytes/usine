@@ -9,10 +9,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { needCopy, needDetailsLabel } from "~/lib/needs-you/strings";
+import { needDetailsLabel } from "~/lib/needs-you/strings";
 import { NeedItem } from "./need-item";
 import { OpenWorker } from "./open-worker";
-import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type WorkerQuotaAskProps = {
   readonly need: WorkerQuotaNeed;
@@ -20,13 +19,12 @@ type WorkerQuotaAskProps = {
 };
 
 export const WorkerQuotaAsk = ({ need, dismiss }: WorkerQuotaAskProps) => {
-  const harnessLabel = useHarnessLabel();
   const [showDetails, setShowDetails] = useState(false);
-  const copy = needCopy(need, harnessLabel);
+  const { notice } = need;
   return (
     <>
       <NeedItem
-        copy={copy}
+        need={need}
         heading={`${need.worker} · ${need.message}`}
         dismiss={dismiss}
         menu={
@@ -39,8 +37,8 @@ export const WorkerQuotaAsk = ({ need, dismiss }: WorkerQuotaAskProps) => {
       <Dialog open={showDetails} onOpenChange={setShowDetails}>
         <DialogContent className="max-h-[70dvh] overflow-y-auto wrap-anywhere">
           <DialogHeader>
-            <DialogTitle>{copy.title}</DialogTitle>
-            <DialogDescription>{copy.detail}</DialogDescription>
+            <DialogTitle>{notice.title}</DialogTitle>
+            <DialogDescription>{notice.message}</DialogDescription>
           </DialogHeader>
         </DialogContent>
       </Dialog>

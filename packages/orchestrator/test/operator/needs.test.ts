@@ -40,7 +40,13 @@ import {
   ScheduleAgentFailure,
 } from "@usine/api/needs";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
-import { AgentFailureView } from "@usine/api/run";
+import {
+  AgentFailureView,
+  ConfigurationFailureView,
+  QuestionFailureView,
+} from "@usine/api/run";
+import { CiFixRun } from "@usine/core/run";
+import { LabelChangeFailureView } from "@usine/api/needs";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { AppId } from "@usine/github/github-app";
 import { AppCredentialsRejected, AppRepositoryNotSelected } from "@usine/github/diagnosis";
@@ -443,6 +449,61 @@ describe("needNotice", () => {
     assert.strictEqual(
       needs.find(({ _tag }) => _tag === "GitHubAccessNeed")?.notice.code,
       "code_host.app_credentials_rejected",
+    );
+  });
+});
+
+describe("the notice of a failed run", () => {
+  const failed = (fields: Partial<RunFailureFact>) =>
+    complete([
+      RunFailureFact.make({
+        id: "run-failure",
+        repository: alphaRepository,
+        runId,
+        loop: LoopName.make("act-on-findings"),
+        failure: AgentFailureView.make({ message: "The agent stopped" }),
+        ...fields,
+      }),
+    ])[0]?.notice;
+
+  it("names the asking loop and shows the agent's question as it is", () => {
+    const notice = failed({
+      failure: QuestionFailureView.make({ question: "HTTP CONNECT or SOCKS for egress?" }),
+    });
+    assert.strictEqual(notice?.title, "Question from act-on-findings");
+    assert.strictEqual(notice?.message, "HTTP CONNECT or SOCKS for egress?");
+    assert.strictEqual(notice?.code, "run.question");
+  });
+
+  it("names the agent, the harness by its label, and both fixes", () => {
+    const notice = failed({
+      failure: ConfigurationFailureView.make({
+        agent: AgentName.make("developer"),
+        harness: Harness.make("codex"),
+        model: ModelId.make("gpt-6.2-astra"),
+        message: 'Codex CLI 0.164.0 has no model "gpt-6.2-astra".',
+      }),
+    });
+    assert.strictEqual(notice?.title, "act-on-findings: Codex refused agent developer");
+    assert.strictEqual(
+      notice?.message,
+      'Agent developer (Codex · gpt-6.2-astra): Codex CLI 0.164.0 has no model "gpt-6.2-astra". Edit agent developer and select Retry with current agent, or update Codex on the worker and select Retry. Until then, or until you mark it resolved, the loop opens no run for the item.',
+    );
+  });
+
+  it("names the CI fix run that took the work and the label change that GitHub refused", () => {
+    const notice = failed({
+      fixRun: CiFixRun.make({ runId: RunId.make("1a2b3c4d5e6f"), state: "HandedOff" }),
+      labelChangeFailure: LabelChangeFailureView.make({
+        moment: "question",
+        added: [GitHubLabelName.make("ready-for-agent")],
+        removed: [GitHubLabelName.make("agent-in-progress")],
+        message: "Label does not exist",
+      }),
+    });
+    assert.strictEqual(
+      notice?.message,
+      "Fix run 1a2b3c4d handed the work to another fix run. usine couldn't remove agent-in-progress and add ready-for-agent after the question: Label does not exist. The agent stopped.",
     );
   });
 });
