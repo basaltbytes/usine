@@ -9,9 +9,9 @@ import type { SourceHandlers } from "../intake/intake.ts";
 import { gitHubApprovalNotes } from "./github/approval.ts";
 import { gitHubLabels } from "./github/labels.ts";
 import { githubStreams } from "./github/streams.ts";
-import { scheduleStreams } from "./schedule/streams.ts";
+import { scheduleStreams } from "@usine/plugin-schedule";
 
-/** The streams of the plugins that the orchestrator bundles: `github` and `schedule`. */
+/** The streams of the plugins that the server bundles: `github` and `schedule`. */
 export const bundledStreams: ReadonlyArray<StreamDescriptor> = [
   ...githubStreams,
   ...scheduleStreams,

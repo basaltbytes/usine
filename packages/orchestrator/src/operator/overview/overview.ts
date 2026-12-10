@@ -62,7 +62,7 @@ import { LoopMatches } from "../../loop-matches.ts";
 import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
 import { type PluginSourceFailure, SourceFailures } from "../../plugins/source/failures.ts";
 import { GitHubTokenRecord, type TokenUnavailability } from "../../github-client/token.ts";
-import { ScheduleReports } from "../../plugins/bundled/schedule/reports.ts";
+import { TriggerSources } from "../../plugins/supervisor.ts";
 import {
   ApprovalNeed,
   ConfigFileNeed,
@@ -176,13 +176,22 @@ const makeOverviewReader = Effect.gen(function* () {
   const itemReader = yield* ItemProjectionReader;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const polling = yield* GitHubPollReports;
-  const schedules = yield* ScheduleReports;
   const tokens = yield* GitHubTokenRecord;
   // Without sources, as in setup mode, no source has failures.
   const sourceFailures = yield* Effect.serviceOption(SourceFailures);
   const readSourceFailures = Option.match(sourceFailures, {
     onNone: () => Effect.succeed<ReadonlyArray<PluginSourceFailure>>([]),
     onSome: ({ current }) => current,
+  });
+  // Whether every running source has reported its failures once, so that pruning the
+  // acknowledgements keeps those of the failures it reports again.
+  const sources = yield* Effect.serviceOption(TriggerSources);
+  const readSourcesReported = Option.match(Option.all([sourceFailures, sources]), {
+    onNone: () => Effect.succeed(true),
+    onSome: ([failures, running]) =>
+      Effect.map(Effect.all([failures.reported, running.attached]), ([reported, attached]) =>
+        [...attached].every((plugin) => reported.has(plugin)),
+      ),
   });
   const loopMatches = yield* LoopMatches;
   const cache = yield* SynchronizedRef.make(Option.none<CachedOverview>());
@@ -654,7 +663,7 @@ const makeOverviewReader = Effect.gen(function* () {
         const [
           revision,
           latestPoll,
-          latestSchedule,
+          sourcesReported,
           failuresOfSources,
           unconfirmedStops,
           provisioning,
@@ -664,7 +673,7 @@ const makeOverviewReader = Effect.gen(function* () {
           [
             reader.revision,
             polling.latest,
-            schedules.latest,
+            readSourcesReported,
             readSourceFailures,
             stops.list,
             workerStatus.provisioning,
@@ -676,7 +685,7 @@ const makeOverviewReader = Effect.gen(function* () {
         const engineWaits = yield* readWaits;
         const reports = {
           pollReported: Option.isSome(latestPoll),
-          scheduleReported: Option.isSome(latestSchedule),
+          sourcesReported,
           accessReported: access.reported,
         };
         const preflightFindings = Option.match(latestPoll, {
@@ -771,7 +780,7 @@ const makeOverviewReader = Effect.gen(function* () {
           Effect.flatMap((view) => webhookAttention(view, instance.config.webhooks)),
           Effect.flatMap((view) => checkRunAttention(view, instance.loops)),
           Effect.tap(({ needsYou, dismissedNeeds }) =>
-            reports.pollReported && reports.scheduleReported && reports.accessReported
+            reports.pollReported && reports.sourcesReported && reports.accessReported
               ? acknowledgements.prune([...needsYou, ...dismissedNeeds].map(attentionKey))
               : Effect.logDebug(
                   "Deferred attention pruning until trigger sources and the GitHub access check report",

@@ -231,10 +231,9 @@ import { PollCycle } from "../src/plugins/bundled/github/polling-triggers.ts";
 import { RepositoryPollFailure } from "@usine/api/needs";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { type GitHubTokenRecord, TokenUnavailability } from "../src/github-client/token.ts";
-import { ScheduleAgentFailure, ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
-import { ScheduleCycle } from "../src/plugins/bundled/schedule/triggers.ts";
 import { GitHubPollReports } from "../src/plugins/bundled/github/reports.ts";
-import { ScheduleReports } from "../src/plugins/bundled/schedule/reports.ts";
+import { schedulePlugin } from "@usine/plugin-schedule";
+import { gitHubPluginName } from "../src/plugins/bundled/github/source.ts";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
 import { SourceFailureReport } from "@usine/plugin/host";
 import { pluginFailures } from "../src/plugins/host/host.ts";
@@ -259,6 +258,25 @@ const now = DateTime.makeUnsafe("2026-08-31T12:00:00.000Z");
 const runId = RunId.make("run-operator-test");
 const attemptId = AttemptId.make("attempt-operator-test");
 const loopName = LoopName.make("review-issue");
+
+/** The report of a tick of `loopName` that failed in `target`, as the schedule plugin reports it. */
+const scheduleTickFailed = (target: RepositoryName, scheduledAt: DateTime.Utc) =>
+  SourceFailureReport.make({
+    key: `tick:${loopName}:${target}`,
+    code: MessageCode.make("schedule.tick_failed"),
+    data: {
+      loop: loopName,
+      repository: target,
+      scheduledAt: DateTime.formatIso(scheduledAt),
+      errorTag: "GitHubApiError",
+      message: "GitHub was unavailable",
+    },
+    severity: "error",
+    repository: Option.some(target),
+    loop: Option.some(loopName),
+    repairs: [],
+    cause: Option.none(),
+  });
 const repository = RepositoryName.make("basaltbytes/usine");
 const itemKey = ItemKey.make("github:basaltbytes/usine:31");
 const brain = BrainSpec.make({
@@ -579,7 +597,8 @@ const testLayer = (
   unconfirmedStops: Effect.Effect<ReadonlyArray<UnconfirmedStop>> = Effect.succeed([]),
   triggerCycles: {
     readonly poll?: GitHubPollReports["Service"]["latest"];
-    readonly schedule?: ScheduleReports["Service"]["latest"];
+    /** The failure reports of the schedule plugin's last cycle. */
+    readonly schedule?: Effect.Effect<Option.Option<ReadonlyArray<SourceFailureReport>>>;
     /** The record of the personal identity's GitHub token. */
     readonly token?: GitHubTokenRecord["Service"]["current"];
     /** The failures of other plugins than the bundled ones. */
@@ -759,14 +778,16 @@ const testLayer = (
     updateLabels: (_repository, _item, mutation) =>
       Ref.set(movedLabels, mutation).pipe(Effect.as(mutation.add)),
   });
-  const refreshing = refreshingSourcesLayer(() =>
-    Ref.get(movedLabels).pipe(
-      Effect.flatMap((mutation) =>
-        mutation === null
-          ? Effect.die("A rejected Board destination must not fetch GitHub")
-          : Effect.void,
+  const refreshing = refreshingSourcesLayer(
+    () =>
+      Ref.get(movedLabels).pipe(
+        Effect.flatMap((mutation) =>
+          mutation === null
+            ? Effect.die("A rejected Board destination must not fetch GitHub")
+            : Effect.void,
+        ),
       ),
-    ),
+    new Set([gitHubPluginName, schedulePlugin.name]),
   );
   const sources =
     approval === undefined
@@ -804,19 +825,7 @@ const testLayer = (
           nextPollAt: Option.none(),
         }),
       ),
-    schedule:
-      triggerCycles.schedule ??
-      Effect.succeedSome(
-        ScheduleCycle.make({
-          loops: 0,
-          fanout: 0,
-          submissions: [],
-          skipped: 0,
-          alreadyFired: 0,
-          failures: [],
-          nextTickAt: Option.none(),
-        }),
-      ),
+    schedule: triggerCycles.schedule ?? Effect.succeedSome([]),
   };
   const reports = Layer.merge(sourceReportsLayer(cycles), cycleFailuresLayer(cycles));
   const history = Layer.succeed(GitHubItemHistory)({
@@ -1641,27 +1650,23 @@ describe("Operator", () => {
         ...pollA,
         message: "Loop review-issue failed on issue #32",
       });
-      const scheduleA = ScheduleTickFailure.make({
-        loop: loopName,
-        repository,
-        scheduledAt: now,
-        errorTag: "GitHubApiError",
-        message: "GitHub was unavailable",
-      });
-      const scheduleB = ScheduleTickFailure.make({
-        ...scheduleA,
-        repository: RepositoryName.make("test/other"),
-      });
-      const agentFailure = ScheduleAgentFailure.make({
-        loop: LoopName.make("missing-agent"),
-        agent: agentFile.name,
-        message: "Agent is unavailable",
-      });
-      const cronFailure = ScheduleCronFailure.make({
-        loop: LoopName.make("invalid-cron"),
-        cron: "0 2 * * *",
-        tz: "Europe/Paris",
-        message: "Could not compute cron boundaries",
+      const otherRepository = RepositoryName.make("test/other");
+      const scheduleA = scheduleTickFailed(repository, now);
+      const scheduleB = scheduleTickFailed(otherRepository, now);
+      const cronFailure = SourceFailureReport.make({
+        key: "cron:invalid-cron",
+        code: MessageCode.make("schedule.cron_failed"),
+        data: {
+          loop: "invalid-cron",
+          cron: "0 2 * * *",
+          tz: "Europe/Paris",
+          message: "Could not compute cron boundaries",
+        },
+        severity: "error",
+        repository: Option.none(),
+        loop: Option.some(LoopName.make("invalid-cron")),
+        repairs: [],
+        cause: Option.none(),
       });
       const poll = PollCycle.make({
         repositories: 1,
@@ -1679,15 +1684,7 @@ describe("Operator", () => {
         ],
         nextPollAt: Option.none(),
       });
-      const schedule = ScheduleCycle.make({
-        loops: 3,
-        fanout: 2,
-        submissions: [],
-        skipped: 0,
-        alreadyFired: 0,
-        failures: [scheduleA, scheduleB, agentFailure, cronFailure],
-        nextTickAt: Option.none(),
-      });
+      const schedule: ReadonlyArray<SourceFailureReport> = [scheduleA, scheduleB, cronFailure];
       const latestPoll = yield* Ref.make(Option.some(poll));
       const latestSchedule = yield* Ref.make(Option.some(schedule));
       yield* Effect.gen(function* () {
@@ -1695,20 +1692,20 @@ describe("Operator", () => {
 
         const before = yield* operator.overview;
         const failures = before.needsYou.filter((need) => need._tag === "SourceFailureNeed");
-        assert.strictEqual(failures.length, 7);
-        assert.strictEqual(new Set(failures.map(({ id }) => id)).size, 7);
+        assert.strictEqual(failures.length, 6);
+        assert.strictEqual(new Set(failures.map(({ id }) => id)).size, 6);
         const dismissed = failures.filter(({ failure }) =>
           failure.code === "github.poll_failed"
             ? failure.data["message"] === pollB.message
             : failure.code !== "schedule.tick_failed" ||
-              Option.contains(failure.repository, scheduleB.repository),
+              Option.contains(failure.repository, otherRepository),
         );
         for (const need of dismissed) {
           yield* operator.dismissNeed(attentionKey(need));
         }
         for (const [pollReport, scheduleReport] of [
-          [Option.none<PollCycle>(), Option.none<ScheduleCycle>()],
-          [Option.some(poll), Option.none<ScheduleCycle>()],
+          [Option.none<PollCycle>(), Option.none<ReadonlyArray<SourceFailureReport>>()],
+          [Option.some(poll), Option.none<ReadonlyArray<SourceFailureReport>>()],
           [Option.none<PollCycle>(), Option.some(schedule)],
           [Option.some(poll), Option.some(schedule)],
         ] as const) {
@@ -1726,18 +1723,15 @@ describe("Operator", () => {
         for (const [pollFailures, scheduleFailures] of [
           [
             [pollB, pollA],
-            [cronFailure, agentFailure, scheduleB, scheduleA],
+            [cronFailure, scheduleB, scheduleA],
           ],
-          [[pollB], [scheduleB, agentFailure, cronFailure]],
+          [[pollB], [scheduleB, cronFailure]],
         ] as const) {
           yield* Ref.set(
             latestPoll,
             Option.some(PollCycle.make({ ...poll, failures: pollFailures })),
           );
-          yield* Ref.set(
-            latestSchedule,
-            Option.some(ScheduleCycle.make({ ...schedule, failures: scheduleFailures })),
-          );
+          yield* Ref.set(latestSchedule, Option.some(scheduleFailures));
 
           const refreshed = yield* operator.overview;
           assert.deepStrictEqual(new Set(refreshed.dismissedNeeds), new Set(dismissed));
@@ -1755,17 +1749,7 @@ describe("Operator", () => {
         );
         yield* Ref.set(
           latestSchedule,
-          Option.some(
-            ScheduleCycle.make({
-              ...schedule,
-              failures: [
-                ScheduleTickFailure.make({
-                  ...scheduleB,
-                  scheduledAt: DateTime.add(now, { minutes: 1 }),
-                }),
-              ],
-            }),
-          ),
+          Option.some([scheduleTickFailed(otherRepository, DateTime.add(now, { minutes: 1 }))]),
         );
 
         const changed = yield* operator.overview;
@@ -1802,10 +1786,7 @@ describe("Operator", () => {
           latestPoll,
           Option.some(PollCycle.make({ ...poll, failures: [], preflightFindings: [] })),
         );
-        yield* Ref.set(
-          latestSchedule,
-          Option.some(ScheduleCycle.make({ ...schedule, failures: [] })),
-        );
+        yield* Ref.set(latestSchedule, Option.some([]));
 
         yield* operator.overview;
         yield* Ref.set(latestPoll, Option.some(poll));

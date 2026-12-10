@@ -73,7 +73,7 @@ import { RunningSources } from "../src/plugins/supervisor.ts";
 import { gitHubPlugin } from "../src/plugins/bundled/github/plugin.ts";
 import { gitHubLabels } from "../src/plugins/bundled/github/labels.ts";
 import { gitHubSourceStreams } from "../src/plugins/bundled/github/source.ts";
-import { schedulePlugin } from "../src/plugins/bundled/schedule/plugin.ts";
+import { schedulePlugin } from "@usine/plugin-schedule";
 import type { TriggerSource } from "@usine/plugin/source";
 
 const unused = () => Effect.die("unused");

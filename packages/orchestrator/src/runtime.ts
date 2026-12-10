@@ -46,6 +46,7 @@ import { GitHubItemWriter } from "@usine/github/item-writer";
 import { GitHubMerges } from "@usine/github/merge";
 import { GitHubLabelWriter } from "@usine/github/label-writer";
 import { GitHubPolling } from "@usine/github/polling";
+import { schedulePlugin } from "@usine/plugin-schedule";
 import { Effect, Layer, Option } from "effect";
 import type { SqlClient } from "effect/sql";
 import { gitHubCredentialLayer } from "./credentials.ts";
@@ -64,8 +65,6 @@ import { gitHubHostServices, pluginGitHubLayer } from "./github-client/github-cl
 import { GitHubTokenRecord } from "./github-client/token.ts";
 import { GitHubRest } from "@usine/github/rest";
 import { GitHubPollReports } from "./plugins/bundled/github/reports.ts";
-import { ScheduleSourceAccess, schedulePlugin } from "./plugins/bundled/schedule/plugin.ts";
-import { ScheduleReports } from "./plugins/bundled/schedule/reports.ts";
 import { bundledSettingsLayer } from "./plugins/bundled/settings.ts";
 import { HostServices } from "./plugins/host/services.ts";
 import { TriggerIntakes } from "./plugins/intake/intake.ts";
@@ -337,7 +336,6 @@ export const runtimeLayer = (
     GitHubPollReports.layer,
     GitHubBackoff.layer,
     GitHubTokenRecord.layer,
-    ScheduleReports.layer,
   );
   // Where the GitHub and schedule triggers hand what they observe.
   const intakes = TriggerIntakes.layer.pipe(Layer.provide(dependencies));
@@ -359,9 +357,9 @@ export const runtimeLayer = (
   );
   // Deletes the step output bodies of closed Items after `settings.output_retention_days`.
   const outputRetention = OutputRetention.layer.pipe(Layer.provide(dependencies));
-  // The orchestrator's services that the bundled sources keep reading until #1644, and the
+  // The orchestrator's services that the bundled GitHub source keeps reading until #1644, and the
   // supervisor that builds and runs every plugin with its host services.
-  const sourceAccess = Layer.mergeAll(GitHubSourceAccess.layer, ScheduleSourceAccess.layer).pipe(
+  const sourceAccess = GitHubSourceAccess.layer.pipe(
     Layer.provide(WebhookHealth.layer),
     Layer.provide(intakes),
     Layer.provide(dependencies),

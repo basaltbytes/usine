@@ -167,7 +167,9 @@ The generated client takes `Operator.detail`'s `ColdTranscriptRequest`, `TailTra
 
 `verifySignature(declaration, headers, body, secret)` (`/plugins/webhook`) verifies a delivery's signature over its raw bytes: an HMAC-SHA256 with Web Crypto, or a bearer token compared by SHA-256 digest in constant time. The server's `POST /webhooks/<plugin>` route calls it before `TriggerSources.delivered`.
 
-The `github` plugin's source runs the poll and webhook delivery reading below, and its `delivered` handler reads `x-github-event` and `repository.full_name` from a delivery and queues a re-read of a registered repository; its poll and label failures are `github.poll_failed` and `github.label_not_created`, with a `Refusal` cause when GitHub refused the request. The `schedule` plugin's source runs the schedule ticks; its failures are `schedule.agent_missing`, `schedule.cron_failed`, and `schedule.tick_failed`. Both sources keep the orchestrator's services through `GitHubSourceAccess` and `ScheduleSourceAccess` until #1644 moves them to their packages, and the overview reads their last cycles from `GitHubPollReports` and `ScheduleReports`.
+The `github` plugin's source runs the poll and webhook delivery reading below, and its `delivered` handler reads `x-github-event` and `repository.full_name` from a delivery and queues a re-read of a registered repository; its poll and label failures are `github.poll_failed` and `github.label_not_created`, with a `Refusal` cause when GitHub refused the request. The source keeps the orchestrator's services through `GitHubSourceAccess` until #1644 moves it to its package, and the overview reads its last cycle from `GitHubPollReports`. The `schedule` plugin is `@usine/plugin-schedule`, which the composition root (`src/runtime.ts`) registers like any other plugin.
+
+`openSourceContext` (`src/plugins/source/context.ts`) builds what the supervisor gives a source: its subscriptions, read from the current instance and its unpaused loops, its intake, and `changed`, which completes when the instance is loaded again after the last read. `SourceFailures.reported` names the plugins that replaced their failures at least once; the overview prunes dismissed entries only after every running source has reported.
 
 ## Polling triggers
 
@@ -204,14 +206,6 @@ PR-triggered attempts check out the immutable `headRefOid` saved in their event 
 Call `poll` if another scheduler owns timing; `run` is the built-in endless loop.
 
 `WebhookHealth` from `@usine/orchestrator/webhooks` tracks verified endpoint deliveries separately from polling hints. The Node runtime shares one instance between the HTTP endpoint and operator observation. Endpoint mode adds a dismissible Needs attention entry after ten minutes without a verified delivery since startup or the last webhook configuration change. Any valid delivery, including `ping` or a repository outside the registry, clears it. Polling and self-write hints do not change endpoint health or consult it when scheduling work.
-
-## Schedule triggers
-
-`ScheduleTriggers.tick(instance)` evaluates the latest due tick of every `on: schedule` loop and fans it out to the loop's selected repos. Each repo gets one event with the payload `item.tick = { scheduledAt, scheduledAtLocal, cron, tz }`: `scheduledAt` is the UTC due time, `scheduledAtLocal` the same instant in the loop's `tz:`, and the event's `receivedAt` is when the orchestrator saw it.
-
-The event key covers the loop, canonical repo, and scheduled time. An in-memory record of fired ticks makes repeated `tick` calls free; after downtime, a restart, or a reload, only the latest missed tick fires. A cron whose boundaries can't be computed at an instant (Effect's Cron can fail inside a DST spring-forward gap) fails only that schedule for that cycle, reported on the returned `ScheduleCycle`. The repo is the schedule stream's item, so a later tick follows the supersede rules of issue and PR state. Schedule runs use the same engine, approval gate, scheduler, executor, and agent layer; with no issue or PR to comment on, they block only in the UI.
-
-`ScheduleTriggers.run(instances)` evaluates once at startup to catch up, then sleeps until the next tick, at most a minute, reading `instances.get` before each tick. A reload on `instances.changes` ends the sleep, so added or changed schedule loops are evaluated at once. It is the `schedule` plugin's source, in `src/plugins/bundled/schedule/`; its layer needs the plugin's `PluginFailures`, `ScheduleReports`, `RunEngine`, `ConfigParser`, `ExpressionEngine`, and `StreamCatalog`.
 
 ## Instance reload
 

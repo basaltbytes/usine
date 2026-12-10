@@ -6,4 +6,4 @@ import { bundledStreamCatalog } from "../../src/plugins/bundled/bundled.ts";
 export const celWithStreams = Layer.merge(MarcbachmannCelLayer, bundledStreamCatalog);
 
 export { issueStream, pullRequestStream } from "../../src/plugins/bundled/github/streams.ts";
-export { scheduleStream } from "../../src/plugins/bundled/schedule/streams.ts";
+export { scheduleStream } from "@usine/plugin-schedule";

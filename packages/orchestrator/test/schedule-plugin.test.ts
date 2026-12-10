@@ -23,20 +23,11 @@ import { LoopControl, LoopRuntimeState } from "@usine/engine/loop-control";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { Source } from "@usine/expression/expression-engine";
-import {
-  Context,
-  DateTime,
-  Effect,
-  Exit,
-  Fiber,
-  FileSystem,
-  Layer,
-  Option,
-  Ref,
-  Schema,
-  Scope,
-  SubscriptionRef,
-} from "effect";
+import { PluginFailures } from "@usine/plugin/host";
+import { Sources } from "@usine/plugin/source";
+import { testHost } from "@usine/plugin/testing";
+import { schedulePlugin } from "@usine/plugin-schedule";
+import { Context, Effect, FileSystem, Layer, Option, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { fixedInstance } from "./support/current-instance.ts";
 import {
@@ -46,11 +37,12 @@ import {
   noCycleBudgets,
   repositoryLabelProjectionReaderLayer,
   repositoryLabelProjectionWriterLayer,
-  scheduleHostLayer,
 } from "./support/polling.ts";
-import { ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
-import { ScheduleTriggers } from "../src/plugins/bundled/schedule/triggers.ts";
+import { pluginFailures } from "../src/plugins/host/host.ts";
+import { TriggerIntakes } from "../src/plugins/intake/intake.ts";
+import { openSourceContext } from "../src/plugins/source/context.ts";
 import { SourceFailures } from "../src/plugins/source/failures.ts";
+import { SourceStatus } from "../src/plugins/source/status.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
 import { celWithStreams } from "./support/streams.ts";
@@ -133,11 +125,61 @@ const instanceWith = (config: UsineConfig, loops: ReadonlyArray<LoopFile>) =>
     warnings: [],
   });
 
+/** A loop control that holds `states` and is never changed. */
+const loopControlOf = (states: ReadonlyArray<LoopRuntimeState>) =>
+  Layer.succeed(LoopControl)({
+    awaitUnpaused: () => Effect.die("the sources wait for no unpause"),
+    isPaused: (loop) => Effect.succeed(states.some((state) => state.loop === loop && state.paused)),
+    pause: () => Effect.die("unused"),
+    states: Effect.succeed(states),
+    unpause: () => Effect.die("unused"),
+  });
+
+/**
+ * Starts the schedule plugin's source on `instance` in the test's scope, as the supervisor does:
+ * its layer over fake host services whose failures go to the sources' failures, and the core's
+ * source context over the test's intake.
+ */
+const startSchedules = (instance: LoadedInstance) =>
+  Effect.gen(function* () {
+    const store = yield* SourceFailures;
+    const host = Layer.merge(
+      testHost(schedulePlugin, { settings: {} }),
+      Layer.succeed(PluginFailures)(pluginFailures(schedulePlugin, store)),
+    );
+    const handlers = yield* Layer.build(schedulePlugin.layer.pipe(Layer.provide(host)));
+    const source = Option.getOrThrow(Context.get(handlers, Sources).source);
+    const context = yield* openSourceContext(
+      {
+        intakes: yield* TriggerIntakes,
+        instances: fixedInstance(instance),
+        loops: yield* LoopControl,
+        status: yield* SourceStatus,
+      },
+      schedulePlugin.name,
+      source.streams,
+      () => ({ labels: source.labels, approval: source.approval }),
+    );
+    yield* Effect.forkScoped(source.run(context));
+  });
+
+/** Waits for `submissions` to hold `count` submissions, without counting scheduler steps. */
+const awaitSubmissions = (submissions: Ref.Ref<ReadonlyArray<Submission>>, count: number) =>
+  Effect.gen(function* () {
+    for (let spin = 0; (yield* Ref.get(submissions)).length < count; spin += 1) {
+      if (spin > 1_000) return yield* Effect.die(`fewer than ${count} ticks were submitted`);
+      yield* Effect.yieldNow;
+    }
+    return yield* Ref.get(submissions);
+  });
+
 const fakeLayer = (
   submissions: Ref.Ref<ReadonlyArray<Submission>>,
-  failRepository: Option.Option<string> = Option.none(),
-  parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
-  states: ReadonlyArray<LoopRuntimeState> = [],
+  options: {
+    readonly failRepository?: string;
+    readonly parser?: Layer.Layer<ConfigParser>;
+    readonly states?: ReadonlyArray<LoopRuntimeState>;
+  } = {},
 ) => {
   const runs = Layer.succeed(RunEngine)({
     awaitingCi: Effect.succeed([]),
@@ -160,7 +202,7 @@ const fakeLayer = (
     runAgain: () => Effect.die("unused"),
     revoke: () => Effect.die("unused"),
     submit: (submission) =>
-      Option.contains(failRepository, submission.repository)
+      submission.repository === options.failRepository
         ? Effect.fail(
             EnginePersistenceError.make({
               operation: "record-scheduled-event",
@@ -177,43 +219,20 @@ const fakeLayer = (
           ),
     transcript: () => Effect.die("unused"),
   });
-  const loopControl = Layer.succeed(LoopControl)({
-    awaitUnpaused: () => Effect.die("the triggers wait for no unpause"),
-    isPaused: (loop) => Effect.succeed(states.some((state) => state.loop === loop && state.paused)),
-    pause: () => Effect.die("unused"),
-    states: Effect.succeed(states),
-    unpause: () => Effect.die("unused"),
-  });
   const dependencies = Layer.mergeAll(
     appIdentityKind,
     runs,
-    loopControl,
+    loopControlOf(options.states ?? []),
     celWithStreams,
-    parser,
+    options.parser ?? ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
     noCycleBudgets,
     itemProjectionReaderLayer,
     itemProjectionWriterLayer,
     repositoryLabelProjectionReaderLayer,
     repositoryLabelProjectionWriterLayer,
   );
-  return ScheduleTriggers.layer.pipe(
-    Layer.provideMerge(intakeLayer),
-    Layer.provide(scheduleHostLayer),
-    Layer.provide(dependencies),
-  );
+  return intakeLayer.pipe(Layer.provideMerge(dependencies));
 };
-
-const waitForWaiting = Effect.fn("test.waitForWaiting")(function* (
-  engine: RunEngine["Service"],
-  runId: RunId,
-) {
-  for (let poll = 0; poll < 500; poll += 1) {
-    const snapshot = yield* engine.inspect(runId);
-    if (snapshot.run.state._tag === "Waiting") return snapshot;
-    yield* Effect.sleep("10 millis");
-  }
-  return yield* Effect.die(`Run ${runId} did not reach Waiting`);
-});
 
 const runtimeLayer = (directory: InstanceDirectory) => {
   const executor = Layer.succeed(StepExecutor)({
@@ -235,45 +254,43 @@ const runtimeLayer = (directory: InstanceDirectory) => {
     Layer.provide(alwaysHoldsLayer),
     Layer.provide(LoopLabelWriter.none),
   );
-  const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
   const dependencies = Layer.mergeAll(
     appIdentityKind,
     engine,
+    loopControlOf([]),
     celWithStreams,
-    parser,
+    ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
     noCycleBudgets,
     itemProjectionReaderLayer,
     itemProjectionWriterLayer,
     repositoryLabelProjectionReaderLayer,
     repositoryLabelProjectionWriterLayer,
   );
-  return Layer.merge(
-    dependencies,
-    ScheduleTriggers.layer.pipe(
-      Layer.provide(intakeLayer),
-      Layer.provide(scheduleHostLayer),
-      Layer.provide(dependencies),
-    ),
-  );
+  return intakeLayer.pipe(Layer.provideMerge(dependencies));
 };
 
-describe("ScheduleTriggers", () => {
-  it.effect("skips paused schedule Loops and exposes the latest cycle", () =>
+describe("The schedule plugin in the core", () => {
+  it.effect("ticks no paused schedule loop", () =>
     Effect.gen(function* () {
       const config = yield* configWith([{ name: "basaltbytes/usine" }]);
-      const loop = yield* scheduleLoop(config, { cron: "* * * * *" });
+      const paused = yield* scheduleLoop(config, { cron: "* * * * *", name: "paused" });
+      const active = yield* scheduleLoop(config, { cron: "* * * * *", name: "active" });
       const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
-      const state = LoopRuntimeState.make({ loop: loop.name, paused: true });
+      yield* TestClock.setTime(Date.parse("2026-08-31T10:00:30.000Z"));
 
-      yield* Effect.gen(function* () {
-        const schedules = yield* ScheduleTriggers;
-        const cycle = yield* schedules.tick(instanceWith(config, [loop]));
-        assert.strictEqual(cycle.loops, 0);
-        assert.strictEqual(cycle.fanout, 0);
-        const latest = yield* schedules.latest;
-        assert(Option.isSome(latest));
-        assert.strictEqual(latest.value, cycle);
-      }).pipe(Effect.provide(fakeLayer(submissions, Option.none(), undefined, [state])));
+      yield* startSchedules(instanceWith(config, [paused, active])).pipe(
+        Effect.andThen(awaitSubmissions(submissions, 1)),
+        Effect.scoped,
+        Effect.provide(
+          fakeLayer(submissions, {
+            states: [LoopRuntimeState.make({ loop: paused.name, paused: true })],
+          }),
+        ),
+      );
+      assert.deepStrictEqual(
+        (yield* Ref.get(submissions)).map(({ loop }) => loop),
+        [active.name],
+      );
     }),
   );
 
@@ -284,227 +301,74 @@ describe("ScheduleTriggers", () => {
       const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
       yield* TestClock.setTime(Date.parse("2026-08-31T09:00:30.000Z"));
 
-      yield* Effect.gen(function* () {
-        const schedules = yield* ScheduleTriggers;
-        yield* schedules.tick(instanceWith(config, [loop]));
-        // The strings the schedule triggers built before the intake, for the 09:00 UTC tick.
-        const key = '["nightly","basaltbytes/usine","2026-08-31T09:00:00.000Z"]';
-        assert.deepStrictEqual(
-          (yield* Ref.get(submissions)).map(
-            ({ event, itemKey, cycleLimit }): ReadonlyArray<unknown> => [
-              event.id,
-              event.dedupKey,
-              itemKey,
-              cycleLimit,
-            ],
-          ),
-          [[key, key, '["github","basaltbytes/usine"]', Option.none()]],
-        );
-      }).pipe(Effect.provide(fakeLayer(submissions)));
+      const submitted = yield* startSchedules(instanceWith(config, [loop])).pipe(
+        Effect.andThen(awaitSubmissions(submissions, 1)),
+        Effect.scoped,
+        Effect.provide(fakeLayer(submissions)),
+      );
+      // The strings the schedule triggers built before the intake, for the 09:00 UTC tick.
+      const key = '["nightly","basaltbytes/usine","2026-08-31T09:00:00.000Z"]';
+      assert.deepStrictEqual(
+        submitted.map(({ event, itemKey, cycleLimit }): ReadonlyArray<unknown> => [
+          event.id,
+          event.dedupKey,
+          itemKey,
+          cycleLimit,
+        ]),
+        [[key, key, '["github","basaltbytes/usine"]', Option.none()]],
+      );
     }),
   );
 
-  it.effect("fans the latest due Tick out once per selected repository in its IANA zone", () =>
-    Effect.gen(function* () {
-      const config = yield* configWith([
-        { name: "basaltbytes/one", tags: ["active"] },
-        { name: "basaltbytes/two", tags: ["active"] },
-        { name: "basaltbytes/idle", tags: ["inactive"] },
-      ]);
-      const loop = LoopFile.make({
-        ...(yield* scheduleLoop(config, {
-          cron: "0 9 * * *",
-          tz: "Europe/Warsaw",
-          selectedTag: "active",
-          expression: 'item.tick.tz == "Europe/Warsaw" && repo.owner == "basaltbytes"',
-        })),
-        approval: Source.make('item.tick.tz == "Europe/Warsaw" && repo.name == "basaltbytes/two"'),
-      });
-      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
-      yield* TestClock.setTime(Date.parse("2026-08-31T08:45:30.000Z"));
+  it.effect(
+    "evaluates each selected repository's tick with the loop's condition and approval",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* configWith([
+          { name: "basaltbytes/one", tags: ["active"] },
+          { name: "basaltbytes/two", tags: ["active"] },
+          { name: "basaltbytes/idle", tags: ["inactive"] },
+        ]);
+        const loop = LoopFile.make({
+          ...(yield* scheduleLoop(config, {
+            cron: "0 9 * * *",
+            tz: "Europe/Warsaw",
+            selectedTag: "active",
+            expression: 'item.tick.tz == "Europe/Warsaw" && repo.owner == "basaltbytes"',
+          })),
+          approval: Source.make(
+            'item.tick.tz == "Europe/Warsaw" && repo.name == "basaltbytes/two"',
+          ),
+        });
+        const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
+        yield* TestClock.setTime(Date.parse("2026-08-31T08:45:30.000Z"));
 
-      yield* Effect.gen(function* () {
-        const schedules = yield* ScheduleTriggers;
-        const cycle = yield* schedules.tick(instanceWith(config, [loop]));
-        const captured = yield* Ref.get(submissions);
+        const captured = yield* startSchedules(instanceWith(config, [loop])).pipe(
+          Effect.andThen(awaitSubmissions(submissions, 2)),
+          Effect.scoped,
+          Effect.provide(fakeLayer(submissions)),
+        );
         assert(captured.every((submission) => submission.revision === "HEAD"));
         assert.deepStrictEqual(
-          captured.map(({ approval }) => approval),
-          ["none", "required"],
-        );
-
-        assert.strictEqual(cycle.loops, 1);
-        assert.strictEqual(cycle.fanout, 2);
-        assert.strictEqual(cycle.submissions.length, 2);
-        assert.strictEqual(cycle.skipped, 0);
-        assert.strictEqual(cycle.failures.length, 0);
-        assert.deepStrictEqual(
-          captured.map(({ repository }) => repository),
-          ["basaltbytes/one", "basaltbytes/two"],
+          captured.map(({ repository, approval }) => [repository, approval]),
+          [
+            ["basaltbytes/one", "none"],
+            ["basaltbytes/two", "required"],
+          ],
         );
         for (const submission of captured) {
           assert.strictEqual(submission.task, `Run maintenance for ${submission.repository}.`);
           assert.strictEqual(submission.agent.name, agent.name);
           assert.strictEqual(submission.agent.brain.model, agent.model);
-          assert.deepStrictEqual(submission.event.payload, {
-            tick: {
-              scheduledAt: "2026-08-31T07:00:00.000Z",
-              scheduledAtLocal: "2026-08-31T09:00:00.000+02:00[Europe/Warsaw]",
-              cron: "0 9 * * *",
-              tz: "Europe/Warsaw",
-            },
-          });
           assert.strictEqual(
-            DateTime.formatIso(submission.event.receivedAt),
-            "2026-08-31T08:45:30.000Z",
+            submission.itemKey,
+            jsonKey(["github", submission.repository.toLowerCase()]),
           );
-          const decodedValue1 = jsonKey(["github", submission.repository.toLowerCase()]);
-          assert.strictEqual(submission.itemKey, decodedValue1);
         }
-        assert(
-          Option.isSome(cycle.nextTickAt) &&
-            DateTime.formatIso(cycle.nextTickAt.value) === "2026-09-01T07:00:00.000Z",
-        );
-      }).pipe(Effect.provide(fakeLayer(submissions)));
-    }),
-  );
-
-  it.effect(
-    "includes an exact-boundary Tick and catches up only the latest missed occurrence",
-    () =>
-      Effect.gen(function* () {
-        const config = yield* configWith([{ name: "basaltbytes/usine" }]);
-        const loop = yield* scheduleLoop(config, { cron: "* * * * *" });
-        const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
-        yield* TestClock.setTime(Date.parse("2026-08-31T10:00:00.000Z"));
-
-        yield* Effect.gen(function* () {
-          const schedules = yield* ScheduleTriggers;
-          yield* schedules.tick(instanceWith(config, [loop]));
-          // The orchestrator is down for several occurrences: no cycles run.
-          yield* TestClock.adjust("365 seconds");
-          yield* schedules.tick(instanceWith(config, [loop]));
-
-          assert.deepStrictEqual(
-            (yield* Ref.get(submissions)).map(({ event }) => event.payload),
-            [
-              {
-                tick: {
-                  scheduledAt: "2026-08-31T10:00:00.000Z",
-                  scheduledAtLocal: "2026-08-31T10:00:00.000+00:00[UTC]",
-                  cron: "* * * * *",
-                  tz: "UTC",
-                },
-              },
-              {
-                tick: {
-                  scheduledAt: "2026-08-31T10:06:00.000Z",
-                  scheduledAtLocal: "2026-08-31T10:06:00.000+00:00[UTC]",
-                  cron: "* * * * *",
-                  tz: "UTC",
-                },
-              },
-            ],
-          );
-        }).pipe(Effect.provide(fakeLayer(submissions)));
       }),
   );
 
-  it.effect("sleeps to the cron boundary instead of the GitHub poll interval", () =>
-    Effect.gen(function* () {
-      const config = yield* configWith([{ name: "basaltbytes/usine" }]);
-      const loop = yield* scheduleLoop(config, { cron: "* * * * *" });
-      const instance = instanceWith(config, [loop]);
-      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
-      yield* TestClock.setTime(Date.parse("2026-08-31T10:00:30.000Z"));
-
-      yield* Effect.gen(function* () {
-        const schedules = yield* ScheduleTriggers;
-        const fiber = yield* Effect.forkChild(schedules.run(fixedInstance(instance)));
-        // Wait on the observable outcome, not on a scheduler-op budget.
-        for (let spin = 0; (yield* Ref.get(submissions)).length === 0; spin += 1) {
-          if (spin > 1_000) return yield* Effect.die("the first cycle never submitted");
-          yield* Effect.yieldNow;
-        }
-
-        assert.strictEqual((yield* Ref.get(submissions)).length, 1);
-        yield* TestClock.adjust("29 seconds");
-
-        assert.strictEqual((yield* Ref.get(submissions)).length, 1);
-        yield* TestClock.adjust("1 second");
-
-        assert.strictEqual((yield* Ref.get(submissions)).length, 2);
-
-        assert.deepStrictEqual(
-          (yield* Ref.get(submissions)).map(({ event }) => event.payload),
-          [
-            {
-              tick: {
-                scheduledAt: "2026-08-31T10:00:00.000Z",
-                scheduledAtLocal: "2026-08-31T10:00:00.000+00:00[UTC]",
-                cron: "* * * * *",
-                tz: "UTC",
-              },
-            },
-            {
-              tick: {
-                scheduledAt: "2026-08-31T10:01:00.000Z",
-                scheduledAtLocal: "2026-08-31T10:01:00.000+00:00[UTC]",
-                cron: "* * * * *",
-                tz: "UTC",
-              },
-            },
-          ],
-        );
-        yield* Fiber.interrupt(fiber);
-      }).pipe(Effect.provide(fakeLayer(submissions)));
-    }),
-  );
-
-  it.effect("evaluates a schedule Loop that a reload adds without waiting for the sleep", () =>
-    Effect.gen(function* () {
-      const config = yield* configWith([{ name: "basaltbytes/usine" }]);
-      const loop = yield* scheduleLoop(config, { cron: "* * * * *" });
-      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
-      yield* TestClock.setTime(Date.parse("2026-08-31T10:00:30.000Z"));
-
-      yield* Effect.gen(function* () {
-        const schedules = yield* ScheduleTriggers;
-        const current = yield* SubscriptionRef.make(instanceWith(config, []));
-        const fiber = yield* Effect.forkChild(
-          schedules.run({
-            get: SubscriptionRef.get(current),
-            changes: SubscriptionRef.changes(current),
-          }),
-        );
-        yield* TestClock.adjust("1 second");
-
-        assert.strictEqual((yield* Ref.get(submissions)).length, 0);
-        yield* SubscriptionRef.set(current, instanceWith(config, [loop]));
-        for (let spin = 0; (yield* Ref.get(submissions)).length === 0; spin += 1) {
-          if (spin > 1_000) return yield* Effect.die("the reloaded Loop was never evaluated");
-          yield* Effect.yieldNow;
-        }
-
-        assert.deepStrictEqual(
-          (yield* Ref.get(submissions)).map(({ event }) => event.payload),
-          [
-            {
-              tick: {
-                scheduledAt: "2026-08-31T10:00:00.000Z",
-                scheduledAtLocal: "2026-08-31T10:00:00.000+00:00[UTC]",
-                cron: "* * * * *",
-                tz: "UTC",
-              },
-            },
-          ],
-        );
-        yield* Fiber.interrupt(fiber);
-      }).pipe(Effect.provide(fakeLayer(submissions)));
-    }),
-  );
-
-  it.effect("isolates one selected repository failure from sibling fanout", () =>
+  it.effect("reports one repository's failed tick without stopping its siblings", () =>
     Effect.gen(function* () {
       const config = yield* configWith([
         { name: "basaltbytes/failing" },
@@ -515,22 +379,25 @@ describe("ScheduleTriggers", () => {
       yield* TestClock.setTime(Date.parse("2026-08-31T10:00:00.000Z"));
 
       yield* Effect.gen(function* () {
-        const schedules = yield* ScheduleTriggers;
-        const cycle = yield* schedules.tick(instanceWith(config, [loop]));
-
-        assert.strictEqual(cycle.fanout, 2);
-        assert.strictEqual(cycle.submissions.length, 1);
-        assert.strictEqual(cycle.failures.length, 1);
-        const failure = cycle.failures[0];
-        assert(Schema.is(ScheduleTickFailure)(failure));
-        assert.strictEqual(failure.repository, "basaltbytes/failing");
-        assert.strictEqual(failure.errorTag, "EnginePersistenceError");
-
+        yield* startSchedules(instanceWith(config, [loop]));
+        yield* awaitSubmissions(submissions, 1);
+        const current = SourceFailures.use((failures) => failures.current);
+        for (let spin = 0; spin < 1_000 && (yield* current).length === 0; spin += 1) {
+          yield* Effect.yieldNow;
+        }
+        const reported = yield* current;
         assert.deepStrictEqual(
-          (yield* Ref.get(submissions)).map(({ repository }) => repository),
-          ["basaltbytes/healthy"],
+          reported.map(({ plugin, failure }) => [plugin, failure.code, failure.data["errorTag"]]),
+          [["schedule", "schedule.tick_failed", "PluginError"]],
         );
-      }).pipe(Effect.provide(fakeLayer(submissions, Option.some("basaltbytes/failing"))));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(fakeLayer(submissions, { failRepository: "basaltbytes/failing" })),
+      );
+      assert.deepStrictEqual(
+        (yield* Ref.get(submissions)).map(({ repository }) => repository),
+        ["basaltbytes/healthy"],
+      );
     }),
   );
 
@@ -566,13 +433,13 @@ describe("ScheduleTriggers", () => {
       yield* TestClock.setTime(Date.parse("2026-08-31T10:00:00.000Z"));
 
       yield* Effect.gen(function* () {
-        const schedules = yield* ScheduleTriggers;
-        const cycle = yield* schedules.tick(instanceWith(config, [broken, healthy]));
-
-        assert.strictEqual(cycle.fanout, 2);
-        assert.strictEqual(cycle.submissions.length, 1);
+        yield* startSchedules(instanceWith(config, [broken, healthy]));
+        const captured = yield* awaitSubmissions(submissions, 1);
+        assert.deepStrictEqual(
+          captured.map(({ loop, task }) => ({ loop, task })),
+          [{ loop: healthy.name, task: `Rendered ${healthy.name}.` }],
+        );
         // The intake reports the loop's failure as a failure of the schedule source.
-        assert.deepStrictEqual(cycle.failures, []);
         const failures = yield* SourceFailures.use(({ current }) => current);
         assert.strictEqual(failures.length, 1);
         assert.strictEqual(failures[0]?.plugin, "schedule");
@@ -582,191 +449,7 @@ describe("ScheduleTriggers", () => {
           failures[0]?.failure.message,
           `Loop "broken-prompt": prompt {{ item.tick.missing }} failed on schedule in basaltbytes/usine: No such key: missing`,
         );
-
-        assert.deepStrictEqual(
-          (yield* Ref.get(submissions)).map(({ loop, task }) => ({ loop, task })),
-          [{ loop: healthy.name, task: `Rendered ${healthy.name}.` }],
-        );
-
-        // The failed loop is evaluated again on the next cycle, and its failure goes once it
-        // renders.
-        yield* schedules.tick(instanceWith(config, [broken, healthy]));
-        const repeated = yield* SourceFailures.use(({ current }) => current);
-        assert.strictEqual(repeated.length, 1);
-      }).pipe(Effect.provide(fakeLayer(submissions, Option.none(), parser)));
-    }),
-  );
-
-  it.effect("fires a cron minute in a DST spring-forward gap at the instant after the gap", () =>
-    Effect.gen(function* () {
-      const config = yield* configWith([{ name: "basaltbytes/usine" }]);
-      // Warsaw skips 02:00-03:00 local on 2026-03-29 (01:00Z), so 02:30 that day resolves to
-      // 03:30+02:00 (01:30Z).
-      const loop = yield* scheduleLoop(config, { cron: "30 2 * * *", tz: "Europe/Warsaw" });
-      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
-      yield* TestClock.setTime(Date.parse("2026-03-29T01:31:00.000Z"));
-
-      yield* Effect.gen(function* () {
-        const schedules = yield* ScheduleTriggers;
-        const cycle = yield* schedules.tick(instanceWith(config, [loop]));
-
-        assert.strictEqual(cycle.failures.length, 0);
-        assert.strictEqual(cycle.submissions.length, 1);
-        assert(Option.isSome(cycle.nextTickAt));
-        assert.deepStrictEqual(
-          (yield* Ref.get(submissions)).map(({ event }) => event.payload),
-          [
-            {
-              tick: {
-                scheduledAt: "2026-03-29T01:30:00.000Z",
-                scheduledAtLocal: "2026-03-29T03:30:00.000+02:00[Europe/Warsaw]",
-                cron: "30 2 * * *",
-                tz: "Europe/Warsaw",
-              },
-            },
-          ],
-        );
-      }).pipe(Effect.provide(fakeLayer(submissions)));
-    }),
-  );
-
-  it.effect("fires a repeated local time at both instants across a DST fall-back", () =>
-    Effect.gen(function* () {
-      const config = yield* configWith([{ name: "basaltbytes/usine" }]);
-      // Warsaw repeats 02:00-03:00 local on 2026-10-25, first at +02:00 and again at +01:00.
-      const loop = yield* scheduleLoop(config, { cron: "30 2 * * *", tz: "Europe/Warsaw" });
-      const instance = instanceWith(config, [loop]);
-      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
-      yield* TestClock.setTime(Date.parse("2026-10-25T00:31:00.000Z"));
-
-      yield* Effect.gen(function* () {
-        const schedules = yield* ScheduleTriggers;
-        const first = yield* schedules.tick(instance);
-        assert.strictEqual(first.submissions.length, 1);
-        assert.deepStrictEqual(
-          Option.map(first.nextTickAt, DateTime.formatIso),
-          Option.some("2026-10-25T01:30:00.000Z"),
-        );
-
-        yield* TestClock.adjust("60 minutes");
-        const second = yield* schedules.tick(instance);
-        assert.strictEqual(second.submissions.length, 1);
-        assert.strictEqual(second.alreadyFired, 0);
-
-        assert.deepStrictEqual(
-          (yield* Ref.get(submissions)).map(({ event }) => event.payload),
-          [
-            {
-              tick: {
-                scheduledAt: "2026-10-25T00:30:00.000Z",
-                scheduledAtLocal: "2026-10-25T02:30:00.000+02:00[Europe/Warsaw]",
-                cron: "30 2 * * *",
-                tz: "Europe/Warsaw",
-              },
-            },
-            {
-              tick: {
-                scheduledAt: "2026-10-25T01:30:00.000Z",
-                scheduledAtLocal: "2026-10-25T02:30:00.000+01:00[Europe/Warsaw]",
-                cron: "30 2 * * *",
-                tz: "Europe/Warsaw",
-              },
-            },
-          ],
-        );
-      }).pipe(Effect.provide(fakeLayer(submissions)));
-    }),
-  );
-
-  it.effect("keeps evaluating other schedules when a cron expression matches no date", () =>
-    Effect.gen(function* () {
-      const config = yield* configWith([{ name: "basaltbytes/usine" }]);
-      // February 30 parses as a valid five-field expression, but Cron.prev and Cron.next throw
-      // because no date matches it. The cycle must fail only this schedule.
-      const never = yield* scheduleLoop(config, { cron: "0 0 30 2 *", tz: "Europe/Warsaw" });
-      const minutely = yield* scheduleLoop(config, { cron: "* * * * *", name: "minutely" });
-      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
-      yield* TestClock.setTime(Date.parse("2026-03-29T01:30:00.000Z"));
-
-      yield* Effect.gen(function* () {
-        const schedules = yield* ScheduleTriggers;
-        const cycle = yield* schedules.tick(instanceWith(config, [never, minutely]));
-
-        assert.strictEqual(cycle.submissions.length, 1);
-        assert.strictEqual(cycle.failures.length, 1);
-        const failure = cycle.failures[0];
-        assert(Schema.is(ScheduleCronFailure)(failure));
-        assert.strictEqual(failure.loop, "scheduled-maintenance");
-        assert.strictEqual(failure.cron, "0 0 30 2 *");
-        assert.strictEqual(failure.tz, "Europe/Warsaw");
-        assert.deepStrictEqual(
-          (yield* Ref.get(submissions)).map(({ loop }) => loop),
-          ["minutely"],
-        );
-      }).pipe(Effect.provide(fakeLayer(submissions)));
-    }),
-  );
-
-  it.effect("falls back to the idle wake when no schedule has a computable boundary", () =>
-    Effect.gen(function* () {
-      const config = yield* configWith([{ name: "basaltbytes/usine" }]);
-      const never = yield* scheduleLoop(config, { cron: "0 0 30 2 *" });
-      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
-      yield* TestClock.setTime(Date.parse("2026-03-29T01:30:00.000Z"));
-
-      yield* Effect.gen(function* () {
-        const schedules = yield* ScheduleTriggers;
-        const cycle = yield* schedules.tick(instanceWith(config, [never]));
-
-        assert.strictEqual(cycle.fanout, 0);
-        assert.strictEqual(cycle.failures.length, 1);
-        assert(Option.isNone(cycle.nextTickAt));
-      }).pipe(Effect.provide(fakeLayer(submissions)));
-    }),
-  );
-
-  it.effect("fires a coarser schedule once, not on every finer-grained cycle", () =>
-    Effect.gen(function* () {
-      const config = yield* configWith([{ name: "basaltbytes/usine" }]);
-      const minutely = yield* scheduleLoop(config, { cron: "* * * * *", name: "minutely" });
-      const daily = yield* scheduleLoop(config, { cron: "0 9 * * *", name: "daily" });
-      const instance = instanceWith(config, [minutely, daily]);
-      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
-      yield* TestClock.setTime(Date.parse("2026-08-31T10:00:00.000Z"));
-
-      yield* Effect.gen(function* () {
-        const schedules = yield* ScheduleTriggers;
-        const first = yield* schedules.tick(instance);
-        assert.strictEqual(first.submissions.length, 2);
-        assert.strictEqual(first.alreadyFired, 0);
-
-        yield* TestClock.adjust("60 seconds");
-        const second = yield* schedules.tick(instance);
-        // The daily Loop's 09:00 Tick already fired: no duplicate submission or log line, and the
-        // cycle reports it.
-        assert.strictEqual(second.submissions.length, 1);
-        assert.strictEqual(second.alreadyFired, 1);
-
-        assert.deepStrictEqual(
-          (yield* Ref.get(submissions)).map(({ loop }) => loop),
-          ["minutely", "daily", "minutely"],
-        );
-
-        // A reload that moves the daily boundary earlier forgets the fired
-        // Ticks, as a restart does, so the moved schedule's latest Tick fires.
-        const reloaded = instanceWith(config, [
-          minutely,
-          yield* scheduleLoop(config, { cron: "30 8 * * *", name: "daily" }),
-        ]);
-        yield* TestClock.adjust("60 seconds");
-        const third = yield* schedules.tick(reloaded);
-        assert.strictEqual(third.alreadyFired, 0);
-
-        assert.deepStrictEqual(
-          (yield* Ref.get(submissions)).map(({ loop }) => loop),
-          ["minutely", "daily", "minutely", "minutely", "daily"],
-        );
-      }).pipe(Effect.provide(fakeLayer(submissions)));
+      }).pipe(Effect.scoped, Effect.provide(fakeLayer(submissions, { parser })));
     }),
   );
 
@@ -781,29 +464,41 @@ describe("ScheduleTriggers", () => {
       const config = yield* configWith([{ name: "basaltbytes/usine" }]);
       const instance = instanceWith(config, [yield* scheduleLoop(config, { cron: "0 0 1 1 *" })]);
 
-      const firstScope = yield* Scope.make();
-      const firstContext = yield* Scope.provide(Layer.build(runtimeLayer(directory)), firstScope);
-      const firstSchedules = Context.get(firstContext, ScheduleTriggers);
-      const firstEngine = Context.get(firstContext, RunEngine);
-      const firstCycle = yield* firstSchedules.tick(instance);
-      const first = firstCycle.submissions[0];
-      assert(first !== undefined && first._tag === "Claimed");
-      const snapshot = yield* waitForWaiting(firstEngine, first.runId);
-      assert(isSchedulePayload(snapshot.event.payload));
-      assert.deepStrictEqual(Object.keys(snapshot.event.payload), ["tick"]);
-      // In-process, the fired-tick memory suppresses the duplicate entirely.
-      const duplicateCycle = yield* firstSchedules.tick(instance);
-      assert.strictEqual(duplicateCycle.submissions.length, 0);
-      assert.strictEqual(duplicateCycle.alreadyFired, 1);
-      yield* Scope.close(firstScope, Exit.void);
+      /** Starts the source on a new engine over `directory`, and returns its first tick's run. */
+      const firstRun = Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const runs = yield* Ref.make<ReadonlyArray<RunId>>([]);
+        const recording = Layer.succeed(RunEngine)({
+          ...engine,
+          submit: (submission) =>
+            engine
+              .submit(submission)
+              .pipe(
+                Effect.tap((result) =>
+                  result._tag === "Claimed"
+                    ? Ref.update(runs, (ids) => [...ids, result.runId])
+                    : Effect.void,
+                ),
+              ),
+        });
+        yield* startSchedules(instance).pipe(
+          Effect.provide(Layer.fresh(intakeLayer).pipe(Layer.provideMerge(recording))),
+        );
+        for (let spin = 0; (yield* Ref.get(runs)).length === 0; spin += 1) {
+          if (spin > 500) return yield* Effect.die("the tick was never claimed");
+          yield* Effect.sleep("10 millis");
+        }
+        const [runId] = yield* Ref.get(runs);
+        assert(runId !== undefined);
+        const snapshot = yield* engine.inspect(runId);
+        assert(isSchedulePayload(snapshot.event.payload));
+        assert.deepStrictEqual(Object.keys(snapshot.event.payload), ["tick"]);
+        return runId;
+      }).pipe(Effect.scoped, Effect.provide(runtimeLayer(directory)));
 
-      const secondScope = yield* Scope.make();
-      const secondContext = yield* Scope.provide(Layer.build(runtimeLayer(directory)), secondScope);
-      const afterRestart = (yield* Context.get(secondContext, ScheduleTriggers).tick(instance))
-        .submissions[0];
-      assert(afterRestart !== undefined && afterRestart._tag === "Claimed");
-      assert.strictEqual(afterRestart.runId, first.runId);
-      yield* Scope.close(secondScope, Exit.void);
+      const first = yield* firstRun;
+      const afterRestart = yield* firstRun;
+      assert.strictEqual(afterRestart, first);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

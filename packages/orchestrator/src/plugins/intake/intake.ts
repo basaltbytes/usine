@@ -96,7 +96,7 @@ export interface IntakeSubscriptions extends IntakeInstance {
 }
 
 /** The failures of an intake's reads and writes. */
-export type IntakeError = EnginePersistenceError | RunEngineError | PluginError;
+type IntakeError = EnginePersistenceError | RunEngineError | PluginError;
 
 /** What `gone` did about an item that no longer exists in its tool. */
 interface GoneItem {

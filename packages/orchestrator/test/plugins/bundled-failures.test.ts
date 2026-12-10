@@ -1,22 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
 import { GitHubLabelName } from "@usine/core/label";
-import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
-import { DateTime, Effect, Option } from "effect";
+import { Effect, Option } from "effect";
 import { LabelPreflightFinding } from "@usine/api/needs";
 import { pollCycleReports } from "../../src/plugins/bundled/github/failures.ts";
 import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
 import { PollCycle } from "../../src/plugins/bundled/github/polling-triggers.ts";
 import { RepositoryPollFailure } from "@usine/api/needs";
-import { scheduleCycleReports } from "../../src/plugins/bundled/schedule/failures.ts";
-import { schedulePlugin } from "../../src/plugins/bundled/schedule/plugin.ts";
-import { ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
-import { ScheduleCycle } from "../../src/plugins/bundled/schedule/triggers.ts";
 import { pluginFailures } from "../../src/plugins/host/host.ts";
 import { SourceFailures } from "../../src/plugins/source/failures.ts";
 
 const repository = RepositoryName.make("acme/api");
-const loop = LoopName.make("nightly");
 
 const stored = (plugin: string) =>
   SourceFailures.use(({ current }) => current).pipe(
@@ -110,57 +104,6 @@ describe("The bundled plugins' failures", () => {
       assert.strictEqual(
         failures[0]?.message,
         "list issues: GitHub returned HTTP status 403: the organization requires SAML single sign-on for this token. Open https\\://github.com/orgs/acme/sso?authorization\\_request=a\\_b to authorize it; the link expires after one hour.",
-      );
-    }).pipe(Effect.provide(SourceFailures.layer)),
-  );
-
-  it.effect("report a schedule cycle's failures with the schedule catalog", () =>
-    Effect.gen(function* () {
-      const store = yield* SourceFailures;
-      const cycle = ScheduleCycle.make({
-        loops: 1,
-        fanout: 1,
-        submissions: [],
-        skipped: 0,
-        alreadyFired: 0,
-        failures: [
-          ScheduleCronFailure.make({ loop, cron: "0 0 30 2 *", tz: "UTC", message: "no date" }),
-          ScheduleTickFailure.make({
-            loop,
-            repository,
-            scheduledAt: DateTime.makeUnsafe("2026-12-10T00:00:00Z"),
-            errorTag: "EnginePersistenceError",
-            message: "database is locked",
-          }),
-        ],
-        nextTickAt: Option.none(),
-      });
-      yield* pluginFailures(schedulePlugin, store).replace(scheduleCycleReports(cycle));
-      const failures = yield* stored("schedule");
-      assert.deepStrictEqual(
-        failures.map(({ code, title, message, loop: name, repository: where }) => ({
-          code,
-          title,
-          message,
-          loop: name,
-          repository: where,
-        })),
-        [
-          {
-            code: "schedule.cron_failed",
-            title: "nightly: schedule not computed",
-            message: "usine couldn't compute the times of 0 0 30 2 \\* in UTC: no date",
-            loop: Option.some(loop),
-            repository: Option.none(),
-          },
-          {
-            code: "schedule.tick_failed",
-            title: "nightly: tick failed in acme/api",
-            message: "database is locked",
-            loop: Option.some(loop),
-            repository: Option.some(repository),
-          },
-        ],
       );
     }).pipe(Effect.provide(SourceFailures.layer)),
   );

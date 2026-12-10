@@ -27,12 +27,7 @@ import {
   gitHubSourceStreams,
 } from "../src/plugins/bundled/github/source.ts";
 import { issueStream } from "../src/plugins/bundled/github/streams.ts";
-import {
-  scheduleHandlers,
-  schedulePluginName,
-  scheduleSourceStreams,
-} from "../src/plugins/bundled/schedule/source.ts";
-import { scheduleStream } from "../src/plugins/bundled/schedule/streams.ts";
+import { schedulePlugin, scheduleStream } from "@usine/plugin-schedule";
 import {
   evaluationFailureKey,
   type IntakeInstance,
@@ -47,6 +42,9 @@ import { intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
 import { emptyCycleBudgets } from "./support/polling.ts";
 
 const repository = RepositoryName.make("BasaltBytes/Usine");
+const schedulePluginName = schedulePlugin.name;
+/** The schedule source reads no labels and adds nothing to an approval. */
+const scheduleHandlers = { labels: Option.none(), approval: Option.none() };
 const agent = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),
@@ -398,7 +396,7 @@ describe("TriggerIntake", () => {
       ]);
       const subscribed = yield* intakes.reconcile(
         schedulePluginName,
-        scheduleSourceStreams,
+        [scheduleStream.name],
         current,
       );
       const intake = intakes.make(schedulePluginName, scheduleHandlers, subscribed);

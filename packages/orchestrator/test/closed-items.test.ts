@@ -62,7 +62,6 @@ import { Operator } from "../src/operator/operator.ts";
 import { BoardLaneId, BoardMove } from "@usine/api/board";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
-import { ScheduleReports } from "../src/plugins/bundled/schedule/reports.ts";
 import { pollingSourcesLayer } from "./support/sources.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
 import {
@@ -300,7 +299,6 @@ const withFactory = <A, E>(
         writerChanges: () => Effect.die("these tests read no Item history"),
       }),
       noGitHubMerges,
-      ScheduleReports.layer,
     );
     const polling = PollingTriggers.layer.pipe(
       Layer.provideMerge(gitHubHostOverStore),

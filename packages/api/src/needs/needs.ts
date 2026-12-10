@@ -478,9 +478,3 @@ export type NeedView = typeof NeedView.Type;
 
 export { LabelPreflightFinding } from "./label-preflight.ts";
 export { RepositoryPollFailure } from "./polling.ts";
-export {
-  ScheduleAgentFailure,
-  ScheduleCronFailure,
-  ScheduleFailure,
-  ScheduleTickFailure,
-} from "./schedule.ts";

@@ -31,8 +31,6 @@ import { GitHubBackoff } from "../../src/github-client/backoff.ts";
 import { GitHubTokenRecord } from "../../src/github-client/token.ts";
 import { GitHubPollReports } from "../../src/plugins/bundled/github/reports.ts";
 import { gitHubPluginName } from "../../src/plugins/bundled/github/source.ts";
-import { schedulePlugin } from "../../src/plugins/bundled/schedule/plugin.ts";
-import { ScheduleReports } from "../../src/plugins/bundled/schedule/reports.ts";
 
 const baseRefHeadAt = (baseRefName: BaseRefName, revision: number) =>
   BaseRefHead.make({
@@ -186,15 +184,6 @@ export const gitHubHostOverStore = Layer.mergeAll(
  */
 export const gitHubHostLayer = (cursorStore: CursorStore["Service"] = forgetfulCursorStore) =>
   gitHubHostOverStore.pipe(Layer.provide(Layer.succeed(CursorStore)(cursorStore)));
-
-/** The host services of the schedule plugin, whose failures go to the sources' failures, and its reports. */
-export const scheduleHostLayer = Layer.mergeAll(
-  Layer.effect(
-    PluginFailures,
-    Effect.map(SourceFailures, (store) => pluginFailures(schedulePlugin, store)),
-  ).pipe(Layer.provide(sourceStateLayer)),
-  ScheduleReports.layer,
-);
 
 export const pollingTestLayer = (
   github: GitHubPolling["Service"],
