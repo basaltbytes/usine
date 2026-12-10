@@ -3,7 +3,6 @@ import type { Source } from "@usine/core/expression";
 import type { GitHubLabelName } from "@usine/core/label";
 import { InvalidItemLabelsError } from "@usine/core/label";
 import { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
-import type { RepositoryName } from "@usine/core/repository";
 import { CursorStore } from "@usine/engine/cursor";
 import { LoopControl } from "@usine/engine/loop-control";
 import { PluginError, type PluginHandlers } from "@usine/plugin";
@@ -381,13 +380,6 @@ const makeSources = Effect.gen(function* () {
     );
   });
 
-  const signal = Effect.fn("TriggerSources.signal")(function* (
-    plugin: PluginName,
-    repository: RepositoryName,
-  ) {
-    yield* status.signal(plugin, repository);
-  });
-
   const current = Effect.fn("TriggerSources.current")(function* (item: ObservedItem) {
     yield* Effect.annotateCurrentSpan({ stream: item.stream, item: item.item });
     const { plugin, source } = yield* sourceOf(item.stream, "current");
@@ -526,7 +518,6 @@ const makeSources = Effect.gen(function* () {
       refresh,
       refreshStream,
       delivered,
-      signal,
       current,
       labels,
       approval,
@@ -858,8 +849,6 @@ export class TriggerSources extends Context.Service<
       plugin: PluginName,
       delivery: WebhookDelivery,
     ) => Effect.Effect<void, DeliveryRefused | SourceHandlerError>;
-    /** Records that a delivery to `plugin` named `repository`. */
-    readonly signal: (plugin: PluginName, repository: RepositoryName) => Effect.Effect<void>;
     /** Reads an item's current state from the source of its stream, within five seconds. */
     readonly current: (item: ObservedItem) => Effect.Effect<CurrentItem, SourceHandlerError>;
     /** Reads an item's labels with the `labels` handler of the source of `stream`. */
@@ -923,7 +912,6 @@ export class TriggerSources extends Context.Service<
           "No plugin runs",
         ),
       ),
-    signal: () => Effect.void,
     current: (item) =>
       Effect.fail(
         unavailable(

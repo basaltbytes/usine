@@ -103,7 +103,6 @@ const sourcesWith = (
   refresh: () => Effect.die("unused"),
   refreshStream: refresh,
   delivered: () => Effect.die("unused"),
-  signal: () => Effect.void,
   current: () => Effect.die("unused"),
   labels: (stream, payload) =>
     isGitHubStream(stream)
