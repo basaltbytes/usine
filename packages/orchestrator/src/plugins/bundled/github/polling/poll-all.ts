@@ -3,7 +3,7 @@ import type { ScopedChange } from "@usine/core/changes";
 import { jsonKey } from "@usine/core/json-key";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import { Array as Arr, DateTime, Effect, Option, Ref, Result } from "effect";
-import type { CiMonitor } from "../../../../ci.ts";
+import type { CiMonitor } from "../../../../ci/ci.ts";
 import { failureStatus, isAccessRefusal } from "../../../../github-access/github-access.ts";
 import type { LabelPreflightFinding } from "@usine/api/needs";
 import {

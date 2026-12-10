@@ -17,7 +17,7 @@ import { gitHubApproval } from "../../src/plugins/bundled/github/approval.ts";
 import { gitHubCurrent } from "../../src/plugins/bundled/github/current.ts";
 import { gitHubLabels } from "../../src/plugins/bundled/github/labels.ts";
 import { gitHubSourceStreams } from "../../src/plugins/bundled/github/source.ts";
-import { HostServices } from "../../src/plugins/host-services.ts";
+import { HostServices } from "../../src/plugins/host/services.ts";
 import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
 import { sourceStateLayer } from "./intake.ts";
 import { celWithStreams } from "./streams.ts";
@@ -25,9 +25,9 @@ import { pollCycleReports } from "../../src/plugins/bundled/github/failures.ts";
 import { gitHubPlugin } from "../../src/plugins/bundled/github/plugin.ts";
 import { scheduleCycleReports } from "../../src/plugins/bundled/schedule/failures.ts";
 import { schedulePlugin } from "../../src/plugins/bundled/schedule/plugin.ts";
-import { pluginFailures } from "../../src/plugins/host.ts";
-import { type PluginSourceFailure, SourceFailures } from "../../src/plugins/source-failures.ts";
-import { SourceStatus } from "../../src/plugins/source-status.ts";
+import { pluginFailures } from "../../src/plugins/host/host.ts";
+import { type PluginSourceFailure, SourceFailures } from "../../src/plugins/source/failures.ts";
+import { SourceStatus } from "../../src/plugins/source/status.ts";
 
 /** What the stubbed reports of the bundled sources return. */
 export interface SourceReports {
@@ -94,8 +94,7 @@ export const cycleFailuresLayer = ({ poll, schedule, failures: others }: CycleFa
     }).pipe(Effect.orDie),
   });
 
-const isGitHubStream = (stream: StreamName) =>
-  gitHubSourceStreams.some((name) => name === stream);
+const isGitHubStream = (stream: StreamName) => gitHubSourceStreams.some((name) => name === stream);
 
 const sourcesWith = (
   refresh: TriggerSources["Service"]["refreshStream"],
@@ -108,7 +107,9 @@ const sourcesWith = (
   labels: (stream, payload) =>
     isGitHubStream(stream)
       ? gitHubLabels(stream, payload)
-      : Effect.fail(InvalidItemLabelsError.make({ message: `The items of ${stream} have no labels` })),
+      : Effect.fail(
+          InvalidItemLabelsError.make({ message: `The items of ${stream} have no labels` }),
+        ),
   approval: (loop, policy, payload) =>
     isGitHubStream(loop.stream)
       ? gitHubApproval("app")(loop, policy, payload)

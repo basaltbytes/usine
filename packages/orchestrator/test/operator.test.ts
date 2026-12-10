@@ -237,8 +237,8 @@ import { GitHubPollReports } from "../src/plugins/bundled/github/reports.ts";
 import { ScheduleReports } from "../src/plugins/bundled/schedule/reports.ts";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
 import { SourceFailureReport } from "@usine/plugin/host";
-import { pluginFailures } from "../src/plugins/host.ts";
-import { SourceFailures } from "../src/plugins/source-failures.ts";
+import { pluginFailures } from "../src/plugins/host/host.ts";
+import { SourceFailures } from "../src/plugins/source/failures.ts";
 import { testPlugin, unreachableMessage } from "./plugins/support.ts";
 import {
   cycleFailuresLayer,

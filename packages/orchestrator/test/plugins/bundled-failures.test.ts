@@ -12,8 +12,8 @@ import { scheduleCycleReports } from "../../src/plugins/bundled/schedule/failure
 import { schedulePlugin } from "../../src/plugins/bundled/schedule/plugin.ts";
 import { ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
 import { ScheduleCycle } from "../../src/plugins/bundled/schedule/triggers.ts";
-import { pluginFailures } from "../../src/plugins/host.ts";
-import { SourceFailures } from "../../src/plugins/source-failures.ts";
+import { pluginFailures } from "../../src/plugins/host/host.ts";
+import { SourceFailures } from "../../src/plugins/source/failures.ts";
 
 const repository = RepositoryName.make("acme/api");
 const loop = LoopName.make("nightly");

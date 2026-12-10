@@ -45,12 +45,12 @@ import {
   pluginRefused,
   pluginServiceUndeclared,
 } from "./core-messages.ts";
-import { hostContext, PluginSettingsSource } from "./host.ts";
-import { type HostServiceEntry, HostServices } from "./host-services.ts";
+import { hostContext, PluginSettingsSource } from "./host/host.ts";
+import { type HostServiceEntry, HostServices } from "./host/services.ts";
 import { type IntakeSubscriptions, type SourceHandlers, TriggerIntakes } from "./intake/intake.ts";
 import { type AnyPlugin, PluginRegistry } from "./registry.ts";
-import { SourceFailures } from "./source-failures.ts";
-import { SourceStatus } from "./source-status.ts";
+import { SourceFailures } from "./source/failures.ts";
+import { SourceStatus } from "./source/status.ts";
 
 /** A handler of a source that the core calls. */
 export const SourceHandler = Schema.Literals(["current", "labels", "approval", "refresh"]);
@@ -251,7 +251,7 @@ const makeSources = Effect.gen(function* () {
     isAnswer: (error: E) => boolean = () => false,
   ): Effect.Effect<A, E | SourceHandlerError> =>
     Effect.gen(function* () {
-      const exit = yield* Effect.exit(answerWithin(effect));
+      const exit = yield* answerWithin(effect).pipe(Effect.exit);
       if (Exit.isSuccess(exit)) {
         if (Option.isSome(exit.value)) {
           yield* failures.clear(plugin, [handlerKey(handler)]);
@@ -744,7 +744,11 @@ export class TriggerSources extends Context.Service<
      * `payload`. None when no plugin declares the stream or its source has no `approval` handler;
      * a handler that throws, or a plugin that isn't running, requires approval.
      */
-    readonly approval: (loop: SubscribedLoop, policy: Source, payload: Schema.Json) => ApprovalNotes;
+    readonly approval: (
+      loop: SubscribedLoop,
+      policy: Source,
+      payload: Schema.Json,
+    ) => ApprovalNotes;
     /** The `labels` and `approval` handlers of `plugin`'s running source, for its intake. */
     readonly handlers: (plugin: PluginName) => SourceHandlers;
   }

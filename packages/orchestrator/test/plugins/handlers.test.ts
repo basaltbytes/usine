@@ -20,7 +20,7 @@ import { PluginError } from "@usine/plugin";
 import { Sources, type SubscribedLoop } from "@usine/plugin/source";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
-import { SourceFailures } from "../../src/plugins/source-failures.ts";
+import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
 import { positionFor } from "../../src/scheduler/position.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
@@ -54,8 +54,10 @@ const ticketPlugin = testPlugin("ticket", {
       testSource([ticketStream], () => Effect.never, {
         labels: Option.some((_stream, payload) =>
           Schema.decodeUnknownEffect(Ticket)(payload).pipe(
-            Effect.map(({ tags }) => tags),
-            Effect.mapError(() => InvalidItemLabelsError.make({ message: "A ticket has tags" })),
+            Effect.mapBoth({
+              onSuccess: ({ tags }) => tags,
+              onFailure: () => InvalidItemLabelsError.make({ message: "A ticket has tags" }),
+            }),
           ),
         ),
         approval: Option.some((loop, policy) => ({
@@ -85,22 +87,24 @@ const subscribedOn = (stream: StreamName): SubscribedLoop => ({
 });
 
 describe("TriggerSources.labels", () => {
-  it.effect("returns labels that don't decode as the item's error, not a failure of the plugin", () =>
-    Effect.gen(function* () {
-      const instance = yield* instanceWith([]);
-      const { layer } = supervisedRuntime([ticketPlugin], instance);
-      yield* Effect.gen(function* () {
-        yield* Effect.forkScoped((yield* PluginSupervisor).run);
-        yield* settle;
-        const sources = yield* TriggerSources;
-        const labels = yield* sources.labels(ticketStream, { tags: ["ready"] });
-        assert.deepStrictEqual(labels, ["ready"]);
-        const error = yield* Effect.flip(sources.labels(ticketStream, { tags: 3 }));
-        assert.strictEqual(error._tag, "InvalidItemLabelsError");
-        const failures = yield* SourceFailures.use(({ current }) => current);
-        assert.deepStrictEqual(failures, []);
-      }).pipe(Effect.provide(layer));
-    }).pipe(Effect.scoped),
+  it.effect(
+    "returns labels that don't decode as the item's error, not a failure of the plugin",
+    () =>
+      Effect.gen(function* () {
+        const instance = yield* instanceWith([]);
+        const { layer } = supervisedRuntime([ticketPlugin], instance);
+        yield* Effect.gen(function* () {
+          yield* Effect.forkScoped((yield* PluginSupervisor).run);
+          yield* settle;
+          const sources = yield* TriggerSources;
+          const labels = yield* sources.labels(ticketStream, { tags: ["ready"] });
+          assert.deepStrictEqual(labels, [GitHubLabelName.make("ready")]);
+          const error = yield* Effect.flip(sources.labels(ticketStream, { tags: 3 }));
+          assert.strictEqual(error._tag, "InvalidItemLabelsError");
+          const failures = yield* SourceFailures.use(({ current }) => current);
+          assert.deepStrictEqual(failures, []);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
   );
 });
 
@@ -187,21 +191,16 @@ describe("WorkerScheduler.position", () => {
       yield* Effect.gen(function* () {
         yield* Effect.forkScoped((yield* PluginSupervisor).run);
         yield* settle;
-        const position = positionFor(
-          yield* CurrentInstance,
-          yield* ExpressionEngine,
-          yield* StreamCatalog,
-          yield* TriggerSources,
-        );
+        const instances = yield* CurrentInstance;
+        const expressions = yield* ExpressionEngine;
+        const streams = yield* StreamCatalog;
+        const sources = yield* TriggerSources;
+        const position = positionFor(instances, expressions, streams, sources);
         const ready = yield* position(RunId.make("run-1"), ticketSubmission({ tags: ["ready"] }));
         assert.deepStrictEqual(ready.lane, Option.some({ name: "Ready", number: 2 }));
         const unread = yield* position(RunId.make("run-2"), ticketSubmission({ tags: 3 }));
         assert.deepStrictEqual(unread.lane, Option.none());
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(layer, fixedInstanceLayer(instance), MarcbachmannCelLayer),
-        ),
-      );
+      }).pipe(Effect.provide([layer, fixedInstanceLayer(instance), MarcbachmannCelLayer]));
     }).pipe(Effect.scoped),
   );
 });

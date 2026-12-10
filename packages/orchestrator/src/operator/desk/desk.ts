@@ -26,7 +26,7 @@ import { Context, DateTime, Effect, Layer, Match, Option, Order, Result } from "
 import { projectedItem } from "../../board/items.ts";
 import { LoopMatches } from "../../loop-matches.ts";
 import { gitHubPluginName } from "../../plugins/bundled/github/source.ts";
-import { SourceStatus } from "../../plugins/source-status.ts";
+import { SourceStatus } from "../../plugins/source/status.ts";
 import {
   type PreflightCheck,
   type WorkerPreflight,

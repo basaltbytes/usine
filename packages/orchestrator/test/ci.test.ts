@@ -90,7 +90,8 @@ import { triggerConditionLayer } from "../src/trigger-condition.ts";
 import { gitHubSourcesLayer } from "./support/sources.ts";
 import { fixedInstance } from "./support/current-instance.ts";
 import { CurrentInstance } from "../src/current-instance/current-instance.ts";
-import { CiFixRecheck, CiMonitor } from "../src/ci.ts";
+import { CiMonitor } from "../src/ci/ci.ts";
+import { CiFixRecheck } from "../src/ci/fix-recheck.ts";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { noApprovalNotes } from "../src/approval.ts";
 import {

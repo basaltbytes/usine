@@ -16,8 +16,8 @@ import {
   gitHubSourceStreams,
 } from "../../src/plugins/bundled/github/source.ts";
 import { TriggerIntakes } from "../../src/plugins/intake/intake.ts";
-import { SourceFailures } from "../../src/plugins/source-failures.ts";
-import { SourceStatus } from "../../src/plugins/source-status.ts";
+import { SourceFailures } from "../../src/plugins/source/failures.ts";
+import { SourceStatus } from "../../src/plugins/source/status.ts";
 import { celWithStreams } from "./streams.ts";
 
 /** The sources' failures and status reports, kept in memory. */

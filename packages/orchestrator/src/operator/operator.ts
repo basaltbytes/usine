@@ -43,7 +43,7 @@ import { GitHubAccess } from "../github-access/github-access.ts";
 import { gitHubAccessView } from "./github-access/projection.ts";
 import { GitHubAccessView } from "@usine/api/github";
 import { WebhookHealth } from "../plugins/bundled/github/webhooks.ts";
-import { CiMonitor, type CiNotPassedError } from "../ci.ts";
+import { CiMonitor, type CiNotPassedError } from "../ci/ci.ts";
 import type { ConfigurationStoreError } from "@usine/config/configuration";
 import { boardRepositories, resolveLoopName } from "@usine/config/project";
 import { requestActor } from "@usine/core/operator";
@@ -786,9 +786,9 @@ const makeOperator = Effect.gen(function* () {
       const agent = yield* rosterAgent(instance, "runAgain", runId, edit.agent);
       const descriptor = streams.get(loop.trigger.on);
       const stream = Option.getOrElse(descriptor, () => ({ subject: "item" as const }));
-      const since = yield* subscriptions.since(loop.name).pipe(
-        Effect.flatMap(Option.match({ onNone: () => DateTime.now, onSome: Effect.succeed })),
-      );
+      const since = yield* subscriptions
+        .since(loop.name)
+        .pipe(Effect.flatMap(Option.match({ onNone: () => DateTime.now, onSome: Effect.succeed })));
       // The approval notes come from the source of the Loop's stream, as for a triggered Run.
       const notesFor: ApprovalNotesFor = Option.match(descriptor, {
         onNone: () => noApprovalNotes,
@@ -1448,7 +1448,7 @@ export class Operator extends Context.Service<
   > => Layer.effect(Operator, makeSetupOperator(errorTag));
 }
 
-export { CiNotPassedError } from "../ci.ts";
+export { CiNotPassedError } from "../ci/ci.ts";
 export { MergeRefusedError } from "./errors.ts";
 export { LoopNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
 export { boardRunSummary, boardTaskRuns } from "./board/projection.ts";

@@ -4,10 +4,10 @@ import { HostServiceName, StreamName } from "@usine/core/plugin";
 import { CurrentItem, RefreshHint, Sources } from "@usine/plugin/source";
 import { Context, DateTime, Deferred, Effect, Fiber, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
-import { hostService } from "../../src/plugins/host-services.ts";
+import { hostService } from "../../src/plugins/host/services.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
-import { SourceFailures } from "../../src/plugins/source-failures.ts";
-import { lastHintAt, SourceStatus } from "../../src/plugins/source-status.ts";
+import { SourceFailures } from "../../src/plugins/source/failures.ts";
+import { lastHintAt, SourceStatus } from "../../src/plugins/source/status.ts";
 import {
   instanceWith,
   pingStream,

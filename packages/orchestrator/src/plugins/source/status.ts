@@ -49,7 +49,7 @@ export class SourceStatus extends Context.Service<
     /** The report of `plugin`; empty before its first report in this process. */
     readonly report: (plugin: PluginName) => Effect.Effect<SourceReport>;
   }
->()("@usine/orchestrator/plugins/source-status/SourceStatus") {
+>()("@usine/orchestrator/plugins/source/status/SourceStatus") {
   static readonly layer = Layer.effect(
     SourceStatus,
     Effect.gen(function* () {

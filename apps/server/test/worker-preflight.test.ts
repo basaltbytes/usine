@@ -49,7 +49,7 @@ import { TestClock } from "effect/testing";
 import { assert, it } from "@effect/vitest";
 import { memoryWalkthroughReviewStoreLayer } from "@usine/orchestrator/walkthrough-review/memory";
 import { apiRoutes } from "../src/http.ts";
-import { apiCatalogs, celWithStreams } from "./streams.ts";
+import { apiCatalogs, celWithSources, celWithStreams } from "./streams.ts";
 
 const failedWorker = WorkerName.make("failed");
 const healthyWorker = WorkerName.make("healthy");
@@ -160,7 +160,7 @@ it.live(
           ),
         });
         const scheduler = stepExecutorLayer(fixtureInstance.config, [submission.agent.brain]).pipe(
-          Layer.provide(celWithStreams),
+          Layer.provide(celWithSources),
           Layer.provide(Layer.mergeAll(executor, current, app)),
         );
         const engine = engineLayer(directory).pipe(

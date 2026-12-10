@@ -50,7 +50,7 @@ import {
 } from "./support/polling.ts";
 import { ScheduleCronFailure, ScheduleTickFailure } from "@usine/api/needs";
 import { ScheduleTriggers } from "../src/plugins/bundled/schedule/triggers.ts";
-import { SourceFailures } from "../src/plugins/source-failures.ts";
+import { SourceFailures } from "../src/plugins/source/failures.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
 import { celWithStreams } from "./support/streams.ts";

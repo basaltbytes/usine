@@ -4,7 +4,7 @@ import { MessageCode, MessageTemplate } from "@usine/core/message";
 import { HostServiceName, StreamName } from "@usine/core/plugin";
 import { Sources } from "@usine/plugin/source";
 import { Context, Effect, Layer, Option, Ref, Schema } from "effect";
-import { HostServices, hostService } from "../../src/plugins/host-services.ts";
+import { HostServices, hostService } from "../../src/plugins/host/services.ts";
 import { type AnyPlugin, PluginRegistry } from "../../src/plugins/registry.ts";
 import { bundledPluginRegistry } from "../../src/runtime.ts";
 import { pingStream, testPlugin, unreachableMessage } from "./support.ts";

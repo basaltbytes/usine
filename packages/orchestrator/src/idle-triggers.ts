@@ -1,10 +1,10 @@
 import { RunNotFoundError } from "@usine/engine/engine";
 import { Effect, Layer, Option } from "effect";
-import { CiMonitor } from "./ci.ts";
+import { CiMonitor } from "./ci/ci.ts";
 import { GitHubRequestBackoff } from "./plugins/bundled/github/backoff.ts";
 import { GitHubPollReports } from "./plugins/bundled/github/reports.ts";
 import { ScheduleReports } from "./plugins/bundled/schedule/reports.ts";
-import { SourceStatus } from "./plugins/source-status.ts";
+import { SourceStatus } from "./plugins/source/status.ts";
 import { TriggerSources } from "./plugins/supervisor.ts";
 
 /**

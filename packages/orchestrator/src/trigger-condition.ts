@@ -14,7 +14,7 @@ import {
 } from "@usine/engine/trigger-condition";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { Effect, Layer, Option, Result } from "effect";
-import { CiFixRecheck } from "./ci.ts";
+import { CiFixRecheck } from "./ci/fix-recheck.ts";
 import { CurrentInstance } from "./current-instance/current-instance.ts";
 import { evaluateTrigger } from "./plugins/intake/evaluation.ts";
 import { TriggerSources } from "./plugins/supervisor.ts";

@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
 import { CurrentInstance } from "../../current-instance/current-instance.ts";
-import { PluginSettingsSource } from "../host.ts";
+import { PluginSettingsSource } from "../host/host.ts";
 import { gitHubPluginName } from "./github/source.ts";
 
 /**

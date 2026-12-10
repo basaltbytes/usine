@@ -38,7 +38,7 @@ import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { apiRoutes } from "../../src/http.ts";
 import { configurationLoopControlLayer } from "../../src/configuration/store.ts";
-import { apiCatalogs, celWithStreams } from "../streams.ts";
+import { apiCatalogs, celWithSources, celWithStreams } from "../streams.ts";
 
 const parserLayer = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
 export const unused = Effect.die("unused test service operation");
@@ -163,7 +163,7 @@ export const harness = (
           },
         },
       ).pipe(
-        Layer.provide(celWithStreams),
+        Layer.provide(celWithSources),
         Layer.provide(currentLayer),
         Layer.provide(
           Layer.succeed(Executor, {

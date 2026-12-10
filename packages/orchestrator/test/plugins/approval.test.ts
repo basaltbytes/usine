@@ -8,7 +8,7 @@ import type { Submission } from "@usine/engine/engine";
 import { type IntakeResult, Sources, type TriggerSource } from "@usine/plugin/source";
 import { Effect, Layer, Option, Queue } from "effect";
 import { PluginSupervisor } from "../../src/plugins/supervisor.ts";
-import { SourceFailures } from "../../src/plugins/source-failures.ts";
+import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import {
   instanceWith,
   pongLoop,

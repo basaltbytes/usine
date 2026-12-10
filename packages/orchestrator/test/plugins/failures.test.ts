@@ -2,8 +2,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { PluginName, SourceFailure } from "@usine/core/plugin";
 import { SourceFailureReport } from "@usine/plugin/host";
 import { Effect, Option } from "effect";
-import { pluginFailures } from "../../src/plugins/host.ts";
-import { SourceFailures } from "../../src/plugins/source-failures.ts";
+import { pluginFailures } from "../../src/plugins/host/host.ts";
+import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { repository, testPlugin, unreachableMessage } from "./support.ts";
 
 const plugin = testPlugin("test", {

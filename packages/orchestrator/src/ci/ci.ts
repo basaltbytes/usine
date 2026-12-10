@@ -1,7 +1,5 @@
 import { ConfigParser } from "@usine/config/parser";
-import type { ManagedRepo } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
-import type { LoopFile } from "@usine/config/loop";
 import { matchesLoop } from "@usine/config/project";
 import { repositoryContext } from "@usine/config/payload-slices";
 import { AttemptTask } from "@usine/core/attempt";
@@ -21,7 +19,7 @@ import {
 import type { AttemptId } from "@usine/core/attempt";
 import type { OperatorActor } from "@usine/core/operator";
 import type { CycleGeneration } from "@usine/core/cycle-budget";
-import { GitHubItemKey, ItemNumber } from "@usine/core/item";
+import { ItemNumber } from "@usine/core/item";
 import { RunId } from "@usine/core/run";
 import {
   canonicalRepositoryName,
@@ -39,19 +37,14 @@ import {
   Submission,
 } from "@usine/engine/engine";
 import { LoopControl } from "@usine/engine/loop-control";
-import { type AdmissionSettings, TriggerRecheck } from "@usine/engine/trigger-condition";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { RunReader, type RunSnapshot } from "@usine/engine/run-reader";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import {
   type CheckFailureEvidence,
-  type FailedCheck,
   GitHubChecks,
   HeadWorkflowRunState,
-  type PendingCheck,
-  type PendingCheckReport,
   type UnfinishedCheck,
-  type WorkflowJob,
 } from "@usine/github/checks";
 import { GitHubItemWriter, ItemLabelMutation } from "@usine/github/item-writer";
 import {
@@ -64,7 +57,6 @@ import {
   ChangedPullRequest,
   GitHubPolling,
   type PayloadSnapshot,
-  PullRequestSnapshot,
 } from "@usine/github/polling";
 import { type GitHubError, GitHubIdentity, isRefusal } from "@usine/github/identity";
 import {
@@ -80,178 +72,32 @@ import {
 } from "effect";
 import {
   boardRepository,
-  loopSettings,
   readBoardLanes,
-  recordedPrompt,
-  resolveTriggerLoop,
   resolveTriggerLoops,
   triggerSubmission,
-  withGeneratedInstructions,
-} from "./trigger-submission.ts";
-import { needsCiFix } from "./plugins/bundled/github/polling/ci-fix-state.ts";
+} from "../trigger-submission.ts";
 import {
   type RepositoryPollError,
   latestPollAt,
   repositoryFailureLogFields,
-} from "./plugins/bundled/github/polling/cycle.ts";
+} from "../plugins/bundled/github/polling/cycle.ts";
 import { RepositoryPollFailure } from "@usine/api/needs";
-import { failureStatus } from "./github-access/github-access.ts";
-import type { RepositoryOutcome } from "./plugins/bundled/github/polling/failure-streaks.ts";
-import { gitHubItemKey } from "./plugins/bundled/github/polling/repository-sync.ts";
-import { issueSource, pullRequestSource } from "./plugins/bundled/github/streams.ts";
-import { bundledApprovalNotes } from "./plugins/bundled/bundled.ts";
-import { payloadLabels } from "./item-labels.ts";
+import { failureStatus } from "../github-access/github-access.ts";
+import type { RepositoryOutcome } from "../plugins/bundled/github/polling/failure-streaks.ts";
+import { gitHubItemKey } from "../plugins/bundled/github/polling/repository-sync.ts";
+import { issueSource, pullRequestSource } from "../plugins/bundled/github/streams.ts";
+import { bundledApprovalNotes } from "../plugins/bundled/bundled.ts";
+import { payloadLabels } from "../item-labels.ts";
 import { StreamCatalog } from "@usine/config/stream";
-
-const durationMinutes = (milliseconds: number) => `${Math.ceil(milliseconds / 60000)} min`;
-
-const pendingCheckDetail = (check: PendingCheck) => {
-  if (check.status !== "in_progress")
-    return `${check.name} is ${check.status.replaceAll("_", " ")}.`;
-  const running = Option.match(check.elapsedMilliseconds, {
-    onNone: () => `${check.name} is running with no recorded start time`,
-    onSome: (milliseconds) => `${check.name} has been running for ${durationMinutes(milliseconds)}`,
-  });
-  const previous = Option.match(check.previousDurationMilliseconds, {
-    onNone: () => "no previous successful duration is available",
-    onSome: (milliseconds) => `its last successful run took ${durationMinutes(milliseconds)}`,
-  });
-  return `${running}; ${previous}.`;
-};
-
-const pendingCheckDetails = ({ checks, omitted }: PendingCheckReport) =>
-  checks.length === 0
-    ? "No pending check runs or commit statuses were reported for this head."
-    : [
-        ...checks.map(pendingCheckDetail),
-        ...(omitted === 0
-          ? []
-          : [`${omitted} more pending ${omitted === 1 ? "check is" : "checks are"} not listed.`]),
-      ].join(" ");
-
-/** The only failed job of a workflow run and the jobs of that run that didn't finish. */
-interface LoneJobFailure {
-  readonly job: WorkflowJob;
-  readonly unfinished: ReadonlyArray<WorkflowJob>;
-}
-
-/**
- * A workflow run on the head that didn't run or finish in full. `state` is the conclusion of a
- * run that concluded, or the status of a run still going.
- */
-interface UnfinishedRun {
-  readonly id: number;
-  readonly workflow: string;
-  readonly url: string;
-  readonly state: string;
-  readonly jobs: ReadonlyArray<WorkflowJob>;
-  readonly loneFailure: Option.Option<LoneJobFailure>;
-}
-
-/**
- * Returns the only failed job of a run with the jobs that didn't finish, or `None` if no job
- * failed, several failed, or every other job finished. In a run still going, a job in progress may
- * still finish, so only queued or waiting jobs count.
- */
-const loneJobFailure = (
-  jobs: ReadonlyArray<WorkflowJob>,
-  concluded: boolean,
-): Option.Option<LoneJobFailure> => {
-  const failed = jobs.filter(({ failed }) => failed);
-  const [job] = failed;
-  if (failed.length !== 1 || job === undefined) return Option.none();
-  const unfinished = jobs.filter(({ status }) =>
-    concluded ? status !== "completed" : status !== "completed" && status !== "in_progress",
-  );
-  return unfinished.length === 0 ? Option.none() : Option.some({ job, unfinished });
-};
-
-/**
- * Sorts the workflow runs on the head into runs that concluded without running in full and runs
- * still going. A run concluded in full when it failed through a job that a fix can address: more
- * than one failed job, or one failed job with every other job finished.
- */
-const unfinishedRuns = ({ failed, running }: HeadWorkflowRunState) => ({
-  incomplete: failed.flatMap(({ id, workflow, url, conclusion, jobs }): Array<UnfinishedRun> => {
-    const lone = loneJobFailure(jobs, true);
-    return Option.isNone(lone) && jobs.some(({ failed }) => failed)
-      ? []
-      : [{ id, workflow, url, state: conclusion, jobs, loneFailure: lone }];
-  }),
-  running: running.map(({ id, workflow, url, status, jobs }): UnfinishedRun => ({
-    id,
-    workflow,
-    url,
-    state: status,
-    jobs,
-    loneFailure: loneJobFailure(jobs, false),
-  })),
-});
-
-const workflowRunDetails = (runs: ReadonlyArray<UnfinishedRun>) =>
-  runs
-    .map((run) => {
-      const lone = Option.match(run.loneFailure, {
-        onNone: () => "",
-        onSome: ({ job, unfinished }) =>
-          `; job ${job.name} failed while ${unfinished.map(({ name }) => name).join(", ")} didn't finish`,
-      });
-      return `${run.workflow} (run ${run.id}, ${run.state}${lone}): ${run.url}`;
-    })
-    .join("; ");
-
-/**
- * Returns whether a failed check only reflects a workflow run on the head that didn't run or
- * finish in full: it is the run's lone failed job, or a job of an earlier attempt of a run that
- * GitHub Actions reran. Checks without an Actions job never match.
- */
-const unfinishedRunFailure = ({ incomplete, running }: ReturnType<typeof unfinishedRuns>) => {
-  const runs = new Map([...incomplete, ...running].map((run) => [run.id, run]));
-  return ({ actionsJob }: FailedCheck) =>
-    Option.exists(actionsJob, ({ runId, jobId }) => {
-      const run = runs.get(runId);
-      return (
-        run !== undefined &&
-        (!run.jobs.some(({ id }) => id === jobId) ||
-          Option.exists(run.loneFailure, ({ job }) => job.id === jobId))
-      );
-    });
-};
-
-/**
- * Returns how workflow runs that didn't run or finish in full end a CI wait without another failed
- * job. Before the deadline, a run still going keeps the wait pending (`Running`), and otherwise a
- * run that concluded without running in full ends it (`Incomplete`). At the deadline, `Incomplete`
- * names every run that didn't run or finish in full, including a lone failed job whose sibling
- * jobs are still queued, and `Stalled` names the runs still going when no run ran only in part.
- */
-const unfinishedCi = (state: HeadWorkflowRunState, timedOut: boolean) => {
-  const { incomplete, running } = unfinishedRuns(state);
-  if (!timedOut && running.length > 0) return { _tag: "Running", runs: running } as const;
-  if (
-    incomplete.length > 0 ||
-    (timedOut && running.some(({ loneFailure }) => Option.isSome(loneFailure)))
-  )
-    return { _tag: "Incomplete", incomplete, running } as const;
-  if (running.length === 0) return { _tag: "Concluded" } as const;
-  return { _tag: "Stalled", runs: running } as const;
-};
-
-/**
- * Returns the failed checks whose job the workflow-run read listed as not completed. Such a job
- * failed after that read, so the read can't judge whether the failure is a fix to make.
- */
-const failuresAfterRunRead = (
-  { failed, running }: HeadWorkflowRunState,
-  checks: ReadonlyArray<FailedCheck>,
-) => {
-  const jobs = new Map([...failed, ...running].map(({ id, jobs }) => [id, jobs]));
-  return checks.filter(({ actionsJob }) =>
-    Option.exists(actionsJob, ({ runId, jobId }) =>
-      (jobs.get(runId) ?? []).some(({ id, status }) => id === jobId && status !== "completed"),
-    ),
-  );
-};
+import {
+  failuresAfterRunRead,
+  pendingCheckDetails,
+  type UnfinishedRun,
+  unfinishedCi,
+  unfinishedRunFailure,
+  unfinishedRuns,
+  workflowRunDetails,
+} from "./workflow-runs.ts";
 
 const pullRequestUrl = (repository: RepositoryName, pullRequest: number) =>
   `https://github.com/${repository}/pull/${pullRequest}`;
@@ -293,7 +139,7 @@ const afterGreen = (head: CommitSha) =>
  */
 export class CiNotPassedError extends Schema.TaggedError<
   CiNotPassedError,
-  Brand.Brand<"@usine/orchestrator/ci/CiNotPassedError">
+  Brand.Brand<"@usine/orchestrator/ci/ci/CiNotPassedError">
 >("@usine/orchestrator/CiNotPassedError")("CiNotPassedError", {
   runId: RunId,
   head: CommitSha,
@@ -305,8 +151,6 @@ const PENDING_DIAGNOSTICS_LIMIT = "10 seconds";
 const PENDING_HISTORY_LIMIT = { seconds: 7 };
 
 const noWorkflowRuns = HeadWorkflowRunState.make({ failed: [], running: [] });
-
-const decodeGitHubItemKey = Schema.decodeUnknownOption(GitHubItemKey);
 
 /** A fetched pull request snapshot, its projection, and the cycle generation read before it. */
 interface ObservedItem {
@@ -380,7 +224,7 @@ export class CiMonitor extends Context.Service<
       operator: Option.Option<OperatorActor>,
     ) => Effect.Effect<void, CiNotPassedError | RunEngineError | GitHubError>;
   }
->()("@usine/orchestrator/ci/CiMonitor") {
+>()("@usine/orchestrator/ci/ci/CiMonitor") {
   static readonly layer = Layer.effect(
     CiMonitor,
     Effect.gen(function* () {
@@ -1089,190 +933,6 @@ export class CiMonitor extends Context.Service<
           Effect.provideService(StreamCatalog, streams),
         ),
       };
-    }),
-  );
-}
-
-const ciFixLogFields = (submission: Submission) => ({
-  loop: submission.loop,
-  repository: submission.repository,
-  itemKey: submission.itemKey,
-});
-
-/**
- * Rechecks a queued CI fix when the Run ahead of it closes, against a fresh GitHub snapshot of its
- * pull request: the fix holds while the pull request's head is the recorded one and still needs a
- * fix. The fix keeps its recorded prompt and failure evidence; its approval, Agent, models,
- * permissions, CI policy, generated CI instructions, outcome labels, and cycle limit follow its
- * Loop's current configuration, which don't depend on the pull request, so an `Undetermined`
- * recheck carries them too.
- */
-export class CiFixRecheck extends Context.Service<
-  CiFixRecheck,
-  {
-    /**
-     * Rechecks `submission`, a queued CI fix of `loop` on `repository`, which the caller found
-     * loaded and watched in `instance`. Returns `NoLongerMatches` when the Loop lost its Agent, the
-     * Item is no longer a pull request, its head moved, or its CI no longer needs a fix;
-     * `ItemGone` when GitHub no longer has it; and `Undetermined` on any other GitHub failure or
-     * after five seconds.
-     */
-    readonly recheck: (
-      instance: LoadedInstance,
-      loop: LoopFile,
-      repository: ManagedRepo,
-      submission: Submission,
-    ) => Effect.Effect<TriggerRecheck>;
-  }
->()("@usine/orchestrator/ci/CiFixRecheck") {
-  static readonly layer = Layer.effect(
-    CiFixRecheck,
-    Effect.gen(function* () {
-      const github = yield* GitHubPolling;
-      const expressions = yield* ExpressionEngine;
-      const streams = yield* StreamCatalog;
-      const identity = yield* GitHubIdentity;
-
-      /** Returns the CI fix's current Loop settings, or `None` if the Loop lost its Agent. */
-      const currentSettings = Effect.fn("CiFixRecheck.currentSettings")(function* (
-        instance: LoadedInstance,
-        loop: LoopFile,
-        repository: ManagedRepo,
-        submission: Submission,
-      ) {
-        const resolved = yield* Effect.result(resolveTriggerLoop(instance, loop));
-        if (Result.isFailure(resolved)) {
-          yield* Effect.logWarning("Queued CI fix's Loop lost its rostered Agent; revoking it", {
-            ...ciFixLogFields(submission),
-            agent: resolved.failure.agent,
-            errorTag: resolved.failure._tag,
-          });
-          return Option.none<AdmissionSettings>();
-        }
-        const stream = yield* Option.match(streams.get(loop.trigger.on), {
-          onNone: () =>
-            Effect.die(
-              `A loaded loop listens to ${loop.trigger.on}, which isn't a registered stream`,
-            ),
-          onSome: Effect.succeed,
-        });
-        const settings = yield* loopSettings(
-          expressions,
-          (policy) =>
-            bundledApprovalNotes(identity.kind, loop.trigger.on)(policy, submission.event.payload),
-          stream,
-          resolved.success,
-          repository,
-          submission.event.payload,
-        );
-        const recorded = recordedPrompt(submission);
-        yield* Effect.logInfo("Queued CI fix takes its Loop's current settings", {
-          ...ciFixLogFields(submission),
-          approval: settings.approval,
-          agent: settings.agent.name,
-          permissions: settings.permissions,
-          cycleLimit: Option.getOrNull(settings.cycleLimit),
-          removedCiInstructions: recorded.removed,
-          removedLabelInstructions: recorded.removedLabelInstructions,
-          ciInstructions: Option.isSome(settings.ciPolicy) ? "appended" : "none",
-          labelInstructions: Option.isSome(resolved.success.loop.labels) ? "appended" : "none",
-        });
-        if (recorded.removed === "none" && Option.isSome(submission.ciPolicy)) {
-          yield* Effect.logWarning(
-            "Queued CI fix's task doesn't end with known CI instructions; none were removed",
-            {
-              ...ciFixLogFields(submission),
-              appendsCiInstructions: Option.isSome(settings.ciPolicy),
-            },
-          );
-        }
-        return Option.some<AdmissionSettings>({
-          ...settings,
-          ...withGeneratedInstructions(recorded.prompt, resolved.success.loop),
-        });
-      });
-
-      /** Compares the pull request's current head and CI with the fix's recorded head. */
-      const holds = Effect.fn("CiFixRecheck.holds")(function* (
-        repository: ManagedRepo,
-        submission: Submission,
-        head: CommitSha,
-        settings: AdmissionSettings,
-      ) {
-        const fields = ciFixLogFields(submission);
-        const matches = TriggerRecheck.Matches({ settings });
-        const item = decodeGitHubItemKey(submission.itemKey);
-        if (Option.isNone(item)) {
-          yield* Effect.logWarning(
-            "Queued Event's Item key is not a GitHub Item; opening as before",
-            fields,
-          );
-          return matches;
-        }
-        const [, , number] = item.value;
-        const snapshot = yield* github.snapshot(
-          repository.name,
-          ChangedPullRequest.make({ number, updatedAt: submission.event.receivedAt }),
-        );
-        if (!Schema.is(PullRequestSnapshot)(snapshot)) {
-          yield* Effect.logInfo("Queued CI fix no longer belongs to a pull request", {
-            ...fields,
-            head,
-          });
-          return TriggerRecheck.NoLongerMatches();
-        }
-        const stillFailing = snapshot.payload.headRefOid === head && needsCiFix(snapshot.payload);
-        yield* Effect.logInfo("Queued CI fix rechecked against its recorded head", {
-          ...fields,
-          head,
-          holds: stillFailing,
-          mergeable: snapshot.payload.mergeable,
-          checkState: snapshot.payload.statusCheckRollup?.state ?? "absent",
-        });
-        return stillFailing ? matches : TriggerRecheck.NoLongerMatches();
-      });
-
-      const recheck = Effect.fn("CiFixRecheck.recheck")(
-        function* (
-          instance: LoadedInstance,
-          loop: LoopFile,
-          repository: ManagedRepo,
-          submission: Submission,
-        ) {
-          const fields = ciFixLogFields(submission);
-          yield* Effect.annotateCurrentSpan(fields);
-          if (Option.isNone(submission.ciFailureHead))
-            return yield* Effect.die("A CI fix recheck needs the fix's recorded head");
-          const head = submission.ciFailureHead.value;
-          const settings = yield* currentSettings(instance, loop, repository, submission);
-          if (Option.isNone(settings)) return TriggerRecheck.NoLongerMatches();
-          const undetermined = TriggerRecheck.Undetermined({ settings: settings.value });
-          // Bound the GitHub read so a stalled request cannot retain the closed Run's continuation
-          // and block the Item or an operator retry.
-          return yield* holds(repository, submission, head, settings.value).pipe(
-            Effect.timeout("5 seconds"),
-            Effect.catchTag("GitHubItemNotFoundError", (error) =>
-              Effect.logInfo("Queued Event's Item is gone from GitHub; its Events are revoked", {
-                ...fields,
-                item: error.item,
-                errorTag: error._tag,
-                message: error.message,
-              }).pipe(Effect.as(TriggerRecheck.ItemGone())),
-            ),
-            Effect.catch((error) =>
-              Effect.logWarning("Trigger re-check could not read the Item's current state", {
-                ...fields,
-                ...(error._tag === "TimeoutError"
-                  ? { errorTag: error._tag, message: "Trigger re-check exceeded five seconds" }
-                  : repositoryFailureLogFields(error)),
-              }).pipe(Effect.as(undetermined)),
-            ),
-          );
-        },
-        Effect.provideService(StreamCatalog, streams),
-      );
-
-      return { recheck };
     }),
   );
 }

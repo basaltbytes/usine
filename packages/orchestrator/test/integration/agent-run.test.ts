@@ -45,7 +45,7 @@ import { FetchHttpClient } from "effect/http";
 import { gitHubCredentialLayer } from "../../src/credentials.ts";
 import { LabelReconciler } from "../../src/label-reconciler.ts";
 import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
-import { CiFixRecheck } from "../../src/ci.ts";
+import { CiFixRecheck } from "../../src/ci/fix-recheck.ts";
 import { triggerConditionLayer } from "../../src/trigger-condition.ts";
 import { gitHubSourcesLayer } from "../support/sources.ts";
 import { BrainSpec } from "@usine/core/agent/brain";

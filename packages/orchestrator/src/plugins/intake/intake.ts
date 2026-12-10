@@ -69,8 +69,8 @@ import {
   triggerSubmission,
 } from "../../trigger-submission.ts";
 import { coreFailure, loopEvaluationFailed } from "../core-messages.ts";
-import { SourceFailures } from "../source-failures.ts";
-import { SourceStatus } from "../source-status.ts";
+import { SourceFailures } from "../source/failures.ts";
+import { SourceStatus } from "../source/status.ts";
 import { closeAsksOfClosedItems } from "./closed-item-asks.ts";
 import { evaluateTrigger, type LabelsReader } from "./evaluation.ts";
 

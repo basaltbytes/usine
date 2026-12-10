@@ -16,7 +16,7 @@ import { SupervisorPlacement, supervisorUnavailable } from "@usine/agents/superv
 import { LabelPreflightFinding } from "@usine/api/needs";
 import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
 import { gitHubPluginName } from "../../plugins/bundled/github/source.ts";
-import { lastHintAt, SourceStatus } from "../../plugins/source-status.ts";
+import { lastHintAt, SourceStatus } from "../../plugins/source/status.ts";
 import { WorkerStatus } from "../../worker-status.ts";
 import { machineView, provisioningPauseView, provisionerView } from "../machines/projection.ts";
 import {

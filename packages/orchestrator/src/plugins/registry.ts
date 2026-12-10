@@ -5,7 +5,7 @@ import type { Plugin } from "@usine/plugin";
 import { manifestJson } from "@usine/plugin/manifest";
 import type { StreamDescriptor } from "@usine/plugin/stream";
 import { type Brand, Context, Effect, Layer, Option, Predicate, Schema } from "effect";
-import { HostServices } from "./host-services.ts";
+import { HostServices } from "./host/services.ts";
 
 /** A plugin of any settings and optional services, as the registry holds it. */
 // oxlint-disable-next-line typescript/no-explicit-any -- a list of plugins has one settings type per plugin

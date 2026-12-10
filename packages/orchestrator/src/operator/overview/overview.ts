@@ -60,7 +60,7 @@ import { projectBoard } from "../../board/projection.ts";
 import type { LabelPreflightFinding } from "@usine/api/needs";
 import { LoopMatches } from "../../loop-matches.ts";
 import { GitHubPollReports } from "../../plugins/bundled/github/reports.ts";
-import { type PluginSourceFailure, SourceFailures } from "../../plugins/source-failures.ts";
+import { type PluginSourceFailure, SourceFailures } from "../../plugins/source/failures.ts";
 import type { TokenUnavailability } from "../../plugins/bundled/github/polling/cycle.ts";
 import { ScheduleReports } from "../../plugins/bundled/schedule/reports.ts";
 import {

@@ -38,7 +38,7 @@ import { GitHubApiError } from "@usine/github/github-app";
 import { DateTime, Effect, Layer, Logger, Option, Schema } from "effect";
 import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { sourceFailureNeeds } from "../src/operator/source-failures.ts";
-import { SourceFailures } from "../src/plugins/source-failures.ts";
+import { SourceFailures } from "../src/plugins/source/failures.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import {
   inertGitHubLabelWriterLayer,

@@ -40,8 +40,8 @@ import {
   type SourceIntake,
   TriggerIntakes,
 } from "../src/plugins/intake/intake.ts";
-import { SourceFailures } from "../src/plugins/source-failures.ts";
-import { lastHintAt, SourceStatus } from "../src/plugins/source-status.ts";
+import { SourceFailures } from "../src/plugins/source/failures.ts";
+import { lastHintAt, SourceStatus } from "../src/plugins/source/status.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import { intakeTestLayer, unusedRunEngine } from "./support/intake.ts";
 import { emptyCycleBudgets } from "./support/polling.ts";

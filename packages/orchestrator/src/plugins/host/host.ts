@@ -17,7 +17,7 @@ import {
 } from "@usine/plugin/host";
 import { Context, Effect, Layer, type Schema } from "effect";
 import type { HttpClient } from "effect/http";
-import type { SourceFailures } from "./source-failures.ts";
+import type { SourceFailures } from "../source/failures.ts";
 
 /**
  * The encoded settings of each plugin, which the supervisor decodes with the plugin's settings
@@ -26,7 +26,7 @@ import type { SourceFailures } from "./source-failures.ts";
 export class PluginSettingsSource extends Context.Service<
   PluginSettingsSource,
   { readonly settings: (plugin: PluginName) => Effect.Effect<Schema.JsonObject> }
->()("@usine/orchestrator/plugins/host/PluginSettingsSource") {
+>()("@usine/orchestrator/plugins/host/host/PluginSettingsSource") {
   /** Gives every plugin the empty object. */
   static readonly empty: Layer.Layer<PluginSettingsSource> = Layer.succeed(PluginSettingsSource, {
     settings: () => Effect.succeed({}),

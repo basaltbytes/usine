@@ -2,7 +2,7 @@ import { jsonKey } from "@usine/core/json-key";
 import type { PluginName, SourceFailure, SourceFailureCause } from "@usine/core/plugin";
 import { Match, Option } from "effect";
 import type { RefusalFacts } from "../github-access/github-access.ts";
-import type { PluginSourceFailure } from "../plugins/source-failures.ts";
+import type { PluginSourceFailure } from "../plugins/source/failures.ts";
 import { refusalsExplainedBy } from "./github-access/projection.ts";
 import { type NeedView, SourceFailureNeed } from "@usine/api/needs";
 import { ReadyOverview } from "@usine/api/overview";

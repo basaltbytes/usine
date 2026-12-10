@@ -72,7 +72,7 @@ import { OperatorObservation } from "../src/operator/operator.ts";
 import { UnconfirmedStopView } from "@usine/api/run";
 import { gitHubPluginName } from "../src/plugins/bundled/github/source.ts";
 import type { DeskView } from "@usine/api/desk";
-import { SourceStatus } from "../src/plugins/source-status.ts";
+import { SourceStatus } from "../src/plugins/source/status.ts";
 import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 import { celWithSources, sourceReportsLayer } from "./support/sources.ts";
 import { type QueuedRun, WorkerStatus } from "../src/worker-status.ts";

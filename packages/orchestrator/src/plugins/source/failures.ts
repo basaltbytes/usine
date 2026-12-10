@@ -87,7 +87,7 @@ export class SourceFailures extends Context.Service<
     /** The current failures of every plugin, in the order each plugin reported them. */
     readonly current: Effect.Effect<ReadonlyArray<PluginSourceFailure>>;
   }
->()("@usine/orchestrator/plugins/source-failures/SourceFailures") {
+>()("@usine/orchestrator/plugins/source/failures/SourceFailures") {
   /** Keeps the failures in memory, and publishes an attention change when a list changes. */
   static readonly layer = Layer.effect(
     SourceFailures,

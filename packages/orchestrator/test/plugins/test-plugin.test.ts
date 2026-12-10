@@ -6,7 +6,7 @@ import { PluginFailures, SourceFailureReport } from "@usine/plugin/host";
 import { Sources } from "@usine/plugin/source";
 import { Deferred, Effect, Layer, Option } from "effect";
 import { PluginSupervisor } from "../../src/plugins/supervisor.ts";
-import { SourceFailures } from "../../src/plugins/source-failures.ts";
+import { SourceFailures } from "../../src/plugins/source/failures.ts";
 import { sourceFailureNeeds } from "../../src/operator/source-failures.ts";
 import {
   instanceWith,

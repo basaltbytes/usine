@@ -1,6 +1,6 @@
 import { jsonKey } from "@usine/core/json-key";
 import { ChangeBus } from "@usine/core/changes";
-import { CiMonitor } from "../../../../ci.ts";
+import { CiMonitor } from "../../../../ci/ci.ts";
 import { GitHubAccess } from "../../../../github-access/github-access.ts";
 import type { DeclaredLabel } from "@usine/config/label";
 import type { LoadedInstance } from "@usine/config/instance";
