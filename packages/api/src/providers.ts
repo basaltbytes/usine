@@ -1,3 +1,4 @@
+import { StaleOn, staleOn } from "./changes.ts";
 import { ProviderConnection, SubscriptionLogin } from "@usine/core/agent/provider";
 import { Schema, Struct } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
@@ -77,7 +78,7 @@ export const ProviderApi = HttpApiGroup.make("providers")
     HttpApiEndpoint.get("status", "/api/providers", {
       success: ProviderStatus,
       error,
-    })
+    }).annotate(StaleOn, staleOn({ kind: "configuration" }, { kind: "worker" }))
       .annotate(OpenApi.Summary, "Read provider connections")
       .annotate(
         OpenApi.Description,

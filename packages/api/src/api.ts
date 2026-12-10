@@ -1,3 +1,4 @@
+import { StaleOn } from "./changes.ts";
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
 import { AuthApi } from "./auth.ts";
@@ -12,7 +13,7 @@ export const DocumentationApi = HttpApiGroup.make("documentation").add(
       title: "OpenAPI document",
       description: "OpenAPI 3.1 description of the instance HTTP API.",
     }),
-  })
+  }).annotate(StaleOn, "never")
     .annotate(OpenApi.Summary, "Read the API schema")
     .annotate(
       OpenApi.Description,

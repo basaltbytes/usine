@@ -1,3 +1,4 @@
+import { StaleOn, staleOn, type Staleness } from "../changes.ts";
 import { ItemNumber } from "@usine/core/item";
 import { ProjectId } from "@usine/core/project";
 import { Schema } from "effect";
@@ -33,9 +34,15 @@ export const repositoryPart = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_.-]+$/u, { message: "Expected a repository path segment" }),
 );
 
-export const changesRead = HttpApiEndpoint.get("changes", "/api/changes", {
+/** The staleness of a read of one repository's item: any change of an item of that repository. */
+export const staleOnRepositoryItems: Staleness = staleOn({
+  kind: "item",
+  repository: ["owner", "repository"],
+});
+
+export const changesRead =HttpApiEndpoint.get("changes", "/api/changes", {
   success: Schema.String.pipe(HttpApiSchema.asText({ contentType: "text/event-stream" })),
-})
+}).annotate(StaleOn, "never")
   .annotate(OpenApi.Summary, "Subscribe to entity change notices")
   .annotate(
     OpenApi.Description,
@@ -47,7 +54,7 @@ export const workersRead = HttpApiEndpoint.get("workers", "/api/workers", {
     workers: ConfigurationView.fields.workers,
     removedWorkers: ConfigurationView.fields.removedWorkers,
   }),
-})
+}).annotate(StaleOn, staleOn({ kind: "configuration" }, { kind: "worker" }))
   .annotate(OpenApi.Summary, "Read workers and slot usage")
   .annotate(OpenApi.Description, "Returns configured and removed workers with current slot usage.");
 
@@ -63,7 +70,7 @@ export const boardLaneItemsRead = HttpApiEndpoint.get(
       nextOffset: Schema.NullOr(Schema.Int),
     }),
   },
-)
+).annotate(StaleOn, staleOn({ kind: "project", param: "project" }, { kind: "configuration" }))
   .annotate(OpenApi.Transform, describeOffset)
   .annotate(OpenApi.Summary, "Read a page of a lane's cards")
   .annotate(
@@ -87,7 +94,7 @@ export const taskRunsRead = HttpApiEndpoint.get(
       nextOffset: Schema.NullOr(Schema.Int),
     }),
   },
-)
+).annotate(StaleOn, staleOnRepositoryItems)
   .annotate(OpenApi.Transform, describeOffset)
   .annotate(OpenApi.Summary, "Read a page of task runs")
   .annotate(
