@@ -10,9 +10,11 @@ import type { RepositoryName } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
 import { type RunCan, RunSummaryView, RunView } from "@usine/api/run";
 import { PullRequestMergeCheckView } from "@usine/api/task";
+import { BoardTaskView } from "@usine/api/board";
+import { StalledItemView, type StallReasonView } from "@usine/api/desk";
 import type { LoadedInstance } from "@usine/config/instance";
 import { Option, Predicate, Record, Schema } from "effect";
-import { repositoryScope } from "./access.ts";
+import { loopScope, repositoryScope } from "./access.ts";
 import { writeDeclarations } from "./operations/declarations.ts";
 
 const message = (code: string, data: Schema.JsonObject, sentence: string) =>
@@ -198,7 +200,12 @@ type ResponseValue =
   | ReadonlyArray<ResponseValue>;
 
 /** A view that holds a `can`, which {@link personalPart} builds again for the viewer. */
-type PersonalView = RunView | RunSummaryView | PullRequestMergeCheckView;
+type PersonalView =
+  | RunView
+  | RunSummaryView
+  | PullRequestMergeCheckView
+  | BoardTaskView
+  | StalledItemView;
 
 /** A part of an operator response: a view, or an object inside one. */
 interface ResponsePart {
@@ -223,12 +230,76 @@ const withFields = (part: ResponsePart, fields: ResponsePart): ResponsePart => {
 const isRunSummary = Schema.is(RunSummaryView);
 const isRun = Schema.is(RunView);
 const isMergeCheck = Schema.is(PullRequestMergeCheckView);
+const isCard = Schema.is(BoardTaskView);
+const isStall = Schema.is(StalledItemView);
+
+const personalRun = (viewer: Viewer, run: RunSummaryView) =>
+  RunSummaryView.make({ ...run, can: runCanFor(viewer, run) });
+
+/** Returns `part`, an instance of a class of `Schema`, with `fields` replaced. */
+const replaced = <A extends ResponsePart | StallReasonView>(part: A, fields: Partial<A>): A => {
+  // SAFETY: the copy gets `part`'s prototype and every own field of `part`, as `part` has.
+  const copy = Object.create(Object.getPrototypeOf(part) as A | null) as A;
+  return Object.assign(copy, part, fields);
+};
+
+/** Returns a stalled item with the run of its reason, and the action that unblocks it, for `viewer`. */
+const personalStall = (viewer: Viewer, stall: StalledItemView): StalledItemView => {
+  const reason = stall.reason;
+  const next: StallReasonView =
+    reason._tag === "LoopPaused"
+      ? replaced(reason, {
+          can: {
+            unpause: entryFor(
+              viewer,
+              "operator.unpause",
+              writeDeclarations.unpause.permission,
+              loopScope(stall.loop),
+              reason.can.unpause,
+            ),
+          },
+        })
+      : reason._tag === "CycleBudgetUsedUp"
+        ? replaced(reason, {
+            can: {
+              resetCycleBudget: entryFor(
+                viewer,
+                "operator.resetCycleBudget",
+                writeDeclarations.resetCycleBudget.permission,
+                runScope(viewer, stall.repository),
+                reason.can.resetCycleBudget,
+              ),
+            },
+          })
+        : "run" in reason
+          ? replaced(reason, { run: personalRun(viewer, reason.run) })
+          : reason;
+  return StalledItemView.make({ ...stall, reason: next });
+};
+
+/** Returns a board card with its runs and its `move` for `viewer`. */
+const personalCard = (viewer: Viewer, card: BoardTaskView) =>
+  BoardTaskView.make({
+    ...card,
+    run: card.run === null ? null : personalRun(viewer, card.run),
+    runContext: card.runContext.map((run) => personalRun(viewer, run)),
+    can: {
+      move: entryFor(
+        viewer,
+        "operator.moveProjectItem",
+        writeDeclarations.moveProjectItem.permission,
+        runScope(viewer, card.repository),
+        card.can.move,
+      ),
+    },
+  });
 
 /** Returns `part` with its `can` for `viewer`, or none when `part` holds no `can` of its own. */
 const personalPart = (viewer: Viewer, part: ResponsePart): Option.Option<PersonalView> => {
   if (isRun(part)) return Option.some(RunView.make({ ...part, can: runCanFor(viewer, part) }));
-  if (isRunSummary(part))
-    return Option.some(RunSummaryView.make({ ...part, can: runCanFor(viewer, part) }));
+  if (isRunSummary(part)) return Option.some(personalRun(viewer, part));
+  if (isCard(part)) return Option.some(personalCard(viewer, part));
+  if (isStall(part)) return Option.some(personalStall(viewer, part));
   // The merge check already answers for the member's permission, before it reads GitHub.
   if (isMergeCheck(part) && !viewer.admits(mergeOperation))
     return Option.some(

@@ -1,4 +1,3 @@
-import { useCanOperateLoop, useCanOperateRepository } from "~/lib/permissions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { LoopName } from "@usine/core/loop";
 import type { CycleBudgetUsedUpView, StalledItemView } from "@usine/api/desk";
@@ -179,10 +178,7 @@ type StallActionProps = {
 
 /** Renders the action that unblocks a stalled Item, or nothing if there is none or `readOnly` is set. */
 export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps) => {
-  const operateLoop = useCanOperateLoop(stalled.loop);
-  const operateRepository = useCanOperateRepository(stalled.repository);
-  const permitted = stalled.reason._tag === "LoopPaused" ? operateLoop : operateRepository;
-  if (readOnly || !permitted) return null;
+  if (readOnly) return null;
   const reason = stalled.reason;
   switch (reason._tag) {
     case "AwaitingApproval":
@@ -219,7 +215,9 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
         />
       ) : null;
     case "CycleBudgetUsedUp":
-      return <ResetBudgetAction appearance={appearance} reason={reason} />;
+      return reason.can.resetCycleBudget.allowed ? (
+        <ResetBudgetAction appearance={appearance} reason={reason} />
+      ) : null;
     case "RunFailed":
       if (reason.agentChangedSinceConfigurationFailure)
         return reason.run.can.retryWithCurrentAgent.allowed ? (
@@ -243,7 +241,9 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
         <RunAgainAction appearance={appearance} run={reason.run} />
       ) : null;
     case "LoopPaused":
-      return <ResumeAction appearance={appearance} loop={stalled.loop} />;
+      return reason.can.unpause.allowed ? (
+        <ResumeAction appearance={appearance} loop={stalled.loop} />
+      ) : null;
     case "WaitingForStop":
     case "WaitingForUpgrade":
     case "QueuedForWorker":
