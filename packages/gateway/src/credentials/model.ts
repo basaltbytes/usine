@@ -93,18 +93,7 @@ export class UnservedProvider extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-/**
- * Returns the ID, display name, accepted credentials, and mark of `provider`, as a destination
- * lists them.
- */
-export const providerEntry = (provider: ModelProvider) => ({
-  id: provider.id,
-  label: provider.label,
-  accepts: { apiKey: provider.accepts("api-key"), login: Option.getOrNull(provider.login) },
-  mark: Option.getOrNull(provider.mark),
-});
-
-export { AcceptedCredentials, ProviderConnection } from "@usine/core/agent/provider";
+export { AcceptedCredentials, ProviderConnection, providerEntry } from "@usine/core/agent/provider";
 
 /**
  * The slots that orchestrators from before the provider catalog decode in a report's `providers`;
