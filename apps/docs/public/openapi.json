@@ -91510,80 +91510,12 @@
                           "type": "array",
                           "prefixItems": [
                             {
-                              "anyOf": [
-                                {
-                                  "$ref": "#/components/schemas/_usine_github_AppCredentialsRejectedEncoded"
-                                },
-                                {
-                                  "$ref": "#/components/schemas/_usine_github_AppNotInstalledEncoded"
-                                },
-                                {
-                                  "$ref": "#/components/schemas/_usine_github_AppOwnedByOtherAccountEncoded"
-                                },
-                                {
-                                  "$ref": "#/components/schemas/_usine_github_AppInstallationRequestedEncoded"
-                                },
-                                {
-                                  "$ref": "#/components/schemas/_usine_github_AppInstalledMoreThanOnceEncoded"
-                                },
-                                {
-                                  "$ref": "#/components/schemas/_usine_github_AppInstallationSuspendedEncoded"
-                                },
-                                {
-                                  "$ref": "#/components/schemas/_usine_github_AppPermissionsMissingEncoded"
-                                },
-                                {
-                                  "$ref": "#/components/schemas/_usine_github_AppPermissionsNotAcceptedEncoded"
-                                },
-                                {
-                                  "$ref": "#/components/schemas/_usine_github_AppRepositoryNotSelectedEncoded"
-                                },
-                                {
-                                  "$ref": "#/components/schemas/_usine_github_RepositoryRenamedEncoded"
-                                },
-                                {
-                                  "$ref": "#/components/schemas/_usine_github_RepositoryNotFoundEncoded"
-                                }
-                              ]
+                              "$ref": "#/components/schemas/_usine_api_AccessProblemEntryEncoded"
                             }
                           ],
                           "minItems": 1,
                           "items": {
-                            "anyOf": [
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppCredentialsRejectedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppNotInstalledEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppOwnedByOtherAccountEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppInstallationRequestedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppInstalledMoreThanOnceEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppInstallationSuspendedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppPermissionsMissingEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppPermissionsNotAcceptedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppRepositoryNotSelectedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_RepositoryRenamedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_RepositoryNotFoundEncoded"
-                              }
-                            ]
+                            "$ref": "#/components/schemas/_usine_api_AccessProblemEntryEncoded"
                           }
                         }
                       },
@@ -91611,41 +91543,7 @@
                         "problems": {
                           "type": "array",
                           "items": {
-                            "anyOf": [
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppCredentialsRejectedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppNotInstalledEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppOwnedByOtherAccountEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppInstallationRequestedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppInstalledMoreThanOnceEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppInstallationSuspendedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppPermissionsMissingEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppPermissionsNotAcceptedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppRepositoryNotSelectedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_RepositoryRenamedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_RepositoryNotFoundEncoded"
-                              }
-                            ]
+                            "$ref": "#/components/schemas/_usine_api_AccessProblemEntryEncoded"
                           }
                         }
                       },
@@ -91669,41 +91567,7 @@
                         "problems": {
                           "type": "array",
                           "items": {
-                            "anyOf": [
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppCredentialsRejectedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppNotInstalledEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppOwnedByOtherAccountEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppInstallationRequestedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppInstalledMoreThanOnceEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppInstallationSuspendedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppPermissionsMissingEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppPermissionsNotAcceptedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_AppRepositoryNotSelectedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_RepositoryRenamedEncoded"
-                              },
-                              {
-                                "$ref": "#/components/schemas/_usine_github_RepositoryNotFoundEncoded"
-                              }
-                            ]
+                            "$ref": "#/components/schemas/_usine_api_AccessProblemEntryEncoded"
                           }
                         }
                       },
@@ -97373,6 +97237,126 @@
   },
   "components": {
     "schemas": {
+      "_usine_api_AccessProblemEntryEncoded": {
+        "type": "object",
+        "properties": {
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/_usine_github_AppCredentialsRejectedEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppNotInstalledEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppOwnedByOtherAccountEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppInstallationRequestedEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppInstalledMoreThanOnceEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppInstallationSuspendedEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppPermissionsMissingEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppPermissionsNotAcceptedEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_AppRepositoryNotSelectedEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_RepositoryRenamedEncoded"
+              },
+              {
+                "$ref": "#/components/schemas/_usine_github_RepositoryNotFoundEncoded"
+              }
+            ]
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
+          }
+        },
+        "required": [
+          "problem",
+          "notice"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_core_NoticeEncoded": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_]*)+$"
+          },
+          "data": {
+            "type": "object"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "information",
+              "warning",
+              "error"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Action_OpenEncoded"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "code",
+          "data",
+          "severity",
+          "title",
+          "message",
+          "actions"
+        ],
+        "additionalProperties": false
+      },
+      "Action_OpenEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "Open"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "_tag",
+          "label",
+          "url"
+        ],
+        "additionalProperties": false
+      },
       "_usine_github_RepositoryNotFoundEncoded": {
         "type": "object",
         "properties": {
@@ -107646,41 +107630,7 @@
           "problems": {
             "type": "array",
             "items": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/_usine_github_AppCredentialsRejectedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_github_AppNotInstalledEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_github_AppOwnedByOtherAccountEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_github_AppInstallationRequestedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_github_AppInstalledMoreThanOnceEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_github_AppInstallationSuspendedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_github_AppPermissionsMissingEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_github_AppPermissionsNotAcceptedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_github_AppRepositoryNotSelectedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_github_RepositoryRenamedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_github_RepositoryNotFoundEncoded"
-                }
-              ]
+              "$ref": "#/components/schemas/_usine_api_AccessProblemEntryEncoded"
             }
           }
         },
@@ -111855,6 +111805,19 @@
           },
           "resetsAt": {
             "type": "string"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
@@ -111865,7 +111828,10 @@
           "login",
           "window",
           "usedPercent",
-          "resetsAt"
+          "resetsAt",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -111884,12 +111850,28 @@
           "worker": {
             "type": "string",
             "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
           "_tag",
           "id",
-          "worker"
+          "worker",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -111911,13 +111893,29 @@
           },
           "message": {
             "type": "string"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
           "_tag",
           "id",
           "worker",
-          "message"
+          "message",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -111939,13 +111937,29 @@
           },
           "message": {
             "type": "string"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
           "_tag",
           "id",
           "worker",
-          "message"
+          "message",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -111967,13 +111981,29 @@
           },
           "message": {
             "type": "string"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
           "_tag",
           "id",
           "worker",
-          "message"
+          "message",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112033,6 +112063,19 @@
               "additionalProperties": false
             },
             "minItems": 1
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
@@ -112040,7 +112083,10 @@
           "id",
           "worker",
           "lastAnsweredAt",
-          "attempts"
+          "attempts",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112076,6 +112122,19 @@
           "worker": {
             "type": "string",
             "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
@@ -112085,7 +112144,10 @@
           "runId",
           "loop",
           "attemptNumber",
-          "worker"
+          "worker",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112114,6 +112176,19 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
@@ -112121,7 +112196,10 @@
           "id",
           "worker",
           "attempts",
-          "running"
+          "running",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112146,13 +112224,29 @@
           },
           "error": {
             "$ref": "#/components/schemas/_usine_config_ConfigFileErrorEncoded"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
           "_tag",
           "id",
           "kind",
-          "error"
+          "error",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112180,12 +112274,28 @@
                 "$ref": "#/components/schemas/_usine_orchestrator_ScheduleTickFailureEncoded"
               }
             ]
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
           "_tag",
           "id",
-          "failure"
+          "failure",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112302,12 +112412,28 @@
           },
           "finding": {
             "$ref": "#/components/schemas/_usine_orchestrator_LabelPreflightFindingEncoded"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
           "_tag",
           "id",
-          "finding"
+          "finding",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112325,12 +112451,28 @@
           },
           "failure": {
             "$ref": "#/components/schemas/_usine_orchestrator_RepositoryPollFailureEncoded"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
           "_tag",
           "id",
-          "failure"
+          "failure",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112441,6 +112583,19 @@
           },
           "outcomePick": {
             "$ref": "#/components/schemas/_usine_orchestrator_OutcomePickViewEncoded"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
@@ -112450,7 +112605,10 @@
           "runId",
           "loop",
           "failure",
-          "fixRun"
+          "fixRun",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112564,12 +112722,28 @@
           },
           "failure": {
             "$ref": "#/components/schemas/_usine_orchestrator_BoardProjectionErrorEncoded"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
           "_tag",
           "id",
-          "failure"
+          "failure",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112617,6 +112791,19 @@
                 "type": "null"
               }
             ]
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
@@ -112625,7 +112812,10 @@
           "repository",
           "runId",
           "loop",
-          "item"
+          "item",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112656,6 +112846,19 @@
                 "type": "null"
               }
             ]
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
@@ -112663,7 +112866,10 @@
           "id",
           "ask",
           "itemLabel",
-          "itemUrl"
+          "itemUrl",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112706,6 +112912,19 @@
                 "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$"
               }
             ]
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
@@ -112714,7 +112933,10 @@
           "loop",
           "check",
           "reason",
-          "login"
+          "login",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112735,13 +112957,29 @@
           },
           "publicUrl": {
             "type": "string"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
           "_tag",
           "id",
           "startedAt",
-          "publicUrl"
+          "publicUrl",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112774,6 +113012,19 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
@@ -112783,7 +113034,10 @@
           "message",
           "since",
           "nextTryAt",
-          "waitingRuns"
+          "waitingRuns",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112875,13 +113129,29 @@
             "type": "integer",
             "maximum": 9007199254740991,
             "exclusiveMinimum": 0
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
           "_tag",
           "id",
           "wait",
-          "deferredRuns"
+          "deferredRuns",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112902,13 +113172,29 @@
           },
           "since": {
             "type": "string"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
           "_tag",
           "id",
           "message",
-          "since"
+          "since",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112938,6 +113224,19 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 9007199254740991
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
@@ -112946,7 +113245,10 @@
           "errorTag",
           "message",
           "since",
-          "failures"
+          "failures",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },
@@ -112998,12 +113300,28 @@
                 "$ref": "#/components/schemas/_usine_github_RepositoryNotFoundEncoded"
               }
             ]
+          },
+          "attention": {
+            "$ref": "#/components/schemas/_usine_engine_AttentionKeyEncoded"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "notice": {
+            "$ref": "#/components/schemas/_usine_core_NoticeEncoded"
           }
         },
         "required": [
           "_tag",
           "id",
-          "problem"
+          "problem",
+          "attention",
+          "projects",
+          "notice"
         ],
         "additionalProperties": false
       },

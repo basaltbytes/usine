@@ -22,6 +22,8 @@ import { securityMiddleware } from "../src/security.ts";
 import { registerSchema, unregisterSchema, validate } from "@hyperjump/json-schema/openapi-3-1";
 import { operationPermission, operatorOpenApi } from "../src/openapi.ts";
 import { ProjectId } from "@usine/core/project";
+import { Notice } from "@usine/core/display";
+import { MessageCode } from "@usine/core/message";
 import { Project } from "@usine/config/project";
 import { authenticatedRoutes } from "../src/auth/http.ts";
 import { RequestCredentialKind } from "../src/auth/request.ts";
@@ -263,6 +265,19 @@ const overview = ReadyOverview.make({
       runId,
       loop: loopName,
       item: null,
+      attention: AttentionKey.make({
+        id: `approval:${runId}`,
+        revision: AttentionRevision.make("approval"),
+      }),
+      projects: [ProjectId.make("workspace")],
+      notice: Notice.make({
+        code: MessageCode.make("run.approval_needed"),
+        data: { loop: loopName },
+        severity: "information",
+        title: `${loopName}: approval needed`,
+        message: "Open the run for the task text",
+        actions: [],
+      }),
     }),
   ],
   webPages: "essential",

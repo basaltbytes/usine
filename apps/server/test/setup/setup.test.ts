@@ -6,6 +6,8 @@ import { NodeServices, NodeHttpServer } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { RepositoryName } from "@usine/core/repository";
 import {
+  type AccessProblem,
+  AccessProblemEntry,
   AppCredentialsRejected,
   AppId,
   AppIdentity,
@@ -31,7 +33,7 @@ import {
 import { InstanceScope, permits, RequestPermissions } from "@usine/core/access";
 import { ActingMember, localActor, OperatorLogin, type OperatorActor } from "@usine/core/operator";
 import { WorkerName } from "@usine/core/worker";
-import { ConfigurationEditor } from "@usine/orchestrator/operator";
+import { accessProblemNotice, ConfigurationEditor } from "@usine/orchestrator/operator";
 import { ConfigurationEntityView } from "@usine/api/configuration";
 import {
   ConfigProvider,
@@ -54,6 +56,10 @@ import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { Setup, type SetupCaller, type SetupConfiguration } from "../../src/setup/control.ts";
 import { securityMiddleware } from "../../src/security.ts";
 import { alice, authFixture, bob, localSecret } from "../auth/fixture.ts";
+
+/** Returns `problem` with its notice, as setup answers it. */
+const entry = (problem: AccessProblem) =>
+  AccessProblemEntry.make({ problem, notice: accessProblemNotice(problem) });
 
 const pem = generateKeyPairSync("rsa", { modulusLength: 2048 })
   .privateKey.export({ type: "pkcs1", format: "pem" })
@@ -482,7 +488,7 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
     const installation = yield* (yield* f.resume).status;
     assert.deepEqual(installation, {
       _tag: "NeedsInstallation",
-      problems: [AppNotInstalled.make({ app, account: aliceAccount, repositories: [] })],
+      problems: [entry(AppNotInstalled.make({ app, account: aliceAccount, repositories: [] }))],
     });
     f.install("alice", "alice/app");
     const nextStatus = yield* f.setup.status;
@@ -548,11 +554,13 @@ it("checks every registry repository against the installation, and blocks only w
     assert.deepEqual(incident, {
       _tag: "NeedsInstallation",
       problems: [
-        AppOwnedByOtherAccount.make({
-          app,
-          account: acme,
-          repositories: [RepositoryName.make("acme/app")],
-        }),
+        entry(
+          AppOwnedByOtherAccount.make({
+            app,
+            account: acme,
+            repositories: [RepositoryName.make("acme/app")],
+          }),
+        ),
       ],
     });
     // The App moved to acme, which installed it on one of its two registry repositories.
@@ -576,11 +584,11 @@ it("checks every registry repository against the installation, and blocks only w
       signIn: true,
       // The restored credentials have no client ID.
       github: false,
-      problems: [notSelected],
+      problems: [entry(notSelected)],
     });
     yield* f.auth.store.add(alice, true);
     const ready = yield* f.setup.status;
-    assert.deepEqual(ready, { _tag: "Ready", problems: [notSelected] });
+    assert.deepEqual(ready, { _tag: "Ready", problems: [entry(notSelected)] });
     // GitHub refuses the App's JWT, as it does for a deleted App.
     f.rejectApp(401);
     const response = yield* f.request("/api/setup");
@@ -589,11 +597,13 @@ it("checks every registry repository against the installation, and blocks only w
     assert.deepEqual(rejected, {
       _tag: "NeedsInstallation",
       problems: [
-        AppCredentialsRejected.make({
-          appId: AppId.make(123),
-          status: 401,
-          reason: "Integration not found",
-        }),
+        entry(
+          AppCredentialsRejected.make({
+            appId: AppId.make(123),
+            status: 401,
+            reason: "Integration not found",
+          }),
+        ),
       ],
     });
   }).pipe(run, Effect.runPromise));
