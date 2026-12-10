@@ -94,7 +94,7 @@ const caller = { login: OperatorLogin.make("octocat"), token: Option.some("lapto
 
 /**
  * A plugin with `tool.recheck`, which records each call and answers `tool.rechecked`,
- * `tool.hang`, which never answers, `tool.refuse`, which refuses with `tool.refused`, and
+ * `tool.hang`, which records each call and never answers, `tool.refuse`, which refuses with `tool.refused`, and
  * `tool.stray`, which answers a code outside its catalog. Its source reports a failure whose
  * repairs open the token's page and then offer `tool.recheck`.
  */
@@ -156,7 +156,15 @@ const toolPlugin = (
                   ),
               },
             ],
-            [hang, { run: () => Effect.never }],
+            [
+              hang,
+              {
+                run: (call: OperationCall) =>
+                  Ref.update(calls, (previous) => [...previous, call]).pipe(
+                    Effect.andThen(Effect.never),
+                  ),
+              },
+            ],
             [
               refuse,
               {
@@ -321,7 +329,7 @@ describe("PluginOperations", () => {
   );
 
   it.effect("logs each call with its caller and the code of its answer or refusal", () =>
-    withTool(() =>
+    withTool((received) =>
       Effect.gen(function* () {
         const lines: Array<ReadonlyArray<unknown>> = [];
         const logger = Logger.make<unknown, void>(({ message }) => {
@@ -345,8 +353,17 @@ describe("PluginOperations", () => {
             ),
           { discard: true },
         ).pipe(Effect.withLogger(logger));
+        const pending = yield* call(hang).pipe(Effect.withLogger(logger), Effect.forkChild);
+        yield* Ref.get(received).pipe(
+          Effect.tap(() => Effect.yieldNow),
+          Effect.repeat({ until: (made) => made.some(({ operation }) => operation === hang) }),
+        );
+        yield* Fiber.interrupt(pending);
         const calls = lines.filter(
-          ([message]) => message === "Ran an operation" || message === "Refused an operation call",
+          ([message]) =>
+            message === "Ran an operation" ||
+            message === "Refused an operation call" ||
+            message === "An operation call ended without an answer",
         );
         assert.deepStrictEqual(
           calls.map(([message, fields]) => [message, fields]),
@@ -403,6 +420,15 @@ describe("PluginOperations", () => {
                 login: "octocat",
                 token: "laptop",
                 code: "plugin.operation_unknown",
+              },
+            ],
+            [
+              "An operation call ended without an answer",
+              {
+                operation: hang,
+                login: "octocat",
+                token: "laptop",
+                reason: "it was interrupted",
               },
             ],
           ],
