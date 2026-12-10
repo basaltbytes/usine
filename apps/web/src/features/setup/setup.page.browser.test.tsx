@@ -1,6 +1,6 @@
 import { administratorPermissions } from "@usine/core/access";
 import { PermissionsContext } from "~/lib/permissions";
-import { SetupState } from "@usine/orchestrator/operator";
+import { SetupState } from "@usine/api/setup";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { Suspense } from "react";

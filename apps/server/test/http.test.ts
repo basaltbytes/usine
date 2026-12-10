@@ -13,13 +13,14 @@ import {
   GitHubUserId,
 } from "@usine/core/access";
 import { operatorPermissions } from "@usine/orchestrator/operator/http";
-import { ProviderApi } from "../src/providers/api.ts";
-import { SetupApi } from "../src/setup/api.ts";
+import { DocumentationApi } from "@usine/api";
+import { ProviderApi } from "@usine/api/providers";
+import { SetupApi } from "@usine/api/setup";
 import { Setup } from "../src/setup/control.ts";
-import { AuthApi } from "../src/auth/api.ts";
+import { AuthApi } from "@usine/api/auth";
 import { securityMiddleware } from "../src/security.ts";
 import { registerSchema, unregisterSchema, validate } from "@hyperjump/json-schema/openapi-3-1";
-import { DocumentationApi, operationPermission, operatorOpenApi } from "../src/openapi.ts";
+import { operationPermission, operatorOpenApi } from "../src/openapi.ts";
 import { ProjectId } from "@usine/core/project";
 import { Project } from "@usine/config/project";
 import { authenticatedRoutes } from "../src/auth/http.ts";

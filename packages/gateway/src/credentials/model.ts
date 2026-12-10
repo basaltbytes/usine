@@ -5,10 +5,10 @@ import {
   type ModelProviderCatalog,
   ModelProviderId,
   openai,
+  ProviderConnection,
   SubscriptionLogin,
 } from "@usine/core/agent/provider";
-import { BrandMark } from "@usine/core/agent/mark";
-import { type Brand, Effect, Option, Schema, SchemaTransformation } from "effect";
+import { type Brand, Option, Schema, SchemaTransformation, Struct } from "effect";
 
 const Secret = Schema.Redacted(Schema.NonEmptyString);
 
@@ -93,32 +93,6 @@ export class UnservedProvider extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-/** The credentials that a provider accepts on a destination. */
-export const AcceptedCredentials = Schema.Struct({
-  apiKey: Schema.Boolean,
-  /** The subscription login that the provider accepts, or `null`. */
-  login: Schema.NullOr(SubscriptionLogin),
-});
-export type AcceptedCredentials = typeof AcceptedCredentials.Type;
-
-const entryFields = {
-  id: ModelProviderId,
-  /** The provider's display name, such as `Anthropic`. */
-  label: Schema.NonEmptyString,
-  accepts: AcceptedCredentials,
-  /** The provider's mark, or `null`; a gateway from before marks omits it. */
-  mark: Schema.NullOr(BrandMark).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
-};
-
-const connectionFields = {
-  provider: GatewaySlot,
-  credential: Schema.NullOr(Schema.Literals(["api-key", "subscription"])),
-  expiresAt: Schema.NullOr(Schema.String),
-  lastRefresh: Schema.NullOr(Schema.String),
-  /** Omitted when the destination does not report whether the credential can refresh. */
-  refreshable: Schema.optionalKey(Schema.Boolean),
-};
-
 /**
  * Returns the ID, display name, accepted credentials, and mark of `provider`, as a destination
  * lists them.
@@ -130,9 +104,7 @@ export const providerEntry = (provider: ModelProvider) => ({
   mark: Option.getOrNull(provider.mark),
 });
 
-/** A provider that a destination lists, and the state of its credential there. */
-export const ProviderConnection = Schema.Struct({ ...connectionFields, ...entryFields });
-export type ProviderConnection = typeof ProviderConnection.Type;
+export { AcceptedCredentials, ProviderConnection } from "@usine/core/agent/provider";
 
 /**
  * The slots that orchestrators from before the provider catalog decode in a report's `providers`;
@@ -147,7 +119,20 @@ export const SLOTS_BEFORE_CATALOG: ReadonlyArray<GatewaySlot> = [anthropic.slot,
  * omit `catalog` and report only the state in `providers`.
  */
 export const ProviderConnections = Schema.Struct({
-  providers: Schema.Array(Schema.Union([ProviderConnection, Schema.Struct(connectionFields)])),
+  providers: Schema.Array(
+    Schema.Union([
+      ProviderConnection,
+      Schema.Struct(
+        Struct.pick(ProviderConnection.fields, [
+          "provider",
+          "credential",
+          "expiresAt",
+          "lastRefresh",
+          "refreshable",
+        ]),
+      ),
+    ]),
+  ),
   catalog: ProviderConnection.pipe(Schema.Array, Schema.optionalKey),
 });
 export type ProviderConnections = typeof ProviderConnections.Type;
@@ -164,49 +149,6 @@ export const connectionsReport = (
 export const reportedConnections = (report: ProviderConnections) =>
   report.catalog ?? report.providers;
 
-/** A provider whose status could not be read on its destination, such as a missing harness. */
-const ProviderUnavailable = Schema.Struct({
-  provider: GatewaySlot,
-  ...entryFields,
-  error: Schema.String,
-});
-
 /** A subscription login that usine signs in on a target. */
 export const LoginProvider = SubscriptionLogin;
 export type LoginProvider = SubscriptionLogin;
-
-export const ProviderLoginState = Schema.Union([
-  Schema.Struct({ status: Schema.Literal("starting") }),
-  Schema.Struct({
-    status: Schema.Literal("authorizing"),
-    url: Schema.String,
-    code: Schema.NullOr(Schema.String),
-  }),
-  Schema.Struct({ status: Schema.Literal("connected") }),
-  Schema.Struct({ status: Schema.Literal("failed"), message: Schema.String }),
-  Schema.Struct({ status: Schema.Literal("cancelled") }),
-]);
-export type ProviderLoginState = typeof ProviderLoginState.Type;
-export const ProviderLoginView = Schema.Struct({
-  id: Schema.String,
-  target: Schema.String,
-  provider: LoginProvider,
-  state: ProviderLoginState,
-});
-export type ProviderLoginView = typeof ProviderLoginView.Type;
-export const ProviderTarget = Schema.Struct({
-  target: Schema.String,
-  label: Schema.String,
-  providers: Schema.Array(Schema.Union([ProviderConnection, ProviderUnavailable])),
-});
-export type ProviderTarget = typeof ProviderTarget.Type;
-export const ProviderStatus = Schema.Struct({
-  targets: Schema.Array(
-    Schema.Union([
-      ProviderTarget,
-      Schema.Struct({ target: Schema.String, label: Schema.String, error: Schema.String }),
-    ]),
-  ),
-  logins: Schema.Array(ProviderLoginView),
-});
-export type ProviderStatus = typeof ProviderStatus.Type;

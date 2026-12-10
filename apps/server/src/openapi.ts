@@ -1,5 +1,9 @@
-import { ProviderApi } from "./providers/api.ts";
-import { SetupApi, setupPermissions } from "./setup/api.ts";
+import { DocumentationApi, UsineApi } from "@usine/api";
+import { AuthApi, AuthenticationError } from "@usine/api/auth";
+import { ProviderApi } from "@usine/api/providers";
+import { SetupApi } from "@usine/api/setup";
+import { authPermissions, publicAuthPaths } from "./auth/permissions.ts";
+import { setupPermissions } from "./setup/permissions.ts";
 import { CrossSiteRequestError } from "./security.ts";
 import {
   conversationPermissions,
@@ -8,25 +12,7 @@ import {
 } from "@usine/orchestrator/operator/http";
 import { OperatorApi } from "@usine/api/operator";
 import { Option, Schema } from "effect";
-import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
-import { AuthApi, AuthenticationError, authPermissions, publicAuthPaths } from "./auth/api.ts";
-
-export const DocumentationApi = HttpApiGroup.make("documentation").add(
-  HttpApiEndpoint.get("openapi", "/api/openapi.json", {
-    success: Schema.Record(Schema.String, Schema.Unknown).annotate({
-      title: "OpenAPI document",
-      description: "OpenAPI 3.1 description of the instance HTTP API.",
-    }),
-  })
-    .annotate(OpenApi.Summary, "Read the API schema")
-    .annotate(
-      OpenApi.Description,
-      "Public OpenAPI 3.1 document generated from the registered API contracts.",
-    ),
-);
-
-/** The sign-in, setup, and provider connection groups, which the server serves beside the operator API. */
-export const AccountApi = HttpApi.make("AccountApi").add(AuthApi, SetupApi, ProviderApi);
+import { OpenApi } from "effect/http-api";
 
 /** The credential or permission that an operation requires. */
 export const OperationPermission = Schema.Literals([
@@ -115,9 +101,7 @@ const operationMethods: ReadonlyArray<OpenApi.OpenAPISpecMethodName> = [
 ];
 
 export const operatorOpenApi = () => {
-  const document = OpenApi.fromApi(
-    OperatorApi.add(AuthApi, SetupApi, ProviderApi, DocumentationApi),
-  );
+  const document = OpenApi.fromApi(UsineApi);
   const authenticationError = Schema.toJsonSchemaDocument(AuthenticationError).schema;
   document.components.securitySchemes = {
     bearer: {

@@ -1,11 +1,8 @@
 import { ArrowsClockwiseIcon, KeyIcon, LinkBreakIcon } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import {
-  ProviderLoginView as ProviderLoginViewSchema,
-  type ProviderConnection,
-  type ProviderLoginView,
-} from "@usine/gateway/credentials";
+import { ProviderLoginView } from "@usine/api/providers";
+import type { ProviderConnection } from "@usine/core/agent/provider";
 import type { BrandMark } from "@usine/core/agent/mark";
 import { BrandMarkIcon } from "~/components/brand-mark";
 import { CommandButton } from "~/components/command-palette/button";
@@ -112,7 +109,7 @@ export const ProviderConnectionRow = ({
   });
   const begin = useMutation({
     mutationFn: (login: string) =>
-      authRequest("/api/providers/login", ProviderLoginViewSchema, {
+      authRequest("/api/providers/login", ProviderLoginView, {
         method: "POST",
         body: { target, provider: login },
       }),

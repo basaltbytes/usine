@@ -4,7 +4,7 @@ import { HttpApiBuilder } from "effect/http-api";
 import { setCookies, startSession } from "../auth/cookies.ts";
 import { authFailure } from "../auth/model.ts";
 import { RequestCredentialKind, RequestMember } from "../auth/request.ts";
-import { AccountApi } from "../openapi.ts";
+import { AccountApi } from "@usine/api";
 import { Setup } from "./control.ts";
 
 const COOKIE = "usine_app_state";

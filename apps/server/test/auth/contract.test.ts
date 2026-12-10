@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { HttpRouter } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
-import { AccountApi } from "../../src/openapi.ts";
+import { AccountApi } from "@usine/api";
 import { authFixture } from "./fixture.ts";
 
 const app = Effect.gen(function* () {

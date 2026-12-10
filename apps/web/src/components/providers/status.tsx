@@ -1,4 +1,4 @@
-import type { ProviderConnection } from "@usine/gateway/credentials";
+import type { ProviderConnection } from "@usine/core/agent/provider";
 import { InfoHint } from "~/components/info-hint";
 import { StatusNote } from "~/components/status-note";
 import { timestampLabel } from "~/lib/strings";

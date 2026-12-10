@@ -176,3 +176,4 @@ export {
   upstreamSearch,
   WireProtocol,
 } from "./provider.ts";
+export { AcceptedCredentials, ProviderConnection } from "./connection.ts";

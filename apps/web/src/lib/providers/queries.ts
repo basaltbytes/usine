@@ -1,6 +1,6 @@
 import { changes } from "~/lib/query-changes";
 import { queryOptions } from "@tanstack/react-query";
-import { ProviderStatus } from "@usine/gateway/credentials";
+import { ProviderStatus } from "@usine/api/providers";
 import { authRequest } from "~/lib/auth";
 
 export const providersQuery = () =>

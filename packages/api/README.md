@@ -10,6 +10,10 @@ The package depends only on `@usine/core` and `effect`, and imports no Node or p
 
 | Subpath | Exports |
 | --- | --- |
+| `@usine/api` | `UsineApi`, the whole instance API, from which a client builds its client and the server its OpenAPI document; `AccountApi`, the sign-in, setup, and provider groups that the server serves apart from the operator groups; `DocumentationApi`, the group of the OpenAPI document |
+| `@usine/api/auth` | `AuthApi`, the sign-in and member group: `Member`, `GitHubUser`, `TokenName`, `OperationId`, the request bodies, `AuthError` with its `AuthenticationError` body and `authenticationErrors`, `AuthenticationHttpPolicy`, and `SqliteReaderState` of the health check |
+| `@usine/api/setup` | `SetupApi`, the setup group: `SetupState`, `PersonalOption`, `SetupIdentityOutcome` with `RefusedRepository`, and the request bodies `IdentityRequest`, `ManifestRequest`, and `RestoreRequest` |
+| `@usine/api/providers` | `ProviderApi`, the provider connection group: `ProviderStatus`, `ProviderTarget`, `ProviderLoginView` with `ProviderLoginState`, and the request bodies |
 | `@usine/api/operator` | `OperatorApi` with its `operator`, `conversation`, and `walkthrough` groups; `OperatorHttpPolicy`, the middleware that a server provides and a client ignores; `OperatorHttpError` and the refusals of reloads and configuration writes; the request parameters and payloads |
 | `@usine/api/overview` | `FactoryOverview` and `ProjectView` |
 | `@usine/api/board` | The board of a project: `BoardView`, its lanes, tasks, and item links |

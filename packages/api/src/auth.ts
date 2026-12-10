@@ -1,7 +1,12 @@
-import { SqliteReaderState } from "@usine/engine/local-sqlite";
-import { PermissionGrant } from "@usine/core/access";
-import { OperatorLogin } from "@usine/core/operator";
-import { Schema, SchemaTransformation, Struct } from "effect";
+import {
+  GitHubUserId,
+  InstanceScope,
+  PermissionGrant,
+  TokenId,
+  administratorPermissions,
+} from "@usine/core/access";
+import { OperatorActor, OperatorLogin } from "@usine/core/operator";
+import { type Brand, Effect, Schema, SchemaTransformation, Struct } from "effect";
 import {
   HttpApi,
   HttpApiEndpoint,
@@ -10,33 +15,85 @@ import {
   HttpApiSchema,
   OpenApi,
 } from "effect/http-api";
-import {
+
+/**
+ * Where the server runs standalone SQLite reads: in its reader worker, on the main connection as a
+ * fallback, or on the main connection while the worker restarts.
+ */
+export const SqliteReaderState = Schema.Literals(["worker", "fallback", "respawning"]);
+export type SqliteReaderState = typeof SqliteReaderState.Type;
+
+/** A GitHub account: its login and its numeric user ID. */
+export class GitHubUser extends Schema.Class<GitHubUser, Brand.Brand<"@usine/api/auth/GitHubUser">>(
+  "GitHubUser",
+)({
+  login: OperatorLogin,
+  id: GitHubUserId,
+}) {}
+
+/** A member of the instance: a GitHub account that can sign in, and who enrolled it and when. */
+export class Member extends Schema.Class<Member, Brand.Brand<"@usine/api/auth/Member">>("Member")({
+  ...GitHubUser.fields,
+  addedAt: Schema.Finite,
+  addedBy: OperatorActor,
+  /**
+   * `true` when a personal identity enrolled the member, which a switch back to the GitHub App
+   * removes.
+   */
+  personalIdentity: Schema.optionalKey(Schema.Literal(true)),
+}) {}
+
+/** The name of an instance token, such as the device that it signs in. */
+export const TokenName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)).pipe(
+  Schema.brand("TokenName"),
+);
+export type TokenName = typeof TokenName.Type;
+/** An OpenAPI operation ID, such as `operator.approve`. */
+export const OperationId = Schema.String.check(
+  Schema.isPattern(/^[a-z]+\.[A-Za-z]+$/u, {
+    message: "Expected an operation ID, such as operator.approve",
+  }),
+).pipe(Schema.brand("OperationId"));
+export type OperationId = typeof OperationId.Type;
+/**
+ * The fields of an instance token that the server stores and lists. `scopes` defaults to instance
+ * admin for a token stored before scopes existed.
+ */
+export const tokenFields = {
+  id: TokenId,
+  name: TokenName,
+  createdAt: Schema.Finite,
+  lastUsedAt: Schema.Finite,
+  scopes: Schema.Array(PermissionGrant).pipe(
+    Schema.withDecodingDefaultKey(
+      Effect.succeed([{ permission: "admin", scope: InstanceScope.make() }]),
+    ),
+    Schema.withConstructorDefault(Effect.succeed(administratorPermissions)),
+  ),
+  kind: Schema.Literals(["session", "device"]),
+};
+
+/** A refused sign-in or credential request, answered with `status`. */
+export class AuthError extends Schema.TaggedError<
   AuthError,
-  GitHubUserId,
-  InstanceToken,
-  Member,
-  OperationId,
-  TokenId,
-  TokenName,
-} from "./model.ts";
+  Brand.Brand<"@usine/api/auth/AuthError">
+>()("AuthError", {
+  status: Schema.Literals([400, 401, 403, 409, 429, 500, 502, 503]),
+  message: Schema.String,
+}) {}
 
-export const publicAuthPaths = new Set([
-  "/api/health",
-  "/api/auth/github",
-  "/api/auth/callback",
-  "/api/auth/device",
-  "/api/auth/device/poll",
-  "/api/auth/link/consume",
-  "/api/auth/info",
-]);
-
-const ConsumeLink = Schema.Struct({ token: Schema.NonEmptyString });
-const StartDevice = Schema.Struct({ name: TokenName });
-const PollDevice = Schema.Struct({ id: Schema.NonEmptyString });
-const AddMember = Schema.Struct({ login: OperatorLogin });
+/** The body of `consumeLink`: the one-time token of a sign-in link. */
+export const ConsumeLink = Schema.Struct({ token: Schema.NonEmptyString });
+/** The body of `device`: the name of the device token to create. */
+export const StartDevice = Schema.Struct({ name: TokenName });
+/** The body of `pollDevice`: the ID of the challenge that `device` returned. */
+export const PollDevice = Schema.Struct({ id: Schema.NonEmptyString });
+/** The body of `addMember`: the GitHub login to enroll. */
+export const AddMember = Schema.Struct({ login: OperatorLogin });
 const acknowledged = Schema.Struct({ ok: Schema.Literal(true) }).annotate({
   description: "The request completed successfully.",
 });
+/** The JSON body of a refused sign-in, setup, or provider request. */
 export const AuthenticationError = Schema.Struct({
   error: Schema.Literal("AuthenticationError"),
   message: Schema.String,
@@ -71,14 +128,15 @@ const error = authenticationErrors("Sign-in or credential operation failed.");
  * must provide it; generated clients don't need it.
  */
 export class AuthenticationHttpPolicy extends HttpApiMiddleware.Service<AuthenticationHttpPolicy>()(
-  "@usine/server/AuthenticationHttpPolicy",
+  "@usine/api/AuthenticationHttpPolicy",
 ) {}
 
 const operations = Schema.Array(OperationId).annotate({
   description:
     "Operation IDs from this document, such as operator.approve, that the token may call. Requests also need the token's scopes.",
 });
-const TokenScopes = Schema.Struct({
+/** The body of `setScopes`. */
+export const TokenScopes = Schema.Struct({
   scopes: Schema.Array(PermissionGrant),
   operations: Schema.optionalKey(
     Schema.NullOr(operations).annotate({
@@ -87,7 +145,8 @@ const TokenScopes = Schema.Struct({
     }),
   ),
 });
-const CreateToken = Schema.Struct({
+/** The body of `createToken`. */
+export const CreateToken = Schema.Struct({
   name: TokenName,
   scopes: Schema.Array(PermissionGrant),
   operations: Schema.optionalKey(operations),
@@ -98,6 +157,7 @@ const CreateToken = Schema.Struct({
   ),
 });
 
+/** Sign-in, browser sessions, instance tokens, and membership. */
 export const AuthApi = HttpApiGroup.make("authentication")
   .annotate(OpenApi.Title, "Sign-in and members")
   .annotate(
@@ -230,14 +290,7 @@ export const AuthApi = HttpApiGroup.make("authentication")
     HttpApiEndpoint.get("tokens", "/api/tokens", {
       success: Schema.Array(
         Schema.Struct({
-          ...Struct.pick(InstanceToken.fields, [
-            "id",
-            "name",
-            "createdAt",
-            "lastUsedAt",
-            "kind",
-            "scopes",
-          ]),
+          ...Struct.pick(tokenFields, ["id", "name", "createdAt", "lastUsedAt", "kind", "scopes"]),
           operations: Schema.optionalKey(operations),
           unknownOperations: Schema.optionalKey(operations).annotate({
             description:
@@ -289,27 +342,3 @@ export const AuthApi = HttpApiGroup.make("authentication")
   )
   .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
   .middleware(AuthenticationHttpPolicy);
-
-/** Credential requirements for every sign-in and member endpoint. */
-export const authPermissions = {
-  health: "public",
-  info: "public",
-  consumeLink: "public",
-  github: "public",
-  callback: "public",
-  device: "public",
-  pollDevice: "public",
-  session: "session",
-  signOut: "session",
-  link: "local",
-  members: "admin",
-  addMember: "admin",
-  removeMember: "admin",
-  tokens: "tokens",
-  createToken: "tokens",
-  setScopes: "tokens",
-  revokeToken: "tokens",
-} as const satisfies Record<
-  keyof typeof AuthApi.endpoints,
-  "public" | "session" | "local" | "admin" | "tokens"
->;

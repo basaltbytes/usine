@@ -1,5 +1,5 @@
 import { activationFailed, supervisorCopy } from "./strings";
-import { SetupIdentityOutcome, SetupState } from "@usine/orchestrator/operator";
+import { SetupIdentityOutcome, SetupState } from "@usine/api/setup";
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { queryOptions } from "@tanstack/react-query";
 import { ConfigurationEntityId } from "@usine/config/configuration";

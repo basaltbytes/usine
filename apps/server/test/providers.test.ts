@@ -9,8 +9,8 @@ import {
   ProviderCredentialError,
   type ProviderCredential,
   providerEntry,
-  ProviderStatus,
 } from "@usine/gateway/credentials";
+import { ProviderStatus } from "@usine/api/providers";
 import { ProviderLogins } from "../src/providers/control.ts";
 import { ProviderLoginRunner, loginPrompt } from "../src/providers/runner.ts";
 import { ProviderTargets } from "../src/providers/targets.ts";

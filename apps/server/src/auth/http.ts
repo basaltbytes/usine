@@ -3,8 +3,10 @@ import type { SqliteReader } from "@usine/engine/local-sqlite";
 import { ChangeAccess } from "../changes/access.ts";
 import { appCreationRedirect, setupHandlers, UNVERIFIED_APP_CREATION } from "../setup/http.ts";
 import { providerHandlers } from "../providers/http.ts";
-import { ProviderApi } from "../providers/api.ts";
-import { SetupApi } from "../setup/api.ts";
+import { AccountApi } from "@usine/api";
+import { AuthApi, AuthenticationError, AuthenticationHttpPolicy } from "@usine/api/auth";
+import { ProviderApi } from "@usine/api/providers";
+import { SetupApi } from "@usine/api/setup";
 import { permits, InstanceScope, RequestPermissions } from "@usine/core/access";
 import { ActingMember, localActor } from "@usine/core/operator";
 import { KeptAdministrator } from "@usine/orchestrator/operator";
@@ -25,8 +27,8 @@ import {
   type OperationId,
   type TokenId,
 } from "./model.ts";
-import { AuthApi, AuthenticationError, AuthenticationHttpPolicy, publicAuthPaths } from "./api.ts";
-import { AccountApi, operationPermissions, publicOperatorPaths } from "../openapi.ts";
+import { publicAuthPaths } from "./permissions.ts";
+import { operationPermissions, publicOperatorPaths } from "../openapi.ts";
 import type { AuthStore } from "./store.ts";
 import {
   CSRF_COOKIE,

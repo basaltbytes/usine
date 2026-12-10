@@ -1,4 +1,4 @@
-import type { ProviderLoginView } from "@usine/gateway/credentials";
+import type { ProviderLoginView } from "@usine/api/providers";
 import type { ReactNode } from "react";
 import { ErrorAlert } from "~/components/error-alert";
 import { Button } from "~/components/ui/button";

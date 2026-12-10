@@ -1,5 +1,5 @@
 import { GitHubIdentityKind } from "@usine/core/github-identity";
-import type { PersonalOption } from "@usine/orchestrator/operator";
+import type { PersonalOption } from "@usine/api/setup";
 import { Schema } from "effect";
 import { type ReactNode, useState } from "react";
 import {

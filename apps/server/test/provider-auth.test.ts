@@ -17,11 +17,8 @@ import {
   RoutePattern,
   WireProtocol,
 } from "@usine/core/agent/provider";
-import {
-  providerEntry,
-  type ProviderLoginView,
-  type ProviderTarget,
-} from "@usine/gateway/credentials";
+import type { ProviderLoginView, ProviderTarget } from "@usine/api/providers";
+import { providerEntry } from "@usine/gateway/credentials";
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import {

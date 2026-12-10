@@ -23,7 +23,8 @@ import { commands, page, userEvent } from "vitest/browser";
 import { ProviderConnections } from "./connections";
 import { TextTooltipProvider } from "~/components/text-tooltip";
 import { timestampLabel } from "~/lib/strings";
-import { providerEntry, type ProviderStatus } from "@usine/gateway/credentials";
+import type { ProviderStatus } from "@usine/api/providers";
+import { providerEntry } from "@usine/gateway/credentials";
 import "~/index.css";
 
 it.each([{ width: 390, height: 844, device: "phone" }])(

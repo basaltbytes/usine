@@ -2,7 +2,7 @@ import type { ProviderCredentialError } from "@usine/gateway/credentials";
 import { Effect, Option } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { authFailure } from "../auth/model.ts";
-import { AccountApi } from "../openapi.ts";
+import { AccountApi } from "@usine/api";
 import { ProviderLogins } from "./control.ts";
 
 /** Runs `use` with the provider logins, or fails with HTTP 503 while the server has none. */

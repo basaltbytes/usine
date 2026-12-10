@@ -1,8 +1,56 @@
-import { ProviderLoginView, ProviderStatus, type ProviderTarget } from "@usine/gateway/credentials";
-import { type ProviderSelectors, SubscriptionLogin } from "@usine/core/agent/provider";
-import { Option, Schema } from "effect";
+import { ProviderConnection, SubscriptionLogin } from "@usine/core/agent/provider";
+import { Schema, Struct } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
-import { AuthenticationHttpPolicy, authenticationErrors } from "../auth/api.ts";
+import { AuthenticationHttpPolicy, authenticationErrors } from "./auth.ts";
+
+/** A provider whose status could not be read on its destination, such as a missing harness. */
+const ProviderUnavailable = Schema.Struct({
+  ...Struct.pick(ProviderConnection.fields, ["provider", "id", "label", "accepts", "mark"]),
+  error: Schema.String,
+});
+
+/** The progress of a subscription login that usine signs in on a destination. */
+export const ProviderLoginState = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("starting") }),
+  Schema.Struct({
+    status: Schema.Literal("authorizing"),
+    url: Schema.String,
+    code: Schema.NullOr(Schema.String),
+  }),
+  Schema.Struct({ status: Schema.Literal("connected") }),
+  Schema.Struct({ status: Schema.Literal("failed"), message: Schema.String }),
+  Schema.Struct({ status: Schema.Literal("cancelled") }),
+]);
+export type ProviderLoginState = typeof ProviderLoginState.Type;
+
+/** A subscription login on a destination, and its progress. */
+export const ProviderLoginView = Schema.Struct({
+  id: Schema.String,
+  target: Schema.String,
+  provider: SubscriptionLogin,
+  state: ProviderLoginState,
+});
+export type ProviderLoginView = typeof ProviderLoginView.Type;
+
+/** A destination of provider credentials, such as a gateway, and the providers that it lists. */
+export const ProviderTarget = Schema.Struct({
+  target: Schema.String,
+  label: Schema.String,
+  providers: Schema.Array(Schema.Union([ProviderConnection, ProviderUnavailable])),
+});
+export type ProviderTarget = typeof ProviderTarget.Type;
+
+/** Every destination, with its providers or the error that hid them, and the pending logins. */
+export const ProviderStatus = Schema.Struct({
+  targets: Schema.Array(
+    Schema.Union([
+      ProviderTarget,
+      Schema.Struct({ target: Schema.String, label: Schema.String, error: Schema.String }),
+    ]),
+  ),
+  logins: Schema.Array(ProviderLoginView),
+});
+export type ProviderStatus = typeof ProviderStatus.Type;
 
 const ok = Schema.Struct({ ok: Schema.Boolean });
 const secret = Schema.Redacted(
@@ -10,28 +58,20 @@ const secret = Schema.Redacted(
 );
 /** A provider of the destination, named by its slot or ID, or by the subscription login it accepts. */
 const named = { target: Schema.NonEmptyString, provider: Schema.NonEmptyString };
-const BeginRequest = Schema.Struct({
+/** The body of `begin`: the destination, and the subscription login to sign in there. */
+export const BeginRequest = Schema.Struct({
   target: Schema.NonEmptyString,
   provider: SubscriptionLogin,
 });
-const CodeRequest = Schema.Struct({ id: Schema.String, code: secret });
-const KeyRequest = Schema.Struct({ ...named, key: secret });
-const DisconnectRequest = Schema.Struct(named);
+/** The body of `code`: the ID of the pending login, and the authorization code. */
+export const CodeRequest = Schema.Struct({ id: Schema.String, code: secret });
+/** The body of `key`: the destination, the provider, and its API key. */
+export const KeyRequest = Schema.Struct({ ...named, key: secret });
+/** The body of `disconnect`: the destination and the provider. */
+export const DisconnectRequest = Schema.Struct(named);
 
-/** Returns the names that select `listed`, a provider of a destination, for `selectProvider`. */
-export const listedSelectors = ({
-  provider,
-  id,
-  accepts,
-}: Pick<
-  ProviderTarget["providers"][number],
-  "provider" | "id" | "accepts"
->): ProviderSelectors => ({
-  slot: provider,
-  id,
-  login: Option.fromNullOr(accepts.login),
-});
 const error = authenticationErrors("Provider connection request failed.");
+/** The model providers of the instance's destinations, and their sign-ins and API keys. */
 export const ProviderApi = HttpApiGroup.make("providers")
   .add(
     HttpApiEndpoint.get("status", "/api/providers", {

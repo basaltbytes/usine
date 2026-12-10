@@ -3,10 +3,8 @@ import {
   ConfigurationEditor,
   type ConfigurationEditorError,
   gitHubAccountView,
-  type PersonalOption,
-  type SetupIdentityOutcome,
-  type SetupState,
 } from "@usine/orchestrator/operator";
+import type { PersonalOption, SetupIdentityOutcome, SetupState } from "@usine/api/setup";
 import { ConfigurationEntityRequest } from "@usine/api/configuration";
 import { ConfigurationEntityId } from "@usine/config/configuration";
 import { type Webhooks, personalIdentityRefusal } from "@usine/config/factory";
@@ -66,7 +64,8 @@ import {
 } from "../auth/model.ts";
 import { randomSecret, secretHash } from "../auth/crypto.ts";
 import { personalAccount, personalFailure } from "../github-identity.ts";
-import { AppManifest, ManifestRequest, ManifestResponse } from "./model.ts";
+import type { ManifestRequest } from "@usine/api/setup";
+import { AppManifest, ManifestResponse } from "./model.ts";
 import { SETUP_MARKER_PATH, hasReplacedApp, setAsideApp } from "./replace-app.ts";
 
 /** Why setup can't replace the App while the runtime uses it. */
