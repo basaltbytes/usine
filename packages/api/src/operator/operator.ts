@@ -960,6 +960,7 @@ export const OperatorApi = operatorApi.add(
           error: configurationWriteErrors,
         },
       )
+        .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "Read a new entity's template")
         .annotate(
           OpenApi.Description,

@@ -58443,7 +58443,8 @@
         },
         "description": "Returns the draft that a new entity of the kind starts from, named identifier, as form JSON and text. It stores nothing; create the entity with replaceConfigurationEntity.",
         "summary": "Read a new entity's template",
-        "x-usine-permission": "read"
+        "x-usine-permission": "read",
+        "x-usine-stale-on": "never"
       }
     },
     "/api/configuration/repositories": {
