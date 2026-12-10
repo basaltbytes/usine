@@ -8,6 +8,7 @@ import { PayloadFieldsHint } from "~/features/configuration/components/forms/loo
 import { interpolations, PromptMarkdown } from "~/features/configuration/components/prompt";
 import { stringValue } from "~/features/configuration/lib/forms";
 import { flowCopy } from "~/features/configuration/strings";
+import { useStream } from "~/lib/configuration/capabilities";
 import { cn } from "~/lib/utils";
 import { useFlow, type ShownLoop } from "./context";
 import { Problems } from "~/features/configuration/components/loops/flow/drawer/field";
@@ -44,6 +45,7 @@ export const PromptEditor = ({
   const [mode, setMode] = useState<"write" | "preview">(autoFocus ? "write" : "preview");
   const [cursor, setCursor] = useState(0);
   const [fieldsOpen, setFieldsOpen] = useState(false);
+  const stream = useStream(entry.loop.stream);
   const text = stringValue(entry.value.body);
   const writing = editable && mode === "write";
   const lineCount = text.trimEnd() === "" ? 0 : text.trimEnd().split("\n").length;
@@ -150,7 +152,7 @@ export const PromptEditor = ({
         {writing && (
           <PayloadFieldsHint
             id={`${id}-hint`}
-            stream={entry.loop.stream}
+            environment={stream?.environment}
             open={fieldsOpen}
             onOpenChange={setFieldsOpen}
             prefix={completionAt(text, cursor).prefix}

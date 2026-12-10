@@ -1,7 +1,7 @@
 import { LoopFileName, PriorityValue } from "@usine/core/loop";
 import { ConfigProblem } from "@usine/core/configuration";
 import { LaneItemState } from "@usine/core/project";
-import { Stream } from "@usine/core/trigger";
+import { StreamName } from "@usine/core/plugin";
 import { ItemKey, ItemNumber } from "@usine/core/item";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
@@ -64,7 +64,7 @@ export class LoopPreview extends Schema.Class<
   Brand.Brand<"@usine/api/configuration/loops/LoopPreview">
 >("LoopPreview")({
   /** The draft trigger stream. */
-  stream: Stream,
+  stream: StreamName,
   /** Up to 20 matching stored issues or pull requests; schedule previews return no items. */
   items: Schema.Array(LoopPreviewItem),
   /** The total matching item count before the preview result limit. */

@@ -2,6 +2,8 @@ import { catalog, harnessPresentations } from "@usine/agents/harness";
 import { supervisorHarnesses } from "@usine/config/instance";
 import { EFFORTS, Harness } from "@usine/core/agent/brain";
 import { ConfigurationView } from "@usine/api/configuration";
+import { streamView } from "@usine/orchestrator/operator";
+import { bundledStreams } from "@usine/orchestrator/plugins/bundled";
 import { Schema } from "effect";
 
 const label = (
@@ -74,13 +76,13 @@ export const configurationJson = {
     {
       name: "start-dev",
       file: "loops/start-dev.md",
-      stream: "issue",
+      stream: "github.issue",
       condition:
         'item.labels.nodes.exists(label, label.name == "ready") && item.assignees.totalCount == 0',
       label: [],
       without: [],
-      cron: null,
-      timeZone: null,
+      settings: {},
+      backfill: null,
       selector: null,
       repositories: ["basaltbytes/usine", "basaltbytes/site"],
       approval: "required",
@@ -104,12 +106,12 @@ export const configurationJson = {
     {
       name: "review-pr",
       file: "loops/review-pr.md",
-      stream: "pr",
+      stream: "github.pr",
       condition: "!item.isDraft",
       label: ["ready-for-review"],
       without: ["ready-to-merge"],
-      cron: null,
-      timeZone: null,
+      settings: {},
+      backfill: null,
       selector: { repos: null, tags: ["engine"] },
       repositories: ["basaltbytes/usine"],
       approval: "none",
@@ -491,4 +493,5 @@ export const capabilitiesFixture = () => ({
   harnessDetails: harnessPresentations,
   supervisorHarnesses: supervisorHarnesses(catalog),
   pools: catalog.pools,
+  streams: bundledStreams.map(streamView),
 });

@@ -209,6 +209,8 @@ export const failureMessage = (failure: CliFailure): string =>
     ResourceAttributesError: ({ variable, message }) =>
       `usine up did not start: ${variable} is invalid: ${clause(message)}. Set it to comma-separated key=value pairs with percent-encoded keys and values, or unset it.`,
     WebhookConfigurationError: ({ message }) => message,
+    PluginLoadError: ({ plugin, message }) =>
+      `usine up stopped: the plugin ${plugin} can't be loaded: ${message}. Fix or remove the plugin, then start usine again.`,
     GitHubIdentityError: ({ message }) => `usine up stopped: ${message}`,
     GitHubAppRequiredError: ({ kind }) =>
       `usine up did not start: ${kind} workers need the GitHub App, whose ID labels their machines. Set up the App, or use local workers.`,

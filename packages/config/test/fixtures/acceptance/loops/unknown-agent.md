@@ -1,6 +1,6 @@
 ---
 trigger:
-  on: issue
+  on: github.issue
   if: item.state == "OPEN"
 agent: ghost
 ---

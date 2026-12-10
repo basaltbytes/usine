@@ -9,12 +9,12 @@ import {
 import { InstanceFolder } from "@usine/config/instance-folder";
 import { ConfigParser } from "@usine/config/parser";
 import type { InstanceDirectory } from "@usine/core/instance";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Effect, FileSystem, Layer, Path, Option, Stream } from "effect";
 import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
+import { celWithStreams } from "./streams.ts";
 
 const instanceFolderLayer = InstanceFolder.layer.pipe(
-  Layer.provideMerge(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
+  Layer.provideMerge(ConfigParser.layer.pipe(Layer.provide(celWithStreams))),
   Layer.provide(NodeServices.layer),
 );
 

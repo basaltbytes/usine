@@ -18,7 +18,7 @@ import {
   RepositoryNotModified,
 } from "@usine/github/polling";
 import { DateTime, Effect, Logger, Option, Schema, Layer } from "effect";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { baseBranches, memoryCursorStore, pollingTestLayer } from "./support/polling.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
@@ -316,7 +316,7 @@ describe("open pull request refresh", () => {
         ]),
         baseBranches().baseRefHead,
       );
-      const key = `github-poll:${repository}`;
+      const key = `plugin:github:poll:${repository}`;
       const LegacyOpenPullRequests = Schema.Array(
         Schema.Struct({
           number: Schema.Finite,
@@ -366,7 +366,7 @@ describe("open pull request refresh", () => {
       ]),
       baseBranches().baseRefHead,
     );
-    const key = `github-poll:${repository}`;
+    const key = `plugin:github:poll:${repository}`;
     // Decoding drops the fields that cursors written before base heads were recorded don't have.
     const LegacyOpenPullRequests = Schema.Array(
       Schema.Struct({ number: Schema.Finite, updatedAt: Schema.String }),

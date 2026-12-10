@@ -1,0 +1,331 @@
+import { NodeServices } from "@effect/platform-node";
+import { assert, describe, it } from "@effect/vitest";
+import { AgentFile } from "@usine/config/agent";
+import { UsineConfig } from "@usine/config/factory";
+import { LoadedInstance } from "@usine/config/instance";
+import { LoopFile, PromptTemplate } from "@usine/config/loop";
+import { ConfigParser } from "@usine/config/parser";
+import { StreamCatalog, Trigger } from "@usine/config/stream";
+import { AgentName, AgentPersona } from "@usine/core/agent";
+import { Harness, ModelId } from "@usine/core/agent/brain";
+import { CycleGeneration } from "@usine/core/cycle-budget";
+import {
+  Environment,
+  ObjectField,
+  ObjectType,
+  Source,
+  TypeReference,
+  Variable,
+} from "@usine/core/expression";
+import { InstanceDirectory } from "@usine/core/instance";
+import { LoopName } from "@usine/core/loop";
+import { PluginName, type StreamName, StreamName as StreamNameSchema } from "@usine/core/plugin";
+import { RepositoryName } from "@usine/core/repository";
+import { RunId } from "@usine/core/run";
+import { StepName } from "@usine/core/step";
+import { CycleBudgets } from "@usine/engine/cycle-budget";
+import { Claimed, RunEngine, type Submission } from "@usine/engine/engine";
+import {
+  type ItemProjection,
+  ItemProjectionReader,
+  ItemProjectionWriter,
+} from "@usine/engine/item-projection";
+import { localSqliteLayer } from "@usine/engine/local-sqlite";
+import { LoopControl } from "@usine/engine/loop-control";
+import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
+import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
+import type { Observation } from "@usine/plugin/source";
+import type { StreamDescriptor } from "@usine/plugin/stream";
+import { DateTime, Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
+import { bundledStreams } from "../src/plugins/bundled/bundled.ts";
+import { gitHubObservation } from "../src/plugins/bundled/github/observation.ts";
+import {
+  gitHubHandlers,
+  gitHubPluginName,
+  gitHubSourceStreams,
+} from "../src/plugins/bundled/github/source.ts";
+import { issueStream } from "../src/plugins/bundled/github/streams.ts";
+import { type SourceHandlers, TriggerIntakes } from "../src/plugins/intake/intake.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { sourceStateLayer, unusedRunEngine } from "./support/intake.ts";
+import {
+  emptyCycleBudgets,
+  repositoryLabelProjectionReaderLayer,
+  repositoryLabelProjectionWriterLayer,
+} from "./support/polling.ts";
+
+const repository = RepositoryName.make("acme/demo");
+
+/** A test plugin's stream of alerts, which declares that a loop doesn't backfill by default. */
+const alertStream: StreamDescriptor = {
+  name: StreamNameSchema.make("test.alert"),
+  label: "alert",
+  settings: Schema.Struct({}),
+  settingFields: [],
+  environment: Environment.make({
+    types: [
+      ObjectType.make({
+        name: "Alert",
+        fields: [ObjectField.make({ name: "title", type: TypeReference.make("string") })],
+      }),
+    ],
+    variables: [Variable.make({ name: "item", type: TypeReference.make("Alert") })],
+  }),
+  condition: "unless-labels",
+  subject: "item",
+  labels: false,
+  pullRequest: false,
+  backfill: false,
+  loopKeys: [],
+};
+
+const testPlugin = PluginName.make("test");
+const testHandlers: SourceHandlers = { labels: Option.none(), approval: Option.none() };
+
+const agent = AgentFile.make({
+  name: AgentName.make("responder"),
+  harness: Harness.make("codex"),
+  model: ModelId.make("gpt-5.6-sol"),
+  effort: "high",
+  persona: AgentPersona.make("Investigate the alert."),
+});
+
+/** A loop named `respond` on `stream`, which takes the stream's backfill unless `backfill` is given. */
+const loopOn = (stream: StreamName, backfill: Option.Option<boolean> = Option.none()) =>
+  LoopFile.make({
+    name: LoopName.make("respond"),
+    trigger: Option.match(backfill, {
+      onNone: () => Trigger.make({ on: stream, if: Source.make("true") }),
+      onSome: (value) => Trigger.make({ on: stream, if: Source.make("true"), backfill: value }),
+    }),
+    selector: Option.none(),
+    approval: "none",
+    step: StepName.make("run"),
+    agent: agent.name,
+    body: PromptTemplate.make("Look at {{ item.title }}."),
+  });
+
+const setTime = (iso: string) => TestClock.setTime(DateTime.makeUnsafe(iso).epochMilliseconds);
+
+/** The test source's observation of alert `number` as it last changed at `changedAt`. */
+const alert = (number: number, changedAt: string): Observation => ({
+  stream: alertStream.name,
+  repository,
+  // The intake stores an item projection only under a GitHub item key until #1636.
+  item: gitHubItemKey(repository, number),
+  cycleGeneration: CycleGeneration.make(0),
+  payload: { number, title: "Disk full", changedAt },
+  changedAt: Option.some(DateTime.makeUnsafe(changedAt)),
+  fingerprint: [repository, number, changedAt],
+  revision: Option.none(),
+  loops: Option.none(),
+  revokeScope: "all",
+});
+
+/**
+ * Returns the intake of `plugin`'s source for an instance running `loop`, read as a cycle reads it:
+ * the paused loops from `LoopControl`, then the subscriptions.
+ */
+const openIntake = (
+  plugin: PluginName,
+  streams: ReadonlyArray<StreamName>,
+  handlers: SourceHandlers,
+  loop: LoopFile,
+) =>
+  Effect.gen(function* () {
+    const config = yield* Schema.decodeEffect(UsineConfig)({
+      version: 1,
+      repos: [{ name: repository }],
+    });
+    const instance = LoadedInstance.make({
+      config,
+      agents: [agent],
+      invalidAgents: [],
+      loops: [loop],
+      quarantinedLoops: [],
+      warnings: [],
+    });
+    const states = yield* (yield* LoopControl).states;
+    const paused = new Set(states.filter((state) => state.paused).map((state) => state.loop));
+    const intakes = yield* TriggerIntakes;
+    const subscriptions = yield* intakes.reconcile(plugin, streams, { instance, paused });
+    return intakes.make(plugin, handlers, subscriptions);
+  });
+
+const openAlertIntake = (loop: LoopFile) =>
+  openIntake(testPlugin, [alertStream.name], testHandlers, loop);
+
+/**
+ * Runs `test` with the intake over a fresh runtime database for loop pause states and
+ * subscriptions, and a run engine and projection writer that record what they receive.
+ */
+const withIntake = <A, E, R>(
+  test: (recorded: {
+    readonly submitted: ReadonlyArray<Submission>;
+    readonly projections: ReadonlyArray<ItemProjection>;
+  }) => Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const temporary = yield* fs.makeTempDirectoryScoped({
+      directory: sqliteTempDirectory(),
+      prefix: "usine-backfill-",
+    });
+    const directory = InstanceDirectory.make(temporary);
+    const submitted: Array<Submission> = [];
+    const projections: Array<ItemProjection> = [];
+    const runs = unusedRunEngine({
+      submit: (submission) =>
+        Effect.sync(() => {
+          submitted.push(submission);
+          return Claimed.make({
+            eventId: submission.event.id,
+            runId: RunId.make(`run-${submitted.length}`),
+          });
+        }),
+    });
+    const catalog = StreamCatalog.make([...bundledStreams, alertStream]).pipe(Layer.orDie);
+    const runtime = Layer.mergeAll(LoopControl.layer, LoopSubscriptions.layer).pipe(
+      Layer.provide(localSqliteLayer(directory)),
+      Layer.provide(NodeServices.layer),
+    );
+    const dependencies = Layer.mergeAll(
+      Layer.succeed(CycleBudgets)(emptyCycleBudgets),
+      Layer.succeed(RunEngine)(runs),
+      Layer.succeed(ItemProjectionWriter)({
+        upsert: (item) => Effect.sync(() => projections.push(item)).pipe(Effect.as(true)),
+        markGone: () => Effect.succeed(true),
+      }),
+      Layer.succeed(ItemProjectionReader)({
+        get: () => Effect.succeedNone,
+        list: () => Effect.succeed([]),
+        unsettled: () => Effect.succeed([]),
+      }),
+      repositoryLabelProjectionReaderLayer,
+      repositoryLabelProjectionWriterLayer,
+      ConfigParser.layer.pipe(Layer.provideMerge(Layer.merge(MarcbachmannCelLayer, catalog))),
+    );
+    return yield* test({ submitted, projections }).pipe(
+      Effect.provide(
+        TriggerIntakes.layer.pipe(
+          Layer.provideMerge(sourceStateLayer),
+          Layer.provideMerge(runtime),
+          Layer.provide(dependencies),
+        ),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+describe("Backfill", () => {
+  it.effect(
+    "on a stream without backfill, an item unchanged since the loop's since opens no run until it changes",
+    () =>
+      withIntake(({ submitted, projections }) =>
+        Effect.gen(function* () {
+          yield* setTime("2026-12-10T10:00:00Z");
+          const intake = yield* openAlertIntake(loopOn(alertStream.name));
+
+          const old = yield* intake.observe(alert(7, "2026-12-10T09:00:00Z"));
+          assert.deepStrictEqual(old, { submissions: [], revokedRuns: 0, failures: [] });
+          assert.strictEqual(submitted.length, 0);
+          // The item's projection is still written.
+          assert.deepStrictEqual(
+            projections.map(({ itemKey }) => itemKey),
+            [gitHubItemKey(repository, 7)],
+          );
+
+          const changed = yield* intake.observe(alert(7, "2026-12-10T10:30:00Z"));
+          assert.strictEqual(changed.submissions.length, 1);
+          assert.deepStrictEqual(
+            submitted.map(({ loop, itemKey }) => [loop, itemKey]),
+            [["respond", gitHubItemKey(repository, 7)]],
+          );
+        }),
+      ),
+  );
+
+  it.effect(
+    "a loop with backfill: true opens a run for an item that changed before its since",
+    () =>
+      withIntake(({ submitted }) =>
+        Effect.gen(function* () {
+          yield* setTime("2026-12-10T10:00:00Z");
+          const intake = yield* openAlertIntake(loopOn(alertStream.name, Option.some(true)));
+          const result = yield* intake.observe(alert(7, "2026-12-10T09:00:00Z"));
+          assert.strictEqual(result.submissions.length, 1);
+          assert.strictEqual(submitted.length, 1);
+        }),
+      ),
+  );
+
+  it.effect("unpausing the loop moves its since past the changes made while it was paused", () =>
+    withIntake(({ submitted }) =>
+      Effect.gen(function* () {
+        const loop = loopOn(alertStream.name);
+        const control = yield* LoopControl;
+        yield* setTime("2026-12-10T10:00:00Z");
+        yield* openAlertIntake(loop);
+        yield* setTime("2026-12-10T11:00:00Z");
+        yield* control.pause(loop.name);
+
+        // While the loop is paused, the intake routes nothing to it.
+        yield* setTime("2026-12-10T11:30:00Z");
+        const whilePaused = yield* openAlertIntake(loop);
+        yield* whilePaused.observe(alert(7, "2026-12-10T11:30:00Z"));
+        assert.strictEqual(submitted.length, 0);
+
+        yield* setTime("2026-12-10T12:00:00Z");
+        yield* control.unpause(loop.name);
+        yield* setTime("2026-12-10T12:01:00Z");
+        const intake = yield* openAlertIntake(loop);
+        // It changed after the loop was created, but before the unpause.
+        const missed = yield* intake.observe(alert(7, "2026-12-10T11:30:00Z"));
+        assert.deepStrictEqual(missed.submissions, []);
+        assert.strictEqual(submitted.length, 0);
+
+        const changed = yield* intake.observe(alert(7, "2026-12-10T12:30:00Z"));
+        assert.strictEqual(changed.submissions.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("a github.issue loop that sets nothing opens runs for issues older than the loop", () =>
+    withIntake(({ submitted }) =>
+      Effect.gen(function* () {
+        yield* setTime("2026-12-10T10:00:00Z");
+        const intake = yield* openIntake(
+          gitHubPluginName,
+          gitHubSourceStreams,
+          gitHubHandlers("app"),
+          loopOn(issueStream.name),
+        );
+        const observation = yield* gitHubObservation(
+          repository,
+          {
+            stream: issueStream.name,
+            item: gitHubItemKey(repository, 28),
+            number: 28,
+            contentHash: "0".repeat(64),
+            payload: {
+              number: 28,
+              title: "An issue opened before the loop",
+              state: "OPEN",
+              updatedAt: "2026-12-01T10:00:00Z",
+              labels: { totalCount: 0, nodes: [] },
+              labelEvents: {},
+            },
+          },
+          CycleGeneration.make(0),
+        );
+        const result = yield* intake.observe(observation);
+        assert.strictEqual(result.submissions.length, 1);
+        assert.deepStrictEqual(
+          submitted.map(({ itemKey }) => itemKey),
+          [gitHubItemKey(repository, 28)],
+        );
+      }),
+    ),
+  );
+});

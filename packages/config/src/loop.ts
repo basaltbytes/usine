@@ -19,19 +19,12 @@ import {
 import { StepName } from "@usine/core/step";
 import { type Brand, Effect, Option, Predicate, Schema } from "effect";
 import { ExpressionEngine, ExpressionEvaluationError } from "@usine/expression/expression-engine";
-import { environmentFor } from "./payload-slices.ts";
+import type { Environment } from "@usine/core/expression";
 import { InstancePath, ConfigFileError } from "./file.ts";
 import { ConfigurationEntity } from "./configuration/entity.ts";
-import {
-  checkOnPullRequestLoops,
-  ciOutcomesOnPullRequestLoops,
-  ciWithGreenLabels,
-  disjointLabelChanges,
-  pullRequestGreenLabels,
-  scheduleWithoutLabels,
-} from "./checks.ts";
+import { disjointLabelChanges } from "./checks.ts";
 import { ValidSelector } from "./selector.ts";
-import { Trigger } from "./trigger.ts";
+import { TriggerFromFlat } from "./stream/trigger.ts";
 
 export {
   LoopApproval,
@@ -133,8 +126,11 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
   Schema.Struct({
     /** The loop identifier derived from its path; version 2 uses `project/loop`. */
     name: LoopFileName,
-    /** The stream and condition checked before opening a run. */
-    trigger: Trigger,
+    /**
+     * The stream and condition checked before opening a run. Decoding checks its structure;
+     * `ConfigParser` checks it against its stream's descriptor.
+     */
+    trigger: TriggerFromFlat,
     /**
      * The repository names or tags that narrow project membership; `None` selects the whole project.
      */
@@ -185,11 +181,6 @@ export class LoopFile extends Schema.Class<LoopFile, Brand.Brand<"@usine/config/
     /** The Markdown task template with scalar CEL interpolations in `{{ ... }}`. */
     body: PromptTemplate,
   }).check(
-    scheduleWithoutLabels("labels"),
-    checkOnPullRequestLoops("check"),
-    ciWithGreenLabels(["labels", "onGreen"]),
-    pullRequestGreenLabels(["labels", "onGreen", "pullRequest"]),
-    ciOutcomesOnPullRequestLoops(["labels", "outcomes"]),
     disjointLabelChanges("labels", {
       onStart: "onStart",
       onQuestion: "onQuestion",
@@ -243,21 +234,21 @@ export const loopPath = (name: LoopName): InstancePath => {
   );
 };
 
-/** Evaluates the priority against the supplied item and repository snapshot. */
+/**
+ * Evaluates the priority against the supplied item and repository snapshot. `environment` is the
+ * CEL environment of the loop's stream, as `loopEnvironment` returns it.
+ */
 export const evaluateLoopPriority = Effect.fn("Loop.evaluatePriority")(function* (
   expressions: ExpressionEngine["Service"],
   loop: LoopFile,
+  environment: Environment,
   context: Schema.JsonObject,
 ) {
   yield* Effect.annotateCurrentSpan({ loop: loop.name });
   if (Option.isNone(loop.priority)) return PriorityValue.make(0);
   const priority = loop.priority.value;
   if (Predicate.isNumber(priority)) return priority;
-  const value = yield* expressions.evaluateInteger(
-    priority,
-    environmentFor(loop.trigger.on),
-    context,
-  );
+  const value = yield* expressions.evaluateInteger(priority, environment, context);
   return yield* Schema.decodeEffect(PriorityValue)(Number(value)).pipe(
     Effect.mapError(() =>
       ExpressionEvaluationError.make({

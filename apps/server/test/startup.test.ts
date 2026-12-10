@@ -41,7 +41,7 @@ import {
 } from "../../../packages/executor/test/ssh/support.ts";
 import { startupListener } from "../src/listener.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
-import { catalogPools } from "../../../packages/orchestrator/test/support/pools.ts";
+import { apiCatalogs } from "./streams.ts";
 
 it.live(
   "answers the version while recovering 400 finished attempts without per-attempt remote commands",
@@ -132,7 +132,7 @@ it.live(
         }),
       ).pipe(Layer.provide(executor));
       const runtime = engineLayer(directory).pipe(
-        Layer.provide(catalogPools),
+        Layer.provide(apiCatalogs),
         Layer.provide(scheduler),
         Layer.provide(
           Layer.succeed(TriggerCondition)({
@@ -180,7 +180,7 @@ it.live(
           auth,
           Layer.empty,
           Layer.empty,
-        ).pipe(Layer.provide(catalogPools)),
+        ).pipe(Layer.provide(apiCatalogs)),
       );
       const readiness = yield* client.get("/api/ready");
       assert.strictEqual(readiness.status, 200);
@@ -212,7 +212,7 @@ it.live("restores the startup responses when the installed routes close", () =>
     const routes = yield* Scope.make();
     yield* Layer.buildWithScope(
       serverLayer(Layer.mock(Operator)({}), "", listener, auth, Layer.empty, Layer.empty).pipe(
-        Layer.provide(catalogPools),
+        Layer.provide(apiCatalogs),
       ),
       routes,
     );

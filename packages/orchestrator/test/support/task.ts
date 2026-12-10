@@ -46,11 +46,9 @@ import { RunEvent, RunReader, RunSnapshot, summarizeRun } from "@usine/engine/ru
 import { DateTime, Effect, Layer, Option, Ref, Schema } from "effect";
 import { OperatorObservation } from "../../src/operator/operator.ts";
 import type { TaskReadDepth } from "@usine/api/task";
-import { PollingTriggers } from "../../src/polling-triggers.ts";
-import { gitHubItemKey } from "../../src/polling/repository-sync.ts";
-import { ScheduleTriggers } from "../../src/schedule-triggers.ts";
+import { gitHubItemKey } from "../../src/plugins/bundled/github/polling/repository-sync.ts";
+import { celWithSources, sourceReportsLayer } from "./sources.ts";
 import { WorkerStatus } from "../../src/worker-status.ts";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { noCycleBudgets } from "./polling.ts";
 import { catalogPools } from "./pools.ts";
 
@@ -102,7 +100,7 @@ export const issue = (
   ItemProjection.make({
     itemKey: gitHubItemKey(repository, number),
     repository,
-    source: ItemProjectionSource.make("issue"),
+    source: ItemProjectionSource.make("github.issue"),
     number: ItemNumber.make(number),
     contentHash: ItemContentHash.make(`issue-${number}`),
     payload: {
@@ -141,7 +139,7 @@ export const pullRequest = (
   ItemProjection.make({
     itemKey: gitHubItemKey(repository, number),
     repository,
-    source: ItemProjectionSource.make("pr"),
+    source: ItemProjectionSource.make("github.pr"),
     number: ItemNumber.make(number),
     contentHash: ItemContentHash.make(`pr-${number}`),
     payload: {
@@ -499,22 +497,10 @@ export const taskReads = (
     get: (key) =>
       Effect.succeed(Option.fromNullishOr(items.find(({ itemKey }) => itemKey === key))),
     list: () => Effect.succeed(items),
-    openIssues: () => Effect.die("the Task read does not check open issues"),
+    unsettled: () => Effect.die("the Task read reads no unsettled items"),
   });
   const labels = Layer.succeed(RepositoryLabelProjectionReader)({
     get: () => Effect.succeedNone,
-  });
-  const polling = Layer.succeed(PollingTriggers)({
-    lastHint: Effect.succeedNone,
-    hint: () => Effect.die("unused"),
-    poll: () => Effect.die("unused"),
-    run: () => Effect.never,
-    latest: Effect.succeedNone,
-  });
-  const schedules = Layer.succeed(ScheduleTriggers)({
-    tick: () => Effect.die("unused"),
-    run: () => Effect.never,
-    latest: Effect.succeedNone,
   });
   return Layer.mergeAll(
     noCycleBudgets,
@@ -523,9 +509,8 @@ export const taskReads = (
     controls,
     itemReader,
     labels,
-    polling,
-    schedules,
-    MarcbachmannCelLayer,
+    sourceReportsLayer(),
+    celWithSources,
     WorkerStatus.idle,
     UnconfirmedStops.empty,
     mergeRecords,

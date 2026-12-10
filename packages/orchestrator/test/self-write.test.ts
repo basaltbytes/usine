@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { idleCiMonitor } from "./support/ci.ts";
@@ -11,7 +12,7 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { ConfigParser } from "@usine/config/parser";
-import { IssueTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -24,7 +25,6 @@ import { BoardMoves } from "@usine/engine/board-moves";
 import { RunReader } from "@usine/engine/run-reader";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Source } from "@usine/expression/expression-engine";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter } from "@usine/github/item-writer";
@@ -52,9 +52,10 @@ import {
 } from "effect";
 import { BoardLaneId, BoardMove } from "@usine/api/board";
 import { Operator } from "../src/operator/operator.ts";
-import { PollingTriggers } from "../src/polling-triggers.ts";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
-import { ScheduleTriggers } from "../src/schedule-triggers.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { ScheduleReports } from "../src/plugins/bundled/schedule/reports.ts";
+import { pollingSourcesLayer } from "./support/sources.ts";
 import { WorkerStatus } from "../src/worker-status.ts";
 import { fixedInstance, fixedInstanceLayer } from "./support/current-instance.ts";
 import {
@@ -63,6 +64,9 @@ import {
   unmovedBaseRefHead,
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
+import { celWithStreams } from "./support/streams.ts";
+import { issueStream } from "./support/streams.ts";
+import { intakeLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const agent = AgentFile.make({
@@ -95,8 +99,8 @@ const instance = Effect.gen(function* () {
     loops: [
       LoopFile.make({
         name: LoopName.make("start-dev"),
-        trigger: IssueTrigger.make({
-          on: "issue",
+        trigger: Trigger.make({
+          on: issueStream.name,
           if: Source.make('item.labels.nodes.exists(label, label.name == "ready")'),
         }),
         selector: Option.none(),
@@ -225,22 +229,20 @@ describe("Board self-writes", () => {
             testAppLayer,
             engine,
             writer,
-            MarcbachmannCelLayer,
+            celWithStreams,
             WorkerStatus.idle,
-            ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer)),
+            ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
             inertLabelReconcilerLayer,
             Layer.succeed(GitHubPolling, github),
             Layer.succeed(GitHubItemHistory)({
               writerChanges: () => Effect.die("Board moves read no Item history"),
             }),
             noGitHubMerges,
-            Layer.succeed(ScheduleTriggers)({
-              latest: Effect.succeedNone,
-              run: () => Effect.never,
-              tick: () => Effect.die("unused"),
-            }),
+            ScheduleReports.layer,
           );
           const pollingLayer = PollingTriggers.layer.pipe(
+            Layer.provideMerge(gitHubHostOverStore),
+            Layer.provide(intakeLayer),
             Layer.provideMerge(idleCiMonitor),
             Layer.provideMerge(dependencies),
           );
@@ -248,6 +250,7 @@ describe("Board self-writes", () => {
             Layer.provide(memoryWalkthroughReviewStoreLayer),
             Layer.provide(fixedInstanceLayer(fixtureInstance)),
             Layer.provide(configurationLayer),
+            Layer.provide(pollingSourcesLayer),
             Layer.provideMerge(pollingLayer),
             Layer.provide(catalogPools),
           );

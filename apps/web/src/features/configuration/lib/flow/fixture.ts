@@ -3,7 +3,11 @@ import { Project } from "@usine/core/project";
 import { Result, Schema } from "effect";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { readForm } from "~/features/configuration/lib/forms";
+import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { readFlowLoop, type FlowLoop } from "./model";
+
+/** The streams that the server serves: those of the bundled `github` and `schedule` plugins. */
+export const flowStreams = capabilitiesFixture().streams;
 
 /**
  * Four loop files of project `usine` that pass an issue from `ready-for-agent` through review to
@@ -11,7 +15,7 @@ import { readFlowLoop, type FlowLoop } from "./model";
  */
 export const dogfoodLoopFiles = {
   "usine/start-dev": `---
-trigger: { on: issue, label: ready-for-agent }
+trigger: { on: github.issue, label: ready-for-agent }
 agent: developer
 ci: { fix_loop: usine/act-on-findings, timeout_seconds: 1800 }
 labels:
@@ -23,7 +27,7 @@ labels:
 Implement the issue.
 `,
   "usine/review-pr": `---
-trigger: { on: pr, label: ready-for-review, without: [review-passed, ready-to-merge] }
+trigger: { on: github.pr, label: ready-for-review, without: [review-passed, ready-to-merge] }
 agent: reviewer
 labels:
   on_start: { remove: [ready-for-review] }
@@ -35,7 +39,7 @@ labels:
 Review the pull request.
 `,
   "usine/act-on-findings": `---
-trigger: { on: pr, label: agent-review-findings }
+trigger: { on: github.pr, label: agent-review-findings }
 agent: developer
 ci: { fix_loop: usine/act-on-findings, timeout_seconds: 1800 }
 labels:
@@ -48,7 +52,7 @@ labels:
 Address the review findings.
 `,
   "usine/rebase-pr": `---
-trigger: { on: pr, label: [ready-to-merge, ready-for-review], if: item.mergeable == "CONFLICTING" }
+trigger: { on: github.pr, label: [ready-to-merge, ready-for-review], if: item.mergeable == "CONFLICTING" }
 agent: finisher
 labels:
   outcomes:
@@ -74,7 +78,7 @@ export const dogfoodLoopValue = (name: DogfoodLoop): Schema.JsonObject =>
   Result.getOrThrow(readForm(entityKey("loop", name), dogfoodLoopFiles[name]));
 
 export const dogfoodFlowLoop = (name: DogfoodLoop): FlowLoop => {
-  const loop = Result.getOrThrow(readFlowLoop(dogfoodLoopValue(name)));
+  const loop = Result.getOrThrow(readFlowLoop(dogfoodLoopValue(name), flowStreams));
   if (loop === null) throw new Error(`${name} is a schedule loop`);
   return loop;
 };

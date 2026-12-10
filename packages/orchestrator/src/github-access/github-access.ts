@@ -33,7 +33,7 @@ import {
   Schema,
 } from "effect";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
-import type { RepositoryPollError } from "../polling/cycle.ts";
+import type { RepositoryPollError } from "../plugins/bundled/github/polling/cycle.ts";
 
 /** The wait before the next check while the latest report has no problem. */
 const CLEAR_INTERVAL = Duration.minutes(15);

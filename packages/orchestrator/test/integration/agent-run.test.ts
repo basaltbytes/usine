@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "../support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { jsonKey } from "@usine/core/json-key";
 import { webRequest } from "../../../../tooling/test/http.mts";
@@ -9,7 +10,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { AgentFile } from "@usine/config/agent";
-import { IssueTrigger } from "@usine/config/trigger";
+import { Trigger } from "@usine/config/stream";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { LoopName } from "@usine/core/loop";
@@ -21,7 +22,6 @@ import { InstanceDirectory } from "@usine/core/instance";
 import { RunEngine } from "@usine/engine/engine";
 import { localSqliteLayer } from "@usine/engine/local-sqlite";
 import { TranscriptAllQuery } from "@usine/engine/transcript";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { Source } from "@usine/expression/expression-engine";
 import { GitHubApp } from "@usine/github/github-app";
 import { withAppIdentity } from "../support/github-app.ts";
@@ -44,8 +44,10 @@ import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
 import { gitHubCredentialLayer } from "../../src/credentials.ts";
 import { LabelReconciler } from "../../src/label-reconciler.ts";
-import { PollingTriggers } from "../../src/polling-triggers.ts";
+import { PollingTriggers } from "../../src/plugins/bundled/github/polling/polling.ts";
+import { CiFixRecheck } from "../../src/ci/fix-recheck.ts";
 import { triggerConditionLayer } from "../../src/trigger-condition.ts";
+import { gitHubSourcesLayer } from "../support/sources.ts";
 import { BrainSpec } from "@usine/core/agent/brain";
 import { layer as localWorkerLayer } from "../../src/local.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
@@ -53,6 +55,9 @@ import { layer as durableAttemptRuntimeLayer } from "@usine/durable/live";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { hostLoginLockLayer } from "@usine/executor";
 import { catalogPools } from "../support/pools.ts";
+import { celWithStreams } from "../support/streams.ts";
+import { issueStream } from "../support/streams.ts";
+import { intakeLayer } from "../support/intake.ts";
 
 const PositiveIntFromString = Schema.FiniteFromString.pipe(
   Schema.decodeTo(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
@@ -158,8 +163,8 @@ const makeInstance = (options: {
     });
     const loop = LoopFile.make({
       name: LoopName.make("live-agent-contract"),
-      trigger: IssueTrigger.make({
-        on: "issue",
+      trigger: Trigger.make({
+        on: issueStream.name,
         if: Source.make(
           `item.number == ${String(options.issueNumber)} && item.comments.nodes.exists(comment, comment.body == ${jsonKey(options.kick)})`,
         ),
@@ -211,9 +216,11 @@ const runtimeLayer = (
     Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
   const triggerCondition = triggerConditionLayer.pipe(
+    Layer.provide(CiFixRecheck.layer),
+    Layer.provide(gitHubSourcesLayer),
     Layer.provide(polling),
     Layer.provide(app),
-    Layer.provide(MarcbachmannCelLayer),
+    Layer.provide(celWithStreams),
     Layer.provide(current),
   );
   const database = localSqliteLayer(runtimeDirectory);
@@ -227,7 +234,8 @@ const runtimeLayer = (
     database,
   ).pipe(
     Layer.provide(catalogPools),
-    Layer.provide(MarcbachmannCelLayer),
+    Layer.provide(celWithStreams),
+    Layer.provide(gitHubSourcesLayer.pipe(Layer.provide(polling))),
     Layer.provide(credentials),
     Layer.provide(app),
     Layer.provide(triggerCondition),
@@ -247,18 +255,23 @@ const runtimeLayer = (
     Layer.provide(FetchHttpClient.layer),
   );
   const labelReconciler = LabelReconciler.layer.pipe(Layer.provide(labelWriter));
-  const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+  const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
   const dependencies = Layer.mergeAll(
     app,
     engine,
     labelReconciler,
-    MarcbachmannCelLayer,
+    celWithStreams,
     parser,
     polling,
   );
   return Layer.merge(
     dependencies,
-    PollingTriggers.layer.pipe(Layer.provide(idleCiMonitor), Layer.provide(dependencies)),
+    PollingTriggers.layer.pipe(
+      Layer.provide(gitHubHostOverStore),
+      Layer.provide(intakeLayer),
+      Layer.provide(idleCiMonitor),
+      Layer.provide(dependencies),
+    ),
   );
 };
 

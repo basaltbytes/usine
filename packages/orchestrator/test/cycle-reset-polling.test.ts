@@ -1,3 +1,4 @@
+import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { Harness } from "@usine/core/agent/brain";
 import { jsonKey } from "@usine/core/json-key";
@@ -17,7 +18,6 @@ import { WorkerName } from "@usine/core/worker";
 import { EnginePersistenceError, RunEngine } from "@usine/engine/engine";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { ChangedIssue, ContentHash, IssueSnapshot, type IssuePayload } from "@usine/github/polling";
 import { Effect, Deferred, Fiber, FileSystem, Layer, Schema, DateTime, Option } from "effect";
 import { alwaysHoldsLayer, inertLabelReconcilerLayer } from "./support/polling.ts";
@@ -43,9 +43,8 @@ import {
   RepositoryNotModified,
 } from "@usine/github/polling";
 
-import { CiMonitor } from "../src/ci.ts";
-import { PollingTriggers } from "../src/polling-triggers.ts";
-import { acknowledgeUnwatchedResets } from "../src/polling/reset-refresh.ts";
+import { CiMonitor } from "../src/ci/ci.ts";
+import { PollingTriggers } from "../src/plugins/bundled/github/polling/polling.ts";
 import { attentionKey, partitionNeeds } from "../src/operator/attention.ts";
 import { CycleBudgetNeed } from "@usine/api/needs";
 import {
@@ -56,6 +55,13 @@ import {
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { appIdentityKind } from "./support/github-app.ts";
+import { celWithStreams } from "./support/streams.ts";
+import {
+  intakeLayer,
+  intakeTestLayer,
+  openGitHubIntake,
+  unusedRunEngine,
+} from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const instance = Effect.gen(function* () {
@@ -72,6 +78,28 @@ const instance = Effect.gen(function* () {
     warnings: [],
   });
 });
+
+/**
+ * Reads the GitHub source's pending resets, as a poll does after its CI reconcile, with only
+ * `registered` registered.
+ */
+const readResetsRegistering = (registered: RepositoryName, budgets: CycleBudgets["Service"]) =>
+  Effect.gen(function* () {
+    const config = yield* Schema.decodeEffect(UsineConfig)({
+      version: 1,
+      repos: [{ name: registered }],
+    });
+    const loaded = LoadedInstance.make({
+      config,
+      agents: [],
+      invalidAgents: [],
+      loops: [],
+      quarantinedLoops: [],
+      warnings: [],
+    });
+    const intake = yield* openGitHubIntake(loaded);
+    yield* intake.resets.pipe(Effect.ignore);
+  }).pipe(Effect.provide(intakeTestLayer({ budgets, runs: unusedRunEngine() })));
 
 const cycleBudgetReset = (name: string, number: number) =>
   Schema.decodeEffect(CycleBudgetReset)({
@@ -104,7 +132,7 @@ const storedIssue = (number: number) =>
   ItemProjection.make({
     itemKey: ItemKey.make(jsonKey(["github", repository, number])),
     repository,
-    source: ItemProjectionSource.make("issue"),
+    source: ItemProjectionSource.make("github.issue"),
     number: ItemNumber.make(number),
     contentHash: ItemContentHash.make("a".repeat(64)),
     payload: issuePayload(number),
@@ -288,7 +316,7 @@ describe("cycle reset polling", () => {
               itemKey === storedIssue(72).itemKey ? Option.some(storedIssue(72)) : Option.none(),
             ),
           list: () => Effect.succeed([]),
-          openIssues: () => Effect.succeed([]),
+          unsettled: () => Effect.succeed([]),
         }),
       ),
     );
@@ -368,7 +396,7 @@ describe("cycle reset polling", () => {
       const retiredReset = yield* cycleBudgetReset("basaltbytes/retired", 8);
       pending = [watchedReset, retiredReset];
 
-      yield* acknowledgeUnwatchedResets([RepositoryName.make("basaltbytes/usine")]);
+      yield* readResetsRegistering(RepositoryName.make("basaltbytes/usine"), budgets);
 
       assert.deepStrictEqual(acknowledgements, [retiredReset]);
       assert.deepStrictEqual(pending, [watchedReset]);
@@ -376,22 +404,20 @@ describe("cycle reset polling", () => {
       const lowerCaseReset = yield* cycleBudgetReset("basaltbytes/usine", 9);
       pending = [lowerCaseReset];
 
-      yield* acknowledgeUnwatchedResets([RepositoryName.make("BasaltBytes/Usine")]);
+      yield* readResetsRegistering(RepositoryName.make("BasaltBytes/Usine"), budgets);
 
       assert.deepStrictEqual(acknowledgements, [retiredReset]);
       assert.deepStrictEqual(pending, [lowerCaseReset]);
-    }).pipe(Effect.provideService(CycleBudgets, budgets));
+    });
   });
 
   it.effect("succeeds when the pending resets of unwatched repositories cannot be read", () =>
-    acknowledgeUnwatchedResets([repository]).pipe(
-      Effect.provideService(CycleBudgets, {
-        ...emptyCycleBudgets,
-        pendingResets: Effect.fail(
-          EnginePersistenceError.make({ operation: "list pending resets", cause: "locked" }),
-        ),
-      }),
-    ),
+    readResetsRegistering(repository, {
+      ...emptyCycleBudgets,
+      pendingResets: Effect.fail(
+        EnginePersistenceError.make({ operation: "list pending resets", cause: "locked" }),
+      ),
+    }),
   );
 
   it.effect("keeps polling when acknowledging an unwatched repository's reset fails", () => {
@@ -507,7 +533,7 @@ describe("cycle reset polling", () => {
               itemKey === storedIssue(72).itemKey ? Option.some(storedIssue(72)) : Option.none(),
             ),
           list: () => Effect.succeed([]),
-          openIssues: () => Effect.succeed([]),
+          unsettled: () => Effect.succeed([]),
         }),
       ),
     );
@@ -528,7 +554,7 @@ it.live(
       const makeLoop = (body: string, approval: "none" | "required") =>
         parser.parseLoopFile(
           InstancePath.make("loops/review.md"),
-          `---\ntrigger:\n  on: issue\n  if: 'item.labels.nodes.exists(l, l.name == "ready")'\nmax_cycles: 1\napproval: ${approval}\nagent: reviewer\n---\n${body}`,
+          `---\ntrigger:\n  on: github.issue\n  if: 'item.labels.nodes.exists(l, l.name == "ready")'\nmax_cycles: 1\napproval: ${approval}\nagent: reviewer\n---\n${body}`,
         );
       const loop = yield* makeLoop("Original task {{ item.number }}.", "none");
       const agent = yield* Schema.decodeEffect(AgentFile)({
@@ -633,13 +659,18 @@ it.live(
         appIdentityKind,
         engineLayer,
         controlledParser,
-        MarcbachmannCelLayer,
+        celWithStreams,
         inertLabelReconcilerLayer,
         Layer.succeed(GitHubPolling)(github),
       );
       const runtime = Layer.merge(
         dependencies,
-        PollingTriggers.layer.pipe(Layer.provide(idleCiMonitor), Layer.provide(dependencies)),
+        PollingTriggers.layer.pipe(
+          Layer.provide(gitHubHostOverStore),
+          Layer.provide(intakeLayer),
+          Layer.provide(idleCiMonitor),
+          Layer.provide(dependencies),
+        ),
       );
       yield* Effect.gen(function* () {
         const polling = yield* PollingTriggers;
@@ -758,7 +789,7 @@ it.live(
     }).pipe(
       Effect.provide(
         ConfigParser.layer.pipe(
-          Layer.provide(MarcbachmannCelLayer),
+          Layer.provide(celWithStreams),
           Layer.provideMerge(NodeServices.layer),
         ),
       ),

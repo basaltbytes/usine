@@ -14,6 +14,8 @@ import {
   type PipelinePosition,
   pipelinePosition,
 } from "../src/lease-order.ts";
+import { loopEnvironment } from "@usine/config/payload-slices";
+import { issueStream } from "./support/streams.ts";
 
 const labelLane = (name: string, ...labels: ReadonlyArray<string>) =>
   Lane.make({
@@ -137,14 +139,17 @@ it.effect("orders label-driven priorities before event time and rejects unsafe i
       ...loop,
       priority: Option.some(Source.make("9007199254740992")),
     });
-    const failure = yield* evaluateLoopPriority(engine, outOfRange, {}).pipe(Effect.flip);
+    const environment = loopEnvironment(issueStream.environment);
+    const failure = yield* evaluateLoopPriority(engine, outOfRange, environment, {}).pipe(
+      Effect.flip,
+    );
     assert.strictEqual(failure._tag, "ExpressionEvaluationError");
     assert.include(failure.message, "safe integer");
     const candidates = yield* Effect.forEach(
       [["ready-for-agent", "low-priority"], ["ready-for-agent"], ["ready-for-agent"]],
       (labels, index) =>
         Effect.gen(function* () {
-          const priority = yield* evaluateLoopPriority(engine, loop, {
+          const priority = yield* evaluateLoopPriority(engine, loop, environment, {
             item: { labels: { nodes: labels.map((name) => ({ name })) } },
           });
           return candidate(index + 1, pipelinePosition(priority, lanes, labels));

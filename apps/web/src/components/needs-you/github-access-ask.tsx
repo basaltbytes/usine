@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { ArrowSquareOutIcon } from "@phosphor-icons/react";
 import { accessProblemCopy } from "~/lib/github-access";
 import type { GitHubAccessCheckFailedNeed, GitHubAccessNeed } from "@usine/api/needs";
 import { Option } from "effect";
-import { ButtonAnchor } from "~/components/button-link";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import {
   Dialog,
@@ -16,28 +14,9 @@ import {
 } from "~/components/ui/dialog";
 import { useGitHubAccessCheck } from "~/hooks/use-github-access-check";
 import { useCan } from "~/lib/permissions";
-import {
-  checkAccess,
-  checkingAccess,
-  needCopy,
-  needDetailsLabel,
-  opensInNewTab,
-} from "~/lib/needs-you/strings";
+import { checkAccess, checkingAccess, needCopy, needDetailsLabel } from "~/lib/needs-you/strings";
+import { FixLink } from "./fix-link";
 import { NeedItem } from "./need-item";
-
-type FixLinkProps = {
-  readonly link: { readonly label: string; readonly url: string };
-  readonly variant: "ghost" | "outline";
-};
-
-/** The GitHub page or guide section where the operator fixes the problem, in a new tab. */
-const FixLink = ({ link, variant }: FixLinkProps) => (
-  <ButtonAnchor variant={variant} href={link.url} target="_blank" rel="noreferrer">
-    {link.label}
-    <ArrowSquareOutIcon aria-hidden="true" />
-    <span className="sr-only">{opensInNewTab}</span>
-  </ButtonAnchor>
-);
 
 type GitHubAccessAskProps = {
   readonly need: GitHubAccessNeed | GitHubAccessCheckFailedNeed;

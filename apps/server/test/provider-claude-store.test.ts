@@ -4,12 +4,12 @@ import { assert, it } from "@effect/vitest";
 import { ConfigurationStore } from "@usine/config/configuration";
 import { memoryConfigurationLayer } from "@usine/config/memory";
 import { ConfigParser } from "@usine/config/parser";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { jsonKey } from "@usine/core/json-key";
 import { ConfigProvider, Context, Effect, FileSystem, Layer, Option, Redacted } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { LoginSecret, StaticKey } from "@usine/gateway/credentials";
 import { ProviderTargets } from "../src/providers/targets.ts";
+import { celWithStreams } from "./streams.ts";
 
 it.live("reads native Claude logins and clears an overridden Keychain login on disconnect", () =>
   Effect.scoped(
@@ -138,7 +138,7 @@ it.live("reads native Claude logins and clears an overridden Keychain login on d
   ).pipe(
     Effect.provide(
       memoryConfigurationLayer.pipe(
-        Layer.provide(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
+        Layer.provide(ConfigParser.layer.pipe(Layer.provide(celWithStreams))),
         Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
       ),
     ),
@@ -193,7 +193,7 @@ it.live("checks a default Claude login with USER and without CLAUDE_CONFIG_DIR",
   ).pipe(
     Effect.provide(
       memoryConfigurationLayer.pipe(
-        Layer.provide(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
+        Layer.provide(ConfigParser.layer.pipe(Layer.provide(celWithStreams))),
         Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
       ),
     ),

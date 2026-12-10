@@ -30,7 +30,8 @@ import * as RunState from "@usine/core/run/state";
 import { Comment, StepResult } from "@usine/core/step/result";
 import { Array as EffectArray, DateTime, Effect, flow, Option, Schema, Struct } from "effect";
 import { EnginePersistenceError, RunStoreError } from "../engine/error.ts";
-import { IgnoreReason, Submission } from "../engine/submission.ts";
+import { Submission } from "../engine/submission.ts";
+import { IgnoreReason } from "@usine/core/run/submission";
 import { ProjectionRevision, RunEvent, RunSummary, AttemptSummary } from "../run-reader/model.ts";
 import { TranscriptEntry, TranscriptSequence } from "../transcript.ts";
 

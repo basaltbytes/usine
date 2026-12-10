@@ -37,12 +37,8 @@ import {
   RunOperationRejectedError,
 } from "./error.ts";
 import type { RunSnapshot } from "../run-reader/model.ts";
-import {
-  runIdFor,
-  type RevokeScope,
-  type Submission,
-  type SubmissionResult,
-} from "./submission.ts";
+import { runIdFor, type Submission } from "./submission.ts";
+import type { RevokeScope, SubmissionResult } from "@usine/core/run/submission";
 import type { RunAgainRequest, RunAgainResult } from "./run-again.ts";
 import { plainRetry, type RetryRequest } from "./retry.ts";
 import type { TranscriptEntry, TranscriptQuery } from "../transcript.ts";
@@ -57,6 +53,7 @@ import { StepExecutor } from "../step-executor.ts";
 import { TriggerCondition } from "../trigger-condition.ts";
 import { CursorStore } from "../cursor/cursor.ts";
 import { LoopControl } from "../loop-control/loop-control.ts";
+import { LoopSubscriptions } from "../loop-subscriptions/loop-subscriptions.ts";
 import { CycleBudgets } from "../cycle-budget/cycle-budget.ts";
 import { BoardMoves } from "../board-moves/board-moves.ts";
 import { PullRequestMerges } from "../pull-request-merges/pull-request-merges.ts";
@@ -555,6 +552,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   | ItemProjectionWriter
   | LoopControl
   | LoopLabelRecords
+  | LoopSubscriptions
   | RepositoryLabelProjectionReader
   | RepositoryLabelProjectionWriter
   | RunEngine
@@ -607,12 +605,12 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
     RepositoryLabelProjectionReader.layer.pipe(Layer.provide(database)),
     RepositoryLabelProjectionWriter.layer.pipe(Layer.provide(database)),
     controls,
+    LoopSubscriptions.layer.pipe(Layer.provide(database)),
   );
 };
 
+export { Submission, ciFixDedupKey } from "./submission.ts";
 export {
-  Submission,
-  ciFixDedupKey,
   type RevokeScope,
   Claimed,
   Queued,
@@ -621,7 +619,7 @@ export {
   CycleBlocked,
   IgnoreReason,
   SubmissionResult,
-} from "./submission.ts";
+} from "@usine/core/run/submission";
 export { RunAgainRequest, RunAgainResult } from "./run-again.ts";
 export { RetryRequest } from "./retry.ts";
 export {

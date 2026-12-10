@@ -9,8 +9,9 @@ import { GitHubCheckWriter } from "@usine/github/check-writer";
 import { RunCheckRuns } from "@usine/engine/run-checks";
 import { RunChecks } from "./run-checks.ts";
 import { OutputRetention } from "./output-retention.ts";
-import { CiMonitor } from "./ci.ts";
-import { WebhookHealth } from "./webhooks.ts";
+import { CiMonitor } from "./ci/ci.ts";
+import { CiFixRecheck } from "./ci/fix-recheck.ts";
+import { WebhookHealth } from "./plugins/bundled/github/webhooks.ts";
 import type { RunDatabase, TranscriptCodec } from "@usine/engine/database";
 import type { EnginePersistenceError } from "@usine/engine/engine";
 import { AttentionAcknowledgements } from "@usine/engine/attention";
@@ -19,6 +20,7 @@ import { harnessesLive } from "@usine/agents/harness/node";
 import { installHttpDispatcher } from "@usine/agents/http-dispatcher";
 import { NodeServices } from "@effect/platform-node";
 import { ConfigParser } from "@usine/config/parser";
+import type { StreamCatalog } from "@usine/config/stream";
 import type { InstanceDirectory, InstanceId } from "@usine/core/instance";
 import { layer as durableAttemptRuntimeLayer } from "@usine/durable/live";
 import {
@@ -56,18 +58,37 @@ import {
 } from "./supervisor-placement.ts";
 import { supervisorSourcesLayer } from "./supervisor-sandbox.ts";
 import { idleTriggersLayer } from "./idle-triggers.ts";
+import { GitHubSourceAccess, gitHubPlugin } from "./plugins/bundled/github/plugin.ts";
+import { GitHubRequestBackoff } from "./plugins/bundled/github/backoff.ts";
+import { GitHubPollReports } from "./plugins/bundled/github/reports.ts";
+import { ScheduleSourceAccess, schedulePlugin } from "./plugins/bundled/schedule/plugin.ts";
+import { ScheduleReports } from "./plugins/bundled/schedule/reports.ts";
+import { bundledSettingsLayer } from "./plugins/bundled/settings.ts";
+import { HostServices } from "./plugins/host/services.ts";
+import { TriggerIntakes } from "./plugins/intake/intake.ts";
+import { PluginRegistry } from "./plugins/registry.ts";
+import { PluginSupervisor, TriggerSources } from "./plugins/supervisor.ts";
+import { SourceFailures } from "./plugins/source/failures.ts";
+import { SourceStatus } from "./plugins/source/status.ts";
 import { LabelReconciler } from "./label-reconciler.ts";
 import { OperatorConfiguration } from "./operator/configuration/configuration.ts";
 import { Operator, OperatorObservation } from "./operator/operator.ts";
 import { Orchestrator } from "./orchestrator.ts";
-import { PollingTriggers } from "./polling-triggers.ts";
-import { ScheduleTriggers } from "./schedule-triggers.ts";
 import { triggerConditionLayer } from "./trigger-condition.ts";
 import { workerEngineLayer } from "./worker-engine.ts";
 
 export { GitHubAppRequiredError } from "./worker-engine.ts";
 import { sqliteWalkthroughReviewStoreLayer } from "./walkthrough-review/sqlite.ts";
 import { WorkerStatus } from "./worker-status.ts";
+
+/**
+ * Provides the registry of the plugins that the server bundles, `github` and `schedule`, with the
+ * catalog of their streams and the optional host services the server lends, none until #1644.
+ * Fails with `PluginLoadError` when the registry refuses a plugin.
+ */
+export const bundledPluginRegistry = PluginRegistry.layer([gitHubPlugin, schedulePlugin]).pipe(
+  Layer.provideMerge(HostServices.none),
+);
 
 /**
  * Provides observation, configuration, and attention acknowledgements while trigger credentials
@@ -91,6 +112,7 @@ export const operatorObservationLayer = (
         sqliteWalkthroughReviewStoreLayer.pipe(Layer.provide(database)),
         idleTriggersLayer,
         MarcbachmannCelLayer,
+        bundledPluginRegistry,
         WorkerStatus.idle,
         supervisorPlacementBeforeStartLayer,
       ),
@@ -98,15 +120,23 @@ export const operatorObservationLayer = (
   );
 
 /**
- * Provides the engine's reads and writes of GitHub Items: the trigger recheck of queued Events,
- * and the label changes and outcomes that Loops declare. Requires `CurrentInstance`.
+ * Provides the engine's reads and writes of Items: the trigger recheck of queued Events, which
+ * reads an Item through the source of its stream and a CI fix's pull request from GitHub, and the
+ * label changes and outcomes that Loops declare. Requires `CurrentInstance` and the sources.
  */
 export const engineItemChecksLayer = <E, R>(
   github: Layer.Layer<GitHubIdentity | GitHubItemHistory | GitHubItemWriter | GitHubPolling, E, R>,
-): Layer.Layer<LoopLabelWriter | TriggerCondition, E, CurrentInstance | R> =>
+): Layer.Layer<
+  LoopLabelWriter | TriggerCondition,
+  E,
+  CurrentInstance | StreamCatalog | TriggerSources | R
+> =>
   Layer.mergeAll(
     loopLabelWriterLayer,
-    triggerConditionLayer.pipe(Layer.provide(MarcbachmannCelLayer)),
+    triggerConditionLayer.pipe(
+      Layer.provide(CiFixRecheck.layer),
+      Layer.provide(MarcbachmannCelLayer),
+    ),
   ).pipe(Layer.provide(github));
 
 /**
@@ -201,9 +231,15 @@ export const runtimeLayer = (
     Layer.provide(github),
     Layer.provide(externalHttpClientLayer),
   );
+  // The plugins that the server bundles, checked once, and the catalog of their streams.
+  const registry = bundledPluginRegistry;
+  // The handlers of the sources that the supervisor runs, which the engine's recheck reads.
+  const sources = TriggerSources.layer.pipe(
+    Layer.provide(Layer.mergeAll(registry, SourceFailures.layer, SourceStatus.layer)),
+  );
   const itemChecks = engineItemChecksLayer(
     Layer.mergeAll(itemHistory, itemWriter, polling, github),
-  );
+  ).pipe(Layer.provide(Layer.merge(registry, sources)));
   // One Claude login lock per Worker, or per machine of a provisioned Worker, shared by the
   // executor's preflight and the Attempts' Claude children.
   const attemptRuntime = durableAttemptRuntimeLayer.pipe(
@@ -231,8 +267,11 @@ export const runtimeLayer = (
     Layer.provide(credentials),
     Layer.provide(github),
     Layer.provide(itemChecks),
+    // The scheduler reads a queued Run's labels through the source of its stream.
+    Layer.provide(sources),
     Layer.provide(attemptRuntime),
     Layer.provide(MarcbachmannCelLayer),
+    Layer.provide(registry),
   );
   const files = GitHubFiles.layer.pipe(
     Layer.provide(github),
@@ -249,15 +288,26 @@ export const runtimeLayer = (
     Layer.provide(externalHttpClientLayer),
   );
   const labelReconciler = LabelReconciler.layer.pipe(Layer.provide(labelWriter));
-  const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+  const parser = ConfigParser.layer.pipe(
+    Layer.provide(MarcbachmannCelLayer),
+    Layer.provide(registry),
+  );
   const dependencies = Layer.mergeAll(
     engine,
     itemWriter,
     labelReconciler,
     MarcbachmannCelLayer,
+    registry,
     parser,
     polling,
+    SourceFailures.layer,
+    SourceStatus.layer,
+    GitHubPollReports.layer,
+    GitHubRequestBackoff.layer,
+    ScheduleReports.layer,
   );
+  // Where the GitHub and schedule triggers hand what they observe.
+  const intakes = TriggerIntakes.layer.pipe(Layer.provide(dependencies));
   const ci = CiMonitor.layer.pipe(
     Layer.provide(dependencies),
     Layer.provide(github),
@@ -276,11 +326,28 @@ export const runtimeLayer = (
   );
   // Deletes the step output bodies of closed Items after `settings.output_retention_days`.
   const outputRetention = OutputRetention.layer.pipe(Layer.provide(dependencies));
-  const triggers = Layer.mergeAll(PollingTriggers.layer, ScheduleTriggers.layer).pipe(
+  // The webhook delivery hints read the App; without one, the GitHub source logs why they're idle.
+  const optionalApp = Option.match(app, {
+    onNone: () => Layer.empty,
+    onSome: ({ app: service }) => Layer.succeed(GitHubApp, service),
+  });
+  // The orchestrator's services that the bundled sources keep reading until #1644, and the
+  // supervisor that builds and runs every plugin with its host services.
+  const sourceAccess = Layer.mergeAll(GitHubSourceAccess.layer, ScheduleSourceAccess.layer).pipe(
+    Layer.provide(intakes),
     Layer.provide(dependencies),
     Layer.provide(ci),
     Layer.provide(github),
     Layer.provide(githubAccess),
+    Layer.provide(optionalApp),
+  );
+  const triggers = PluginSupervisor.layer.pipe(
+    Layer.provideMerge(sources),
+    Layer.provide(sourceAccess),
+    Layer.provide(intakes),
+    Layer.provide(dependencies),
+    Layer.provide(bundledSettingsLayer),
+    Layer.provide(externalHttpClientLayer),
   );
   // The attempts' harness runtimes and login locks, which supervisor turns on this host share.
   const harnesses = harnessesLive.pipe(Layer.provide(hostLoginLockLayer));
@@ -309,11 +376,7 @@ export const runtimeLayer = (
         supervisorPlacement,
         githubAccess,
         sqliteWalkthroughReviewStoreLayer.pipe(Layer.provide(database)),
-        // Webhook delivery hints read the App; without one, their source logs why it's idle.
-        Option.match(app, {
-          onNone: () => Layer.empty,
-          onSome: ({ app: service }) => Layer.succeed(GitHubApp, service),
-        }),
+        optionalApp,
       ),
     ),
   );

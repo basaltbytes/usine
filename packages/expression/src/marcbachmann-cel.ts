@@ -8,7 +8,7 @@ import {
   type TypeCheckResult,
 } from "@marcbachmann/cel-js";
 import { Effect, Layer, Option, Predicate, Result, Schema } from "effect";
-import { type Environment, TypeReference } from "./environment.ts";
+import { type Environment, TypeReference } from "@usine/core/expression";
 import {
   ExpressionEngine,
   ExpressionCheckError,

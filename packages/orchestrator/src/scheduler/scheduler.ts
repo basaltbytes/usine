@@ -2,6 +2,7 @@ import { InstanceScope } from "@usine/core/access";
 import { ChangeBus, type ScopedChange } from "@usine/core/changes";
 import { ExpressionEngine } from "@usine/expression/expression-engine";
 import { positionFor, positionFields } from "./position.ts";
+import { TriggerSources } from "../plugins/supervisor.ts";
 import type { UsineConfig, Worker as ConfigWorker } from "@usine/config/factory";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { BrainSpec } from "@usine/core/agent/brain";
@@ -10,6 +11,7 @@ import type { AttemptId } from "@usine/core/attempt";
 import { salvageRefFor } from "@usine/core/attempt/salvage";
 import type { ItemKey } from "@usine/core/item";
 import type { LoopName } from "@usine/core/loop";
+import type { PluginName } from "@usine/core/plugin";
 import type { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import {
@@ -20,7 +22,7 @@ import {
   type MachineHold,
   type WorkerMachines,
 } from "@usine/executor";
-import { CredentialHolders } from "@usine/engine/engine";
+import { CredentialHolders, type Submission } from "@usine/engine/engine";
 import { StepExecutor, type WorkerLease } from "@usine/engine/step-executor";
 import { GitHubIdentity, type GitHubError, isRefusal } from "@usine/github/identity";
 import {
@@ -38,6 +40,7 @@ import {
   Result,
   Schema,
   Semaphore,
+  Stream,
   TxPriorityQueue,
   TxRef,
 } from "effect";
@@ -59,6 +62,7 @@ import { type ProvisioningPause, type QueuedRun, WorkerStatus } from "../worker-
 
 import { type PassedCheck, preflightFor } from "./preflight.ts";
 import { provisioningPausesFor, type WorkerPause } from "./provisioning.ts";
+import { StreamCatalog } from "@usine/config/stream";
 
 /** A worker kind for which the scheduler has no configured executor. */
 export class UnsupportedWorkerError extends Schema.TaggedError<
@@ -80,6 +84,9 @@ interface Reservation extends LeaseCandidate {
   readonly runId: RunId;
   readonly loop: LoopName;
   readonly itemKey: ItemKey;
+  readonly submission: Submission;
+  /** The plugin whose labels `position` lacks, because it wasn't running. */
+  readonly awaits: Option.Option<PluginName>;
   readonly deferred: Deferred.Deferred<WorkerLease>;
   readonly state: Ref.Ref<ReservationState>;
 }
@@ -297,14 +304,16 @@ export const stepExecutorLayer = (
 ): Layer.Layer<
   StepExecutor | WorkerStatus,
   ExecutorError | UnsupportedWorkerError,
-  CurrentInstance | Executor | GitHubIdentity | ExpressionEngine
+  CurrentInstance | Executor | GitHubIdentity | ExpressionEngine | StreamCatalog | TriggerSources
 > =>
   Layer.effectContext(
     Effect.gen(function* () {
       const executor = yield* Executor;
       const instances = yield* CurrentInstance;
       const expressions = yield* ExpressionEngine;
-      const positionOf = positionFor(instances, expressions);
+      const streams = yield* StreamCatalog;
+      const sources = yield* TriggerSources;
+      const positionOf = positionFor(instances, expressions, streams, sources);
       const identity = yield* GitHubIdentity;
       const workers = yield* validateWorkers(executor.kind, config.workers);
       const bus = yield* ChangeBus;
@@ -733,6 +742,66 @@ export const stepExecutorLayer = (
       );
       yield* Effect.forkScoped(dispatch);
 
+      /**
+       * Reads again the position of each pending reservation that waits for a plugin of
+       * `attached`, and puts it back in lease order with that position.
+       */
+      const reposition = Effect.fn("WorkerScheduler.reposition")(function* (
+        attached: ReadonlySet<PluginName>,
+      ) {
+        const waiting = yield* TxPriorityQueue.toArray(pending).pipe(Effect.tx);
+        const stale = waiting.filter(({ awaits }) =>
+          Option.exists(awaits, (plugin) => attached.has(plugin)),
+        );
+        yield* Effect.forEach(
+          stale,
+          (reservation) =>
+            Effect.gen(function* () {
+              const moved: Reservation = {
+                ...reservation,
+                ...(yield* positionOf(reservation.runId, reservation.submission)),
+              };
+              const requeued = yield* TxPriorityQueue.toArray(pending).pipe(
+                Effect.flatMap((queued) =>
+                  queued.includes(reservation)
+                    ? TxPriorityQueue.removeIf(pending, (other) => other === reservation).pipe(
+                        Effect.andThen(TxPriorityQueue.offer(pending, moved)),
+                        Effect.as(true),
+                      )
+                    : Effect.succeed(false),
+                ),
+                Effect.tx,
+              );
+              const fields = {
+                runId: reservation.runId,
+                loop: reservation.loop,
+                itemKey: reservation.itemKey,
+                plugin: Option.getOrUndefined(reservation.awaits),
+              };
+              if (!requeued) {
+                yield* Effect.logDebug(
+                  "The Run left the queue before its position was read again",
+                  fields,
+                );
+                return;
+              }
+              yield* Effect.logInfo(
+                "The plugin of a queued Run's stream runs; the Run waits with the position it now reads",
+                { ...fields, ...positionFields(moved.position) },
+              );
+              yield* bus.publish([
+                {
+                  audience: { _tag: "Loop", loop: reservation.loop },
+                  target: { kind: "run", id: reservation.runId },
+                },
+              ]);
+            }),
+          { discard: true },
+        );
+      });
+      yield* sources.attachedChanges.pipe(Stream.runForEach(reposition), Effect.forkScoped);
+      const layerScope = yield* Effect.scope;
+
       const occupy: StepExecutor["Service"]["occupy"] = Effect.fn("WorkerScheduler.occupy")(
         function* (worker, attemptId) {
           yield* Effect.annotateCurrentSpan({ worker, attemptId });
@@ -778,9 +847,10 @@ export const stepExecutorLayer = (
           const state = yield* Ref.make<ReservationState>({ _tag: "Pending" });
           const reservation: Reservation = {
             ...run,
+            submission,
             deferred,
             worker,
-            position: yield* positionOf(runId, submission),
+            ...(yield* positionOf(runId, submission)),
             eventTime: DateTime.toEpochMillis(submission.event.receivedAt),
             order: yield* Ref.getAndUpdate(nextOrder, (value) => value + 1),
             state,
@@ -820,6 +890,10 @@ export const stepExecutorLayer = (
               "Run waits for a slot on the Worker its reattached Attempt runs on, which is unavailable or no longer declared; it waits until preflight passes, a reload declares that Worker again, or the Run is canceled",
               { ...fields, worker: worker.value },
             );
+          if (Option.isSome(reservation.awaits)) {
+            const attached = yield* sources.attached;
+            yield* Effect.forkIn(reposition(attached), layerScope);
+          }
           return yield* Deferred.await(deferred).pipe(
             Effect.onInterrupt(() =>
               Ref.modify(state, (current) =>
@@ -830,7 +904,7 @@ export const stepExecutorLayer = (
                 // Remove a canceled reservation from the queue, so one whose Worker never frees a
                 // slot doesn't stay there.
                 Effect.tap(() =>
-                  TxPriorityQueue.removeIf(pending, (waiting) => waiting === reservation),
+                  TxPriorityQueue.removeIf(pending, (waiting) => waiting.state === state),
                 ),
                 Effect.tap(() =>
                   bus.publish([

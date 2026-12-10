@@ -14,7 +14,7 @@ import {
 } from "~/features/configuration/lib/flow/model";
 import type { FormProblem } from "~/features/configuration/lib/forms";
 import { flowCopy } from "~/features/configuration/strings";
-import { triggerLabel } from "~/lib/strings";
+import { itemKindLabel } from "~/lib/strings";
 import { cn } from "~/lib/utils";
 import {
   messagesAt,
@@ -67,10 +67,10 @@ const MomentTitle = ({ loop, moment, className }: MomentTitleProps) => {
       ) : (
         <span className="truncate text-muted-foreground">{momentText(moment).title}</span>
       )}
-      {item !== loop.stream && (
+      {item !== loop.kind && (
         <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
           <ItemKindIcon kind={item} label={null} />
-          {triggerLabel(item)}
+          {itemKindLabel(item)}
         </span>
       )}
     </span>

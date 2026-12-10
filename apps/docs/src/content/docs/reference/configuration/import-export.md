@@ -86,7 +86,7 @@ A loop file uses `---` YAML frontmatter followed by a non-blank Markdown prompt 
 ```markdown title="projects/widgets/loops/start-dev.md"
 ---
 trigger:
-  on: issue
+  on: github.issue
   label: ready-for-agent
   if: item.state == "OPEN"
 labels:

@@ -56195,6 +56195,12 @@
                       "items": {
                         "$ref": "#/components/schemas/Agent_PoolDescriptorEncoded"
                       }
+                    },
+                    "streams": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/_usine_orchestrator_StreamViewEncoded"
+                      }
                     }
                   },
                   "required": [
@@ -56202,7 +56208,8 @@
                     "harnessDetails",
                     "supervisorHarnesses",
                     "efforts",
-                    "pools"
+                    "pools",
+                    "streams"
                   ],
                   "additionalProperties": false
                 }
@@ -104788,11 +104795,7 @@
           },
           "stream": {
             "type": "string",
-            "enum": [
-              "issue",
-              "pr",
-              "schedule"
-            ]
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
           },
           "condition": {
             "anyOf": [
@@ -104821,20 +104824,13 @@
               "maxLength": 50
             }
           },
-          "cron": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "settings": {
+            "type": "object"
           },
-          "timeZone": {
+          "backfill": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "boolean"
               },
               {
                 "type": "null"
@@ -104962,8 +104958,8 @@
           "condition",
           "label",
           "without",
-          "cron",
-          "timeZone",
+          "settings",
+          "backfill",
           "selector",
           "repositories",
           "approval",
@@ -105364,16 +105360,15 @@
           },
           "stream": {
             "type": "string",
-            "enum": [
-              "issue",
-              "pr",
-              "schedule"
-            ]
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
           },
-          "cron": {
+          "settings": {
+            "type": "object"
+          },
+          "backfill": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "boolean"
               },
               {
                 "type": "null"
@@ -105406,7 +105401,8 @@
         "required": [
           "name",
           "stream",
-          "cron",
+          "settings",
+          "backfill",
           "agent",
           "approval",
           "paused"
@@ -106087,6 +106083,173 @@
         ],
         "additionalProperties": false
       },
+      "_usine_orchestrator_StreamViewEncoded": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
+          },
+          "label": {
+            "type": "string"
+          },
+          "settingFields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "default": {}
+              },
+              "required": [
+                "key",
+                "label",
+                "default"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "environment": {
+            "$ref": "#/components/schemas/_usine_expression_EnvironmentEncoded"
+          },
+          "condition": {
+            "type": "string",
+            "enum": [
+              "required",
+              "unless-labels"
+            ]
+          },
+          "subject": {
+            "type": "string",
+            "enum": [
+              "item",
+              "none"
+            ]
+          },
+          "labels": {
+            "type": "boolean"
+          },
+          "pullRequest": {
+            "type": "boolean"
+          },
+          "backfill": {
+            "type": "boolean"
+          },
+          "loopKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "labels",
+                "ci",
+                "check"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "settingFields",
+          "environment",
+          "condition",
+          "subject",
+          "labels",
+          "pullRequest",
+          "backfill",
+          "loopKeys"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_expression_EnvironmentEncoded": {
+        "type": "object",
+        "properties": {
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_expression_ObjectTypeEncoded"
+            }
+          },
+          "variables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_expression_VariableEncoded"
+            }
+          }
+        },
+        "required": [
+          "types",
+          "variables"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_expression_VariableEncoded": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z_][A-Za-z0-9_.]*|list<[A-Za-z_][A-Za-z0-9_.]*>|map<[A-Za-z_][A-Za-z0-9_.]*,[A-Za-z_][A-Za-z0-9_.]*>)$"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_expression_ObjectTypeEncoded": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/_usine_expression_ObjectFieldEncoded"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "_usine_expression_ObjectFieldEncoded": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z_][A-Za-z0-9_.]*|list<[A-Za-z_][A-Za-z0-9_.]*>|map<[A-Za-z_][A-Za-z0-9_.]*,[A-Za-z_][A-Za-z0-9_.]*>)$"
+          },
+          "nullable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "nullable"
+        ],
+        "additionalProperties": false
+      },
       "Agent_PoolDescriptorEncoded": {
         "type": "object",
         "properties": {
@@ -106738,11 +106901,7 @@
         "properties": {
           "stream": {
             "type": "string",
-            "enum": [
-              "issue",
-              "pr",
-              "schedule"
-            ]
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
           },
           "items": {
             "type": "array",
@@ -111679,13 +111838,7 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_RunFailureNeedEncoded"
                 },
                 {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PollFailureNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PreflightFindingNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_ScheduleFailureNeedEncoded"
+                  "$ref": "#/components/schemas/_usine_orchestrator_SourceFailureNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_ConfigFileNeedEncoded"
@@ -111755,13 +111908,7 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_RunFailureNeedEncoded"
                 },
                 {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PollFailureNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PreflightFindingNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_ScheduleFailureNeedEncoded"
+                  "$ref": "#/components/schemas/_usine_orchestrator_SourceFailureNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_ConfigFileNeedEncoded"
@@ -112156,208 +112303,188 @@
         ],
         "additionalProperties": false
       },
-      "_usine_orchestrator_ScheduleFailureNeedEncoded": {
+      "_usine_orchestrator_SourceFailureNeedEncoded": {
         "type": "object",
         "properties": {
           "_tag": {
             "type": "string",
             "enum": [
-              "ScheduleFailureNeed"
+              "SourceFailureNeed"
             ]
           },
           "id": {
             "type": "string"
           },
+          "source": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
           "failure": {
+            "$ref": "#/components/schemas/SourceFailureEncoded"
+          }
+        },
+        "required": [
+          "_tag",
+          "id",
+          "source",
+          "failure"
+        ],
+        "additionalProperties": false
+      },
+      "SourceFailureEncoded": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "object"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "information",
+              "warning",
+              "error"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string"
+          },
+          "repository": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/_usine_orchestrator_ScheduleAgentFailureEncoded"
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
               },
               {
-                "$ref": "#/components/schemas/_usine_orchestrator_ScheduleCronFailureEncoded"
+                "type": "null"
+              }
+            ]
+          },
+          "loop": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
               },
               {
-                "$ref": "#/components/schemas/_usine_orchestrator_ScheduleTickFailureEncoded"
+                "type": "null"
+              }
+            ]
+          },
+          "repairs": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "Open"
+                      ]
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "label",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "cause": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "Failure"
+                    ]
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "key"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "Refusal"
+                    ]
+                  },
+                  "errorTag": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "errorTag",
+                  "status"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
               }
             ]
           }
         },
         "required": [
-          "_tag",
-          "id",
-          "failure"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_orchestrator_ScheduleTickFailureEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "ScheduleTickFailure"
-            ]
-          },
-          "loop": {
-            "type": "string",
-            "minLength": 1
-          },
-          "repository": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
-          },
-          "scheduledAt": {
-            "type": "string"
-          },
-          "errorTag": {
-            "type": "string",
-            "minLength": 1
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "_tag",
-          "loop",
+          "key",
+          "code",
+          "data",
+          "severity",
+          "title",
+          "message",
           "repository",
-          "scheduledAt",
-          "errorTag",
-          "message"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_orchestrator_ScheduleCronFailureEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "ScheduleCronFailure"
-            ]
-          },
-          "loop": {
-            "type": "string",
-            "minLength": 1
-          },
-          "cron": {
-            "type": "string"
-          },
-          "tz": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "_tag",
           "loop",
-          "cron",
-          "tz",
-          "message"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_orchestrator_ScheduleAgentFailureEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "ScheduleAgentFailure"
-            ]
-          },
-          "loop": {
-            "type": "string",
-            "minLength": 1
-          },
-          "agent": {
-            "type": "string",
-            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "_tag",
-          "loop",
-          "agent",
-          "message"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_orchestrator_PreflightFindingNeedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "PreflightFindingNeed"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "finding": {
-            "$ref": "#/components/schemas/_usine_orchestrator_LabelPreflightFindingEncoded"
-          }
-        },
-        "required": [
-          "_tag",
-          "id",
-          "finding"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_orchestrator_PollFailureNeedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "PollFailureNeed"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "failure": {
-            "$ref": "#/components/schemas/_usine_orchestrator_RepositoryPollFailureEncoded"
-          }
-        },
-        "required": [
-          "_tag",
-          "id",
-          "failure"
-        ],
-        "additionalProperties": false
-      },
-      "_usine_orchestrator_RepositoryPollFailureEncoded": {
-        "type": "object",
-        "properties": {
-          "repository": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$"
-          },
-          "errorTag": {
-            "type": "string",
-            "minLength": 1
-          },
-          "message": {
-            "type": "string"
-          },
-          "status": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "repository",
-          "errorTag",
-          "message"
+          "repairs",
+          "cause"
         ],
         "additionalProperties": false
       },
@@ -113225,13 +113352,7 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_RunFailureNeedEncoded"
                 },
                 {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PollFailureNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PreflightFindingNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_ScheduleFailureNeedEncoded"
+                  "$ref": "#/components/schemas/_usine_orchestrator_SourceFailureNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_ConfigFileNeedEncoded"
@@ -113301,13 +113422,7 @@
                   "$ref": "#/components/schemas/_usine_orchestrator_RunFailureNeedEncoded"
                 },
                 {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PollFailureNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_PreflightFindingNeedEncoded"
-                },
-                {
-                  "$ref": "#/components/schemas/_usine_orchestrator_ScheduleFailureNeedEncoded"
+                  "$ref": "#/components/schemas/_usine_orchestrator_SourceFailureNeedEncoded"
                 },
                 {
                   "$ref": "#/components/schemas/_usine_orchestrator_ConfigFileNeedEncoded"

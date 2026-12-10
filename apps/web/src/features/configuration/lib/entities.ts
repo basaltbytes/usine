@@ -178,7 +178,7 @@ export const entityTemplate = (
     case "agent":
       return "---\nharness: codex\nmodel: gpt-6-astra\neffort: medium\n---\n\nComplete one repository task at a time. Follow the repository instructions, run the required checks, and record any blocker on the issue or pull request.\n";
     case "loop":
-      return `---\ntrigger:\n  on: issue\n  if: item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "ready-for-agent")\nagent: ${JSON.stringify(agent)}\n---\n\nComplete issue #{{ item.number }}: {{ item.title }}.\n`;
+      return `---\ntrigger:\n  on: github.issue\n  if: item.state == "OPEN" && item.labels.nodes.exists(label, label.name == "ready-for-agent")\nagent: ${JSON.stringify(agent)}\n---\n\nComplete issue #{{ item.number }}: {{ item.title }}.\n`;
     case "worker":
       return `name: ${JSON.stringify(identifier)}\nkind: local\nmax_concurrent_attempts: 1\n`;
     case "project":

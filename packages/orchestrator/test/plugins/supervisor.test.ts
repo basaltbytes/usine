@@ -1,0 +1,493 @@
+import { assert, describe, it } from "@effect/vitest";
+import { ItemKey } from "@usine/core/item";
+import { HostServiceName, StreamName } from "@usine/core/plugin";
+import { CurrentItem, RefreshHint, Sources } from "@usine/plugin/source";
+import { Context, DateTime, Deferred, Effect, Fiber, Layer, Option, Ref } from "effect";
+import { TestClock } from "effect/testing";
+import { hostService } from "../../src/plugins/host/services.ts";
+import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
+import { SourceFailures } from "../../src/plugins/source/failures.ts";
+import { lastHintAt, SourceStatus } from "../../src/plugins/source/status.ts";
+import {
+  instanceWith,
+  pingStream,
+  repository,
+  supervisedRuntime,
+  testPlugin,
+  testSource,
+} from "./support.ts";
+
+/** An optional host service that only the server lends. */
+class Pager extends Context.Service<Pager, { readonly page: string }>()(
+  "@usine/orchestrator/test/plugins/supervisor.test/Pager",
+) {}
+
+const pager = hostService("pager", Pager, { page: "on-call" });
+
+const failuresOf = (plugin: string) =>
+  SourceFailures.use(({ current }) => current).pipe(
+    Effect.map((failures) =>
+      failures.filter((failure) => failure.plugin === plugin).map(({ failure }) => failure),
+    ),
+  );
+
+/** Lets the forked plugins run until each waits on something. */
+const settle = Effect.gen(function* () {
+  for (let turn = 0; turn < 50; turn++) yield* Effect.yieldNow;
+});
+
+/** A plugin whose source completes `started` when its run starts, then runs forever. */
+const startingPlugin = (name: string, started: Deferred.Deferred<void>) =>
+  testPlugin(name, {
+    layer: Layer.succeed(Sources, {
+      source: Option.some(
+        testSource([StreamName.make(`${name}.ping`)], () =>
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+        ),
+      ),
+    }),
+  });
+
+describe("PluginSupervisor", () => {
+  it.effect(
+    "fails a plugin whose layer asks for an optional service it doesn't list, and starts the others",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const needy = testPlugin("needy", {
+          layer: Layer.effect(
+            Sources,
+            Effect.gen(function* () {
+              yield* Pager;
+              return { source: Option.none() };
+            }),
+          ),
+        });
+        const instance = yield* instanceWith([]);
+        const { layer } = supervisedRuntime([needy, startingPlugin("steady", started)], instance, [
+          pager,
+        ]);
+        yield* Effect.gen(function* () {
+          yield* Effect.forkScoped((yield* PluginSupervisor).run);
+          yield* Deferred.await(started);
+          yield* settle;
+          const [failure, ...others] = yield* failuresOf("needy");
+          assert.deepStrictEqual(others, []);
+          assert.strictEqual(failure?.code, "usine.plugin_service_undeclared");
+          assert.deepStrictEqual(failure?.data, { plugin: "needy", service: "pager" });
+          assert.match(
+            failure?.message ?? "",
+            /host service pager, which its manifest doesn't list/u,
+          );
+          const steadyFailures = yield* failuresOf("steady");
+          assert.deepStrictEqual(steadyFailures, []);
+        }).pipe(
+          // The server's own context has the service too, as it has GitHub's: only the plugin's
+          // `uses` lends it.
+          Effect.provide(layer.pipe(Layer.provideMerge(Layer.succeed(Pager)({ page: "server" })))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("lends a plugin the optional service it lists", () =>
+    Effect.gen(function* () {
+      const paged = yield* Deferred.make<string>();
+      const listing = testPlugin<Pager>("listing", {
+        uses: [HostServiceName.make("pager")],
+        layer: Layer.effect(
+          Sources,
+          Effect.gen(function* () {
+            const { page } = yield* Pager;
+            return {
+              source: Option.some(
+                testSource([StreamName.make("listing.ping")], () =>
+                  Deferred.succeed(paged, page).pipe(Effect.andThen(Effect.never)),
+                ),
+              ),
+            };
+          }),
+        ),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([listing], instance, [pager]);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        const page = yield* Deferred.await(paged);
+        assert.strictEqual(page, "on-call");
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("starts a source that dies again, with backoff, while another keeps delivering", () =>
+    Effect.gen(function* () {
+      const starts = yield* Ref.make(0);
+      const deliveries = yield* Ref.make(0);
+      const flaky = testPlugin("flaky", {
+        layer: Layer.succeed(Sources, {
+          source: Option.some(
+            testSource([StreamName.make("flaky.ping")], () =>
+              Ref.update(starts, (count) => count + 1).pipe(Effect.andThen(Effect.die("crashed"))),
+            ),
+          ),
+        }),
+      });
+      const steady = testPlugin("steady", {
+        layer: Layer.succeed(Sources, {
+          source: Option.some(
+            testSource([StreamName.make("steady.ping")], () =>
+              Ref.update(deliveries, (count) => count + 1).pipe(
+                Effect.andThen(Effect.sleep("1 second")),
+                Effect.forever,
+              ),
+            ),
+          ),
+        }),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([flaky, steady], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const firstStarts = yield* Ref.get(starts);
+        assert.strictEqual(firstStarts, 1);
+        const [failure] = yield* failuresOf("flaky");
+        assert.strictEqual(failure?.code, "usine.plugin_failed");
+        assert.deepStrictEqual(failure?.data, {
+          plugin: "flaky",
+          reason: "crashed",
+          retrySeconds: 1,
+        });
+
+        // The delays double: 1 second, then 2, then 4.
+        for (const [advance, expected] of [
+          [1, 2],
+          [1, 2],
+          [1, 3],
+          [3, 3],
+          [1, 4],
+        ] as const) {
+          yield* TestClock.adjust(`${advance} seconds`);
+          yield* settle;
+          const started = yield* Ref.get(starts);
+          assert.strictEqual(started, expected);
+        }
+        const delivered = yield* Ref.get(deliveries);
+        assert.isAtLeast(delivered, 8);
+        const steadyFailures = yield* failuresOf("steady");
+        assert.deepStrictEqual(steadyFailures, []);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  for (const hang of [
+    { case: "never returns", current: () => Effect.never },
+    {
+      case: "never returns and can't be interrupted",
+      current: () => Effect.uninterruptible(Effect.never),
+    },
+  ]) {
+    it.effect(`gives a typed timeout and reports a failure for a handler that ${hang.case}`, () =>
+      Effect.gen(function* () {
+        const hanging = testPlugin("hanging", {
+          streams: [{ ...pingStream("hanging.ping"), subject: "item" }],
+          layer: Layer.succeed(Sources, {
+            source: Option.some(
+              testSource([StreamName.make("hanging.ping")], () => Effect.never, {
+                current: Option.some(hang.current),
+              }),
+            ),
+          }),
+        });
+        const instance = yield* instanceWith([]);
+        const { layer } = supervisedRuntime([hanging], instance);
+        yield* Effect.gen(function* () {
+          yield* Effect.forkScoped((yield* PluginSupervisor).run);
+          yield* settle;
+          const sources = yield* TriggerSources;
+          const read = yield* sources
+            .current({
+              stream: StreamName.make("hanging.ping"),
+              repository,
+              item: ItemKey.make("hanging:1"),
+              observedAt: DateTime.makeUnsafe(0),
+            })
+            .pipe(Effect.flip, Effect.forkChild);
+          yield* settle;
+          yield* TestClock.adjust("5 seconds");
+          const error = yield* Fiber.join(read);
+          assert.strictEqual(error.reason, "timeout");
+          assert.strictEqual(error.handler, "current");
+          const [failure] = yield* failuresOf("hanging");
+          assert.strictEqual(failure?.code, "usine.plugin_handler_failed");
+          assert.deepStrictEqual(failure?.data, {
+            plugin: "hanging",
+            handler: "current",
+            reason: "it didn't answer within 5s",
+          });
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+    );
+  }
+
+  it.effect("doesn't start a plugin whose item stream has no current handler", () =>
+    Effect.gen(function* () {
+      const built = yield* Ref.make(0);
+      const partial = testPlugin("partial", {
+        streams: [{ ...pingStream("partial.ping"), subject: "item" }],
+        layer: Layer.effect(
+          Sources,
+          Ref.update(built, (count) => count + 1).pipe(
+            Effect.as({ source: Option.some(testSource([StreamName.make("partial.ping")])) }),
+          ),
+        ),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([partial], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const [failure] = yield* failuresOf("partial");
+        assert.strictEqual(failure?.code, "usine.plugin_refused");
+        assert.match(failure?.message ?? "", /no current handler/u);
+        yield* TestClock.adjust("10 minutes");
+        yield* settle;
+        const builds = yield* Ref.get(built);
+        assert.strictEqual(builds, 1);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+});
+
+/** Plugins that the supervisor refuses: the streams each declares, those its source serves, and why. */
+const refusals = [
+  {
+    case: "a labels stream whose source has no labels handler",
+    name: "unlabelled",
+    declared: [{ ...pingStream("unlabelled.ping"), labels: true }],
+    served: ["unlabelled.ping"],
+    reason: "its source has no labels handler, which the stream unlabelled.ping needs",
+  },
+  {
+    case: "a declared stream that no source serves",
+    name: "unserved",
+    declared: [pingStream("unserved.ping"), pingStream("unserved.pong")],
+    served: ["unserved.ping"],
+    reason: "it declares the stream unserved.pong, which no source serves",
+  },
+  {
+    case: "a served stream that the manifest doesn't declare",
+    name: "undeclared",
+    declared: [pingStream("undeclared.ping")],
+    served: ["undeclared.ping", "undeclared.pong"],
+    reason: "its source serves undeclared.pong, which its manifest doesn't declare",
+  },
+] as const;
+
+describe("PluginSupervisor refusals", () => {
+  for (const refusal of refusals) {
+    it.effect(`doesn't start a plugin with ${refusal.case}, and keeps it stopped`, () =>
+      Effect.gen(function* () {
+        const built = yield* Ref.make(0);
+        const plugin = testPlugin(refusal.name, {
+          streams: refusal.declared,
+          layer: Layer.effect(
+            Sources,
+            Ref.update(built, (count) => count + 1).pipe(
+              Effect.as({
+                source: Option.some(
+                  testSource(refusal.served.map((name) => StreamName.make(name))),
+                ),
+              }),
+            ),
+          ),
+        });
+        const instance = yield* instanceWith([]);
+        const { layer } = supervisedRuntime([plugin], instance);
+        yield* Effect.gen(function* () {
+          yield* Effect.forkScoped((yield* PluginSupervisor).run);
+          yield* settle;
+          const failures = yield* failuresOf(refusal.name);
+          assert.deepStrictEqual(
+            failures.map(({ code, data }) => [code, data]),
+            [["usine.plugin_refused", { plugin: refusal.name, reason: refusal.reason }]],
+          );
+          yield* TestClock.adjust("10 minutes");
+          yield* settle;
+          const builds = yield* Ref.get(built);
+          assert.strictEqual(builds, 1);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+    );
+  }
+});
+
+describe("PluginSupervisor restarts", () => {
+  it.effect(
+    "caps the restart delay at five minutes, and returns to one second after a stable run",
+    () =>
+      Effect.gen(function* () {
+        const starts = yield* Ref.make(0);
+        // The first 11 runs stop at once; the 12th runs for five minutes before it stops.
+        const flaky = testPlugin("flaky", {
+          layer: Layer.succeed(Sources, {
+            source: Option.some(
+              testSource([StreamName.make("flaky.ping")], () =>
+                Ref.updateAndGet(starts, (count) => count + 1).pipe(
+                  Effect.andThen((count) =>
+                    count === 12 ? Effect.sleep("5 minutes") : Effect.void,
+                  ),
+                  Effect.andThen(Effect.die("crashed")),
+                ),
+              ),
+            ),
+          }),
+        });
+        const instance = yield* instanceWith([]);
+        const { layer } = supervisedRuntime([flaky], instance);
+        const retrySeconds = failuresOf("flaky").pipe(
+          Effect.map((failures) => failures.map(({ data }) => data["retrySeconds"])),
+        );
+        yield* Effect.gen(function* () {
+          yield* Effect.forkScoped((yield* PluginSupervisor).run);
+          for (const delay of [1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300]) {
+            yield* settle;
+            const announced = yield* retrySeconds;
+            assert.deepStrictEqual(announced, [delay]);
+            yield* TestClock.adjust(`${delay} seconds`);
+          }
+          yield* settle;
+          const running = yield* Ref.get(starts);
+          assert.strictEqual(running, 12);
+          yield* TestClock.adjust("5 minutes");
+          yield* settle;
+          const afterStableRun = yield* retrySeconds;
+          assert.deepStrictEqual(afterStableRun, [1]);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("clears the stopped failure once the plugin starts again", () =>
+    Effect.gen(function* () {
+      const starts = yield* Ref.make(0);
+      const flaky = testPlugin("flaky", {
+        layer: Layer.succeed(Sources, {
+          source: Option.some(
+            testSource([StreamName.make("flaky.ping")], () =>
+              Ref.updateAndGet(starts, (count) => count + 1).pipe(
+                Effect.andThen((count) => (count === 1 ? Effect.die("crashed") : Effect.never)),
+              ),
+            ),
+          ),
+        }),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([flaky], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const stopped = yield* failuresOf("flaky");
+        assert.deepStrictEqual(
+          stopped.map(({ code }) => code),
+          ["usine.plugin_failed"],
+        );
+        yield* TestClock.adjust("1 second");
+        yield* settle;
+        const restarted = yield* Ref.get(starts);
+        assert.strictEqual(restarted, 2);
+        const running = yield* failuresOf("flaky");
+        assert.deepStrictEqual(running, []);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("clears a handler's failure once the handler answers again", () =>
+    Effect.gen(function* () {
+      const calls = yield* Ref.make(0);
+      const shaky = testPlugin("shaky", {
+        streams: [{ ...pingStream("shaky.ping"), subject: "item" }],
+        layer: Layer.succeed(Sources, {
+          source: Option.some(
+            testSource([StreamName.make("shaky.ping")], () => Effect.never, {
+              current: Option.some(() =>
+                Ref.updateAndGet(calls, (count) => count + 1).pipe(
+                  Effect.andThen((count) =>
+                    count === 1
+                      ? Effect.die("tool unreachable")
+                      : Effect.succeed(CurrentItem.Gone()),
+                  ),
+                ),
+              ),
+            }),
+          ),
+        }),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([shaky], instance);
+      const item = {
+        stream: StreamName.make("shaky.ping"),
+        repository,
+        item: ItemKey.make("shaky:1"),
+        observedAt: DateTime.makeUnsafe(0),
+      };
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const sources = yield* TriggerSources;
+        const error = yield* Effect.flip(sources.current(item));
+        assert.strictEqual(error.reason, "defect");
+        const failed = yield* failuresOf("shaky");
+        assert.deepStrictEqual(
+          failed.map(({ key, code, data }) => [key, code, data]),
+          [
+            [
+              "supervisor:handler:current",
+              "usine.plugin_handler_failed",
+              { plugin: "shaky", handler: "current", reason: "tool unreachable" },
+            ],
+          ],
+        );
+        const answer = yield* sources.current(item);
+        assert.strictEqual(answer._tag, "Gone");
+        const answered = yield* failuresOf("shaky");
+        assert.deepStrictEqual(answered, []);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("TriggerSources.refresh", () => {
+  it.effect("records the refresh as the plugin's last hint", () =>
+    Effect.gen(function* () {
+      const refreshed = yield* Ref.make(0);
+      const plugin = testPlugin("hinted", {
+        layer: Layer.succeed(Sources, {
+          source: Option.some(
+            testSource([StreamName.make("hinted.ping")], () => Effect.never, {
+              refresh: () => Ref.update(refreshed, (count) => count + 1),
+            }),
+          ),
+        }),
+      });
+      const instance = yield* instanceWith([]);
+      const { layer } = supervisedRuntime([plugin], instance);
+      yield* Effect.gen(function* () {
+        yield* Effect.forkScoped((yield* PluginSupervisor).run);
+        yield* settle;
+        const status = yield* SourceStatus;
+        const hintAt = status
+          .report(plugin.name)
+          .pipe(Effect.map((report) => Option.map(lastHintAt(report), DateTime.formatIso)));
+        const before = yield* hintAt;
+        assert.deepStrictEqual(before, Option.none());
+
+        yield* TestClock.adjust("1 minute");
+        const sources = yield* TriggerSources;
+        yield* sources.refresh(plugin.name, RefreshHint.Repository({ repository }));
+        const calls = yield* Ref.get(refreshed);
+        assert.strictEqual(calls, 1);
+        const after = yield* hintAt;
+        assert.deepStrictEqual(after, Option.some("1970-01-01T00:01:00.000Z"));
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+});

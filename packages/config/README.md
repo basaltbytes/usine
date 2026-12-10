@@ -36,8 +36,6 @@ The configuration store keeps each declaration as a `label` entity named `projec
 
 A label that the project of a lane or loop doesn't declare, in a lane source, a trigger's `label` or `without` list, a trigger expression string literal, or a loop's `labels`, including its outcomes, adds a non-blocking entry to `LoadedInstance.warnings`. Prompt prose isn't checked. A schedule loop with `labels` fails schema validation.
 
-An issue or pull request trigger (`IssueTrigger`, `PullRequestTrigger`) can set `label`, one name or a list of which the item needs one, and `without`, a list of which it needs none. Its `if` is optional when `label` is set; `triggerCondition` returns it as an `Option`. `triggerLabels` returns both lists, and `triggerLabelMatch` compares an item's label names with them, ignoring case, and says whether the item matched or which list rejected it. A schedule trigger with either list, a label in both lists, and a trigger with neither `label` nor `if` fail schema validation.
-
 Each project owns an ordered list of registered repositories and one lane map. A repository belongs to at most one project. A registered repository without a project has no board and runs no loops. Label lanes match by name in every member repository, and polling creates missing lane labels.
 
 For example:
@@ -74,6 +72,12 @@ Loops can set `labels` with the label changes that usine applies to the run's it
 
 A loop that still sets `outcome_labels` to a non-empty list, as authored or as stored, fails validation with `RETIRED_OUTCOME_LABELS_MESSAGE` (`@usine/config/parser`), which names `labels.outcomes`. The SQLite configuration store quarantines such a stored loop when it reads the configuration, so the other loops load. Parsing drops an empty `outcome_labels`, which earlier versions exported for every loop, with a warning, and the store removes an empty stored `outcomeLabels` in one recorded revision when it opens.
 
+## Streams and triggers
+
+A loop's trigger (`Trigger` in `/stream`) names the stream it listens to in `on`, such as `github.issue`, `github.pr`, or `schedule`. `if`, `label`, `without`, and `backfill` are the core's keys, and every other key of the trigger is a setting of the stream, which the trigger keeps in `settings` and writes back beside the core's keys. `label` is one name or a list of which the item needs one, and `without` a list of which it needs none; `triggerCondition` returns `if` as an `Option`, and `triggerLabelMatch` compares an item's label names with both lists, ignoring case, and says whether the item matched or which list rejected it. The earlier names `issue` and `pr` decode as `github.issue` and `github.pr` (`STREAM_ALIASES`), and encoding writes the new names.
+
+Parsing has two phases. The first checks the structure and the label lists of a loop with no registry: a label in both lists fails it. `parseLoopDraft`, `LoopFile`, and its JSON form use only this phase. The second runs in `ConfigParser`, whose layer requires `StreamCatalog`, the stream descriptors that loops can listen to (`StreamCatalog.make` fails with `DuplicateStreamError` for two descriptors with one name). It fails a loop on a stream that isn't in the catalog at `trigger.on`, listing the registered names, decodes the settings with the descriptor's schema, failing an extra key at `trigger.<key>`, and applies the descriptor's flags: `if` is required on a `condition: "required"` stream and `if` or `label` on an `unless-labels` one, `labels: false` refuses `label` and `without`, `subject: "none"` refuses `backfill`, and `loopKeys` and `pullRequest` decide where `labels`, `ci`, `check`, `labels.on_green`, and outcomes under a CI policy are allowed. CEL expressions are checked against the descriptor's environment and the core's `repo` (`loopEnvironment` in `/payload-slices`). The configuration store quarantines a stored loop on an unregistered stream, as the instance folder quarantines such a loop file.
+
 ## Settings and workers
 
 `settings.max_children` (default 4) limits the child sessions, sequential and concurrent, that one attempt can start. Without a `workers` key, the parser adds a local worker named `local` that runs one attempt at a time. A worker's `kind` (`local`, `exe.dev`, or `ssh`) selects its executor. An SSH worker's `container` (`WorkerContainer`) sets the image and the `cpus`, `memory_mib`, and `pids` limits of each attempt container; each limit is optional, and the executor derives an unset one from the machine at preflight. `shm_size_mib` and `tmpfs_size_mib` set the capacities of `/dev/shm` and `/tmp` in MiB. Each defaults to 2048 and is capped at the container memory limit. An SSH worker's `min_free_disk_gib` sets the free disk space in GiB that its machine needs before an attempt starts; the executor defaults it to 10, and `0` turns the check off.
@@ -95,7 +99,7 @@ A loop's optional `priority` (`LoopFile.priority`, `LoopPriority`) accepts a saf
 
 ## Imports
 
-Subpaths: `/factory` (settings and registry), `/board` (lanes), `/project` (project schema, loop scope, migration, and unique short-name resolution), `/label` (declared labels; label names come from `@usine/core/label`), `/loop`, `/trigger`, `/agent`, `/selector` (schema and matching), `/instance` (`LoadedInstance` and warnings), and `/file` (file paths and loading failures). Shared identities and agent personas come from `@usine/core`.
+Subpaths: `/factory` (settings and registry), `/board` (lanes), `/project` (project schema, loop scope, migration, and unique short-name resolution), `/label` (declared labels; label names come from `@usine/core/label`), `/loop`, `/stream` (the generic trigger and the stream catalog), `/agent`, `/selector` (schema and matching), `/instance` (`LoadedInstance` and warnings), and `/file` (file paths and loading failures). Shared identities and agent personas come from `@usine/core`.
 
 `InstanceFolder` (`/instance-folder`) and `ConfigParser` (`/parser`) are Effect services. `InstanceFolder.layer` needs `FileSystem.FileSystem` and `Path.Path`; `ConfigParser.layer` needs `ExpressionEngine` from `@usine/expression/expression-engine`.
 
@@ -139,7 +143,7 @@ Loop form drafts use `parseConfigurationForm` and `validateConfigurationForm` fr
 
 ## Schemas owned by `@usine/core`
 
-The schemas that clients read are declared in `@usine/core`, and this package re-exports them from their former subpaths: the lane vocabulary (`LaneName`, `LaneItemState`, `LaneSource`, `SettledItemState`) and `Project` with `Lanes` from `/board` and `/project`; `ConfigurationEntityKey`, `ConfigurationEntityId`, `ConfigurationEntityKind`, and `ConfigurationRevisionNumber` from `/configuration`; `ConfigFileError`, `ConfigProblem`, `FileStage`, and `InstancePath` from `/file`; `LoopFileName`, `PriorityValue`, `LoopApproval`, `LoopPriority`, and `PromptTemplate` from `/loop`; `Stream`, `Cron`, and `TimeZone` from `/trigger`; `RegistryTag` and `WebPages` from `/factory`; and `DeclaredLabel`, `DeclaredLabels`, and `GitHubLabelColor` from `/label`.
+The schemas that clients read are declared in `@usine/core`, and this package re-exports them from their former subpaths: the lane vocabulary (`LaneName`, `LaneItemState`, `LaneSource`, `SettledItemState`) and `Project` with `Lanes` from `/board` and `/project`; `ConfigurationEntityKey`, `ConfigurationEntityId`, `ConfigurationEntityKind`, and `ConfigurationRevisionNumber` from `/configuration`; `ConfigFileError`, `ConfigProblem`, `FileStage`, and `InstancePath` from `/file`; `LoopFileName`, `PriorityValue`, `LoopApproval`, `LoopPriority`, and `PromptTemplate` from `/loop`; `RegistryTag` and `WebPages` from `/factory`; and `DeclaredLabel`, `DeclaredLabels`, and `GitHubLabelColor` from `/label`.
 
 ## Project migration
 

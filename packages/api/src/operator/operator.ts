@@ -81,7 +81,7 @@ import { RunBriefView, RunTextPageView, RunTextPart, RunTranscriptPageView } fro
 import { RunGitHubChangesView } from "../run/github-changes.ts";
 import { TaskView } from "../task/task.ts";
 import { ItemView } from "../task/item.ts";
-import { ConfigurationView } from "../configuration/view.ts";
+import { ConfigurationView, StreamView } from "../configuration/view.ts";
 import { ConfigurationSummaryView } from "../configuration/summary.ts";
 import { DeskView } from "../desk.ts";
 import { RunStatisticsView, StatisticsView, StatisticsWindow } from "../statistics.ts";
@@ -902,6 +902,8 @@ export const OperatorApi = operatorApi.add(
           supervisorHarnesses: Schema.Array(Harness),
           efforts: Schema.Array(Effort),
           pools: Schema.Array(PoolDescriptor),
+          /** The streams that loops can listen to, in registration order. */
+          streams: Schema.Array(StreamView),
         }),
       })
         .annotate(OpenApi.Summary, "List configuration capabilities")

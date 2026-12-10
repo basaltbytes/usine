@@ -8,12 +8,14 @@ import type {
   NeedView,
   ProviderCapacityNeed,
   RunFailureNeed,
+  SourceFailureNeed,
   UnresponsiveWorkerNeed,
 } from "@usine/api/needs";
 import { accessProblemCopy } from "~/lib/github-access";
 import { DateTime, Match, Option } from "effect";
 import { timestampLabel } from "~/lib/strings";
 import { failureMessage, failureReason } from "~/lib/runs/strings";
+import { previewText } from "~/lib/runs/transcript/document/text";
 import { workerPausedDetail } from "~/lib/workers/strings";
 
 export interface NeedCopy {
@@ -33,6 +35,17 @@ const credentialPlace = (holder: ProviderCapacityNeed["group"]["holder"]): strin
     Worker: ({ worker }) => `on ${worker}`,
     Gateway: ({ destination }) => `through gateway ${destination}`,
   });
+
+/** Returns a sentence that the server built as Markdown, as plain text on one line. */
+const messageText = (message: string): string =>
+  previewText(message).replaceAll(/\\([!-/:-@[-`{-~])/gu, "$1");
+
+/** Names a source failure's severity beside its icon, so that colour is never the only signal. */
+export const severityLabel = {
+  information: "Information",
+  warning: "Warning",
+  error: "Error",
+} as const satisfies Record<SourceFailureNeed["failure"]["severity"], string>;
 
 /** Returns a need's title and detail; `harnessLabel` names the harnesses they mention. */
 export const needCopy = (need: NeedView, harnessLabel: (id: Harness) => string): NeedCopy =>
@@ -118,26 +131,10 @@ export const needCopy = (need: NeedView, harnessLabel: (id: Harness) => string):
       repository: failure.repository,
       runId: null,
     }),
-    PollFailureNeed: ({ failure }) => ({
-      title: failure.errorTag,
-      detail: failure.message,
-      repository: failure.repository,
-      runId: null,
-    }),
-    PreflightFindingNeed: ({ finding }) => ({
-      title: "Label preflight failed",
-      detail: `${finding.label}: ${finding.message}`,
-      repository: finding.repository,
-      runId: null,
-    }),
-    ScheduleFailureNeed: ({ failure }) => ({
-      title: Match.valueTags(failure, {
-        ScheduleTickFailure: ({ errorTag }) => errorTag,
-        ScheduleAgentFailure: ({ loop }) => `${loop}: agent not loaded`,
-        ScheduleCronFailure: ({ loop }) => `${loop}: schedule not computed`,
-      }),
-      detail: failure.message,
-      repository: failure._tag === "ScheduleTickFailure" ? failure.repository : null,
+    SourceFailureNeed: ({ failure }) => ({
+      title: failure.title,
+      detail: messageText(failure.message),
+      repository: Option.getOrNull(failure.repository),
       runId: null,
     }),
     ConfigFileNeed: ({ kind, error }) => ({
@@ -239,9 +236,7 @@ export const needKindLabel = {
   UnresponsiveWorkerNeed: "Unresponsive worker",
   RunFailureNeed: "Run failed",
   BoardProjectionNeed: "Board item unavailable",
-  PollFailureNeed: "Poll failed",
-  PreflightFindingNeed: "Label preflight failed",
-  ScheduleFailureNeed: "Schedule failed",
+  SourceFailureNeed: "Source failed",
   ConfigFileNeed: "Configuration file not loaded",
   UnconfirmedStopNeed: "Parent task not stopped",
 } satisfies Record<NeedView["_tag"], string>;

@@ -61,13 +61,13 @@ import {
   configurationEntities,
 } from "@usine/config/configuration";
 import { memoryConfigurationLayer } from "@usine/config/memory";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { ProviderLogins } from "../src/providers/control.ts";
 import { ProviderLoginRunner } from "../src/providers/runner.ts";
 import { ProviderTargets } from "../src/providers/targets.ts";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { LoginSecret, providerEntry, StaticKey } from "@usine/gateway/credentials";
 import type { ProviderTarget } from "@usine/api/providers";
+import { celWithStreams } from "./streams.ts";
 
 /** Returns the command's arguments with any `Redacted` value revealed. */
 const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
@@ -121,7 +121,7 @@ it.live(
           ).pipe(Layer.provide(Layer.succeed(GatewaySettings, settings))),
         );
         const { admin } = Context.get(gateway, GatewayAddresses);
-        const parserLayer = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+        const parserLayer = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
         const storeContext = yield* Layer.build(
           memoryConfigurationLayer.pipe(Layer.provideMerge(parserLayer)),
         );
@@ -613,7 +613,7 @@ it.live("manages ChatGPT on a local host without Claude Code", () =>
   ).pipe(
     Effect.provide(
       memoryConfigurationLayer.pipe(
-        Layer.provide(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
+        Layer.provide(ConfigParser.layer.pipe(Layer.provide(celWithStreams))),
         Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
       ),
     ),
@@ -677,7 +677,7 @@ it.live("logs local provider availability changes once at info across repeated p
   ).pipe(
     Effect.provide(
       memoryConfigurationLayer.pipe(
-        Layer.provide(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
+        Layer.provide(ConfigParser.layer.pipe(Layer.provide(celWithStreams))),
         Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
       ),
     ),
@@ -785,7 +785,7 @@ workers:
     ).pipe(
       Effect.provide(
         memoryConfigurationLayer.pipe(
-          Layer.provideMerge(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
+          Layer.provideMerge(ConfigParser.layer.pipe(Layer.provide(celWithStreams))),
           Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
         ),
       ),

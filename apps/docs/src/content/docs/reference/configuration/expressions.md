@@ -23,7 +23,7 @@ The managed repository that the item or tick belongs to.
 | `repo.owner` | string | Repository owner. |
 | `repo.url` | string | `https://github.com/<owner>/<name>`. |
 
-### `item` for `on: issue`
+### `item` for `on: github.issue`
 
 Fields marked nullable can be `null` on a given item; see [Nullable fields](#nullable-fields).
 
@@ -54,7 +54,7 @@ Fields marked nullable can be `null` on a given item; see [Nullable fields](#nul
 | `closedByPullRequestsReferences.totalCount` | int | | Number of closing pull request references. |
 | `closedByPullRequestsReferences.nodes[]` | list | | First 10 closing pull requests: `number`, `state`, `isDraft`, `url`. |
 
-### `item` for `on: pr`
+### `item` for `on: github.pr`
 
 | Field | Type | Nullable | Description |
 | --- | --- | --- | --- |
@@ -72,7 +72,7 @@ Fields marked nullable can be `null` on a given item; see [Nullable fields](#nul
 | `baseRefName` | string | | Target branch name. |
 | `baseRefOid` | string | yes | Target branch commit SHA (`null` on older stored payloads; check `item.baseRefOid != null`). |
 | `headRefName` | string | | Source branch name. |
-| `headRefOid` | string | | Head commit SHA (`pr` attempts start at this commit). |
+| `headRefOid` | string | | Head commit SHA (`github.pr` attempts start at this commit). |
 | `additions` | int | | Added lines. |
 | `deletions` | int | | Removed lines. |
 | `changedFiles` | int | | Changed file count. |

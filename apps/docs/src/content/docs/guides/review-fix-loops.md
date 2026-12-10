@@ -13,7 +13,7 @@ Connect a review loop and a fix loop using declared project labels, and let usin
 
 ## Procedure
 
-1. Open **Loops** under your project and create a `review-pr` loop on the **Pull requests** stream using agent `reviewer` and **Read** permissions. Add `ready-for-review` under **Starts on items with** and set the CEL condition to:
+1. Open **Loops** under your project and create a `review-pr` loop on the **Pull request** stream using agent `reviewer` and **Read** permissions. Add `ready-for-review` under **Starts on items with** and set the CEL condition to:
 
    ```cel
    item.state == "OPEN" && !item.isDraft
@@ -43,7 +43,7 @@ Connect a review loop and a fix loop using declared project labels, and let usin
 
    Because the GitHub App uses a shared identity, agent reviews do not grant independent GitHub approvals.
 
-4. Create an `act-on-findings` loop on the **Pull requests** stream with agent `developer` and **Write** permissions. Add `agent-review-findings` under **Starts on items with**, set the CEL condition to `item.state == "OPEN" && !item.isDraft`, and instruct the agent to check out `{{ item.headRefName }}`, resolve findings or merge conflicts, run local checks, and push (reporting operator decisions with `[usine:question]`).
+4. Create an `act-on-findings` loop on the **Pull request** stream with agent `developer` and **Write** permissions. Add `agent-review-findings` under **Starts on items with**, set the CEL condition to `item.state == "OPEN" && !item.isDraft`, and instruct the agent to check out `{{ item.headRefName }}`, resolve findings or merge conflicts, run local checks, and push (reporting operator decisions with `[usine:question]`).
 5. Under **More settings** in the Flow view drawer, enable **Wait for CI after the agent pushes**, set **Fix loop** to `<project>/act-on-findings`, set **Timeout, minutes** to `30` (`timeout_seconds: 1800`), and keep a finite **Cycle limit** (such as `3`) on both loops.
 6. Under **Label changes** for `act-on-findings`, configure **CI passes** (`labels.on_green`) and an outcome for attempts that push no commit:
 
@@ -104,7 +104,7 @@ A walkthrough loop generates a [balade](https://balade.dev) walkthrough for each
          remove: [agent-review-findings]
    ```
 
-3. Create a `walkthrough` loop on the **Pull requests** stream with agent `developer`, **Read** permissions, `check: usine/walkthrough`, start label `needs-walkthrough`, and this condition (omitting `item.state == "OPEN"` so pull requests merged before the run starts still receive a walkthrough):
+3. Create a `walkthrough` loop on the **Pull request** stream with agent `developer`, **Read** permissions, `check: usine/walkthrough`, start label `needs-walkthrough`, and this condition (omitting `item.state == "OPEN"` so pull requests merged before the run starts still receive a walkthrough):
 
    ```cel
    !item.isDraft && item.changedFiles > 0

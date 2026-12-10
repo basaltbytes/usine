@@ -4,7 +4,7 @@ import { CommitRangeFilesQuery, PullRequestFilesQuery } from "@usine/github/file
 import type { ProviderLogins } from "./providers/control.ts";
 import { catalog, harnessPresentations } from "@usine/agents/harness";
 import { supervisorHarnesses } from "@usine/config/instance";
-import { configurationSummary, pageOf } from "@usine/orchestrator/operator";
+import { configurationSummary, pageOf, streamView } from "@usine/orchestrator/operator";
 import { ItemEntryCursor } from "@usine/api/task";
 import type { ItemNumber } from "@usine/core/item";
 import {
@@ -37,6 +37,7 @@ import { ceilingAdmits } from "./auth/model.ts";
 import { mcpRoutes } from "./mcp/http.ts";
 import { EFFORTS } from "@usine/core/agent/brain";
 import { BillingPools } from "@usine/core/agent/pool";
+import { StreamCatalog } from "@usine/config/stream";
 import { GitHubIdentity } from "@usine/github/identity";
 import { GitHubPolling } from "@usine/github/polling";
 import { configurationRepositories, configurationLabels } from "./configuration/catalog.ts";
@@ -347,6 +348,7 @@ const handlers = HttpApiBuilder.group(
   Effect.fn(function* (routes) {
     const changes = yield* Changes;
     const pools = yield* BillingPools;
+    const streams = yield* StreamCatalog;
     return routes
       .handleRaw("changes", () =>
         Effect.gen(function* () {
@@ -697,6 +699,7 @@ const handlers = HttpApiBuilder.group(
           supervisorHarnesses: supervisorHarnesses(catalog),
           efforts: EFFORTS,
           pools,
+          streams: streams.streams.map(streamView),
         }),
       )
       .handle("configurationRepositories", () => configurationRepositories())

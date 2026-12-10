@@ -30,6 +30,7 @@ import {
   PoolLimitNeed,
   ProviderCapacityNeed,
   RunFailureNeed,
+  SourceFailureNeed,
   UnconfiguredWorkerNeed,
   UnresponsiveWorkerNeed,
   UnconfirmedStopNeed,
@@ -47,6 +48,7 @@ import { Harness, ModelId } from "@usine/core/agent/brain";
 import { harnessPresentations } from "@usine/agents/harness";
 import { fixRunStatus, labelChangeFailureStatus, needCopy } from "~/lib/needs-you/strings";
 import { GitHubLabelName } from "@usine/core/label";
+import { PluginName, SourceFailure } from "@usine/core/plugin";
 
 /** Returns a harness's label from the catalog, as the capabilities serve it. */
 const harnessLabel = (id: Harness): string =>
@@ -401,5 +403,32 @@ describe("GitHub access copy in Needs attention", () => {
     assert.include(copy.detail, "The last 3 checks of the GitHub App's access failed");
     assert.include(copy.detail, "list-installations: GitHub returned HTTP status 502. usine");
     assert.strictEqual(copy.repository, null);
+  });
+});
+
+describe("source failure copy in Needs attention", () => {
+  it("shows the title the server built and the sentence as plain text on the row", () => {
+    const need = SourceFailureNeed.make({
+      id: "source-failure:usine:evaluation:plan:github:acme/app:28",
+      source: PluginName.make("usine"),
+      failure: SourceFailure.make({
+        key: "evaluation:plan:github:acme/app:28",
+        code: "usine.loop_evaluation_failed",
+        data: {},
+        severity: "error",
+        title: "Loop evaluation failed",
+        message: 'Loop "plan": if: failed on issue \\#28: No such key: **title\\_text**',
+        repository: Option.some(RepositoryName.make("acme/app")),
+        loop: Option.some(LoopName.make("plan")),
+        repairs: [],
+        cause: Option.none(),
+      }),
+    });
+    assert.deepStrictEqual(needCopy(need, harnessLabel), {
+      title: "Loop evaluation failed",
+      detail: 'Loop "plan": if: failed on issue #28: No such key: title_text',
+      repository: RepositoryName.make("acme/app"),
+      runId: null,
+    });
   });
 });

@@ -416,7 +416,7 @@ const boardProject = () =>
 const loop = (name: string, paused: boolean) =>
   LoopView.make({
     name: LoopName.make(name),
-    trigger: name === "implement" ? "issue" : "pr",
+    trigger: name === "implement" ? "github.issue" : "github.pr",
     agent: AgentName.make(name === "review" ? "reviewer" : "developer"),
     paused,
   });

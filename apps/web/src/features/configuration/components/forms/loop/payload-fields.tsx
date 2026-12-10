@@ -1,5 +1,5 @@
 import { useState, type RefObject } from "react";
-import type { Stream } from "@usine/core/trigger";
+import type { Environment } from "@usine/core/expression";
 import {
   Command,
   CommandEmpty,
@@ -15,12 +15,12 @@ import { payloadGroups } from "./completion";
 const copy = loopFormCopy.fields;
 
 type FieldListProps = {
-  readonly stream: Stream;
+  readonly environment: Environment | undefined;
   readonly prefix: string;
   readonly onChoose: (field: string) => void;
 };
 
-const FieldList = ({ stream, prefix, onChoose }: FieldListProps) => {
+const FieldList = ({ environment, prefix, onChoose }: FieldListProps) => {
   const [search, setSearch] = useState(prefix);
   return (
     <Command variant="embedded">
@@ -33,15 +33,17 @@ const FieldList = ({ stream, prefix, onChoose }: FieldListProps) => {
       />
       <CommandList className="max-h-64">
         <CommandEmpty variant="compact">{copy.none}</CommandEmpty>
-        {payloadGroups(stream).map(({ heading, fields }) => (
-          <CommandGroup key={heading} heading={heading}>
-            {fields.map((field) => (
-              <CommandItem key={field} value={field} size="code" onSelect={() => onChoose(field)}>
-                {field}
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        ))}
+        {(environment === undefined ? [] : payloadGroups(environment)).map(
+          ({ heading, fields }) => (
+            <CommandGroup key={heading} heading={heading}>
+              {fields.map((field) => (
+                <CommandItem key={field} value={field} size="code" onSelect={() => onChoose(field)}>
+                  {field}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ),
+        )}
       </CommandList>
     </Command>
   );
@@ -49,7 +51,8 @@ const FieldList = ({ stream, prefix, onChoose }: FieldListProps) => {
 
 type PayloadFieldsHintProps = {
   readonly id?: string;
-  readonly stream: Stream;
+  /** The CEL environment of the loop's stream, or `undefined` until the streams load. */
+  readonly environment: Environment | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   /** The path before the cursor; the list opens filtered by it. */
@@ -63,11 +66,11 @@ type PayloadFieldsHintProps = {
 
 /**
  * The hint under a field that takes payload fields. The word "field" opens the fields of the
- * stream, searchable and grouped by object, and a choice is inserted at the cursor.
+ * environment, searchable and grouped by object, and a choice is inserted at the cursor.
  */
 export const PayloadFieldsHint = ({
   id,
-  stream,
+  environment,
   open,
   onOpenChange,
   prefix,
@@ -90,7 +93,7 @@ export const PayloadFieldsHint = ({
         {copy.field}
       </PopoverTrigger>
       <PopoverContent variant="flush" align="start" className="w-80" finalFocus={editor}>
-        <FieldList stream={stream} prefix={prefix} onChoose={onChoose} />
+        <FieldList environment={environment} prefix={prefix} onChoose={onChoose} />
       </PopoverContent>
     </Popover>{" "}
     {copy.after}

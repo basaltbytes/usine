@@ -77,10 +77,7 @@ export const needRepositories = (need: NeedView) =>
     UnconfirmedStopNeed: ({ repository }) => [repository],
     CycleBudgetNeed: ({ ask }) => [ask.repository],
     BoardProjectionNeed: ({ failure }) => [failure.repository],
-    PollFailureNeed: ({ failure }) => [failure.repository],
-    PreflightFindingNeed: ({ finding }) => [finding.repository],
-    ScheduleFailureNeed: ({ failure }) =>
-      failure._tag === "ScheduleTickFailure" ? [failure.repository] : [],
+    SourceFailureNeed: ({ failure }) => Option.toArray(failure.repository),
     ConfigFileNeed: () => [],
     UnconfiguredWorkerNeed: () => [],
     WorkerPreflightNeed: () => [],

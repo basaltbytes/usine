@@ -1,7 +1,6 @@
 import { LoopLabelWriter } from "@usine/engine/loop-labels";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { UsineConfig } from "@usine/config/factory";
 import { Agent, AgentPersona, AgentName } from "@usine/core/agent";
@@ -30,6 +29,7 @@ import { fixedConfigLayer } from "../support/current-instance.ts";
 import { testAppLayer } from "../support/github-app.ts";
 import { alwaysHoldsLayer } from "../support/polling.ts";
 import { catalogPools } from "../support/pools.ts";
+import { celWithSources } from "../support/sources.ts";
 
 /**
  * Returns windows where `attemptId` is the only Attempt of its Agent on the Item, open since before
@@ -232,7 +232,7 @@ export const localRuntime = (
         Layer.provide(catalogPools),
         Layer.provide(
           stepExecutorLayer(configuration, []).pipe(
-            Layer.provide(MarcbachmannCelLayer),
+            Layer.provide(celWithSources),
             Layer.provide(
               localExecutorLayer({
                 instanceDirectory: instance,

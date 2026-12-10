@@ -35,7 +35,8 @@ import { RunFailureAsk } from "~/components/needs-you/run-failure-ask";
 import { NeedItem } from "~/components/needs-you/need-item";
 import { UnconfiguredWorkerAsk } from "~/components/needs-you/unconfigured-worker-ask";
 import { GitHubAccessAsk } from "~/components/needs-you/github-access-ask";
-import { PollFailureAsk } from "~/components/needs-you/poll-failure-ask";
+import { GitHubTokenAsk } from "~/components/needs-you/github-token-ask";
+import { SourceFailureAsk } from "~/components/needs-you/source-failure-ask";
 import { useHarnessLabel } from "~/lib/configuration/capabilities";
 
 type ApprovalAskProps = {
@@ -148,9 +149,10 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
     case "GitHubAccessNeed":
     case "GitHubAccessCheckFailedNeed":
       return <GitHubAccessAsk need={need} dismiss={dismiss} />;
-    case "PollFailureNeed":
     case "GitHubTokenNeed":
-      return <PollFailureAsk need={need} dismiss={dismiss} />;
+      return <GitHubTokenAsk need={need} dismiss={dismiss} />;
+    case "SourceFailureNeed":
+      return <SourceFailureAsk need={need} dismiss={dismiss} />;
     case "WebhookSilenceNeed":
     case "CheckRunsWithheldNeed":
     case "ProviderCapacityNeed":

@@ -33,6 +33,8 @@ type NeedItemProps = {
   readonly error?: string | null;
   readonly since?: string;
   readonly description?: string | null;
+  /** Shown before the title of an entry without an item, such as a severity icon. */
+  readonly icon?: ReactNode;
 };
 
 export const NeedItem = ({
@@ -47,6 +49,7 @@ export const NeedItem = ({
   error,
   since,
   description,
+  icon,
 }: NeedItemProps) => {
   const overview = useOverview();
   const now = useNow(15_000);
@@ -70,9 +73,12 @@ export const NeedItem = ({
       <div className="flex min-w-0 items-center gap-2">
         <div className="min-w-0 flex-1">
           {subject === undefined ? (
-            <TextTooltip text={`${copy.title}: ${copy.detail}`}>
-              <p className="truncate font-medium">{title}</p>
-            </TextTooltip>
+            <div className="flex min-w-0 items-center gap-1.5">
+              {icon}
+              <TextTooltip text={`${copy.title}: ${copy.detail}`}>
+                <p className="truncate font-medium">{title}</p>
+              </TextTooltip>
+            </div>
           ) : (
             <a
               href={subject.url}

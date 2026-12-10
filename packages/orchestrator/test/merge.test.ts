@@ -17,13 +17,14 @@ import { RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import type { PullRequestMergeRecord } from "@usine/engine/pull-request-merges";
 import { GitHubMergeRefusedError, GitHubMerges, MergeCandidate } from "@usine/github/merge";
-import type { ChangedItem } from "@usine/github/polling";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Result, Schema } from "effect";
 import { PullRequestMerge } from "@usine/api/task";
 import { mergeDecision, mergeMethod } from "../src/operator/merge/decision.ts";
 import { PullRequestMerger } from "../src/operator/merge/merger.ts";
 import { TaskReader } from "../src/operator/task/task.ts";
-import { PollingTriggers } from "../src/polling-triggers.ts";
+import { RefreshHint } from "@usine/plugin/source";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
+import { refreshingSourcesLayer } from "./support/sources.ts";
 import { memoryMergeRecords } from "./support/merges.ts";
 import { noStepOutputs } from "./support/step-outputs.ts";
 import {
@@ -153,7 +154,7 @@ const withMerger = <A, E>(
     const records: Array<PullRequestMergeRecord> = [];
     const merges: Array<{ readonly head: CommitSha; readonly method: MergeMethod }> = [];
     const deleted: Array<{ readonly branch: string; readonly head: CommitSha }> = [];
-    const hints: Array<ChangedItem> = [];
+    const hints: Array<RefreshHint> = [];
     const github = Layer.succeed(GitHubMerges)({
       candidate: () => Effect.succeed(fixture.candidate),
       merge: (_repository, _number, mergedHead, method) =>
@@ -171,16 +172,11 @@ const withMerger = <A, E>(
       deleteBranch: (_repository, branch, tip) =>
         Effect.sync(() => deleted.push({ branch, head: tip })).pipe(Effect.as(true)),
     });
-    const polling = Layer.succeed(PollingTriggers)({
-      lastHint: Effect.succeedNone,
-      hint: (_repository, item) =>
-        Effect.sync(() => {
-          if (item !== undefined) hints.push(item);
-        }),
-      poll: () => Effect.die("unused"),
-      run: () => Effect.never,
-      latest: Effect.succeedNone,
-    });
+    const polling = refreshingSourcesLayer((_stream, hint) =>
+      Effect.sync(() => {
+        hints.push(hint);
+      }),
+    );
     const reads = taskReads(
       requested,
       [],
@@ -229,10 +225,9 @@ describe("PullRequestMerger", () => {
           records.map(({ pullRequest, mergedBy, commit }) => ({ pullRequest, mergedBy, commit })),
           [{ pullRequest, mergedBy: "octocat", commit: merged }],
         );
-        assert.deepStrictEqual(
-          hints.map(({ number }) => number),
-          [pullRequest],
-        );
+        assert.deepStrictEqual(hints, [
+          RefreshHint.Item({ repository, item: gitHubItemKey(repository, pullRequest) }),
+        ]);
       }),
   );
 

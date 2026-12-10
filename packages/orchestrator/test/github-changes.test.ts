@@ -36,7 +36,7 @@ import { DateTime, Effect, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { RunGitHubChanges } from "../src/operator/github-changes/github-changes.ts";
 import type { RunGitHubChangesView } from "@usine/api/run";
-import { gitHubItemKey } from "../src/polling/repository-sync.ts";
+import { gitHubItemKey } from "../src/plugins/bundled/github/polling/repository-sync.ts";
 
 const appActor = BotLogin.make("usine-test[bot]");
 const exeActor = BotLogin.make("exe-dev-github-integration[bot]");

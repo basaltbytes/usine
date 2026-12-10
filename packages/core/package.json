@@ -214,6 +214,22 @@
     "./pull-request": {
       "types": "./dist/pull-request.d.ts",
       "default": "./dist/pull-request.js"
+    },
+    "./plugin": {
+      "types": "./dist/plugin.d.ts",
+      "default": "./dist/plugin.js"
+    },
+    "./factory-event": {
+      "types": "./dist/factory-event.d.ts",
+      "default": "./dist/factory-event.js"
+    },
+    "./cursor": {
+      "types": "./dist/cursor.d.ts",
+      "default": "./dist/cursor.js"
+    },
+    "./message": {
+      "types": "./dist/message.d.ts",
+      "default": "./dist/message.js"
     }
   },
   "publishConfig": {
@@ -223,6 +239,10 @@
     "build": "tsc -b",
     "check": "effect-tsgo tsc -p tsconfig.check.json",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@formatjs/icu-messageformat-parser": "catalog:",
+    "intl-messageformat": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

@@ -19,8 +19,12 @@ import { timedStep } from "@usine/orchestrator/current-instance";
 import { SqlClient } from "effect/sql";
 import { configurationLoopControlLayer } from "./store.ts";
 import { Effect, FileSystem, Layer, Option } from "effect";
+import { bundledPluginRegistry } from "@usine/orchestrator/runtime";
 
-const parser = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
+const parser = ConfigParser.layer.pipe(
+  Layer.provide(MarcbachmannCelLayer),
+  Layer.provide(bundledPluginRegistry),
+);
 
 const controlledStore = configurationLoopControlLayer.pipe(
   Layer.provide(sqliteConfigurationLayer),

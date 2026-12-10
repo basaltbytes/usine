@@ -9,7 +9,7 @@ import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { OperationCeilingChange, OperationId, TokenName } from "../../src/auth/model.ts";
 import { Operator } from "@usine/orchestrator/operator";
 import { apiRoutes } from "../../src/http.ts";
-import { catalogPools } from "../../../../packages/orchestrator/test/support/pools.ts";
+import { apiCatalogs } from "../streams.ts";
 import { ProviderLogins } from "../../src/providers/control.ts";
 import { Setup } from "../../src/setup/control.ts";
 import { ServerUpgrades } from "../../src/upgrade/control.ts";
@@ -63,7 +63,7 @@ const fixture = Effect.gen(function* () {
   });
   const routes = Layer.mergeAll(
     apiRoutes.pipe(
-      Layer.provide(catalogPools),
+      Layer.provide(apiCatalogs),
       Layer.provide(Layer.succeed(ChangeBus, bus)),
       Layer.provide(authenticated.guard.layer),
     ),

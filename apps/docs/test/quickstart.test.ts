@@ -6,6 +6,7 @@ import { ConfigurationFolder } from "@usine/config/folder-codec";
 import { ConfigParser } from "@usine/config/parser";
 import { InstanceDirectory } from "@usine/core/instance";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
+import { bundledStreamCatalog } from "@usine/orchestrator/plugins/bundled";
 import { Effect, FileSystem, Layer } from "effect";
 import {
   developerAgent,
@@ -19,7 +20,9 @@ const example = InstanceDirectory.make(
   fileURLToPath(new URL("../../../examples/essential", import.meta.url)),
 );
 const folderLayer = ConfigurationFolder.layer.pipe(
-  Layer.provide(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
+  Layer.provide(
+    ConfigParser.layer.pipe(Layer.provide(Layer.merge(MarcbachmannCelLayer, bundledStreamCatalog))),
+  ),
   Layer.provide(NodeServices.layer),
 );
 

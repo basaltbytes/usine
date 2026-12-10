@@ -9,7 +9,6 @@ import { InstanceDirectory, InstanceId } from "@usine/core/instance";
 import { ConfigurationStore } from "@usine/config/configuration";
 import { memoryConfigurationLayer } from "@usine/config/memory";
 import { ConfigParser } from "@usine/config/parser";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { AppCredentials, AppId, GitHubApp, PrivateKey } from "@usine/github/github-app";
 import { GitHubAccessInspector } from "@usine/github/diagnosis";
 import { ActingMember, OperatorLogin } from "@usine/core/operator";
@@ -50,6 +49,7 @@ import { fixedInstanceLayer } from "./support/current-instance.ts";
 import { alwaysHoldsLayer } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
 import { instance as fixtureInstance, walkthrough } from "./support/task.ts";
+import { celWithStreams } from "./support/streams.ts";
 
 const STOP = "the runtime stops at its first read of the instance";
 
@@ -197,7 +197,7 @@ it.live("keeps a member's walkthrough review marks in the runtime database acros
             Layer.provide(fixedInstanceLayer(loaded)),
             Layer.provide(catalogPools),
             Layer.provide(memoryConfigurationLayer),
-            Layer.provide(ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer))),
+            Layer.provide(ConfigParser.layer.pipe(Layer.provide(celWithStreams))),
           ),
         ),
       );

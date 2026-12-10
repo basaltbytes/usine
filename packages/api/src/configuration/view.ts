@@ -1,5 +1,4 @@
 import { Source } from "@usine/core/expression";
-import { Cron, TimeZone, Stream } from "@usine/core/trigger";
 import { WebPages, ConfigFileError, InstancePath } from "@usine/core/configuration";
 import { LaneItemState, LaneName, Project } from "@usine/core/project";
 import { CheckRunName } from "@usine/core/check-run";
@@ -42,6 +41,7 @@ import { GitHubLabelName } from "@usine/core/label";
 import { type Brand, Effect, Schema } from "effect";
 import { LabelPreflightFinding } from "../needs/label-preflight.ts";
 import { MachineView, ProvisionerView, ProvisioningPauseView } from "../workers.ts";
+import { StreamName, streamViewFields } from "@usine/core/plugin";
 
 /** A Loop's selector as written: the repositories and registry tags. */
 export class LoopSelectorView extends Schema.Class<
@@ -91,17 +91,17 @@ export class LoopFileView extends Schema.Class<
   /** The loop file path relative to the instance folder. */
   file: InstancePath,
   /** The trigger's `on:` stream. */
-  stream: Stream,
+  stream: StreamName,
   /** The trigger's `if:` expression as written, or null for a trigger that only declares labels. */
   condition: Schema.NullOr(Source),
   /** Labels of which an item must have at least one; empty when the trigger declares none. */
   label: Schema.Array(GitHubLabelName),
   /** Labels of which an item must have none. */
   without: Schema.Array(GitHubLabelName),
-  /** A schedule trigger's cron and time zone, or null for the other streams. */
-  cron: Schema.NullOr(Cron),
-  /** The schedule time zone, or null for issue and pull request triggers. */
-  timeZone: Schema.NullOr(TimeZone),
+  /** The trigger's settings as its stream encodes them, such as a schedule's `cron` and `tz`. */
+  settings: Schema.JsonObject,
+  /** The trigger's `backfill`, or null when the loop takes its stream's default. */
+  backfill: Schema.NullOr(Schema.Boolean),
   /** Null when omitted; the loop then applies to every repository in its project. */
   selector: Schema.NullOr(LoopSelectorView),
   /** Project repositories that match the selector, in registry order. */
@@ -131,6 +131,16 @@ export class LoopFileView extends Schema.Class<
   /** Labels that the loop's `labels` changes and the loop's project doesn't declare. */
   undeclaredLabelChanges: Schema.Array(GitHubLabelName),
 }) {}
+
+/**
+ * A stream that loops can listen to, as a client shows and edits a loop on it: its descriptor's
+ * manifest JSON without the settings schema. `environment` is the CEL environment of a loop's
+ * expressions on the stream: the descriptor's, with the core's `repo` variable.
+ */
+export class StreamView extends Schema.Class<
+  StreamView,
+  Brand.Brand<"@usine/api/configuration/StreamView">
+>("@usine/orchestrator/StreamView")(streamViewFields) {}
 
 /** A Loop file that failed to load and opens no Runs, with the failed stage and reason. */
 export class QuarantinedLoopView extends Schema.Class<

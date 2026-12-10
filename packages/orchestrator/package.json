@@ -103,9 +103,21 @@
       "types": "./dist/orchestrator.d.ts",
       "default": "./dist/orchestrator.js"
     },
+    "./plugins/bundled": {
+      "types": "./dist/plugins/bundled/bundled.d.ts",
+      "default": "./dist/plugins/bundled/bundled.js"
+    },
+    "./plugins/registry": {
+      "types": "./dist/plugins/registry.d.ts",
+      "default": "./dist/plugins/registry.js"
+    },
+    "./plugins/supervisor": {
+      "types": "./dist/plugins/supervisor.d.ts",
+      "default": "./dist/plugins/supervisor.js"
+    },
     "./polling-triggers": {
-      "types": "./dist/polling-triggers.d.ts",
-      "default": "./dist/polling-triggers.js"
+      "types": "./dist/plugins/bundled/github/polling-triggers.d.ts",
+      "default": "./dist/plugins/bundled/github/polling-triggers.js"
     },
     "./run-checks": {
       "types": "./dist/run-checks.d.ts",
@@ -114,10 +126,6 @@
     "./runtime": {
       "types": "./dist/runtime.d.ts",
       "default": "./dist/runtime.js"
-    },
-    "./schedule-triggers": {
-      "types": "./dist/schedule-triggers.d.ts",
-      "default": "./dist/schedule-triggers.js"
     },
     "./scheduler": {
       "types": "./dist/scheduler/scheduler.d.ts",
@@ -140,8 +148,8 @@
       "default": "./dist/walkthrough-review/sqlite.js"
     },
     "./webhooks": {
-      "types": "./dist/webhooks.d.ts",
-      "default": "./dist/webhooks.js"
+      "types": "./dist/plugins/bundled/github/webhooks.d.ts",
+      "default": "./dist/plugins/bundled/github/webhooks.js"
     },
     "./worker-status": {
       "types": "./dist/worker-status.d.ts",
@@ -171,7 +179,8 @@
     "@usine/engine": "workspace:*",
     "@usine/executor": "workspace:*",
     "@usine/expression": "workspace:*",
-    "@usine/github": "workspace:*"
+    "@usine/github": "workspace:*",
+    "@usine/plugin": "workspace:*"
   },
   "devDependencies": {
     "@effect/sql-sqlite-node": "catalog:",

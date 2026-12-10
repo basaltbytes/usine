@@ -13,7 +13,7 @@ import {
   InstallationToken,
   InstallationWide,
 } from "../src/installation.ts";
-import { RepositoryLabelColor, RepositoryLabelName } from "../src/polling/labels.ts";
+import { RepositoryLabelColor, RepositoryLabelName } from "@usine/core/label";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const token = InstallationToken.make({

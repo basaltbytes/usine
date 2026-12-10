@@ -25,7 +25,8 @@ import {
 import { Context, DateTime, Effect, Layer, Match, Option, Order, Result } from "effect";
 import { projectedItem } from "../../board/items.ts";
 import { LoopMatches } from "../../loop-matches.ts";
-import { PollingTriggers } from "../../polling-triggers.ts";
+import { gitHubPluginName } from "../../plugins/bundled/github/source.ts";
+import { SourceStatus } from "../../plugins/source/status.ts";
 import {
   type PreflightCheck,
   type WorkerPreflight,
@@ -315,7 +316,7 @@ const makeDesk = Effect.gen(function* () {
   const controls = yield* LoopControl;
   const budgets = yield* CycleBudgets;
   const itemReader = yield* ItemProjectionReader;
-  const polling = yield* PollingTriggers;
+  const status = yield* SourceStatus;
   const loopMatches = yield* LoopMatches;
   const workerStatus = yield* WorkerStatus;
   const stops = yield* UnconfirmedStops;
@@ -353,7 +354,7 @@ const makeDesk = Effect.gen(function* () {
       slots,
       queue,
       preflights,
-      latestPoll,
+      gitHubStatus,
       unconfirmedStops,
       inFlight,
       pauses,
@@ -375,7 +376,7 @@ const makeDesk = Effect.gen(function* () {
         workerStatus.slots,
         workerStatus.queue,
         workerStatus.preflights,
-        polling.latest,
+        status.report(gitHubPluginName),
         stops.list,
         workerStatus.machines,
         workerStatus.provisioning,
@@ -607,19 +608,21 @@ const makeDesk = Effect.gen(function* () {
       });
     });
 
-    const completed = Option.match(latestPoll, {
-      onNone: () => [],
-      onSome: ({ repositoryPolls }) => repositoryPolls,
-    });
-    const polls = instance.config.repos.map(({ name }) => {
-      const poll = completed.find(
-        ({ repository }) => canonicalRepositoryName(repository) === canonicalRepositoryName(name),
-      );
-      return RepositoryPollView.make({
+    // When the GitHub source last finished a full read of each repository in this process.
+    const polls = instance.config.repos.map(({ name }) =>
+      RepositoryPollView.make({
         repository: name,
-        polledAt: poll === undefined ? null : DateTime.formatIso(poll.completedAt),
-      });
-    });
+        polledAt: Option.getOrNull(
+          Option.map(
+            Option.flatMap(
+              Option.fromUndefinedOr(gitHubStatus.repositories.get(canonicalRepositoryName(name))),
+              ({ completedAt }) => completedAt,
+            ),
+            DateTime.formatIso,
+          ),
+        ),
+      }),
+    );
 
     yield* Effect.logDebug("Built the operator desk", {
       running: running.length,

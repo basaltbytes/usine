@@ -38,6 +38,7 @@
     "@usine/gateway": "workspace:*",
     "@usine/github": "workspace:*",
     "@usine/orchestrator": "workspace:*",
+    "@usine/plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

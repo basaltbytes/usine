@@ -22,6 +22,7 @@ export {
   RemovedWorkerView,
   RepositoryConfigurationView,
   SettingsView,
+  StreamView,
   StateLaneSourceView,
   WorkerConfigurationView,
   WorkerPreflightView,

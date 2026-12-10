@@ -44,7 +44,8 @@ import { idleTriggersLayer } from "../src/idle-triggers.ts";
 import { LabelPreflightFinding } from "@usine/api/needs";
 import { OperatorConfiguration } from "../src/operator/configuration/configuration.ts";
 import { ConfigurationView } from "@usine/api/configuration";
-import { PollCycle, PollingTriggers } from "../src/polling-triggers.ts";
+import { PollCycle } from "../src/plugins/bundled/github/polling-triggers.ts";
+import { sourceReportsLayer } from "./support/sources.ts";
 import { supervisorPlacementBeforeStartLayer } from "../src/supervisor-placement.ts";
 import { supervisorSandboxLayer } from "../src/supervisor-sandbox.ts";
 import { recordPreflight, unchecked, WorkerStatus } from "../src/worker-status.ts";
@@ -144,7 +145,7 @@ Label the issue.
     "projects/factory/loops/start-dev.md",
     `---
 trigger:
-  on: issue
+  on: github.issue
   if: item.labels.nodes.exists(label, label.name == "ready" || label.name == "urgent")
 agent: developer
 step: implement
@@ -158,9 +159,10 @@ Implement issue #{{ item.number }} in {{ repo.name }}.
     "projects/factory/loops/review.md",
     `---
 trigger:
-  on: pr
+  on: github.pr
   label: ready
   without: [review-pased]
+  backfill: false
 selector:
   tags: [engine]
 agent: reviewer
@@ -201,7 +203,7 @@ Sweep the repository.
     "projects/factory/loops/ghost.md",
     `---
 trigger:
-  on: issue
+  on: github.issue
   if: "true"
 agent: ghost
 step: run
@@ -238,12 +240,8 @@ const finding = LabelPreflightFinding.make({
   message: "GitHub returned HTTP status 403",
 });
 
-const polling = Layer.succeed(PollingTriggers)({
-  lastHint: Effect.succeedSome(DateTime.makeUnsafe("2026-10-29T12:00:00Z")),
-  hint: () => Effect.void,
-  poll: () => Effect.die("unused"),
-  run: () => Effect.never,
-  latest: Effect.succeedSome(
+const polling = sourceReportsLayer({
+  poll: Effect.succeedSome(
     PollCycle.make({
       repositories: 2,
       changedItems: 0,
@@ -419,7 +417,7 @@ describe("Configuration view", () => {
       const startDev = byName.get(LoopName.make("factory/start-dev"));
       assert(startDev !== undefined, "start-dev is loaded");
       assert.strictEqual(startDev.file, "projects/factory/loops/start-dev.md");
-      assert.strictEqual(startDev.stream, "issue");
+      assert.strictEqual(startDev.stream, "github.issue");
       assert.strictEqual(
         startDev.condition,
         'item.labels.nodes.exists(label, label.name == "ready" || label.name == "urgent")',
@@ -447,6 +445,8 @@ describe("Configuration view", () => {
       assert(review !== undefined, "review is loaded");
       assert.isNull(review.condition);
       assert.deepStrictEqual(review.label, ["ready"]);
+      assert.isFalse(review.backfill);
+      assert.deepStrictEqual(review.settings, {});
       assert.deepStrictEqual(review.without, ["review-pased"]);
       assert.deepStrictEqual(review.undeclaredLabels, ["review-pased"]);
       assert.deepStrictEqual(review.selector, { repos: null, tags: ["engine"] });
@@ -471,8 +471,8 @@ describe("Configuration view", () => {
       const nightly = byName.get(LoopName.make("website/nightly"));
       assert(nightly !== undefined, "nightly is loaded");
       assert.strictEqual(nightly.stream, "schedule");
-      assert.strictEqual(nightly.cron, "0 3 * * *");
-      assert.strictEqual(nightly.timeZone, "Europe/Paris");
+      assert.deepStrictEqual(nightly.settings, { cron: "0 3 * * *", tz: "Europe/Paris" });
+      assert.isNull(nightly.backfill);
       assert.deepStrictEqual(nightly.repositories, [site]);
 
       assert.deepStrictEqual(

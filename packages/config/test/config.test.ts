@@ -2,9 +2,8 @@ import { jsonKey } from "@usine/core/json-key";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { InstanceDirectory } from "@usine/core/instance";
-import { type Environment, ExpressionEngine, Source } from "@usine/expression/expression-engine";
-import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
-import { Effect, Layer, Logger, Option, Result, Schema } from "effect";
+import { Source } from "@usine/expression/expression-engine";
+import { Effect, FileSystem, Layer, Logger, Option, Result, Schema } from "effect";
 import { IpNetwork } from "effect/net";
 import { InstanceFolder } from "../src/instance-folder.ts";
 import { LoadedInstance } from "../src/instance/instance.ts";
@@ -14,30 +13,26 @@ import { declaredLabelNames, labelChangeAt, LoopFile } from "../src/loop.ts";
 import { LoopName } from "@usine/core/loop";
 import { LoopGreenLabels, LoopLabelChange, LoopOutcome } from "@usine/core/loop";
 import { ConfigFileError, InstancePath } from "../src/file.ts";
-import {
-  Cron,
-  IssueTrigger,
-  ScheduleTrigger,
-  TimeZone,
-  triggerCondition,
-  triggerLabelMatch,
-} from "../src/trigger.ts";
+import { StreamName } from "@usine/core/plugin";
+import { Trigger, triggerCondition, triggerLabelMatch } from "../src/stream/trigger.ts";
 import { GitHubLabelName } from "@usine/core/label";
 import {
   formatLoop,
   ConfigParser,
+  makeConfigParser,
   RETIRED_CI_ON_GREEN_MESSAGE,
   INSTANCE_LABELS_MESSAGE,
   RETIRED_OUTCOME_LABELS_MESSAGE,
   VERSION_1_LABELS_MESSAGE,
 } from "../src/parser.ts";
-import { issueEnvironment, pullRequestEnvironment } from "../src/payload-slices.ts";
+import { makeExpressionEngine } from "@usine/expression/marcbachmann-cel";
+import { makeStreamCatalog } from "../src/stream/catalog.ts";
+import { testParserLayer, testStreams } from "./support/streams.ts";
 import { matchesSelector } from "../src/selector.ts";
 import { updateFrontmatter, updateYaml, YamlEdit } from "../src/yaml/writer.ts";
 
-const parserLayer = ConfigParser.layer.pipe(Layer.provide(MarcbachmannCelLayer));
 const instanceFolderLayer = InstanceFolder.layer.pipe(
-  Layer.provide(Layer.mergeAll(parserLayer, NodeFileSystem.layer, NodePath.layer)),
+  Layer.provide(Layer.mergeAll(testParserLayer, NodeFileSystem.layer, NodePath.layer)),
 );
 const acceptanceRoot = InstanceDirectory.make(
   decodeURIComponent(new URL("./fixtures/acceptance", import.meta.url).pathname),
@@ -88,7 +83,7 @@ describe("ConfigParser", () => {
             .pipe(Effect.result);
           expect(Result.isFailure(result), proxy).toBe(true);
         }
-      }).pipe(Effect.provide(parserLayer)),
+      }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("applies usine.yaml defaults and rejects unknown keys", () =>
@@ -181,7 +176,7 @@ describe("ConfigParser", () => {
         .pipe(Effect.flip);
       expect(failure.stage).toBe("schema");
       expect(failure.message).toContain('["enabled"]');
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("parses the tracing block, defaults service_name, and rejects other URLs", () =>
@@ -228,7 +223,7 @@ describe("ConfigParser", () => {
         const failure = yield* parse(["tracing:", `  otlp_url: ${otlpUrl}`]).pipe(Effect.flip);
         expect(failure.message).toContain("authenticate in a collector next to usine up");
       }
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect(
@@ -276,7 +271,7 @@ describe("ConfigParser", () => {
         );
         const app = yield* parse(["webhooks:", "  mode: deliveries"]);
         expect(app.github.identity).toBe("app");
-      }).pipe(Effect.provide(parserLayer)),
+      }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("parses an ssh Worker's address and refuses it on other kinds", () =>
@@ -485,7 +480,7 @@ describe("ConfigParser", () => {
         const failure = yield* parse(workers).pipe(Effect.flip);
         expect(failure.stage).toBe("schema");
       }
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("parses a cloudflare Worker and refuses malformed sandbox settings", () =>
@@ -555,7 +550,7 @@ describe("ConfigParser", () => {
         const failure = yield* parse(workers).pipe(Effect.flip);
         expect(failure.stage).toBe("schema");
       }
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("decodes and round-trips boxd snapshot settings with defaults", () =>
@@ -668,7 +663,7 @@ workers:
       const keyed = withKey.workers[0];
       assert(keyed?.kind === "ssh");
       assert.deepStrictEqual(keyed.identityFile, Option.some("~/.ssh/usine_worker"));
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("decodes a boxd egress allowlist and refuses lists that bypass the gateway", () =>
@@ -792,7 +787,7 @@ workers:
         "github.com",
         "registry.npmjs.org",
       ]);
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("parses a provisioned ssh Worker's Hetzner and Boat settings with their defaults", () =>
@@ -1002,7 +997,7 @@ workers:
         expect(parsed.failure.stage).toBe("schema");
         expect(parsed.failure.message).toContain(message);
       }
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("parses each project's declared labels and rejects invalid label declarations", () =>
@@ -1062,7 +1057,7 @@ workers:
         )
         .pipe(Effect.flip);
       expect(duplicate.message).toContain("unique GitHub label names");
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("rejects labels declared for the whole instance and says where they go", () =>
@@ -1088,7 +1083,7 @@ workers:
         );
         expect(empty.repos).toEqual([]);
       }
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("rejects repository names and lane labels that differ only in case", () =>
@@ -1124,12 +1119,12 @@ workers:
       const selector = yield* parser
         .parseLoopFile(
           InstancePath.make("loops/widgets.md"),
-          "---\ntrigger:\n  on: issue\n  if: 'true'\nselector:\n  repos: [Acme/Widgets, acme/widgets]\nstep: implement\nagent: developer\n---\nWork on the Item.",
+          "---\ntrigger:\n  on: github.issue\n  if: 'true'\nselector:\n  repos: [Acme/Widgets, acme/widgets]\nstep: implement\nagent: developer\n---\nWork on the Item.",
         )
         .pipe(Effect.flip);
       expect(selector.stage).toBe("schema");
       expect(selector.message).toContain("unique repository names, ignoring case");
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect(
@@ -1164,7 +1159,7 @@ workers:
           [
             "---",
             "trigger:",
-            "  on: issue",
+            "  on: github.issue",
             "  if: item.labels.nodes.exists(label, label.name == 'missing-trigger' && item.state == 'OPEN')",
             "agent: developer",
             "---",
@@ -1176,7 +1171,7 @@ workers:
           [
             "---",
             "trigger:",
-            "  on: issue",
+            "  on: github.issue",
             "  if: item.labels.nodes.map(label, label.name).exists(name, name == 'missing-chained-trigger')",
             "agent: developer",
             "---",
@@ -1189,7 +1184,7 @@ workers:
           [
             "---",
             "trigger:",
-            "  on: issue",
+            "  on: github.issue",
             "  if: \"item.labels.nodes.exists(label, label.name == (item.state == 'OPEN' ? 'declared' : 'missing-conditional-trigger'))\"",
             "agent: developer",
             "---",
@@ -1202,7 +1197,7 @@ workers:
           [
             "---",
             "trigger:",
-            "  on: pr",
+            "  on: github.pr",
             "  if: 'true'",
             "agent: developer",
             "labels:",
@@ -1224,7 +1219,7 @@ workers:
           [
             "---",
             "trigger:",
-            "  on: pr",
+            "  on: github.pr",
             "  label: [DECLARED, missing-required]",
             "  without: [missing-excluded]",
             "  if: \"item.labels.nodes.exists(label, label.name == 'Missing-Required')\"",
@@ -1318,7 +1313,7 @@ workers:
           }),
         ]);
         expect(warnings.some((warning) => warning.label === "OPEN")).toBe(false);
-      }).pipe(Effect.provide(parserLayer)),
+      }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("ignores the removed coordinator and parent keys in usine.yaml and agent files", () =>
@@ -1347,7 +1342,7 @@ workers:
         .pipe(Effect.flip);
       expect(unknownHarness.stage).toBe("schema");
       expect(unknownHarness.message).toContain('Unknown harness "new-harness"');
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("round-trips named outcomes and rejects malformed ones", () =>
@@ -1357,7 +1352,7 @@ workers:
       const parse = (field: string) =>
         parser.parseLoopFile(
           file,
-          `---\ntrigger:\n  on: pr\n  if: 'true'\nagent: reviewer\n${field}---\nReview the Item.`,
+          `---\ntrigger:\n  on: github.pr\n  if: 'true'\nagent: reviewer\n${field}---\nReview the Item.`,
         );
       const configured = yield* parse(
         [
@@ -1430,7 +1425,7 @@ workers:
         expect(failure.message).toContain(message);
         expect(failure.details?.map(({ path }) => path)).toContainEqual(path);
       }
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect(
@@ -1440,7 +1435,7 @@ workers:
         const parser = yield* ConfigParser;
         const file = InstancePath.make("loops/review.md");
         const source = (field: string) =>
-          `---\ntrigger:\n  on: pr\n  if: 'true'\nagent: developer\n${field}---\nReview it.`;
+          `---\ntrigger:\n  on: github.pr\n  if: 'true'\nagent: developer\n${field}---\nReview it.`;
         const authored = yield* parser
           .parseLoopFile(file, source("outcome_labels: [passed]\n"))
           .pipe(Effect.flip);
@@ -1469,7 +1464,7 @@ workers:
         expect(checked.problems.map(({ message }) => message)).toEqual([
           RETIRED_OUTCOME_LABELS_MESSAGE,
         ]);
-      }).pipe(Effect.provide(parserLayer)),
+      }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("accepts the empty outcome_labels that earlier versions exported and stored", () =>
@@ -1477,7 +1472,7 @@ workers:
       const parser = yield* ConfigParser;
       const file = InstancePath.make("loops/review.md");
       const source = (field: string) =>
-        `---\ntrigger:\n  on: pr\n  if: 'true'\nagent: developer\n${field}---\nReview it.`;
+        `---\ntrigger:\n  on: github.pr\n  if: 'true'\nagent: developer\n${field}---\nReview it.`;
       const valid = yield* parser.parseLoopFile(file, source(""));
       const exported = yield* parser.parseLoopFile(file, source("outcome_labels: []\n"));
       expect(exported).toEqual(valid);
@@ -1497,7 +1492,7 @@ workers:
         Option.none(),
       );
       expect(checked.problems).toEqual([]);
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("rejects named outcomes on a schedule loop", () =>
@@ -1511,7 +1506,7 @@ workers:
         .pipe(Effect.flip);
       expect(authored.message).toContain("no label changes on a schedule loop");
       expect(authored.details?.map(({ path }) => path)).toContainEqual(["labels"]);
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("reads trigger labels as one name or a list and writes them back", () =>
@@ -1521,8 +1516,8 @@ workers:
       const parse = (trigger: string) =>
         parser.parseLoopFile(file, `---\ntrigger:\n${trigger}agent: reviewer\n---\nReview it.`);
 
-      const single = yield* parse("  on: pr\n  label: ready-for-review\n");
-      assert(single.trigger.on === "pr");
+      const single = yield* parse("  on: github.pr\n  label: ready-for-review\n");
+      assert(single.trigger.on === "github.pr");
       expect(single.trigger.label).toEqual(["ready-for-review"]);
       expect(single.trigger.without).toEqual([]);
       expect(Option.isNone(triggerCondition(single.trigger))).toBe(true);
@@ -1531,9 +1526,9 @@ workers:
       expect(formatLoop(single)).not.toContain("if:");
 
       const listed = yield* parse(
-        "  on: issue\n  label: [a, b]\n  without: [review-passed, ready-to-merge]\n  if: 'true'\n",
+        "  on: github.issue\n  label: [a, b]\n  without: [review-passed, ready-to-merge]\n  if: 'true'\n",
       );
-      assert(listed.trigger.on === "issue");
+      assert(listed.trigger.on === "github.issue");
       expect(listed.trigger.label).toEqual(["a", "b"]);
       expect(listed.trigger.without).toEqual(["review-passed", "ready-to-merge"]);
       const reparsed = yield* parser.parseLoopFile(file, formatLoop(listed));
@@ -1545,11 +1540,11 @@ workers:
           Effect.map(({ trigger }) => trigger),
         );
       const labelOnly = yield* encodedTrigger(single);
-      expect(labelOnly).toEqual({ on: "pr", label: ["ready-for-review"] });
-      const conditionLoop = yield* parse("  on: issue\n  if: 'true'\n");
+      expect(labelOnly).toEqual({ on: "github.pr", label: ["ready-for-review"] });
+      const conditionLoop = yield* parse("  on: github.issue\n  if: 'true'\n");
       const conditionOnly = yield* encodedTrigger(conditionLoop);
-      expect(conditionOnly).toEqual({ on: "issue", if: "true" });
-    }).pipe(Effect.provide(parserLayer)),
+      expect(conditionOnly).toEqual({ on: "github.issue", if: "true" });
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("rejects trigger labels that can't select an item, with their field path", () =>
@@ -1560,24 +1555,24 @@ workers:
         parser.parseLoopFile(file, `---\ntrigger:\n${trigger}agent: reviewer\n---\nReview it.`);
       const paths = (failure: ConfigFileError) => failure.details?.map(({ path }) => path);
 
-      const neither = yield* parse("  on: pr\n").pipe(Effect.flip);
+      const neither = yield* parse("  on: github.pr\n").pipe(Effect.flip);
       expect(neither.stage).toBe("schema");
       expect(paths(neither)).toContainEqual(["trigger", "if"]);
       expect(neither.message).toContain("Expected an `if` condition or a `label`");
-      const emptyLabel = yield* parse("  on: pr\n  label: []\n").pipe(Effect.flip);
+      const emptyLabel = yield* parse("  on: github.pr\n  label: []\n").pipe(Effect.flip);
       expect(paths(emptyLabel)).toContainEqual(["trigger", "if"]);
       // `without` alone would select every item without those labels, open or closed.
-      const withoutOnly = yield* parse("  on: issue\n  without: [a]\n").pipe(Effect.flip);
+      const withoutOnly = yield* parse("  on: github.issue\n  without: [a]\n").pipe(Effect.flip);
       expect(paths(withoutOnly)).toContainEqual(["trigger", "if"]);
 
-      const both = yield* parse("  on: issue\n  label: [a, b]\n  without: [c, B]\n").pipe(
+      const both = yield* parse("  on: github.issue\n  label: [a, b]\n  without: [c, B]\n").pipe(
         Effect.flip,
       );
       expect(paths(both)).toContainEqual(["trigger", "without", 1]);
       expect(both.message).toContain("Expected `B` in only one of `label` and `without`");
-      const bothUpperLabel = yield* parse("  on: issue\n  label: [A]\n  without: [a]\n").pipe(
-        Effect.flip,
-      );
+      const bothUpperLabel = yield* parse(
+        "  on: github.issue\n  label: [A]\n  without: [a]\n",
+      ).pipe(Effect.flip);
       expect(paths(bothUpperLabel)).toContainEqual(["trigger", "without", 0]);
 
       const schedule = yield* parse(
@@ -1591,20 +1586,23 @@ workers:
       expect(paths(scheduleWithout)).toContainEqual(["trigger", "without"]);
 
       for (const [trigger, message] of [
-        ["  on: pr\n  label: [a, A]\n", "unique GitHub label names, ignoring case"],
-        ["  on: pr\n  label: ' a '\n", "GitHub label name without surrounding whitespace"],
-        [`  on: pr\n  without: [${"x".repeat(51)}]\n  if: 'true'\n`, "at most 50 characters"],
+        ["  on: github.pr\n  label: [a, A]\n", "unique GitHub label names, ignoring case"],
+        ["  on: github.pr\n  label: ' a '\n", "GitHub label name without surrounding whitespace"],
+        [
+          `  on: github.pr\n  without: [${"x".repeat(51)}]\n  if: 'true'\n`,
+          "at most 50 characters",
+        ],
       ] as const) {
         expect((yield* parse(trigger).pipe(Effect.flip)).message).toContain(message);
       }
 
-      const valid = yield* parse("  on: pr\n  label: a\n");
+      const valid = yield* parse("  on: github.pr\n  label: a\n");
       const json = yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(valid).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
       );
       const checked = yield* parser.checkLoopDraft(
         file,
-        { value: { ...json, trigger: { on: "pr", label: ["a"], without: ["A"] } } },
+        { value: { ...json, trigger: { on: "github.pr", label: ["a"], without: ["A"] } } },
         Option.none(),
       );
       expect(Option.isNone(checked.loop)).toBe(true);
@@ -1613,13 +1611,13 @@ workers:
         "without",
         0,
       ]);
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it("matches trigger labels ignoring case", () => {
     const trigger = (label: ReadonlyArray<string>, without: ReadonlyArray<string>) =>
-      IssueTrigger.make({
-        on: "issue",
+      Trigger.make({
+        on: StreamName.make("github.issue"),
         if: Source.make("true"),
         label: label.map((name) => GitHubLabelName.make(name)),
         without: without.map((name) => GitHubLabelName.make(name)),
@@ -1641,11 +1639,10 @@ workers:
     expect(triggerLabelMatch(trigger(["a"], ["c"]), ["a", "C"])).toBe("excluded-label");
     expect(
       triggerLabelMatch(
-        ScheduleTrigger.make({
-          on: "schedule",
+        Trigger.make({
+          on: StreamName.make("schedule"),
           if: Source.make("true"),
-          cron: Cron.make("0 9 * * *"),
-          tz: TimeZone.make("UTC"),
+          settings: { cron: "0 9 * * *", tz: "UTC" },
         }),
         [],
       ),
@@ -1659,7 +1656,7 @@ workers:
       const parse = (field: string) =>
         parser.parseLoopFile(
           file,
-          `---\ntrigger:\n  on: issue\n  if: 'true'\nagent: developer\n${field}---\nDo the task.`,
+          `---\ntrigger:\n  on: github.issue\n  if: 'true'\nagent: developer\n${field}---\nDo the task.`,
         );
       expect(Option.isNone((yield* parse("")).labels)).toBe(true);
       const configured = yield* parse(
@@ -1724,7 +1721,7 @@ workers:
         expect(failure.message).toContain(message);
         expect(failure.details?.map(({ path }) => path)).toContainEqual(path);
       }
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("rejects label changes on a schedule loop in YAML and JSON", () =>
@@ -1758,7 +1755,7 @@ workers:
       expect(checked.problems.map(({ message }) => message).join("\n")).toContain(
         "no label changes on a schedule loop",
       );
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect(
@@ -1769,7 +1766,7 @@ workers:
         const check = "check: usine/walkthrough\n";
         const pr = yield* parser.parseLoopFile(
           InstancePath.make("loops/walkthrough.md"),
-          `---\ntrigger:\n  on: pr\n  if: 'true'\nagent: developer\npermissions: read\n${check}---\nWrite it.`,
+          `---\ntrigger:\n  on: github.pr\n  if: 'true'\nagent: developer\npermissions: read\n${check}---\nWrite it.`,
         );
         expect(pr.check).toEqual(Option.some("usine/walkthrough"));
         expect(formatLoop(pr)).toContain(check);
@@ -1793,7 +1790,7 @@ workers:
 
         // A stored loop, from the web UI or the operator API, is checked against the same rule.
         for (const trigger of [
-          { on: "issue", if: "true" },
+          { on: "github.issue", if: "true" },
           { on: "schedule", cron: "0 3 * * *", if: "true" },
         ]) {
           const refused = yield* parser.checkLoopDraft(
@@ -1803,12 +1800,12 @@ workers:
           );
           expect(Option.isNone(refused.loop)).toBe(true);
           expect(refused.problems.map(({ message }) => message).join("\n")).toContain(
-            `Expected no check on ${trigger.on === "issue" ? "an issue" : "a schedule"} loop`,
+            `Expected no check on ${trigger.on === "github.issue" ? "an issue" : "a schedule"} loop`,
           );
         }
 
         for (const [file, trigger, stream] of [
-          ["loops/develop.md", "trigger:\n  on: issue\n  if: 'true'\n", "an issue"],
+          ["loops/develop.md", "trigger:\n  on: github.issue\n  if: 'true'\n", "an issue"],
           [
             "loops/nightly.md",
             "trigger:\n  on: schedule\n  cron: \"0 3 * * *\"\n  if: 'true'\n",
@@ -1829,18 +1826,18 @@ workers:
         const blank = yield* parser
           .parseLoopFile(
             InstancePath.make("loops/walkthrough.md"),
-            `---\ntrigger:\n  on: pr\n  if: 'true'\nagent: developer\ncheck: " usine"\n---\nWrite it.`,
+            `---\ntrigger:\n  on: github.pr\n  if: 'true'\nagent: developer\ncheck: " usine"\n---\nWrite it.`,
           )
           .pipe(Effect.flip);
         expect(blank.message).toContain("without leading or trailing spaces");
-      }).pipe(Effect.provide(parserLayer)),
+      }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("accepts integer priorities and checks CEL priorities against the trigger stream", () =>
     Effect.gen(function* () {
       const parser = yield* ConfigParser;
       const source = (field: string) =>
-        `---\ntrigger:\n  on: pr\n  if: 'true'\nagent: reviewer\n${field}---\nReview the Item.`;
+        `---\ntrigger:\n  on: github.pr\n  if: 'true'\nagent: reviewer\n${field}---\nReview the Item.`;
       const parse = (field: string) =>
         parser.parseLoopFile(InstancePath.make("loops/review.md"), source(field));
 
@@ -1863,7 +1860,7 @@ workers:
       const wrongStream = yield* parser
         .parseLoopFile(
           InstancePath.make("loops/review.md"),
-          source("priority: item.additions\n").replace("on: pr", "on: issue"),
+          source("priority: item.additions\n").replace("on: github.pr", "on: github.issue"),
         )
         .pipe(Effect.flip);
       expect(wrongStream.stage).toBe("expression");
@@ -1876,19 +1873,19 @@ workers:
         expect((yield* parse(`priority: '${invalid}'\n`).pipe(Effect.flip)).stage).toBe(
           "expression",
         );
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("round-trips labels.on_green and lets a loop with a CI policy declare outcomes", () =>
     Effect.gen(function* () {
       const parser = yield* ConfigParser;
-      const loop = (stream: "issue" | "pr", fields: string) =>
+      const loop = (stream: "github.issue" | "github.pr", fields: string) =>
         `---\ntrigger: { on: ${stream}, if: 'true' }\nagent: developer\nci:\n  fix_loop: fix\n  timeout_seconds: 60\n${fields}---\nDevelop.`;
       const file = InstancePath.make("loops/develop.md");
       const develop = yield* parser.parseLoopFile(
         file,
         loop(
-          "issue",
+          "github.issue",
           "labels:\n  on_green:\n    remove: [agent-in-progress]\n    pull_request:\n      add: [ready-for-review]\n",
         ),
       );
@@ -1908,7 +1905,10 @@ workers:
       expect(formatted).toContain("pull_request:");
       expect((yield* parser.parseLoopFile(file, formatted)).labels).toStrictEqual(develop.labels);
 
-      const quiet = yield* parser.parseLoopFile(file, loop("issue", "labels:\n  on_green: {}\n"));
+      const quiet = yield* parser.parseLoopFile(
+        file,
+        loop("github.issue", "labels:\n  on_green: {}\n"),
+      );
       expect(Option.flatMap(quiet.labels, ({ onGreen }) => onGreen)).toStrictEqual(
         Option.some(LoopGreenLabels.make({})),
       );
@@ -1916,7 +1916,7 @@ workers:
       const fix = yield* parser.parseLoopFile(
         InstancePath.make("loops/fix.md"),
         loop(
-          "pr",
+          "github.pr",
           "labels:\n  on_green:\n    add: [ready-for-review]\n  outcomes:\n    nothing-to-fix:\n      when: CI has nothing to fix.\n      add: [ready-for-review]\n",
         ),
       );
@@ -1928,7 +1928,7 @@ workers:
       const triage = yield* parser.parseLoopFile(
         InstancePath.make("loops/triage.md"),
         `---
-trigger: { on: issue, if: 'true' }
+trigger: { on: github.issue, if: 'true' }
 agent: developer
 labels:
   outcomes:
@@ -1949,7 +1949,30 @@ Triage.`,
       );
       expect(Option.isSome(scheduled.ci)).toBe(true);
       expect(scheduled.labels).toStrictEqual(Option.none());
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
+  );
+
+  it.effect("rejects a CI policy on a stream that doesn't list ci", () =>
+    Effect.gen(function* () {
+      const [issue] = testStreams;
+      assert(issue !== undefined);
+      const catalog = yield* makeStreamCatalog([
+        ...testStreams,
+        { ...issue, name: StreamName.make("test.ticket"), label: "ticket", loopKeys: [] },
+      ]);
+      const parser = makeConfigParser(makeExpressionEngine(), catalog);
+      const failure = yield* parser
+        .parseLoopFile(
+          InstancePath.make("loops/develop.md"),
+          "---\ntrigger: { on: test.ticket, if: 'true' }\nagent: developer\nci:\n  fix_loop: fix\n  timeout_seconds: 60\n---\nDevelop.",
+        )
+        .pipe(Effect.flip);
+      expect(failure.stage).toBe("schema");
+      expect(failure.message).toContain(
+        "Expected no CI policy on a ticket loop, whose runs push nothing that CI checks",
+      );
+      expect(failure.details?.map(({ path }) => path)).toEqual([["ci"]]);
+    }),
   );
 
   it.effect("rejects a CI policy without labels.on_green and on_green without one", () =>
@@ -1957,42 +1980,47 @@ Triage.`,
       const parser = yield* ConfigParser;
       const file = InstancePath.make("loops/develop.md");
       const ci = "ci:\n  fix_loop: fix\n  timeout_seconds: 60\n";
-      const source = (stream: "issue" | "pr", fields: string) =>
+      const source = (stream: "github.issue" | "github.pr", fields: string) =>
         `---\ntrigger: { on: ${stream}, if: 'true' }\nagent: developer\n${fields}---\nDevelop.`;
       for (const [stream, fields, message, path] of [
-        ["issue", ci, "Expected on_green on a loop with a CI policy", ["labels", "on_green"]],
         [
-          "issue",
+          "github.issue",
+          ci,
+          "Expected on_green on a loop with a CI policy",
+          ["labels", "on_green"],
+        ],
+        [
+          "github.issue",
           `${ci}labels:\n  on_start:\n    add: [agent-in-progress]\n`,
           "Expected on_green on a loop with a CI policy",
           ["labels", "on_green"],
         ],
         [
-          "issue",
+          "github.issue",
           "labels:\n  on_green: {}\n",
           "Expected no on_green on a loop without a CI policy",
           ["labels", "on_green"],
         ],
         [
-          "pr",
+          "github.pr",
           `${ci}labels:\n  on_green:\n    pull_request:\n      add: [ready-for-review]\n`,
           "Expected no pull_request change on a pull request loop",
           ["labels", "on_green", "pull_request"],
         ],
         [
-          "issue",
+          "github.issue",
           `${ci}labels:\n  on_green:\n    pull_request:\n      add: [done]\n      remove: [Done]\n`,
           'not both; "Done" is in both',
           ["labels", "on_green", "pull_request", "remove"],
         ],
         [
-          "issue",
+          "github.issue",
           `${ci}labels:\n  on_green:\n    add: [done]\n    remove: [done]\n`,
           'not both; "done" is in both',
           ["labels", "on_green", "remove"],
         ],
         [
-          "issue",
+          "github.issue",
           `${ci}labels:\n  on_green: {}\n  outcomes:\n    nothing-to-fix:\n      when: CI has nothing to fix.\n`,
           "Expected no outcomes on an issue loop with a CI policy",
           ["labels", "outcomes"],
@@ -2011,14 +2039,14 @@ Triage.`,
         .pipe(Effect.flip);
       expect(scheduled.message).toContain("Expected no label changes on a schedule loop");
       expect(scheduled.details?.map(({ path }) => path)).toContainEqual(["labels"]);
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("rejects ci.on_green in YAML and JSON with a message that names labels.on_green", () =>
     Effect.gen(function* () {
       const parser = yield* ConfigParser;
       const file = InstancePath.make("loops/develop.md");
-      const source = `---\ntrigger: { on: issue, if: 'true' }\nagent: developer\nci:\n  fix_loop: fix\n  timeout_seconds: 60\n  on_green:\n    - { item: pullRequest.number, add: [ready-for-review] }\nlabels:\n  on_green: {}\n---\nDevelop.`;
+      const source = `---\ntrigger: { on: github.issue, if: 'true' }\nagent: developer\nci:\n  fix_loop: fix\n  timeout_seconds: 60\n  on_green:\n    - { item: pullRequest.number, add: [ready-for-review] }\nlabels:\n  on_green: {}\n---\nDevelop.`;
       const authored = yield* parser.parseLoopFile(file, source).pipe(Effect.flip);
       expect(authored.message).toBe(RETIRED_CI_ON_GREEN_MESSAGE);
       expect(authored.message).toContain("labels.on_green");
@@ -2047,50 +2075,7 @@ Triage.`,
         Option.none(),
       );
       expect(checked.problems.map(({ message }) => message)).toEqual([RETIRED_CI_ON_GREEN_MESSAGE]);
-    }).pipe(Effect.provide(parserLayer)),
-  );
-
-  it.effect("reads the PR base commit in conditions and prompts, including older payloads", () =>
-    Effect.gen(function* () {
-      const parser = yield* ConfigParser;
-      const engine = yield* ExpressionEngine;
-      const condition = 'item.baseRefOid != null && item.baseRefOid != ""';
-      const source = [
-        "---",
-        "trigger:",
-        "  on: pr",
-        `  if: '${condition}'`,
-        "agent: reviewer",
-        "---",
-        "Base: {{ item.baseRefOid }}",
-      ].join("\n");
-      const file = InstancePath.make("loops/review-base.md");
-      const loop = yield* parser.parseLoopFile(file, source);
-      const cases: ReadonlyArray<readonly [Schema.JsonObject, boolean, string]> = [
-        [{ baseRefOid: "a".repeat(40) }, true, "a".repeat(40)],
-        [{ baseRefOid: null }, false, "null"],
-        [{}, false, "null"],
-      ];
-      for (const [item, expectedMatch, expectedBase] of cases) {
-        const context = {
-          repo: { name: "basaltbytes/usine", owner: "basaltbytes", url: "https://example.test" },
-          item,
-        };
-        const matches = yield* engine.evaluateBoolean(
-          Source.make(condition),
-          pullRequestEnvironment,
-          context,
-        );
-        expect(matches).toBe(expectedMatch);
-        const prompt = yield* parser.renderPrompt(loop, context);
-        expect(prompt).toBe(`Base: ${expectedBase}`);
-      }
-      const issueFailure = yield* parser
-        .parseLoopFile(file, source.replace("on: pr", "on: issue"))
-        .pipe(Effect.flip);
-      expect(issueFailure.stage).toBe("expression");
-      expect(issueFailure.message).toContain("No such key: baseRefOid");
-    }).pipe(Effect.provide(Layer.merge(parserLayer, MarcbachmannCelLayer))),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("reads an unquoted boolean if: as the CEL literal and explains other values", () =>
@@ -2102,137 +2087,21 @@ Triage.`,
           `---\ntrigger:\n${trigger}agent: developer\n---\nDo the work.`,
         );
 
-      expect((yield* parse("  on: issue\n  if: true\n")).trigger.if).toBe("true");
+      expect((yield* parse("  on: github.issue\n  if: true\n")).trigger.if).toBe("true");
 
-      expect((yield* parse("  on: pr\n  if: false\n")).trigger.if).toBe("false");
+      expect((yield* parse("  on: github.pr\n  if: false\n")).trigger.if).toBe("false");
       const schedule = yield* parse("  on: schedule\n  if: true\n  cron: '0 9 * * 1'\n");
       expect(schedule.trigger.if).toBe("true");
       assert(schedule.trigger.on === "schedule");
-      expect(schedule.trigger.tz).toBe("UTC");
+      expect(schedule.trigger.settings).toEqual({ cron: "0 9 * * 1", tz: "UTC" });
       for (const value of ["3", "[ready]", "", "{ state: OPEN }"]) {
-        const failure = yield* parse(`  on: issue\n  if: ${value}\n`).pipe(Effect.flip);
+        const failure = yield* parse(`  on: github.issue\n  if: ${value}\n`).pipe(Effect.flip);
         expect(failure.stage).toBe("schema");
         expect(failure.message).toContain(
           "Expected a CEL expression. Quote the value so that YAML reads it as a string.",
         );
       }
-    }).pipe(Effect.provide(parserLayer)),
-  );
-
-  it.effect("declares the GitHub payload fields that can be null as nullable", () =>
-    Effect.gen(function* () {
-      const engine = yield* ExpressionEngine;
-      const holds = (environment: Environment, item: Schema.JsonObject, expression: string) =>
-        engine.evaluateBoolean(Source.make(expression), environment, {
-          repo: { name: "basaltbytes/usine", owner: "basaltbytes", url: "https://example.test" },
-          item,
-        });
-      const issue = {
-        stateReason: null,
-        closedAt: null,
-        author: null,
-        issueType: null,
-        milestone: null,
-        comments: { totalCount: 1, nodes: [{ author: null, body: "", createdAt: "" }] },
-      };
-      const matches = yield* holds(
-        issueEnvironment,
-        issue,
-        "item.stateReason == null && item.closedAt == null && item.author == null && " +
-          "item.issueType == null && item.milestone == null && !has(item.milestone.title) && " +
-          "item.comments.nodes.all(comment, comment.author == null)",
-      );
-      expect(matches).toBe(true);
-      const pullRequest = {
-        mergedAt: null,
-        author: null,
-        reviewDecision: null,
-        statusCheckRollup: null,
-        // A team review request has no `login`; a deleted reviewer is null.
-        reviewRequests: {
-          totalCount: 2,
-          nodes: [{ requestedReviewer: {} }, { requestedReviewer: null }],
-        },
-        reviews: {
-          totalCount: 1,
-          nodes: [{ author: null, state: "COMMENTED", body: "", submittedAt: null, commit: null }],
-        },
-        reviewThreads: {
-          totalCount: 1,
-          nodes: [
-            {
-              isResolved: false,
-              isOutdated: false,
-              path: "a.ts",
-              comments: { totalCount: 1, nodes: [{ author: null, body: "" }] },
-            },
-          ],
-        },
-        comments: { totalCount: 1, nodes: [{ author: null, body: "", createdAt: "" }] },
-      };
-      const currentMatches = yield* holds(
-        pullRequestEnvironment,
-        pullRequest,
-        'item.mergedAt == null && item.author == null && item.reviewDecision != "APPROVED" && ' +
-          "item.statusCheckRollup == null && " +
-          "item.reviewRequests.nodes.all(request, request.requestedReviewer == null || " +
-          "request.requestedReviewer.login == null) && " +
-          "item.reviews.nodes.all(review, review.author == null && review.submittedAt == null && " +
-          "review.commit == null) && " +
-          "item.reviewThreads.nodes.all(thread, thread.comments.nodes.all(comment, comment.author == null)) && " +
-          "item.comments.nodes.all(comment, comment.author == null)",
-      );
-      expect(currentMatches).toBe(true);
-    }).pipe(Effect.provide(MarcbachmannCelLayer)),
-  );
-
-  it.effect("rejects cron ranges with an empty bound instead of coercing it to zero", () =>
-    Effect.gen(function* () {
-      const parser = yield* ConfigParser;
-      const failure = yield* parser
-        .parseLoopFile(
-          InstancePath.make("loops/bad-schedule.md"),
-          [
-            "---",
-            "trigger:",
-            "  on: schedule",
-            "  if: 'true'",
-            "  cron: '-1 * * * *'",
-            "agent: developer",
-            "---",
-            "Run scheduled maintenance.",
-          ].join("\n"),
-        )
-        .pipe(Effect.flip);
-
-      expect(failure.stage).toBe("schema");
-      expect(failure.message).toContain("valid five-field cron expression");
-    }).pipe(Effect.provide(parserLayer)),
-  );
-
-  it.effect("rejects a schedule loop whose tz is not an IANA time-zone name", () =>
-    Effect.gen(function* () {
-      const parser = yield* ConfigParser;
-      const failure = yield* parser
-        .parseLoopFile(
-          InstancePath.make("loops/bad-time-zone.md"),
-          [
-            "---",
-            "trigger:",
-            "  on: schedule",
-            "  if: 'true'",
-            "  cron: '0 9 * * *'",
-            "  tz: 'Mars/Olympus_Mons'",
-            "agent: developer",
-            "---",
-            "Run scheduled maintenance.",
-          ].join("\n"),
-        )
-        .pipe(Effect.flip);
-
-      expect(failure.stage).toBe("schema");
-      expect(failure.message).toContain("IANA time-zone name");
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
   );
 
   it.effect("fails a loop whose prompt leaves an interpolation unclosed", () =>
@@ -2244,7 +2113,7 @@ Triage.`,
           [
             "---",
             "trigger:",
-            "  on: issue",
+            "  on: github.issue",
             "  if: 'true'",
             "agent: developer",
             "---",
@@ -2255,7 +2124,155 @@ Triage.`,
 
       expect(failure.stage).toBe("expression");
       expect(failure.message).toContain("The prompt has an unclosed {{ at character");
-    }).pipe(Effect.provide(parserLayer)),
+    }).pipe(Effect.provide(testParserLayer)),
+  );
+});
+
+describe("Streams", () => {
+  const parse = (trigger: string, fields = "") =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      return yield* parser.parseLoopFile(
+        InstancePath.make("loops/develop.md"),
+        `---\ntrigger:\n${trigger}agent: developer\n${fields}---\nDevelop.`,
+      );
+    });
+  const paths = (failure: ConfigFileError) => failure.details?.map(({ path }) => path);
+  const encodedTrigger = (loop: LoopFile) =>
+    Schema.encodeEffect(Schema.toCodecJson(LoopFile))(loop).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ trigger: Schema.Json }))),
+      Effect.map(({ trigger }) => trigger),
+    );
+
+  it.effect("reads the old stream names of loop files and writes only the new ones", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const fs = yield* FileSystem.FileSystem;
+      for (const [fixture, old, stream] of [
+        ["start-dev", "on: issue\n", "github.issue"],
+        ["act-on-findings", "on: pr\n", "github.pr"],
+      ] as const) {
+        const file = InstancePath.make(`loops/${fixture}.md`);
+        const text = yield* fs.readFileString(`${acceptanceRoot}/${file}`);
+        expect(text).toContain(old);
+        const loop = yield* parser.parseLoopFile(file, text);
+        expect(loop.trigger.on).toBe(stream);
+        const renamed = yield* parser.parseLoopFile(file, text.replace(old, `on: ${stream}\n`));
+        expect(renamed).toEqual(loop);
+        const formatted = formatLoop(loop);
+        expect(formatted).toContain(`  on: ${stream}\n`);
+        expect(formatted).not.toContain(`  ${old}`);
+        const reparsed = yield* parser.parseLoopFile(file, formatted);
+        expect(reparsed).toEqual(loop);
+        const encoded = yield* encodedTrigger(loop);
+        expect(encoded).toMatchObject({ on: stream });
+      }
+    }).pipe(Effect.provide(Layer.merge(testParserLayer, NodeFileSystem.layer))),
+  );
+
+  it.effect("reads the old stream name of a stored loop and writes the new one", () =>
+    Effect.gen(function* () {
+      const parser = yield* ConfigParser;
+      const file = InstancePath.make("loops/develop.md");
+      const loop = yield* parse("  on: github.issue\n  label: ready\n");
+      const json = yield* Schema.encodeEffect(Schema.toCodecJson(LoopFile))(loop).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
+      );
+      expect(json.trigger).toEqual({ on: "github.issue", label: ["ready"] });
+      const stored = { ...json, trigger: { on: "issue", label: ["ready"] } };
+      const checked = yield* parser.checkLoopDraft(file, { value: stored }, Option.none());
+      expect(checked.problems).toEqual([]);
+      assert(Option.isSome(checked.loop));
+      expect(checked.loop.value).toEqual(loop);
+      const encoded = yield* encodedTrigger(checked.loop.value);
+      expect(encoded).toEqual({
+        on: "github.issue",
+        label: ["ready"],
+      });
+    }).pipe(Effect.provide(testParserLayer)),
+  );
+
+  it.effect("fails a loop on a stream that isn't registered at trigger.on", () =>
+    Effect.gen(function* () {
+      const file = InstancePath.make("loops/triage.md");
+      const source =
+        "---\ntrigger:\n  on: sentry.issue\n  if: 'true'\nagent: developer\n---\nTriage.";
+      const catalog = yield* makeStreamCatalog([]);
+      const empty = makeConfigParser(makeExpressionEngine(), catalog);
+      const unregistered = yield* empty.parseLoopFile(file, source).pipe(Effect.flip);
+      expect(unregistered.stage).toBe("schema");
+      expect(paths(unregistered)).toEqual([["trigger", "on"]]);
+      expect(unregistered.message).toContain("sentry.issue isn't one, and no stream is registered");
+
+      const parser = yield* ConfigParser;
+      const listed = yield* parser.parseLoopFile(file, source).pipe(Effect.flip);
+      expect(paths(listed)).toEqual([["trigger", "on"]]);
+      expect(listed.message).toContain(
+        "Expected a registered stream: github.issue, github.pr, schedule; sentry.issue isn't one",
+      );
+      const checked = yield* parser.checkLoopDraft(
+        file,
+        { value: { name: "triage", trigger: { on: "sentry.issue", if: "true" } } },
+        Option.none(),
+      );
+      expect(Option.isNone(checked.loop)).toBe(true);
+      expect(checked.problems.flatMap((problem) => paths(problem) ?? [])).toContainEqual([
+        "trigger",
+        "on",
+      ]);
+      expect(
+        parser.unknownStream(file, { trigger: { on: "sentry.issue" } }).pipe(Option.isSome),
+      ).toBe(true);
+      expect(parser.unknownStream(file, { trigger: { on: "issue" } })).toEqual(Option.none());
+    }).pipe(Effect.provide(testParserLayer)),
+  );
+
+  it.effect("decodes a trigger's settings with its stream's schema", () =>
+    Effect.gen(function* () {
+      const cron = yield* parse("  on: github.issue\n  if: 'true'\n  cron: '0 9 * * *'\n").pipe(
+        Effect.flip,
+      );
+      expect(cron.stage).toBe("schema");
+      expect(paths(cron)).toEqual([["trigger", "cron"]]);
+
+      const schedule = yield* parse("  on: schedule\n  if: 'true'\n  cron: '0 9 * * *'\n");
+      expect(schedule.trigger.settings).toEqual({ cron: "0 9 * * *", tz: "UTC" });
+      expect(formatLoop(schedule)).toContain(
+        'trigger:\n  on: schedule\n  if: "true"\n  cron: 0 9 * * *\n  tz: UTC\n',
+      );
+      const missing = yield* parse("  on: schedule\n  if: 'true'\n").pipe(Effect.flip);
+      expect(paths(missing)).toEqual([["trigger", "cron"]]);
+    }).pipe(Effect.provide(testParserLayer)),
+  );
+
+  it.effect("reads backfill on an item stream and refuses it on a schedule", () =>
+    Effect.gen(function* () {
+      const issue = yield* parse("  on: github.issue\n  label: ready\n  backfill: false\n");
+      expect(issue.trigger.backfill).toBe(false);
+      const encoded = yield* encodedTrigger(issue);
+      expect(encoded).toEqual({
+        on: "github.issue",
+        label: ["ready"],
+        backfill: false,
+      });
+      const unset = yield* parse("  on: github.issue\n  label: ready\n");
+      expect(unset.trigger.backfill).toBe(undefined);
+      const schedule = yield* parse(
+        "  on: schedule\n  if: 'true'\n  cron: '0 9 * * *'\n  backfill: true\n",
+      ).pipe(Effect.flip);
+      expect(paths(schedule)).toEqual([["trigger", "backfill"]]);
+      expect(schedule.message).toContain("Expected no `backfill` on a schedule loop");
+    }).pipe(Effect.provide(testParserLayer)),
+  );
+
+  it.effect("requires an if condition on a stream whose condition is required", () =>
+    Effect.gen(function* () {
+      const failure = yield* parse("  on: schedule\n  cron: '0 9 * * *'\n").pipe(Effect.flip);
+      expect(paths(failure)).toEqual([["trigger", "if"]]);
+      expect(failure.message).toContain(
+        "Expected an `if` condition, which a schedule loop requires",
+      );
+    }).pipe(Effect.provide(testParserLayer)),
   );
 });
 
@@ -2346,7 +2363,7 @@ describe("InstanceFolder", () => {
       const file = InstancePath.make("loops/mixed-case.md");
       const loop = yield* parser.parseLoopFile(
         file,
-        "---\ntrigger:\n  on: issue\n  if: 'true'\nselector:\n  repos: [BasaltBytes/Usine]\nstep: implement\nagent: developer\n---\nWork on the Item.",
+        "---\ntrigger:\n  on: github.issue\n  if: 'true'\nselector:\n  repos: [BasaltBytes/Usine]\nstep: implement\nagent: developer\n---\nWork on the Item.",
       );
 
       const references = referenceIndex(loaded.config, loaded.agents);
@@ -2367,7 +2384,7 @@ describe("InstanceFolder", () => {
       expect(matchesSelector(loop.selector, decodedValue2)).toBe(true);
       const decodedValue1 = yield* repo({ name: "basaltbytes/other" });
       expect(matchesSelector(loop.selector, decodedValue1)).toBe(false);
-    }).pipe(Effect.provide(Layer.merge(instanceFolderLayer, parserLayer))),
+    }).pipe(Effect.provide(Layer.merge(instanceFolderLayer, testParserLayer))),
   );
 });
 

@@ -1,7 +1,11 @@
 import { type Brand, Schema } from "effect";
 import { CycleBudgetAsk } from "../cycle-budget.ts";
 import { EventId } from "../event.ts";
+import type { CommitSha } from "../repository.ts";
 import { RunId } from "./id.ts";
+
+/** Revokes every event, or preserves CI fixes for an open PR's observed failing head. */
+export type RevokeScope = "all" | { readonly openCiHead: CommitSha };
 
 /** A result for an Event that has a Run; submitting it again returns the same Run ID. */
 export class Claimed extends Schema.TaggedClass<

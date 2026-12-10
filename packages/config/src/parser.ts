@@ -36,14 +36,7 @@ import {
   UndeclaredTriggerLabelWarning,
   UndeclaredLabelChangeWarning,
 } from "./instance/diagnostics.ts";
-import {
-  checkOnPullRequestLoops,
-  ciOutcomesOnPullRequestLoops,
-  ciWithGreenLabels,
-  disjointLabelChanges,
-  pullRequestGreenLabels,
-  scheduleWithoutLabels,
-} from "./checks.ts";
+import { disjointLabelChanges } from "./checks.ts";
 import {
   declaredLabelNames,
   LoopFile,
@@ -54,18 +47,21 @@ import {
   PromptTemplate,
 } from "./loop.ts";
 import { AgentPersona, AgentName, DecisionBrain } from "@usine/core/agent";
+import type { StreamName } from "@usine/core/plugin";
+import type { StreamDescriptor } from "@usine/plugin/stream";
+import { StreamCatalog } from "./stream/catalog.ts";
 import {
-  IssueTrigger,
-  PullRequestTrigger,
-  ScheduleTrigger,
-  Stream,
-  triggerCondition,
-  triggerLabels,
-} from "./trigger.ts";
+  AUTHORED_KEY_NAMES,
+  type LoopKeyNames,
+  STORED_KEY_NAMES,
+  streamRules,
+  unknownStreamProblem,
+} from "./stream/rules.ts";
+import { flatTrigger, StreamNameFromAlias, triggerCondition } from "./stream/trigger.ts";
 import { UsineConfig } from "./factory.ts";
 import { ValidSelector } from "./selector.ts";
 import { Effort, ModelId } from "@usine/core/agent/brain";
-import { environmentFor } from "./payload-slices.ts";
+import { loopEnvironment } from "./payload-slices.ts";
 import { parseYamlDocument } from "./yaml/document.ts";
 import { writeYaml } from "./yaml/writer.ts";
 import { loopReferenceFailure, type ReferenceIndex } from "./instance/references.ts";
@@ -96,18 +92,7 @@ const LabelsFromYaml = Schema.Union([Schema.String, Schema.Array(Schema.String)]
   }),
 );
 
-const itemTriggerFromYaml = Struct.assign({
-  if: Schema.optionalKey(ConditionFromYaml),
-  label: Schema.optionalKey(LabelsFromYaml),
-});
-
-const TriggerFromYaml = Schema.Union([
-  IssueTrigger.mapFields(itemTriggerFromYaml).pipe(Schema.decodeTo(IssueTrigger)),
-  PullRequestTrigger.mapFields(itemTriggerFromYaml).pipe(Schema.decodeTo(PullRequestTrigger)),
-  ScheduleTrigger.mapFields(Struct.assign({ if: ConditionFromYaml })).pipe(
-    Schema.decodeTo(ScheduleTrigger),
-  ),
-]);
+const TriggerFromYaml = flatTrigger({ if: ConditionFromYaml, label: LabelsFromYaml });
 
 // `on_green.pull_request` is nested, so the YAML form of `labels` renames its keys in two levels.
 const LoopLabelsFromYaml = LoopLabels.mapFields(
@@ -156,11 +141,6 @@ class LoopFrontmatter extends Schema.Class<
     labels: Schema.OptionFromOptionalKey(LoopLabelsFromYaml),
     priority: Schema.OptionFromOptionalKey(LoopPriority),
   }).check(
-    scheduleWithoutLabels("labels"),
-    checkOnPullRequestLoops("check"),
-    ciWithGreenLabels(["labels", "on_green"]),
-    pullRequestGreenLabels(["labels", "on_green", "pull_request"]),
-    ciOutcomesOnPullRequestLoops(["labels", "outcomes"]),
     disjointLabelChanges("labels", {
       onStart: "on_start",
       onQuestion: "on_question",
@@ -574,14 +554,68 @@ const expressionFailures = (file: InstancePath, failures: Arr.NonEmptyArray<Conf
     ),
   });
 
+type Problem = typeof ConfigProblem.Type;
+
+/** Writes `path` as a schema issue's path is written, such as `["trigger"]["if"]`. */
+const formatPath = (path: Problem["path"]): string =>
+  path.map((segment) => (Predicate.isNumber(segment) ? `[${segment}]` : `["${segment}"]`)).join("");
+
+/** Returns a schema-stage failure of `file` with `problems`, formatted as a schema issue is. */
+const problemsError = (file: InstancePath, problems: Arr.NonEmptyReadonlyArray<Problem>) =>
+  ConfigFileError.make({
+    file,
+    stage: "schema",
+    expression: Option.none(),
+    message: problems.map(({ path, message }) => `${message}\n  at ${formatPath(path)}`).join("\n"),
+    details: problems,
+  });
+
+const unknownStreamError = (
+  file: InstancePath,
+  streams: StreamCatalog["Service"],
+  stream: StreamName,
+) => problemsError(file, [unknownStreamProblem(stream, streams.streams)]);
+
+/** Returns the descriptor of `stream`, or fails at `trigger.on` when it isn't registered. */
+const streamDescriptor = (
+  streams: StreamCatalog["Service"],
+  file: InstancePath,
+  stream: StreamName,
+): Effect.Effect<StreamDescriptor, ConfigFileError> =>
+  Effect.fromOption(streams.get(stream), () => unknownStreamError(file, streams, stream));
+
+/**
+ * Checks a loop that decoded against the descriptor of its stream, and returns it with its
+ * trigger's settings as the descriptor encodes them. `keys` names its fields in reported paths.
+ */
+const checkStream = (
+  file: InstancePath,
+  loop: LoopFile,
+  descriptor: StreamDescriptor,
+  keys: LoopKeyNames,
+): Result.Result<LoopFile, ConfigFileError> =>
+  streamRules(loop, descriptor, keys).pipe(
+    Result.mapBoth({
+      onFailure: (problems) => problemsError(file, problems),
+      onSuccess: (trigger) => LoopFile.make({ ...loop, trigger }),
+    }),
+  );
+
+const decodeStreamName = Schema.decodeUnknownOption(
+  Schema.Struct({ trigger: Schema.Struct({ on: StreamNameFromAlias }) }),
+);
+
 const render = (
   engine: ExpressionEngine["Service"],
+  streams: StreamCatalog["Service"],
   loop: LoopFile,
   context: Schema.JsonObject,
 ): Effect.Effect<string, ConfigFileError> => {
   const file = loopPath(loop.name);
-  const environment = environmentFor(loop.trigger.on);
   return Effect.gen(function* () {
+    const environment = loopEnvironment(
+      (yield* streamDescriptor(streams, file, loop.trigger.on)).environment,
+    );
     const { expressions, problems } = interpolations(file, loop.body);
     if (Arr.isArrayNonEmpty(problems)) return yield* expressionFailures(file, problems);
     const rendered = yield* Effect.forEach(expressions, (expression) =>
@@ -701,7 +735,7 @@ export const parseLoopDraft = (file: InstancePath, source: string) =>
 const checkExpressions = (
   engine: ExpressionEngine["Service"],
   file: InstancePath,
-  stream: Option.Option<Stream>,
+  descriptor: Option.Option<StreamDescriptor>,
   condition: Option.Option<Source>,
   body: Option.Option<PromptTemplate>,
   priority: Option.Option<LoopPriority>,
@@ -713,8 +747,8 @@ const checkExpressions = (
       ? { expressions: [], problems: [] }
       : interpolations(file, body.value);
     failures.push(...prompt.problems);
-    if (Option.isNone(stream)) return failures;
-    const environment = environmentFor(stream.value);
+    if (Option.isNone(descriptor)) return failures;
+    const environment = loopEnvironment(descriptor.value.environment);
     if (Option.isSome(condition)) {
       const checked = yield* engine.checkBoolean(condition.value, environment).pipe(Effect.result);
       if (Result.isFailure(checked))
@@ -745,7 +779,10 @@ const LoopText = Schema.Struct({
   body: PromptTemplate,
 });
 
-const makeCheckLoopDraft = (engine: ExpressionEngine["Service"]) =>
+const makeCheckLoopDraft = (
+  engine: ExpressionEngine["Service"],
+  streams: StreamCatalog["Service"],
+) =>
   Effect.fn("ConfigParser.checkLoopDraft")(function* (
     file: InstancePath,
     input: { readonly text: string } | { readonly value: Schema.Json },
@@ -815,9 +852,22 @@ const makeCheckLoopDraft = (engine: ExpressionEngine["Service"]) =>
         );
       }
     }
-    const stream = Schema.decodeUnknownOption(
-      Schema.Struct({ trigger: Schema.Struct({ on: Stream }) }),
-    )(value);
+    const stream = Option.map(decodeStreamName(value), ({ trigger }) => trigger.on);
+    const descriptor = Option.flatMap(stream, streams.get);
+    if (Option.isSome(stream) && Option.isNone(descriptor))
+      problems.push(unknownStreamError(file, streams, stream.value));
+    const checked = Result.isSuccess(parsed)
+      ? Option.map(descriptor, (found) =>
+          checkStream(
+            file,
+            parsed.success,
+            found,
+            authored ? AUTHORED_KEY_NAMES : STORED_KEY_NAMES,
+          ),
+        )
+      : Option.none();
+    if (Option.isSome(checked) && Result.isFailure(checked.value))
+      problems.push(checked.value.failure);
     const condition = Schema.decodeUnknownOption(
       Schema.Struct({ trigger: Schema.Struct({ if: authored ? ConditionFromYaml : Source }) }),
     )(value);
@@ -834,7 +884,7 @@ const makeCheckLoopDraft = (engine: ExpressionEngine["Service"]) =>
       ...(yield* checkExpressions(
         engine,
         file,
-        Option.map(stream, ({ trigger }) => trigger.on),
+        descriptor,
         Option.map(condition, ({ trigger }) => trigger.if),
         Option.map(body, ({ body }) => body),
         Option.flatMap(priority, ({ priority }) => priority),
@@ -862,20 +912,27 @@ const makeCheckLoopDraft = (engine: ExpressionEngine["Service"]) =>
     if (Option.isSome(reference)) problems.push(reference.value);
     yield* Effect.logDebug("Checked independent loop fields", { file, problems: problems.length });
     return {
-      loop: Result.isSuccess(parsed) ? Option.some(parsed.success) : Option.none<LoopFile>(),
+      loop: Option.flatMap(checked, Result.getSuccess),
       problems,
     };
   });
 
-const makeParseLoopFile = (engine: ExpressionEngine["Service"]) =>
+const makeParseLoopFile = (
+  engine: ExpressionEngine["Service"],
+  streams: StreamCatalog["Service"],
+) =>
   Effect.fn("ConfigParser.parseLoopFile")(
     (file: InstancePath, source: string): Effect.Effect<LoopFile, ConfigFileError> =>
       Effect.gen(function* () {
-        const loop = yield* parseLoopDraft(file, source);
+        const draft = yield* parseLoopDraft(file, source);
+        const descriptor = yield* streamDescriptor(streams, file, draft.trigger.on);
+        const loop = yield* Effect.fromResult(
+          checkStream(file, draft, descriptor, AUTHORED_KEY_NAMES),
+        );
         const failures = yield* checkExpressions(
           engine,
           file,
-          Option.some(loop.trigger.on),
+          Option.some(descriptor),
           triggerCondition(loop.trigger),
           Option.some(loop.body),
           loop.priority,
@@ -924,10 +981,9 @@ const makeConfigWarnings = (engine: ExpressionEngine["Service"]) =>
         ? yield* engine.relatedStringLiterals(condition.value, ["item", "labels"])
         : [];
       const undeclared = new Map<string, GitHubLabelName>();
-      const { label: required, without: excluded } = triggerLabels(loop.trigger);
       for (const label of [
-        ...required,
-        ...excluded,
+        ...loop.trigger.label,
+        ...loop.trigger.without,
         ...Arr.getSomes(literals.map((literal) => decodeLabelName(literal))),
       ]) {
         const canonical = canonicalLabelName(label);
@@ -961,8 +1017,9 @@ export class ConfigParser extends Context.Service<
       source: string,
     ) => Effect.Effect<AgentFile, ConfigFileError>;
     /**
-     * Parses a loop file and checks its `if` and prompt expressions, taking the loop name from
-     * `file`.
+     * Parses a loop file, checks it against the descriptor of its stream, and checks its `if` and
+     * prompt expressions, taking the loop name from `file`. A stream that isn't registered fails
+     * at `trigger.on`.
      */
     readonly parseLoopFile: (
       file: InstancePath,
@@ -970,7 +1027,7 @@ export class ConfigParser extends Context.Service<
     ) => Effect.Effect<LoopFile, ConfigFileError>;
     /**
      * Checks Markdown `input.text` or JSON `input.value` for `file`, collecting independent
-     * schema, CEL, template, and reference problems. `references` supplies known names; `None`
+     * schema, stream, CEL, template, and reference problems. `references` supplies known names; `None`
      * skips reference checks. A parsed loop can coexist with problems; syntax failures use the
      * error channel.
      */
@@ -992,6 +1049,14 @@ export class ConfigParser extends Context.Service<
       loops: ReadonlyArray<LoopFile>,
     ) => Effect.Effect<ReadonlyArray<ConfigWarning>, ExpressionCheckError>;
     /**
+     * Returns the problem of a loop `value`, in either form, whose `trigger.on` names no
+     * registered stream, or `None`.
+     */
+    readonly unknownStream: (
+      file: InstancePath,
+      value: Schema.Json,
+    ) => Option.Option<ConfigFileError>;
+    /**
      * Evaluates the loop's `{{ ... }}` expressions with `context.item` as the trigger payload and
      * `context.repo` as the repository.
      */
@@ -1001,24 +1066,39 @@ export class ConfigParser extends Context.Service<
     ) => Effect.Effect<string, ConfigFileError>;
   }
 >()("@usine/config/parser/ConfigParser") {
-  /** Provides a parser using `ExpressionEngine` for CEL checks and prompt evaluation. */
+  /**
+   * Provides a parser using `ExpressionEngine` for CEL checks and prompt evaluation, and
+   * `StreamCatalog` for the streams that loops listen to.
+   */
   static readonly layer = Layer.effect(
     ConfigParser,
     Effect.gen(function* () {
       const engine = yield* ExpressionEngine;
-      return makeConfigParser(engine);
+      const streams = yield* StreamCatalog;
+      return makeConfigParser(engine, streams);
     }),
   );
 }
 
-/** Builds the parser from an explicit expression engine without a layer. */
-export const makeConfigParser = (engine: ExpressionEngine["Service"]): ConfigParser["Service"] => ({
+/** Builds the parser from an explicit expression engine and stream catalog without a layer. */
+export const makeConfigParser = (
+  engine: ExpressionEngine["Service"],
+  streams: StreamCatalog["Service"],
+): ConfigParser["Service"] => ({
   configWarnings: makeConfigWarnings(engine),
-  checkLoopDraft: makeCheckLoopDraft(engine),
+  checkLoopDraft: makeCheckLoopDraft(engine, streams),
   parseUsineYaml,
   parseAgentFile,
-  parseLoopFile: makeParseLoopFile(engine),
+  parseLoopFile: makeParseLoopFile(engine, streams),
+  unknownStream: (file, value) =>
+    Option.flatMap(
+      Option.map(decodeStreamName(value), ({ trigger }) => trigger.on),
+      (stream) =>
+        Option.isSome(streams.get(stream))
+          ? Option.none()
+          : Option.some(unknownStreamError(file, streams, stream)),
+    ),
   renderPrompt: Effect.fn("ConfigParser.renderPrompt")(
-    (loop: LoopFile, context: Schema.JsonObject) => render(engine, loop, context),
+    (loop: LoopFile, context: Schema.JsonObject) => render(engine, streams, loop, context),
   ),
 });

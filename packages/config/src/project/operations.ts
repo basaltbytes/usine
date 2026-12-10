@@ -6,7 +6,7 @@ import { ManagedRepo, UsineConfig } from "../factory.ts";
 import { LoadedInstance } from "../instance/instance.ts";
 import { LoopFile } from "../loop.ts";
 import { canonicalLabelName } from "@usine/core/label";
-import { DeclaredLabel } from "../label.ts";
+import { DeclaredLabel } from "@usine/core/label";
 import { ConfigurationInvalid } from "../configuration/model.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import { Selector, matchesSelector } from "../selector.ts";

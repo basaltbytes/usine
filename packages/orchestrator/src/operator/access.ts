@@ -20,7 +20,7 @@ import {
   isInstanceLabelChange,
 } from "@usine/config/configuration";
 import { needRepositories } from "./attention.ts";
-import { withoutExplainedRefusals } from "./github-access/projection.ts";
+import { withoutExplainedFailures } from "./source-failures.ts";
 import { ReadyOverview } from "@usine/api/overview";
 import type { NeedView } from "@usine/api/needs";
 
@@ -53,12 +53,12 @@ const visibleNeed = (
   );
 };
 /**
- * Returns the part of `view` that the caller can read. A poll failure or label finding that a
- * GitHub access entry explains is left out only when the caller sees that entry.
+ * Returns the part of `view` that the caller can read. A source failure that another entry
+ * explains is left out only when the caller sees that entry.
  */
 export const filterOverview = (instance: LoadedInstance, view: ReadyOverview) =>
   Effect.map(RequestPermissions, (grants) => {
-    if (permits(grants, "admin", InstanceScope.make())) return withoutExplainedRefusals(view);
+    if (permits(grants, "admin", InstanceScope.make())) return withoutExplainedFailures(view);
     const fields = {
       projects: view.projects.filter((project) =>
         visibleRepository(instance, grants, project.repository),
@@ -68,7 +68,7 @@ export const filterOverview = (instance: LoadedInstance, view: ReadyOverview) =>
       dismissedNeeds: view.dismissedNeeds.filter((need) => visibleNeed(instance, grants, need)),
       webPages: view.webPages,
     };
-    return withoutExplainedRefusals(ReadyOverview.make(fields));
+    return withoutExplainedFailures(ReadyOverview.make(fields));
   });
 export const visibleInstance = (instance: LoadedInstance) =>
   Effect.map(RequestPermissions, (grants) => {

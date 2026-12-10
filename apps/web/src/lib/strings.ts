@@ -1,6 +1,6 @@
 import type { BrainSpec, Harness } from "@usine/core/agent/brain";
-import type { LoopView } from "@usine/api/overview";
 import type { StatisticsWindow } from "@usine/api/statistics";
+import type { StreamView } from "@usine/api/configuration";
 
 /** Returns a brain as text: its harness's label, model, and effort, separated by " · ". */
 export const brainLine = (
@@ -8,19 +8,12 @@ export const brainLine = (
   harnessLabel: (id: Harness) => string,
 ): string => `${harnessLabel(brain.harness)} · ${brain.model} · ${brain.effort}`;
 
-/** Returns the label of a Loop trigger, using the Item kind names from Board cards. */
-export const triggerLabel = (trigger: LoopView["trigger"]): string => {
-  switch (trigger) {
-    case "issue":
-      return "Issue";
-    case "pr":
-      return "PR";
-    case "schedule":
-      return "Schedule";
-    default:
-      return trigger;
-  }
-};
+/** Returns the name of a kind of item, as Board cards show it. */
+export const itemKindLabel = (kind: "issue" | "pr"): string => (kind === "pr" ? "PR" : "Issue");
+
+/** Returns the label of a stream in sentence case, such as `Pull request`. */
+export const streamLabel = ({ label }: Pick<StreamView, "label">): string =>
+  label.charAt(0).toUpperCase() + label.slice(1);
 
 /** Returns the time since `since` in the largest whole unit: `now`, `12m`, `3h`, or `2d`. */
 export const elapsedLabel = (since: string, now: number = Date.now()): string => {
