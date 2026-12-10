@@ -14,6 +14,19 @@ export interface NoticeText {
   readonly actions?: ReadonlyArray<readonly [label: string, url: string]>;
 }
 
+/** A need's `can` that allows its dismissal and every action that any need kind offers. */
+const everyNeedAction = {
+  dismissNeed: allowed,
+  undoDismissNeed: allowed,
+  approve: allowed,
+  cancel: allowed,
+  retry: allowed,
+  resolveFailure: allowed,
+  applyCiLabels: allowed,
+  pickOutcome: allowed,
+  resetCycleBudget: allowed,
+};
+
 /**
  * Returns the fields that the server adds to a need, with literal values: an attention key whose
  * revision is `id`, the projects `projects`, and a notice of `text`.
@@ -31,5 +44,5 @@ export const completion = (id: string, text: NoticeText, projects: ReadonlyArray
       OpenAction.make({ label, url: new URL(url) }),
     ),
   }),
-  can: { dismissNeed: allowed, undoDismissNeed: allowed },
+  can: everyNeedAction,
 });

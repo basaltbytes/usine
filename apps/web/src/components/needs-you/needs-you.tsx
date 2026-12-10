@@ -1,4 +1,3 @@
-import { useCanOperateRepository } from "~/lib/permissions";
 import { WorkerQuotaAsk } from "./worker-quota-ask";
 import { OpenWorker } from "./open-worker";
 import { useShowsView } from "~/hooks/use-web-pages";
@@ -49,7 +48,6 @@ type ApprovalAskProps = {
  * because the Run changed state, shows no error.
  */
 const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
-  const permitted = useCanOperateRepository(need.repository);
   const openRun = useOpenRun();
   const action = useRunAction();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
@@ -58,17 +56,25 @@ const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
   const origin = need.item === null ? undefined : itemIdentity(overview, need.item).origin;
   const subject = origin === undefined ? need.runId.slice(0, 8) : itemName(origin);
   usePageCommands(
-    !permitted || sent !== undefined || confirmingCancel
+    sent !== undefined || confirmingCancel
       ? []
       : [
-          {
-            label: `${runActionLabel.approve} · ${need.repository} · ${subject} · ${need.loop}`,
-            run: () => action.mutate({ runId: need.runId, request: { action: "approve" } }),
-          },
-          {
-            label: `${runActionLabel.cancel} · ${need.repository} · ${subject} · ${need.loop}`,
-            run: () => setConfirmingCancel(true),
-          },
+          ...(need.can.approve.allowed
+            ? [
+                {
+                  label: `${runActionLabel.approve} · ${need.repository} · ${subject} · ${need.loop}`,
+                  run: () => action.mutate({ runId: need.runId, request: { action: "approve" } }),
+                },
+              ]
+            : []),
+          ...(need.can.cancel.allowed
+            ? [
+                {
+                  label: `${runActionLabel.cancel} · ${need.repository} · ${subject} · ${need.loop}`,
+                  run: () => setConfirmingCancel(true),
+                },
+              ]
+            : []),
         ],
   );
   return (
@@ -87,7 +93,7 @@ const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
             : action.error.message
         }
         actions={
-          permitted && (
+          need.can.approve.allowed && (
             <Button
               disabled={sent !== undefined}
               onClick={() => action.mutate({ runId: need.runId, request: { action: "approve" } })}
@@ -97,7 +103,7 @@ const ApprovalAsk = ({ need, dismiss }: ApprovalAskProps) => {
           )
         }
         menu={
-          permitted && (
+          need.can.cancel.allowed && (
             <DropdownMenuItem
               variant="destructive"
               disabled={sent !== undefined}

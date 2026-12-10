@@ -43,6 +43,9 @@ const completion = {
   can: Schema.Struct({ dismissNeed: Can, undoDismissNeed: Can }),
 };
 
+/** The entries of a need's dismissal, which every need's `can` has. */
+const dismissal = completion.can.fields;
+
 /** The names of the fields that the server adds to every need. */
 export const needCompletionKeys = ["attention", "projects", "notice", "can"] as const;
 
@@ -120,6 +123,8 @@ export class ApprovalNeed extends Schema.TaggedClass<
    */
   item: Schema.NullOr(BoardItemLink),
   ...completion,
+  /** The need's dismissal, and whether this member may approve or cancel its run now. */
+  can: Schema.Struct({ ...dismissal, approve: Can, cancel: Can }),
 }) {}
 
 /** A label change that the Run's Loop declares and GitHub refused for the failed Attempt. */
@@ -188,6 +193,14 @@ export class RunFailureNeed extends Schema.TaggedClass<
    */
   outcomePick: Schema.optionalKey(OutcomePickView),
   ...completion,
+  /** The need's dismissal, and what this member may do with its run's failure now. */
+  can: Schema.Struct({
+    ...dismissal,
+    retry: Can,
+    resolveFailure: Can,
+    applyCiLabels: Can,
+    pickOutcome: Can,
+  }),
 }) {}
 
 /** A repository poll failure that needs operator attention. */
@@ -353,6 +366,8 @@ export class CycleBudgetNeed extends Schema.TaggedClass<
   /** The GitHub item URL, or null when the item key cannot be decoded. */
   itemUrl: Schema.NullOr(Schema.String),
   ...completion,
+  /** The need's dismissal, and whether this member may reset the cycle budget now. */
+  can: Schema.Struct({ ...dismissal, resetCycleBudget: Can }),
 }) {}
 
 /** The outcome of a cycle-budget reset. */

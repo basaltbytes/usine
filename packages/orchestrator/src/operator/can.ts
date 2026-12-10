@@ -17,7 +17,7 @@ import { NeedView } from "@usine/api/needs";
 import type { LoadedInstance } from "@usine/config/instance";
 import { Option, Predicate, Record, Schema } from "effect";
 import { loopScope, repositoryScope } from "./access.ts";
-import { writeDeclarations } from "./operations/declarations.ts";
+import { isWriteOperation, writeDeclarations } from "./operations/declarations.ts";
 
 const message = (code: string, data: Schema.JsonObject, sentence: string) =>
   Message.make({ code: MessageCode.make(code), data, message: sentence });
@@ -294,6 +294,38 @@ const personalStall = (viewer: Viewer, stall: StalledItemView): StalledItemView 
   return StalledItemView.make({ ...stall, reason: next });
 };
 
+/**
+ * Returns a need with its `can` for `viewer`: its dismissal on the instance, and the operations on
+ * its run or cycle-budget ask on the scope of their repository.
+ */
+const personalNeed = (viewer: Viewer, need: NeedView): NeedView => {
+  const subject =
+    need._tag === "CycleBudgetNeed"
+      ? runScope(viewer, need.ask.repository)
+      : "repository" in need
+        ? runScope(viewer, need.repository)
+        : InstanceScope.make();
+  const entries: ReadonlyArray<readonly [string, Can]> = Object.entries(need.can);
+  const can = Object.fromEntries(
+    entries.map(([operation, entry]) => [
+      operation,
+      isWriteOperation(operation)
+        ? entryFor(
+            viewer,
+            `operator.${operation}`,
+            writeDeclarations[operation].permission,
+            operation === "dismissNeed" || operation === "undoDismissNeed"
+              ? InstanceScope.make()
+              : subject,
+            entry,
+          )
+        : entry,
+    ]),
+  );
+  // SAFETY: `can` has the keys of `need.can`, each an entry, so it has the shape of `need.can`.
+  return replaced<NeedView>(need, { can: can as NeedView["can"] });
+};
+
 /** Returns a board card with its runs and its `move` for `viewer`. */
 const personalCard = (viewer: Viewer, card: BoardTaskView) =>
   BoardTaskView.make({
@@ -317,18 +349,7 @@ const personalPart = (viewer: Viewer, part: ResponsePart): Option.Option<Persona
   if (isRunSummary(part)) return Option.some(personalRun(viewer, part));
   if (isCard(part)) return Option.some(personalCard(viewer, part));
   if (isStall(part)) return Option.some(personalStall(viewer, part));
-  if (isNeed(part))
-    return Option.some(
-      replaced<NeedView>(part, {
-        can: personalCan(
-          viewer,
-          part.can,
-          InstanceScope.make(),
-          (operation) => writeDeclarations[operation].permission,
-          (operation) => `operator.${operation}`,
-        ),
-      }),
-    );
+  if (isNeed(part)) return Option.some(personalNeed(viewer, part));
   // The merge check already answers for the member's permission, before it reads GitHub.
   if (isMergeCheck(part) && !viewer.admits(mergeOperation))
     return Option.some(

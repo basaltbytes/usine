@@ -26,6 +26,8 @@ import {
   type NeedView,
 } from "@usine/api/needs";
 import { Match, Schema, Struct } from "effect";
+import { allowed, refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
 
 /** The fields of a need without those that the server adds once it knows the reader's projects. */
 const fact = <
@@ -114,8 +116,25 @@ export const NeedFact = Schema.Union([
 ]);
 export type NeedFact = typeof NeedFact.Type;
 
-/** The fields that complete a need. */
-export type NeedCompletion = Pick<NeedView, (typeof needCompletionKeys)[number]>;
+/** The fields that complete a need; `can` holds the entries of its dismissal. */
+export type NeedCompletion = Pick<NeedView, "attention" | "projects" | "notice"> & {
+  readonly can: Pick<NeedView["can"], "dismissNeed" | "undoDismissNeed">;
+};
+
+/** The entry of an operation that a run failure's kind doesn't offer. */
+const notOffered = (operation: "applyCiLabels" | "pickOutcome") =>
+  refused(
+    Message.make({
+      code: MessageCode.make(
+        operation === "applyCiLabels" ? "run.ci_not_unfinished" : "run.no_outcome_to_pick",
+      ),
+      data: {},
+      message:
+        operation === "applyCiLabels"
+          ? "This run's failure didn't end a CI wait whose CI didn't finish."
+          : "This run's failure isn't a report without an outcome that usine could apply.",
+    }),
+  );
 
 /** Returns the need of `fact` with `completion`. */
 export const completeNeed = (fact: NeedFact, completion: NeedCompletion): NeedView =>
@@ -128,10 +147,35 @@ export const completeNeed = (fact: NeedFact, completion: NeedCompletion): NeedVi
     ProviderCapacityNeed: (need) => ProviderCapacityNeed.make({ ...need, ...completion }),
     WebhookSilenceNeed: (need) => WebhookSilenceNeed.make({ ...need, ...completion }),
     CheckRunsWithheldNeed: (need) => CheckRunsWithheldNeed.make({ ...need, ...completion }),
-    CycleBudgetNeed: (need) => CycleBudgetNeed.make({ ...need, ...completion }),
-    ApprovalNeed: (need) => ApprovalNeed.make({ ...need, ...completion }),
+    // The ask is unanswered while the need exists.
+    CycleBudgetNeed: (need) =>
+      CycleBudgetNeed.make({
+        ...need,
+        ...completion,
+        can: { ...completion.can, resetCycleBudget: allowed },
+      }),
+    // The run waits for approval while the need exists.
+    ApprovalNeed: (need) =>
+      ApprovalNeed.make({
+        ...need,
+        ...completion,
+        can: { ...completion.can, approve: allowed, cancel: allowed },
+      }),
     BoardProjectionNeed: (need) => BoardProjectionNeed.make({ ...need, ...completion }),
-    RunFailureNeed: (need) => RunFailureNeed.make({ ...need, ...completion }),
+    // The run's latest failure is unresolved while the need exists.
+    RunFailureNeed: (need) =>
+      RunFailureNeed.make({
+        ...need,
+        ...completion,
+        can: {
+          ...completion.can,
+          retry: allowed,
+          resolveFailure: allowed,
+          applyCiLabels:
+            need.unfinishedCiAttemptId === undefined ? notOffered("applyCiLabels") : allowed,
+          pickOutcome: need.outcomePick === undefined ? notOffered("pickOutcome") : allowed,
+        },
+      }),
     PollFailureNeed: (need) => PollFailureNeed.make({ ...need, ...completion }),
     PreflightFindingNeed: (need) => PreflightFindingNeed.make({ ...need, ...completion }),
     ScheduleFailureNeed: (need) => ScheduleFailureNeed.make({ ...need, ...completion }),

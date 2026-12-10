@@ -267,7 +267,7 @@ const overview = ReadyOverview.make({
         id: `approval:${runId}`,
         revision: AttentionRevision.make("approval"),
       }),
-      can: { dismissNeed: allowed, undoDismissNeed: allowed },
+      can: { dismissNeed: allowed, undoDismissNeed: allowed, approve: allowed, cancel: allowed },
       projects: [ProjectId.make("workspace")],
       notice: Notice.make({
         code: MessageCode.make("run.approval_needed"),

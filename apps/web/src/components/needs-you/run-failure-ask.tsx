@@ -5,7 +5,6 @@ import { Button } from "~/components/ui/button";
 import { DropdownMenuItem } from "~/components/ui/dropdown-menu";
 import { isRunOperationRejected, usePendingRunAction, useRunAction } from "~/hooks/runs/actions";
 import { useOpenRun } from "~/hooks/use-open-run";
-import { useCanOperateRepository } from "~/lib/permissions";
 import {
   applyCiLabelsDescription,
   needOpenFixRunLabel,
@@ -28,14 +27,13 @@ type RunFailureAskProps = {
  */
 export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
   const openRun = useOpenRun();
-  const permitted = useCanOperateRepository(need.repository);
   const action = useRunAction();
   const sent = usePendingRunAction(need.runId);
   const fixRun = need.fixRun;
   const attemptId = need.unfinishedCiAttemptId;
   const pick = need.outcomePick;
   const outcomeActions =
-    permitted && pick !== undefined ? (
+    need.can.pickOutcome.allowed && pick !== undefined ? (
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm text-muted-foreground">{pickOutcomeLabel}</span>
         {pick.outcomes.map((outcome) => (
@@ -70,7 +68,7 @@ export const RunFailureAsk = ({ need, dismiss }: RunFailureAskProps) => {
       }
       actions={
         outcomeActions ??
-        (permitted && attemptId !== undefined ? (
+        (need.can.applyCiLabels.allowed && attemptId !== undefined ? (
           <Button
             variant="outline"
             title={applyCiLabelsDescription}
